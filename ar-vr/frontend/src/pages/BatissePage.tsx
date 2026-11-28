@@ -4,7 +4,7 @@ import { api, ApiError } from '../lib/api'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { useLunaController } from '../hooks/useLunaController'
 import {
-  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, restingY,
+  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, restingY,
   type FurnitureItem, type FurnitureType,
 } from '../lib/furniture'
 import { createPlayer, defaultOptions } from '../lib/player'
@@ -26,10 +26,70 @@ import { LunaCompanion } from '../components/LunaCompanion'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
-import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu } from '../hooks/WorldHud'
+import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationPrompt } from '../hooks/WorldHud'
 import type { Notify } from '../hooks/useToast'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+interface JewelleryDesignParams {
+  jewelry_type: string
+  gemstone: string
+  metal: string
+  carat: number
+  shape: string
+  description?: string
+  design_id?: string
+}
+
+type SavedLookItem = Record<string, any>
+
+interface SavedLook {
+  look_id: string
+  name: string
+  garment_type: string
+  items: SavedLookItem[]
+  rating?: number | null
+  created_at: string
+  version?: number
+}
+
+const lookItem = (look: SavedLook, kind: string): SavedLookItem | null =>
+  (Array.isArray(look.items) ? look.items : []).find(item => item?.kind === kind) ?? null
+
+const savedLookSummary = (look: SavedLook) => {
+  const garment = lookItem(look, 'wya_garment')
+  const scan = lookItem(look, 'fabric_scan')
+  const tryOn = lookItem(look, 'tryon_preview')
+  const design = lookItem(look, 'velaris_design')
+  return [
+    garment ? `Garment: ${garment.name ?? garment.item_id ?? 'item'}` : 'No garment',
+    scan ? `Fabric: ${scan.classification?.fabric ?? 'scanned'}` : null,
+    tryOn ? 'TryOn preview' : null,
+    design ? `Jewellery: ${design.jewelry_type ?? 'design'}${design.gemstone ? ` · ${design.gemstone}` : ''}` : null,
+  ].filter(Boolean).join(' · ')
+}
+
+const previewAvailable = (url: string) => new Promise<boolean>(resolve => {
+  const img = new Image()
+  const timer = setTimeout(() => resolve(false), 5000)
+  img.onload = () => { clearTimeout(timer); resolve(true) }
+  img.onerror = () => { clearTimeout(timer); resolve(false) }
+  img.src = url
+})
+
+const designParamsFromItem = (item: SavedLookItem | null): JewelleryDesignParams | null => {
+  if (!item) return null
+  const carat = Number(item.carat)
+  return {
+    jewelry_type: String(item.jewelry_type ?? 'ring'),
+    gemstone: String(item.gemstone ?? 'diamond'),
+    metal: String(item.metal ?? 'yellow gold'),
+    carat: Number.isFinite(carat) ? carat : 1,
+    shape: String(item.shape ?? 'round'),
+    description: typeof item.description === 'string' ? item.description : undefined,
+    design_id: typeof item.design_id === 'string' ? item.design_id : undefined,
+  }
+}
 
 export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps: AvatarProps }) {
   const [sceneType, setSceneType] = useState<SceneType>(SceneType.PLACEHOLDER)
@@ -47,6 +107,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
   const [meshUrl, setMeshUrl] = useState<string | undefined>(undefined)
+  const [jewelleryDesign, setJewelleryDesign] = useState<JewelleryDesignParams | null>(null)
 
   const [mode, setMode] = useState<'orbit' | 'walk'>('orbit')
   const [perspective, setPerspective] = useState<'first' | 'third'>('first')
@@ -96,6 +157,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [selectedGarmentId, setSelectedGarmentId] = useState<string | null>(null)
   const [scanResult, setScanResult] = useState<Record<string, unknown> | null>(null)
   const [tryOnImage, setTryOnImage] = useState<string | null>(null)
+  const [lookName, setLookName] = useState('')
+  const [savedLooks, setSavedLooks] = useState<SavedLook[] | null>(null)
+  const [savedLooksLoading, setSavedLooksLoading] = useState(false)
+  const [savedLooksNote, setSavedLooksNote] = useState<string | null>(null)
   const wardrobeUnitRef = useRef<WardrobeUnit | null>(null)
 
   const loadWardrobe = useCallback(async () => {
@@ -120,6 +185,30 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     void loadWardrobe()
   }, [loadWardrobe])
 
+  const selectGarment = useCallback((id: string | null) => {
+    setSelectedGarmentId(id)
+    setScanResult(null)
+    setTryOnImage(null)
+  }, [])
+
+  const loadSavedLooks = useCallback(async () => {
+    setSavedLooksLoading(true)
+    setSavedLooksNote(null)
+    try {
+      const data = await api<{ success?: boolean; looks?: SavedLook[] }>('/api/integrate/looks')
+      setSavedLooks(Array.isArray(data?.looks) ? data.looks : [])
+    } catch (e) {
+      setSavedLooks(null)
+      setSavedLooksNote(`Saved looks unavailable: ${errText(e)}`)
+    } finally {
+      setSavedLooksLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadSavedLooks()
+  }, [loadSavedLooks])
+
   // Build the wardrobe unit inside the chosen room whenever the home or the items change.
   useEffect(() => {
     if (!model || !wardrobeItems?.length || !rooms.length) return
@@ -140,8 +229,6 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
   useEffect(() => {
     wardrobeUnitRef.current?.select(selectedGarmentId)
-    setScanResult(null)
-    setTryOnImage(null)
   }, [selectedGarmentId, model, rooms, wardrobeItems, wardrobeRoomId])
 
   const selectedGarment = wardrobeItems?.find(i => i.item_id === selectedGarmentId) ?? null
@@ -466,7 +553,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         method: 'POST',
         body: JSON.stringify({ garment_image_url: garmentImage, category: first?.category === 'dress' ? 'dress' : 'top' }),
       })
-      toast(result?.url ? `TryOn image ready: ${result.url}` : 'TryOn returned no image')
+      if (!result?.url) return toast('TryOn returned no image')
+      if (first?.item_id) selectGarment(String(first.item_id))
+      setTryOnImage(result.url)
+      toast(`TryOn image ready: ${result.url}`)
     } catch (e) {
       toast('TryOn failed')
       console.error('TRYON ERROR:', e)
@@ -474,13 +564,20 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }
 
   const generateJewelleryDesign = async () => {
+    const design: JewelleryDesignParams = {
+      jewelry_type: 'ring', gemstone: 'diamond', metal: 'yellow gold', carat: 1, shape: 'round',
+    }
     try {
       const result = await api('/api/velaris/mesh', {
         method: 'POST',
-        body: JSON.stringify({ jewelry_type: 'ring', gemstone: 'diamond', metal: 'yellow gold', carat: 1.0, shape: 'round' }),
+        body: JSON.stringify(design),
       })
       if (result?.mesh_url) {
         setMeshUrl(result.mesh_url)
+        setJewelleryDesign({
+          ...design,
+          description: typeof result.description === 'string' ? result.description : 'ring',
+        })
         toast(`Jewellery design generated: ${result.description ?? 'ring'}`)
       } else {
         toast(`Design generation failed: ${result?.error || 'unknown error'}`)
@@ -491,7 +588,113 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
+  const currentLookItems = (): SavedLookItem[] => {
+    const items: SavedLookItem[] = []
+    if (selectedGarment) items.push({
+      kind: 'wya_garment',
+      item_id: selectedGarment.item_id,
+      name: selectedGarment.name,
+      category: selectedGarment.category,
+      color: selectedGarment.color,
+      fabric: selectedGarment.fabric,
+      brand: selectedGarment.brand,
+      image_url: selectedGarment.image_url,
+      wear_count: selectedGarment.wear_count,
+      price: selectedGarment.price,
+      sustainability_score: selectedGarment.sustainability_score,
+    })
+    if (scanResult) items.push({ kind: 'fabric_scan', classification: scanResult })
+    if (tryOnImage) items.push({
+      kind: 'tryon_preview',
+      url: tryOnImage,
+      category: selectedGarment ? garmentKind(selectedGarment.category) : undefined,
+    })
+    if (jewelleryDesign) items.push({ kind: 'velaris_design', ...jewelleryDesign })
+    return items
+  }
+
+  const saveCompleteLook = async () => {
+    if (!selectedGarment) return toast('Select a garment before saving a look')
+    const items = currentLookItems()
+    if (!items.length) return toast('Nothing to save in this look')
+    const name = lookName.trim() || `${selectedGarment.name ?? 'WYA'} look`
+    try {
+      await api('/api/integrate/save-look', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          garment_type: garmentKind(selectedGarment.category),
+          items,
+        }),
+      })
+      setLookName('')
+      toast(`Look saved: ${name}`)
+      await loadSavedLooks()
+    } catch (e) {
+      toast(`Look could not be saved: ${errText(e)}`)
+    }
+  }
+
+  const restoreSavedLook = async (look: SavedLook) => {
+    const garment = lookItem(look, 'wya_garment')
+    const scan = lookItem(look, 'fabric_scan')
+    const tryOn = lookItem(look, 'tryon_preview')
+    const design = designParamsFromItem(lookItem(look, 'velaris_design'))
+    const garmentId = garment?.item_id ? String(garment.item_id) : null
+    const garmentMatches = !!garmentId && (wardrobeItems ?? []).some(i => i.item_id === garmentId)
+    const notes: string[] = []
+
+    setSelectedGarmentId(garmentMatches ? garmentId : null)
+    setScanResult(scan?.classification && typeof scan.classification === 'object'
+      ? scan.classification as Record<string, unknown>
+      : null)
+    setTryOnImage(null)
+    setMeshUrl(undefined)
+    setJewelleryDesign(null)
+    if (!garmentId) notes.push('look has no garment')
+    else if (!garmentMatches) notes.push('saved garment is not in the current wardrobe')
+
+    if (typeof tryOn?.url === 'string' && tryOn.url) {
+      if (await previewAvailable(tryOn.url)) setTryOnImage(tryOn.url)
+      else notes.push('saved TryOn preview is no longer available')
+    }
+
+    if (design) {
+      try {
+        const result = await api('/api/velaris/mesh', {
+          method: 'POST',
+          body: JSON.stringify({
+            jewelry_type: design.jewelry_type,
+            gemstone: design.gemstone,
+            metal: design.metal,
+            carat: design.carat,
+            shape: design.shape,
+          }),
+        })
+        if (result?.mesh_url) {
+          setMeshUrl(result.mesh_url)
+          setJewelleryDesign(design)
+        } else {
+          notes.push(`jewellery mesh could not be regenerated: ${result?.error ?? 'no mesh returned'}`)
+        }
+      } catch (e) {
+        notes.push(`jewellery mesh could not be regenerated: ${errText(e)}`)
+      }
+    }
+
+    toast(notes.length ? `Look restored; ${notes.join('; ')}` : `Look restored: ${look.name}`)
+  }
+
   const interact = () => {
+    const station = nearestStation(playerRef.current.position, furnitureRef.current, 3)
+    if (station) {
+      switch (station.station.kind) {
+        case 'wardrobe': toast('Opening WYA Wardrobe...'); void browseWyaWardrobe(); break
+        case 'fitting-room': toast('Opening TryOn Fitting Room...'); void tryOnGarment(); break
+        case 'display case': toast('Opening VELARIS Jewellery Display...'); void generateJewelleryDesign(); break
+      }
+      return
+    }
     const near = nearestFurniture(playerRef.current.position, furnitureRef.current, 3)
     if (!near) {
       const door = portalsRef.current.find(p => p.walkable && p.transitional
@@ -502,9 +705,6 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
     const { item } = near
     switch (item.type) {
-      case 'wardrobe': toast('Opening wardrobe...'); void browseWyaWardrobe(); break
-      case 'fitting-room': toast('Opening fitting studio...'); void tryOnGarment(); break
-      case 'display case': toast('Opening jewellery studio...'); void generateJewelleryDesign(); break
       case 'lamp':
       case 'table':
         setSelectedFurnitureId(prev => (prev === item.id ? null : item.id))
@@ -614,7 +814,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
           <option value="cloudy">Cloudy</option>
           <option value="rain">Rain</option>
         </select>
-        {meshUrl && <button style={chip(false)} onClick={() => setMeshUrl(undefined)}>Clear jewellery</button>}
+        {meshUrl && <button style={chip(false)} onClick={() => { setMeshUrl(undefined); setJewelleryDesign(null) }}>Clear jewellery</button>}
       </div>
 
       <div style={{ position: 'relative', margin: '1rem 0' }}>
@@ -644,12 +844,13 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             uiOpen={hud.panel !== null}
             onBatteryChange={reportBattery}
             onHourChange={onHourChange}
-            onPickWardrobe={setSelectedGarmentId}
+            onPickWardrobe={selectGarment}
           />
         )}
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
+            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} />}
             <Hotbar
               selectedSlot={hud.selectedSlot}
               setSelectedSlot={hud.setSelectedSlot}
@@ -723,7 +924,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
           {wardrobeItems.length === 0 && <p style={{ color: '#94a3b8' }}>Your WYA wardrobe is empty. Add garments in WYA and they will hang here.</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
             {wardrobeItems.map(it => (
-              <button key={it.item_id} onClick={() => setSelectedGarmentId(selectedGarmentId === it.item_id ? null : it.item_id)}
+              <button key={it.item_id} onClick={() => selectGarment(selectedGarmentId === it.item_id ? null : it.item_id)}
                 style={chip(selectedGarmentId === it.item_id)}>
                 {it.name ?? 'Item'}
               </button>
@@ -739,7 +940,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
               <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 <button style={chip(false)} onClick={() => void scanGarment(selectedGarment)}>Classify fabric (WYA)</button>
                 <button style={chip(false)} onClick={() => void tryOnSelected(selectedGarment)}>Try on (TryOn)</button>
-                <button style={chip(false)} onClick={() => setSelectedGarmentId(null)}>Put back</button>
+                <button style={chip(false)} onClick={() => void generateJewelleryDesign()}>Generate jewellery (VELARIS)</button>
+                <button style={chip(false)} onClick={() => selectGarment(null)}>Put back</button>
               </div>
               {scanResult && <pre aria-label="Fabric classification" style={{ whiteSpace: 'pre-wrap', fontSize: '0.8rem', marginTop: 8 }}>{JSON.stringify(scanResult, null, 2)}</pre>}
               {tryOnImage && <img src={tryOnImage} alt="Try-on result" style={{ width: '100%', maxWidth: 320, borderRadius: 8, marginTop: 8 }} />}
@@ -750,6 +952,50 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
           )}
         </section>
       )}
+      <section aria-label="Saved looks" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid #475569', borderRadius: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong>Saved looks</strong>
+          <button aria-label="Refresh saved looks" style={chip(false)} onClick={() => void loadSavedLooks()}>Refresh</button>
+        </div>
+        <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+          <input
+            aria-label="Look name"
+            value={lookName}
+            disabled={!selectedGarment}
+            onChange={e => setLookName(e.target.value)}
+            placeholder={selectedGarment ? `${selectedGarment.name ?? 'WYA'} look` : 'Select a garment first'}
+            style={{ padding: '0.35rem 0.6rem', borderRadius: 6, border: '1px solid #475569', background: '#0f172a', color: '#e0e7ff' }}
+          />
+          <button
+            style={{ ...chip(!!selectedGarment), opacity: selectedGarment ? 1 : 0.5, cursor: selectedGarment ? 'pointer' : 'not-allowed' }}
+            disabled={!selectedGarment}
+            onClick={() => void saveCompleteLook()}
+          >
+            Save current look
+          </button>
+        </div>
+        {!selectedGarment && <small style={{ ...small, display: 'block', marginTop: 6 }}>Select a garment to save a look.</small>}
+        {savedLooksLoading && <p role="status" aria-label="Saved looks status" style={small}>Loading saved looks…</p>}
+        {savedLooksNote && <p role="note" style={{ color: '#fbbf24' }}>{savedLooksNote}</p>}
+        {!savedLooksLoading && savedLooks && savedLooks.length === 0 && (
+          <p style={{ color: '#94a3b8' }}>No saved looks yet. Save the current garment, scan, preview and jewellery as one look.</p>
+        )}
+        {savedLooks?.map(look => (
+          <div
+            key={`${look.look_id}-${look.created_at}`}
+            role="group"
+            aria-label={`Saved look ${look.name}`}
+            style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', marginTop: 8, padding: 8, background: '#0b1220', borderRadius: 8 }}
+          >
+            <div>
+              <strong>{look.name}</strong>
+              <div style={small}>{savedLookSummary(look)}</div>
+              <div style={{ ...small, color: '#64748b' }}>{look.created_at}</div>
+            </div>
+            <button style={chip(false)} onClick={() => void restoreSavedLook(look)}>Restore</button>
+          </div>
+        ))}
+      </section>
       {rooms.length > 0 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: '1rem' }}>
           {rooms.map((room, i) => {

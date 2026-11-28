@@ -40,6 +40,12 @@ htmlcov/
 # Frontend tooling
 .vite/
 coverage/
+*.tsbuildinfo
+
+# Generated test reports and artifacts
+test-results/
+playwright-report/
+blob-report/
 
 # Backup and temporary files
 *.backup

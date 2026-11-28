@@ -12,6 +12,29 @@ export interface FurnitureItem {
   rotatable: boolean
 }
 
+export type StationKind = 'wardrobe' | 'fitting-room' | 'display case'
+
+export interface StationInfo {
+  kind: StationKind
+  label: string
+}
+
+export interface StationTarget {
+  item: FurnitureItem
+  station: StationInfo
+  distance: number
+}
+
+export const STATION_DEFINITIONS: Record<StationKind, StationInfo> = {
+  wardrobe: { kind: 'wardrobe', label: 'WYA Wardrobe' },
+  'fitting-room': { kind: 'fitting-room', label: 'TryOn Fitting Room' },
+  'display case': { kind: 'display case', label: 'VELARIS Jewellery Display' },
+}
+
+export function stationForFurniture(item: FurnitureItem): StationInfo | null {
+  return STATION_DEFINITIONS[item.type as StationKind] ?? null
+}
+
 type Spec =
   | { shape: 'box'; size: [number, number, number]; color: number; rotatable?: boolean }
   | { shape: 'sphere'; radius: number; color: number; rotatable?: boolean }
@@ -111,6 +134,18 @@ export function nearestFurniture(
     if (d <= maxDistance && (!best || d < best.distance)) best = { item, distance: d }
   }
   return best
+}
+
+export function nearestStation(
+  position: THREE.Vector3,
+  items: FurnitureItem[],
+  maxDistance = 3,
+): StationTarget | null {
+  const stations = items.filter(item => stationForFurniture(item))
+  const near = nearestFurniture(position, stations, maxDistance)
+  if (!near) return null
+  const station = stationForFurniture(near.item)
+  return station ? { item: near.item, station, distance: near.distance } : null
 }
 
 export function disposeFurniture(items: FurnitureItem[]) {

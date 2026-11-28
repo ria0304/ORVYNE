@@ -8,9 +8,9 @@ These schemas define common types used across all integration adapters:
 
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -122,3 +122,89 @@ class RoomAssignment(BaseModel):
     room_name: str
     assigned_function: RoomFunction
     updated_at: Optional[str] = None  # ISO timestamp
+
+
+COMPLETE_LOOK_VERSION = 1
+GLB_DATA_URI_PREFIX = "data:model/"
+
+
+def reject_glb_data_uri(value: Any, path: str = "value") -> None:
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered.startswith(GLB_DATA_URI_PREFIX) or GLB_DATA_URI_PREFIX in lowered:
+            raise ValueError(f"{path} must not contain a raw GLB data URI")
+    elif isinstance(value, dict):
+        for key, nested in value.items():
+            reject_glb_data_uri(nested, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, nested in enumerate(value):
+            reject_glb_data_uri(nested, f"{path}[{index}]")
+
+
+class CompleteLookItem(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    kind: str = Field(default="other", max_length=64)
+    item_id: Optional[str] = Field(default=None, max_length=255)
+    name: Optional[str] = Field(default=None, max_length=255)
+    category: Optional[str] = Field(default=None, max_length=100)
+    image_url: Optional[str] = Field(default=None, max_length=4000)
+    url: Optional[str] = Field(default=None, max_length=4000)
+    color: Optional[str] = Field(default=None, max_length=100)
+    fabric: Optional[str] = Field(default=None, max_length=100)
+    brand: Optional[str] = Field(default=None, max_length=100)
+    avatar: Optional[str] = Field(default=None, max_length=100)
+    classification: Optional[dict[str, Any]] = None
+    metadata: Optional[dict[str, Any]] = None
+    jewelry_type: Optional[str] = Field(default=None, max_length=100)
+    gemstone: Optional[str] = Field(default=None, max_length=100)
+    metal: Optional[str] = Field(default=None, max_length=100)
+    carat: Optional[float] = Field(default=None, ge=0, le=100)
+    shape: Optional[str] = Field(default=None, max_length=100)
+    design_id: Optional[str] = Field(default=None, max_length=255)
+    description: Optional[str] = Field(default=None, max_length=2000)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_raw_glb(cls, values: Any) -> Any:
+        reject_glb_data_uri(values, "item")
+        return values
+
+
+class CompleteLookSaveBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    look_id: Optional[str] = Field(default=None, max_length=255)
+    name: Optional[str] = Field(default=None, max_length=255)
+    garment_type: str = Field(default="outfit", max_length=100)
+    items: list[Any] = Field(default_factory=list)
+    clothing_items: Optional[list[Any]] = None
+    jewellery_item: Optional[Any] = None
+    rating: Optional[int] = Field(default=None, ge=1, le=5)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_raw_glb(cls, values: Any) -> Any:
+        reject_glb_data_uri(values, "look")
+        return values
+
+
+class CompleteLookEnvelope(BaseModel):
+    version: int = Field(default=COMPLETE_LOOK_VERSION, ge=1)
+    look_id: str = Field(max_length=255)
+    items: list[Any] = Field(default_factory=list)
+
+
+class SavedCompleteLook(BaseModel):
+    look_id: str
+    name: str
+    garment_type: str
+    items: list[Any]
+    rating: Optional[int] = None
+    created_at: str
+    version: int = COMPLETE_LOOK_VERSION
+
+
+class CompleteLookListResponse(BaseModel):
+    success: bool
+    looks: list[SavedCompleteLook]

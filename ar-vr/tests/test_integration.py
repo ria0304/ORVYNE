@@ -7,13 +7,15 @@ approach.
 
 from __future__ import annotations
 
+import json
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from fastapi.testclient import TestClient
 
-from app.main import app
+from app.main import _parse_complete_look_saved, app
 
 import time as _time
 
@@ -190,6 +192,158 @@ class TestIntegrationEndpoints:
         data = response.json()
         assert data["success"] is True
         assert data["look_id"] == "look-001"
+
+        looks_response = auth_client.get("/api/integrate/looks")
+        assert looks_response.status_code == 200
+        looks = looks_response.json()["looks"]
+        legacy = next((look for look in looks if look["look_id"] == "look-001"), None)
+        assert legacy is not None
+        assert legacy["version"] == 1
+        assert any(item.get("kind") == "wya_garment" and item.get("value") == "Shirt" for item in legacy["items"])
+        assert any(item.get("kind") == "velaris_design" and item.get("value") == "Ring" for item in legacy["items"])
+
+    def test_save_and_list_versioned_complete_look(self):
+        look_id = f"look-versioned-{_time.time_ns()}"
+        payload = {
+            "look_id": look_id,
+            "name": "Phase 1 Look",
+            "garment_type": "outfit",
+            "rating": 5,
+            "items": [
+                {
+                    "kind": "wya_garment",
+                    "item_id": "wya-1",
+                    "name": "Linen Shirt",
+                    "category": "top",
+                    "image_url": "https://example.test/shirt.jpg",
+                    "color": "white",
+                    "fabric": "linen",
+                    "brand": "A",
+                },
+                {
+                    "kind": "fabric_scan",
+                    "classification": {"fabric": "linen", "pattern": "solid"},
+                },
+                {
+                    "kind": "tryon_preview",
+                    "url": "https://tryon.test/preview.png",
+                    "category": "top",
+                    "avatar": "feminine",
+                },
+                {
+                    "kind": "velaris_design",
+                    "design_id": "velaris-1",
+                    "jewelry_type": "ring",
+                    "gemstone": "diamond",
+                    "metal": "yellow gold",
+                    "carat": 1.0,
+                    "shape": "round",
+                    "description": "round diamond ring",
+                },
+            ],
+        }
+
+        response = auth_client.post("/api/integrate/save-look", json=payload)
+        assert response.status_code == 200, response.text
+        assert response.json()["look_id"] == look_id
+
+        looks_response = auth_client.get("/api/integrate/looks")
+        assert looks_response.status_code == 200
+        looks = looks_response.json()["looks"]
+        look = next(item for item in looks if item["look_id"] == look_id)
+        assert look["name"] == "Phase 1 Look"
+        assert look["garment_type"] == "outfit"
+        assert look["version"] == 1
+        assert look["rating"] == 5
+        assert len(look["items"]) == 4
+        assert look["items"][0]["item_id"] == "wya-1"
+        assert look["items"][2]["url"].endswith("preview.png")
+        assert look["items"][3]["jewelry_type"] == "ring"
+        assert "mesh_url" not in json.dumps(look["items"])
+
+    def test_complete_look_raw_glb_data_uri_is_rejected(self):
+        look_id = f"look-glb-{_time.time_ns()}"
+        response = auth_client.post(
+            "/api/integrate/save-look",
+            json={
+                "look_id": look_id,
+                "items": [
+                    {
+                        "kind": "velaris_design",
+                        "jewelry_type": "ring",
+                        "mesh_url": "data:model/gltf-binary;base64,AAA",
+                    }
+                ],
+            },
+        )
+        assert response.status_code == 422
+        assert "raw GLB data URI" in response.text
+
+        looks_response = auth_client.get("/api/integrate/looks")
+        assert looks_response.status_code == 200
+        assert all(look["look_id"] != look_id for look in looks_response.json()["looks"])
+
+    def test_complete_look_user_isolation(self):
+        private_look_id = f"look-private-{_time.time_ns()}"
+        other_look_id = f"look-other-{_time.time_ns()}"
+
+        private_response = auth_client.post(
+            "/api/integrate/save-look",
+            json={
+                "look_id": private_look_id,
+                "name": "Private Look",
+                "items": [{"kind": "wya_garment", "item_id": "private-garment"}],
+            },
+        )
+        assert private_response.status_code == 200, private_response.text
+
+        other_response = two_user_client.post(
+            "/api/integrate/save-look",
+            json={
+                "look_id": other_look_id,
+                "name": "Other Look",
+                "items": [{"kind": "wya_garment", "item_id": "other-garment"}],
+            },
+        )
+        assert other_response.status_code == 200, other_response.text
+
+        user_a_looks = auth_client.get("/api/integrate/looks", params={"user_id": "user-456"})
+        assert user_a_looks.status_code == 200
+        user_a_ids = [look["look_id"] for look in user_a_looks.json()["looks"]]
+        assert private_look_id in user_a_ids
+        assert other_look_id not in user_a_ids
+
+        user_b_looks = two_user_client.get("/api/integrate/looks", params={"user_id": "user-123"})
+        assert user_b_looks.status_code == 200
+        user_b_ids = [look["look_id"] for look in user_b_looks.json()["looks"]]
+        assert other_look_id in user_b_ids
+        assert private_look_id not in user_b_ids
+
+    def test_legacy_stored_complete_look_list_is_parsed(self):
+        legacy = SimpleNamespace(
+            id=99,
+            outfit_name="Saved Look - look-legacy-list",
+            garment_type="outfit",
+            items_json=json.dumps(["Shirt", "Ring"]),
+            rating=None,
+            created_at=None,
+        )
+        parsed = _parse_complete_look_saved(legacy)
+        assert parsed["look_id"] == "look-legacy-list"
+        assert parsed["version"] == 1
+        assert parsed["items"] == ["Shirt", "Ring"]
+
+        malformed = SimpleNamespace(
+            id=100,
+            outfit_name="Saved Look - look-legacy-malformed",
+            garment_type="outfit",
+            items_json="{not json",
+            rating=None,
+            created_at=None,
+        )
+        parsed_malformed = _parse_complete_look_saved(malformed)
+        assert parsed_malformed["look_id"] == "look-legacy-malformed"
+        assert parsed_malformed["items"] == []
 
 
 # ── Service import tests ──────────────────────────────────────────────────────

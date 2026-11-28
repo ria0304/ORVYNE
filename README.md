@@ -13,178 +13,39 @@
 
 </div>
 
-ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds your wardrobe, a fitting room, a jewellery studio and an AI stylist. Five independent projects do the work; the `ar-vr/` gateway is the hub that is meant to connect them.
+ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Read this first — what is real today**
->
-> | Works today (as standalone projects) | Not working / not built yet |
-> |---|---|
-> | Floor plan → 3D dollhouse (Batisse) | Integrated 3D experience in a real browser (no browser test run yet) |
-> | Wardrobe AI and outfit scoring (WYA) | Room navigation and Luna state in the gateway (routes return `500`) |
-> | Gateway 3D jewellery mesh (`/api/velaris/mesh`, verified live) | WYA and TryOn through the gateway (not yet run live) |
-> | Jewellery design, CAD, PDF, DXF (Velaris) | Saving a complete look, room assignments (stubs, nothing persisted) |
-> | Chat styling over WYA (Luna) | One sign-in across projects, AR / VR |
->
-> **Audit update 2026-11-24.** The `ar-vr` gateway passes 85 pytest tests, its health check now reports real service status, the mesh route returns valid GLB, and the frontend type-checks and builds. Still unverified: WYA and TryOn adapters against live services, browser (Playwright) tests, and persistence across a live restart. The tables below were first written against an older snapshot; rows not mentioned in the audit have not been re-checked.
+> **Current state.** N.4 walkable doors and persistent room navigation remain complete, and N.5 “Cross-System Stations and Complete-Look Workflows” is complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations; complete looks can be saved, listed and restored per signed-in user. WYA, TryOn, VELARIS and Luna are integrated through gateway routes, but their live availability still depends on those downstream services running locally or being reachable remotely.
 
 ---
 
 ## Contents
 
-- [The Problem](#the-problem)
-- [The Solution](#the-solution)
-- [Core User Flow](#core-user-flow)
-- [The Five Technologies](#the-five-technologies)
-- [The Integration Layer](#the-integration-layer-ar-vr)
+- [The vision](#the-vision)
 - [Architecture](#architecture)
-- [Tech Stack](#tech-stack)
-- [Project Structure](#project-structure)
-- [Quick Start](#quick-start)
-- [Verify the Gateway](#verify-the-gateway)
-- [Common Issues](#common-issues)
-- [Environment Variables](#environment-variables-ar-vr)
-- [Status](#status)
-- [Known Limitations](#known-limitations)
+- [What works now](#what-works-now)
+- [Project structure](#project-structure)
+- [Quick start](#quick-start)
+- [Gateway API overview](#gateway-api-overview)
+- [Persistence model](#persistence-model)
+- [Tests](#tests)
+- [Repository hygiene](#repository-hygiene)
+- [Known limitations](#known-limitations)
 - [Roadmap](#roadmap)
 - [License](#license)
 
 ---
 
-## The Problem
+## The vision
 
-Online fashion and jewellery shopping happens in disconnected tools, inside generic virtual malls that know nothing about the person using them.
+1. Create a virtual home by uploading a real floor plan.
+2. Walk through rooms with keyboard and mouse.
+3. Open a 3D wardrobe backed by the user's WYA account.
+4. Try on garments using image-based TryOn previews.
+5. Design or display jewellery through VELARIS-backed routes and gateway-generated GLB meshes.
+6. Get styling help from Luna, backed by WYA's Luna chat.
 
-- **Customers** keep their wardrobe in one app, outfit inspiration in another, try-on in a third and custom jewellery in a fourth. None share context, and none feel like *their* space.
-- **Builders** of those tools have the opposite problem: each product is useful alone, but nothing ties them into one journey a user can walk through.
-
-## The Solution
-
-Instead of a generic virtual mall, every ORVYNE user gets a personal virtual space.
-
-1. **Create your virtual home.** Upload your real floor plan. Batisse generates a 3D version.
-2. **Enter your home.** Walk through your rooms with keyboard and mouse.
-3. **Explore your wardrobe.** WYA brings your real wardrobe in and helps you discover outfits.
-4. **Try on clothes.** TryOn generates virtual clothing previews.
-5. **Design jewellery.** Visit your own jewellery boutique, powered by Velaris.
-6. **Get styling help.** Luna Stylist suggests outfit combinations using your wardrobe.
-
-The `ar-vr` backend is designed to coordinate all of it through each project's REST API. No code is duplicated and no databases are merged. Steps 2–6 inside one unified 3D home are the target, not the current state; today each step works only in its own project.
-
-## Core User Flow
-
-```
-Sign up
-   ↓
-Upload floor plan (JPG / PNG / PDF)
-   ↓
-Batisse: plan → walls, rooms, openings → validated geometry → GLB
-   ↓
-Virtual home: rooms assigned a function (bedroom, study, storage …)
-   ↓
- ┌───────────────┬────────────────┬──────────────────┬──────────────────┐
- ↓               ↓                ↓                  ↓
-Wardrobe room   Fitting room     Jewellery boutique  Luna Stylist
-WYA closet,     TryOn outfit     Velaris text /      Conversational
-outfit scoring  previews         sketch / photo →    styling over WYA
-                                 design + spec       wardrobe context
-   ↓
-Complete look (clothing + jewellery)
-```
-
----
-
-## The Five Technologies
-
-| # | Project | Role | What it does |
-|---|---|---|---|
-| 1 | **Batisse** | Virtual home | Converts uploaded floor plans into 3D house geometry |
-| 2 | **WYA** | Wardrobe intelligence | Clothing management, outfit recommendations, colour analysis, personal style |
-| 3 | **TryOn** | Virtual fitting room | Previews of how clothing may look on a person |
-| 4 | **Velaris** | Jewellery studio | Personalised jewellery designs from creative inspiration |
-| 5 | **Luna Stylist** | AI fashion companion | Conversational styling using WYA wardrobe context |
-
-<details>
-<summary><b>1 — Batisse: floor plan → 3D home</b></summary>
-
-FastAPI + SQLAlchemy backend with a classical CV pipeline: OpenCV / PyMuPDF preprocessing (resize, deskew, perspective correction), wall / room / opening detection with per-element confidence, Tesseract OCR for room labels and dimensions, and a Shapely geometry builder (shared walls, T-junctions, footprint, validation). Scale is proposed from labels but never auto-applied: the user confirms it with a two-point reference. The frontend is React 19 + `@react-three/fiber` with a dollhouse viewer, 2D plan editor (undo/redo) and 2D↔3D selection sync. Geometry exports to GLB.
-</details>
-
-<details>
-<summary><b>2 — WYA: wardrobe intelligence</b></summary>
-
-Full-stack fashion AI app: FastAPI backend, React + TypeScript frontend, FashionCLIP embeddings, colour matching, style profiling, outfit generation, gap analysis, weather-aware outfits and a sustainability score. Deployed on AWS (CloudFront + S3 + EC2). Screenshots live in `WYA-Whats-Your-Aesthetic-main/screenshots/`.
-</details>
-
-<details>
-<summary><b>3 — TryOn: virtual fitting room</b></summary>
-
-Turns any clothing screenshot into a transparent garment cutout, fits it to a 3D mannequin (React Three Fiber), and lets users build, save and compare outfits. An optional local CatVTON pipeline produces photorealistic renders. **The pipeline is image-based: no 3D cloth simulation, no avatar rigging.**
-</details>
-
-<details>
-<summary><b>4 — Velaris: jewellery studio</b></summary>
-
-Turns text, sketches or inspiration photos into a jeweller-ready spec sheet, parametric CAD views (7 jewellery types), realistic previews, a cost breakdown, a PDF and a 2D DXF. A multi-model OpenRouter fallback chain drives generation; four optional deep learning modules (type, style, gemstone, similarity) fail soft. **Velaris output is 2D: it produces no 3D jewellery meshes.** The gateway has its own experimental mesh route; see [Known Limitations](#known-limitations).
-</details>
-
-<details>
-<summary><b>5 — Luna Stylist: AI fashion companion</b></summary>
-
-Chat interface over WYA's API. Intent classification plus smart replies, with outfit cards and a wardrobe panel synced from the user's WYA account. The server runs on its own port (8001 in its own docs and Docker setup).
-</details>
-
----
-
-## The Integration Layer (`ar-vr/`)
-
-`ar-vr/` is the main code of ORVYNE: a FastAPI gateway plus a React / Three.js frontend. The gateway
-
-- **Proxies** requests to Batisse, WYA, TryOn, Velaris and (for Luna chat) WYA through one API
-- **Adapts** each project through a dedicated `httpx` async service class that reads its base URL from `config.py`
-- **Shares schemas**: `UserReference`, `RoomMetadata`, `ScaleInfo`, `AssetReference`, `RoomAssignment`
-- **Defines a coordination DB** (`arvr_integration.db`, SQLite) with six tables: `integration_metadata`, `users`, `room_saves`, `outfit_saves`, `design_saves`, `luna_state`. Created on startup. No working route writes to them yet
-- **Leaves the originals alone**: each project keeps its own code, API and database
-
-### Integration endpoints
-
-Results below come from calling every route with **no downstream project running**, plus reading the code for what would happen with them running.
-
-Legend: ✅ delegates to the downstream project, returns a mapped error if it is down · 🟡 stub (returns `success: true`, stores nothing) · 🔴 broken (`500`, or wrong behaviour even with downstream up)
-
-| | Method | Endpoint | Behaviour |
-|---|---|---|---|
-| ✅ | `GET` | `/api/health` | Real per-service ping results; overall `ok` / `degraded` / `down` |
-| ✅ | `POST` | `/api/batisse/upload` | Batisse `POST /api/projects` (JSON body only, no file upload) |
-| ✅ | `GET` | `/api/batisse/projects/{id}/geometry` | Batisse validated geometry |
-| ✅ | `POST` | `/api/batisse/projects/{id}/geometry/export-glb` | Batisse GLB export |
-| 🟡 | `POST` | `/api/batisse/projects/{id}/geometry/scale-reference` | Placeholder, does not call Batisse |
-| 🔴 | `POST` | `/api/batisse/rooms` | `500`: invalid relative import |
-| 🟡 | `DELETE` | `/api/batisse/rooms/{room_id}` | Returns success, deletes nothing |
-| 🔴 | `PUT` | `/api/batisse/rooms/{room_id}/dimensions` | Always returns `success: false` (bad import, and it posts to Batisse's project-create route) |
-| 🔴 | `POST` | `/api/batisse/rooms/connect` | Always returns `success: false` (bad import), would persist nothing anyway |
-| 🟡 | `POST` | `/api/navigation/set-position/{user_id}` | `500`: `get_db_session`, `Users`, `RoomSaves` not imported |
-| 🟡 | `POST` | `/api/navigation/set-room/{user_id}/{room_id}` | `500`: same missing imports |
-| 🟡 | `GET` | `/api/navigation/get-position/{user_id}` | `500`: same missing imports |
-| 🟡 | `POST` | `/api/room/interact/{user_id}/{room_id}/{action}` | Echoes the action |
-| 🟡 | `POST` | `/api/room/door/open/{user_id}/{from_room}/{to_room}` | Echoes the request |
-| 🟡 | `POST` | `/api/room/window/toggle/{user_id}/{room_id}` | Echoes the request |
-| 🔴 | `POST` | `/api/wardrobe/browse?user_id=` | WYA `GET /api/user/wardrobe`. `500` when WYA is down; `user_id` is a **query** parameter |
-| 🔴 | `POST` | `/api/wardrobe/outfit-recommendations?user_id=` | WYA `GET /api/ai/outfit-score`. `500` when WYA is down; query parameters only |
-| 🔴 | `POST` | `/api/tryon/generate` | TryOn `POST /api/tryon`. Takes **query** parameters (`garment_image_url`, `avatar_params`, `user_id`), so a JSON body returns `422` |
-| 🔴 | `GET` | `/api/tryon/status` | Always returns `unhealthy / initializing`: the adapter method references an undefined `user_id`, and the route swallows the error |
-| ✅ | `POST` | `/api/jewellery/generate-design` | Velaris `POST /api/generate-design` |
-| 🟡 | `GET` | `/api/jewellery/designs` | Velaris `GET /api/trends` (trend data, not saved designs) |
-| ✅ | `POST` | `/api/velaris/mesh` | Builds a valid GLB locally; `422` for invalid type, `502` if the design call fails |
-| ✅ | `POST` | `/api/luna/chat` | JSON body `{message, intent, wya_token}`, ORVYNE auth required; forwards to WYA `POST /api/luna/chat` with a Bearer header. `400` without `wya_token`, `401` if WYA rejects it, `502` if WYA is down. Token is never sent in the URL |
-| 🟡 | `GET` | `/api/luna/state/get_state` | `500`: `get_db_session`, `LunaState`, `USER_ID` undefined |
-| 🟡 | `POST` | `/api/luna/state/toggle_following` | `500`: same |
-| 🟡 | `POST` | `/api/luna/state/set_expression` | `500`: same (form field `expression`) |
-| 🟡 | `POST` | `/api/integrate/assign-room-function` | Echoes the assignment, no persistence |
-| 🟡 | `POST` | `/api/integrate/save-look` | Echoes a look id, no persistence |
-
-Tally not recomputed in the 2026-11-24 audit. Rows changed to 🟡 are covered by pytest only; ✅ rows marked "verified" were run live.
-
-Room functions: `bedroom`, `living_room`, `kitchen`, `bathroom`, `dining_room`, `storage`, `spare_bedroom`, `study`, `balcony`, `hallway`, `other`.
+The original projects keep their own databases, APIs and business logic. ORVYNE does not merge them; the `ar-vr` gateway coordinates them behind one ORVYNE account.
 
 ---
 
@@ -192,344 +53,295 @@ Room functions: `bedroom`, `living_room`, `kitchen`, `bathroom`, `dining_room`, 
 
 ```mermaid
 flowchart LR
-    A["🌐 Browser<br/>User"]:::gray
-    B["🏠 ar-vr/frontend<br/>React + Three.js<br/>(builds; browser-untested)"]:::teal
-    C["🔗 ar-vr Gateway<br/>FastAPI :8001"]:::purple
-    D["🗄️ SQLite<br/>arvr_integration.db"]:::gray
-    E["🏗️ Batisse<br/>floor plan → 3D"]:::blue
-    F["👗 WYA<br/>wardrobe intelligence"]:::amber
-    G["🪞 TryOn<br/>fitting room"]:::green
-    H["💎 Velaris<br/>jewellery studio"]:::green
-    I["🌙 Luna Stylist<br/>AI companion"]:::amber
-
-    A --> B
-    B -->|"/api/*"| C
-    C --> D
-    C --> E
-    C --> F
-    C --> G
-    C --> H
-    C -->|"/api/luna/chat"| F
-    I -->|"wardrobe context"| F
-
-    classDef gray   fill:#e8e6e1,stroke:#9c9a92,color:#2C2C2A
-    classDef teal   fill:#E1F5EE,stroke:#0F6E56,color:#085041
-    classDef blue   fill:#E6F1FB,stroke:#185FA5,color:#0C447C
-    classDef amber  fill:#FAEEDA,stroke:#854F0B,color:#633806
-    classDef purple fill:#EEEDFE,stroke:#534AB7,color:#26215C
-    classDef green  fill:#EAF3DE,stroke:#3B6D11,color:#173404
+    A["Browser<br/>ar-vr/frontend"] --> B["Gateway<br/>ar-vr/backend :8001"]
+    B --> C["BATISSE<br/>floor plan to geometry"]
+    B --> D["WYA<br/>wardrobe and outfits"]
+    B --> E["TryOn<br/>image-based previews"]
+    B --> F["VELARIS<br/>jewellery design"]
+    B --> G["WYA Luna router<br/>chat and styling"]
+    B --> H["Coordination DB<br/>arvr_integration.db"]
 ```
 
-Solid arrows exist in code, though many of those routes are stubs or broken (see the endpoint table). The gateway's `/api/luna/chat` talks to WYA's Luna router; the standalone Luna server is not called by the gateway.
+- **Frontend:** React 19, React Router, Three.js, Vite.
+- **Gateway:** FastAPI, httpx adapters, JWT auth, SQLAlchemy coordination database.
+- **3D home:** BATISSE validated geometry is converted into walls, colliders, room polygons, walkable openings and an in-world furniture layer.
+- **Downstream projects:** independent FastAPI/React applications with their own storage.
 
 ---
 
-## Tech Stack
+## What works now
 
-| Layer | Technologies |
-|---|---|
-| **Gateway (`ar-vr/backend`)** | FastAPI, Uvicorn, Pydantic, `httpx`, SQLAlchemy + SQLite (PostgreSQL via `DATABASE_URL`), `python-dotenv`, `trimesh` + `numpy` (3D mesh route), `python-multipart` (form route). `slowapi` is listed but not wired |
-| **Gateway frontend (`ar-vr/frontend`)** | React 19, `react-router-dom` 7, Three.js (`OrbitControls`, `GLTFLoader`), Vite. A single 1,383-line `App.tsx` with five pages (Batisse, Wardrobe, TryOn, Jewellery, Luna) |
-| **Project frontends** | React + TypeScript + Vite, Tailwind CSS, Three.js / `@react-three/fiber` / `@react-three/drei` (Batisse, TryOn), Zustand (Batisse) |
-| **Project backends** | FastAPI across all five. OpenCV, Shapely, PyMuPDF, Tesseract (Batisse) · FashionCLIP, AWS SageMaker (WYA) · rembg, MediaPipe, CatVTON (TryOn) · OpenRouter fallback chain, PyTorch, ultralytics, CLIP, ReportLab, `ezdxf` (Velaris) |
+### Unified authentication
+- `POST /api/auth/register` creates the only ORVYNE account and links WYA/TryOn where possible.
+- `POST /api/auth/login` signs in and refreshes missing downstream links.
+- `GET /api/auth/me` reports user identity and link status.
+- `POST /api/auth/logout` drops stored downstream sessions.
+- The frontend stores the ORVYNE token and restores the session on reload.
+- `401` responses sign the user out.
+
+### BATISSE 3D home and walkable navigation
+- Floor plan upload, scale confirmation and validated geometry generation.
+- Room polygons and walls come from BATISSE; `needs_review` geometry is not silently trusted.
+- Wall collision blocks movement; walkable openings connect rooms with a short cooldown.
+- Room is derived from restored XYZ coordinates, not blindly copied from stale saved metadata.
+- A corrected room is saved immediately when the persisted room disagrees with the coordinates.
+- Minimap, F3 coordinates, first/third-person camera and walk mode are available.
+
+### Persistent state
+- Player position, rotation and current room: `/api/navigation/state`.
+- Furniture placements: `/api/furniture/save` and `/api/furniture/restore`.
+- Room functions: `/api/integrate/room-assignments`, assign and delete routes.
+- Complete look save/list: `POST /api/integrate/save-look` and `GET /api/integrate/looks`.
+- Luna state: get/set/follow/expression routes.
+- All state is scoped to the signed-in ORVYNE user.
+
+### WYA 3D wardrobe
+- The user's WYA garments are loaded through the gateway.
+- Garments hang on hangers or sit on shelves in a generated wardrobe unit.
+- The wardrobe room can be chosen explicitly with “Use the selected room as my wardrobe room”.
+- Selecting a garment shows garment details, WYA fabric classification and TryOn results.
+- The wardrobe survives reload and follows the saved room assignment.
+
+### TryOn
+- Wardrobe garment images can be sent to the gateway's TryOn route.
+- Results are image-based previews, shown in the wardrobe panel.
+- The gateway maps downstream failures to honest HTTP errors instead of fake success.
+
+### VELARIS jewellery
+- Design generation and trends are proxied through `/api/jewellery/*`.
+- `/api/velaris/mesh` generates a parametric GLB for ring, necklace, pendant, earrings or bracelet.
+- Generated jewellery can be displayed in the 3D home.
+
+### Integrated stations
+- `wardrobe`, `fitting-room` and `display case` furniture expose a contextual `E` prompt within a 3 m interaction range.
+- The prompt is hidden while an inventory, dialog or pause panel blocks movement and when walk mode is exited.
+- Wardrobe stations open the WYA-backed wardrobe; fitting-room stations start the existing garment/TryOn flow; display-case stations regenerate and display VELARIS jewellery meshes.
+- Non-station furniture keeps its existing selection/rotation behaviour.
+
+### Complete look save and restore
+- The signed-in user can save a garment alone or combine it with a WYA fabric classification, a TryOn preview and VELARIS design parameters.
+- Looks are stored as versioned envelopes through the authenticated gateway; user identity comes from the ORVYNE JWT, not from a query string or request body.
+- Saved looks are listed per user with `look_id`, `name`, `garment_type`, `items`, `rating`, `created_at` and `version`.
+- Restoring a look reselects the garment, reapplies scan/preview metadata and regenerates the jewellery mesh from saved design parameters.
+- Raw `data:model/…` GLB payloads are rejected; restored meshes are regenerated through `/api/velaris/mesh` and failures are reported honestly.
+
+### Luna companion
+- Luna appears as an in-world companion with expression, following, battery and command state.
+- Chat is proxied through `/api/luna/chat` to WYA's Luna router.
+- The frontend includes HUD controls and command handling.
 
 ---
 
-## Project Structure
+## Project structure
 
-```
+```text
 ORVYNE/
-├── ar-vr/                  # ★ Integration layer (gateway + frontend)
-│   ├── backend/app/        #   main.py, config.py, database.py, schemas.py, services/
-│   ├── frontend/           #   Vite + React + Three.js app (type-checks and builds)
-│   └── tests/              #   test_integration.py (23 tests, weak assertions)
-├── batisse/                # Floor plan → 3D dollhouse
-├── WYA-Whats-Your-Aesthetic-main/   # Wardrobe intelligence
-├── TryOn-main/             # Virtual fitting room
-├── Velaris-From-Inspiration-to-Jewellery-Design-main/   # Jewellery studio
-└── luna-stylist-main/      # AI fashion companion
+├── ar-vr/                  # gateway + unified frontend
+│   ├── backend/app/        # FastAPI app, auth, adapters, coordination DB
+│   ├── frontend/
+│   │   ├── src/            # React app, Three.js scene, portal/spatial logic, unit tests
+│   │   └── tests/e2e/      # Playwright browser tests and fixtures
+│   └── tests/              # gateway pytest suite
+├── batisse/                # floor plan to validated 3D geometry
+├── WYA-Whats-Your-Aesthetic-main/   # wardrobe intelligence
+├── TryOn-main/             # image-based virtual fitting room
+├── Velaris-From-Inspiration-to-Jewellery-Design-main/   # jewellery studio
+└── luna-stylist-main/      # standalone Luna Stylist project
 ```
 
-Each folder has its own README with project-level detail. `ar-vr/README.md` covers the gateway in depth.
+Key implementation files:
+- `ar-vr/frontend/src/lib/portal.ts` — room polygons, portals, crossing detection.
+- `ar-vr/frontend/src/lib/scene.ts` — converts BATISSE geometry into scene data.
+- `ar-vr/frontend/src/pages/BatissePage.tsx` — home, walk mode, persistence and integrated stations.
+- `ar-vr/frontend/src/components/ThreeViewer.tsx` — renderer and runtime crossing detection.
+- `ar-vr/backend/app/main.py` — gateway routes.
+- `ar-vr/backend/app/auth.py` — unified account and downstream linking.
 
 ---
 
-## Quick Start
+## Quick start
 
-Each project is its own service. Start only what you need, then the gateway.
+Each project remains its own service. Start the downstream services you need, then start the gateway and frontend.
 
-**Prerequisites:** Python 3.10+ (3.12 used for the checks in this README), Node.js 18+, and the Tesseract OCR binary (Batisse only).
+### Port map
 
-### 1. Pick a port map
+| Service | Backend | Frontend |
+|---|---:|---:|
+| `ar-vr` gateway | 8001 | 5173 |
+| BATISSE | 9001 | optional |
+| WYA | 9002 | optional |
+| TryOn | 9003 | optional |
+| VELARIS | 9004 | optional |
+| Luna standalone | 8002 | optional |
 
-All project backends default to port `8000`, so they collide. Use this map throughout:
+These backend ports match the gateway defaults in `ar-vr/backend/app/config.py`. `env.example` contains placeholder `8000` URLs; edit them before running multiple services.
 
-| Service | Backend port | Frontend port |
-|---|---|---|
-| `ar-vr` gateway | 8001 | 2000 |
-| Batisse | 8010 | 5173 |
-| WYA | 8020 | 3000 |
-| TryOn | 8030 | 3002 |
-| Velaris | 3000 (see note) | 5173 |
-| Luna (optional) | 8002 | Vite default |
-
-> **Port notes.**
-> - The gateway is on `8001` because `ar-vr/frontend` defaults to `http://127.0.0.1:8001` and its CORS list is built around that. Luna's own docs also use `8001`, so run Luna on `8002` locally and set `VITE_LUNA_API_URL` accordingly.
-> - Batisse and Velaris frontends both default to `5173`, and WYA and Velaris's backend both want `3000`. Run only one of each pair at a time, or pass `--port` to Vite / Uvicorn. Velaris's Vite dev server proxies `/api` to `http://localhost:3000`, so if you move the Velaris backend, edit that proxy.
-> - **Batisse proxy.** `batisse/frontend/vite.config.ts` proxies `/api` to `127.0.0.1:8000`. If you run the Batisse backend on `8010`, edit that proxy target.
-
-### 2. Clone
-
-```bash
-git clone https://github.com/ria0304/ORVYNE.git
-cd ORVYNE
-```
-
-### 3. Start the project backends (one terminal each)
-
-```bash
-# Batisse
-cd batisse/backend && pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8010
-
-# WYA
-cd WYA-Whats-Your-Aesthetic-main && pip install -r requirements.txt
-uvicorn main:app --reload --port 8020
-
-# TryOn
-cd TryOn-main/backend && pip install -r requirements.txt
-uvicorn main:app --reload --port 8030
-
-# Velaris
-cd Velaris-From-Inspiration-to-Jewellery-Design-main && pip install -r requirements.txt
-cp .env.example .env     # add OPENROUTER_API_KEY
-uvicorn main:app --reload --port 3000
-
-# Luna (optional)
-cd luna-stylist-main/server && pip install -r requirements.txt
-uvicorn main:app --reload --port 8002
-```
-
-### 4. Configure and start the gateway
+### Gateway configuration
 
 ```bash
 cd ar-vr/backend
-pip install -r requirements.txt
-pip install -r ar-vr/backend/requirements.txt
 cp env.example .env
 ```
 
-Edit `ar-vr/backend/.env` so the service URLs match the port map. `env.example` ships with all four URLs set to `:8000`, which collides:
+Set these values for the port map above:
 
 ```env
-BATISSE_BASE_URL=http://127.0.0.1:8010
-WYA_BASE_URL=http://127.0.0.1:8020
-TRYON_BASE_URL=http://127.0.0.1:8030
-VELARIS_BASE_URL=http://127.0.0.1:3000
-INTEGRATION_JWT_SECRET=change-me
-CORS_ORIGINS=http://localhost:2000,http://127.0.0.1:2000
+BATISSE_BASE_URL=http://127.0.0.1:9001
+WYA_BASE_URL=http://127.0.0.1:9002
+TRYON_BASE_URL=http://127.0.0.1:9003
+VELARIS_BASE_URL=http://127.0.0.1:9004
+INTEGRATION_JWT_SECRET=replace-with-a-real-secret
+DATABASE_URL=sqlite:///./arvr_integration.db
+CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
+
+Start the gateway from `ar-vr/backend`:
 
 ```bash
 uvicorn app.main:app --reload --port 8001
 ```
 
-Open the API docs at <http://localhost:8001/docs>. The adapters read the `*_BASE_URL` values from `config.py`, so the `.env` above takes effect.
+API docs: <http://127.0.0.1:8001/docs>
 
-### 5. Run a project frontend
+Start the unified frontend from `ar-vr/frontend`:
 
 ```bash
-cd batisse/frontend && npm install && npm run dev                                   # floor plan → 3D
-cd WYA-Whats-Your-Aesthetic-main && npm install && npm run dev                      # wardrobe
-cd TryOn-main && npm install && npm run dev                                         # fitting room
-cd Velaris-From-Inspiration-to-Jewellery-Design-main && npm install && npm run dev  # jewellery
-cd luna-stylist-main && npm install && npm run dev                                  # Luna chat
+npm install
+npm run dev -- --host 127.0.0.1
 ```
 
-The `ar-vr/frontend` is left out of this list: it builds, but has not been exercised in a browser yet.
+Open <http://127.0.0.1:5173>. The Vite dev server uses port 5173 with `strictPort`.
+
+### Downstream services
+
+Follow each project's own README for dependencies and data setup. Typical local backend ports:
+
+```bash
+# from batisse/backend
+uvicorn app.main:app --reload --port 9001
+
+# from WYA-Whats-Your-Aesthetic-main
+uvicorn main:app --reload --port 9002
+
+# from TryOn-main/backend
+uvicorn main:app --reload --port 9003
+
+# from Velaris-From-Inspiration-to-Jewellery-Design-main
+uvicorn main:app --reload --port 9004
+
+# optional standalone Luna
+cd luna-stylist-main/server
+uvicorn main:app --reload --port 8002
+```
+
+The gateway's Luna chat route uses WYA's Luna router; the separate Luna server is not required for that route.
 
 ---
 
-## Verify the Gateway
+## Gateway API overview
 
-```bash
-curl http://localhost:8001/api/health
-```
-
-Expect `status` `ok` only when all four services respond. With some projects stopped you get `degraded` and `unreachable` for those services; with none running, `down`.
-
-A call that does reach a downstream project:
-
-```bash
-curl -X POST http://localhost:8001/api/jewellery/generate-design \
-  -H "Content-Type: application/json" \
-  -d '{
-    "prompt": "A simple emerald ring with gold band",
-    "inputType": "text",
-    "style": "Contemporary Minimalist",
-    "budget": "Balanced"
-  }'
-```
-
-With Velaris down this returns `{"error": "VELARIS backend unavailable in test environment"}` with HTTP `200`.
-
-**Run the tests**
-
-```bash
-pip install pytest
-cd ar-vr/backend && PYTHONPATH=. python -m pytest ../tests/
-```
-
-Result in the 2026-11-24 audit with dependencies installed and no downstream services started: **85 passed, 0 failed.**
-
----
-
-## Common Issues
-
-| Problem | Fix |
+| Area | Endpoints |
 |---|---|
-| `ModuleNotFoundError: trimesh` (or `numpy`, `python-multipart`, `jwt`) when starting the gateway | `pip install -r ar-vr/backend/requirements.txt` (fixed: the file is now a valid requirements list) |
-| Services all fail to respond | Batisse, WYA and TryOn default to `:8000`. Give each its own port and set the matching `*_BASE_URL` in `ar-vr/backend/.env` |
-| Batisse frontend cannot reach its backend | Its Vite proxy targets `127.0.0.1:8000`. Change it if the backend runs elsewhere |
-| `/api/health` shows `unreachable` for every service | Known bug. `main.py` never imports `get_*_service` at module level, so the route raises `NameError` and the `except` marks everything unreachable. Even once imported, adapter `ping()` methods return `False` instead of raising and the route ignores the return value |
-| `500 Internal Server Error` on `/api/navigation/*` or `/api/luna/state/*` | Known bug: missing imports in `main.py` (see the endpoint table) |
-| `422` on `/api/tryon/generate` or `/api/wardrobe/*` | These routes read **query** parameters, not a JSON body |
-| `ar-vr/frontend` dev server will not start | Port `5173` must be free (`strictPort` is on). `npm run build` type-checks and builds cleanly as of the 2026-11-24 audit |
-| Batisse OCR does nothing | Install the Tesseract binary (`pytesseract` is only a wrapper) |
-| Velaris says `OPENROUTER_API_KEY` not set | Add it to that project's `.env` and restart |
-| WYA / Luna features offline on hosted demos | The EC2 backends are paused to save AWS cost. Run them locally |
-| Frontend blank or API errors | Start the backend first |
+| Meta | `GET /api/health` |
+| Auth | `/api/auth/register`, `/login`, `/me`, `/logout` |
+| BATISSE | upload, geometry, scale, GLB export |
+| Navigation | `GET`/`PUT /api/navigation/state`; legacy user-id routes remain for compatibility |
+| Furniture | `POST /api/furniture/save`, `GET /api/furniture/restore` |
+| Integration | assign/get/delete room function, `POST /api/integrate/save-look`, `GET /api/integrate/looks` |
+| WYA | `GET /api/wardrobe`, `POST /api/wardrobe/browse`, recommendations, score, fabric scan |
+| TryOn | `POST /api/tryon/generate`, `GET /api/tryon/status` |
+| VELARIS | `POST /api/jewellery/generate-design`, `GET /api/jewellery/designs`, `POST /api/velaris/mesh` |
+| Luna | `POST /api/luna/chat`, state get/set/follow/expression routes |
+
+Some older room/door/window routes intentionally return `501 Not Implemented`. The working N.4 path uses geometry-derived portals and gateway persistence instead of those legacy endpoints.
 
 ---
 
-## Environment Variables (`ar-vr`)
+## Persistence model
 
-| Variable | Required | Description |
-|---|---|---|
-| `BATISSE_BASE_URL` | Yes (in practice) | Batisse backend URL (default `http://127.0.0.1:8000`) |
-| `WYA_BASE_URL` | Yes (in practice) | WYA backend URL, also used by `/api/luna/chat` (default `http://127.0.0.1:8000`) |
-| `TRYON_BASE_URL` | Yes (in practice) | TryOn backend URL (default `http://127.0.0.1:8000`) |
-| `VELARIS_BASE_URL` | Yes (in practice) | Velaris backend URL (default `http://127.0.0.1:8000`) |
-| `INTEGRATION_JWT_SECRET` | Reserved | Read from config but not used by any route yet. Change the dev default anyway |
-| `DATABASE_URL` | No | Coordination DB (default `sqlite:///./arvr_integration.db`, relative to the working directory) |
-| `CORS_ORIGINS` | No | Comma-separated frontend origins (default: localhost `2000`, `3000`, `5173`) |
-| `ASSETS_DIR` / `MODELS_DIR` / `TEXTURES_DIR` | No | Asset folders, created on startup |
-| `APP_NAME` / `APP_VERSION` / `DEBUG` | No | Service identity and SQL echo |
-| `VITE_API_URL` (frontend) | No | Gateway URL used by `ar-vr/frontend` (default `http://127.0.0.1:8001`) |
-
-The four `*_BASE_URL` defaults are identical, so they are "required" in practice whenever more than one project runs on one machine. `env.example` also lists `WYA_APP_BASE_URL`, `ALLOWED_ORIGINS` and `DEFAULT_MODEL_CHAIN`; no code reads them.
+- **BATISSE** keeps project geometry, plans and uploaded images in its own database and data folders.
+- **WYA, TryOn, VELARIS and Luna** keep their own data and business rules.
+- **`arvr_integration.db`** is a coordination database only. It holds ORVYNE users, downstream link references, room assignments, navigation state, furniture, looks and Luna state.
+- Complete looks are stored as versioned `items_json` envelopes scoped to the ORVYNE user id; legacy string arrays remain readable with a derived `look_id` and version.
+- No project database is merged into another.
+- Ignored SQLite files such as `batisse/backend/data/plan2reality.db` and `ar-vr/backend/arvr_integration.db` are local runtime/test data and must be preserved unless a deliberate data-reset procedure is approved.
 
 ---
 
-## Status
+## Tests
 
-| Component | Status |
+### Commands
+
+From `ar-vr/frontend`:
+
+```bash
+npm run typecheck
+npm test
+npm run build
+PLAYWRIGHT_CHANNEL=chrome npx playwright test
+```
+
+`npm test` runs Vitest unit tests only from `src/**/*.test.ts`. Playwright tests live in `tests/e2e/`.
+
+From the repository root:
+
+```bash
+PYTHONPATH=ar-vr/backend python3 -m pytest ar-vr/tests -q
+```
+
+The complete-look backend tests use a temporary SQLite database per test and do not touch `arvr_integration.db`.
+
+Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable.
+
+### Verified results
+
+| Check | Result |
 |---|---|
-| Batisse: floor plan → validated geometry → GLB | ✅ Standalone project |
-| WYA: wardrobe, outfits, style profile | ✅ Standalone project |
-| TryOn: cutouts, mannequin, outfit builder, optional CatVTON | ✅ Standalone project |
-| Velaris: jewellery design, CAD, PDF, DXF | ✅ Standalone project |
-| Luna: conversational styling over WYA | ✅ Standalone project |
-| `ar-vr` gateway: starts, config-driven adapters, shared schemas | 🟡 Runs once `trimesh`, `numpy`, `python-multipart` are installed |
-| `ar-vr` proxy routes (Batisse upload / geometry / GLB, Velaris design, Luna chat) | 🟡 Delegate to the downstream project; untested against live downstream services |
-| `ar-vr` health check | ✅ Real per-service results; `degraded` / `down` when services are missing (verified live with Batisse + Velaris up) |
-| `ar-vr` navigation, Luna state routes | 🟡 Pass pytest incl. user isolation; not verified across a live restart. Room-create / connect / dimensions not re-audited |
-| `ar-vr` wardrobe / try-on routes | 🔴 `500` when downstream is down, query-parameter signatures |
-| `ar-vr` door / window / interact / room-function / save-look routes | 🟡 Stubs: return success, store nothing |
-| `ar-vr` 3D jewellery mesh (`/api/velaris/mesh`) | ✅ Verified live through the gateway (GLB, watertight) |
-| `ar-vr/frontend` | 🟡 Type-checks and builds; dev server serves on `5173`; no browser test run yet |
-| Coordination DB writes (room assignments, saved looks, Luna state) | 🔲 Tables exist, no working route writes to them |
-| Cross-project identity / auth coordination | 🔲 Planned |
-| Wardrobe / fitting room / boutique inside the 3D home | 🔲 Planned |
-| AR / VR (OpenXR) | 🔲 Future |
+| Gateway pytest suite after N.5 Phase 4 | 116 passed |
+| Frontend TypeScript check | passed |
+| Frontend unit tests (`npm test`) | 16 passed |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Full Playwright after N.5 Phase 4 | 58 passed, 5 skipped |
+| Playwright door suite | 9 passed |
+| Playwright complete-look suite | 5 passed |
+
+WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable.
 
 ---
 
-## Known Limitations
+## Repository hygiene
 
-**The frontend compiles (verified 2026-11-24).** `tsc --noEmit` and `vite build` succeed for `ar-vr/frontend`. The corrupted-`App.tsx` problems described in earlier audits are no longer present in this snapshot, but no browser test has been run yet (Playwright browsers could not be installed in the audit environment), so runtime behaviour is unverified.
+- Generated test reports are ignored: `test-results/`, `playwright-report/`, `blob-report/`.
+- Build output is ignored via `dist/`.
+- Caches and Python bytecode are ignored.
+- SQLite databases are ignored and treated as local data, not disposable build output.
+- Root and `ar-vr/` empty `package-lock.json` files are stale artifacts from directory-level npm commands; they are preserved pending explicit cleanup approval.
+- `ar-vr/frontend/src/App.final` is a stale historical copy and is not part of the running app.
 
-**The gateway needs fixes before it works end to end.**
-- `requirements.txt` is now a valid requirements file and includes `PyJWT`, `python-multipart`, `trimesh` and `numpy` (fixed).
-- `/api/health` is fixed: it reports each service from its real ping result, overall `status` is `ok` / `degraded` / `down`, and ping treats HTTP 5xx as down. WYA ping uses `/health/ready` (WYA does not serve `/api/health/ready`). Verified live for Batisse and Velaris; WYA and TryOn not yet run live.
-- Navigation and Luna state routes: database tables are now created on first use and the pytest suite covers per-user isolation and persistence (previously `no such table` → `500`). Not yet verified across a live backend restart.
-- `/api/batisse/rooms` and `/api/batisse/rooms/connect` use `from ..services.batisse_service import ...`, a relative import that goes past the top-level package. `/api/batisse/rooms/{id}/dimensions` does the same and also posts to Batisse's project-create endpoint.
-- `main.py` defines `batisse_set_scale_reference` twice; the second copy has no route decorator.
-- `/api/tryon/status` always returns the fallback `unhealthy`: `TryOnService.get_tryon_status()` references an undefined `user_id`.
-- `/api/wardrobe/*` and `/api/tryon/generate` declare their inputs as query parameters while the frontend and the tests send JSON bodies. When WYA is down, the wardrobe routes raise instead of returning a mapped error. **Audit finding:** the real WYA routes are `GET /api/wardrobe` (Bearer JWT) and `POST /api/ai/outfit-score`; the adapter calls `GET /api/user/wardrobe` with `X-User-Id` and `GET /api/ai/outfit-score`, which do not match. Not yet fixed.
-- `VelarisService.find_similar` calls `/api/similar`, but Velaris serves `/api/find-similar`. No gateway route calls it yet.
-- Several routes (`/api/jewellery/*`, `/api/batisse/upload`, geometry, GLB) return HTTP `200` with `success: false` or an `error` field when the downstream project is down, so clients cannot rely on the status code.
-- Stub routes return `success: true` without storing anything, so a client cannot tell them from working endpoints.
-- `slowapi` is installed but not wired. `models.py` and `api/` are not part of the gateway.
+---
 
-**The 3D jewellery mesh route works (fixed, verified 2026-11-24).** `POST /api/velaris/mesh` now builds parametric metal + gemstone geometry for ring, necklace, pendant, earrings and bracelet, validates it, and exports a binary GLB. Verified by re-importing each GLB with `trimesh` and by a live request through the gateway. Remaining limits:
-- Fully specified requests (with `jewelry_type`) build geometry locally; requests without it still call Velaris `/api/generate-design`, which returned `500` in the audit environment (cause not diagnosed).
-- Invalid input returns `422`, downstream or export failure returns `502`/`500`, never HTTP `200` with an error body.
-- Colours are per-face; metal roughness and gemstone parameters live in `mesh.metadata` and are not carried into the GLB.
+## Known limitations
 
-**Auth is not coordinated.** WYA uses JWT, TryOn uses a guest `X-User-Id` header. `INTEGRATION_JWT_SECRET` is configured but unused. There is no cross-project login.
-
-**Tests.** 85 tests pass (2026-11-24 audit). Test tokens are now generated at test time (hardcoded JWTs had expired, which silently broke 16 tests). Many assertions still accept `200` or `422`, and all tests run without live downstream services.
-
-**Each project has its own limits.**
-- TryOn is image-based: no 3D garment simulation, rigging or cloth physics.
-- Velaris is 2D: concept drawings, not manufacturing-validated CAD.
-- Batisse is classical CV: quality depends on plan quality, and scale must be user-confirmed.
-
-**Operations.** Hosted demos for WYA and Luna are paused to manage AWS cost. There is no unified Docker setup. Running six services needs six terminals and a hand-maintained port map.
+- WYA, TryOn and VELARIS routes require those downstream services to be reachable. Failures are mapped to `424`, `502` or `503`; the UI reports them honestly.
+- WYA rate limits can affect automated runs. Use a local WYA instance or disable rate limiting only for test environments.
+- TryOn is image-based. It does not simulate 3D cloth or rig a garment onto the player avatar.
+- VELARIS itself produces 2D design artefacts; the 3D jewellery mesh is generated by the gateway from explicit parameters.
+- BATISSE is classical-CV based. Floor-plan quality varies, and real-world scale must be confirmed by the user.
+- The VR button is gated by WebXR support; no headset test is included in the automated suite.
+- There is no unified Docker Compose setup or PostgreSQL deployment configuration yet.
+- The frontend build currently emits a large-chunk performance warning.
+- Only three furniture types are stations; Luna remains available through its own `L` interaction rather than a furniture station.
+- A saved TryOn preview can expire; restore reports that honestly instead of pretending the preview is still valid.
+- Complete-look saves store metadata and design parameters, not raw GLB bytes or downstream account data.
 
 ---
 
 ## Roadmap
 
-Ordered by what unblocks the most.
-## Wardrobe in 3D and VR
-
-Every garment stored in the user's WYA wardrobe hangs in their ORVYNE home.
-
-- The gateway reads the wardrobe from WYA with the user's own linked session (`POST /api/wardrobe/browse`); ORVYNE keeps no wardrobe database.
-- A wardrobe unit (carcass with doors, drawers, mirror, rail, LED strip, top shelf) is built in the room the user assigned as `wardrobe` (button: "Use the selected room as my wardrobe room"); otherwise a bedroom/closet, otherwise the first room. Clothes (tops, outerwear, dresses, skirts, trousers) hang on hangers; shoes, bags and accessories sit on the shelf. Colours come from the WYA colour field.
-- Click a hanger (or a name chip) to pull the garment forward and see its details. "Classify fabric (WYA)" sends the garment photo to WYA's classifier (`POST /api/wardrobe/fabric-scan`); "Try on (TryOn)" sends it to TryOn (image-based preview, not a cloth simulation). Both need the garment to have a photo.
-- Wall collision: walls block the player, doorways stay open; the wardrobe front is blocked so you stand in front of it.
-- **VR (WebXR):** an "Enter VR" button appears only when the browser reports `immersive-vr` support. In VR the left thumbstick moves (with wall collision), the right thumbstick snap-turns, and the controller trigger picks a hanger. **Not tested on a headset**: only the button gating (stubbed WebXR) and the build are verified.
-
-Notes for running WYA behind the gateway:
-
-- WYA limits registrations to 3/min and other calls to 60/min **per IP**. The gateway forwards each user's IP as `X-Forwarded-For`; set `TRUSTED_PROXY_IPS=<gateway ip>` on WYA so it honours it. `RATE_LIMIT_ENABLED=false` switches limiting off for automated tests only.
-- VELARIS design generation needs `OPENROUTER_API_KEY`; without it VELARIS answers 500 ("OPENROUTER_API_KEY environment variable is not configured") and the gateway returns 502 with that reason.
-
-## Single sign-in
-
-There is one login: the ORVYNE account. Nothing else ever asks for a password.
-
-| Endpoint | Purpose |
-|---|---|
-| `POST /api/auth/register` | Create the ORVYNE account `{email, password (8+), full_name}`; returns a JWT and the link status of each project |
-| `POST /api/auth/login` | Sign in `{email, password}`; refreshes any missing/expired project links |
-| `GET /api/auth/me` | Current user and link status (`wya`, `tryon`: `linked` / `not_linked`) |
-| `POST /api/auth/logout` | Drops the stored WYA session |
-
-How the projects are linked behind the one login:
-
-- **WYA** keeps its own accounts. At register / login the gateway signs in to WYA (or registers there) with the same email and password, **once, in that request**, and stores only the resulting WYA JWT. If WYA is down at that moment the status is `unavailable`, wardrobe routes return `424`, and the next ORVYNE login links it.
-- **TryOn** has guest identities only; the gateway creates one per user and stores its id (sent as `X-User-Id`). If TryOn forgets it, the gateway recreates it once and retries.
-- **BATISSE** and **VELARIS** have no per-user accounts. The gateway keeps each user's BATISSE project id and refuses any other project (`403`).
-- Passwords are stored only as salted PBKDF2-SHA256 hashes. Wrong password and unknown email return the same `401`.
-- Set `INTEGRATION_JWT_SECRET` before deploying. With `ORVYNE_ENV=production` the gateway refuses to start on the public dev secret. Tokens last 12 h (`ORVYNE_TOKEN_TTL_SECONDS`). Not implemented: token revocation, login rate limiting, password reset.
-- Frontend: `src/lib/auth.tsx` + `src/pages/LoginPage.tsx`; any `401` signs the user out.
-
-Browser tests: `cd ar-vr/frontend && npx playwright install chromium && npx playwright test` (needs BATISSE on 9001, the gateway on 8001; Vite is started by the config).
-
-
-
-
-**Later**
-- [ ] Room functions in 3D (bedroom → wardrobe, study → boutique, hallway → fitting room)
-- [ ] Luna available in every room
-- [ ] Save complete looks (clothing + jewellery)
-- [ ] 3D garments and jewellery meshes
-- [ ] Docker Compose + PostgreSQL
-- [ ] AR / VR (OpenXR)
+1. N.5 in-world stations and complete-look save/restore are complete; next is downstream contract testing and repeatable local orchestration.
+2. Add optional Luna and boutique station placement beyond the three N.5 station types.
+3. Reduce frontend bundle size and visualise generated stations consistently.
+4. Evaluate WebXR headset testing and optional PostgreSQL deployment.
 
 ---
 

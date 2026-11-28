@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 
 /**
  * Every garment stored in the user's WYA wardrobe hangs in their 3D wardrobe.
@@ -19,6 +19,77 @@ const GARMENTS = [
   { name: 'White Sneakers', category: 'Shoes', color: 'White', fabric: 'leather' },
   { name: 'Tan Tote', category: 'Bags', color: 'Tan', fabric: 'leather' },
 ]
+
+const STUB_GARMENT = {
+  item_id: 'wya-tee', name: 'White Tee', category: 'Tops', color: 'White', fabric: 'cotton',
+  brand: 'ORVYNE', image_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', wear_count: 2,
+  price: 25, sustainability_score: 8,
+}
+const VALID_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
+const EXPIRED_IMAGE = 'data:image/png;base64,not-an-image'
+const MESH_URL = 'data:model/gltf-binary;base64,Z2xURgIAAACgAQAAYAEAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibWVzaCI6MH1dLCJtZXNoZXMiOlt7InByaW1pdGl2ZXMiOlt7ImF0dHJpYnV0ZXMiOnsiUE9TSVRJT04iOjB9fV19XSwiYnVmZmVycyI6W3siYnl0ZUxlbmd0aCI6MzZ9XSwiYnVmZmVyVmlld3MiOlt7ImJ1ZmZlciI6MCwiYnl0ZU9mZnNldCI6MCwiYnl0ZUxlbmd0aCI6MzYsInRhcmdldCI6MzQ5NjJ9XSwiYWNjZXNzb3JzIjpbeyJidWZmZXJWaWV3IjowLCJjb21wb25lbnRUeXBlIjo1MTI2LCJjb3VudCI6MywidHlwZSI6IlZFQzMiLCJtaW4iOlswLDAsMF0sIm1heCI6WzEsMSwwXX1dfSAgJAAAAEJJTgAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAA='
+
+async function registerUser(request: APIRequestContext) {
+  const user = `look-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`
+  const res = await request.post(`${GATEWAY}/api/auth/register`, {
+    data: { email: user, password, full_name: 'Look Tester' },
+  })
+  expect(res.status()).toBe(201)
+  return String((await res.json()).access_token)
+}
+
+async function openStubbedBatisse(
+  page: Page,
+  token: string,
+  options: { tryOnUrl?: string; meshStatus?: number; onMesh?: (body: any) => void; onSave?: (body: any) => void } = {},
+) {
+  const looks: any[] = []
+  await page.addInitScript((t: string) => localStorage.setItem('orvyne_token', t), token)
+  await page.route('**/api/integrate/looks', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, looks }),
+  }))
+  await page.route('**/api/integrate/save-look', async route => {
+    const body = route.request().postDataJSON()
+    options.onSave?.(body)
+    looks.push({
+      look_id: `look-${looks.length + 1}`,
+      name: String(body?.name ?? 'Look'),
+      garment_type: String(body?.garment_type ?? 'outfit'),
+      items: Array.isArray(body?.items) ? body.items : [],
+      rating: body?.rating ?? null,
+      created_at: new Date().toISOString(),
+      version: 1,
+    })
+    await route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }),
+    })
+  })
+  await page.route('**/api/wardrobe/browse', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ items: [STUB_GARMENT] }),
+  }))
+  await page.route('**/api/wardrobe/fabric-scan', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ classification: { fabric: 'cotton', pattern: 'solid' } }),
+  }))
+  await page.route('**/api/tryon/generate', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ url: options.tryOnUrl ?? VALID_IMAGE }),
+  }))
+  const meshStatus = options.meshStatus ?? 200
+  await page.route('**/api/velaris/mesh', async route => {
+    options.onMesh?.(route.request().postDataJSON())
+    await route.fulfill({
+      status: meshStatus,
+      contentType: 'application/json',
+      body: meshStatus >= 400
+        ? JSON.stringify({ detail: 'VELARIS unavailable' })
+        : JSON.stringify({ mesh_url: MESH_URL, description: 'round diamond ring' }),
+    })
+  })
+  await page.goto('/batisse')
+  await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('White Tee')
+  return { looks }
+}
 
 test.describe.configure({ mode: 'serial' })
 
@@ -106,4 +177,135 @@ test('wardrobe survives a reload and follows the room the user assigns', async (
 test('no uncaught page errors', async () => {
   test.skip(!wyaAvailable, 'WYA service is not running')
   expect(pageErrors).toEqual([])
+})
+
+test.describe('complete look save and restore', () => {
+  test('saves, lists, and restores a garment-only look', async ({ browser, request }) => {
+    const token = await registerUser(request)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await openStubbedBatisse(page, token)
+
+    const saved = page.getByRole('region', { name: 'Saved looks' })
+    await expect(saved).toContainText('No saved looks yet')
+    await page.getByRole('region', { name: 'Wardrobe' }).getByRole('button', { name: 'White Tee' }).click()
+    await saved.getByLabel('Look name').fill('Garment only')
+    await saved.getByRole('button', { name: 'Save current look' }).click()
+
+    const look = saved.getByRole('group', { name: 'Saved look Garment only' })
+    await expect(look).toBeVisible()
+    await expect(look).toContainText('Garment: White Tee')
+    await page.getByRole('button', { name: 'Put back' }).click()
+    await expect(page.getByRole('region', { name: 'Selected garment' })).toHaveCount(0)
+    await look.getByRole('button', { name: 'Restore' }).click()
+    await expect(page.getByRole('region', { name: 'Selected garment' })).toContainText('White Tee')
+    await context.close()
+  })
+
+  test('save controls stay disabled until a garment is selected', async ({ browser, request }) => {
+    const token = await registerUser(request)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await openStubbedBatisse(page, token)
+
+    const saved = page.getByRole('region', { name: 'Saved looks' })
+    await expect(saved.getByLabel('Look name')).toBeDisabled()
+    await expect(saved.getByRole('button', { name: 'Save current look' })).toBeDisabled()
+    await expect(saved).toContainText('Select a garment to save a look.')
+    await context.close()
+  })
+
+  test('lists the saved look again after a page reload', async ({ browser, request }) => {
+    const token = await registerUser(request)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const { looks } = await openStubbedBatisse(page, token)
+
+    await page.getByRole('region', { name: 'Wardrobe' }).getByRole('button', { name: 'White Tee' }).click()
+    const saved = page.getByRole('region', { name: 'Saved looks' })
+    await saved.getByLabel('Look name').fill('Reload look')
+    await saved.getByRole('button', { name: 'Save current look' }).click()
+    await expect(saved.getByRole('group', { name: 'Saved look Reload look' })).toBeVisible()
+
+    await page.reload()
+    await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('White Tee')
+    await expect(page.getByRole('region', { name: 'Saved looks' })).toContainText('Reload look')
+    expect(looks).toHaveLength(1)
+    expect(looks[0].items.map((item: any) => item.kind)).toEqual(['wya_garment'])
+    await context.close()
+  })
+
+  test('saves optional components and never stores a raw GLB', async ({ browser, request }) => {
+    const token = await registerUser(request)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const meshBodies: any[] = []
+    let savedBody: any = null
+    await openStubbedBatisse(page, token, {
+      onMesh: body => meshBodies.push(body),
+      onSave: body => { savedBody = body },
+    })
+
+    const card = page.getByRole('region', { name: 'Wardrobe' })
+    await card.getByRole('button', { name: 'White Tee' }).click()
+    await card.getByRole('button', { name: 'Classify fabric (WYA)' }).click()
+    await expect(page.getByLabel('Fabric classification')).toContainText('cotton')
+    await card.getByRole('button', { name: 'Try on (TryOn)' }).click()
+    await expect(page.getByRole('img', { name: 'Try-on result' })).toBeVisible()
+    await card.getByRole('button', { name: 'Generate jewellery (VELARIS)' }).click()
+
+    const saved = page.getByRole('region', { name: 'Saved looks' })
+    await saved.getByLabel('Look name').fill('Full look')
+    await saved.getByRole('button', { name: 'Save current look' }).click()
+
+    const look = saved.getByRole('group', { name: 'Saved look Full look' })
+    await expect(look).toBeVisible()
+    await expect(look).toContainText('Fabric: cotton')
+    await expect(look).toContainText('TryOn preview')
+    await expect(look).toContainText('Jewellery: ring · diamond')
+    expect(meshBodies.at(-1)).toMatchObject({ jewelry_type: 'ring', gemstone: 'diamond' })
+    expect(meshBodies.at(-1)).not.toHaveProperty('mesh_url')
+    expect(savedBody?.items?.map((item: any) => item.kind)).toEqual([
+      'wya_garment', 'fabric_scan', 'tryon_preview', 'velaris_design',
+    ])
+    expect(JSON.stringify(savedBody)).not.toContain('data:model/')
+    await context.close()
+  })
+
+  test('reports expired previews and failed mesh regeneration honestly', async ({ browser, request }) => {
+    const token = await registerUser(request)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    const { looks } = await openStubbedBatisse(page, token)
+
+    const card = page.getByRole('region', { name: 'Wardrobe' })
+    await card.getByRole('button', { name: 'White Tee' }).click()
+    await card.getByRole('button', { name: 'Classify fabric (WYA)' }).click()
+    await card.getByRole('button', { name: 'Try on (TryOn)' }).click()
+    await card.getByRole('button', { name: 'Generate jewellery (VELARIS)' }).click()
+    const saved = page.getByRole('region', { name: 'Saved looks' })
+    await saved.getByLabel('Look name').fill('Stale look')
+    await saved.getByRole('button', { name: 'Save current look' }).click()
+    await expect(saved.getByRole('group', { name: 'Saved look Stale look' })).toBeVisible()
+
+    await page.unroute('**/api/velaris/mesh')
+    await page.route('**/api/velaris/mesh', route => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'VELARIS unavailable' }),
+    }))
+    for (const look of looks) {
+      for (const item of look?.items ?? []) {
+        if (item?.kind === 'tryon_preview') item.url = EXPIRED_IMAGE
+      }
+    }
+    await saved.getByRole('button', { name: 'Refresh saved looks' }).click()
+    await expect(saved).toContainText('Garment: White Tee')
+    await saved.getByRole('group', { name: 'Saved look Stale look' }).getByRole('button', { name: 'Restore' }).click()
+
+    await expect(page.getByRole('region', { name: 'Selected garment' })).toContainText('White Tee')
+    await expect(page.getByLabel('Fabric classification')).toContainText('cotton')
+    await expect(page.getByRole('img', { name: 'Try-on result' })).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: /saved TryOn preview is no longer available/ })).toBeVisible()
+    await expect(page.getByRole('status').filter({ hasText: /jewellery mesh could not be regenerated/ })).toBeVisible()
+    await context.close()
+  })
 })

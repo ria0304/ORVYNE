@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { WallCollider } from '../lib/collision'
-import { FURNITURE_ICONS, FURNITURE_SPECS, type FurnitureType } from '../lib/furniture'
+import {
+  FURNITURE_ICONS, FURNITURE_SPECS, nearestStation, type FurnitureItem, type FurnitureType, type StationTarget,
+} from '../lib/furniture'
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
 import { HOTBAR_SIZE, type InventorySlot, type WorldSettings } from './useHUD'
@@ -209,6 +211,35 @@ export function CoordsOverlay({ playerRef, rooms, perspective, blocked }: {
   return (
     <div role="status" aria-label="Coordinates" style={{ ...panel, position: 'absolute', top: 44, left: 12, padding: '0.3rem 0.7rem', fontFamily: 'ui-monospace, monospace', fontSize: '0.75rem', whiteSpace: 'pre-line' }}>
       {text}
+    </div>
+  )
+}
+
+export function StationPrompt({ playerRef, furniture }: {
+  playerRef: MutableRefObject<PlayerState>
+  furniture: FurnitureItem[]
+}) {
+  const [station, setStation] = useState<StationTarget | null>(null)
+
+  useEffect(() => {
+    const tick = () => {
+      const next = nearestStation(playerRef.current.position, furniture)
+      setStation(prev => {
+        if (!next && !prev) return prev
+        if (next && prev && next.item.id === prev.item.id && next.station.kind === prev.station.kind) return prev
+        return next
+      })
+    }
+    tick()
+    const id = setInterval(tick, 150)
+    return () => clearInterval(id)
+  }, [furniture, playerRef])
+
+  if (!station) return null
+  return (
+    <div role="status" aria-label="Station prompt"
+      style={{ ...panel, position: 'absolute', bottom: 96, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', fontSize: '0.8rem' }}>
+      <strong>E</strong> · {station.station.label}
     </div>
   )
 }

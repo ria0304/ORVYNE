@@ -26,7 +26,15 @@ from sqlalchemy import func
 
 from . import config
 from . import database  # noqa: F401
-from .schemas import IntegrationHealth  # noqa: F401
+from .schemas import (
+    COMPLETE_LOOK_VERSION,
+    CompleteLookEnvelope,
+    CompleteLookItem,
+    CompleteLookListResponse,
+    CompleteLookSaveBody,
+    IntegrationHealth,
+    reject_glb_data_uri,
+)
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
 from .request_context import client_ip_var
 from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, router as auth_router
@@ -978,26 +986,116 @@ def delete_room_assignment(room_id: str, auth_user_id: str = Depends(get_current
         db.close()
 
 
+def _validate_complete_look_item(item: Any, path: str) -> Any:
+    if isinstance(item, dict):
+        return CompleteLookItem.model_validate(item).model_dump(exclude_none=True, mode="json")
+    reject_glb_data_uri(item, path)
+    return item
+
+
+def _normalize_legacy_complete_look_item(item: Any, kind: str, path: str) -> Any:
+    if isinstance(item, dict):
+        payload = dict(item)
+        payload.setdefault("kind", kind)
+        return _validate_complete_look_item(payload, path)
+    reject_glb_data_uri(item, path)
+    return {"kind": kind, "value": item}
+
+
+def _normalize_complete_look_items(body: CompleteLookSaveBody) -> list[Any]:
+    items = [
+        _validate_complete_look_item(item, f"items[{index}]")
+        for index, item in enumerate(body.items)
+    ]
+    if body.clothing_items:
+        items.extend(
+            _normalize_legacy_complete_look_item(item, "wya_garment", f"clothing_items[{index}]")
+            for index, item in enumerate(body.clothing_items)
+        )
+    if body.jewellery_item is not None:
+        items.append(
+            _normalize_legacy_complete_look_item(body.jewellery_item, "velaris_design", "jewellery_item")
+        )
+    return items
+
+
+def _parse_complete_look_saved(save: Any) -> Dict[str, Any]:
+    stored = getattr(save, "items_json", None)
+    parsed: Any = []
+    if stored:
+        try:
+            parsed = json.loads(stored)
+        except (TypeError, json.JSONDecodeError):
+            parsed = []
+
+    version = COMPLETE_LOOK_VERSION
+    look_id: str | None = None
+    items: list[Any] = []
+    if isinstance(parsed, dict):
+        stored_version = parsed.get("version")
+        if isinstance(stored_version, int) and stored_version >= 1:
+            version = stored_version
+        stored_look_id = parsed.get("look_id")
+        if isinstance(stored_look_id, str) and stored_look_id:
+            look_id = stored_look_id
+        stored_items = parsed.get("items")
+        if isinstance(stored_items, list):
+            items = stored_items
+    elif isinstance(parsed, list):
+        items = parsed
+
+    if not look_id:
+        name = getattr(save, "outfit_name", "") or ""
+        prefix = "Saved Look - "
+        if name.startswith(prefix) and name[len(prefix):]:
+            look_id = name[len(prefix):]
+        else:
+            look_id = f"legacy-{getattr(save, 'id', 0)}"
+
+    created_at = getattr(save, "created_at", None)
+    if hasattr(created_at, "isoformat"):
+        created_at_value = created_at.isoformat()
+    elif created_at:
+        created_at_value = str(created_at)
+    else:
+        created_at_value = ""
+
+    return {
+        "look_id": look_id,
+        "name": getattr(save, "outfit_name", "") or "",
+        "garment_type": getattr(save, "garment_type", "outfit") or "outfit",
+        "items": items,
+        "rating": getattr(save, "rating", None),
+        "created_at": created_at_value,
+        "version": version,
+    }
+
+
 @app.post(
     "/api/integrate/save-look",
     tags=["integration"],
     summary="Save a complete user look (clothing + jewellery)",
 )
 def save_complete_look(
-    look_data: dict,
+    look_data: CompleteLookSaveBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Save a complete user look combining clothing, try-on, and jewellery."""
-    look_id = look_data.get("look_id") or f"look-{int(time.time())}"
-    garment_type = look_data.get("garment_type", "outfit")
-    
+    look_id = look_data.look_id or f"look-{int(time.time())}"
+    items = _normalize_complete_look_items(look_data)
+    envelope = CompleteLookEnvelope(
+        version=COMPLETE_LOOK_VERSION,
+        look_id=look_id,
+        items=items,
+    ).model_dump(mode="json")
+
     db = database.get_db_session()
     try:
         save = database.OutfitSaves(
             user_id=auth_user_id,
-            outfit_name=look_data.get("name", f"Saved Look - {look_id}"),
-            garment_type=garment_type,
-            items_json=json.dumps(look_data.get("items", [])) if look_data.get("items") else None,
+            outfit_name=look_data.name or f"Saved Look - {look_id}",
+            garment_type=look_data.garment_type,
+            items_json=json.dumps(envelope),
+            rating=look_data.rating,
         )
         db.add(save)
         db.commit()
@@ -1010,5 +1108,26 @@ def save_complete_look(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save look: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.get(
+    "/api/integrate/looks",
+    response_model=CompleteLookListResponse,
+    tags=["integration"],
+    summary="The signed-in user's saved complete looks",
+)
+def list_complete_looks(auth_user_id: str = Depends(get_current_user)) -> CompleteLookListResponse:
+    db = database.get_db_session()
+    try:
+        saves = db.query(database.OutfitSaves) \
+            .filter_by(user_id=auth_user_id) \
+            .order_by(database.OutfitSaves.created_at.desc(), database.OutfitSaves.id.desc()) \
+            .all()
+        return {
+            "success": True,
+            "looks": [_parse_complete_look_saved(save) for save in saves],
+        }
     finally:
         db.close()

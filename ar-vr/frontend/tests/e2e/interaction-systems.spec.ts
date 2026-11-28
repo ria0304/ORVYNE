@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
@@ -29,6 +29,39 @@ async function buildHome(page: Page) {
 
 const count = (page: Page) => page.getByRole('status', { name: 'Furniture count' })
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
+
+async function freshWalkablePage(browser: Browser, request: APIRequestContext) {
+  const user = await register(request)
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  await signIn(page, user.token)
+  await buildHome(page)
+  await page.getByRole('button', { name: 'Walk inside' }).click()
+  return { ctx, page, user }
+}
+
+async function placeFurnitureType(page: Page, type: string) {
+  await page.keyboard.press('KeyI')
+  await page.getByRole('button', { name: `Add ${type} to slot` }).click()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('KeyF')
+}
+
+async function expectStationDispatch(browser: Browser, request: APIRequestContext, type: string, label: string, endpoint: string) {
+  const { ctx, page } = await freshWalkablePage(browser, request)
+  try {
+    await placeFurnitureType(page, type)
+    const prompt = page.getByRole('status', { name: 'Station prompt' })
+    await expect(prompt).toContainText(label)
+    const pending = page.waitForRequest(req => req.method() === 'POST' && req.url().includes(endpoint))
+    await page.keyboard.press('KeyE')
+    const req = await pending
+    expect(req.method()).toBe('POST')
+    expect(req.url()).toContain(endpoint)
+  } finally {
+    await ctx.close()
+  }
+}
 
 test.describe.configure({ mode: 'serial' })
 
@@ -189,4 +222,59 @@ test('11. Two authenticated users cannot see each other\'s furniture', async ({ 
   await expect(count(pageB)).toContainText('0 placed by you')
   await ctxA.close()
   await ctxB.close()
+})
+
+test('13. Contextual E prompt appears, hides, and dispatches the WYA wardrobe station', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page } = await freshWalkablePage(browser, request)
+  try {
+    await placeFurnitureType(page, 'wardrobe')
+    const prompt = page.getByRole('status', { name: 'Station prompt' })
+    await expect(prompt).toContainText('WYA Wardrobe')
+
+    await page.keyboard.press('KeyI')
+    await expect(prompt).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(prompt).toBeVisible()
+
+    await page.keyboard.press('Escape')
+    await expect(prompt).toHaveCount(0)
+    await page.getByRole('dialog', { name: 'Paused' }).getByRole('button', { name: 'Resume' }).click()
+    await expect(prompt).toBeVisible()
+
+    const pending = page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/wardrobe/browse'))
+    await page.keyboard.press('KeyE')
+    const req = await pending
+    expect(req.url()).toContain('/api/wardrobe/browse')
+
+    await page.getByRole('button', { name: 'Exit walk mode' }).click()
+    await expect(prompt).toHaveCount(0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('14. TryOn fitting-room station prompt dispatches the existing wardrobe/TryOn flow', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  await expectStationDispatch(browser, request, 'fitting-room', 'TryOn Fitting Room', '/api/wardrobe/browse')
+})
+
+test('15. VELARIS display-case station prompt dispatches the existing mesh flow', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  await expectStationDispatch(browser, request, 'display case', 'VELARIS Jewellery Display', '/api/velaris/mesh')
+})
+
+test('16. Non-station furniture interactions remain unchanged', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page } = await freshWalkablePage(browser, request)
+  try {
+    await placeFurnitureType(page, 'lamp')
+    await expect(page.getByRole('status', { name: 'Station prompt' })).toHaveCount(0)
+    await page.keyboard.press('KeyE')
+    await expect(page.getByRole('status').filter({ hasText: 'Selected lamp — press R to rotate' })).toBeVisible()
+    await page.keyboard.press('KeyR')
+    await expect(page.getByRole('status').filter({ hasText: 'Selected lamp — press R to rotate' })).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
 })

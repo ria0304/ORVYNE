@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type APIRequestContext, type Browser, type Locator, type Page, type Route } from '@playwright/test'
 
@@ -23,6 +24,46 @@ const TRYON_GARMENTS = [
 ]
 const VALID_PREVIEW_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
 const EXPIRED_PREVIEW_IMAGE = 'data:image/png;base64,not-an-image'
+const VELARIS_MESH_B64 = readFileSync(fileURLToPath(new URL('./fixtures/jewellery-mesh.b64', import.meta.url)), 'utf8').trim()
+const VALID_MESH = `data:model/gltf-binary;base64,${VELARIS_MESH_B64}`
+const VELARIS_TRENDS = {
+  trendingStyles: [
+    { style: 'Toi et Moi Duet Rings', growth: '+68% QoQ', popularity: 89 },
+    { style: 'Bespoke Scalloped Halos', growth: '+45% YoY', popularity: 78 },
+  ],
+}
+const VELARIS_DESIGN = {
+  id: 'vel-123456',
+  name: 'Aurora Solitaire',
+  spec: {
+    type: 'Ring',
+    metal: '18K Yellow Gold',
+    stone: 'Diamond',
+    shape: 'Round',
+    setting: 'Prong',
+    occasion: 'Engagement',
+    stoneSize: '1.2 carats',
+    details: 'A refined solitaire with a tapered band.',
+  },
+  notes: 'A quiet, luminous engagement ring.',
+}
+const fulfillDesign = (route: Route) => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify(VELARIS_DESIGN),
+})
+const fulfillMesh = (route: Route) => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    mesh_url: VALID_MESH,
+    format: 'glb',
+    watertight: true,
+    vertex_count: 8,
+    face_count: 12,
+    description: '3D jewellery mesh (ring, diamond, yellow gold, 1.2ct)',
+  }),
+})
 const fulfillTryOn = (route: Route, url: string = VALID_PREVIEW_IMAGE) => route.fulfill({
   status: 200,
   contentType: 'application/json',
@@ -71,6 +112,11 @@ async function freshWalkablePage(
       await browse(route, browseCount)
     })
   }
+  await page.route('**/api/jewellery/designs', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify(VELARIS_TRENDS),
+  }))
   await signIn(page, user.token)
   await buildHome(page)
   await page.getByRole('button', { name: 'Walk inside' }).click()
@@ -121,6 +167,49 @@ async function freshFittingWorkspace(
   return { ctx, page, user, workspace, prompt, requests }
 }
 
+async function freshVelarisWorkspace(
+  browser: Browser,
+  request: APIRequestContext,
+  options: {
+    trends?: (route: Route, count: number) => Promise<void> | void
+    design?: (route: Route, count: number) => Promise<void> | void
+    mesh?: (route: Route, count: number) => Promise<void> | void
+  } = {},
+) {
+  const user = await register(request)
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  const trendsRequests: { authorization: string | undefined }[] = []
+  const designRequests: { body: any; authorization: string | undefined }[] = []
+  const meshRequests: { body: any; authorization: string | undefined }[] = []
+  await page.route('**/api/wardrobe/browse', route => fulfillBrowse(route, WYA_GARMENTS))
+  await page.route('**/api/jewellery/designs', async route => {
+    trendsRequests.push({ authorization: route.request().headers().authorization })
+    if (options.trends) await options.trends(route, trendsRequests.length)
+    else await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(VELARIS_TRENDS) })
+  })
+  await page.route('**/api/jewellery/generate-design', async route => {
+    designRequests.push({ body: route.request().postDataJSON(), authorization: route.request().headers().authorization })
+    if (options.design) await options.design(route, designRequests.length)
+    else await fulfillDesign(route)
+  })
+  await page.route('**/api/velaris/mesh', async route => {
+    meshRequests.push({ body: route.request().postDataJSON(), authorization: route.request().headers().authorization })
+    if (options.mesh) await options.mesh(route, meshRequests.length)
+    else await fulfillMesh(route)
+  })
+  await signIn(page, user.token)
+  await buildHome(page)
+  await page.getByRole('button', { name: 'Walk inside' }).click()
+  await placeFurnitureType(page, 'display case')
+  const prompt = page.getByRole('status', { name: 'Station prompt' })
+  await expect(prompt).toContainText('VELARIS Jewellery Display')
+  await page.keyboard.press('KeyE')
+  const workspace = page.getByRole('dialog', { name: 'Station workspace' })
+  await expect(workspace).toBeVisible()
+  return { ctx, page, user, workspace, prompt, trendsRequests, designRequests, meshRequests }
+}
+
 const fittingButton = (workspace: Locator, name: string) =>
   workspace.getByRole('button', { name: `Select ${name} for fitting` })
 
@@ -137,9 +226,11 @@ async function expectStationWorkspace(browser: Browser, request: APIRequestConte
     await expect(workspace.getByRole('heading', { name: label })).toBeVisible()
     await expect(page.locator('canvas').first()).toBeVisible()
     await expect(prompt).toHaveCount(0)
-    await expect(workspace.getByText('This station workspace is ready for its tools.')).toBeVisible()
+    await expect(workspace.getByText('This station workspace is ready for its tools.')).toHaveCount(0)
     await expect(workspace.getByRole('list', { name: 'WYA garments' })).toHaveCount(0)
-    await expect(workspace.getByRole('button', { name: /Try on|Generate jewellery|Classify fabric/ })).toHaveCount(0)
+    await expect(workspace.getByLabel('Jewellery type')).toBeVisible()
+    await expect(workspace.getByRole('button', { name: 'Generate jewellery design' })).toBeVisible()
+    await expect(workspace.getByRole('button', { name: 'Generate 3D mesh' })).toBeDisabled()
     const box = await workspace.boundingBox()
     expect(box).not.toBeNull()
     expect(box!.width).toBeLessThan(600)
@@ -668,6 +759,256 @@ test('26. TryOn selection survives close and reopen with HUD blocking intact', a
     await expect(workspace).toBeVisible()
     await expect(fittingButton(workspace, 'Blue Jeans')).toHaveAttribute('aria-pressed', 'true')
     await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(workspace).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
+    await expect(prompt).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('27. VELARIS workspace loads design trends through the gateway', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, trendsRequests, user } = await freshVelarisWorkspace(browser, request)
+  try {
+    await expect(workspace.getByRole('list', { name: 'VELARIS design trends' })).toContainText('Toi et Moi Duet Rings')
+    await expect(workspace.getByRole('list', { name: 'VELARIS design trends' })).toContainText('Bespoke Scalloped Halos')
+    expect(trendsRequests).toHaveLength(1)
+    expect(trendsRequests[0].authorization).toBe(`Bearer ${user.token}`)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('28. VELARIS inputs expose supported values and validate carat', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, designRequests } = await freshVelarisWorkspace(browser, request)
+  try {
+    const type = workspace.getByLabel('Jewellery type')
+    await expect(type.locator('option')).toHaveText(['ring', 'necklace', 'pendant', 'earrings', 'bracelet'])
+    await expect(workspace.getByLabel('Gemstone').locator('option')).toHaveText(['diamond', 'ruby', 'sapphire', 'emerald', 'pearl', 'moissanite'])
+    await expect(workspace.getByLabel('Metal').locator('option')).toHaveText(['yellow gold', 'white gold', 'rose gold', 'platinum', 'silver'])
+    await expect(workspace.getByLabel('Shape').locator('option')).toHaveText(['round', 'oval', 'pear', 'brilliant', 'cabochon'])
+
+    const generate = workspace.getByRole('button', { name: 'Generate jewellery design' })
+    await workspace.getByLabel('Carat').fill('0')
+    await expect(generate).toBeDisabled()
+    await workspace.getByLabel('Carat').fill('10.1')
+    await expect(generate).toBeDisabled()
+    await workspace.getByLabel('Carat').fill('2')
+    await expect(generate).toBeEnabled()
+    expect(designRequests).toHaveLength(0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('29. VELARIS design generation uses the gateway and displays the returned design', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, user, designRequests } = await freshVelarisWorkspace(browser, request)
+  try {
+    await workspace.getByLabel('Design notes').fill('engagement gift')
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('status', { name: 'VELARIS design status' })).toContainText('Generating VELARIS design…')
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toContainText('Aurora Solitaire')
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toContainText('1.2ct')
+    expect(designRequests).toHaveLength(1)
+    expect(designRequests[0].body).toMatchObject({
+      inputType: 'text',
+      prompt: expect.stringContaining('engagement gift'),
+      jewelry_type: 'ring',
+      gemstone: 'diamond',
+      metal: 'yellow gold',
+      carat: 1,
+      shape: 'round',
+    })
+    expect(designRequests[0].authorization).toBe(`Bearer ${user.token}`)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('30. VELARIS mesh generation renders the returned mesh in the 3D viewer', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page, workspace, meshRequests, user } = await freshVelarisWorkspace(browser, request)
+  const meshErrors: string[] = []
+  page.on('console', message => {
+    if (message.type() === 'error' && message.text().includes('Failed to load VELARIS mesh')) meshErrors.push(message.text())
+  })
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
+    await workspace.getByRole('button', { name: 'Generate 3D mesh' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toContainText('3D jewellery mesh')
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await page.waitForTimeout(500)
+    expect(meshRequests).toHaveLength(1)
+    expect(meshRequests[0].body).toMatchObject({
+      jewelry_type: 'ring',
+      gemstone: 'diamond',
+      metal: '18k yellow gold',
+      carat: 1.2,
+      shape: 'round',
+    })
+    expect(meshRequests[0].authorization).toBe(`Bearer ${user.token}`)
+    expect(meshErrors).toEqual([])
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('31. VELARIS design success with mesh failure keeps the design and reports the mesh error', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page, workspace } = await freshVelarisWorkspace(browser, request, {
+    mesh: route => route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ detail: 'VELARIS mesh unreachable' }),
+    }),
+  })
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
+    await workspace.getByRole('button', { name: 'Generate 3D mesh' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('VELARIS mesh unreachable')
+    await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toHaveCount(0)
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
+    await expect(page.locator('canvas').first()).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('32. VELARIS trends error shows gateway detail and retry reloads trends', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, trendsRequests } = await freshVelarisWorkspace(browser, request, {
+    trends: async (route, count) => {
+      if (count === 1) {
+        await route.fulfill({ status: 504, contentType: 'application/json', body: JSON.stringify({ detail: 'VELARIS trends timeout' }) })
+        return
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(VELARIS_TRENDS) })
+    },
+  })
+  try {
+    await expect(workspace.getByRole('alert')).toContainText('VELARIS trends timeout')
+    await workspace.getByRole('button', { name: 'Retry VELARIS trends' }).click()
+    await expect(workspace.getByRole('list', { name: 'VELARIS design trends' })).toContainText('Toi et Moi Duet Rings')
+    expect(trendsRequests).toHaveLength(2)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('33. VELARIS design generation shows loading and prevents duplicate requests', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, designRequests } = await freshVelarisWorkspace(browser, request, {
+    design: async route => {
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      await fulfillDesign(route)
+    },
+  })
+  try {
+    const generate = workspace.getByRole('button', { name: 'Generate jewellery design' })
+    await generate.evaluate(element => {
+      ;(element as HTMLButtonElement).click()
+      ;(element as HTMLButtonElement).click()
+    })
+    await expect(workspace.getByRole('status', { name: 'VELARIS design status' })).toContainText('Generating VELARIS design…')
+    await expect(generate).toBeDisabled()
+    expect(designRequests).toHaveLength(1)
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible({ timeout: 15000 })
+    expect(designRequests).toHaveLength(1)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('34. VELARIS design failure shows gateway detail and retry issues a new request', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, designRequests } = await freshVelarisWorkspace(browser, request, {
+    design: async (route, count) => {
+      if (count === 1) {
+        await route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ detail: 'VELARIS unreachable' }) })
+        return
+      }
+      await fulfillDesign(route)
+    },
+  })
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('VELARIS unreachable')
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toHaveCount(0)
+    expect(designRequests).toHaveLength(1)
+
+    await workspace.getByRole('button', { name: 'Retry VELARIS design' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toContainText('Aurora Solitaire')
+    expect(designRequests).toHaveLength(2)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('35. VELARIS reports malformed design responses honestly', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace } = await freshVelarisWorkspace(browser, request, {
+    design: route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+  })
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('without usable details')
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toHaveCount(0)
+    await expect(workspace.getByRole('button', { name: 'Generate 3D mesh' })).toBeDisabled()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('36. VELARIS reports a missing mesh without claiming success', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace } = await freshVelarisWorkspace(browser, request, {
+    mesh: route => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+  })
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
+    await workspace.getByRole('button', { name: 'Generate 3D mesh' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('did not return a mesh')
+    await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toHaveCount(0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('37. VELARIS results survive close and reopen with HUD blocking intact', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page, workspace, prompt } = await freshVelarisWorkspace(browser, request)
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
+    await workspace.getByRole('button', { name: 'Generate 3D mesh' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toBeVisible()
+
+    const position = page.getByRole('status', { name: 'Player position' })
+    const before = await position.innerText()
+    await page.keyboard.press('KeyI')
+    await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
+    await page.keyboard.press('KeyL')
+    await expect(page.getByRole('dialog', { name: 'Talk to Luna' })).toHaveCount(0)
+    await page.keyboard.down('KeyW')
+    await page.waitForTimeout(300)
+    await page.keyboard.up('KeyW')
+    await expect(position).toHaveText(before)
+
+    await workspace.getByRole('button', { name: 'Close station workspace' }).click()
+    await expect(workspace).toHaveCount(0)
+    await expect(prompt).toBeVisible()
+
+    await page.keyboard.press('KeyE')
+    await expect(workspace).toBeVisible()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toContainText('Aurora Solitaire')
+    await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toBeVisible()
     await page.keyboard.press('Escape')
     await expect(workspace).toHaveCount(0)
     await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)

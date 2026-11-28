@@ -26,6 +26,15 @@ import { LunaCompanion } from '../components/LunaCompanion'
 import { StationWorkspace } from '../components/StationWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
+import {
+  isValidVelarisForm,
+  VelarisWorkspace,
+  type VelarisDesignState,
+  type VelarisDesignSummary,
+  type VelarisFormValues,
+  type VelarisMeshState,
+  type VelarisMeshSummary,
+} from '../components/VelarisWorkspace'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
@@ -70,6 +79,90 @@ const savedLookSummary = (look: SavedLook) => {
     tryOn ? 'TryOn preview' : null,
     design ? `Jewellery: ${design.jewelry_type ?? 'design'}${design.gemstone ? ` · ${design.gemstone}` : ''}` : null,
   ].filter(Boolean).join(' · ')
+}
+
+const VELARIS_MESH_TYPES = ['ring', 'necklace', 'pendant', 'earrings', 'bracelet']
+
+const velarisMeshType = (value: unknown, fallback: string) => {
+  const type = String(value ?? '').toLowerCase()
+  return VELARIS_MESH_TYPES.includes(type) ? type : fallback
+}
+
+const velarisCarat = (value: unknown, fallback: number): number => {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) return value
+  const match = String(value ?? '').match(/(\d+(?:\.\d+)?)/)
+  const parsed = match ? Number(match[1]) : Number.NaN
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback
+}
+
+const velarisSummary = (result: unknown, form: VelarisFormValues): VelarisDesignSummary | null => {
+  if (!result || typeof result !== 'object') return null
+  const data = result as Record<string, any>
+  const spec = data.spec && typeof data.spec === 'object' ? data.spec as Record<string, any> : {}
+  const hasDesignData = [
+    data.id,
+    data.name,
+    data.gemstone,
+    data.jewelry_type,
+    spec.type,
+    spec.stone,
+    spec.details,
+  ].some(value => typeof value === 'string' && value.trim().length > 0)
+  if (!hasDesignData) return null
+
+  const jewelryType = String(spec.type ?? data.jewelry_type ?? form.jewelry_type).toLowerCase()
+  const gemstone = String(spec.stone ?? data.gemstone ?? form.gemstone).toLowerCase()
+  const metal = String(spec.metal ?? data.metal ?? form.metal).toLowerCase()
+  const shape = String(spec.shape ?? data.shape ?? form.shape).toLowerCase()
+  const description = typeof spec.details === 'string'
+    ? spec.details
+    : typeof data.description === 'string'
+      ? data.description
+      : typeof data.notes === 'string'
+        ? data.notes
+        : undefined
+
+  return {
+    id: typeof data.id === 'string' ? data.id : typeof data.design_id === 'string' ? data.design_id : undefined,
+    name: typeof data.name === 'string' ? data.name : undefined,
+    description,
+    jewelry_type: velarisMeshType(jewelryType, form.jewelry_type),
+    gemstone,
+    metal,
+    carat: velarisCarat(spec.stoneSize ?? data.carat ?? form.carat, Number(form.carat) || 1),
+    shape,
+  }
+}
+
+const velarisDesignParams = (design: VelarisDesignSummary): JewelleryDesignParams => ({
+  jewelry_type: design.jewelry_type ?? 'ring',
+  gemstone: design.gemstone ?? 'diamond',
+  metal: design.metal ?? 'yellow gold',
+  carat: design.carat ?? 1,
+  shape: design.shape ?? 'round',
+  description: design.description,
+  design_id: design.id,
+})
+
+const velarisTrends = (result: unknown): string[] => {
+  if (!result || typeof result !== 'object') return []
+  const data = result as Record<string, any>
+  const raw = Array.isArray(data.trendingStyles)
+    ? data.trendingStyles
+    : Array.isArray(data.designs)
+      ? data.designs
+      : Array.isArray(data.items)
+        ? data.items
+        : []
+  return raw
+    .map((entry: any) => typeof entry === 'string'
+      ? entry
+      : typeof entry?.style === 'string'
+        ? entry.style
+        : typeof entry?.name === 'string'
+          ? entry.name
+          : null)
+    .filter((entry: string | null): entry is string => !!entry)
 }
 
 const previewAvailable = (url: string) => new Promise<boolean>(resolve => {
@@ -119,6 +212,23 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
   const [meshUrl, setMeshUrl] = useState<string | undefined>(undefined)
   const [jewelleryDesign, setJewelleryDesign] = useState<JewelleryDesignParams | null>(null)
+  const [velarisForm, setVelarisForm] = useState<VelarisFormValues>({
+    jewelry_type: 'ring',
+    gemstone: 'diamond',
+    metal: 'yellow gold',
+    carat: '1',
+    shape: 'round',
+    notes: '',
+  })
+  const [velarisTrendsList, setVelarisTrendsList] = useState<string[] | null>(null)
+  const [velarisTrendsLoading, setVelarisTrendsLoading] = useState(false)
+  const [velarisTrendsError, setVelarisTrendsError] = useState<string | null>(null)
+  const [velarisDesignState, setVelarisDesignState] = useState<VelarisDesignState>('idle')
+  const [velarisDesign, setVelarisDesign] = useState<VelarisDesignSummary | null>(null)
+  const [velarisDesignError, setVelarisDesignError] = useState<string | null>(null)
+  const [velarisMeshState, setVelarisMeshState] = useState<VelarisMeshState>('idle')
+  const [velarisMesh, setVelarisMesh] = useState<VelarisMeshSummary | null>(null)
+  const [velarisMeshError, setVelarisMeshError] = useState<string | null>(null)
 
   const [mode, setMode] = useState<'orbit' | 'walk'>('orbit')
   const [perspective, setPerspective] = useState<'first' | 'third'>('first')
@@ -178,6 +288,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const wardrobeUnitRef = useRef<WardrobeUnit | null>(null)
   const selectedGarmentIdRef = useRef<string | null>(null)
   const tryOnInFlightRef = useRef(false)
+  const velarisDesignInFlightRef = useRef(false)
+  const velarisMeshInFlightRef = useRef(false)
 
   const loadWardrobe = useCallback(async () => {
     setWardrobeLoading(true)
@@ -208,6 +320,26 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
   }, [hud.activeStation, loadWardrobe])
 
+  const loadVelarisTrends = useCallback(async () => {
+    setVelarisTrendsLoading(true)
+    setVelarisTrendsError(null)
+    try {
+      const result = await api('/api/jewellery/designs')
+      setVelarisTrendsList(velarisTrends(result))
+    } catch (e) {
+      setVelarisTrendsList(null)
+      setVelarisTrendsError(`VELARIS trends unavailable: ${errText(e)}`)
+    } finally {
+      setVelarisTrendsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (hud.activeStation === 'display case' && velarisTrendsList === null && !velarisTrendsLoading && !velarisTrendsError) {
+      void loadVelarisTrends()
+    }
+  }, [hud.activeStation, loadVelarisTrends, velarisTrendsError, velarisTrendsList, velarisTrendsLoading])
+
   useEffect(() => {
     selectedGarmentIdRef.current = selectedGarmentId
   }, [selectedGarmentId])
@@ -219,6 +351,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     setTryOnImage(null)
     setTryOnState('idle')
     setTryOnNote(null)
+  }, [])
+
+  const updateVelarisForm = useCallback((field: keyof VelarisFormValues, value: string) => {
+    setVelarisForm(previous => ({ ...previous, [field]: value }))
   }, [])
 
   const loadSavedLooks = useCallback(async () => {
@@ -598,6 +734,86 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
+  const generateVelarisDesign = async () => {
+    if (velarisDesignInFlightRef.current || !isValidVelarisForm(velarisForm)) return
+    velarisDesignInFlightRef.current = true
+    setVelarisDesignState('generating')
+    setVelarisDesign(null)
+    setVelarisDesignError(null)
+    setVelarisMeshState('idle')
+    setVelarisMesh(null)
+    setVelarisMeshError(null)
+    setMeshUrl(undefined)
+    setJewelleryDesign(null)
+    try {
+      const prompt = [
+        velarisForm.notes.trim(),
+        `${velarisForm.jewelry_type} with ${velarisForm.gemstone} in ${velarisForm.metal}, ${velarisForm.carat} carat ${velarisForm.shape}`,
+      ].filter(Boolean).join(' — ')
+      const result = await api('/api/jewellery/generate-design', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt,
+          inputType: 'text',
+          style: 'Contemporary Minimalist',
+          budget: 'Balanced',
+          jewelry_type: velarisForm.jewelry_type,
+          gemstone: velarisForm.gemstone,
+          metal: velarisForm.metal,
+          carat: Number(velarisForm.carat),
+          shape: velarisForm.shape,
+        }),
+      })
+      const summary = velarisSummary(result, velarisForm)
+      if (!summary) throw new Error('VELARIS returned a design without usable details')
+      setVelarisDesign(summary)
+      setJewelleryDesign(velarisDesignParams(summary))
+      setVelarisDesignState('ready')
+      toast(`VELARIS design ready: ${summary.name ?? 'custom design'}`)
+    } catch (e) {
+      setVelarisDesignState('error')
+      setVelarisDesignError(`VELARIS design failed: ${errText(e)}`)
+      console.error('VELARIS DESIGN ERROR:', e)
+    } finally {
+      velarisDesignInFlightRef.current = false
+    }
+  }
+
+  const generateVelarisMesh = async () => {
+    if (velarisMeshInFlightRef.current || !velarisDesign) return
+    velarisMeshInFlightRef.current = true
+    setVelarisMeshState('generating')
+    setVelarisMesh(null)
+    setVelarisMeshError(null)
+    setMeshUrl(undefined)
+    try {
+      const params = velarisDesignParams(velarisDesign)
+      const result = await api('/api/velaris/mesh', {
+        method: 'POST',
+        body: JSON.stringify(params),
+      })
+      if (typeof result?.mesh_url !== 'string' || !result.mesh_url) {
+        throw new Error(typeof result?.error === 'string' ? result.error : 'VELARIS did not return a mesh')
+      }
+      setMeshUrl(result.mesh_url)
+      setVelarisMesh({
+        description: typeof result.description === 'string' ? result.description : undefined,
+        format: typeof result.format === 'string' ? result.format : undefined,
+        watertight: typeof result.watertight === 'boolean' ? result.watertight : undefined,
+        vertex_count: typeof result.vertex_count === 'number' ? result.vertex_count : undefined,
+        face_count: typeof result.face_count === 'number' ? result.face_count : undefined,
+      })
+      setVelarisMeshState('ready')
+      toast(`VELARIS mesh ready: ${result.description ?? '3D jewellery mesh'}`)
+    } catch (e) {
+      setVelarisMeshState('error')
+      setVelarisMeshError(`VELARIS mesh failed: ${errText(e)}`)
+      console.error('VELARIS MESH ERROR:', e)
+    } finally {
+      velarisMeshInFlightRef.current = false
+    }
+  }
+
   const generateJewelleryDesign = async () => {
     const design: JewelleryDesignParams = {
       jewelry_type: 'ring', gemstone: 'diamond', metal: 'yellow gold', carat: 1, shape: 'round',
@@ -608,11 +824,25 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         body: JSON.stringify(design),
       })
       if (result?.mesh_url) {
-        setMeshUrl(result.mesh_url)
-        setJewelleryDesign({
+        const summary: VelarisDesignSummary = {
           ...design,
+          name: 'VELARIS jewellery',
           description: typeof result.description === 'string' ? result.description : 'ring',
+        }
+        setMeshUrl(result.mesh_url)
+        setJewelleryDesign(velarisDesignParams(summary))
+        setVelarisDesign(summary)
+        setVelarisDesignState('ready')
+        setVelarisDesignError(null)
+        setVelarisMesh({
+          description: typeof result.description === 'string' ? result.description : undefined,
+          format: typeof result.format === 'string' ? result.format : undefined,
+          watertight: typeof result.watertight === 'boolean' ? result.watertight : undefined,
+          vertex_count: typeof result.vertex_count === 'number' ? result.vertex_count : undefined,
+          face_count: typeof result.face_count === 'number' ? result.face_count : undefined,
         })
+        setVelarisMeshState('ready')
+        setVelarisMeshError(null)
         toast(`Jewellery design generated: ${result.description ?? 'ring'}`)
       } else {
         toast(`Design generation failed: ${result?.error || 'unknown error'}`)
@@ -717,13 +947,33 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
           }),
         })
         if (result?.mesh_url) {
+          const summary: VelarisDesignSummary = {
+            ...design,
+            name: 'Restored jewellery',
+          }
           setMeshUrl(result.mesh_url)
           setJewelleryDesign(design)
+          setVelarisDesign(summary)
+          setVelarisDesignState('ready')
+          setVelarisDesignError(null)
+          setVelarisMesh({
+            description: typeof result.description === 'string' ? result.description : undefined,
+            format: typeof result.format === 'string' ? result.format : undefined,
+            watertight: typeof result.watertight === 'boolean' ? result.watertight : undefined,
+            vertex_count: typeof result.vertex_count === 'number' ? result.vertex_count : undefined,
+            face_count: typeof result.face_count === 'number' ? result.face_count : undefined,
+          })
+          setVelarisMeshState('ready')
+          setVelarisMeshError(null)
         } else {
           notes.push(`jewellery mesh could not be regenerated: ${result?.error ?? 'no mesh returned'}`)
+          setVelarisMeshState('error')
+          setVelarisMeshError(`VELARIS mesh failed: ${result?.error ?? 'no mesh returned'}`)
         }
       } catch (e) {
         notes.push(`jewellery mesh could not be regenerated: ${errText(e)}`)
+        setVelarisMeshState('error')
+        setVelarisMeshError(`VELARIS mesh failed: ${errText(e)}`)
       }
     }
 
@@ -958,6 +1208,25 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                     onGenerate={() => { if (selectedGarment) void generateTryOnPreview(selectedGarment) }}
                     onRetryPreview={() => { if (selectedGarment) void generateTryOnPreview(selectedGarment) }}
                     onPreviewError={markTryOnPreviewUnavailable}
+                  />
+                ) : hud.activeStation === 'display case' ? (
+                  <VelarisWorkspace
+                    form={velarisForm}
+                    onFormChange={updateVelarisForm}
+                    trends={velarisTrendsList}
+                    trendsLoading={velarisTrendsLoading}
+                    trendsError={velarisTrendsError}
+                    onLoadTrends={() => void loadVelarisTrends()}
+                    designState={velarisDesignState}
+                    design={velarisDesign}
+                    designError={velarisDesignError}
+                    onGenerateDesign={() => void generateVelarisDesign()}
+                    onRetryDesign={() => void generateVelarisDesign()}
+                    meshState={velarisMeshState}
+                    mesh={velarisMesh}
+                    meshError={velarisMeshError}
+                    onGenerateMesh={() => void generateVelarisMesh()}
+                    onRetryMesh={() => void generateVelarisMesh()}
                   />
                 ) : undefined}
               </StationWorkspace>

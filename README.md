@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** N.4 walkable doors and persistent room navigation remain complete, and N.5 “Cross-System Stations and Complete-Look Workflows” is complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations; complete looks can be saved, listed and restored per signed-in user. WYA, TryOn, VELARIS and Luna are integrated through gateway routes, but their live availability still depends on those downstream services running locally or being reachable remotely.
+> **Current state.** N.4 walkable doors, N.5 complete-look workflows, and N.6.1–N.6.4 station workspaces are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed and restored per signed-in user. N.6.5 verification results are recorded in [Tests](#tests). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
 
 ---
 
@@ -115,8 +115,10 @@ flowchart LR
 ### Integrated stations
 - `wardrobe`, `fitting-room` and `display case` furniture expose a contextual `E` prompt within a 3 m interaction range.
 - The prompt is hidden while an inventory, dialog or pause panel blocks movement and when walk mode is exited.
-- Wardrobe stations open the WYA-backed wardrobe; fitting-room stations start the existing garment/TryOn flow; display-case stations regenerate and display VELARIS jewellery meshes.
-- Non-station furniture keeps its existing selection/rotation behaviour.
+- Wardrobe stations open a dedicated workspace that browses WYA garments, shows loading/empty/error states, retries failed requests and preserves the selected garment after close/reopen.
+- Fitting-room stations open a dedicated workspace that requires an explicit garment with a photo, generates image-based TryOn previews, reports expired URLs honestly and preserves the selection after close/reopen.
+- Display-case stations open a dedicated VELARIS workspace with trends, design generation, mesh generation and 3D viewer display; malformed or missing mesh responses are reported honestly.
+- While a station workspace is open, world movement and interaction prompts stay blocked; non-station furniture keeps its existing selection/rotation behaviour.
 
 ### Complete look save and restore
 - The signed-in user can save a garment alone or combine it with a WYA fabric classification, a TryOn preview and VELARIS design parameters.
@@ -152,8 +154,12 @@ ORVYNE/
 Key implementation files:
 - `ar-vr/frontend/src/lib/portal.ts` — room polygons, portals, crossing detection.
 - `ar-vr/frontend/src/lib/scene.ts` — converts BATISSE geometry into scene data.
-- `ar-vr/frontend/src/pages/BatissePage.tsx` — home, walk mode, persistence and integrated stations.
-- `ar-vr/frontend/src/components/ThreeViewer.tsx` — renderer and runtime crossing detection.
+- `ar-vr/frontend/src/pages/BatissePage.tsx` — home, walk mode, persistence, station routing and generation calls.
+- `ar-vr/frontend/src/components/ThreeViewer.tsx` — renderer, runtime crossing detection and GLB mesh display.
+- `ar-vr/frontend/src/components/StationWorkspace.tsx` — shared station shell.
+- `ar-vr/frontend/src/components/WardrobeWorkspace.tsx` — WYA wardrobe station workspace.
+- `ar-vr/frontend/src/components/TryOnWorkspace.tsx` — TryOn fitting-room station workspace.
+- `ar-vr/frontend/src/components/VelarisWorkspace.tsx` — VELARIS display-case station workspace.
 - `ar-vr/backend/app/main.py` — gateway routes.
 - `ar-vr/backend/app/auth.py` — unified account and downstream linking.
 
@@ -278,15 +284,18 @@ From `ar-vr/frontend`:
 npm run typecheck
 npm test
 npm run build
-PLAYWRIGHT_CHANNEL=chrome npx playwright test
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/interaction-systems.spec.ts
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/wardrobe-hangers.spec.ts
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/doors.spec.ts
+PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-`npm test` runs Vitest unit tests only from `src/**/*.test.ts`. Playwright tests live in `tests/e2e/`.
+`npm test` runs Vitest unit tests only from `src/**/*.test.ts`. Playwright tests live in `tests/e2e/`. Use `--workers=2` for the full suite; the default worker count is too high for this environment.
 
-From the repository root:
+From `ar-vr`:
 
 ```bash
-PYTHONPATH=ar-vr/backend python3 -m pytest ar-vr/tests -q
+PYTHONPATH=backend python3 -m pytest -q
 ```
 
 The complete-look backend tests use a temporary SQLite database per test and do not touch `arvr_integration.db`.
@@ -295,17 +304,24 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Verified results
 
+N.6.5 was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+
 | Check | Result |
 |---|---|
-| Gateway pytest suite after N.5 Phase 4 | 116 passed |
+| Gateway pytest suite | 116 passed, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests (`npm test`) | 16 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Full Playwright after N.5 Phase 4 | 58 passed, 5 skipped |
+| Playwright interaction/station suite | 37 passed |
+| Playwright wardrobe/complete-look suite | 5 passed, 5 skipped because WYA was unavailable |
 | Playwright door suite | 9 passed |
-| Playwright complete-look suite | 5 passed |
+| Full Playwright suite | 79 passed, 5 skipped |
+| Gateway docs and `/api/health` probe | HTTP `200`; health body was `degraded` |
+| BATISSE `/api/health` probe | HTTP `200`, `status: ok`, `tesseract_available: false` |
+| WYA, TryOn and VELARIS health probes | unreachable during verification |
+| `outfit_saves` row count before and after verification | `4` and `4` |
 
-WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable.
+WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 
 ---
 
@@ -338,8 +354,8 @@ WYA-dependent checks skip or report an honest failure when WYA is not linked or 
 
 ## Roadmap
 
-1. N.5 in-world stations and complete-look save/restore are complete; next is downstream contract testing and repeatable local orchestration.
-2. Add optional Luna and boutique station placement beyond the three N.5 station types.
+1. N.4, N.5 and N.6.1–N.6.4 are complete and N.6.5 verification is recorded above; next is downstream contract testing and repeatable local orchestration.
+2. Add optional Luna and boutique station placement beyond the three current station types.
 3. Reduce frontend bundle size and visualise generated stations consistently.
 4. Evaluate WebXR headset testing and optional PostgreSQL deployment.
 

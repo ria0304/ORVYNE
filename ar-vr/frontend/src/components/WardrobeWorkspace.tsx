@@ -1,0 +1,119 @@
+import type { CSSProperties } from 'react'
+import type { WardrobeItem } from '../lib/wardrobe3d'
+
+export interface WardrobeWorkspaceProps {
+  items: WardrobeItem[] | null
+  loading: boolean
+  error: string | null
+  selectedId: string | null
+  onSelect: (id: string | null) => void
+  onRetry: () => void
+}
+
+const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
+const messageStyle: CSSProperties = { margin: 0, color: '#cbd5e1' }
+const errorStyle: CSSProperties = {
+  padding: '0.6rem',
+  border: '1px solid rgba(248, 113, 113, 0.6)',
+  borderRadius: 8,
+  background: 'rgba(127, 29, 29, 0.2)',
+  color: '#fecaca',
+}
+const retryStyle: CSSProperties = {
+  marginTop: 8,
+  padding: '0.35rem 0.65rem',
+  border: '1px solid rgba(248, 113, 113, 0.7)',
+  borderRadius: 8,
+  background: 'rgba(127, 29, 29, 0.35)',
+  color: '#fee2e2',
+  cursor: 'pointer',
+}
+const listStyle: CSSProperties = { display: 'grid', gap: 6, margin: 0, padding: 0, listStyle: 'none' }
+const itemStyle = (selected: boolean): CSSProperties => ({
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'flex-start',
+  gap: 2,
+  width: '100%',
+  padding: '0.55rem 0.65rem',
+  textAlign: 'left',
+  border: `1px solid ${selected ? '#60a5fa' : 'rgba(148, 163, 184, 0.35)'}`,
+  borderRadius: 8,
+  background: selected ? 'rgba(59, 130, 246, 0.18)' : 'rgba(255, 255, 255, 0.04)',
+  color: '#e5e7eb',
+  cursor: 'pointer',
+})
+const metaStyle: CSSProperties = { color: '#94a3b8', fontSize: '0.8rem' }
+const detailStyle: CSSProperties = {
+  marginTop: 4,
+  padding: '0.6rem',
+  border: '1px solid rgba(96, 165, 250, 0.4)',
+  borderRadius: 8,
+  background: 'rgba(30, 64, 175, 0.12)',
+}
+
+const itemName = (item: WardrobeItem) => item.name ?? item.item_id
+const itemMeta = (item: WardrobeItem) => [
+  item.category,
+  item.color,
+  item.fabric,
+  item.brand,
+  typeof item.price === 'number' ? `$${item.price}` : null,
+].filter(Boolean).join(' · ')
+
+export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry }: WardrobeWorkspaceProps) {
+  const selected = items?.find(item => item.item_id === selectedId) ?? null
+
+  return (
+    <div aria-label="WYA garment workspace" style={stackStyle}>
+      {loading && (
+        <p role="status" aria-label="WYA garments status" style={messageStyle}>Loading WYA garments…</p>
+      )}
+
+      {!loading && error && (
+        <div role="alert" style={errorStyle}>
+          <p style={{ margin: 0 }}>{error}</p>
+          <button type="button" aria-label="Retry WYA browse" style={retryStyle} onClick={onRetry}>Retry</button>
+        </div>
+      )}
+
+      {!loading && !error && items?.length === 0 && (
+        <p style={messageStyle}>No garments in WYA yet. Add items in WYA, then retry the browse.</p>
+      )}
+
+      {!loading && !error && !!items?.length && (
+        <>
+          <p style={{ ...messageStyle, color: '#94a3b8' }}>
+            {items.length} garment{items.length === 1 ? '' : 's'} from WYA · select one to show it in the wardrobe
+          </p>
+          <div role="list" aria-label="WYA garments" style={listStyle}>
+            {items.map(item => {
+              const isSelected = item.item_id === selectedId
+              const meta = itemMeta(item)
+              return (
+                <div role="listitem" key={item.item_id}>
+                  <button
+                    type="button"
+                    aria-label={`Select ${itemName(item)}`}
+                    aria-pressed={isSelected}
+                    style={itemStyle(isSelected)}
+                    onClick={() => onSelect(isSelected ? null : item.item_id)}
+                  >
+                    <strong>{itemName(item)}</strong>
+                    {meta && <span style={metaStyle}>{meta}</span>}
+                  </button>
+                </div>
+              )
+            })}
+          </div>
+          {selected && (
+            <div role="region" aria-label="Workspace selected garment" style={detailStyle}>
+              <strong>{itemName(selected)}</strong>
+              {itemMeta(selected) && <div style={metaStyle}>{itemMeta(selected)}</div>}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

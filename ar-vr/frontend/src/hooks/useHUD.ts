@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react'
-import type { FurnitureType } from '../lib/furniture'
+import type { FurnitureType, StationKind } from '../lib/furniture'
 
 export type InventorySlot = FurnitureType | null
 export const HOTBAR_SIZE = 9
@@ -20,6 +20,7 @@ export function useHUD() {
   const [selectedSlot, setSelectedSlotRaw] = useState(0)
   const [inventory, setInventory] = useState<InventorySlot[]>(STARTER)
   const [panel, setPanel] = useState<WorldPanel>(null)
+  const [activeStation, setActiveStation] = useState<StationKind | null>(null)
   const [isPaused, setIsPaused] = useState(false)
   const [settings, setSettings] = useState<WorldSettings>({
     showMinimap: true,
@@ -54,17 +55,29 @@ export function useHUD() {
   }, [setSelectedSlot])
 
   const togglePanel = useCallback((name: Exclude<WorldPanel, null>) => {
+    setActiveStation(null)
     setIsPaused(false)
     setPanel(prev => (prev === name ? null : name))
   }, [])
 
   const closePanel = useCallback(() => setPanel(null), [])
   const pause = useCallback(() => {
+    setActiveStation(null)
     setPanel(null)
     setIsPaused(true)
   }, [])
   const resume = useCallback(() => setIsPaused(false), [])
-  const togglePause = useCallback(() => setIsPaused(p => !p), [])
+  const togglePause = useCallback(() => {
+    setActiveStation(null)
+    setIsPaused(p => !p)
+  }, [])
+
+  const openStation = useCallback((kind: StationKind) => {
+    setPanel(null)
+    setIsPaused(false)
+    setActiveStation(kind)
+  }, [])
+  const closeStation = useCallback(() => setActiveStation(null), [])
   const toggleMinimap = useCallback(() => setSettings(s => ({ ...s, showMinimap: !s.showMinimap })), [])
   const toggleCoords = useCallback(() => setSettings(s => ({ ...s, showCoords: !s.showCoords })), [])
 
@@ -79,6 +92,9 @@ export function useHUD() {
     panel,
     togglePanel,
     closePanel,
+    activeStation,
+    openStation,
+    closeStation,
     isPaused,
     pause,
     resume,
@@ -87,6 +103,6 @@ export function useHUD() {
     setSettings,
     toggleMinimap,
     toggleCoords,
-    isBlocked: isPaused || panel !== null,
+    isBlocked: isPaused || panel !== null || activeStation !== null,
   }
 }

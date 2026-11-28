@@ -1,8 +1,20 @@
 import { fileURLToPath } from 'node:url'
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Page, type Route } from '@playwright/test'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
+
+const WYA_GARMENTS = [
+  { item_id: 'wya-tee', name: 'White Tee', category: 'Tops', color: 'White', fabric: 'cotton', brand: 'ORVYNE', price: 25 },
+  { item_id: 'wya-jeans', name: 'Blue Jeans', category: 'Bottoms', color: 'Blue', fabric: 'denim' },
+  { item_id: 'wya-sneakers', name: 'White Sneakers', category: 'Shoes', color: 'White' },
+]
+const browseBody = (items: unknown[]) => JSON.stringify({ source: 'wya', count: items.length, items })
+const fulfillBrowse = (route: Route, items: unknown[]) => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: browseBody(items),
+})
 
 async function register(request: APIRequestContext): Promise<{ token: string; email: string }> {
   const email = `interaction-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
@@ -16,6 +28,7 @@ async function register(request: APIRequestContext): Promise<{ token: string; em
 async function signIn(page: Page, token: string) {
   await page.addInitScript((t: string) => localStorage.setItem('orvyne_token', t), token)
   await page.goto('/batisse')
+  await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
 }
 
 async function buildHome(page: Page) {
@@ -30,14 +43,25 @@ async function buildHome(page: Page) {
 const count = (page: Page) => page.getByRole('status', { name: 'Furniture count' })
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
 
-async function freshWalkablePage(browser: Browser, request: APIRequestContext) {
+async function freshWalkablePage(
+  browser: Browser,
+  request: APIRequestContext,
+  browse?: (route: Route, count: number) => Promise<void> | void,
+) {
   const user = await register(request)
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
+  let browseCount = 0
+  if (browse) {
+    await page.route('**/api/wardrobe/browse', async route => {
+      browseCount += 1
+      await browse(route, browseCount)
+    })
+  }
   await signIn(page, user.token)
   await buildHome(page)
   await page.getByRole('button', { name: 'Walk inside' }).click()
-  return { ctx, page, user }
+  return { ctx, page, user, browseCount: () => browseCount }
 }
 
 async function placeFurnitureType(page: Page, type: string) {
@@ -47,17 +71,36 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.press('KeyF')
 }
 
-async function expectStationDispatch(browser: Browser, request: APIRequestContext, type: string, label: string, endpoint: string) {
+async function openWardrobeStation(page: Page) {
+  await placeFurnitureType(page, 'wardrobe')
+  await expect(page.getByRole('status', { name: 'Station prompt' })).toContainText('WYA Wardrobe')
+  await page.keyboard.press('KeyE')
+  return page.getByRole('dialog', { name: 'Station workspace' })
+}
+
+async function expectStationWorkspace(browser: Browser, request: APIRequestContext, type: string, label: string, stationId: string) {
   const { ctx, page } = await freshWalkablePage(browser, request)
   try {
     await placeFurnitureType(page, type)
     const prompt = page.getByRole('status', { name: 'Station prompt' })
     await expect(prompt).toContainText(label)
-    const pending = page.waitForRequest(req => req.method() === 'POST' && req.url().includes(endpoint))
     await page.keyboard.press('KeyE')
-    const req = await pending
-    expect(req.method()).toBe('POST')
-    expect(req.url()).toContain(endpoint)
+    const workspace = page.getByRole('dialog', { name: 'Station workspace' })
+    await expect(workspace).toBeVisible()
+    await expect(workspace).toHaveAttribute('data-station', stationId)
+    await expect(workspace.getByRole('heading', { name: label })).toBeVisible()
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect(prompt).toHaveCount(0)
+    await expect(workspace.getByText('This station workspace is ready for its tools.')).toBeVisible()
+    await expect(workspace.getByRole('list', { name: 'WYA garments' })).toHaveCount(0)
+    await expect(workspace.getByRole('button', { name: /Try on|Generate jewellery|Classify fabric/ })).toHaveCount(0)
+    const box = await workspace.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.width).toBeLessThan(600)
+    await workspace.getByRole('button', { name: 'Close station workspace' }).click()
+    await expect(workspace).toHaveCount(0)
+    await expect(prompt).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
   } finally {
     await ctx.close()
   }
@@ -224,10 +267,13 @@ test('11. Two authenticated users cannot see each other\'s furniture', async ({ 
   await ctxB.close()
 })
 
-test('13. Contextual E prompt appears, hides, and dispatches the WYA wardrobe station', async ({ browser, request }) => {
+test('13. WYA station workspace browses, selects and preserves garments', async ({ browser, request }) => {
   test.setTimeout(90000)
-  const { ctx, page } = await freshWalkablePage(browser, request)
+  const { ctx, page, browseCount } = await freshWalkablePage(browser, request, route => fulfillBrowse(route, WYA_GARMENTS))
   try {
+    await page.keyboard.press('KeyE')
+    await expect(page.getByRole('dialog', { name: 'Station workspace' })).toHaveCount(0)
+
     await placeFurnitureType(page, 'wardrobe')
     const prompt = page.getByRole('status', { name: 'Station prompt' })
     await expect(prompt).toContainText('WYA Wardrobe')
@@ -242,10 +288,59 @@ test('13. Contextual E prompt appears, hides, and dispatches the WYA wardrobe st
     await page.getByRole('dialog', { name: 'Paused' }).getByRole('button', { name: 'Resume' }).click()
     await expect(prompt).toBeVisible()
 
-    const pending = page.waitForRequest(req => req.method() === 'POST' && req.url().includes('/api/wardrobe/browse'))
+    const downstream: string[] = []
+    page.on('request', req => {
+      if (req.url().includes('/api/tryon/generate') || req.url().includes('/api/velaris/mesh') || req.url().includes('/api/wardrobe/fabric-scan')) downstream.push(req.url())
+    })
+    const position = page.getByRole('status', { name: 'Player position' })
+    const before = await position.innerText()
+    const beforeBrowse = browseCount()
     await page.keyboard.press('KeyE')
-    const req = await pending
-    expect(req.url()).toContain('/api/wardrobe/browse')
+
+    const workspace = page.getByRole('dialog', { name: 'Station workspace' })
+    await expect(workspace).toBeVisible()
+    await expect(workspace).toHaveAttribute('data-station', 'wardrobe')
+    await expect(workspace.getByRole('heading', { name: 'WYA Wardrobe' })).toBeVisible()
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect(prompt).toHaveCount(0)
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible()
+    await expect(workspace).toContainText('cotton')
+    await expect.poll(() => browseCount()).toBeGreaterThan(beforeBrowse)
+
+    await workspace.getByRole('button', { name: 'Select White Tee' }).click()
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByRole('region', { name: 'Selected garment', exact: true })).toContainText('White Tee')
+
+    await page.keyboard.press('KeyI')
+    await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
+    await page.keyboard.press('KeyL')
+    await expect(page.getByRole('dialog', { name: 'Talk to Luna' })).toHaveCount(0)
+    await expect(workspace).toBeVisible()
+
+    await page.keyboard.press('KeyE')
+    await expect(page.getByRole('dialog', { name: 'Station workspace' })).toHaveCount(1)
+    await page.keyboard.down('KeyW')
+    await page.waitForTimeout(300)
+    await page.keyboard.up('KeyW')
+    await expect(position).toHaveText(before)
+
+    await page.getByRole('button', { name: 'Close station workspace' }).click()
+    await expect(workspace).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Selected garment', exact: true })).toContainText('White Tee')
+    await expect(prompt).toBeVisible()
+    await expect(position).toHaveText(before)
+
+    const beforeReopen = browseCount()
+    await page.keyboard.press('KeyE')
+    await expect(workspace).toBeVisible()
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => browseCount()).toBeGreaterThan(beforeReopen)
+
+    await page.keyboard.press('Escape')
+    await expect(workspace).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
+    await expect(prompt).toBeVisible()
+    expect(downstream).toEqual([])
 
     await page.getByRole('button', { name: 'Exit walk mode' }).click()
     await expect(prompt).toHaveCount(0)
@@ -254,14 +349,14 @@ test('13. Contextual E prompt appears, hides, and dispatches the WYA wardrobe st
   }
 })
 
-test('14. TryOn fitting-room station prompt dispatches the existing wardrobe/TryOn flow', async ({ browser, request }) => {
+test('14. TryOn fitting-room station opens its shared workspace', async ({ browser, request }) => {
   test.setTimeout(90000)
-  await expectStationDispatch(browser, request, 'fitting-room', 'TryOn Fitting Room', '/api/wardrobe/browse')
+  await expectStationWorkspace(browser, request, 'fitting-room', 'TryOn Fitting Room', 'fitting-room')
 })
 
-test('15. VELARIS display-case station prompt dispatches the existing mesh flow', async ({ browser, request }) => {
+test('15. VELARIS display-case station opens its shared workspace', async ({ browser, request }) => {
   test.setTimeout(90000)
-  await expectStationDispatch(browser, request, 'display case', 'VELARIS Jewellery Display', '/api/velaris/mesh')
+  await expectStationWorkspace(browser, request, 'display case', 'VELARIS Jewellery Display', 'display case')
 })
 
 test('16. Non-station furniture interactions remain unchanged', async ({ browser, request }) => {
@@ -274,6 +369,67 @@ test('16. Non-station furniture interactions remain unchanged', async ({ browser
     await expect(page.getByRole('status').filter({ hasText: 'Selected lamp — press R to rotate' })).toBeVisible()
     await page.keyboard.press('KeyR')
     await expect(page.getByRole('status').filter({ hasText: 'Selected lamp — press R to rotate' })).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('17. WYA workspace shows a loading state while browse is pending', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page } = await freshWalkablePage(browser, request, async route => {
+    await new Promise(resolve => setTimeout(resolve, 2000))
+    await fulfillBrowse(route, WYA_GARMENTS)
+  })
+  try {
+    const workspace = await openWardrobeStation(page)
+    await expect(workspace).toBeVisible()
+    await expect(workspace.getByRole('status', { name: 'WYA garments status' })).toContainText('Loading WYA garments…')
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible({ timeout: 15000 })
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('18. WYA workspace shows an honest empty state', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page } = await freshWalkablePage(browser, request, route => fulfillBrowse(route, []))
+  try {
+    const workspace = await openWardrobeStation(page)
+    await expect(workspace).toBeVisible()
+    await expect(workspace).toContainText('No garments in WYA yet.')
+    await expect(workspace.getByRole('list', { name: 'WYA garments' })).toHaveCount(0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('19. WYA workspace shows a browse error and retry reissues the request', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  let fail = true
+  const { ctx, page, browseCount } = await freshWalkablePage(browser, request, async route => {
+    if (fail) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'WYA unreachable' }),
+      })
+      return
+    }
+    await fulfillBrowse(route, WYA_GARMENTS)
+  })
+  try {
+    const workspace = await openWardrobeStation(page)
+    await expect(workspace).toBeVisible()
+    await expect(workspace.getByRole('alert')).toContainText('WYA unreachable')
+    const retry = workspace.getByRole('button', { name: 'Retry WYA browse' })
+    await expect(retry).toBeVisible()
+
+    fail = false
+    const before = browseCount()
+    await retry.click()
+    await expect.poll(() => browseCount()).toBeGreaterThan(before)
+    await expect(workspace.getByRole('alert')).toHaveCount(0)
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible()
   } finally {
     await ctx.close()
   }

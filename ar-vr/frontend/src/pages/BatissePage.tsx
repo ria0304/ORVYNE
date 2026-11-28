@@ -23,6 +23,8 @@ import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
+import { StationWorkspace } from '../components/StationWorkspace'
+import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
@@ -153,6 +155,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   // ── WYA wardrobe: every garment hangs in the 3D wardrobe ─────────────────
   const [wardrobeItems, setWardrobeItems] = useState<WardrobeItem[] | null>(null)
   const [wardrobeNote, setWardrobeNote] = useState<string | null>(null)
+  const [wardrobeLoading, setWardrobeLoading] = useState(false)
   const [wardrobeRoomId, setWardrobeRoomId] = useState<string | null>(null)
   const [selectedGarmentId, setSelectedGarmentId] = useState<string | null>(null)
   const [scanResult, setScanResult] = useState<Record<string, unknown> | null>(null)
@@ -164,13 +167,16 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const wardrobeUnitRef = useRef<WardrobeUnit | null>(null)
 
   const loadWardrobe = useCallback(async () => {
+    setWardrobeLoading(true)
     try {
       const w = await api('/api/wardrobe/browse', { method: 'POST' })
-      setWardrobeItems(w?.items ?? [])
+      setWardrobeItems(Array.isArray(w?.items) ? w.items : [])
       setWardrobeNote(null)
     } catch (e) {
       setWardrobeItems(null)
       setWardrobeNote(`WYA wardrobe unavailable: ${errText(e)}`)
+    } finally {
+      setWardrobeLoading(false)
     }
     try {
       const a = await api('/api/integrate/room-assignments')
@@ -184,6 +190,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   useEffect(() => {
     void loadWardrobe()
   }, [loadWardrobe])
+
+  useEffect(() => {
+    if (hud.activeStation === 'wardrobe') void loadWardrobe()
+  }, [hud.activeStation, loadWardrobe])
 
   const selectGarment = useCallback((id: string | null) => {
     setSelectedGarmentId(id)
@@ -688,11 +698,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const interact = () => {
     const station = nearestStation(playerRef.current.position, furnitureRef.current, 3)
     if (station) {
-      switch (station.station.kind) {
-        case 'wardrobe': toast('Opening WYA Wardrobe...'); void browseWyaWardrobe(); break
-        case 'fitting-room': toast('Opening TryOn Fitting Room...'); void tryOnGarment(); break
-        case 'display case': toast('Opening VELARIS Jewellery Display...'); void generateJewelleryDesign(); break
-      }
+      hud.openStation(station.station.kind)
       return
     }
     const near = nearestFurniture(playerRef.current.position, furnitureRef.current, 3)
@@ -746,7 +752,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }
 
   const handleEscape = () => {
-    if (hud.panel) hud.closePanel()
+    if (hud.activeStation) hud.closeStation()
+    else if (hud.panel) hud.closePanel()
     else if (hud.isPaused) hud.resume()
     else hud.pause()
   }
@@ -757,9 +764,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     onPlace: placeSelectedSlot,
     onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
     onHotbar: hud.setSelectedSlot,
-    onInventory: () => hud.togglePanel('inventory'),
+    onInventory: () => { if (!hud.activeStation) hud.togglePanel('inventory') },
     onMinimap: hud.toggleMinimap,
-    onLuna: () => hud.togglePanel('luna'),
+    onLuna: () => { if (!hud.activeStation) hud.togglePanel('luna') },
     onCoords: hud.toggleCoords,
     onEscape: handleEscape,
   }, { blocked: hud.isBlocked })
@@ -798,7 +805,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       )}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '0.75rem 0' }}>
-        <button style={chip(mode === 'walk')} onClick={() => setMode(m => (m === 'walk' ? 'orbit' : 'walk'))}>
+        <button style={chip(mode === 'walk')} onClick={() => { hud.closeStation(); setMode(m => (m === 'walk' ? 'orbit' : 'walk')) }}>
           {mode === 'walk' ? 'Exit walk mode' : 'Walk inside'}
         </button>
         <button style={chip(false)} onClick={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}>
@@ -841,7 +848,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             lunaBattery={lunaState.battery}
             lunaState={lunaState}
             paused={hud.isPaused}
-            uiOpen={hud.panel !== null}
+            uiOpen={hud.panel !== null || hud.activeStation !== null}
             onBatteryChange={reportBattery}
             onHourChange={onHourChange}
             onPickWardrobe={selectGarment}
@@ -888,8 +895,22 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                 settings={hud.settings}
                 onChange={hud.setSettings}
                 onResume={hud.resume}
-                onExitWalk={() => { hud.resume(); setMode('orbit') }}
+                onExitWalk={() => { hud.closeStation(); hud.resume(); setMode('orbit') }}
               />
+            )}
+            {hud.activeStation && (
+              <StationWorkspace station={hud.activeStation} onClose={hud.closeStation}>
+                {hud.activeStation === 'wardrobe' ? (
+                  <WardrobeWorkspace
+                    items={wardrobeItems}
+                    loading={wardrobeLoading}
+                    error={wardrobeNote}
+                    selectedId={selectedGarmentId}
+                    onSelect={selectGarment}
+                    onRetry={() => void loadWardrobe()}
+                  />
+                ) : undefined}
+              </StationWorkspace>
             )}
           </>
         )}

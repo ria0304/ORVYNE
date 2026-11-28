@@ -1,0 +1,783 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import * as THREE from 'three'
+import { api, ApiError } from '../lib/api'
+import { expressionForHour, type Weather } from '../lib/environment'
+import { useLunaController } from '../hooks/useLunaController'
+import {
+  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, restingY,
+  type FurnitureItem, type FurnitureType,
+} from '../lib/furniture'
+import { createPlayer, defaultOptions } from '../lib/player'
+import type { WallCollider } from '../lib/collision'
+import { roomAtPolygon, type Portal, type SpatialRoom } from '../lib/portal'
+import {
+  buildWardrobeUnit, chooseWardrobeRoom, garmentKind, isHanging, placeWardrobeUnit,
+  type WardrobeItem, type WardrobeUnit,
+} from '../lib/wardrobe3d'
+import {
+  createHomeFromGeometry, createPlaceholderScene, disposeObject,
+  SceneType, spawnFor,
+} from '../lib/scene'
+import { Card, buttonStyle } from '../components/ui'
+import { ThreeViewer } from '../components/ThreeViewer'
+import { Hotbar, PerspectiveIndicator } from '../components/Hud'
+import { LunaHUD } from '../components/LunaHUD'
+import { LunaCompanion } from '../components/LunaCompanion'
+import type { AvatarProps } from '../components/AvatarCustomisation'
+import { useHUD } from '../hooks/useHUD'
+import { usePlayerControls } from '../hooks/usePlayerControls'
+import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu } from '../hooks/WorldHud'
+import type { Notify } from '../hooks/useToast'
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps: AvatarProps }) {
+  const [sceneType, setSceneType] = useState<SceneType>(SceneType.PLACEHOLDER)
+  const [model, setModel] = useState<THREE.Object3D | null>(null)
+  const [rooms, setRooms] = useState<SpatialRoom[]>([])
+  const [portals, setPortals] = useState<Portal[]>([])
+  const [error, setError] = useState<string | null>(null)
+  const [needsScale, setNeedsScale] = useState(false)
+  const [scaleLength, setScaleLength] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [currentRoom, setCurrentRoom] = useState<string | null>(null)
+  const [homeConfig, setHomeConfig] = useState<'none' | 'loading' | 'generated' | 'empty' | 'error'>('none')
+  const [furniture, setFurniture] = useState<FurnitureItem[]>([])
+  const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
+  const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
+  const [meshUrl, setMeshUrl] = useState<string | undefined>(undefined)
+
+  const [mode, setMode] = useState<'orbit' | 'walk'>('orbit')
+  const [perspective, setPerspective] = useState<'first' | 'third'>('first')
+  const [weather, setWeather] = useState<Weather>('clear')
+  const [lunaAuto, setLunaAuto] = useState(true)
+
+  // The controller is the single source of truth for Luna, including the in-world robot.
+  const {
+    lunaState, feedback: lunaFeedback, executeCommand, toggleFollowing, setExpression, reportBattery,
+  } = useLunaController()
+
+  const hud = useHUD()
+  const playerRef = useRef(createPlayer())
+  const modelRef = useRef<THREE.Object3D | null>(null)
+  const furnitureRef = useRef<FurnitureItem[]>([])
+  const roomsRef = useRef<SpatialRoom[]>([])
+  const portalsRef = useRef<Portal[]>([])
+  const currentRoomRef = useRef<string | null>(null)
+  const loadToken = useRef(0)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+
+  const setActiveRoom = useCallback((roomId: string | null) => {
+    if (currentRoomRef.current === roomId) return false
+    currentRoomRef.current = roomId
+    setCurrentRoom(roomId)
+    return true
+  }, [])
+
+  // ── Luna ────────────────────────────────────────────────────────────────
+  const onHourChange = useCallback(
+    (hour: number) => {
+      if (!lunaAuto) return
+      const next = expressionForHour(hour)
+      if (next !== lunaState.currentExpression) void setExpression(next)
+    },
+    [lunaAuto, lunaState.currentExpression, setExpression],
+  )
+
+  // ── Home generation ─────────────────────────────────────────────────────
+  const [colliders, setColliders] = useState<WallCollider[]>([])
+  const baseColliders = useRef<WallCollider[]>([])
+
+  // ── WYA wardrobe: every garment hangs in the 3D wardrobe ─────────────────
+  const [wardrobeItems, setWardrobeItems] = useState<WardrobeItem[] | null>(null)
+  const [wardrobeNote, setWardrobeNote] = useState<string | null>(null)
+  const [wardrobeRoomId, setWardrobeRoomId] = useState<string | null>(null)
+  const [selectedGarmentId, setSelectedGarmentId] = useState<string | null>(null)
+  const [scanResult, setScanResult] = useState<Record<string, unknown> | null>(null)
+  const [tryOnImage, setTryOnImage] = useState<string | null>(null)
+  const wardrobeUnitRef = useRef<WardrobeUnit | null>(null)
+
+  const loadWardrobe = useCallback(async () => {
+    try {
+      const w = await api('/api/wardrobe/browse', { method: 'POST' })
+      setWardrobeItems(w?.items ?? [])
+      setWardrobeNote(null)
+    } catch (e) {
+      setWardrobeItems(null)
+      setWardrobeNote(`WYA wardrobe unavailable: ${errText(e)}`)
+    }
+    try {
+      const a = await api('/api/integrate/room-assignments')
+      const hit = Object.entries(a?.assignments ?? {}).find(([, fn]) => /wardrobe/i.test(String(fn)))
+      setWardrobeRoomId(hit ? hit[0] : null)
+    } catch {
+      /* assignments are optional */
+    }
+  }, [])
+
+  useEffect(() => {
+    void loadWardrobe()
+  }, [loadWardrobe])
+
+  // Build the wardrobe unit inside the chosen room whenever the home or the items change.
+  useEffect(() => {
+    if (!model || !wardrobeItems?.length || !rooms.length) return
+    const room = chooseWardrobeRoom(rooms, wardrobeRoomId ? { [wardrobeRoomId]: 'wardrobe' } : {})
+    if (!room?.center) return
+    const unit = buildWardrobeUnit(wardrobeItems, Math.max(1.2, (room.width ?? 3.5) - 0.5))
+    const frontCollider = placeWardrobeUnit(unit, room)
+    model.add(unit.group)
+    wardrobeUnitRef.current = unit
+    setColliders([...baseColliders.current, frontCollider])
+    return () => {
+      model.remove(unit.group)
+      unit.dispose()
+      wardrobeUnitRef.current = null
+      setColliders(baseColliders.current)
+    }
+  }, [model, rooms, wardrobeItems, wardrobeRoomId])
+
+  useEffect(() => {
+    wardrobeUnitRef.current?.select(selectedGarmentId)
+    setScanResult(null)
+    setTryOnImage(null)
+  }, [selectedGarmentId, model, rooms, wardrobeItems, wardrobeRoomId])
+
+  const selectedGarment = wardrobeItems?.find(i => i.item_id === selectedGarmentId) ?? null
+
+  const toDataUrl = async (url: string): Promise<string> => {
+    if (url.startsWith('data:')) return url
+    const blob = await (await fetch(url)).blob()
+    return await new Promise<string>((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result))
+      r.onerror = () => reject(new Error('Could not read the garment photo'))
+      r.readAsDataURL(blob)
+    })
+  }
+
+  const scanGarment = async (item: WardrobeItem) => {
+    if (!item.image_url) return toast('This item has no photo to classify')
+    try {
+      const res = await api('/api/wardrobe/fabric-scan', { method: 'POST', body: JSON.stringify({ image: await toDataUrl(item.image_url) }) })
+      setScanResult(res?.classification ?? null)
+    } catch (e) {
+      toast(`Fabric scan failed: ${errText(e)}`)
+    }
+  }
+
+  const tryOnSelected = async (item: WardrobeItem) => {
+    if (!item.image_url) return toast('This item has no photo to try on')
+    try {
+      const kind = garmentKind(item.category)
+      const res = await api('/api/tryon/generate', {
+        method: 'POST',
+        body: JSON.stringify({ garment_image_url: item.image_url, category: kind === 'dress' ? 'dress' : kind === 'outer' ? 'jacket' : kind === 'bottom' || kind === 'skirt' ? 'bottom' : 'top' }),
+      })
+      if (res?.url) setTryOnImage(res.url)
+      else toast('TryOn returned no image')
+    } catch (e) {
+      toast(`Try-on failed: ${errText(e)}`)
+    }
+  }
+
+  const makeWardrobeRoom = () => {
+    if (!currentRoom) return toast('Pick a room first')
+    api('/api/integrate/assign-room-function', { method: 'POST', body: JSON.stringify({ room_id: currentRoom, function: 'wardrobe' }) })
+      .then(() => {
+        setWardrobeRoomId(currentRoom)
+        toast('This room is now your wardrobe room')
+      })
+      .catch(e => toast(`Could not save: ${errText(e)}`))
+  }
+
+  // ── Furniture persistence (gateway is the source of truth) ────────────────
+  const saveFurnitureItem = useCallback(async (item: FurnitureItem) => {
+    try {
+      await api('/api/furniture/save', {
+        method: 'POST',
+        body: JSON.stringify({
+          furniture_id: item.id,
+          furniture_type: item.type,
+          room_id: item.roomId || 'free',
+          position_x: item.mesh.position.x,
+          position_y: item.mesh.position.y,
+          position_z: item.mesh.position.z,
+          rotation_y: item.mesh.rotation.y,
+          world_state: { placed_by_user: true },
+        }),
+      })
+      return true
+    } catch (e) {
+      toast(`Furniture could not be saved: ${errText(e)}`)
+      return false
+    }
+  }, [toast])
+
+  const restoreFurniture = useCallback(async (): Promise<FurnitureItem[]> => {
+    try {
+      const data = await api<{ furniture?: any[] }>('/api/furniture/restore')
+      const out: FurnitureItem[] = []
+      const seen = new Set(furnitureRef.current.map(f => f.id))
+      for (const saved of data?.furniture ?? []) {
+        const type = String(saved?.furniture_type ?? '') as FurnitureType
+        const id = String(saved?.furniture_id ?? '')
+        const pos = saved?.position ?? {}
+        if (!Object.prototype.hasOwnProperty.call(FURNITURE_SPECS, type)) continue
+        if (saved?.world_state?.placed_by_user !== true || !id.startsWith('user-') || seen.has(id)) continue
+        if (![pos.x, pos.y, pos.z].every((n: unknown) => typeof n === 'number' && Number.isFinite(n))) continue
+        const item = createFurniture(type, [pos.x, pos.y, pos.z], String(saved.room_id ?? 'free'), id)
+        item.mesh.rotation.y = Number.isFinite(saved.rotation_y) ? saved.rotation_y : 0
+        seen.add(id)
+        out.push(item)
+      }
+      return out
+    } catch (e) {
+      setFurnitureNote(`Saved furniture could not be loaded: ${errText(e)}`)
+      return []
+    }
+  }, [])
+
+  const installHome = useCallback((
+    next: THREE.Object3D,
+    type: SceneType,
+    roomList: SpatialRoom[],
+    wallColliders: WallCollider[] = [],
+    homePortals: Portal[] = [],
+  ) => {
+    if (modelRef.current) disposeObject(modelRef.current)
+    modelRef.current = next
+    disposeFurniture(furnitureRef.current)
+    const items = buildFurnitureForRooms(roomList)
+    furnitureRef.current = items
+    roomsRef.current = roomList
+    portalsRef.current = homePortals
+    setModel(next)
+    setSceneType(type)
+    setRooms(roomList)
+    setPortals(homePortals)
+    setFurniture(items)
+    setSelectedFurnitureId(null)
+    baseColliders.current = wallColliders
+    setColliders(wallColliders)
+    setActiveRoom(roomList[0]?.room_id ?? null)
+    // Start inside the first detected room; otherwise outside the model.
+    const c = roomList[0]?.center
+    playerRef.current = createPlayer(c ? new THREE.Vector3(c.x, 0, c.z) : spawnFor(next))
+  }, [setActiveRoom])
+
+  // ── Persist where the player is (backend is the source of truth) ─────────
+  const lastSaved = useRef('')
+  const stateKey = useCallback((roomId: string | null = currentRoomRef.current) => {
+    const p = playerRef.current
+    return [p.position.x, p.position.y, p.position.z, p.yaw, roomId ?? '']
+      .map(n => typeof n === 'number' ? n.toFixed(2) : n)
+      .join(',')
+  }, [])
+
+  const savePosition = useCallback(() => {
+    const p = playerRef.current
+    const derived = roomAtPolygon(roomsRef.current, p.position.x, p.position.z, currentRoomRef.current)
+    setActiveRoom(derived?.room_id ?? null)
+    const roomId = currentRoomRef.current
+    const key = stateKey()
+    if (key === lastSaved.current) return
+    lastSaved.current = key
+    api('/api/navigation/state', {
+      method: 'PUT',
+      body: JSON.stringify({
+        position: { x: p.position.x, y: p.position.y, z: p.position.z },
+        rotation: { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) },
+        room_id: roomId,
+      }),
+    }).catch(() => {
+      lastSaved.current = '' // retry on the next tick
+    })
+  }, [setActiveRoom, stateKey])
+
+  const handlePortalCrossing = useCallback((roomId: string, portal: Portal) => {
+    if (!setActiveRoom(roomId)) return
+    const room = roomsRef.current.find(r => r.room_id === roomId)
+    const name = room?.room_name || room?.room_function || `room ${roomId}`
+    toast(`Entered ${name} through the ${portal.kind || 'door'}`)
+    savePosition()
+  }, [savePosition, setActiveRoom, toast])
+
+  const restorePosition = useCallback(async () => {
+    try {
+      const st = await api('/api/navigation/state')
+      if (!st?.saved) return
+      const p = playerRef.current
+      p.position.set(st.position.x, st.position.y, st.position.z)
+      p.yaw = 2 * Math.atan2(st.rotation.y, st.rotation.w)
+      const derived = roomAtPolygon(roomsRef.current, p.position.x, p.position.z)
+      const derivedRoomId = derived?.room_id ?? null
+      const persistedRoomId: string | null = st.room_id || null
+      setActiveRoom(derivedRoomId)
+      lastSaved.current = stateKey(persistedRoomId)
+      if (derivedRoomId !== persistedRoomId) savePosition()
+    } catch {
+      /* no saved position: stay at the spawn point */
+    }
+  }, [savePosition, setActiveRoom, stateKey])
+
+  const loadHome = useCallback(async () => {
+    const token = ++loadToken.current
+    const stale = () => token !== loadToken.current
+    setLoading(true)
+    setError(null)
+    setFurnitureNote(null)
+    setNeedsScale(false)
+    setHomeConfig('loading')
+    try {
+      const data = await api('/api/batisse/geometry')
+      if (stale()) return
+      // BATISSE has no server-side GLB export; build the scene from its validated geometry.
+      const built = data?.ready_for_3d ? createHomeFromGeometry(data.geometry) : null
+      if (built) {
+        installHome(built.group, SceneType.GEOMETRY_DERIVED, built.rooms, built.colliders, built.portals)
+        setHomeConfig('generated')
+        await restorePosition()
+        const saved = await restoreFurniture()
+        if (stale()) {
+          disposeFurniture(saved)
+          return
+        }
+        if (saved.length) {
+          setFurniture(prev => {
+            const ids = new Set(prev.map(f => f.id))
+            const merged = [...prev, ...saved.filter(f => !ids.has(f.id))]
+            furnitureRef.current = merged
+            return merged
+          })
+        }
+        return
+      }
+      setNeedsScale(data?.ready_for_3d === false)
+      setError(data?.ready_for_3d === false
+        ? 'Your floor plan needs a real-world scale before it can be shown in 3D.'
+        : 'BATISSE returned no usable rooms.')
+      setHomeConfig('error')
+      installHome(createPlaceholderScene(), SceneType.PLACEHOLDER, [])
+    } catch (e) {
+      if (stale()) return
+      if (e instanceof ApiError && e.status === 404) {
+        // Signed in, but no floor plan uploaded yet: not an error.
+        setHomeConfig('empty')
+        installHome(createPlaceholderScene(), SceneType.PLACEHOLDER, [])
+        return
+      }
+      setError(`BATISSE unavailable: ${errText(e)}`)
+      setHomeConfig('error')
+      installHome(createPlaceholderScene(), SceneType.PLACEHOLDER, [])
+    } finally {
+      if (!stale()) setLoading(false)
+    }
+  }, [installHome, restorePosition, restoreFurniture])
+
+  useEffect(() => {
+    if (mode !== 'walk') return
+    const id = setInterval(savePosition, 2000)
+    return () => {
+      clearInterval(id)
+      savePosition()
+    }
+  }, [mode, savePosition])
+
+  useEffect(() => {
+    void loadHome()
+    return () => {
+      loadToken.current++
+    }
+  }, [loadHome])
+
+  useEffect(() => {
+    furnitureRef.current = furniture
+  }, [furniture])
+
+  useEffect(
+    () => () => {
+      if (modelRef.current) disposeObject(modelRef.current)
+      disposeFurniture(furnitureRef.current)
+    },
+    [],
+  )
+
+  // ── Actions ─────────────────────────────────────────────────────────────
+  const handleRoomClick = (roomId: string) => {
+    const room = roomsRef.current.find(r => r.room_id === roomId)
+    const label = room?.room_name || room?.room_function || `room ${roomId}`
+    if (roomId === currentRoomRef.current) toast(`You are in ${label}`)
+    else toast(`Walk through a doorway to enter ${label}`)
+  }
+
+  const uploadFile = (file: File) => {
+    setUploading(true)
+    const form = new FormData()
+    form.append('file', file)
+    form.append('name', file.name.replace(/\.[^.]+$/, '') || 'My home')
+    api('/api/batisse/upload', { method: 'POST', body: form })
+      .then(res => {
+        toast(`Floor plan processed: ${res?.room_count ?? 0} rooms detected`)
+        return loadHome()
+      })
+      .catch(e => toast(`BATISSE upload failed: ${errText(e)}`))
+      .finally(() => setUploading(false))
+  }
+
+  const applyScale = () => {
+    const length = Number(scaleLength)
+    if (!(length > 0)) return toast('Enter the wall length in metres')
+    api('/api/batisse/scale-from-longest-wall', { method: 'POST', body: JSON.stringify({ length, unit: 'm' }) })
+      .then(() => {
+        toast('Scale set')
+        return loadHome()
+      })
+      .catch(e => toast(`Could not set scale: ${errText(e)}`))
+  }
+
+  const upload = () => fileInputRef.current?.click()
+
+  const browseWyaWardrobe = async (): Promise<any | null> => {
+    try {
+      const wardrobe = await api('/api/wardrobe/browse', { method: 'POST' })
+      const items: any[] = wardrobe?.items ?? []
+      toast(
+        items.length
+          ? `Wardrobe loaded with: ${items.slice(0, 5).map(i => i.name ?? i.item_name ?? 'Item').join(', ')}`
+          : 'Wardrobe loaded',
+      )
+      return wardrobe
+    } catch (e) {
+      toast('Failed to load wardrobe')
+      console.error('WARDROBE ERROR:', e)
+      return null
+    }
+  }
+
+  const tryOnGarment = async () => {
+    try {
+      const wardrobe = await api('/api/wardrobe/browse', { method: 'POST' })
+      const first = (wardrobe?.items ?? [])[0]
+      const garmentImage: string = first?.image_url ?? first?.file_url ?? ''
+      if (!garmentImage) return toast('No garments available for try-on')
+      const result = await api('/api/tryon/generate', {
+        method: 'POST',
+        body: JSON.stringify({ garment_image_url: garmentImage, category: first?.category === 'dress' ? 'dress' : 'top' }),
+      })
+      toast(result?.url ? `TryOn image ready: ${result.url}` : 'TryOn returned no image')
+    } catch (e) {
+      toast('TryOn failed')
+      console.error('TRYON ERROR:', e)
+    }
+  }
+
+  const generateJewelleryDesign = async () => {
+    try {
+      const result = await api('/api/velaris/mesh', {
+        method: 'POST',
+        body: JSON.stringify({ jewelry_type: 'ring', gemstone: 'diamond', metal: 'yellow gold', carat: 1.0, shape: 'round' }),
+      })
+      if (result?.mesh_url) {
+        setMeshUrl(result.mesh_url)
+        toast(`Jewellery design generated: ${result.description ?? 'ring'}`)
+      } else {
+        toast(`Design generation failed: ${result?.error || 'unknown error'}`)
+      }
+    } catch (e) {
+      toast('Jewellery design failed')
+      console.error('VELARIS ERROR:', e)
+    }
+  }
+
+  const interact = () => {
+    const near = nearestFurniture(playerRef.current.position, furnitureRef.current, 3)
+    if (!near) {
+      const door = portalsRef.current.find(p => p.walkable && p.transitional
+        && Math.hypot(p.center.x - playerRef.current.position.x, p.center.z - playerRef.current.position.z) < 1.5)
+      if (door) toast('Walk through the doorway to change rooms')
+      else toast('Nothing to interact with nearby')
+      return
+    }
+    const { item } = near
+    switch (item.type) {
+      case 'wardrobe': toast('Opening wardrobe...'); void browseWyaWardrobe(); break
+      case 'fitting-room': toast('Opening fitting studio...'); void tryOnGarment(); break
+      case 'display case': toast('Opening jewellery studio...'); void generateJewelleryDesign(); break
+      case 'lamp':
+      case 'table':
+        setSelectedFurnitureId(prev => (prev === item.id ? null : item.id))
+        toast(selectedFurnitureId === item.id ? 'Deselected' : `Selected ${item.type} — press R to rotate`)
+        break
+      case 'sofa': toast('Press E to sit'); break
+      case 'bed': toast('Time to rest'); break
+      case 'counter': toast('Kitchen counter'); break
+      case 'plant': toast('Watering plant'); break
+      case 'painting': toast('Admiring artwork'); break
+      default: toast('Interact with object')
+    }
+  }
+
+  const rotateSelected = () => {
+    const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
+    if (!item) return toast('Select a lamp or table with E first')
+    if (!item.rotatable) return toast('This item cannot be rotated')
+    item.mesh.rotation.y += Math.PI / 4
+    if (item.id.startsWith('user-')) void saveFurnitureItem(item)
+  }
+
+  const placeSelectedSlot = () => {
+    const type = hud.inventory[hud.selectedSlot]
+    if (!type) return toast('Empty slot')
+    const p = playerRef.current
+    const ahead = new THREE.Vector3(0, 0, -2).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw)
+    const x = p.position.x + ahead.x
+    const z = p.position.z + ahead.z
+    const roomId = roomAtPolygon(roomsRef.current, x, z, currentRoomRef.current)?.room_id ?? 'free'
+    const unique = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const item = createFurniture(type, [x, restingY(type), z], roomId, `user-${unique}`)
+    item.mesh.rotation.y = p.yaw
+    setFurniture(prev => [...prev, item])
+    toast(`Placed ${type}`)
+    void saveFurnitureItem(item)
+  }
+
+  const handleEscape = () => {
+    if (hud.panel) hud.closePanel()
+    else if (hud.isPaused) hud.resume()
+    else hud.pause()
+  }
+
+  const inputRef = usePlayerControls(mode === 'walk', {
+    onInteract: interact,
+    onRotate: rotateSelected,
+    onPlace: placeSelectedSlot,
+    onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
+    onHotbar: hud.setSelectedSlot,
+    onInventory: () => hud.togglePanel('inventory'),
+    onMinimap: hud.toggleMinimap,
+    onLuna: () => hud.togglePanel('luna'),
+    onCoords: hud.toggleCoords,
+    onEscape: handleEscape,
+  }, { blocked: hud.isBlocked })
+
+  const userFurnitureCount = furniture.filter(f => f.id.startsWith('user-')).length
+  const lookSensitivity = 0.0022 * hud.settings.sensitivity
+  const small = { color: '#94a3b8', fontSize: '0.8rem' } as const
+  const chip = (active: boolean) => ({
+    padding: '0.35rem 0.8rem', borderRadius: 6, border: '1px solid #3b82f6',
+    background: active ? 'rgba(59,130,246,0.5)' : 'rgba(59,130,246,0.15)', color: '#e0e7ff', cursor: 'pointer',
+  })
+
+  return (
+    <Card title="BATISSE — Floor Plan & 3D Home" color="#3b82f6" description="Upload a floor plan and explore your 3D dollhouse.">
+      <small style={small}>
+        Scene: {sceneType.replace('_', ' ')} · {rooms.length} rooms ·{' '}
+        <span role="status" aria-label="Furniture count">{userFurnitureCount} placed by you</span>
+        {homeConfig !== 'none' && (
+          <span style={{ marginLeft: '1rem', color: '#64748b' }}>
+            {homeConfig === 'generated' ? 'Home generated from your floor plan' : homeConfig === 'empty' ? 'No floor plan yet: upload one' : homeConfig === 'error' ? 'Home error' : 'Home loading'}
+          </span>
+        )}
+      </small>
+
+      {needsScale && (
+        <div role="group" aria-label="Set plan scale" style={{ margin: '0.5rem 0', padding: '0.75rem', border: '1px solid #3b82f6', borderRadius: 8 }}>
+          <label htmlFor="scale-length" style={{ display: 'block', marginBottom: 6 }}>
+            How long is the longest wall in your plan, in metres?
+          </label>
+          <input id="scale-length" inputMode="decimal" value={scaleLength} onChange={e => setScaleLength(e.target.value)}
+            style={{ padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff', marginRight: 8 }} />
+          <button style={{ padding: '0.5rem 1rem', borderRadius: 6, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.3)', color: '#fff', cursor: 'pointer' }} onClick={applyScale}>
+            Set scale
+          </button>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '0.75rem 0' }}>
+        <button style={chip(mode === 'walk')} onClick={() => setMode(m => (m === 'walk' ? 'orbit' : 'walk'))}>
+          {mode === 'walk' ? 'Exit walk mode' : 'Walk inside'}
+        </button>
+        <button style={chip(false)} onClick={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}>
+          Perspective: {perspective}
+        </button>
+        <select
+          value={weather}
+          onChange={e => setWeather(e.target.value as Weather)}
+          aria-label="Weather"
+          style={{ padding: '0.35rem', background: '#0f172a', color: '#e0e7ff', border: '1px solid #3b82f6', borderRadius: 6 }}
+        >
+          <option value="clear">Clear</option>
+          <option value="cloudy">Cloudy</option>
+          <option value="rain">Rain</option>
+        </select>
+        {meshUrl && <button style={chip(false)} onClick={() => setMeshUrl(undefined)}>Clear jewellery</button>}
+      </div>
+
+      <div style={{ position: 'relative', margin: '1rem 0' }}>
+        {loading && !model ? (
+          <p style={{ color: '#64748b' }}>Loading…</p>
+        ) : (
+          <ThreeViewer
+            model={model}
+            meshUrl={meshUrl}
+            furniture={furniture}
+            selectedFurnitureId={selectedFurnitureId}
+            mode={mode}
+            perspective={perspective}
+            playerRef={playerRef}
+            inputRef={inputRef}
+            options={defaultOptions}
+            lookSensitivity={lookSensitivity}
+            colliders={colliders}
+            portals={portals}
+            onPortalCrossing={handlePortalCrossing}
+            weather={weather}
+            lunaExpression={lunaState.currentExpression}
+            lunaFollowing={lunaState.isFollowing}
+            lunaBattery={lunaState.battery}
+            lunaState={lunaState}
+            paused={hud.isPaused}
+            uiOpen={hud.panel !== null}
+            onBatteryChange={reportBattery}
+            onHourChange={onHourChange}
+            onPickWardrobe={setSelectedGarmentId}
+          />
+        )}
+        {mode === 'walk' && (
+          <>
+            <PerspectiveIndicator perspective={perspective} />
+            <Hotbar
+              selectedSlot={hud.selectedSlot}
+              setSelectedSlot={hud.setSelectedSlot}
+              inventory={hud.inventory}
+              setInventory={hud.setInventory}
+            />
+            {currentRoom && (
+              <div style={{ position: 'absolute', bottom: 64, left: '50%', transform: 'translateX(-50%)', ...small, textAlign: 'center' }}>
+                Room: {rooms.find(r => r.room_id === currentRoom)?.room_name
+                  || rooms.find(r => r.room_id === currentRoom)?.room_function
+                  || currentRoom}
+              </div>
+            )}
+            {hud.settings.showMinimap && <Minimap colliders={colliders} rooms={rooms} playerRef={playerRef} currentRoomId={currentRoom} />}
+            {hud.settings.showCoords && (
+              <CoordsOverlay playerRef={playerRef} rooms={rooms} perspective={perspective} blocked={hud.isBlocked} />
+            )}
+            {hud.panel === 'inventory' && (
+              <InventoryPanel
+                selectedSlot={hud.selectedSlot}
+                inventory={hud.inventory}
+                onAssign={hud.assignToSlot}
+                onSelectSlot={hud.setSelectedSlot}
+                onClearSlot={hud.clearSlot}
+                onMoveSlot={hud.moveSlot}
+                onPlace={placeSelectedSlot}
+                onClose={hud.closePanel}
+              />
+            )}
+            {hud.panel === 'luna' && (
+              <LunaPrompt onSend={cmd => void executeCommand(cmd)} onClose={hud.closePanel} feedback={lunaFeedback} />
+            )}
+            {hud.isPaused && (
+              <PauseMenu
+                settings={hud.settings}
+                onChange={hud.setSettings}
+                onResume={hud.resume}
+                onExitWalk={() => { hud.resume(); setMode('orbit') }}
+              />
+            )}
+          </>
+        )}
+      </div>
+      {mode === 'walk' && (
+        <p style={small}>
+          Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·
+          R rotate selected · F place hotbar item · 1–9 hotbar · I inventory · M minimap · L Luna ·
+          F3 coordinates · V/F5 perspective · Escape pause
+        </p>
+      )}
+
+      <LunaCompanion
+        expression={lunaState.currentExpression}
+        following={lunaState.isFollowing}
+        auto={lunaAuto}
+        onToggleFollowing={() => void toggleFollowing()}
+        onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
+        onToggleAuto={() => setLunaAuto(a => !a)}
+      />
+      <LunaHUD luna={lunaState} feedback={lunaFeedback} onCommand={cmd => void executeCommand(cmd)} />
+
+      {error && <p style={{ color: '#f87171' }}>{error}</p>}
+      {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}
+      {wardrobeNote && <p style={{ color: '#fbbf24' }} role="note">{wardrobeNote}</p>}
+      {wardrobeItems && (
+        <section aria-label="Wardrobe" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid #475569', borderRadius: 8 }}>
+          <strong>
+            Wardrobe: {wardrobeItems.length} items ({wardrobeItems.filter(i => isHanging(garmentKind(i.category))).length} hanging,{' '}
+            {wardrobeItems.filter(i => !isHanging(garmentKind(i.category))).length} on the shelf)
+          </strong>
+          {wardrobeItems.length === 0 && <p style={{ color: '#94a3b8' }}>Your WYA wardrobe is empty. Add garments in WYA and they will hang here.</p>}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {wardrobeItems.map(it => (
+              <button key={it.item_id} onClick={() => setSelectedGarmentId(selectedGarmentId === it.item_id ? null : it.item_id)}
+                style={chip(selectedGarmentId === it.item_id)}>
+                {it.name ?? 'Item'}
+              </button>
+            ))}
+          </div>
+          {selectedGarment && (
+            <div role="region" aria-label="Selected garment" style={{ marginTop: 10, padding: 10, background: '#0b1220', borderRadius: 8 }}>
+              <strong>{selectedGarment.name ?? 'Item'}</strong>
+              <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>
+                {[selectedGarment.category, selectedGarment.color, selectedGarment.fabric, selectedGarment.brand].filter(Boolean).join(' · ')}
+                {typeof selectedGarment.wear_count === 'number' ? ` · worn ${selectedGarment.wear_count}×` : ''}
+              </div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                <button style={chip(false)} onClick={() => void scanGarment(selectedGarment)}>Classify fabric (WYA)</button>
+                <button style={chip(false)} onClick={() => void tryOnSelected(selectedGarment)}>Try on (TryOn)</button>
+                <button style={chip(false)} onClick={() => setSelectedGarmentId(null)}>Put back</button>
+              </div>
+              {scanResult && <pre aria-label="Fabric classification" style={{ whiteSpace: 'pre-wrap', fontSize: '0.8rem', marginTop: 8 }}>{JSON.stringify(scanResult, null, 2)}</pre>}
+              {tryOnImage && <img src={tryOnImage} alt="Try-on result" style={{ width: '100%', maxWidth: 320, borderRadius: 8, marginTop: 8 }} />}
+            </div>
+          )}
+          {currentRoom && (
+            <button style={{ ...chip(false), marginTop: 10 }} onClick={makeWardrobeRoom}>Use the selected room as my wardrobe room</button>
+          )}
+        </section>
+      )}
+      {rooms.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: '1rem' }}>
+          {rooms.map((room, i) => {
+            const id = String(room.room_id ?? i)
+            return (
+              <button key={id} onClick={() => handleRoomClick(id)} style={chip(currentRoom === id)}>
+                {room.room_name || room.room_function || `Room ${id}`}
+              </button>
+            )
+          })}
+        </div>
+      )}
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".png,.jpg,.jpeg,.pdf"
+        aria-label="Floor plan file"
+        style={{ display: 'none' }}
+        onChange={e => {
+          const file = e.target.files?.[0]
+          if (file) uploadFile(file)
+          e.target.value = ''
+        }}
+      />
+      <button onClick={upload} disabled={uploading || loading} style={buttonStyle('#64a8d6')}>
+        {uploading ? 'Working…' : 'Upload Floor Plan →'}
+      </button>
+    </Card>
+  )
+}

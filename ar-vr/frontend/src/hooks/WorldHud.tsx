@@ -1,0 +1,341 @@
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import type { WallCollider } from '../lib/collision'
+import { FURNITURE_ICONS, FURNITURE_SPECS, type FurnitureType } from '../lib/furniture'
+import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
+import type { PlayerState } from '../lib/player'
+import { HOTBAR_SIZE, type InventorySlot, type WorldSettings } from './useHUD'
+
+export type HudRoom = SpatialRoom
+
+const panel = {
+  background: 'rgba(15, 23, 42, 0.9)', border: '1px solid #3b82f6', borderRadius: 10, color: '#e0e7ff',
+  boxShadow: '0 8px 30px rgba(0,0,0,0.5)', zIndex: 20,
+} as const
+
+/** The room the player is standing in, by BATISSE polygon with a bounding-box fallback. */
+export function roomAt(rooms: HudRoom[], x: number, z: number): HudRoom | undefined {
+  return roomAtPolygon(rooms, x, z)
+}
+
+const roomBounds = (room: HudRoom) => {
+  if (room.polygon?.length) {
+    const xs = room.polygon.map(p => p[0]), zs = room.polygon.map(p => p[1])
+    return { minX: Math.min(...xs), maxX: Math.max(...xs), minZ: Math.min(...zs), maxZ: Math.max(...zs) }
+  }
+  const cx = room.center?.x ?? 0, cz = room.center?.z ?? 0
+  return {
+    minX: cx - (room.width ?? 0) / 2, maxX: cx + (room.width ?? 0) / 2,
+    minZ: cz - (room.depth ?? 0) / 2, maxZ: cz + (room.depth ?? 0) / 2,
+  }
+}
+
+const traceRoom = (ctx: CanvasRenderingContext2D, room: HudRoom, layout: MapLayout) => {
+  ctx.beginPath()
+  if (room.polygon?.length) {
+    room.polygon.forEach(([x, z], i) => {
+      if (i === 0) ctx.moveTo(layout.tx(x), layout.tz(z))
+      else ctx.lineTo(layout.tx(x), layout.tz(z))
+    })
+    ctx.closePath()
+    return
+  }
+  const b = roomBounds(room)
+  ctx.rect(layout.tx(b.minX), layout.tz(b.minZ), (b.maxX - b.minX) * layout.scale, (b.maxZ - b.minZ) * layout.scale)
+}
+
+const MAP_SIZE = 190
+const MAP_PAD = 14
+const roomLabel = (r: HudRoom, i: number) => r.room_name || r.room_function || `Room ${r.room_id || i + 1}`
+
+interface MapLayout {
+  scale: number
+  tx: (x: number) => number
+  tz: (z: number) => number
+}
+
+function mapLayout(colliders: readonly WallCollider[], rooms: HudRoom[]): MapLayout | null {
+  const xs: number[] = []
+  const zs: number[] = []
+  for (const c of colliders) {
+    if (c.r < 0.06) continue // furniture-front colliders are not walls
+    xs.push(c.ax, c.bx)
+    zs.push(c.az, c.bz)
+  }
+  rooms.forEach(r => {
+    const b = roomBounds(r)
+    xs.push(b.minX, b.maxX)
+    zs.push(b.minZ, b.maxZ)
+  })
+  if (!xs.length || !zs.length) return null
+  const minX = Math.min(...xs), maxX = Math.max(...xs)
+  const minZ = Math.min(...zs), maxZ = Math.max(...zs)
+  const scale = (MAP_SIZE - MAP_PAD * 2) / Math.max(maxX - minX, maxZ - minZ, 1)
+  return {
+    scale,
+    tx: (x: number) => MAP_PAD + (x - minX) * scale,
+    tz: (z: number) => MAP_PAD + (z - minZ) * scale,
+  }
+}
+
+/** M: top-down map of the real walls, room bounds and names, plus the moving player. */
+export function Minimap({ colliders, rooms, playerRef, currentRoomId }: {
+  colliders: readonly WallCollider[]
+  rooms: HudRoom[]
+  playerRef: MutableRefObject<PlayerState>
+  currentRoomId?: string | null
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const positionRef = useRef<HTMLSpanElement>(null)
+  const staticLayer = useRef<HTMLCanvasElement | null>(null)
+  const layout = useMemo(() => mapLayout(colliders, rooms), [colliders, rooms])
+
+  // The layout only changes when home geometry changes; redraw it once, not per frame.
+  useEffect(() => {
+    if (!layout) {
+      staticLayer.current = null
+      return
+    }
+    const off = document.createElement('canvas')
+    off.width = MAP_SIZE
+    off.height = MAP_SIZE
+    const ctx = off.getContext('2d')
+    if (!ctx) return
+    ctx.fillStyle = '#0b1220'
+    ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE)
+    ctx.lineJoin = 'round'
+    rooms.forEach((r, i) => {
+      const b = roomBounds(r)
+      ctx.fillStyle = 'rgba(96, 165, 250, 0.10)'
+      traceRoom(ctx, r, layout)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+      ctx.fillStyle = '#94a3b8'
+      ctx.font = '9px system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(roomLabel(r, i), layout.tx((b.minX + b.maxX) / 2), layout.tz((b.minZ + b.maxZ) / 2))
+    })
+    ctx.lineCap = 'round'
+    ctx.strokeStyle = '#94a3b8'
+    for (const c of colliders) {
+      if (c.r < 0.06) continue
+      ctx.lineWidth = Math.max(2, c.r * 2 * layout.scale)
+      ctx.beginPath()
+      ctx.moveTo(layout.tx(c.ax), layout.tz(c.az))
+      ctx.lineTo(layout.tx(c.bx), layout.tz(c.bz))
+      ctx.stroke()
+    }
+    staticLayer.current = off
+  }, [colliders, rooms, layout])
+
+  // Only the player marker and status text change per frame.
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx || !layout) return
+    let raf = 0
+    let lastText = 0
+    const draw = (now: number) => {
+      ctx.clearRect(0, 0, MAP_SIZE, MAP_SIZE)
+      if (staticLayer.current) ctx.drawImage(staticLayer.current, 0, 0)
+      const p = playerRef.current
+      const room = rooms.find(r => r.room_id === currentRoomId) ?? roomAt(rooms, p.position.x, p.position.z)
+      if (room) {
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.18)'
+        traceRoom(ctx, room, layout)
+        ctx.fill()
+      }
+      const px = Math.max(0, Math.min(MAP_SIZE, layout.tx(p.position.x)))
+      const pz = Math.max(0, Math.min(MAP_SIZE, layout.tz(p.position.z)))
+      const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw) // yaw 0 looks down -Z
+      ctx.strokeStyle = '#f87171'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.moveTo(px, pz)
+      ctx.lineTo(Math.max(0, Math.min(MAP_SIZE, px + fx * 12)), Math.max(0, Math.min(MAP_SIZE, pz + fz * 12)))
+      ctx.stroke()
+      ctx.fillStyle = '#ef4444'
+      ctx.beginPath()
+      ctx.arc(px, pz, 4, 0, Math.PI * 2)
+      ctx.fill()
+      if (now - lastText > 150 && positionRef.current) {
+        const name = room ? roomLabel(room, rooms.indexOf(room)) : 'outside'
+        positionRef.current.textContent = `X ${p.position.x.toFixed(1)} · Z ${p.position.z.toFixed(1)} · ${name}`
+        lastText = now
+      }
+      raf = requestAnimationFrame(draw)
+    }
+    raf = requestAnimationFrame(draw)
+    return () => cancelAnimationFrame(raf)
+  }, [colliders, rooms, playerRef, layout, currentRoomId])
+
+  return (
+    <div role="region" aria-label="Minimap" style={{ ...panel, position: 'absolute', top: 12, right: 12, padding: 4 }}>
+      <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
+      {!layout && <div style={{ position: 'absolute', inset: 4, display: 'grid', placeItems: 'center', fontSize: '0.75rem', textAlign: 'center' }}>
+        No rooms detected yet
+      </div>}
+      <span ref={positionRef} role="status" aria-label="Player position"
+        style={{ display: 'block', padding: '2px 4px', fontFamily: 'ui-monospace, monospace', fontSize: '0.68rem' }}>
+        X 0.0 · Z 0.0 · outside
+      </span>
+    </div>
+  )
+}
+
+/** F3: coordinates, room, perspective and movement mode. */
+export function CoordsOverlay({ playerRef, rooms, perspective, blocked }: {
+  playerRef: MutableRefObject<PlayerState>
+  rooms: HudRoom[]
+  perspective: 'first' | 'third'
+  blocked: boolean
+}) {
+  const [text, setText] = useState('')
+  useEffect(() => {
+    const tick = () => {
+      const p = playerRef.current
+      const room = roomAt(rooms, p.position.x, p.position.z)
+      const yaw = ((((-p.yaw * 180) / Math.PI) % 360) + 360) % 360
+      const movement = p.crouching ? 'crouching' : p.sprinting ? 'sprinting' : !p.onGround ? 'airborne' : 'walking'
+      setText(`XYZ ${p.position.x.toFixed(2)} / ${p.position.y.toFixed(2)} / ${p.position.z.toFixed(2)}\n` +
+        `Room: ${room ? roomLabel(room, rooms.indexOf(room)) : 'outside'}\n` +
+        `View: ${perspective}-person · Mode: ${blocked ? 'paused' : movement} · Facing ${yaw.toFixed(0)}°`)
+    }
+    tick()
+    const id = setInterval(tick, 150)
+    return () => clearInterval(id)
+  }, [playerRef, rooms, perspective, blocked])
+  return (
+    <div role="status" aria-label="Coordinates" style={{ ...panel, position: 'absolute', top: 44, left: 12, padding: '0.3rem 0.7rem', fontFamily: 'ui-monospace, monospace', fontSize: '0.75rem', whiteSpace: 'pre-line' }}>
+      {text}
+    </div>
+  )
+}
+
+/** I: assign, clear, move and place items. Mouse and keyboard both work here. */
+export function InventoryPanel({ selectedSlot, inventory, onAssign, onSelectSlot, onClearSlot, onMoveSlot, onPlace, onClose }: {
+  selectedSlot: number
+  inventory: InventorySlot[]
+  onAssign: (type: FurnitureType) => void
+  onSelectSlot: (slot: number) => void
+  onClearSlot: (slot: number) => void
+  onMoveSlot: (from: number, to: number) => void
+  onPlace: () => void
+  onClose: () => void
+}) {
+  const btn = (active: boolean) => ({
+    padding: '0.5rem', borderRadius: 8, border: `1px solid ${active ? '#3b82f6' : '#334155'}`,
+    background: active ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.05)',
+    color: '#e0e7ff', cursor: 'pointer',
+  } as const)
+  const selected = inventory[selectedSlot]
+  return (
+    <div role="dialog" aria-label="Inventory" tabIndex={0}
+      onKeyDown={e => {
+        if (e.key === 'ArrowLeft') { e.preventDefault(); onSelectSlot(selectedSlot - 1) }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); onSelectSlot(selectedSlot + 1) }
+        else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onClearSlot(selectedSlot) }
+      }}
+      style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(460px, 92%)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <strong>Inventory</strong>
+        <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }} aria-label="Close inventory">✕</button>
+      </div>
+      <p role="status" aria-label="Selected item" style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '4px 0 10px' }}>
+        Selected: {selected ?? 'empty'} · slot {selectedSlot + 1}. Click an item to assign it, then press F to place it.
+      </p>
+      <div aria-label="Hotbar slots" style={{ display: 'grid', gridTemplateColumns: 'repeat(9, 1fr)', gap: 4 }}>
+        {inventory.slice(0, HOTBAR_SIZE).map((item, i) => (
+          <button key={i} aria-label={`Inventory slot ${i + 1}${item ? `: ${item}` : ': empty'}`} title={item ?? 'empty'}
+            onClick={() => onSelectSlot(i)}
+            onContextMenu={e => { e.preventDefault(); onClearSlot(i) }}
+            draggable
+            onDragStart={e => e.dataTransfer.setData('text/plain', String(i))}
+            onDragOver={e => e.preventDefault()}
+            onDrop={e => { e.preventDefault(); onMoveSlot(Number(e.dataTransfer.getData('text/plain')), i) }}
+            style={{ ...btn(i === selectedSlot), fontSize: '1rem', padding: '0.35rem 0' }}>
+            {item ? FURNITURE_ICONS[item] : '·'}
+            <span style={{ display: 'block', fontSize: '0.6rem' }}>{i + 1}</span>
+          </button>
+        ))}
+      </div>
+      <p style={{ color: '#94a3b8', fontSize: '0.72rem', margin: '10px 0 4px' }}>
+        Available furniture (arrows move between slots, Delete clears, 1–9 select):
+      </p>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
+        {(Object.keys(FURNITURE_SPECS) as FurnitureType[]).map(type => (
+          <button key={type} onClick={() => onAssign(type)} title={type} aria-label={`Add ${type} to slot`}
+            style={btn(selected === type)}>
+            <div style={{ fontSize: '1.4rem' }}>{FURNITURE_ICONS[type]}</div>
+            <div style={{ fontSize: '0.7rem' }}>{type}</div>
+          </button>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+        <button onClick={onPlace} style={btn(false)}>Place item (F)</button>
+        <button onClick={() => onClearSlot(selectedSlot)} style={btn(false)}>Clear slot</button>
+      </div>
+    </div>
+  )
+}
+
+/** Esc: pause the world (movement stops) and adjust settings. */
+export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
+  settings: WorldSettings
+  onChange: (next: WorldSettings) => void
+  onResume: () => void
+  onExitWalk: () => void
+}) {
+  const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0' } as const
+  const btn = { padding: '0.5rem 1rem', borderRadius: 8, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.3)', color: '#fff', cursor: 'pointer' } as const
+  return (
+    <div role="dialog" aria-label="Paused" style={{ ...panel, position: 'absolute', inset: 0, borderRadius: 8, background: 'rgba(10,14,23,0.82)', display: 'grid', placeItems: 'center' }}>
+      <div style={{ width: 'min(360px, 90%)', padding: '1rem' }}>
+        <h3 style={{ margin: 0 }}>Paused</h3>
+        <label style={row}><span>Minimap</span><input type="checkbox" checked={settings.showMinimap} onChange={e => onChange({ ...settings, showMinimap: e.target.checked })} /></label>
+        <label style={row}><span>Coordinates</span><input type="checkbox" checked={settings.showCoords} onChange={e => onChange({ ...settings, showCoords: e.target.checked })} /></label>
+        <label style={row}>
+          <span>Mouse sensitivity ×{settings.sensitivity.toFixed(1)}</span>
+          <input type="range" min={0.3} max={3} step={0.1} value={settings.sensitivity} aria-label="Mouse sensitivity"
+            onChange={e => onChange({ ...settings, sensitivity: Number(e.target.value) })} />
+        </label>
+        <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>
+          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · I inventory · M map · L Luna · F3 coordinates · F5 perspective · Esc pause
+        </p>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <button style={btn} onClick={onResume}>Resume</button>
+          <button style={{ ...btn, background: 'transparent' }} onClick={onExitWalk}>Exit walk mode</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** L: send a command to Luna, or use one of the quick commands. */
+export function LunaPrompt({ onSend, onClose, feedback }: {
+  onSend: (text: string) => void
+  onClose: () => void
+  feedback?: string
+}) {
+  const [text, setText] = useState('')
+  const ref = useRef<HTMLInputElement>(null)
+  useEffect(() => ref.current?.focus(), [])
+  return (
+    <form role="dialog" aria-label="Talk to Luna" style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
+      onSubmit={e => { e.preventDefault(); if (text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
+      <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Luna: try follow, stay, come closer, status, help…</label>
+      <input id="luna-command" ref={ref} value={text} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
+        style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff' }} />
+      <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
+        {(['follow', 'stay', 'status', 'help'] as const).map(cmd => (
+          <button key={cmd} type="button" onClick={() => onSend(cmd)}
+            style={{ padding: '0.25rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: 'rgba(255,255,255,0.05)', color: '#e0e7ff', cursor: 'pointer', fontSize: '0.7rem' }}>
+            {cmd}
+          </button>
+        ))}
+      </div>
+      {feedback && <p role="status" aria-label="Luna feedback" style={{ fontSize: '0.72rem', margin: '6px 0 0' }}>{feedback}</p>}
+    </form>
+  )
+}

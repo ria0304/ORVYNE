@@ -1,0 +1,55 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Logs and temporary files
+*.log
+.pytest_cache/
+.mypy_cache/
+/ar-vr/backend/arvr_integration.db
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# Python testing and linting
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Frontend tooling
+.vite/
+coverage/
+
+# Backup and temporary files
+*.backup
+*.bak
+*.orig
+*.tmp
+*~
+
+# Generated logs
+logs/
+
+# OS files
+Thumbs.db

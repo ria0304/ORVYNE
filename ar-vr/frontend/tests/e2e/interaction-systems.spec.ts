@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { expect, test, type APIRequestContext, type Browser, type Page, type Route } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Browser, type Locator, type Page, type Route } from '@playwright/test'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
@@ -14,6 +14,19 @@ const fulfillBrowse = (route: Route, items: unknown[]) => route.fulfill({
   status: 200,
   contentType: 'application/json',
   body: browseBody(items),
+})
+
+const TRYON_GARMENTS = [
+  { item_id: 'wya-tee', name: 'White Tee', category: 'Tops', color: 'White', image_url: 'https://example.test/tee.png' },
+  { item_id: 'wya-jeans', name: 'Blue Jeans', category: 'Bottoms', color: 'Blue', image_url: 'https://example.test/jeans.png' },
+  { item_id: 'wya-no-photo', name: 'No Photo', category: 'Tops' },
+]
+const VALID_PREVIEW_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+const EXPIRED_PREVIEW_IMAGE = 'data:image/png;base64,not-an-image'
+const fulfillTryOn = (route: Route, url: string = VALID_PREVIEW_IMAGE) => route.fulfill({
+  status: 200,
+  contentType: 'application/json',
+  body: JSON.stringify({ source: 'tryon', pipeline: 'image-based', url }),
 })
 
 async function register(request: APIRequestContext): Promise<{ token: string; email: string }> {
@@ -77,6 +90,39 @@ async function openWardrobeStation(page: Page) {
   await page.keyboard.press('KeyE')
   return page.getByRole('dialog', { name: 'Station workspace' })
 }
+
+async function freshFittingWorkspace(
+  browser: Browser,
+  request: APIRequestContext,
+  options: {
+    garments?: unknown[]
+    tryOn?: (route: Route, count: number) => Promise<void> | void
+  } = {},
+) {
+  const user = await register(request)
+  const ctx = await browser.newContext()
+  const page = await ctx.newPage()
+  const requests: { body: any; authorization: string | undefined }[] = []
+  await page.route('**/api/wardrobe/browse', route => fulfillBrowse(route, options.garments ?? TRYON_GARMENTS))
+  await page.route('**/api/tryon/generate', async route => {
+    requests.push({ body: route.request().postDataJSON(), authorization: route.request().headers().authorization })
+    if (options.tryOn) await options.tryOn(route, requests.length)
+    else await fulfillTryOn(route)
+  })
+  await signIn(page, user.token)
+  await buildHome(page)
+  await page.getByRole('button', { name: 'Walk inside' }).click()
+  await placeFurnitureType(page, 'fitting-room')
+  const prompt = page.getByRole('status', { name: 'Station prompt' })
+  await expect(prompt).toContainText('TryOn Fitting Room')
+  await page.keyboard.press('KeyE')
+  const workspace = page.getByRole('dialog', { name: 'Station workspace' })
+  await expect(workspace).toBeVisible()
+  return { ctx, page, user, workspace, prompt, requests }
+}
+
+const fittingButton = (workspace: Locator, name: string) =>
+  workspace.getByRole('button', { name: `Select ${name} for fitting` })
 
 async function expectStationWorkspace(browser: Browser, request: APIRequestContext, type: string, label: string, stationId: string) {
   const { ctx, page } = await freshWalkablePage(browser, request)
@@ -349,9 +395,28 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
   }
 })
 
-test('14. TryOn fitting-room station opens its shared workspace', async ({ browser, request }) => {
+test('14. TryOn fitting-room station opens its dedicated workspace', async ({ browser, request }) => {
   test.setTimeout(90000)
-  await expectStationWorkspace(browser, request, 'fitting-room', 'TryOn Fitting Room', 'fitting-room')
+  const { ctx, page, workspace, prompt } = await freshFittingWorkspace(browser, request)
+  try {
+    await expect(workspace).toHaveAttribute('data-station', 'fitting-room')
+    await expect(workspace.getByRole('heading', { name: 'TryOn Fitting Room' })).toBeVisible()
+    await expect(page.locator('canvas').first()).toBeVisible()
+    await expect(prompt).toHaveCount(0)
+    await expect(workspace.getByText('This station workspace is ready for its tools.')).toHaveCount(0)
+    await expect(workspace.getByRole('list', { name: 'TryOn garments' })).toBeVisible()
+    await expect(fittingButton(workspace, 'White Tee')).toBeVisible()
+    await expect(workspace.getByRole('button', { name: /Generate jewellery|Classify fabric/ })).toHaveCount(0)
+    const box = await workspace.boundingBox()
+    expect(box).not.toBeNull()
+    expect(box!.width).toBeLessThan(600)
+    await workspace.getByRole('button', { name: 'Close station workspace' }).click()
+    await expect(workspace).toHaveCount(0)
+    await expect(prompt).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
 })
 
 test('15. VELARIS display-case station opens its shared workspace', async ({ browser, request }) => {
@@ -430,6 +495,183 @@ test('19. WYA workspace shows a browse error and retry reissues the request', as
     await expect.poll(() => browseCount()).toBeGreaterThan(before)
     await expect(workspace.getByRole('alert')).toHaveCount(0)
     await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('20. TryOn generation requires an explicit garment with a photo', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request)
+  try {
+    const generate = workspace.getByRole('button', { name: 'Generate TryOn preview' })
+    await expect(generate).toBeDisabled()
+    await expect(workspace.getByRole('region', { name: 'Fitting garment' })).toContainText('No garment selected')
+    await fittingButton(workspace, 'No Photo').click()
+    await expect(generate).toBeDisabled()
+    await expect(workspace.getByRole('region', { name: 'Fitting garment' })).toContainText('has no photo')
+    await fittingButton(workspace, 'White Tee').click()
+    await expect(generate).toBeEnabled()
+    expect(requests).toHaveLength(0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('21. TryOn switching garments updates the fitting selection', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request)
+  try {
+    const tee = fittingButton(workspace, 'White Tee')
+    const jeans = fittingButton(workspace, 'Blue Jeans')
+    await tee.click()
+    await expect(tee).toHaveAttribute('aria-pressed', 'true')
+    await expect(workspace.getByRole('region', { name: 'Fitting garment' })).toContainText('White Tee')
+    await jeans.click()
+    await expect(jeans).toHaveAttribute('aria-pressed', 'true')
+    await expect(tee).toHaveAttribute('aria-pressed', 'false')
+    await expect(workspace.getByRole('region', { name: 'Fitting garment' })).toContainText('Blue Jeans')
+    expect(requests).toHaveLength(0)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('22. TryOn generation uses the selected garment and displays the returned preview', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, user, requests } = await freshFittingWorkspace(browser, request)
+  try {
+    await fittingButton(workspace, 'Blue Jeans').click()
+    await workspace.getByRole('button', { name: 'Generate TryOn preview' }).click()
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toHaveAttribute('src', VALID_PREVIEW_IMAGE)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({
+      garment_image_url: 'https://example.test/jeans.png',
+      category: 'bottom',
+    })
+    expect(requests[0].authorization).toBe(`Bearer ${user.token}`)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('23. TryOn generation shows loading and prevents duplicate requests', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request, {
+    tryOn: async route => {
+      await new Promise(resolve => setTimeout(resolve, 1500))
+      await fulfillTryOn(route)
+    },
+  })
+  try {
+    await fittingButton(workspace, 'White Tee').click()
+    const generate = workspace.getByRole('button', { name: 'Generate TryOn preview' })
+    await generate.evaluate(el => {
+      ;(el as HTMLButtonElement).click()
+      ;(el as HTMLButtonElement).click()
+    })
+    await expect(workspace.getByRole('status', { name: 'TryOn generation status' })).toContainText('Generating TryOn preview…')
+    await expect(generate).toBeDisabled()
+    expect(requests).toHaveLength(1)
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toBeVisible({ timeout: 15000 })
+    expect(requests).toHaveLength(1)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('24. TryOn failure shows an honest error and retry issues a new request', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  let fail = true
+  const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request, {
+    tryOn: async route => {
+      if (fail) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'TryOn unreachable' }),
+        })
+        return
+      }
+      await fulfillTryOn(route)
+    },
+  })
+  try {
+    await fittingButton(workspace, 'White Tee').click()
+    await workspace.getByRole('button', { name: 'Generate TryOn preview' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('TryOn unreachable')
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toHaveCount(0)
+    expect(requests).toHaveLength(1)
+
+    fail = false
+    await workspace.getByRole('button', { name: 'Retry TryOn preview' }).click()
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toBeVisible()
+    expect(requests).toHaveLength(2)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('25. TryOn expired preview URLs are reported honestly', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  let expired = true
+  const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request, {
+    tryOn: async route => fulfillTryOn(route, expired ? EXPIRED_PREVIEW_IMAGE : VALID_PREVIEW_IMAGE),
+  })
+  try {
+    await fittingButton(workspace, 'White Tee').click()
+    await workspace.getByRole('button', { name: 'Generate TryOn preview' }).click()
+    await expect(workspace.getByRole('alert')).toContainText('no longer available')
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toHaveCount(0)
+
+    expired = false
+    await workspace.getByRole('button', { name: 'Retry TryOn preview' }).click()
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toHaveAttribute('src', VALID_PREVIEW_IMAGE)
+    expect(requests).toHaveLength(2)
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('26. TryOn selection survives close and reopen with HUD blocking intact', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page, workspace, prompt } = await freshFittingWorkspace(browser, request, {
+    tryOn: async route => {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      await fulfillTryOn(route)
+    },
+  })
+  try {
+    await fittingButton(workspace, 'Blue Jeans').click()
+    await workspace.getByRole('button', { name: 'Generate TryOn preview' }).click()
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toBeVisible({ timeout: 15000 })
+
+    const position = page.getByRole('status', { name: 'Player position' })
+    const before = await position.innerText()
+    await page.keyboard.press('KeyI')
+    await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
+    await page.keyboard.press('KeyL')
+    await expect(page.getByRole('dialog', { name: 'Talk to Luna' })).toHaveCount(0)
+    await page.keyboard.press('KeyE')
+    await expect(workspace).toHaveCount(1)
+    await page.keyboard.down('KeyW')
+    await page.waitForTimeout(300)
+    await page.keyboard.up('KeyW')
+    await expect(position).toHaveText(before)
+
+    await workspace.getByRole('button', { name: 'Close station workspace' }).click()
+    await expect(workspace).toHaveCount(0)
+    await expect(page.getByRole('region', { name: 'Selected garment', exact: true })).toContainText('Blue Jeans')
+    await expect(prompt).toBeVisible()
+
+    await page.keyboard.press('KeyE')
+    await expect(workspace).toBeVisible()
+    await expect(fittingButton(workspace, 'Blue Jeans')).toHaveAttribute('aria-pressed', 'true')
+    await expect(workspace.getByRole('img', { name: 'Generated TryOn preview' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(workspace).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
+    await expect(prompt).toBeVisible()
   } finally {
     await ctx.close()
   }

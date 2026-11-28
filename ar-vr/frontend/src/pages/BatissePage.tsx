@@ -25,6 +25,7 @@ import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
 import { StationWorkspace } from '../components/StationWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
+import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
@@ -78,6 +79,14 @@ const previewAvailable = (url: string) => new Promise<boolean>(resolve => {
   img.onerror = () => { clearTimeout(timer); resolve(false) }
   img.src = url
 })
+
+const tryOnCategory = (item: WardrobeItem): 'top' | 'dress' | 'jacket' | 'bottom' => {
+  const kind = garmentKind(item.category)
+  if (kind === 'dress') return 'dress'
+  if (kind === 'outer') return 'jacket'
+  if (kind === 'bottom' || kind === 'skirt') return 'bottom'
+  return 'top'
+}
 
 const designParamsFromItem = (item: SavedLookItem | null): JewelleryDesignParams | null => {
   if (!item) return null
@@ -160,11 +169,15 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [selectedGarmentId, setSelectedGarmentId] = useState<string | null>(null)
   const [scanResult, setScanResult] = useState<Record<string, unknown> | null>(null)
   const [tryOnImage, setTryOnImage] = useState<string | null>(null)
+  const [tryOnState, setTryOnState] = useState<TryOnPreviewState>('idle')
+  const [tryOnNote, setTryOnNote] = useState<string | null>(null)
   const [lookName, setLookName] = useState('')
   const [savedLooks, setSavedLooks] = useState<SavedLook[] | null>(null)
   const [savedLooksLoading, setSavedLooksLoading] = useState(false)
   const [savedLooksNote, setSavedLooksNote] = useState<string | null>(null)
   const wardrobeUnitRef = useRef<WardrobeUnit | null>(null)
+  const selectedGarmentIdRef = useRef<string | null>(null)
+  const tryOnInFlightRef = useRef(false)
 
   const loadWardrobe = useCallback(async () => {
     setWardrobeLoading(true)
@@ -192,13 +205,20 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }, [loadWardrobe])
 
   useEffect(() => {
-    if (hud.activeStation === 'wardrobe') void loadWardrobe()
+    if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
   }, [hud.activeStation, loadWardrobe])
 
+  useEffect(() => {
+    selectedGarmentIdRef.current = selectedGarmentId
+  }, [selectedGarmentId])
+
   const selectGarment = useCallback((id: string | null) => {
+    selectedGarmentIdRef.current = id
     setSelectedGarmentId(id)
     setScanResult(null)
     setTryOnImage(null)
+    setTryOnState('idle')
+    setTryOnNote(null)
   }, [])
 
   const loadSavedLooks = useCallback(async () => {
@@ -264,20 +284,45 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
-  const tryOnSelected = async (item: WardrobeItem) => {
-    if (!item.image_url) return toast('This item has no photo to try on')
-    try {
-      const kind = garmentKind(item.category)
-      const res = await api('/api/tryon/generate', {
-        method: 'POST',
-        body: JSON.stringify({ garment_image_url: item.image_url, category: kind === 'dress' ? 'dress' : kind === 'outer' ? 'jacket' : kind === 'bottom' || kind === 'skirt' ? 'bottom' : 'top' }),
-      })
-      if (res?.url) setTryOnImage(res.url)
-      else toast('TryOn returned no image')
-    } catch (e) {
-      toast(`Try-on failed: ${errText(e)}`)
+  const generateTryOnPreview = useCallback(async (item: WardrobeItem) => {
+    if (tryOnInFlightRef.current) return
+    if (!item.image_url) {
+      setTryOnNote('This garment has no photo, so TryOn cannot generate a preview.')
+      return
     }
-  }
+    tryOnInFlightRef.current = true
+    setTryOnState('generating')
+    setTryOnNote(null)
+    setTryOnImage(null)
+    try {
+      const result = await api<{ url?: unknown }>('/api/tryon/generate', {
+        method: 'POST',
+        body: JSON.stringify({ garment_image_url: item.image_url, category: tryOnCategory(item) }),
+      })
+      if (selectedGarmentIdRef.current !== item.item_id) return
+      const url = typeof result?.url === 'string' && result.url ? result.url : null
+      if (!url) {
+        setTryOnNote('TryOn returned no preview URL.')
+        setTryOnState('idle')
+        return
+      }
+      if (selectedGarmentIdRef.current !== item.item_id) return
+      setTryOnImage(url)
+      setTryOnState('ready')
+    } catch (e) {
+      if (selectedGarmentIdRef.current !== item.item_id) return
+      setTryOnNote(`TryOn preview failed: ${errText(e)}`)
+      setTryOnState('idle')
+    } finally {
+      tryOnInFlightRef.current = false
+    }
+  }, [])
+
+  const markTryOnPreviewUnavailable = useCallback(() => {
+    setTryOnImage(null)
+    setTryOnNote('This TryOn preview URL is no longer available. Generate a new preview.')
+    setTryOnState('unavailable')
+  }, [])
 
   const makeWardrobeRoom = () => {
     if (!currentRoom) return toast('Pick a room first')
@@ -553,26 +598,6 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
-  const tryOnGarment = async () => {
-    try {
-      const wardrobe = await api('/api/wardrobe/browse', { method: 'POST' })
-      const first = (wardrobe?.items ?? [])[0]
-      const garmentImage: string = first?.image_url ?? first?.file_url ?? ''
-      if (!garmentImage) return toast('No garments available for try-on')
-      const result = await api('/api/tryon/generate', {
-        method: 'POST',
-        body: JSON.stringify({ garment_image_url: garmentImage, category: first?.category === 'dress' ? 'dress' : 'top' }),
-      })
-      if (!result?.url) return toast('TryOn returned no image')
-      if (first?.item_id) selectGarment(String(first.item_id))
-      setTryOnImage(result.url)
-      toast(`TryOn image ready: ${result.url}`)
-    } catch (e) {
-      toast('TryOn failed')
-      console.error('TRYON ERROR:', e)
-    }
-  }
-
   const generateJewelleryDesign = async () => {
     const design: JewelleryDesignParams = {
       jewelry_type: 'ring', gemstone: 'diamond', metal: 'yellow gold', carat: 1, shape: 'round',
@@ -654,19 +679,29 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     const garmentMatches = !!garmentId && (wardrobeItems ?? []).some(i => i.item_id === garmentId)
     const notes: string[] = []
 
-    setSelectedGarmentId(garmentMatches ? garmentId : null)
+    const restoredId = garmentMatches ? garmentId : null
+    selectedGarmentIdRef.current = restoredId
+    setSelectedGarmentId(restoredId)
     setScanResult(scan?.classification && typeof scan.classification === 'object'
       ? scan.classification as Record<string, unknown>
       : null)
     setTryOnImage(null)
+    setTryOnState('idle')
+    setTryOnNote(null)
     setMeshUrl(undefined)
     setJewelleryDesign(null)
     if (!garmentId) notes.push('look has no garment')
     else if (!garmentMatches) notes.push('saved garment is not in the current wardrobe')
 
     if (typeof tryOn?.url === 'string' && tryOn.url) {
-      if (await previewAvailable(tryOn.url)) setTryOnImage(tryOn.url)
-      else notes.push('saved TryOn preview is no longer available')
+      if (await previewAvailable(tryOn.url)) {
+        setTryOnImage(tryOn.url)
+        setTryOnState('ready')
+      } else {
+        notes.push('saved TryOn preview is no longer available')
+        setTryOnState('unavailable')
+        setTryOnNote('Saved TryOn preview is no longer available.')
+      }
     }
 
     if (design) {
@@ -909,6 +944,21 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                     onSelect={selectGarment}
                     onRetry={() => void loadWardrobe()}
                   />
+                ) : hud.activeStation === 'fitting-room' ? (
+                  <TryOnWorkspace
+                    items={wardrobeItems}
+                    loading={wardrobeLoading}
+                    error={wardrobeNote}
+                    selectedId={selectedGarmentId}
+                    onSelect={selectGarment}
+                    onRetryBrowse={() => void loadWardrobe()}
+                    previewState={tryOnState}
+                    previewUrl={tryOnImage}
+                    previewError={tryOnNote}
+                    onGenerate={() => { if (selectedGarment) void generateTryOnPreview(selectedGarment) }}
+                    onRetryPreview={() => { if (selectedGarment) void generateTryOnPreview(selectedGarment) }}
+                    onPreviewError={markTryOnPreviewUnavailable}
+                  />
                 ) : undefined}
               </StationWorkspace>
             )}
@@ -960,7 +1010,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 <button style={chip(false)} onClick={() => void scanGarment(selectedGarment)}>Classify fabric (WYA)</button>
-                <button style={chip(false)} onClick={() => void tryOnSelected(selectedGarment)}>Try on (TryOn)</button>
+                <button style={chip(false)} onClick={() => void generateTryOnPreview(selectedGarment)}>Try on (TryOn)</button>
                 <button style={chip(false)} onClick={() => void generateJewelleryDesign()}>Generate jewellery (VELARIS)</button>
                 <button style={chip(false)} onClick={() => selectGarment(null)}>Put back</button>
               </div>

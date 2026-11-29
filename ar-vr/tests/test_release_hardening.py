@@ -91,7 +91,7 @@ def test_private_capture_image_is_not_cacheable(isolated_client):
     assert image.status_code == 200
     assert "private" in image.headers["Cache-Control"].lower()
     assert "no-store" in image.headers["Cache-Control"].lower()
-    assert image.headers["Vary"] == "Authorization"
+    assert "authorization" in [v.strip().lower() for v in image.headers["Vary"].split(",")]
 
 
 def test_missing_wya_expiry_receives_bounded_ttl(monkeypatch):

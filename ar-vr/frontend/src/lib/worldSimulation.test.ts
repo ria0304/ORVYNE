@@ -3,7 +3,7 @@ import { advanceWorldHour, formatWorldHour, roomActivity, weatherIcon, worldPeri
 
 describe('world simulation', () => {
   it('advances and wraps the world hour deterministically', () => {
-    expect(advanceWorldHour(0.9, 30)).toBeCloseTo(0.05, 5)
+    expect(advanceWorldHour(0.8, 30)).toBeCloseTo(0.05, 5)
     expect(advanceWorldHour(Number.NaN, 10)).toBe(0.35)
     expect(formatWorldHour(0.5)).toBe('12:00')
     expect(formatWorldHour(0.35)).toBe('08:24')

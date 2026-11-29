@@ -332,6 +332,8 @@ def test_room_assignments_persist_accumulate_and_are_private():
     assert client.delete("/api/integrate/room-assignments/r2", headers=ha).json()["assignments"] == {"r1": "wardrobe", "r3": "bedroom"}
     assert client.delete("/api/integrate/room-assignments/r2", headers=ha).status_code == 404
     assert client.post("/api/integrate/assign-room-function", headers=ha, json={"room_id": "r9"}).status_code == 422
+    assert client.post("/api/integrate/assign-room-function", headers=ha, json={"room_id": "r9", "function": "volcano-lava"}).status_code == 422
+    assert client.post("/api/integrate/assign-room-function", headers=ha, json={"room_id": "   ", "function": "bedroom"}).status_code == 422
 
 
 def test_furniture_save_updates_in_place_and_restore_is_private():
@@ -371,6 +373,25 @@ def test_inventory_state_is_user_scoped_and_normalized():
     assert client.put("/api/inventory/state", headers=ha, json={
         "slots": [{**stack, "quantity": 0}],
     }).status_code == 422
+
+
+def test_world_state_sanitizes_and_is_user_scoped():
+    with Downstream():
+        _, _, ra = _register()
+        _, _, rb = _register()
+    ha, hb = _auth(ra.json()["access_token"]), _auth(rb.json()["access_token"])
+    assert client.get("/api/world/state", headers=ha).json() == {
+        "saved": False, "visited_rooms": [], "weather": "clear",
+    }
+    r = client.put("/api/world/state", headers=ha, json={
+        "visited_rooms": [" bedroom ", "bedroom", "", "kitchen", 7],
+        "weather": "rain",
+    })
+    assert r.status_code == 200
+    state = client.get("/api/world/state", headers=ha).json()
+    assert state == {"saved": True, "visited_rooms": ["bedroom", "kitchen"], "weather": "rain"}
+    assert client.get("/api/world/state", headers=hb).json()["saved"] is False
+    assert client.put("/api/world/state", headers=ha, json={"weather": "snow"}).status_code == 422
 
 
 def test_scale_from_longest_wall_uses_the_longest_wall():

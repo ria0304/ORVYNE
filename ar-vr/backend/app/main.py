@@ -39,6 +39,7 @@ from .schemas import (
     IntegrationHealth,
     InventoryStateBody,
     LunaExpression,
+    RoomFunctionAssignmentBody,
     WorldStateBody,
     LunaStateUpdate,
     reject_glb_data_uri,
@@ -1115,7 +1116,9 @@ def world_state_put(
     visited: list[str] = []
     if state.visited_rooms is not None:
         for room in state.visited_rooms:
-            clean = str(room).strip()
+            if not isinstance(room, str):
+                continue
+            clean = room.strip()
             if clean and len(clean) <= 120 and clean not in visited:
                 visited.append(clean)
     weather = state.weather or "clear"
@@ -1144,13 +1147,14 @@ def world_state_put(
     summary="User assigns a function to a house room",
 )
 def assign_room_function(
-    assignment: dict,
+    assignment: RoomFunctionAssignmentBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    """Allow user to assign a virtual function to a house room."""
-    if not assignment.get("room_id") or not assignment.get("function"):
-        raise HTTPException(status_code=422, detail="room_id and function are required")
-    
+    """Allow user to assign a validated virtual function to a house room."""
+    room_id = assignment.room_id.strip()
+    function = assignment.function
+    if not room_id:
+        raise HTTPException(status_code=422, detail="room_id must not be blank")
     db = database.get_db_session()
     try:
         meta = db.query(database.IntegrationMetadata).filter_by(user_id=auth_user_id).first()
@@ -1160,17 +1164,17 @@ def assign_room_function(
                 room_assignments={}
             )
             db.add(meta)
-        
+
         # Copy: mutating the stored dict in place is not detected by SQLAlchemy
         assignments = dict(meta.room_assignments or {})
-        assignments[assignment["room_id"]] = assignment["function"]
+        assignments[room_id] = function
         meta.room_assignments = assignments
         db.commit()
-        
+
         return {
             "success": True,
-            "room_id": assignment["room_id"],
-            "assigned_function": assignment["function"],
+            "room_id": room_id,
+            "assigned_function": function,
             "note": "Room function assignment recorded. Original geometry unchanged.",
         }
     except Exception as e:

@@ -184,9 +184,11 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
     return () => cancelAnimationFrame(raf)
   }, [colliders, rooms, playerRef, layout, currentRoomId])
 
+  const discoveredCount = rooms.filter(room => isRoomDiscovered(visitedRooms, room.room_id, currentRoomId)).length
   return (
     <div role="region" aria-label="Minimap" style={{ ...panel, position: 'absolute', top: 12, right: 12, padding: 4 }}>
-      <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} />
+      <canvas ref={canvasRef} width={MAP_SIZE} height={MAP_SIZE} role="img"
+        aria-label={`Minimap: ${discoveredCount} of ${rooms.length} rooms discovered`} />
       {!layout && <div style={{ position: 'absolute', inset: 4, display: 'grid', placeItems: 'center', fontSize: '0.75rem', textAlign: 'center' }}>
         No rooms detected yet
       </div>}

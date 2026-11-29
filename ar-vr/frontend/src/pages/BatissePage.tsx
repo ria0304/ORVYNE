@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { api, ApiError } from '../lib/api'
 import {
@@ -1454,6 +1454,20 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }, { blocked: hud.isBlocked })
 
   const userFurnitureCount = furniture.filter(f => f.id.startsWith('user-')).length
+  const roomGraph = useMemo(() => {
+    const graph: Record<string, string[]> = {}
+    rooms.forEach(room => { graph[room.room_id] = [] })
+    portals.forEach(portal => {
+      portal.roomIds.forEach(from => {
+        graph[from] ??= []
+        portal.roomIds.forEach(to => {
+          if (to !== from && !graph[from].includes(to)) graph[from].push(to)
+        })
+      })
+    })
+    return graph
+  }, [rooms, portals])
+  const nextRoomId = nextRoomToExplore(roomGraph, currentRoom ?? null, visitedRooms)
   const lookSensitivity = 0.0022 * hud.settings.sensitivity
   const small = { color: '#94a3b8', fontSize: '0.8rem' } as const
   const chip = (active: boolean) => ({
@@ -1493,9 +1507,12 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         <button style={chip(false)} onClick={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}>
           Perspective: {perspective}
         </button>
+        <button style={chip(false)} onClick={() => hud.togglePanel('world')} aria-label="Open world overview">
+          World overview (O)
+        </button>
         <select
           value={weather}
-          onChange={e => setWeather(e.target.value as Weather)}
+          onChange={e => changeWeather(e.target.value as Weather)}
           aria-label="Weather"
           style={{ padding: '0.35rem', background: '#0f172a', color: '#e0e7ff', border: '1px solid #3b82f6', borderRadius: 6 }}
         >
@@ -1579,7 +1596,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                   || currentRoom}
               </div>
             )}
-            {hud.settings.showMinimap && <Minimap colliders={colliders} rooms={rooms} playerRef={playerRef} currentRoomId={currentRoom} />}
+            {hud.settings.showMinimap && (
+              <Minimap colliders={colliders} rooms={rooms} playerRef={playerRef} currentRoomId={currentRoom} visitedRooms={visitedRooms} />
+            )}
             {hud.settings.showCoords && (
               <CoordsOverlay playerRef={playerRef} rooms={rooms} perspective={perspective} blocked={hud.isBlocked} />
             )}
@@ -1605,6 +1624,20 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             )}
             {hud.panel === 'luna' && (
               <LunaPrompt onSend={cmd => void executeCommand(cmd)} onClose={hud.closePanel} feedback={lunaFeedback} busy={lunaBusy} />
+            )}
+            {hud.panel === 'world' && (
+              <WorldOverview
+                rooms={rooms}
+                currentRoomId={currentRoom}
+                visitedRooms={visitedRooms}
+                assignments={roomAssignments}
+                weather={weather}
+                hour={worldHour}
+                nextRoomId={nextRoomId}
+                onAssignFunction={(id, fn) => void assignRoomFunction(id, fn)}
+                onWeather={changeWeather}
+                onClose={hud.closePanel}
+              />
             )}
             {hud.isPaused && (
               <PauseMenu
@@ -1668,7 +1701,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       {mode === 'walk' && (
         <p style={small}>
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·
-          B build/edit preview · R rotate · F confirm or quick place · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna ·
+          B build/edit preview · R rotate · F confirm or quick place · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna · O world ·
           F3 coordinates · V/F5 perspective · Escape cancel or pause
         </p>
       )}
@@ -1685,6 +1718,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
       {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}
+      {worldNote && <p style={{ color: '#fbbf24' }} role="note">{worldNote}</p>}
       {wardrobeNote && <p style={{ color: '#fbbf24' }} role="note">{wardrobeNote}</p>}
       {wardrobeItems && (
         <section aria-label="Wardrobe" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid #475569', borderRadius: 8 }}>

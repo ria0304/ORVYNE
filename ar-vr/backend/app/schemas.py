@@ -33,15 +33,24 @@ class UserReference(BaseModel):
 
 RoomFunction = Literal[
     "bedroom",
+    "living",
     "living_room",
     "kitchen",
-    "bathroom",
+    "dining",
     "dining_room",
+    "bathroom",
     "storage",
     "spare_bedroom",
     "study",
     "balcony",
     "hallway",
+    "wardrobe",
+    "fitting-room",
+    "fitting_room",
+    "jewellery studio",
+    "jewellery_studio",
+    "studio",
+    "office",
     "other",
 ]
 
@@ -136,8 +145,15 @@ class InventoryStateBody(BaseModel):
 class WorldStateBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    visited_rooms: Optional[list[str]] = Field(default=None, max_length=200)
+    visited_rooms: Optional[list[Any]] = Field(default=None, max_length=200)
     weather: Optional[Literal["clear", "cloudy", "rain"]] = None
+
+
+class RoomFunctionAssignmentBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    room_id: str = Field(min_length=1, max_length=120)
+    function: RoomFunction
 
 
 class IntegrationHealth(BaseModel):

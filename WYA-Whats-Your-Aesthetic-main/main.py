@@ -15,7 +15,7 @@ from routers.outfit_router import router as outfit_router
 from routers.ai_router import router as ai_router
 from routers.style_router import router as style_router
 from routers.user_router import router as user_router
-from routers.recommend_router import router as recommend_router
+from routers.Recommend_router import router as recommend_router
 from routers.health_router import router as health_router
 from routers.luna_router import router as luna_router  
 

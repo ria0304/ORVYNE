@@ -3,7 +3,6 @@ import re
 import asyncio
 import httpx
 
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY", "")
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 # meta-llama/llama-3.1-8b-instruct:free was discontinued by OpenRouter (404).
@@ -20,7 +19,7 @@ MODELS = [
     "meta-llama/llama-3.3-70b-instruct:free",
 ]
 
-MAX_RETRIES_PER_MODEL = 1  # one retry per model on 429 before moving to the next
+MAX_RETRIES_PER_MODEL = 1
 BASE_BACKOFF_SECONDS = 2
 
 SYSTEM_PROMPT = """You are Luna, a sharp and intuitive personal fashion stylist. You know the user's wardrobe inside out.
@@ -31,6 +30,7 @@ Rules:
 - Be concise, warm, and specific. No filler phrases.
 - When the user's wardrobe items are provided, reference them by name when relevant.
 - Never make up items that aren't in the wardrobe.
+- Use the current world context to make the advice feel grounded in the user's home and day, but do not invent details that are not provided.
 - Do NOT use markdown formatting of any kind — no asterisks, no **bold**, no # headers, no underscores for emphasis. Plain text only.
 - For lists, use a simple dash (-) followed by a space, one item per line. Do not use bullet characters or markdown list syntax.
 - Use a short plain-text line (e.g. "Neutral options:") instead of a bolded or markdown header to introduce a group of items.
@@ -38,26 +38,63 @@ Rules:
 
 
 def _strip_markdown(text: str) -> str:
-    """Remove common markdown artifacts the model might still slip in,
-    despite the system prompt asking it not to. Safe on plain text —
-    only targets markdown-specific patterns, not regular punctuation."""
-    # Bold/italic markers: **text** or *text* or __text__ or _text_
+    """Remove common markdown artifacts the model might still slip in."""
     text = re.sub(r'\*\*(.+?)\*\*', r'\1', text)
     text = re.sub(r'(?<!\w)\*(.+?)\*(?!\w)', r'\1', text)
     text = re.sub(r'__(.+?)__', r'\1', text)
-    # Markdown headers: lines starting with #
     text = re.sub(r'^#+\s*', '', text, flags=re.MULTILINE)
-    # Markdown bullet markers (•, *, or - used as a list bullet at line start)
     text = re.sub(r'^[•*]\s+', '- ', text, flags=re.MULTILINE)
     return text.strip()
 
 
-async def _call_model(client: httpx.AsyncClient, model: str, messages: list) -> tuple[int, dict | str]:
-    """Single call attempt. Returns (status_code, parsed_json_or_raw_text)."""
+def _api_key() -> str:
+    return os.getenv("OPENROUTER_API_KEY", "").strip()
+
+
+def _context_text(context: dict | None) -> str:
+    if not isinstance(context, dict) or not context:
+        return ""
+    lines: list[str] = []
+    for key, value in list(context.items())[:12]:
+        if value is None or value == "" or value == [] or value == {}:
+            continue
+        if isinstance(value, list):
+            parts: list[str] = []
+            for item in value[:8]:
+                if isinstance(item, dict):
+                    label = item.get("label") or item.get("name") or item.get("recipe_id") or item.get("kind") or "item"
+                    quantity = item.get("quantity")
+                    parts.append(f"{label}" + (f" x{quantity}" if quantity else ""))
+                else:
+                    parts.append(str(item)[:80])
+            rendered = ", ".join(parts)
+        elif isinstance(value, dict):
+            rendered = ", ".join(f"{name}: {detail}" for name, detail in list(value.items())[:8])
+        else:
+            rendered = str(value)
+        lines.append(f"- {key}: {rendered[:500]}")
+    return "\n\nCurrent world context:\n" + "\n".join(lines) if lines else ""
+
+
+def _history_messages(history: list | None) -> list[dict[str, str]]:
+    messages: list[dict[str, str]] = []
+    for turn in list(history or [])[-12:]:
+        if not isinstance(turn, dict):
+            continue
+        role = turn.get("role")
+        if role not in ("user", "assistant"):
+            continue
+        content = str(turn.get("content") or turn.get("text") or "").strip()
+        if content:
+            messages.append({"role": role, "content": content[:1000]})
+    return messages
+
+
+async def _call_model(client: httpx.AsyncClient, model: str, messages: list, api_key: str) -> tuple[int, dict | str]:
     response = await client.post(
         OPENROUTER_URL,
         headers={
-            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
             "HTTP-Referer": "https://luna-stylist.app",
             "X-Title": "Luna Stylist",
@@ -75,22 +112,29 @@ async def _call_model(client: httpx.AsyncClient, model: str, messages: list) -> 
         return response.status_code, response.text
 
 
-async def get_llm_reply(message: str, wardrobe_items: list = None) -> str:
+async def get_llm_reply(
+    message: str,
+    wardrobe_items: list = None,
+    history: list = None,
+    context: dict = None,
+    strict: bool = False,
+) -> str:
     """Call OpenRouter, trying each model in MODELS in order.
 
-    Each model gets one retry on a 429 (rate-limited upstream) with a short
-    backoff before moving on to the next model in the list. A 404 (model
-    discontinued/unavailable) skips straight to the next model with no retry.
+    Each model gets one retry on a 429 before moving to the next model. A 404
+    skips straight to the next model. With strict=True failures raise so API
+    callers can report a real provider error instead of a friendly no-key reply.
     """
-
-    if not OPENROUTER_API_KEY:
+    api_key = _api_key()
+    if not api_key:
+        if strict:
+            raise RuntimeError("OPENROUTER_API_KEY is not configured")
         return "I'm not fully set up yet — my AI brain needs an API key. Ask your developer to add OPENROUTER_API_KEY."
 
-    # Build wardrobe context string if items provided
     wardrobe_context = ""
     if wardrobe_items:
         item_lines = []
-        for item in wardrobe_items[:30]:  # cap at 30 to stay within token limits
+        for item in wardrobe_items[:30]:
             name = item.get("name") or "Unnamed"
             category = item.get("category") or ""
             color = item.get("dominant_color") or item.get("color") or ""
@@ -102,12 +146,10 @@ async def get_llm_reply(message: str, wardrobe_items: list = None) -> str:
     messages = [
         {
             "role": "system",
-            "content": SYSTEM_PROMPT + wardrobe_context
+            "content": SYSTEM_PROMPT + wardrobe_context + _context_text(context),
         },
-        {
-            "role": "user",
-            "content": message
-        }
+        *_history_messages(history),
+        {"role": "user", "content": message},
     ]
 
     last_status = None
@@ -116,9 +158,8 @@ async def get_llm_reply(message: str, wardrobe_items: list = None) -> str:
         for model in MODELS:
             for attempt in range(MAX_RETRIES_PER_MODEL + 1):
                 try:
-                    status, body = await _call_model(client, model, messages)
+                    status, body = await _call_model(client, model, messages, api_key)
                 except Exception:
-                    # Network-level failure — try the next model, don't retry this one
                     last_status = "connection error"
                     break
 
@@ -128,7 +169,7 @@ async def get_llm_reply(message: str, wardrobe_items: list = None) -> str:
                         return _strip_markdown(content)
                     except (KeyError, IndexError, TypeError):
                         last_status = "malformed response"
-                        break  # try next model
+                        break
 
                 if status == 429:
                     last_status = 429
@@ -139,17 +180,21 @@ async def get_llm_reply(message: str, wardrobe_items: list = None) -> str:
                         wait = float(retry_after) if retry_after else BASE_BACKOFF_SECONDS * (2 ** attempt)
                         await asyncio.sleep(min(wait, 8))
                         continue
-                    break  # exhausted retries on this model, try next
+                    break
 
                 if status == 404:
                     last_status = 404
-                    break  # model gone, try next immediately, no retry
+                    break
 
-                # Any other status — log and move to next model
                 last_status = status
                 break
 
-    # All models exhausted
+    if strict:
+        if last_status == 429:
+            raise RuntimeError("Luna's AI provider is rate-limited right now")
+        if last_status == 404:
+            raise RuntimeError("Luna's AI models are unavailable")
+        raise RuntimeError("Luna's AI provider could not be reached")
     if last_status == 429:
         return "My AI's a little overwhelmed with requests right now — give it a few seconds and try that again."
     if last_status == 404:
@@ -171,4 +216,4 @@ def get_instant_reply(message: str) -> str | None:
     if any(word in text for word in ["thank", "thanks", "ty", "thank you"]):
         return "Anytime! What else are we styling?"
 
-    return None  # LLM handles everything else
+    return None

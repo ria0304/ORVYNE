@@ -1,28 +1,38 @@
 import logging
-from typing import Any, List, Optional
+import sys
+from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from auth_utils import UserProfile, get_current_user
 from ai_model import FashionAIModel
-from database import get_db
+from database import get_db, get_recent_conversations, save_conversation
 from routers.ai_router import compute_gap_analysis
 
 logger = logging.getLogger("uvicorn.error")
+
+_LUNA_STYLIST_SERVER = Path(__file__).resolve().parents[2] / "luna-stylist-main" / "server"
+if str(_LUNA_STYLIST_SERVER) not in sys.path:
+    sys.path.insert(0, str(_LUNA_STYLIST_SERVER))
+from smart_reply import get_llm_reply
 
 router = APIRouter(prefix="/api/luna", tags=["Luna AI Orchestrator"])
 
 
 class LunaChatRequest(BaseModel):
-    message: str
+    message: str = Field(min_length=1, max_length=2000)
     intent: str
+    history: Optional[List[Dict[str, Any]]] = None
+    context: Optional[Dict[str, Any]] = None
 
 
 class LunaChatResponse(BaseModel):
     text: str
     outfits: Optional[List[Any]] = None
     gapAnalysis: Optional[dict] = None
+    source: str = "wya-luna-router"
 
 
 def _wardrobe_items(user_id: str) -> List[dict]:
@@ -32,6 +42,59 @@ def _wardrobe_items(user_id: str) -> List[dict]:
         return [dict(r) for r in rows]
     finally:
         conn.close()
+
+
+def _conversation_rows(user_id: str, limit: int = 12) -> List[dict]:
+    conn = get_db()
+    try:
+        rows = get_recent_conversations(conn, user_id, limit)
+        return [dict(row) for row in rows]
+    finally:
+        conn.close()
+
+
+def _conversation_messages(user_id: str) -> List[Dict[str, str]]:
+    messages: List[Dict[str, str]] = []
+    for row in reversed(_conversation_rows(user_id)):
+        message = str(row.get("message") or "").strip()
+        if message:
+            messages.append({"role": "user", "content": message[:1000]})
+        response = str(row.get("response") or "").strip()
+        if response:
+            messages.append({"role": "assistant", "content": response[:1000]})
+    return messages[-12:]
+
+
+def _save_turn(user_id: str, message: str, response: str, intent: str) -> None:
+    conn = get_db()
+    try:
+        save_conversation(conn, user_id, message, response[:2000], intent)
+    finally:
+        conn.close()
+
+
+@router.get("/history", response_model=Dict[str, Any])
+async def handle_luna_history(current_user: UserProfile = Depends(get_current_user)):
+    """Return the signed-in user's persisted Luna conversation."""
+    messages = []
+    for row in reversed(_conversation_rows(current_user.user_id, 24)):
+        message = str(row.get("message") or "").strip()
+        if message:
+            messages.append({
+                "role": "user",
+                "text": message,
+                "intent": row.get("intent"),
+                "created_at": row.get("created_at"),
+            })
+        response = str(row.get("response") or "").strip()
+        if response:
+            messages.append({
+                "role": "assistant",
+                "text": response,
+                "intent": row.get("intent"),
+                "created_at": row.get("created_at"),
+            })
+    return {"messages": messages, "source": "wya-conversation-memory"}
 
 
 @router.post("/chat", response_model=LunaChatResponse)
@@ -44,6 +107,23 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
     intent = payload.intent.lower().strip()
     user_id = current_user.user_id
 
+    if intent == "conversation":
+        items = _wardrobe_items(user_id)
+        history = payload.history if payload.history is not None else _conversation_messages(user_id)
+        try:
+            reply = await get_llm_reply(
+                payload.message,
+                items,
+                history=history,
+                context=payload.context or {},
+                strict=True,
+            )
+        except Exception as e:
+            logger.error("Luna conversation failed user=%s: %s", user_id[:8], e)
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Luna LLM failed: {e}")
+        _save_turn(user_id, payload.message, reply, intent)
+        return LunaChatResponse(text=reply, source="wya-openrouter-luna-stylist")
+
     if intent == "outfit-help":
         items = _wardrobe_items(user_id)
         if not items:
@@ -54,9 +134,12 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
             logger.error("Luna outfit-help failed user=%s: %s", user_id[:8], e)
             raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Outfit generation failed")
         if not outfits:
-            # The outfit model returns [] when it is unavailable or finds no combination.
-            return LunaChatResponse(text=f"I could not put together an outfit from your {len(items)} items yet.", outfits=[])
-        return LunaChatResponse(text=f"Here are {len(outfits)} outfit ideas from your {len(items)} wardrobe items.", outfits=outfits)
+            reply = f"I could not put together an outfit from your {len(items)} items yet."
+            _save_turn(user_id, payload.message, reply, intent)
+            return LunaChatResponse(text=reply, outfits=[], source="wya-luna-router")
+        reply = f"Here are {len(outfits)} outfit ideas from your {len(items)} wardrobe items."
+        _save_turn(user_id, payload.message, reply, intent)
+        return LunaChatResponse(text=reply, outfits=outfits, source="wya-luna-router")
 
     if intent == "gap-analysis":
         try:
@@ -66,9 +149,8 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
         except Exception as e:
             logger.error("Luna gap-analysis failed user=%s: %s", user_id[:8], e)
             raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, "Gap analysis failed")
-        return LunaChatResponse(
-            text=f"I found {len(gaps.get('gaps', []))} gaps across {gaps.get('wardrobeCount', 0)} items.",
-            gapAnalysis=gaps,
-        )
+        reply = f"I found {len(gaps.get('gaps', []))} gaps across {gaps.get('wardrobeCount', 0)} items."
+        _save_turn(user_id, payload.message, reply, intent)
+        return LunaChatResponse(text=reply, gapAnalysis=gaps, source="wya-luna-router")
 
-    raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unsupported intent '{intent}'. Supported: outfit-help, gap-analysis")
+    raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Unsupported intent '{intent}'. Supported: outfit-help, gap-analysis, conversation")

@@ -16,6 +16,8 @@ import tempfile
 import pytest
 from fastapi.testclient import TestClient
 
+os.environ.setdefault("JWT_SECRET", "test-jwt-secret")
+
 # ── Temp DB setup (session-scoped — created once, shared across all tests) ────
 
 DB_FILE = tempfile.mktemp(suffix="_wya_test.db")
@@ -66,6 +68,15 @@ def _create_schema() -> None:
             summary       TEXT DEFAULT '',
             updated_at    TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS conversation_memory (
+            conversation_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id         TEXT NOT NULL,
+            message         TEXT NOT NULL,
+            response        TEXT,
+            intent          TEXT,
+            created_at      TEXT
+        );
     """)
     conn.commit()
     conn.close()
@@ -94,16 +105,25 @@ def patch_db(monkeypatch):
     import routers.outfit_router    as outfit_r
     import routers.style_router     as style_r
     import routers.user_router      as user_r
-    import routers.recommend_router as recommend_r
+    import routers.Recommend_router as recommend_r
     import routers.health_router    as health_r
+    import routers.luna_router      as luna_r
     import auth_utils               as au
 
-    for mod in (auth_r, wardrobe_r, outfit_r, style_r, user_r, recommend_r, health_r, au):
+    for mod in (auth_r, wardrobe_r, outfit_r, style_r, user_r, recommend_r, health_r, luna_r, au):
         if hasattr(mod, "get_db"):
             monkeypatch.setattr(mod, "get_db", get_test_db)
 
 
 # ── Wipe tables between every test ────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    from rate_limiter import limiter
+    limiter._storage.reset()
+    yield
+    limiter._storage.reset()
+
 
 @pytest.fixture(autouse=True)
 def clean_db():
@@ -112,6 +132,7 @@ def clean_db():
     conn.execute("DELETE FROM wardrobe_items")
     conn.execute("DELETE FROM outfits")
     conn.execute("DELETE FROM style_dna")
+    conn.execute("DELETE FROM conversation_memory")
     conn.execute("DELETE FROM users")
     conn.commit()
     conn.close()

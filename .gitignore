@@ -60,3 +60,6 @@ logs/
 
 # OS files
 Thumbs.db
+
+# Ignore GitHub Actions workflows
+.github/workflows/

@@ -59,6 +59,7 @@ class TestHealth:
         up = [v for v in data["services"].values() if v == "ok"]
         expected = "ok" if len(up) == len(data["services"]) else ("down" if not up else "degraded")
         assert data["status"] == expected
+        assert data["gateway"] == "ok"
         assert "version" in data
         assert "services" in data
         assert isinstance(data["services"], dict)

@@ -118,8 +118,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
     const luna = createLuna()
     scene.add(luna.mesh)
-    const lunaRef = { current: luna }
-    ;(window as any).__lunaRef = lunaRef
 
     const body = new THREE.Mesh(
       new THREE.CapsuleGeometry(0.3, 1.0, 4, 12),

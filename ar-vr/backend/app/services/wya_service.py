@@ -17,6 +17,7 @@ from ..schemas import (
     AssetReference,
     RoomFunction,
 )
+from .health import health_response_ok
 
 # WYA backend base URL
 from ..config import WYA_BASE_URL as WYA_BASE
@@ -49,7 +50,7 @@ class WYAService:
         """Check if WYA backend is reachable."""
         try:
             response = await self.client.get(f"{self.base_url}/health/ready")
-            return response.status_code < 500
+            return health_response_ok(response, {"ready", "ok"})
         except Exception:
             return False
 

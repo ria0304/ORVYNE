@@ -160,7 +160,17 @@ export function useLunaController() {
     const next = { ...stateRef.current, battery: rounded }
     stateRef.current = next
     setLunaState(next)
-  }, [])
+    void persist(next).catch(() => undefined)
+  }, [persist])
+
+  const reportZone = useCallback((zone: string) => {
+    const normalized = zone.trim()
+    if (!normalized || normalized === stateRef.current.zone) return
+    const next = { ...stateRef.current, zone: normalized }
+    stateRef.current = next
+    setLunaState(next)
+    void persist(next).catch(() => undefined)
+  }, [persist])
 
   const executeCommand = useCallback(async (cmd: string): Promise<LunaCommandResult> => {
     const normalized = cmd.toLowerCase().trim()
@@ -280,5 +290,6 @@ export function useLunaController() {
     toggleFollowing,
     setExpression,
     reportBattery,
+    reportZone,
   }
 }

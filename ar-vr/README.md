@@ -4,7 +4,7 @@
 
 This directory holds the gateway and unified frontend that connect BATISSE, WYA, TryOn, VELARIS and Luna Stylist into one virtual home. The original projects stay independent; this layer coordinates them behind one ORVYNE account without merging their databases or business logic.
 
-> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete-look save/restore and all three N.6 station workspaces are implemented. N.6.5 verification results are recorded below. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table and architecture overview.
+> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. The N7 pass added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N7 verification results are recorded below. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table and architecture overview.
 
 ## Purpose
 
@@ -60,8 +60,10 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 - Unified registration, login, session restore, logout and downstream link status.
 - BATISSE upload, scale and geometry-driven 3D home generation.
 - Room polygons, wall collision, walkable openings, portal cooldown and persisted room restoration.
-- Furniture placement, inventory, minimap, F3 coordinates, first/third-person camera and walk mode.
-- Luna HUD state and chat proxy.
+- Furniture placement, removal back to inventory, minimap, F3 coordinates, first/third-person camera and walk mode.
+- Luna HUD state, chat proxy and persisted zone/battery reports.
+- Modal inventory, station, pause and Luna panels trap keyboard focus and expose `aria-modal`.
+- Adapter health contracts are tested offline; optional live smoke tests can be enabled explicitly.
 - Gateway-stubbed Playwright coverage for WYA, TryOn and VELARIS station workflows.
 
 ### Wardrobe station
@@ -90,6 +92,7 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 - Garments can be saved with optional WYA fabric classification, TryOn preview metadata and VELARIS design parameters.
 - Looks are versioned envelopes scoped to the ORVYNE JWT user id.
 - Restore regenerates meshes from design parameters and rejects raw `data:model/...` GLB payloads.
+- Saved looks can be deleted through the authenticated gateway; deletion is scoped to the signed-in user.
 - Expired previews and failed regeneration are reported honestly.
 
 ## Development
@@ -107,7 +110,7 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 cd backend
 python -m pip install -r requirements.txt
 cp env.example .env
-# Edit .env: env.example still has placeholder :8000 URLs
+# Edit .env only for non-local deployments; defaults use the port map below
 uvicorn app.main:app --reload --host 127.0.0.1 --port 8001
 
 # 2. Frontend, in another terminal
@@ -147,7 +150,7 @@ DATABASE_URL=sqlite:///./arvr_integration.db
 CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-`env.example` still contains legacy placeholder URLs and unused asset/model lines. Adjust them for your local setup; do not treat them as the active port map.
+`env.example` now matches the local port map and includes both frontend origins in `CORS_ORIGINS`. Adjust it only for non-local deployments.
 
 ## API Overview
 
@@ -159,8 +162,8 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 | Auth | register, login, `me`, logout |
 | BATISSE | upload, geometry, scale, GLB export |
 | Navigation | authenticated state get/set; legacy user-id routes remain for compatibility |
-| Furniture | authenticated save/restore |
-| Integration | room assignments, complete-look save/list |
+| Furniture | authenticated save/restore/delete |
+| Integration | room assignments, complete-look save/list/delete |
 | WYA | wardrobe, browse, recommendations, score, fabric scan |
 | TryOn | preview generation and status |
 | VELARIS | design generation, trends and GLB mesh generation |
@@ -207,23 +210,26 @@ PYTHONPATH=backend python3 -m pytest -q
 
 Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
 
-### N.6.5 Results
+### N7 Results
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 116 passed, 3 warnings |
+| Gateway pytest suite | 127 passed, 4 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests | 16 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Interaction/station Playwright suite | 37 passed |
-| Wardrobe/complete-look Playwright suite | 5 passed, 5 skipped because WYA was unavailable |
+| Interaction/station Playwright suite | 39 passed |
+| Wardrobe/complete-look Playwright suite | 6 passed, 5 skipped because WYA was unavailable |
 | Door Playwright suite | 9 passed |
-| Full Playwright suite | 79 passed, 5 skipped |
+| World-controls Playwright suite | 9 passed |
+| Full Playwright suite | 83 passed, 5 skipped |
 | Gateway docs | HTTP `200` |
-| Gateway `/api/health` | HTTP `200`; `degraded`, with BATISSE `ok` and WYA/TryOn/VELARIS `unreachable` |
+| Gateway `/api/health` | HTTP `200`; `degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 | BATISSE `/api/health` | HTTP `200`, `status: ok`, `tesseract_available: false` |
 | WYA, TryOn and VELARIS probes | unreachable during verification |
 | `outfit_saves` count before/after verification | `4` / `4` |
+
+Optional live contract probes remain skipped unless `ORVYNE_LIVE_SMOKE=1` is set and the downstream services are reachable. Mocked adapter tests run by default.
 
 ## Architecture
 
@@ -267,7 +273,7 @@ This is an existing Vite performance warning, not a type or build failure.
 
 ## Next Steps
 
-1. Run downstream contract checks with live WYA, TryOn and VELARIS services; the current station suite uses gateway stubs.
+1. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
 2. Add repeatable local orchestration for all services.
 3. Reduce frontend bundle size and improve generated-station visualisation.
 4. Evaluate WebXR headset testing, optional PostgreSQL deployment and additional Luna/boutique stations.

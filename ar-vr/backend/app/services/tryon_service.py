@@ -21,6 +21,7 @@ from ..schemas import (
     AssetReference,
     AssetType,
 )
+from .health import health_response_ok
 
 # TryOn backend base URL
 from ..config import TRYON_BASE_URL as TRYON_BASE  # configured via config.TRYON_BASE_URL in production
@@ -45,7 +46,7 @@ class TryOnService:
         """Check if TryOn backend is reachable."""
         try:
             response = await self.client.get(f"{self.base_url}/api/health")
-            return response.status_code < 500
+            return health_response_ok(response, {"ok", "healthy"})
         except Exception:
             return False
 

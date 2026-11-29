@@ -24,6 +24,7 @@ from ..schemas import (
     AssetType,
     UserReference,
 )
+from .health import health_response_ok
 
 # VELARIS backend base URL
 from ..config import VELARIS_BASE_URL as VELARIS_BASE  # configured via config.VELARIS_BASE_URL in production
@@ -98,7 +99,7 @@ class VelarisService:
                     response = await client.get(f"{self.base_url}/api/health")
             else:
                 response = await self.client.get(f"{self.base_url}/api/health")
-            return response.status_code < 500
+            return health_response_ok(response, {"ok", "healthy"})
         except Exception:
             return False
 

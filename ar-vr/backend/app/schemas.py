@@ -98,6 +98,7 @@ class AssetReference(BaseModel):
 class IntegrationHealth(BaseModel):
     """Health check response for the integration service."""
     status: str = "ok"
+    gateway: str = "ok"
     version: str = "0.1.0"
     services: dict[str, str] = Field(
         default_factory=lambda: {

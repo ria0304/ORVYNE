@@ -48,6 +48,14 @@ async function openStubbedBatisse(
   await page.route('**/api/integrate/looks', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, looks }),
   }))
+  await page.route('**/api/integrate/looks/*', async route => {
+    const lookId = decodeURIComponent(route.request().url().split('/').pop() ?? '')
+    const index = looks.findIndex(look => look.look_id === lookId)
+    if (index >= 0) looks.splice(index, 1)
+    await route.fulfill({
+      status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, look_id: lookId }),
+    })
+  })
   await page.route('**/api/integrate/save-look', async route => {
     const body = route.request().postDataJSON()
     options.onSave?.(body)
@@ -199,6 +207,24 @@ test.describe('complete look save and restore', () => {
     await expect(page.getByRole('region', { name: 'Selected garment' })).toHaveCount(0)
     await look.getByRole('button', { name: 'Restore' }).click()
     await expect(page.getByRole('region', { name: 'Selected garment' })).toContainText('White Tee')
+    await context.close()
+  })
+
+  test('deletes a saved look and keeps the list in sync', async ({ browser, request }) => {
+    const token = await registerUser(request)
+    const context = await browser.newContext()
+    const page = await context.newPage()
+    await openStubbedBatisse(page, token)
+
+    const saved = page.getByRole('region', { name: 'Saved looks' })
+    await page.getByRole('region', { name: 'Wardrobe' }).getByRole('button', { name: 'White Tee' }).click()
+    await saved.getByLabel('Look name').fill('Disposable look')
+    await saved.getByRole('button', { name: 'Save current look' }).click()
+    const look = saved.getByRole('group', { name: 'Saved look Disposable look' })
+    await expect(look).toBeVisible()
+    await look.getByRole('button', { name: 'Delete look Disposable look' }).click()
+    await expect(look).toHaveCount(0)
+    await expect(saved).toContainText('No saved looks yet')
     await context.close()
   })
 

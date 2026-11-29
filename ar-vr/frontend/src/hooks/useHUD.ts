@@ -42,6 +42,16 @@ export function useHUD() {
     setInventory(prev => prev.map((item, i) => (i === slot ? null : item)))
   }, [])
 
+  const returnItemToInventory = useCallback((type: FurnitureType) => {
+    setInventory(prev => {
+      const slot = prev.indexOf(null)
+      if (slot === -1) return prev
+      const next = [...prev]
+      next[slot] = type
+      return next
+    })
+  }, [])
+
   const moveSlot = useCallback((from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= HOTBAR_SIZE || to >= HOTBAR_SIZE) return
     setInventory(prev => {
@@ -88,6 +98,7 @@ export function useHUD() {
     setInventory,
     assignToSlot,
     clearSlot,
+    returnItemToInventory,
     moveSlot,
     panel,
     togglePanel,

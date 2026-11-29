@@ -15,6 +15,7 @@ from ..schemas import (
     ScaleInfo,
     UserReference,
 )
+from .health import health_response_ok
 
 # BATISSE backend base URL
 from ..config import BATISSE_BASE_URL as BATISSE_BASE  # configured via config.BATISSE_BASE_URL in production
@@ -39,7 +40,7 @@ class BatisseService:
         """Check if BATISSE backend is reachable."""
         try:
             response = await self.client.get(f"{self.base_url}/api/health")
-            return response.status_code < 500
+            return health_response_ok(response, {"ok"})
         except Exception:
             return False
 

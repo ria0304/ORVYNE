@@ -272,6 +272,19 @@ test('1. Inventory opens and closes with I', async () => {
   await expect(inventory).toHaveCount(0)
 })
 
+test('1a. Inventory keeps keyboard focus inside the dialog', async () => {
+  await page.keyboard.press('KeyI')
+  const inventory = page.getByRole('dialog', { name: 'Inventory' })
+  await expect(inventory).toBeVisible()
+  await inventory.getByRole('button', { name: 'Close inventory' }).focus()
+  await page.keyboard.press('Shift+Tab')
+  await expect(inventory.getByRole('button', { name: 'Clear slot' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(inventory.getByRole('button', { name: 'Close inventory' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(inventory).toHaveCount(0)
+})
+
 test('2. Hotbar selection works', async () => {
   await page.keyboard.press('Digit3')
   await expect(page.getByRole('button', { name: /Hotbar slot 3/ })).toHaveAttribute('aria-pressed', 'true')
@@ -346,6 +359,21 @@ test('8. Luna follow/stay commands change the real controller state', async () =
     return (await res.json()).is_following
   }).toBe(false)
   await expect(page.getByText('Standing Still')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(prompt).toHaveCount(0)
+})
+
+test('8a. Luna status reports the current home zone', async () => {
+  await page.keyboard.press('KeyL')
+  const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
+  await expect(prompt).toBeVisible()
+  const roomLabel = (await page.getByText(/^Room: /).innerText()).replace(/^Room: /, '')
+  await prompt.getByRole('button', { name: 'status', exact: true }).click()
+  await expect(prompt.getByRole('status', { name: 'Luna feedback' })).toContainText(`Zone: ${roomLabel}`)
+  await expect.poll(async () => {
+    const res = await page.request.get(`${GATEWAY}/api/luna/state/get_state`, { headers: auth(token) })
+    return (await res.json()).zone
+  }).toBe(roomLabel)
   await page.keyboard.press('Escape')
   await expect(prompt).toHaveCount(0)
 })

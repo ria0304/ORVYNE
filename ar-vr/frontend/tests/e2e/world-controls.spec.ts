@@ -95,6 +95,17 @@ test('L opens Luna; the command box takes text without moving the player', async
   await expect(prompt).toHaveCount(0)
 })
 
+test('selected furniture can be removed and its save cleared', async () => {
+  await page.keyboard.press('KeyE')
+  await expect(page.getByRole('status').filter({ hasText: 'Selected plant' })).toBeVisible()
+  await page.keyboard.press('Delete')
+  await expect(count()).toContainText('0 placed by you')
+  await expect.poll(async () => {
+    const r = await page.request.get(`${GATEWAY}/api/furniture/restore`, { headers: { Authorization: `Bearer ${token}` } })
+    return (await r.json()).furniture.filter((f: { furniture_id: string }) => f.furniture_id.startsWith('user-')).length
+  }).toBe(0)
+})
+
 test('Esc pauses: movement stops, settings work, Resume continues', async () => {
   await page.keyboard.press('F3')
   const coords = page.getByRole('status', { name: 'Coordinates' })

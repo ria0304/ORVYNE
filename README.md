@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** N.4 walkable doors, N.5 complete-look workflows, and N.6.1–N.6.4 station workspaces are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed and restored per signed-in user. N.6.5 verification results are recorded in [Tests](#tests). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
+> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces and the N7 integration/readiness pass are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, Luna reports the current home zone and battery, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. Verification results are recorded in [Tests](#tests). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
 
 ---
 
@@ -89,10 +89,10 @@ flowchart LR
 
 ### Persistent state
 - Player position, rotation and current room: `/api/navigation/state`.
-- Furniture placements: `/api/furniture/save` and `/api/furniture/restore`.
+- Furniture placements: `/api/furniture/save`, `/api/furniture/restore` and `/api/furniture/delete`.
 - Room functions: `/api/integrate/room-assignments`, assign and delete routes.
-- Complete look save/list: `POST /api/integrate/save-look` and `GET /api/integrate/looks`.
-- Luna state: get/set/follow/expression routes.
+- Complete look lifecycle: `POST /api/integrate/save-look`, `GET /api/integrate/looks` and `DELETE /api/integrate/looks/{look_id}`.
+- Luna state: get/set/follow/expression routes plus reported home zone and battery.
 - All state is scoped to the signed-in ORVYNE user.
 
 ### WYA 3D wardrobe
@@ -125,12 +125,14 @@ flowchart LR
 - Looks are stored as versioned envelopes through the authenticated gateway; user identity comes from the ORVYNE JWT, not from a query string or request body.
 - Saved looks are listed per user with `look_id`, `name`, `garment_type`, `items`, `rating`, `created_at` and `version`.
 - Restoring a look reselects the garment, reapplies scan/preview metadata and regenerates the jewellery mesh from saved design parameters.
+- A user can delete one of their saved looks without affecting another user's look.
 - Raw `data:model/…` GLB payloads are rejected; restored meshes are regenerated through `/api/velaris/mesh` and failures are reported honestly.
 
 ### Luna companion
 - Luna appears as an in-world companion with expression, following, battery and command state.
 - Chat is proxied through `/api/luna/chat` to WYA's Luna router.
 - The frontend includes HUD controls and command handling.
+- Luna reports the current home zone and battery through persisted state; no pathfinding is claimed.
 
 ---
 
@@ -180,7 +182,7 @@ Each project remains its own service. Start the downstream services you need, th
 | VELARIS | 9004 | optional |
 | Luna standalone | 8002 | optional |
 
-These backend ports match the gateway defaults in `ar-vr/backend/app/config.py`. `env.example` contains placeholder `8000` URLs; edit them before running multiple services.
+These backend ports match both `ar-vr/backend/app/config.py` defaults and the current `env.example`. Copy that file to `.env` and adjust only for non-local deployments.
 
 ### Gateway configuration
 
@@ -218,6 +220,16 @@ npm run dev -- --host 127.0.0.1
 
 Open <http://127.0.0.1:5173>. The Vite dev server uses port 5173 with `strictPort`.
 
+### Local readiness checklist
+
+1. Start BATISSE on `9001` and any of WYA `9002`, TryOn `9003` and VELARIS `9004` that are needed for the journey being tested.
+2. Start the gateway from `ar-vr/backend` and the frontend from `ar-vr/frontend`.
+3. Probe `GET http://127.0.0.1:8001/api/health`. The HTTP status is `200`; `integration.gateway` should be `ok`. `degraded` means one or more downstream services are unavailable, not that the gateway failed.
+4. Run `PYTHONPATH=backend python3 -m pytest -q` from `ar-vr/`.
+5. Run `npm run typecheck && npm test && npm run build` from `ar-vr/frontend/`.
+6. Run targeted Playwright suites while developing; run the full suite with `PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2` before calling the tree ready.
+7. Keep the local SQLite databases. Automated contract tests use temporary databases; no test should reset `ar-vr/backend/arvr_integration.db`.
+
 ### Downstream services
 
 Follow each project's own README for dependencies and data setup. Typical local backend ports:
@@ -248,12 +260,12 @@ The gateway's Luna chat route uses WYA's Luna router; the separate Luna server i
 
 | Area | Endpoints |
 |---|---|
-| Meta | `GET /api/health` |
+| Meta | `GET /api/health` with gateway and downstream readiness |
 | Auth | `/api/auth/register`, `/login`, `/me`, `/logout` |
 | BATISSE | upload, geometry, scale, GLB export |
 | Navigation | `GET`/`PUT /api/navigation/state`; legacy user-id routes remain for compatibility |
-| Furniture | `POST /api/furniture/save`, `GET /api/furniture/restore` |
-| Integration | assign/get/delete room function, `POST /api/integrate/save-look`, `GET /api/integrate/looks` |
+| Furniture | `POST /api/furniture/save`, `GET /api/furniture/restore`, `POST /api/furniture/delete` |
+| Integration | assign/get/delete room function, `POST /api/integrate/save-look`, `GET /api/integrate/looks`, `DELETE /api/integrate/looks/{look_id}` |
 | WYA | `GET /api/wardrobe`, `POST /api/wardrobe/browse`, recommendations, score, fabric scan |
 | TryOn | `POST /api/tryon/generate`, `GET /api/tryon/status` |
 | VELARIS | `POST /api/jewellery/generate-design`, `GET /api/jewellery/designs`, `POST /api/velaris/mesh` |
@@ -304,20 +316,21 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Verified results
 
-N.6.5 was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+N7 was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 116 passed, 3 warnings |
+| Gateway pytest suite | 127 passed, 4 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests (`npm test`) | 16 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Playwright interaction/station suite | 37 passed |
-| Playwright wardrobe/complete-look suite | 5 passed, 5 skipped because WYA was unavailable |
+| Playwright interaction/station suite | 39 passed |
+| Playwright wardrobe/complete-look suite | 6 passed, 5 skipped because WYA was unavailable |
 | Playwright door suite | 9 passed |
-| Full Playwright suite | 79 passed, 5 skipped |
-| Gateway docs and `/api/health` probe | HTTP `200`; health body was `degraded` |
-| BATISSE `/api/health` probe | HTTP `200`, `status: ok`, `tesseract_available: false` |
+| Playwright world-controls suite | 9 passed |
+| Full Playwright suite | 83 passed, 5 skipped |
+| Gateway docs probe | HTTP `200` |
+| Gateway `/api/health` probe | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok` |
 | WYA, TryOn and VELARIS health probes | unreachable during verification |
 | `outfit_saves` row count before and after verification | `4` and `4` |
 
@@ -354,10 +367,11 @@ WYA-dependent checks skip or report an honest failure when WYA is not linked or 
 
 ## Roadmap
 
-1. N.4, N.5 and N.6.1–N.6.4 are complete and N.6.5 verification is recorded above; next is downstream contract testing and repeatable local orchestration.
-2. Add optional Luna and boutique station placement beyond the three current station types.
-3. Reduce frontend bundle size and visualise generated stations consistently.
-4. Evaluate WebXR headset testing and optional PostgreSQL deployment.
+1. N.4, N.5, N.6 and the N7 integration/readiness pass are complete; verification is recorded above.
+2. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
+3. Add optional Luna and boutique station placement beyond the three current station types.
+4. Reduce frontend bundle size and visualise generated stations consistently.
+5. Evaluate WebXR headset testing and optional PostgreSQL deployment.
 
 ---
 

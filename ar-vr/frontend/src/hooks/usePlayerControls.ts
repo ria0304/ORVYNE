@@ -8,6 +8,8 @@ export interface ControlHandlers {
   onRotate?: () => void
   /** F pressed. */
   onPlace?: () => void
+  /** Delete or Backspace pressed. */
+  onRemove?: () => void
   /** F5 or V pressed. */
   onTogglePerspective?: () => void
   /** Digits 1-9, zero-based slot. */
@@ -114,6 +116,10 @@ export function usePlayerControls(
         current.handlers.onTogglePerspective?.()
       } else if (e.code === 'KeyR') current.handlers.onRotate?.()
       else if (e.code === 'KeyF') current.handlers.onPlace?.()
+      else if (e.code === 'Delete' || e.code === 'Backspace') {
+        e.preventDefault()
+        current.handlers.onRemove?.()
+      }
     }
 
     const up = (e: KeyboardEvent) => {

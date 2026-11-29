@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+
+import httpx
+
+from app.services.batisse_service import BatisseService
+from app.services.tryon_service import TryOnService
+from app.services.velaris_service import VelarisService
+from app.services.wya_service import WYAService
+
+
+def _with_transport(service, handler):
+    service.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return service
+
+
+def test_env_example_matches_active_service_ports():
+    env_example = Path(__file__).resolve().parents[1] / "backend" / "env.example"
+    text = env_example.read_text(encoding="utf-8")
+    assert "BATISSE_BASE_URL=http://127.0.0.1:9001" in text
+    assert "WYA_BASE_URL=http://127.0.0.1:9002" in text
+    assert "TRYON_BASE_URL=http://127.0.0.1:9003" in text
+    assert "VELARIS_BASE_URL=http://127.0.0.1:9004" in text
+    assert "http://127.0.0.1:8000" not in text
+
+
+def test_batisse_ping_rejects_error_status():
+    service = _with_transport(
+        BatisseService(base_url="http://batisse.test"),
+        lambda request: httpx.Response(404, json={"status": "not found"}),
+    )
+    assert asyncio.run(service.ping()) is False
+    asyncio.run(service.client.aclose())
+
+
+def test_wya_ping_requires_ready_payload():
+    service = _with_transport(
+        WYAService(base_url="http://wya.test"),
+        lambda request: httpx.Response(200, json={"status": "ready"}),
+    )
+    assert asyncio.run(service.ping()) is True
+    asyncio.run(service.client.aclose())
+
+
+def test_wya_ping_rejects_malformed_payload():
+    service = _with_transport(
+        WYAService(base_url="http://wya.test"),
+        lambda request: httpx.Response(200, text="not json"),
+    )
+    assert asyncio.run(service.ping()) is False
+    asyncio.run(service.client.aclose())
+
+
+def test_tryon_ping_rejects_401():
+    service = _with_transport(
+        TryOnService(base_url="http://tryon.test"),
+        lambda request: httpx.Response(401, json={"status": "healthy"}),
+    )
+    assert asyncio.run(service.ping()) is False
+    asyncio.run(service.client.aclose())
+
+
+def test_velaris_ping_requires_healthy_payload():
+    service = VelarisService(base_url="http://velaris.test")
+    service.client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda request: httpx.Response(200, json={"status": "healthy"})
+        )
+    )
+    assert asyncio.run(service.ping()) is True
+    asyncio.run(service.client.aclose())
+
+
+def test_wya_contract_get_wardrobe():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["authorization"] = request.headers.get("authorization")
+        return httpx.Response(200, json=[{"id": "item-1"}])
+
+    service = _with_transport(WYAService(base_url="http://wya.test"), handler)
+    result = asyncio.run(service.get_wardrobe("token-123"))
+    asyncio.run(service.client.aclose())
+    assert result == [{"id": "item-1"}]
+    assert seen["path"] == "/api/wardrobe"
+    assert seen["authorization"] == "Bearer token-123"
+
+
+def test_tryon_contract_generate_tryon():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["user_id"] = request.headers.get("x-user-id")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"url": "/results/look.png"})
+
+    service = _with_transport(TryOnService(base_url="http://tryon.test"), handler)
+    result = asyncio.run(
+        service.generate_tryon(
+            "http://garments.test/shirt.png", "stand-in", "tops", "tryon-user-1"
+        )
+    )
+    asyncio.run(service.client.aclose())
+    assert result["url"] == "http://tryon.test/results/look.png"
+    assert seen["path"] == "/api/tryon"
+    assert seen["user_id"] == "tryon-user-1"
+    assert seen["body"]["avatar"] == "stand-in"
+    assert seen["body"]["garmentImageUrl"] == "http://garments.test/shirt.png"
+    assert seen["body"]["category"] == "tops"
+
+
+def test_velaris_contract_list_designs():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        return httpx.Response(200, json={"designs": []})
+
+    service = VelarisService(base_url="http://velaris.test")
+    service.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    result = asyncio.run(service.list_designs())
+    asyncio.run(service.client.aclose())
+    assert result == {"designs": []}
+    assert seen["path"] == "/api/trends"
+
+
+def test_velaris_contract_generate_design():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["path"] = request.url.path
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"id": "design-1"})
+
+    service = VelarisService(base_url="http://velaris.test")
+    service.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    result = asyncio.run(service.generate_design({"prompt": "ruby ring"}))
+    asyncio.run(service.client.aclose())
+    assert result == {"id": "design-1"}
+    assert seen["path"] == "/api/generate-design"
+    assert seen["body"] == {"prompt": "ruby ring"}

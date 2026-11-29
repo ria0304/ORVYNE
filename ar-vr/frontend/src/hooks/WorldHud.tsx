@@ -6,6 +6,7 @@ import {
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
 import { HOTBAR_SIZE, type InventorySlot, type WorldSettings } from './useHUD'
+import { useFocusTrap } from './useFocusTrap'
 
 export type HudRoom = SpatialRoom
 
@@ -261,8 +262,10 @@ export function InventoryPanel({ selectedSlot, inventory, onAssign, onSelectSlot
     color: '#e0e7ff', cursor: 'pointer',
   } as const)
   const selected = inventory[selectedSlot]
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref)
   return (
-    <div role="dialog" aria-label="Inventory" tabIndex={0}
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="Inventory" tabIndex={-1}
       onKeyDown={e => {
         if (e.key === 'ArrowLeft') { e.preventDefault(); onSelectSlot(selectedSlot - 1) }
         else if (e.key === 'ArrowRight') { e.preventDefault(); onSelectSlot(selectedSlot + 1) }
@@ -292,7 +295,7 @@ export function InventoryPanel({ selectedSlot, inventory, onAssign, onSelectSlot
         ))}
       </div>
       <p style={{ color: '#94a3b8', fontSize: '0.72rem', margin: '10px 0 4px' }}>
-        Available furniture (arrows move between slots, Delete clears, 1–9 select):
+        Available furniture (arrows move slots, Delete clears, 1–9 select; placing consumes the slot):
       </p>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
         {(Object.keys(FURNITURE_SPECS) as FurnitureType[]).map(type => (
@@ -320,8 +323,10 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
 }) {
   const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0' } as const
   const btn = { padding: '0.5rem 1rem', borderRadius: 8, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.3)', color: '#fff', cursor: 'pointer' } as const
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref)
   return (
-    <div role="dialog" aria-label="Paused" style={{ ...panel, position: 'absolute', inset: 0, borderRadius: 8, background: 'rgba(10,14,23,0.82)', display: 'grid', placeItems: 'center' }}>
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="Paused" tabIndex={-1} style={{ ...panel, position: 'absolute', inset: 0, borderRadius: 8, background: 'rgba(10,14,23,0.82)', display: 'grid', placeItems: 'center' }}>
       <div style={{ width: 'min(360px, 90%)', padding: '1rem' }}>
         <h3 style={{ margin: 0 }}>Paused</h3>
         <label style={row}><span>Minimap</span><input type="checkbox" checked={settings.showMinimap} onChange={e => onChange({ ...settings, showMinimap: e.target.checked })} /></label>
@@ -332,7 +337,7 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
             onChange={e => onChange({ ...settings, sensitivity: Number(e.target.value) })} />
         </label>
         <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>
-          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · I inventory · M map · L Luna · F3 coordinates · F5 perspective · Esc pause
+          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · F3 coordinates · F5 perspective · Esc pause
         </p>
         <div style={{ display: 'flex', gap: 8 }}>
           <button style={btn} onClick={onResume}>Resume</button>
@@ -350,13 +355,15 @@ export function LunaPrompt({ onSend, onClose, feedback }: {
   feedback?: string
 }) {
   const [text, setText] = useState('')
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => ref.current?.focus(), [])
+  const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLFormElement>(null)
+  useFocusTrap(dialogRef)
+  useEffect(() => inputRef.current?.focus(), [])
   return (
-    <form role="dialog" aria-label="Talk to Luna" style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
+    <form ref={dialogRef} role="dialog" aria-modal="true" aria-label="Talk to Luna" tabIndex={-1} style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
       onSubmit={e => { e.preventDefault(); if (text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
       <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Luna: try follow, stay, come closer, status, help…</label>
-      <input id="luna-command" ref={ref} value={text} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
+      <input id="luna-command" ref={inputRef} value={text} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
         style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff' }} />
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
         {(['follow', 'stay', 'status', 'help'] as const).map(cmd => (

@@ -223,7 +223,7 @@ async def health() -> IntegrationHealth:
 
     up = sum(1 for v in services.values() if v == "ok")
     overall = "ok" if up == len(services) else ("down" if up == 0 else "degraded")
-    return IntegrationHealth(status=overall, services=services)
+    return IntegrationHealth(status=overall, gateway="ok", services=services)
 
 
 # ── Downstream error mapping ──────────────────────────────────────────────────
@@ -907,6 +907,36 @@ def furniture_restore(auth_user_id: str = Depends(get_current_user)) -> Dict[str
         db.close()
 
 
+@app.post(
+    "/api/furniture/delete",
+    tags=["furniture"],
+    summary="Remove a saved furniture placement for the user",
+)
+def furniture_delete(
+    payload: dict,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Remove one of the signed-in user's saved furniture placements."""
+    fid = str(payload.get("furniture_id", ""))
+    if not fid:
+        raise HTTPException(status_code=422, detail="furniture_id is required")
+    db = database.get_db_session()
+    try:
+        save = db.query(database.FurnitureSaves).filter_by(
+            user_id=auth_user_id, furniture_id=fid
+        ).first()
+        deleted = save is not None
+        if deleted:
+            db.delete(save)
+            db.commit()
+        return {"success": True, "furniture_id": fid, "deleted": deleted}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to delete furniture: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
 # ── Cross-project integration endpoints ────────────────────────────────────────
 
 @app.post(
@@ -1129,5 +1159,30 @@ def list_complete_looks(auth_user_id: str = Depends(get_current_user)) -> Comple
             "success": True,
             "looks": [_parse_complete_look_saved(save) for save in saves],
         }
+    finally:
+        db.close()
+
+
+@app.delete(
+    "/api/integrate/looks/{look_id}",
+    tags=["integration"],
+    summary="Delete one of the signed-in user's saved complete looks",
+)
+def delete_complete_look(
+    look_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        saves = db.query(database.OutfitSaves).filter_by(user_id=auth_user_id).all()
+        match = next(
+            (save for save in saves if _parse_complete_look_saved(save)["look_id"] == look_id),
+            None,
+        )
+        if match is None:
+            raise HTTPException(status_code=404, detail="Saved look not found")
+        db.delete(match)
+        db.commit()
+        return {"success": True, "look_id": look_id}
     finally:
         db.close()

@@ -1,4 +1,5 @@
-import { useEffect, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import { STATION_DEFINITIONS, type StationKind } from '../lib/furniture'
 
 export interface StationWorkspaceProps {
@@ -62,6 +63,8 @@ const bodyStyle: CSSProperties = {
 
 export function StationWorkspace({ station, onClose, children }: StationWorkspaceProps) {
   const title = STATION_WORKSPACE_TITLES[station]
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref)
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
@@ -74,7 +77,7 @@ export function StationWorkspace({ station, onClose, children }: StationWorkspac
   }, [onClose])
 
   return (
-    <div role="dialog" aria-label="Station workspace" data-station={station} style={shellStyle}>
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="Station workspace" tabIndex={-1} data-station={station} style={shellStyle}>
       <div style={headerStyle}>
         <h2 style={titleStyle}>{title}</h2>
         <button type="button" aria-label="Close station workspace" style={closeStyle} onClick={onClose}>

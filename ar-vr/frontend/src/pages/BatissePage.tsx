@@ -237,7 +237,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
   // The controller is the single source of truth for Luna, including the in-world robot.
   const {
-    lunaState, feedback: lunaFeedback, executeCommand, toggleFollowing, setExpression, reportBattery,
+    lunaState, feedback: lunaFeedback, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone,
   } = useLunaController()
 
   const hud = useHUD()
@@ -258,6 +258,12 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }, [])
 
   // ── Luna ────────────────────────────────────────────────────────────────
+  useEffect(() => {
+    const room = rooms.find(r => r.room_id === currentRoom)
+    const label = room?.room_name || room?.room_function || (currentRoom ? `room ${currentRoom}` : '')
+    if (label) reportZone(label)
+  }, [currentRoom, rooms, reportZone])
+
   const onHourChange = useCallback(
     (hour: number) => {
       if (!lunaAuto) return
@@ -980,6 +986,16 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     toast(notes.length ? `Look restored; ${notes.join('; ')}` : `Look restored: ${look.name}`)
   }
 
+  const deleteSavedLook = async (look: SavedLook) => {
+    try {
+      await api(`/api/integrate/looks/${encodeURIComponent(look.look_id)}`, { method: 'DELETE' })
+      toast(`Look deleted: ${look.name}`)
+      await loadSavedLooks()
+    } catch (e) {
+      toast(`Look could not be deleted: ${errText(e)}`)
+    }
+  }
+
   const interact = () => {
     const station = nearestStation(playerRef.current.position, furnitureRef.current, 3)
     if (station) {
@@ -995,6 +1011,12 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       return
     }
     const { item } = near
+    if (item.id.startsWith('user-')) {
+      setSelectedFurnitureId(prev => (prev === item.id ? null : item.id))
+      const wasSelected = selectedFurnitureId === item.id
+      toast(wasSelected ? 'Deselected' : `Selected ${item.type}${item.rotatable ? ' — press R to rotate or Delete to remove' : ' — press Delete to remove'}`)
+      return
+    }
     switch (item.type) {
       case 'lamp':
       case 'table':
@@ -1018,6 +1040,22 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     if (item.id.startsWith('user-')) void saveFurnitureItem(item)
   }
 
+  const removeSelected = () => {
+    const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
+    if (!item) return toast('Select furniture with E first')
+    if (!item.id.startsWith('user-')) return toast('Only furniture you placed can be removed')
+    if (!hud.inventory.includes(null)) toast('Inventory full — removed item has no slot')
+    hud.returnItemToInventory(item.type)
+    furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
+    setFurniture(furnitureRef.current)
+    setSelectedFurnitureId(null)
+    toast(`Removed ${item.type}`)
+    void api('/api/furniture/delete', {
+      method: 'POST',
+      body: JSON.stringify({ furniture_id: item.id }),
+    }).catch(e => toast(`Removed locally, but save could not be cleared: ${errText(e)}`))
+  }
+
   const placeSelectedSlot = () => {
     const type = hud.inventory[hud.selectedSlot]
     if (!type) return toast('Empty slot')
@@ -1032,6 +1070,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     const item = createFurniture(type, [x, restingY(type), z], roomId, `user-${unique}`)
     item.mesh.rotation.y = p.yaw
     setFurniture(prev => [...prev, item])
+    hud.clearSlot(hud.selectedSlot)
     toast(`Placed ${type}`)
     void saveFurnitureItem(item)
   }
@@ -1047,6 +1086,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     onInteract: interact,
     onRotate: rotateSelected,
     onPlace: placeSelectedSlot,
+    onRemove: removeSelected,
     onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
     onHotbar: hud.setSelectedSlot,
     onInventory: () => { if (!hud.activeStation) hud.togglePanel('inventory') },
@@ -1237,7 +1277,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       {mode === 'walk' && (
         <p style={small}>
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·
-          R rotate selected · F place hotbar item · 1–9 hotbar · I inventory · M minimap · L Luna ·
+          R rotate selected · F place hotbar item · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna ·
           F3 coordinates · V/F5 perspective · Escape pause
         </p>
       )}
@@ -1332,7 +1372,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
               <div style={small}>{savedLookSummary(look)}</div>
               <div style={{ ...small, color: '#64748b' }}>{look.created_at}</div>
             </div>
-            <button style={chip(false)} onClick={() => void restoreSavedLook(look)}>Restore</button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button style={chip(false)} onClick={() => void restoreSavedLook(look)}>Restore</button>
+              <button style={chip(false)} aria-label={`Delete look ${look.name}`} onClick={() => void deleteSavedLook(look)}>Delete</button>
+            </div>
           </div>
         ))}
       </section>

@@ -71,6 +71,36 @@ def test_garment_only_complete_look_round_trip(isolated_client):
     assert looks[0]["items"][0]["fabric"] == "cotton"
 
 
+def test_complete_look_can_be_deleted_without_touching_other_users(isolated_client):
+    for look_id, user_id in [
+        ("phase4-delete-a", "phase4-user-a"),
+        ("phase4-keep-a", "phase4-user-a"),
+        ("phase4-keep-b", "phase4-user-b"),
+    ]:
+        saved = isolated_client.post(
+            "/api/integrate/save-look",
+            headers=auth_headers(user_id),
+            json={"look_id": look_id, "name": look_id, "items": [{"kind": "wya_garment", "item_id": look_id}]},
+        )
+        assert saved.status_code == 200, saved.text
+
+    deleted = isolated_client.delete(
+        "/api/integrate/looks/phase4-delete-a", headers=auth_headers("phase4-user-a")
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json() == {"success": True, "look_id": "phase4-delete-a"}
+
+    looks_a = isolated_client.get("/api/integrate/looks", headers=auth_headers("phase4-user-a")).json()["looks"]
+    looks_b = isolated_client.get("/api/integrate/looks", headers=auth_headers("phase4-user-b")).json()["looks"]
+    assert [look["look_id"] for look in looks_a] == ["phase4-keep-a"]
+    assert [look["look_id"] for look in looks_b] == ["phase4-keep-b"]
+
+    cross_user = isolated_client.delete(
+        "/api/integrate/looks/phase4-keep-a", headers=auth_headers("phase4-user-b")
+    )
+    assert cross_user.status_code == 404
+
+
 def test_optional_components_round_trip_with_user_isolation(isolated_client):
     payload_a = {
         "look_id": "phase4-full-look",
@@ -168,3 +198,4 @@ def test_legacy_saved_look_is_readable_in_isolated_database(isolated_client):
 def test_complete_look_endpoints_require_authentication(isolated_client):
     assert isolated_client.get("/api/integrate/looks").status_code == 401
     assert isolated_client.post("/api/integrate/save-look", json={"items": []}).status_code == 401
+    assert isolated_client.delete("/api/integrate/looks/any").status_code == 401

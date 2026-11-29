@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { createEnvironment, hourOf, type LunaExpression, type Weather } from '../lib/environment'
+import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { createNpcLayer, type NpcLayer, type NpcPresence } from '../lib/npcs'
 import type { AvatarProps } from './AvatarCustomisation'
@@ -45,6 +45,9 @@ export interface ThreeViewerProps {
   /** Fires once when the player physically crosses a portal. */
   onPortalCrossing?: (roomId: string, portal: Portal) => void
   weather: Weather
+  initialTimeOfDay?: number
+  season?: Season
+  wind?: number
   lunaExpression: LunaExpression
   lunaFollowing: boolean
   /** Current battery level (0-100). */
@@ -92,6 +95,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const [vrError, setVrError] = useState('')
   const [pointerLocked, setPointerLocked] = useState(false)
   const [meshStatus, setMeshStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [webglError, setWebglError] = useState('')
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
 
   // WebXR: offer VR only where a headset session is really available.
@@ -171,6 +175,24 @@ export function ThreeViewer(props: ThreeViewerProps) {
     if (!mount || !model) return
     let width = mount.clientWidth || 600
     let height = mount.clientHeight || VIEWER_HEIGHT
+    let renderer: THREE.WebGLRenderer
+    let canvas: HTMLCanvasElement
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer.shadowMap.enabled = true
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap
+      renderer.setSize(width, height)
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      canvas = renderer.domElement
+      mount.appendChild(canvas)
+      rendererRef.current = renderer
+      setWebglError('')
+    } catch (error) {
+      console.error('WebGL could not start:', error)
+      setWebglError('3D preview is unavailable because WebGL could not start in this browser.')
+      live.current.onCaptureReady?.(null)
+      return
+    }
 
     const scene = new THREE.Scene()
     sceneRef.current = scene
@@ -200,20 +222,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
     avatar.mesh.visible = false
     scene.add(avatar.mesh)
 
-    // Track player position for walking animation
-    let prevPlayerPos = new THREE.Vector3(live.current.playerRef.current.position.x, live.current.playerRef.current.position.y, live.current.playerRef.current.position.z)
     let walkTimer = 0
 
     const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000)
     const center = frameModel(camera, model)
     const orbitPose = { position: camera.position.clone(), target: center.clone() }
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
-    renderer.setSize(width, height)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    mount.appendChild(renderer.domElement)
-    const canvas = renderer.domElement
-    rendererRef.current = renderer
     live.current.onCaptureReady?.(() => {
       try {
         renderer.render(scene, camera)
@@ -222,6 +236,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
         return null
       }
     })
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      setWebglError('3D graphics context was lost. Reload the page or check graphics settings.')
+    }
+    const onContextRestored = () => setWebglError('')
+    canvas.addEventListener('webglcontextlost', onContextLost)
+    canvas.addEventListener('webglcontextrestored', onContextRestored)
 
     // ── WebXR: the camera rides on a rig we move; controllers point and pick ──
     renderer.xr.enabled = true
@@ -372,7 +393,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     document.addEventListener('mousemove', onMouseMove)
 
     const clock = new THREE.Clock()
-    let elapsed = 0
+    const savedTime = Number(live.current.initialTimeOfDay)
+    let elapsed = Number.isFinite(savedTime)
+      ? Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
+      : 0
     let lastHour = -1
     let lastBatteryReport = 0
     let lastReportedBattery = Math.round(luna.getBattery())
@@ -401,8 +425,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
         lastReportedBattery = Math.round(p.lunaBattery)
       }
 
-      const timeOfDay = (0.35 + elapsed / DAY_LENGTH_SECONDS) % 1
-      env.update(timeOfDay, p.weather, dt, background)
+      const timeOfDay = elapsed / DAY_LENGTH_SECONDS
+      env.update(timeOfDay, p.weather, dt, background, { season: p.season, wind: p.wind })
       const hour = Math.floor(hourOf(timeOfDay))
       if (hour !== lastHour) {
         lastHour = hour
@@ -478,7 +502,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
           luna.animateTurn(dt, lunaYaw, playerYaw, elapsed)
         }
 
-        prevPlayerPos.copy(player.position)
       } else {
         controls.update()
         luna.animateIdle(dt, elapsed)
@@ -546,6 +569,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
       renderer.xr.removeEventListener('sessionstart', onXrStart)
       renderer.xr.removeEventListener('sessionend', onXrEnd)
       canvas.removeEventListener('click', onClickPick)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored)
       controllerCleanups.forEach(dispose => dispose())
       controllers.forEach(c => rig.remove(c))
       scene.remove(rig)
@@ -680,6 +705,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
   return (
     <div style={{ position: 'relative' }}>
       <div ref={mountRef} style={{ width: '100%', height: 'clamp(320px, 60vh, 480px)', borderRadius: 8, overflow: 'hidden' }} />
+      {webglError && (
+        <div role="alert" aria-label="3D preview status" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, borderRadius: 8, background: 'rgba(15,23,42,0.94)', border: '1px solid #f87171', color: '#fecaca', textAlign: 'center' }}>
+          {webglError}
+        </div>
+      )}
       {meshStatus === 'loading' && (
         <div role="status" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.88)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.8rem', pointerEvents: 'none' }}>
           Loading 3D jewellery…

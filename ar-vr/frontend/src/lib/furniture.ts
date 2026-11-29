@@ -84,6 +84,8 @@ export function createFurniture(
   const furnitureId = id ?? `furn-${nextId++}`
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.set(...position)
+  mesh.castShadow = spec.shape !== 'plane'
+  mesh.receiveShadow = true
   if (spec.shape === 'plane' && spec.flat) mesh.rotation.x = -Math.PI / 2
   mesh.userData.furnitureType = type
   mesh.userData.furnitureId = furnitureId

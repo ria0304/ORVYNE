@@ -69,6 +69,7 @@ export function createHomeFromGeometry(geometry: any): {
       )
       floorMesh.rotation.x = -Math.PI / 2
       floorMesh.position.y = y0 + 0.01
+      floorMesh.receiveShadow = true
       group.add(floorMesh)
     }
 
@@ -85,6 +86,8 @@ export function createHomeFromGeometry(geometry: any): {
         const t = (a + b) / 2 / len
         m.position.set(sx + (ex - sx) * t, y0 + (bottom + top) / 2, sy + (ey - sy) * t)
         m.rotation.y = ang
+        m.castShadow = true
+        m.receiveShadow = true
         group.add(m)
       }
       const holes = [...(spatial.wallHoles.get(String(wall.id)) ?? [])].sort((p, q) => p.from - q.from)

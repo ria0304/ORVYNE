@@ -33,6 +33,7 @@ export function useHUD() {
   const [inventoryLoaded, setInventoryLoaded] = useState(false)
   const [panel, setPanel] = useState<WorldPanel>(null)
   const [activeStation, setActiveStation] = useState<StationKind | null>(null)
+  const [activeStationId, setActiveStationId] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
   const [settings, setSettings] = useState<WorldSettings>({
     showMinimap: true,
@@ -131,15 +132,20 @@ export function useHUD() {
   const resume = useCallback(() => setIsPaused(false), [])
   const togglePause = useCallback(() => {
     setActiveStation(null)
+    setActiveStationId(null)
     setIsPaused(p => !p)
   }, [])
 
-  const openStation = useCallback((kind: StationKind) => {
+  const openStation = useCallback((kind: StationKind, stationId?: string | null) => {
     setPanel(null)
     setIsPaused(false)
     setActiveStation(kind)
+    setActiveStationId(stationId ?? null)
   }, [])
-  const closeStation = useCallback(() => setActiveStation(null), [])
+  const closeStation = useCallback(() => {
+    setActiveStation(null)
+    setActiveStationId(null)
+  }, [])
   const toggleMinimap = useCallback(() => setSettings(s => ({ ...s, showMinimap: !s.showMinimap })), [])
   const toggleCoords = useCallback(() => setSettings(s => ({ ...s, showCoords: !s.showCoords })), [])
 
@@ -165,6 +171,7 @@ export function useHUD() {
     togglePanel,
     closePanel,
     activeStation,
+    activeStationId,
     openStation,
     closeStation,
     isPaused,

@@ -1159,7 +1159,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       .join(',')
   }, [])
 
-  const savePosition = useCallback(() => {
+  const savePosition = useCallback(async () => {
     const p = playerRef.current
     const derived = roomAtPolygon(roomsRef.current, p.position.x, p.position.z, currentRoomRef.current)
     setActiveRoom(derived?.room_id ?? null)
@@ -1167,16 +1167,18 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const key = stateKey()
     if (key === lastSaved.current) return
     lastSaved.current = key
-    api('/api/navigation/state', {
-      method: 'PUT',
-      body: JSON.stringify({
-        position: { x: p.position.x, y: p.position.y, z: p.position.z },
-        rotation: { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) },
-        room_id: roomId,
-      }),
-    }).catch(() => {
-      lastSaved.current = '' // retry on the next tick
-    })
+    try {
+      await api('/api/navigation/state', {
+        method: 'PUT',
+        body: JSON.stringify({
+          position: { x: p.position.x, y: p.position.y, z: p.position.z },
+          rotation: { x: 0, y: Math.sin(p.yaw / 2), z: 0, w: Math.cos(p.yaw / 2) },
+          room_id: roomId,
+        }),
+      })
+    } catch {
+      lastSaved.current = ''
+    }
   }, [setActiveRoom, stateKey])
 
   const handlePortalCrossing = useCallback((roomId: string, portal: Portal) => {
@@ -1262,10 +1264,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   useEffect(() => {
     if (mode !== 'walk') return
-    const id = setInterval(savePosition, 2000)
+    const id = setInterval(() => void savePosition(), 2000)
     return () => {
       clearInterval(id)
-      savePosition()
+      void savePosition()
     }
   }, [mode, savePosition])
 
@@ -1627,6 +1629,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   const collectNode = useCallback(async (node: ResourceNode) => {
     try {
+      await savePosition()
       const result = await api<{
         quantity: number
         item_id: string
@@ -1655,15 +1658,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } catch (e) {
       noticeCrafting(`Could not gather: ${errText(e)}`)
     }
-  }, [applyCraftingInventory, noticeCrafting, toast])
+  }, [applyCraftingInventory, noticeCrafting, savePosition, toast])
 
   const startCraft = useCallback(async (recipeId: string) => {
     try {
-      const stationKind = hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop'
-        ? hud.activeStation
-        : 'workbench'
-      const stationId = craftingState?.stations.find(entry => entry.station === stationKind)?.station_id
-        ?? `station-${currentRoom ?? 'free'}-${stationKind}`
+      const stationId = hud.activeStationId
+      if (!stationId) throw new Error('Open a crafting station before starting a job')
+      await savePosition()
       await api('/api/crafting/craft', {
         method: 'POST',
         body: JSON.stringify({ recipe_id: recipeId, station_id: stationId, request_id: createRequestId('craft') }),
@@ -1673,7 +1674,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } catch (e) {
       noticeCrafting(`Crafting failed: ${errText(e)}`)
     }
-  }, [craftingState?.stations, currentRoom, hud.activeStation, loadCraftingState, noticeCrafting])
+  }, [hud.activeStationId, loadCraftingState, noticeCrafting, savePosition])
 
   const cancelCraft = useCallback(async (jobId: string) => {
     try {
@@ -1727,11 +1728,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       return
     }
     if (closest?.kind === 'station') {
-      hud.openStation(closest.station.station.kind)
+      hud.openStation(closest.station.station.kind, closest.station.item.id)
       return
     }
     if (closest?.kind === 'crafting-station') {
-      hud.openStation(closest.station.station)
+      hud.openStation(closest.station.station, closest.station.station_id)
       return
     }
     if (closest?.kind === 'furniture') {
@@ -1749,7 +1750,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const item = furnitureRef.current.find(f => f.id === itemId)
     if (!item) return
     const station = stationForFurniture(item)
-    if (station) hud.openStation(station.kind)
+    if (station) hud.openStation(station.kind, item.id)
     else interactWithFurniture(item)
   }
 
@@ -2347,12 +2348,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 ) : hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop' ? (
                   <CraftingWorkspace
                     station={hud.activeStation}
+                    stationId={hud.activeStationId}
                     state={craftingState ?? emptyCraftingState()}
                     message={craftingMessage ?? undefined}
                     onStart={recipeId => void startCraft(recipeId)}
                     onCancel={jobId => void cancelCraft(jobId)}
-                      onComplete={jobId => void completeCraft(jobId)}
-                    />
+                    onComplete={jobId => void completeCraft(jobId)}
+                  />
 
                 ) : undefined}
               </StationWorkspace>

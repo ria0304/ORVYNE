@@ -426,6 +426,7 @@ def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         replay = db.query(database.ResourceCollectionLog).filter_by(user_id=user_id, request_id=payload.request_id).first()
         if replay is not None:
             progression = progression_payload(db, user_id)
+            replayed_node = db.query(database.ResourceNodeState).filter_by(user_id=user_id, node_id=replay.node_id).first()
             return {
                 "success": True,
                 "replayed": True,
@@ -433,7 +434,7 @@ def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
                 "quantity": int(replay.quantity),
                 "progression": progression,
                 "inventory": inventory_payload(db, user_id),
-                "node": nodes_payload(db, user_id)["nodes"],
+                "node": node_payload(replayed_node) if replayed_node is not None else None,
             }
 
         node = db.query(database.ResourceNodeState).filter_by(user_id=user_id, node_id=payload.node_id).first()
@@ -547,7 +548,8 @@ def cancel_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         slots, storage = _inventory_state(db, user_id)
         working_slots, working_storage = copy.deepcopy(slots), copy.deepcopy(storage)
         for item_id, quantity in _json_dict(job.inputs).items():
-            _add_item(working_slots, working_storage, item_id, int(quantity))
+            if _add_item(working_slots, working_storage, item_id, int(quantity)) < int(quantity):
+                raise CraftingError(409, "No inventory space to refund every crafting input")
         job.status = "cancelled"
         job.finished_at = _db_now()
         _save_inventory(db, user_id, working_slots, working_storage)
@@ -578,8 +580,9 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         slots, storage = _inventory_state(db, user_id)
         working_slots, working_storage = copy.deepcopy(slots), copy.deepcopy(storage)
         item_id = job.output_item_id
-        added = _add_item(working_slots, working_storage, item_id, int(job.output_quantity or 1))
-        if added <= 0:
+        quantity = int(job.output_quantity or 1)
+        added = _add_item(working_slots, working_storage, item_id, quantity)
+        if added < quantity:
             raise CraftingError(409, "No inventory space for crafted item")
         job.status = "completed"
         job.finished_at = _db_now()

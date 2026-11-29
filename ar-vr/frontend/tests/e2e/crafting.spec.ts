@@ -147,5 +147,6 @@ test('crafting station consumes materials and yields a placeable result', async 
 
   const state = await craftingState()
   expect(state.progression.items_crafted).toBeGreaterThanOrEqual(1)
-  expect(state.jobs.some((job: any) => job.status === 'completed')).toBe(true)
+  expect(state.jobs.some((job: any) => job.status === 'completed' && job.station_id === `e2e-workbench-${runId}`)).toBe(true)
+  await expect(workspace.getByRole('region', { name: 'Crafting history' })).toBeVisible()
 })

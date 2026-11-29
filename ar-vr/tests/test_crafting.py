@@ -163,6 +163,8 @@ def test_collection_is_server_validated_idempotent_and_persistent(isolated_clien
     replayed = replay.json()
     assert replayed["replayed"] is True
     assert replayed["inventory"]["slots"][0]["quantity"] == 2
+    assert replayed["node"]["node_id"] == "kitchen-wood"
+    assert replayed["node"]["available"] is False
 
     cooldown = client.post(
         "/api/crafting/collect",
@@ -373,6 +375,208 @@ def test_cancelling_running_job_refunds_inputs(isolated_client):
     state = client.get("/api/crafting/state", headers=headers(user)).json()
     slots = {entry["id"]: entry["quantity"] for entry in state["inventory"]["slots"] if entry}
     assert slots == {"resource-wood": 4, "resource-clay": 2}
+
+
+def test_cancel_refuses_partial_refund_when_inventory_is_full(isolated_client):
+    client = isolated_client
+    user = "full-refund"
+    place_player(client, user)
+    seed_progression(client, user, "full-refund")
+    sync_stations(
+        client,
+        user,
+        [
+            {
+                "station_id": "refund-workshop",
+                "station": "decorative workshop",
+                "room_id": "living",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood", "quantity": 4, "source": "gathered"},
+                {"id": "resource-clay", "quantity": 2, "source": "gathered"},
+            ],
+            "storage": [],
+        },
+    ).status_code == 200
+    started = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "garden-planter", "station_id": "refund-workshop", "request_id": "full-refund-start"},
+    )
+    assert started.status_code == 200, started.text
+    job_id = started.json()["job"]["job_id"]
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood" if index % 2 == 0 else "resource-clay", "quantity": 99, "source": "gathered"}
+                for index in range(9)
+            ],
+            "storage": [
+                {"id": "resource-wood" if index % 2 == 0 else "resource-clay", "quantity": 99, "source": "gathered"}
+                for index in range(24)
+            ],
+        },
+    ).status_code == 200
+    blocked = client.post(
+        "/api/crafting/craft/cancel",
+        headers=headers(user),
+        json={"job_id": job_id, "request_id": "full-refund-cancel"},
+    )
+    assert blocked.status_code == 409
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert next(job for job in state["jobs"] if job["job_id"] == job_id)["status"] == "running"
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={"slots": [], "storage": []},
+    ).status_code == 200
+    cancelled = client.post(
+        "/api/crafting/craft/cancel",
+        headers=headers(user),
+        json={"job_id": job_id, "request_id": "full-refund-cancel"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["refunded"] is True
+
+
+def test_cancel_refuses_refund_when_one_slot_cannot_hold_every_input_type(isolated_client):
+    client = isolated_client
+    user = "shared-slot-refund"
+    place_player(client, user)
+    seed_progression(client, user, "shared-slot-refund")
+    sync_stations(
+        client,
+        user,
+        [
+            {
+                "station_id": "shared-workshop",
+                "station": "decorative workshop",
+                "room_id": "living",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood", "quantity": 4, "source": "gathered"},
+                {"id": "resource-clay", "quantity": 2, "source": "gathered"},
+            ],
+            "storage": [],
+        },
+    ).status_code == 200
+    started = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "garden-planter", "station_id": "shared-workshop", "request_id": "shared-start"},
+    )
+    assert started.status_code == 200, started.text
+    job_id = started.json()["job"]["job_id"]
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [{"id": f"slot-filler-{index}", "quantity": 1, "source": "batisse"} for index in range(8)],
+            "storage": [{"id": f"storage-filler-{index}", "quantity": 1, "source": "batisse"} for index in range(24)],
+        },
+    ).status_code == 200
+    blocked = client.post(
+        "/api/crafting/craft/cancel",
+        headers=headers(user),
+        json={"job_id": job_id, "request_id": "shared-cancel"},
+    )
+    assert blocked.status_code == 409
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert next(job for job in state["jobs"] if job["job_id"] == job_id)["status"] == "running"
+
+
+def test_complete_refuses_partial_output_when_inventory_is_full(isolated_client):
+    client = isolated_client
+    user = "full-output"
+    place_player(client, user)
+    seed_progression(client, user, "full-output")
+    sync_stations(
+        client,
+        user,
+        [
+            {
+                "station_id": "output-workbench",
+                "station": "workbench",
+                "room_id": "kitchen",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood", "quantity": 6, "source": "gathered"},
+                {"id": "resource-fabric", "quantity": 5, "source": "gathered"},
+            ],
+            "storage": [],
+        },
+    ).status_code == 200
+    started = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "woven-rug", "station_id": "output-workbench", "request_id": "full-output-start"},
+    )
+    assert started.status_code == 200, started.text
+    job_id = started.json()["job"]["job_id"]
+    db = database.get_db_session()
+    try:
+        row = db.query(database.CraftingJob).filter_by(user_id=user, job_id=job_id).one()
+        row.ready_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+        db.commit()
+    finally:
+        db.close()
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [{"id": "rug", "quantity": 20, "source": "batisse"} for _ in range(9)],
+            "storage": [{"id": "rug", "quantity": 20, "source": "batisse"} for _ in range(24)],
+        },
+    ).status_code == 200
+    blocked = client.post(
+        "/api/crafting/craft/complete",
+        headers=headers(user),
+        json={"job_id": job_id, "request_id": "full-output-complete"},
+    )
+    assert blocked.status_code == 409
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert next(job for job in state["jobs"] if job["job_id"] == job_id)["status"] == "running"
+    assert client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={"slots": [], "storage": []},
+    ).status_code == 200
+    completed = client.post(
+        "/api/crafting/craft/complete",
+        headers=headers(user),
+        json={"job_id": job_id, "request_id": "full-output-complete"},
+    )
+    assert completed.status_code == 200, completed.text
+    assert completed.json()["job"]["status"] == "completed"
 
 
 def test_invalid_resources_stations_and_distances_are_rejected(isolated_client):

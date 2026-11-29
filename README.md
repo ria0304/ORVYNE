@@ -61,7 +61,7 @@ flowchart LR
     B --> D["WYA<br/>wardrobe and outfits"]
     B --> E["TryOn<br/>image-based previews"]
     B --> F["VELARIS<br/>jewellery design"]
-    B --> G["WYA Luna router<br/>chat and styling"]
+    B --> G["Configured Luna chat<br/>WYA router or fixtures"]
     B --> H["Coordination DB<br/>arvr_integration.db"]
 ```
 
@@ -354,19 +354,19 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Current integrated-world results
 
-The final clean regression was run after N24 persistent avatar outfits were implemented and verified. Earlier milestone tables below remain historical and are not results for the current tree.
+The final clean regression was run after N25 configurable Luna chat was implemented and verified. Earlier milestone tables below remain historical and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop, and per-user persistent avatar clothing and jewellery.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 191 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 199 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 92 passed (19 files) |
+| Frontend unit tests (`npm test`) | 95 passed (20 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 116 tests, 111 passed, 5 skipped because WYA was unavailable |
-| Targeted Playwright suites | avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
-| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
+| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
+| Targeted Playwright suites | Luna chat `2 passed`; avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
+| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 
@@ -400,6 +400,7 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Complete-look saves store metadata and design parameters, not raw GLB bytes or downstream account data.
 - Garment GLBs are procedural approximations unless a genuine source model URL is available; even genuine representations do not provide physically accurate fitting.
 - Persistent worn outfits store authenticated asset references and metadata, not raw GLB bytes; the avatar renders approved garment slots and jewellery with procedural fallback geometry.
+- Luna chat defaults to the authenticated live WYA provider and supports an explicit deterministic fixture mode. It does not impersonate an LLM, keep conversation history or claim live generation while WYA is unreachable; the standalone OpenRouter-backed Luna server remains outside this gateway path.
 - World inhabitants have hourly room schedules and scripted dialogue, not autonomous pathfinding or multiplayer presence.
 - No headset test, measured frame-time benchmark or live WYA source-model download has been included; the frontend build still emits a large-chunk warning.
 - Resource nodes and crafting stations are procedurally visualised metadata, not physics-driven objects; collection and crafting are validated server-side against distance and rate limits.
@@ -538,13 +539,23 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Exact results: frontend typecheck passed; Vitest `92 passed` (19 files); build passed with the existing large-chunk warning (`BatissePage-CfCULMxI.js` `180.44 kB │ gzip: 55.19 kB`, `three-CCgiAPbj.js` `674.87 kB │ gzip: 169.25 kB`); full backend `191 passed, 8 skipped, 3 warnings`; targeted backend `4 passed`; targeted Playwright `1 passed`; final full Playwright `116 tests`, `111 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
 - Known limitations: worn garments and jewellery are persisted as authenticated metadata and approved asset references rather than raw mesh bytes. The avatar uses procedural fallback shapes for equipped items; there is no physically accurate cloth fitting or anatomy-attached VELARIS GLB. Live WYA/TryOn/VELARIS asset generation remains unverified while those services are unreachable, and no headset or frame-time benchmark was captured.
 - Remaining tasks in N24: none.
-- Next milestone: continued conversational Assistant/Q&A integration and additional production-readiness hardening.
+- Next milestone: N25 configurable conversational Luna integration.
+
+### N25 — Configurable Luna chat: COMPLETE
+
+- Implementation: Luna chat now has an explicit authenticated capability contract and two honest runtime modes. `LUNA_CHAT_MODE=live` keeps the signed-in user's WYA Luna router request with real `424`/`502`/`503` downstream errors; `LUNA_CHAT_MODE=mock` returns deterministic checked-in fixtures or an optional JSON fixture file and never claims a live provider was contacted. Requests may omit `intent` for simple message-based classification between `outfit-help` and `gap-analysis`, or set it explicitly. Every reply carries `mode`, `source`, `intent`, `fixture_id` and `warnings` alongside backward-compatible `reply`, `outfits` and `gap_analysis`. `GET /api/luna/capabilities` reports the configured mode, provider, supported intents and lack of conversation history. The `/luna` page now keeps a transcript, shows the source label, exposes the intent selector and renders structured outfit/gap data without clearing previous turns on failure. In-world free text now routes to the configured chat provider while deterministic commands such as follow, stay, status and help remain local. Automatic hour-driven expression changes no longer write stale Luna command feedback, which removed a race that could overwrite busy-state feedback.
+- Files changed: `ar-vr/backend/app/config.py`, `ar-vr/backend/env.example`, `ar-vr/backend/app/luna_service.py`, `ar-vr/backend/app/main.py`, `ar-vr/tests/test_luna_chat.py`, `ar-vr/frontend/src/lib/lunaChat.ts`, `ar-vr/frontend/src/lib/lunaChat.test.ts`, `ar-vr/frontend/src/pages/SimplePages.tsx`, `ar-vr/frontend/src/hooks/useLunaController.ts`, `ar-vr/frontend/tests/e2e/luna-chat.spec.ts`, `ar-vr/frontend/tests/e2e/crafting.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; full backend pytest; targeted Luna chat backend tests; targeted Luna page and in-world chat Playwright tests; targeted Luna controller race regressions; full Chrome Playwright suite with `--workers=2`.
+- Exact results: frontend typecheck passed; Vitest `95 passed` (20 files); build passed with the existing large-chunk warning (`BatissePage-qfejzHin.js` `180.75 kB │ gzip: 55.31 kB`, `three-CCgiAPbj.js` `674.87 kB │ gzip: 169.25 kB`); full backend `199 passed, 8 skipped, 3 warnings`; targeted Luna chat backend `8 passed`; targeted Luna chat Playwright `2 passed`; targeted Luna controller regressions `4 passed`; final full Playwright `118 tests`, `113 passed, 5 skipped` in `11.4m`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
+- Known limitations: live chat still depends on WYA being reachable; with WYA down the gateway returns an honest error rather than falling back to fixtures. Mock mode is deterministic and labelled; it is not an LLM and does not generate free-form answers. There is no conversation history, streaming, voice input, standalone OpenRouter/Luna-stylist provider wiring or live Luna smoke credential gate. The frontend transcript and in-world feedback identify the source but do not replace a full chat history model. No headset or frame-time benchmark was captured.
+- Remaining tasks in N25: none.
+- Next milestone: remaining inventory/crafting defect hardening, CI and broader production-readiness checks.
 
 ---
 
 ## Roadmap
 
-1. Development continues as one integrated product; recorded N.4–N24 sections are history, not permission to pause at a milestone boundary.
+1. Development continues as one integrated product; recorded N.4–N25 sections are history, not permission to pause at a milestone boundary.
 2. Keep the complete backend, unit, typecheck, production build and browser suites green as implementation continues.
 3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 

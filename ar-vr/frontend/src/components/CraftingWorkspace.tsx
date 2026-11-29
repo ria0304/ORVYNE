@@ -5,6 +5,7 @@ import type { StationKind } from '../lib/furniture'
 
 export interface CraftingWorkspaceProps {
   station: StationKind
+  stationId?: string | null
   state: CraftingState
   message?: string
   onStart: (recipeId: string) => void
@@ -61,11 +62,12 @@ function JobRow({ job, onCancel, onComplete }: {
   )
 }
 
-export function CraftingWorkspace({ station, state, message, onStart, onCancel, onComplete }: CraftingWorkspaceProps) {
+export function CraftingWorkspace({ station, stationId, state, message, onStart, onCancel, onComplete }: CraftingWorkspaceProps) {
   const counts = inventoryCounts(state)
   const stationIds = new Set(state.stations.filter(entry => entry.station === station).map(entry => entry.station_id))
-  const jobs = state.jobs.filter(job => stationIds.has(job.station_id))
+  const jobs = state.jobs.filter(job => stationId ? job.station_id === stationId : stationIds.has(job.station_id))
   const activeJobs = jobs.filter(job => job.status === 'running')
+  const finishedJobs = jobs.filter(job => job.status !== 'running')
   const recipes = state.catalog.recipes.filter(recipe => recipe.station === station)
   const { progression } = state
 
@@ -80,6 +82,13 @@ export function CraftingWorkspace({ station, state, message, onStart, onCancel, 
         <section aria-label="Crafting progress" style={{ marginTop: '0.9rem' }}>
           <h3 style={{ fontSize: '0.95rem' }}>In progress</h3>
           {activeJobs.map(job => <JobRow key={job.job_id} job={job} onCancel={onCancel} onComplete={onComplete} />)}
+        </section>
+      )}
+
+      {finishedJobs.length > 0 && (
+        <section aria-label="Crafting history" style={{ marginTop: '0.9rem' }}>
+          <h3 style={{ fontSize: '0.95rem' }}>Recent jobs</h3>
+          {finishedJobs.map(job => <JobRow key={job.job_id} job={job} onCancel={onCancel} onComplete={onComplete} />)}
         </section>
       )}
 

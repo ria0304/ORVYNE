@@ -167,10 +167,21 @@ export function useLunaController() {
   const toggleFollowing = useCallback(() => setFollowing(!stateRef.current.isFollowing), [setFollowing])
 
   const setExpression = useCallback(async (expression: LunaExpression) => {
-    const result = await commit({ currentExpression: expression }, `Luna expression: ${expression}`, 'Could not change Luna expression')
-    if (!result.ok) speak(result.message)
-    return result
-  }, [commit, speak])
+    const previous = stateRef.current
+    const next = { ...previous, currentExpression: expression }
+    stateRef.current = next
+    setLunaState(next)
+    try {
+      await persist(next)
+      return { ok: true, message: `Luna expression: ${expression}` }
+    } catch (e) {
+      stateRef.current = previous
+      setLunaState(previous)
+      const message = `Could not change Luna expression: ${describe(e)}`
+      speak(message)
+      return { ok: false, message }
+    }
+  }, [persist, speak])
 
   const persistReport = useCallback(async (previous: LunaState, next: LunaState) => {
     try {

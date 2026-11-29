@@ -15,7 +15,8 @@ import sqlite3
 from pathlib import Path
 from typing import Generator
 
-from sqlalchemy import create_engine, Column, String, DateTime, JSON, Integer, Text, Index, func, Boolean, Float
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import Column, String, DateTime, JSON, Integer, Text, Index, func, Boolean, Float
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm import declarative_mixin
@@ -226,7 +227,7 @@ class InventoryStates(Base):
 
 
 class WorldStates(Base):
-    """Exploration and weather state for one ORVYNE user."""
+    """Exploration, environment and room-interaction state for one ORVYNE user."""
 
     __tablename__ = "world_states"
 
@@ -234,6 +235,11 @@ class WorldStates(Base):
     user_id = Column(String(255), nullable=False, unique=True, index=True)
     visited_rooms = Column(JSON, nullable=False, default=list)
     weather = Column(String(16), nullable=False, default="clear")
+    time_of_day = Column(Float, nullable=False, default=0.35)
+    season = Column(String(16), nullable=False, default="spring")
+    wind = Column(Float, nullable=False, default=0.25)
+    door_states = Column(JSON, nullable=False, default=dict)
+    window_states = Column(JSON, nullable=False, default=dict)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
@@ -331,15 +337,110 @@ class DownstreamLink(Base):
     __table_args__ = (Index("ux_downstream_user_service", "user_id", "service", unique=True),)
 
 
+class GarmentRepresentations(Base):
+    """Local presentation cache for a genuine WYA garment record.
+
+    WYA remains authoritative for the garment itself. This table stores only
+    the generated asset reference, source fingerprint and fidelity report.
+    """
+
+    __tablename__ = "garment_representations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    item_id = Column(String(255), nullable=False, index=True)
+    source_hash = Column(String(64), nullable=False)
+    category = Column(String(120), nullable=True)
+    garment_kind = Column(String(32), nullable=False)
+    fidelity = Column(String(40), nullable=False)
+    color = Column(String(32), nullable=True)
+    filename = Column(String(255), nullable=True)
+    source_url = Column(Text, nullable=True)
+    stale = Column(Boolean, nullable=False, default=False)
+    detail = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_garment_representation", "user_id", "item_id", unique=True),)
+
+
+class AvatarProfiles(Base):
+    """The signed-in user's persistent in-world avatar identity."""
+
+    __tablename__ = "avatar_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    display_name = Column(String(80), nullable=False, default="")
+    avatar_type = Column(String(32), nullable=False, default="human")
+    primary_color = Column(String(16), nullable=False, default="#6c5ce7")
+    secondary_color = Column(String(16), nullable=False, default="#a29bfe")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class NpcStates(Base):
+    """Per-user interaction history for the world's scheduled inhabitants."""
+
+    __tablename__ = "npc_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    npc_id = Column(String(80), nullable=False, index=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    interaction_count = Column(Integer, nullable=False, default=0)
+    last_interaction = Column(DateTime(timezone=True), nullable=True)
+    last_dialogue = Column(String(500), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_npc_state_user_npc", "user_id", "npc_id", unique=True),)
+
+
+class ActivityEvents(Base):
+    """A private history of the user's creative and exploratory actions."""
+
+    __tablename__ = "activity_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    event_id = Column(String(80), nullable=False, index=True)
+    kind = Column(String(64), nullable=False)
+    detail = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_activity_event_user_id", "user_id", "event_id", unique=True),)
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False
 
 
+_ADDITIVE_WORLD_COLUMNS = {
+    "time_of_day": "FLOAT DEFAULT 0.35 NOT NULL",
+    "season": "VARCHAR(16) DEFAULT 'spring' NOT NULL",
+    "wind": "FLOAT DEFAULT 0.25 NOT NULL",
+    "door_states": "TEXT DEFAULT '{}' NOT NULL",
+    "window_states": "TEXT DEFAULT '{}' NOT NULL",
+}
+
+
+def _apply_additive_migrations() -> None:
+    existing = {column["name"] for column in inspect(engine).get_columns("world_states")}
+    for name, definition in _ADDITIVE_WORLD_COLUMNS.items():
+        if name in existing:
+            continue
+        dialect = engine.dialect.name
+        if name in ("door_states", "window_states") and dialect != "sqlite":
+            definition = "JSON DEFAULT '{}'::json NOT NULL"
+        with engine.begin() as connection:
+            connection.execute(text(f"ALTER TABLE world_states ADD COLUMN {name} {definition}"))
+
+
 def init_db() -> None:
-    """Initialize the database — create all tables if they don't exist."""
+    """Initialize the database — create tables and add missing columns safely."""
     global _schema_ready
     Base.metadata.create_all(bind=engine)
+    _apply_additive_migrations()
     _schema_ready = True
 
 

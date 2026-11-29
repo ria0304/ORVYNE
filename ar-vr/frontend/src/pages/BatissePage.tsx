@@ -25,8 +25,10 @@ import type { WallCollider } from '../lib/collision'
 import { roomAtPolygon, type Portal, type SpatialRoom } from '../lib/portal'
 import {
   buildWardrobeUnit, chooseWardrobeRoom, garmentKind, isHanging, placeWardrobeUnit,
-  type WardrobeItem, type WardrobeUnit,
+  type GarmentRepresentation, type WardrobeItem, type WardrobeUnit,
 } from '../lib/wardrobe3d'
+import type { AvatarOutfitPiece } from '../lib/avatar'
+import type { NpcPresence } from '../lib/npcs'
 import {
   createHomeFromGeometry, createPlaceholderScene, disposeObject,
   SceneType, spawnFor,
@@ -83,6 +85,26 @@ interface SavedLook {
   rating?: number | null
   created_at: string
   version?: number
+}
+
+type WorldSeason = 'spring' | 'summer' | 'autumn' | 'winter'
+
+interface WorldNpc {
+  npc_id: string
+  name: string
+  role: string
+  color: string
+  room_id: string
+  activity: string
+  dialogue: string
+  offset: [number, number, number]
+  enabled: boolean
+}
+
+interface IdentityProgress {
+  counts: Record<string, number>
+  achievements: Array<{ id: string; label: string; unlocked: boolean }>
+  activity: Array<{ kind: string; detail: Record<string, unknown>; created_at: string | null }>
 }
 
 const lookItem = (look: SavedLook, kind: string): SavedLookItem | null =>
@@ -265,6 +287,13 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const worldStateLoadedRef = useRef(false)
   const [worldStateLoaded, setWorldStateLoaded] = useState(false)
   const [worldNote, setWorldNote] = useState<string | null>(null)
+  const [season, setSeason] = useState<WorldSeason>('spring')
+  const [wind, setWind] = useState(0.25)
+  const [doorStates, setDoorStates] = useState<Record<string, boolean>>({})
+  const [windowStates, setWindowStates] = useState<Record<string, boolean>>({})
+  const [npcList, setNpcList] = useState<WorldNpc[]>([])
+  const [npcDialogue, setNpcDialogue] = useState<string | null>(null)
+  const [identityProgress, setIdentityProgress] = useState<IdentityProgress | null>(null)
   const [collections, setCollections] = useState<CollectionSummary[]>([])
   const [collectionName, setCollectionName] = useState('')
   const [collectionsBusy, setCollectionsBusy] = useState(false)
@@ -334,6 +363,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   // ── WYA wardrobe: every garment hangs in the 3D wardrobe ─────────────────
   const [wardrobeItems, setWardrobeItems] = useState<WardrobeItem[] | null>(null)
   const [wardrobeNote, setWardrobeNote] = useState<string | null>(null)
+  const [representationNote, setRepresentationNote] = useState<string | null>(null)
   const [wardrobeLoading, setWardrobeLoading] = useState(false)
   const [wardrobeRoomId, setWardrobeRoomId] = useState<string | null>(null)
   const [selectedGarmentId, setSelectedGarmentId] = useState<string | null>(null)
@@ -353,13 +383,28 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
   const loadWardrobe = useCallback(async () => {
     setWardrobeLoading(true)
+    let items: WardrobeItem[] | null = null
     try {
-      const w = await api('/api/wardrobe/browse', { method: 'POST' })
-      setWardrobeItems(Array.isArray(w?.items) ? w.items : [])
+      const w = await api<{ items?: unknown[] }>('/api/wardrobe/browse', { method: 'POST' })
+      items = (Array.isArray(w?.items) ? w.items : []).filter(item => item && typeof item === 'object') as WardrobeItem[]
       setWardrobeNote(null)
     } catch (e) {
       setWardrobeItems(null)
       setWardrobeNote(`WYA wardrobe unavailable: ${errText(e)}`)
+    }
+    try {
+      const report = await api<{ items?: Array<{ item_id?: string; representation?: GarmentRepresentation }> }>('/api/wardrobe/3d')
+      const byId = new Map<string, GarmentRepresentation>()
+      for (const entry of report?.items ?? []) {
+        if (entry?.item_id && entry.representation) byId.set(entry.item_id, entry.representation)
+      }
+      if (items) {
+        setWardrobeItems(items.map(item => ({ ...item, representation: byId.get(String(item.item_id)) })))
+      }
+      setRepresentationNote(byId.size ? '3D wardrobe report loaded' : 'No saved 3D garment representations yet')
+    } catch {
+      setRepresentationNote(null)
+      if (items) setWardrobeItems(items)
     } finally {
       setWardrobeLoading(false)
     }
@@ -382,13 +427,30 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     api<{ assignments?: RoomAssignments }>('/api/integrate/room-assignments')
       .then(data => setRoomAssignments(data?.assignments ?? {}))
       .catch(() => setRoomAssignments({}))
-    api<{ saved?: boolean; visited_rooms?: unknown; weather?: Weather }>('/api/world/state')
+    api<{
+      saved?: boolean
+      visited_rooms?: unknown
+      weather?: Weather
+      time_of_day?: number
+      season?: WorldSeason
+      wind?: number
+      door_states?: Record<string, boolean>
+      window_states?: Record<string, boolean>
+    }>('/api/world/state')
       .then(data => {
         setVisitedRooms(normaliseVisitedRooms(data?.visited_rooms))
         if (data?.weather === 'clear' || data?.weather === 'cloudy' || data?.weather === 'rain') setWeather(data.weather)
+        if (typeof data?.time_of_day === 'number' && Number.isFinite(data.time_of_day)) setWorldHour(data.time_of_day)
+        if (['spring', 'summer', 'autumn', 'winter'].includes(String(data?.season))) setSeason(data.season as WorldSeason)
+        if (typeof data?.wind === 'number' && Number.isFinite(data.wind)) setWind(Math.min(1, Math.max(0, data.wind)))
+        setDoorStates(data?.door_states && typeof data.door_states === 'object' ? data.door_states : {})
+        setWindowStates(data?.window_states && typeof data.window_states === 'object' ? data.window_states : {})
       })
       .catch(() => setVisitedRooms([]))
       .finally(() => setWorldStateLoaded(true))
+    api<IdentityProgress>('/api/identity/progress')
+      .then(data => setIdentityProgress(data ?? null))
+      .catch(() => setIdentityProgress(null))
   }, [])
 
   useEffect(() => {
@@ -406,11 +468,50 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     const timer = window.setTimeout(() => {
       api('/api/world/state', {
         method: 'PUT',
-        body: JSON.stringify({ visited_rooms: visitedRooms, weather }),
+        body: JSON.stringify({
+          visited_rooms: visitedRooms, weather, time_of_day: worldHour, season, wind,
+          door_states: doorStates, window_states: windowStates,
+        }),
       }).catch(() => setWorldNote('World state could not be saved'))
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [visitedRooms, weather, worldStateLoaded])
+  }, [visitedRooms, weather, worldHour, season, wind, doorStates, windowStates, worldStateLoaded])
+
+  const npcHour = Math.round(worldHour * 24)
+  useEffect(() => {
+    if (!worldStateLoaded) return
+    let active = true
+    api<{ npcs?: WorldNpc[] }>(`/api/npcs?hour=${encodeURIComponent(String(npcHour))}`)
+      .then(data => { if (active) setNpcList(Array.isArray(data?.npcs) ? data.npcs : []) })
+      .catch(() => { if (active) setNpcList([]) })
+    return () => { active = false }
+  }, [npcHour, worldStateLoaded])
+
+  const npcPresences = useMemo<NpcPresence[]>(() => {
+    if (!rooms.length) return []
+    return npcList.map(npc => {
+      const room = rooms.find(candidate => candidate.room_id === npc.room_id) ?? rooms[0]
+      const offsetX = Number(npc.offset?.[0]) || 0
+      const offsetZ = Number(npc.offset?.[2]) || 0
+      return {
+        npc_id: npc.npc_id,
+        name: npc.name,
+        role: npc.role,
+        color: npc.color,
+        room_id: room.room_id,
+        activity: npc.activity,
+        dialogue: npc.dialogue,
+        enabled: npc.enabled,
+        target: [room.center.x + offsetX, room.elevation ?? 0, room.center.z + offsetZ] as [number, number, number],
+      }
+    })
+  }, [npcList, rooms])
+
+  const avatarOutfit = useMemo<AvatarOutfitPiece[]>(() => {
+    const item = wardrobeItems?.find(candidate => candidate.item_id === selectedGarmentId)
+    if (!item) return []
+    return [{ kind: garmentKind(item.category), color: item.color, name: item.name }]
+  }, [selectedGarmentId, wardrobeItems])
 
   const assignRoomFunction = useCallback(async (roomId: string, fn: string | null) => {
     const normalized = normalizeRoomFunction(fn)
@@ -440,6 +541,73 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     setWeather(next)
     setWorldNote(null)
   }, [])
+
+  const changeSeason = useCallback((next: WorldSeason) => {
+    setSeason(next)
+    setWorldNote(null)
+  }, [])
+
+  const changeWind = useCallback((next: number) => {
+    setWind(Math.min(1, Math.max(0, next)))
+    setWorldNote(null)
+  }, [])
+
+  const setDoor = useCallback(async (roomId: string, open: boolean) => {
+    try {
+      const result = await api<{ states?: Record<string, boolean> }>(
+        `/api/room/interact/${encodeURIComponent(roomId)}/${open ? 'open' : 'close'}`, { method: 'POST' },
+      )
+      if (result?.states) setDoorStates(result.states)
+      setWorldNote(null)
+    } catch (e) {
+      toast(`Door state could not be saved: ${errText(e)}`)
+    }
+  }, [toast])
+
+  const toggleWindow = useCallback(async (roomId: string) => {
+    try {
+      const result = await api<{ states?: Record<string, boolean> }>(
+        `/api/room/window/toggle/${encodeURIComponent(roomId)}`, { method: 'POST' },
+      )
+      if (result?.states) setWindowStates(result.states)
+      setWorldNote(null)
+    } catch (e) {
+      toast(`Window state could not be saved: ${errText(e)}`)
+    }
+  }, [toast])
+
+  const talkToNpc = useCallback(async (npcId: string) => {
+    try {
+      const result = await api<{ reply?: string }>(`/api/npcs/${encodeURIComponent(npcId)}/interact`, { method: 'POST' })
+      setNpcDialogue(result?.reply ?? 'They have nothing to say right now.')
+      api<IdentityProgress>('/api/identity/progress').then(data => setIdentityProgress(data ?? null)).catch(() => undefined)
+    } catch (e) {
+      setNpcDialogue(`Conversation unavailable: ${errText(e)}`)
+    }
+  }, [])
+
+  const toggleNpc = useCallback(async (npcId: string, enabled: boolean) => {
+    setNpcList(previous => previous.map(npc => npc.npc_id === npcId ? { ...npc, enabled } : npc))
+    try {
+      await api(`/api/npcs/${encodeURIComponent(npcId)}`, { method: 'PUT', body: JSON.stringify({ enabled }) })
+    } catch (e) {
+      setNpcList(previous => previous.map(npc => npc.npc_id === npcId ? { ...npc, enabled: !enabled } : npc))
+      toast(`Inhabitant preference could not be saved: ${errText(e)}`)
+    }
+  }, [toast])
+
+  const syncWardrobe3d = useCallback(async () => {
+    try {
+      setWardrobeLoading(true)
+      const result = await api<{ count?: number }>('/api/wardrobe/3d/sync', { method: 'POST' })
+      await loadWardrobe()
+      toast(`3D wardrobe updated: ${result?.count ?? 0} garment${result?.count === 1 ? '' : 's'}`)
+    } catch (e) {
+      setRepresentationNote(`3D wardrobe sync unavailable: ${errText(e)}`)
+    } finally {
+      setWardrobeLoading(false)
+    }
+  }, [loadWardrobe, toast])
 
   const loadCollections = useCallback(async () => {
     setCollectionsBusy(true)
@@ -1747,6 +1915,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             onPickWardrobe={selectGarment}
             onPickFurniture={pickFurniture}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
+            avatar={avatarProps}
+            avatarOutfit={avatarOutfit}
+            npcs={npcPresences}
           />
         )}
         {placementMode && placementStatus && (
@@ -1821,8 +1992,21 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                 weather={weather}
                 hour={worldHour}
                 nextRoomId={nextRoomId}
+                season={season}
+                wind={wind}
+                doorStates={doorStates}
+                windowStates={windowStates}
+                npcs={npcPresences}
+                npcDialogue={npcDialogue}
+                progress={identityProgress}
                 onAssignFunction={(id, fn) => void assignRoomFunction(id, fn)}
                 onWeather={changeWeather}
+                onSeason={changeSeason}
+                onWind={changeWind}
+                onDoor={roomId => void setDoor(roomId, !doorStates[roomId])}
+                onWindow={roomId => void toggleWindow(roomId)}
+                onNpcTalk={npcId => void talkToNpc(npcId)}
+                onNpcEnabled={(npcId, enabled) => void toggleNpc(npcId, enabled)}
                 onClose={hud.closePanel}
               />
             )}
@@ -1939,6 +2123,12 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}
       {worldNote && <p style={{ color: '#fbbf24' }} role="note">{worldNote}</p>}
       {wardrobeNote && <p style={{ color: '#fbbf24' }} role="note">{wardrobeNote}</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 6 }}>
+        <button style={chip(false)} onClick={() => void syncWardrobe3d()} aria-label="Sync WYA garments into 3D wardrobe">
+          Sync 3D wardrobe (WYA)
+        </button>
+        {representationNote && <small style={{ color: '#94a3b8' }}>{representationNote}</small>}
+      </div>
       {wardrobeItems && (
         <section aria-label="Wardrobe" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid #475569', borderRadius: 8 }}>
           <strong>
@@ -1961,6 +2151,13 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                 {[selectedGarment.category, selectedGarment.color, selectedGarment.fabric, selectedGarment.brand].filter(Boolean).join(' · ')}
                 {typeof selectedGarment.wear_count === 'number' ? ` · worn ${selectedGarment.wear_count}×` : ''}
               </div>
+              {selectedGarment.representation && (
+                <div style={{ color: '#93c5fd', fontSize: '0.8rem', marginTop: 4 }}>
+                  3D: {selectedGarment.representation.fidelity_label}
+                  {selectedGarment.representation.model_url ? ' · GLB available' : ' · procedural approximation'}
+                  {selectedGarment.representation.physically_accurate_fit ? '' : ' · fit is approximate'}
+                </div>
+              )}
               <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 <button style={chip(false)} onClick={() => void scanGarment(selectedGarment)}>Classify fabric (WYA)</button>
                 <button style={chip(false)} onClick={() => void generateTryOnPreview(selectedGarment)}>Try on (TryOn)</button>

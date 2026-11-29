@@ -16,6 +16,15 @@ import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } fro
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
+import type { NpcPresence } from '../lib/npcs'
+
+export type WorldSeason = 'spring' | 'summer' | 'autumn' | 'winter'
+
+export interface IdentityProgress {
+  counts: Record<string, number>
+  achievements: Array<{ id: string; label: string; unlocked: boolean }>
+  activity: Array<{ kind: string; detail: Record<string, unknown>; created_at: string | null }>
+}
 
 export type HudRoom = SpatialRoom
 
@@ -423,7 +432,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
 }
 
 /** O: room functions, exploration progress and world simulation. */
-export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, onAssignFunction, onWeather, onClose }: {
+export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, progress, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onClose }: {
   rooms: HudRoom[]
   currentRoomId?: string | null
   visitedRooms: readonly string[]
@@ -431,8 +440,21 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   weather: Weather
   hour: number
   nextRoomId: string | null
+  season: WorldSeason
+  wind: number
+  doorStates: Record<string, boolean>
+  windowStates: Record<string, boolean>
+  npcs: NpcPresence[]
+  npcDialogue: string | null
+  progress: IdentityProgress | null
   onAssignFunction: (roomId: string, fn: string | null) => void
   onWeather: (weather: Weather) => void
+  onSeason: (season: WorldSeason) => void
+  onWind: (wind: number) => void
+  onDoor: (roomId: string) => void
+  onWindow: (roomId: string) => void
+  onNpcTalk: (npcId: string) => void
+  onNpcEnabled: (npcId: string, enabled: boolean) => void
   onClose: () => void
 }) {
   const btn = (active: boolean) => ({
@@ -479,7 +501,70 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
             <option value="cloudy">Cloudy</option>
             <option value="rain">Rain</option>
           </select>
+          <select aria-label="World season" value={season} onChange={e => onSeason(e.target.value as WorldSeason)}
+            style={{ padding: '0.3rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+            <option value="spring">Spring</option>
+            <option value="summer">Summer</option>
+            <option value="autumn">Autumn</option>
+            <option value="winter">Winter</option>
+          </select>
         </label>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: '0.78rem' }}>
+          Wind {Math.round(wind * 100)}%
+          <input aria-label="World wind" type="range" min={0} max={1} step={0.05} value={wind} onChange={e => onWind(Number(e.target.value))} />
+        </label>
+      </section>
+      <section aria-label="Room openings" style={{ marginTop: 12 }}>
+        <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>Doors and windows persist with your world.</div>
+        {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home to manage its openings.</p>}
+        {rooms.slice(0, 8).map(room => (
+          <div key={room.room_id} role="group" aria-label={`Openings for ${roomLabel(room, rooms.indexOf(room))}`}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '0.3rem 0', borderBottom: '1px solid #1e293b', fontSize: '0.78rem' }}>
+            <span style={{ minWidth: 140 }}>{roomLabel(room, rooms.indexOf(room))}{room.room_id === currentRoomId ? ' · here' : ''}</span>
+            <button style={btn(doorStates[room.room_id] === false)} onClick={() => onDoor(room.room_id)}
+              aria-label={`${doorStates[room.room_id] === false ? 'Open' : 'Close'} door for ${roomLabel(room, rooms.indexOf(room))}`}>
+              Door {doorStates[room.room_id] === false ? 'closed' : 'open'}
+            </button>
+            <button style={btn(windowStates[room.room_id] === true)} onClick={() => onWindow(room.room_id)}
+              aria-label={`${windowStates[room.room_id] === true ? 'Close' : 'Open'} window for ${roomLabel(room, rooms.indexOf(room))}`}>
+              Window {windowStates[room.room_id] === true ? 'open' : 'closed'}
+            </button>
+          </div>
+        ))}
+      </section>
+      <section aria-label="World inhabitants" style={{ marginTop: 12 }}>
+        <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>Inhabitants follow hourly schedules and remember conversations.</div>
+        {npcs.map(npc => (
+          <div key={npc.npc_id} role="group" aria-label={`Inhabitant ${npc.name}`}
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid #1e293b', fontSize: '0.78rem' }}>
+            <label style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
+              <input type="checkbox" aria-label={`${npc.name} present`} checked={npc.enabled}
+                onChange={e => onNpcEnabled(npc.npc_id, e.target.checked)} />
+              <span><strong>{npc.name}</strong> · {npc.role} · {npc.activity}</span>
+            </label>
+            <button style={btn(false)} onClick={() => onNpcTalk(npc.npc_id)} aria-label={`Talk to ${npc.name}`}>Talk</button>
+          </div>
+        ))}
+        {npcDialogue && <p role="status" aria-label="Conversation reply" style={{ marginTop: 8, color: '#cbd5e1', fontSize: '0.78rem' }}>{npcDialogue}</p>}
+      </section>
+      <section aria-label="Creativity progress" style={{ marginTop: 12 }}>
+        <strong>Creativity progress</strong>
+        {!progress && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Progress could not be loaded.</p>}
+        {progress && (
+          <>
+            <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginTop: 4 }}>
+              {Object.entries(progress.counts).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ')}
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+              {progress.achievements.map(achievement => (
+                <span key={achievement.id} aria-label={`Achievement ${achievement.label}`}
+                  style={{ padding: '0.2rem 0.5rem', borderRadius: 999, fontSize: '0.7rem', border: `1px solid ${achievement.unlocked ? '#34d399' : '#334155'}`, color: achievement.unlocked ? '#a7f3d0' : '#64748b' }}>
+                  {achievement.unlocked ? '✓ ' : ''}{achievement.label}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
       </section>
       <section aria-label="Room functions" style={{ marginTop: 12 }}>
         <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>

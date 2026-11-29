@@ -147,6 +147,28 @@ class WorldStateBody(BaseModel):
 
     visited_rooms: Optional[list[Any]] = Field(default=None, max_length=200)
     weather: Optional[Literal["clear", "cloudy", "rain"]] = None
+    time_of_day: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    season: Optional[Literal["spring", "summer", "autumn", "winter"]] = None
+    wind: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    door_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
+    window_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
+
+
+class AvatarProfileBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    display_name: str = Field(default="", max_length=80)
+    avatar_type: Literal["human", "elf", "cat", "dog"] = "human"
+    primary_color: str = Field(default="#6c5ce7", max_length=16)
+    secondary_color: str = Field(default="#a29bfe", max_length=16)
+
+    @model_validator(mode="after")
+    def valid_colors(self):
+        for value in (self.primary_color, self.secondary_color):
+            if not value.startswith("#") or len(value) != 7:
+                raise ValueError("avatar colours must be #RRGGBB")
+            int(value[1:], 16)
+        return self
 
 
 class RoomFunctionAssignmentBody(BaseModel):

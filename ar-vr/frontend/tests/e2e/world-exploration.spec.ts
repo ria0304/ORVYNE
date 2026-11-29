@@ -51,6 +51,10 @@ test('world overview assigns rooms, tracks discovery and persists weather', asyn
   const weather = world.getByRole('combobox', { name: 'World weather' })
   await weather.selectOption('rain')
   await expect(weather).toHaveValue('rain')
+  await world.getByRole('combobox', { name: 'World season' }).selectOption('autumn')
+  const door = world.getByRole('button', { name: /Close door for/ }).first()
+  await door.click()
+  await expect(world.getByRole('button', { name: /Open door for/ }).first()).toBeVisible()
   await page.keyboard.press('Escape')
 
   const auth = { Authorization: `Bearer ${token}` }
@@ -60,6 +64,8 @@ test('world overview assigns rooms, tracks discovery and persists weather', asyn
   }).toBe('rain')
   const saved = await (await page.request.get(`${GATEWAY}/api/world/state`, { headers: auth })).json()
   expect(saved.visited_rooms.length).toBeGreaterThan(0)
+  expect(saved.season).toBe('autumn')
+  expect(Object.values(saved.door_states)).toContain(false)
   const assignments = await (await page.request.get(`${GATEWAY}/api/integrate/room-assignments`, { headers: auth })).json()
   expect(Object.values(assignments.assignments)).toContain('wardrobe')
 
@@ -69,4 +75,6 @@ test('world overview assigns rooms, tracks discovery and persists weather', asyn
   const restored = page.getByRole('dialog', { name: 'World overview' })
   await expect(restored.getByRole('combobox', { name: /Room function for/ }).first()).toHaveValue('wardrobe')
   await expect(restored.getByRole('combobox', { name: 'World weather' })).toHaveValue('rain')
+  await expect(restored.getByRole('combobox', { name: 'World season' })).toHaveValue('autumn')
+  await expect(restored.getByRole('button', { name: /Open door for/ }).first()).toBeVisible()
 })

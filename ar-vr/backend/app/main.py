@@ -20,6 +20,7 @@ import uuid
 import jwt  # PyJWT for token validation
 from datetime import datetime, timezone
 from typing import Any, Dict, Generator
+from urllib.parse import quote
 import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
@@ -27,13 +28,14 @@ from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Upload
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 
 from . import config
 from . import database  # noqa: F401
 from .schemas import (
     COMPLETE_LOOK_VERSION,
+    AvatarProfileBody,
     CompleteLookEnvelope,
     CompleteLookItem,
     CompleteLookListResponse,
@@ -57,6 +59,7 @@ from .services.batisse_service import get_batisse_service
 from .services.wya_service import get_wya_service
 from .services.tryon_service import get_tryon_service
 from .services.velaris_service import get_velaris_service
+from .services import garment_geometry
 
 logger = logging.getLogger(__name__)
 
@@ -552,24 +555,64 @@ async def get_navigation_position(user_id: str, auth_user_id: str = Depends(get_
     return {"success": True, "user_id": auth_user_id, **_load_player(auth_user_id)}
 
 
-# ── Room interactions (not implemented) ───────────────────────────────────────
+# ── Room interactions (persisted per user) ────────────────────────────────────
 
-_ROOM_INTERACT_501 = "Room interactions are not implemented yet; nothing is recorded."
-
-
-@app.post("/api/room/interact/{room_id}/{action}", tags=["room"], summary="Not implemented")
-async def room_interact(room_id: str, action: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_INTERACT_501)
-
-
-@app.post("/api/room/door/open/{from_room}/{to_room}", tags=["room"], summary="Not implemented")
-async def open_door(from_room: str, to_room: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_INTERACT_501)
+def _world_row(db: Any, user_id: str) -> Any:
+    row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+    if row is None:
+        row = database.WorldStates(user_id=user_id, visited_rooms=[], weather="clear")
+        db.add(row)
+    return row
 
 
-@app.post("/api/room/window/toggle/{room_id}", tags=["room"], summary="Not implemented")
-async def toggle_window(room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_INTERACT_501)
+def _bool_map(value: Any) -> Dict[str, bool]:
+    if not isinstance(value, dict):
+        return {}
+    return {
+        str(key): bool(item) for key, item in value.items()
+        if isinstance(key, str) and len(key) <= 120 and isinstance(item, bool)
+    }
+
+
+def _mutate_world_map(user_id: str, field: str, key: str, action: str) -> Dict[str, Any]:
+    if action not in ("open", "close", "toggle", "inspect"):
+        raise HTTPException(status_code=422, detail="action must be open, close, toggle or inspect")
+    db = database.get_db_session()
+    try:
+        row = _world_row(db, user_id)
+        states = _bool_map(getattr(row, field, None))
+        if action != "inspect":
+            current = states.get(key, True)
+            states[key] = not current if action == "toggle" else action == "open"
+            setattr(row, field, states)
+            db.commit()
+        return {
+            "success": True,
+            "room_id": key,
+            "field": field,
+            "open": states.get(key, True),
+            "states": states,
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to update room state: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/room/interact/{room_id}/{action}", tags=["room"], summary="Open, close or inspect a room's door")
+def room_interact(room_id: str, action: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return _mutate_world_map(auth_user_id, "door_states", room_id, action)
+
+
+@app.post("/api/room/door/open/{from_room}/{to_room}", tags=["room"], summary="Open the door between two rooms")
+def open_door(from_room: str, to_room: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return _mutate_world_map(auth_user_id, "door_states", f"{from_room}:{to_room}", "open")
+
+
+@app.post("/api/room/window/toggle/{room_id}", tags=["room"], summary="Toggle a room's window")
+def toggle_window(room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return _mutate_world_map(auth_user_id, "window_states", room_id, "toggle")
 
 
 # ── WYA — Wardrobe integration ────────────────────────────────────────────────
@@ -631,6 +674,141 @@ class FabricScanBody(BaseModel):
 async def wardrobe_fabric_scan(body: FabricScanBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().scan_fabric(t, body.image))
     return {"source": "wya", "classification": result}
+
+
+def _garment_user_dir(user_id: str) -> str:
+    safe = "".join(ch for ch in user_id if ch.isalnum() or ch in "-_")[:64] or "unknown"
+    path = os.path.join(config.GARMENTS_DIR, safe)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _garment_representation(item: Dict[str, Any], row: Any) -> Dict[str, Any]:
+    fidelity = row.fidelity or garment_geometry.UNAVAILABLE
+    model_url = None
+    if not row.stale and (row.filename or row.source_url):
+        model_url = f"/api/wardrobe/3d/{quote(str(row.item_id), safe='')}/model"
+    return {
+        "item_id": row.item_id,
+        "fidelity": fidelity,
+        "fidelity_label": garment_geometry.FIDELITY_LABELS.get(fidelity, fidelity),
+        "garment_kind": row.garment_kind,
+        "category": row.category or "",
+        "color": row.color,
+        "model_url": model_url,
+        "source_model_url": row.source_url,
+        "detail": row.detail or {},
+        "stale": bool(row.stale),
+        "physically_accurate_fit": False,
+    }
+
+
+@app.get(
+    "/api/wardrobe/3d",
+    tags=["wardrobe"],
+    summary="Genuine WYA garments with their in-world 3D representation report",
+)
+@app.post(
+    "/api/wardrobe/3d/sync",
+    tags=["wardrobe"],
+    summary="Synchronise genuine WYA garments into the in-world 3D wardrobe",
+)
+async def wardrobe_3d_sync(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    items = await _wya_call(auth_user_id, lambda t: get_wya_service().get_wardrobe(t))
+    if not isinstance(items, list):
+        raise HTTPException(status_code=502, detail="WYA returned an invalid wardrobe payload")
+    db = database.get_db_session()
+    results = []
+    try:
+        seen = set()
+        for raw in items:
+            if not isinstance(raw, dict):
+                continue
+            item_id = str(raw.get("item_id") or raw.get("id") or "").strip()
+            if not item_id:
+                continue
+            seen.add(item_id)
+            fingerprint = garment_geometry.source_fingerprint(raw)
+            row = db.query(database.GarmentRepresentations).filter_by(
+                user_id=auth_user_id, item_id=item_id
+            ).first()
+            source_url = garment_geometry.source_model_url(raw)
+            color_value = raw.get("color") or raw.get("colour")
+            color = color_value if isinstance(color_value, str) else None
+            category = str(raw.get("category") or "")
+            if row is None:
+                row = database.GarmentRepresentations(user_id=auth_user_id, item_id=item_id)
+                db.add(row)
+            row.stale = False
+            row.source_hash = fingerprint
+            row.category = category
+            row.color = color
+            row.source_url = source_url
+            if source_url:
+                row.fidelity = garment_geometry.GENUINE
+                row.garment_kind = garment_geometry.garment_kind(category)
+                row.filename = None
+                row.detail = {"source_image": raw.get("image_url"), "physically_accurate_fit": False}
+            elif row.filename and row.source_hash == fingerprint and os.path.isfile(
+                os.path.join(_garment_user_dir(auth_user_id), row.filename)
+            ):
+                pass
+            else:
+                glb, fidelity, detail = garment_geometry.build_garment_glb(raw)
+                filename = f"{uuid.uuid4().hex}.glb"
+                with open(os.path.join(_garment_user_dir(auth_user_id), filename), "wb") as handle:
+                    handle.write(glb)
+                row.filename = filename
+                row.fidelity = fidelity
+                row.garment_kind = detail["kind"]
+                row.detail = detail
+            results.append({"item": raw, "row": row})
+        stale_rows = db.query(database.GarmentRepresentations).filter_by(
+            user_id=auth_user_id, stale=False
+        ).all()
+        for row in stale_rows:
+            if row.item_id not in seen:
+                row.stale = True
+        db.commit()
+        _record_activity(auth_user_id, "wardrobe_synced", {"item_count": len(results)}, db=db)
+        return {
+            "source": "wya",
+            "count": len(results),
+            "items": [
+                {"item": entry["item"], "representation": _garment_representation(entry["item"], entry["row"])}
+                for entry in results
+            ],
+            "note": "WYA remains authoritative; representations are procedural approximations unless marked genuine source models.",
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Wardrobe synchronisation failed: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.get(
+    "/api/wardrobe/3d/{item_id}/model",
+    tags=["wardrobe"],
+    summary="Stream one user's cached in-world garment GLB",
+)
+def wardrobe_garment_model(item_id: str, auth_user_id: str = Depends(get_current_user)):
+    db = database.get_db_session()
+    try:
+        row = db.query(database.GarmentRepresentations).filter_by(
+            user_id=auth_user_id, item_id=item_id
+        ).first()
+        if row is None or row.stale or not row.filename:
+            raise HTTPException(status_code=404, detail="Garment representation not found")
+        path = os.path.join(_garment_user_dir(auth_user_id), row.filename)
+        if not os.path.isfile(path):
+            raise HTTPException(status_code=404, detail="Garment representation is missing")
+        return FileResponse(path, media_type="model/gltf-binary", filename=f"{row.item_id}.glb")
+    finally:
+        db.close()
 
 
 # ── TryOn — Virtual fitting room ──────────────────────────────────────────────
@@ -921,7 +1099,8 @@ def furniture_save(
     try:
         fid = furniture.furniture_id or f"furn-{int(time.time() * 1000)}"
         save = db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id, furniture_id=fid).first()
-        if save is None:
+        created = save is None
+        if created:
             save = database.FurnitureSaves(user_id=auth_user_id, furniture_id=fid)
             db.add(save)
         save.furniture_type = furniture.furniture_type
@@ -932,6 +1111,8 @@ def furniture_save(
         save.rotation_y = furniture.rotation_y
         save.world_state = furniture.world_state
         db.commit()
+        if created:
+            _record_activity(auth_user_id, "furniture_placed", {"furniture_type": furniture.furniture_type}, db=db)
         return {"success": True, "furniture_id": save.furniture_id}
     except Exception as e:
         db.rollback()
@@ -1103,6 +1284,32 @@ def inventory_state_put(
         db.close()
 
 
+# ── Activity history and personal progression ─────────────────────────────────
+
+def _record_activity(
+    user_id: str,
+    kind: str,
+    detail: Dict[str, Any] | None = None,
+    db: Any = None,
+) -> None:
+    owns_session = db is None
+    session = db or database.get_db_session()
+    try:
+        session.add(database.ActivityEvents(
+            user_id=user_id,
+            event_id=f"{kind}-{uuid.uuid4().hex[:12]}",
+            kind=kind,
+            detail=detail or {},
+        ))
+        session.commit()
+    except Exception as e:
+        session.rollback()
+        logger.warning("Activity event could not be recorded (%s): %s", kind, e)
+    finally:
+        if owns_session:
+            session.close()
+
+
 # ── Exploration/world simulation persistence ──────────────────────────────────
 
 @app.get(
@@ -1115,11 +1322,20 @@ def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
     try:
         state = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
         if state is None:
-            return {"saved": False, "visited_rooms": [], "weather": "clear"}
+            return {
+                "saved": False, "visited_rooms": [], "weather": "clear",
+                "time_of_day": 0.35, "season": "spring", "wind": 0.25,
+                "door_states": {}, "window_states": {},
+            }
         return {
             "saved": True,
             "visited_rooms": [str(room) for room in (state.visited_rooms or [])],
             "weather": state.weather or "clear",
+            "time_of_day": float(state.time_of_day if state.time_of_day is not None else 0.35),
+            "season": state.season or "spring",
+            "wind": float(state.wind if state.wind is not None else 0.25),
+            "door_states": _bool_map(state.door_states),
+            "window_states": _bool_map(state.window_states),
         }
     finally:
         db.close()
@@ -1138,14 +1354,29 @@ def world_state_put(
     weather = state.weather or "clear"
     db = database.get_db_session()
     try:
-        row = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
-        if row is None:
-            row = database.WorldStates(user_id=auth_user_id)
-            db.add(row)
+        row = _world_row(db, auth_user_id)
+        previous_rooms = set(row.visited_rooms or [])
         row.visited_rooms = visited
         row.weather = weather
+        if state.time_of_day is not None:
+            row.time_of_day = state.time_of_day
+        if state.season is not None:
+            row.season = state.season
+        if state.wind is not None:
+            row.wind = state.wind
+        if state.door_states is not None:
+            row.door_states = _bool_map(state.door_states)
+        if state.window_states is not None:
+            row.window_states = _bool_map(state.window_states)
         db.commit()
-        return {"success": True, "visited_rooms": visited, "weather": weather}
+        for room in visited:
+            if room not in previous_rooms:
+                _record_activity(auth_user_id, "room_discovered", {"room_id": room}, db=db)
+        return {
+            "success": True, "visited_rooms": visited, "weather": weather,
+            "time_of_day": float(row.time_of_day), "season": row.season, "wind": float(row.wind),
+            "door_states": _bool_map(row.door_states), "window_states": _bool_map(row.window_states),
+        }
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save world state: {str(e)[:100]}")
@@ -1213,6 +1444,7 @@ def collection_save(
         row.kind = collection.kind
         row.payload = payload
         db.commit()
+        _record_activity(auth_user_id, "space_saved", {"name": name, "collection_id": cid}, db=db)
         return {"success": True, **_collection_summary(row)}
     except Exception as e:
         db.rollback()
@@ -1412,6 +1644,7 @@ def capture_save(
         )
         db.add(row)
         db.commit()
+        _record_activity(auth_user_id, "capture_saved", {"room_id": row.room_id}, db=db)
         return {"success": True, **_capture_summary(row)}
     except Exception as e:
         try:
@@ -1472,6 +1705,205 @@ def capture_delete(
         except OSError:
             logger.warning("Capture metadata deleted but image file was missing: %s", path)
         return {"success": True, "capture_id": capture_id}
+    finally:
+        db.close()
+
+
+# ── Personal identity and in-world inhabitants ────────────────────────────────
+
+NPC_CATALOG = [
+    {
+        "npc_id": "lumi", "name": "Lumi", "role": "gardener", "color": "#6fbf73",
+        "schedule": [
+            {"hour": 6, "room_id": "garden", "activity": "watering the plants", "offset": [1.2, 0.8], "dialogue": "Good morning. The garden is waking up."},
+            {"hour": 12, "room_id": "courtyard", "activity": "resting in the shade", "offset": [-0.8, 0.7], "dialogue": "It is a lovely day for a walk outside."},
+            {"hour": 18, "room_id": "garden", "activity": "closing the greenhouse", "offset": [0.9, -0.7], "dialogue": "The flowers will sleep well tonight."},
+            {"hour": 22, "room_id": "hallway", "activity": "heading home", "offset": [0.4, 0.5], "dialogue": "I am heading in. See you tomorrow."},
+        ],
+    },
+    {
+        "npc_id": "orin", "name": "Orin", "role": "reader", "color": "#7aa2f7",
+        "schedule": [
+            {"hour": 7, "room_id": "kitchen", "activity": "making tea", "offset": [-0.7, 0.4], "dialogue": "There is always time for tea."},
+            {"hour": 11, "room_id": "study", "activity": "reading by the window", "offset": [0.6, -0.5], "dialogue": "I found a wonderful book for you."},
+            {"hour": 16, "room_id": "living_room", "activity": "listening to music", "offset": [-0.9, 0.6], "dialogue": "This album suits the afternoon."},
+            {"hour": 21, "room_id": "study", "activity": "putting books away", "offset": [0.3, 0.8], "dialogue": "I will leave the light on for you."},
+        ],
+    },
+    {
+        "npc_id": "mia", "name": "Mia", "role": "maker", "color": "#e0a96d",
+        "schedule": [
+            {"hour": 8, "room_id": "studio", "activity": "sketching designs", "offset": [0.8, 0.6], "dialogue": "Every design starts with a small sketch."},
+            {"hour": 14, "room_id": "wardrobe", "activity": "organising fabric samples", "offset": [-0.6, 0.5], "dialogue": "Your wardrobe has such interesting pieces."},
+            {"hour": 19, "room_id": "studio", "activity": "arranging the display case", "offset": [0.4, -0.6], "dialogue": "I saved a place for your newest creation."},
+        ],
+    },
+]
+
+
+class NpcEnabledBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: bool = True
+
+
+def _npc_state_row(db: Any, user_id: str, npc_id: str) -> Any:
+    row = db.query(database.NpcStates).filter_by(user_id=user_id, npc_id=npc_id).first()
+    if row is None:
+        row = database.NpcStates(user_id=user_id, npc_id=npc_id)
+        db.add(row)
+    return row
+
+
+def _npc_schedule_entry(npc: Dict[str, Any], hour: float) -> Dict[str, Any]:
+    schedule = sorted(npc["schedule"], key=lambda entry: entry["hour"])
+    current = schedule[0]
+    for entry in schedule:
+        if entry["hour"] <= hour:
+            current = entry
+    return current
+
+
+@app.get("/api/identity/avatar", tags=["identity"], summary="Restore the signed-in user's avatar identity")
+def avatar_profile_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            return {"saved": False, "display_name": "", "avatar_type": "human", "primary_color": "#6c5ce7", "secondary_color": "#a29bfe"}
+        return {
+            "saved": True, "display_name": row.display_name, "avatar_type": row.avatar_type,
+            "primary_color": row.primary_color, "secondary_color": row.secondary_color,
+        }
+    finally:
+        db.close()
+
+
+@app.put("/api/identity/avatar", tags=["identity"], summary="Save the signed-in user's avatar identity")
+def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            row = database.AvatarProfiles(user_id=auth_user_id)
+            db.add(row)
+        row.display_name = body.display_name.strip()
+        row.avatar_type = body.avatar_type
+        row.primary_color = body.primary_color.lower()
+        row.secondary_color = body.secondary_color.lower()
+        db.commit()
+        _record_activity(auth_user_id, "avatar_customised", {"avatar_type": row.avatar_type}, db=db)
+        return {
+            "success": True, "display_name": row.display_name, "avatar_type": row.avatar_type,
+            "primary_color": row.primary_color, "secondary_color": row.secondary_color,
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save avatar: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/identity/progress", tags=["identity"], summary="Private activity history and creativity progression")
+def identity_progress(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        world = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        counts = {
+            "rooms_discovered": len({str(room) for room in (world.visited_rooms or [])}) if world else 0,
+            "furniture_placed": db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id).count(),
+            "saved_spaces": db.query(database.DesignCollections).filter_by(user_id=auth_user_id).count(),
+            "captures": db.query(database.Captures).filter_by(user_id=auth_user_id).count(),
+            "saved_looks": db.query(database.OutfitSaves).filter_by(user_id=auth_user_id).count(),
+            "garments_in_world": db.query(database.GarmentRepresentations).filter_by(user_id=auth_user_id, stale=False).count(),
+            "npc_conversations": db.query(database.NpcStates).filter_by(user_id=auth_user_id).count(),
+        }
+        achievements = [
+            {"id": "first-steps", "label": "First steps", "unlocked": counts["rooms_discovered"] > 0},
+            {"id": "interior-designer", "label": "Interior designer", "unlocked": counts["furniture_placed"] >= 5},
+            {"id": "curator", "label": "Curator", "unlocked": counts["saved_spaces"] >= 1},
+            {"id": "photographer", "label": "Photographer", "unlocked": counts["captures"] >= 1},
+            {"id": "stylist", "label": "Stylist", "unlocked": counts["saved_looks"] >= 1},
+            {"id": "world-traveller", "label": "World traveller", "unlocked": counts["rooms_discovered"] >= 5},
+        ]
+        events = db.query(database.ActivityEvents).filter_by(user_id=auth_user_id) \
+            .order_by(database.ActivityEvents.created_at.desc()).limit(40).all()
+        return {
+            "success": True,
+            "counts": counts,
+            "achievements": achievements,
+            "activity": [
+                {"kind": event.kind, "detail": event.detail or {}, "created_at": event.created_at.isoformat() if event.created_at else None}
+                for event in events
+            ],
+        }
+    finally:
+        db.close()
+
+
+@app.get("/api/npcs", tags=["npcs"], summary="Scheduled inhabitants currently present in the user's world")
+def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        world = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        current_hour = hour if hour is not None else float(world.time_of_day if world else 0.35) * 24
+        current_hour = min(24.0, max(0.0, current_hour))
+        states = {
+            row.npc_id: row for row in db.query(database.NpcStates).filter_by(user_id=auth_user_id).all()
+        }
+        result = []
+        for npc in NPC_CATALOG:
+            state = states.get(npc["npc_id"])
+            entry = _npc_schedule_entry(npc, current_hour)
+            result.append({
+                "npc_id": npc["npc_id"], "name": npc["name"], "role": npc["role"], "color": npc["color"],
+                "enabled": state.enabled if state else True,
+                "room_id": entry["room_id"], "activity": entry["activity"],
+                "dialogue": entry["dialogue"], "offset": entry["offset"],
+                "interaction_count": state.interaction_count if state else 0,
+                "hour": current_hour,
+            })
+        return {"success": True, "hour": current_hour, "npcs": result}
+    finally:
+        db.close()
+
+
+@app.put("/api/npcs/{npc_id}", tags=["npcs"], summary="Enable or disable one world inhabitant")
+def npc_set_enabled(npc_id: str, body: NpcEnabledBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if not any(npc["npc_id"] == npc_id for npc in NPC_CATALOG):
+        raise HTTPException(status_code=404, detail="NPC not found")
+    db = database.get_db_session()
+    try:
+        row = _npc_state_row(db, auth_user_id, npc_id)
+        row.enabled = body.enabled
+        db.commit()
+        return {"success": True, "npc_id": npc_id, "enabled": row.enabled}
+    finally:
+        db.close()
+
+
+@app.post("/api/npcs/{npc_id}/interact", tags=["npcs"], summary="Talk to one world inhabitant")
+def npc_interact(npc_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    npc = next((item for item in NPC_CATALOG if item["npc_id"] == npc_id), None)
+    if npc is None:
+        raise HTTPException(status_code=404, detail="NPC not found")
+    db = database.get_db_session()
+    try:
+        world = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        hour = float(world.time_of_day if world else 0.35) * 24
+        entry = _npc_schedule_entry(npc, hour)
+        weather = world.weather if world else "clear"
+        reply = f"{entry['dialogue']} It is {weather} where I am."
+        row = _npc_state_row(db, auth_user_id, npc_id)
+        row.interaction_count += 1
+        row.last_dialogue = reply[:500]
+        row.last_interaction = datetime.now(timezone.utc)
+        db.commit()
+        _record_activity(auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db)
+        return {
+            "success": True, "npc_id": npc_id, "name": npc["name"], "reply": reply,
+            "activity": entry["activity"], "interaction_count": row.interaction_count,
+        }
     finally:
         db.close()
 
@@ -1681,6 +2113,7 @@ def save_complete_look(
         )
         db.add(save)
         db.commit()
+        _record_activity(auth_user_id, "look_saved", {"look_id": look_id}, db=db)
         return {
             "success": True,
             "look_id": look_id,

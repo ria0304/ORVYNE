@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
-import { BASE_URL } from './lib/api'
+import { api, BASE_URL } from './lib/api'
 import { AuthProvider, useAuth } from './lib/auth'
 import { LoginPage } from './pages/LoginPage'
 import { useToast } from './hooks/useToast'
@@ -47,6 +47,51 @@ function Shell() {
   const [avatarType, setAvatarType] = useState<AvatarType>('human')
   const [avatarColors, setAvatarColors] = useState<AvatarColors>({ primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarProps, setAvatarProps] = useState<AvatarProps>({ type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe })
+  const [avatarReady, setAvatarReady] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    api<{
+      saved?: boolean
+      avatar_type?: string
+      primary_color?: string
+      secondary_color?: string
+    }>('/api/identity/avatar')
+      .then(profile => {
+        if (!active || !profile?.saved) return
+        const type = (['human', 'elf', 'cat', 'dog'] as const).includes(profile.avatar_type as AvatarType)
+          ? profile.avatar_type as AvatarType : 'human'
+        const primary = Number.parseInt(String(profile.primary_color ?? '').replace('#', ''), 16)
+        const secondary = Number.parseInt(String(profile.secondary_color ?? '').replace('#', ''), 16)
+        const colors: AvatarColors = {
+          primary: Number.isFinite(primary) ? primary : 0x6c5ce7,
+          secondary: Number.isFinite(secondary) ? secondary : 0xa29bfe,
+        }
+        setAvatarType(type)
+        setAvatarColors(colors)
+        setAvatarProps({ type, ...colors })
+      })
+      .catch(() => undefined)
+      .finally(() => { if (active) setAvatarReady(true) })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    if (!avatarReady) return
+    const timer = window.setTimeout(() => {
+      const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
+      api('/api/identity/avatar', {
+        method: 'PUT',
+        body: JSON.stringify({
+          display_name: user?.email?.split('@')[0] ?? '',
+          avatar_type: avatarProps.type,
+          primary_color: hex(avatarProps.primary),
+          secondary_color: hex(avatarProps.secondary),
+        }),
+      }).catch(() => undefined)
+    }, 400)
+    return () => window.clearTimeout(timer)
+  }, [avatarReady, avatarProps, user?.email])
 
   useEffect(() => {
     const ctrl = new AbortController()

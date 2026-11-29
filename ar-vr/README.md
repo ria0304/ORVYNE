@@ -4,14 +4,14 @@
 
 This directory holds the gateway and unified frontend that connect BATISSE, WYA, TryOn, VELARIS and Luna Stylist into one virtual home. The original projects stay independent; this layer coordinates them behind one ORVYNE account without merging their databases or business logic.
 
-> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. N7 added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N8 hardened furniture failure rollback, keyboard isolation, Luna/downstream feedback and small-screen HUD behavior. N9 added auth/health and request validation hardening plus API error-path tests. N10 final verification results are recorded below. N11 added a managed local workflow with validation, status, port-conflict detection and safe shutdown. N12 added deterministic downstream contract coverage, honest malformed-response rejection and credential-gated live probes. N13 added in-viewer look controls/reticle, smooth perspective transitions, ordinary-furniture prompts and visible VELARIS mesh loading/failure feedback. N14 added natural Luna command phrasing, re-entry and speech lifecycle guards, honest persisted battery/zone handling, corrected follow/reaction animation and accessible companion HUD semantics. N15 added normalized XR locomotion, world-limit clamping, session status/error/retry feedback and general spatial picking for wardrobes, furniture and jewellery. N16 reduced per-frame allocations, made the viewer height responsive, completed XR controller teardown and stopped mesh URL changes from rebuilding the whole 3D scene. N17 added honest auth-restore retry/error handling and browser journeys for session restoration, Luna persistence and WYA failure/retry with HUD blocking. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling.
+> **Current status.** ORVYNE is implemented as one integrated product rather than milestone-gated stages. The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete looks, station workspaces, inventory, personal-space collections and the personal gallery are all present. The world now persists simulated hour, season, wind, door and window state; avatar identity is restored into the third-person figure; WYA garments have cached GLB representations with honest fidelity labels; scheduled inhabitants follow hourly routines and remember conversations; `GET /api/identity/progress` exposes private counts, achievements and activity. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling.
  See the root [`README.md`](../README.md) for the full endpoint table, architecture overview and execution checkpoint.
 
 ## Purpose
 
 - **API gateway:** one authenticated API in front of BATISSE, WYA, TryOn and VELARIS; Luna chat uses WYA's Luna router.
 - **Shared frontend:** one React app for floor-plan upload, 3D home, wardrobe, fitting room, jewellery display and Luna HUD.
-- **Coordination DB:** SQLite tables for users, downstream links, navigation, furniture, room assignments, complete looks and Luna state.
+- **Coordination DB:** SQLite tables for users, downstream links, navigation, furniture, inventory, room assignments, complete looks, Luna state, world simulation, avatar identity, NPCs, activity and garment representations.
 - **Honest integration:** downstream failures are surfaced as errors; generated previews and meshes are not faked.
 
 ## Directory Structure
@@ -64,8 +64,10 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 - BATISSE upload, scale and geometry-driven 3D home generation.
 - Room polygons, wall collision, walkable openings, portal cooldown and persisted room restoration.
 - Furniture placement, removal back to inventory, minimap, F3 coordinates, first/third-person camera and walk mode.
-- Per-user room functions, discovered-room tracking, weather persistence and the `O` world overview.
-- Named personal-space snapshots with atomic, confirmed restore from the `P` creations panel.
+- Per-user room functions, discovered-room tracking, weather, simulated hour, season, wind, door/window state and the `O` world overview.
+- Named personal-space snapshots with atomic, confirmed restore from the `P` creations panel; gallery captures are listed and deleted from the `G` panel.
+- Persistent avatar type/colours, scheduled in-world inhabitants, private progress and activity history.
+- WYA garments can be synchronised into cached GLB representations with procedural/fidelity reporting; no physically accurate fit is claimed.
 - Luna HUD state, chat proxy and persisted zone/battery reports.
 - Modal inventory, station, pause and Luna panels trap keyboard focus and expose `aria-modal`.
 - Adapter health contracts are tested offline; optional live smoke tests can be enabled explicitly.
@@ -182,12 +184,15 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 | Navigation | authenticated state get/set; legacy user-id routes remain for compatibility |
 | Furniture | authenticated save/restore/delete |
 | Integration | room assignments, complete-look save/list/delete |
-| WYA | wardrobe, browse, recommendations, score, fabric scan |
+| WYA | wardrobe, browse, recommendations, score, fabric scan, 3D representation report/sync/model |
 | TryOn | preview generation and status |
 | VELARIS | design generation, trends and GLB mesh generation |
 | Luna | chat, state, follow and expression routes |
+| World | authenticated world state, room interactions, door opening and window toggling |
+| Identity | authenticated avatar profile and progress |
+| NPCs | scheduled inhabitant list, presence preference and conversation |
 
-Some legacy room/door/window routes return `501 Not Implemented`. The working N.4 path uses geometry-derived portals and gateway persistence instead.
+Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 
 ## Persistence
 
@@ -201,8 +206,15 @@ SQLite (`arvr_integration.db`) is a coordination database only.
 | `outfit_saves` | complete looks and saved outfit metadata |
 | `design_saves` | jewellery design metadata |
 | `luna_state` | Luna companion state |
+| `inventory_states` | per-user hotbar and storage |
+| `world_states` | visited rooms, weather, hour, season, wind, doors and windows |
+| `garment_representations` | cached WYA garment GLB metadata and fidelity |
+| `avatar_profiles` | persistent avatar type and colours |
+| `npc_states` | inhabitant presence and conversation counts |
+| `activity_events` | private activity history |
+| `design_collections`, `captures` | saved spaces and gallery captures |
 
-Complete-look tests use temporary databases and do not touch the local `arvr_integration.db`. Preserve ignored SQLite runtime data unless a deliberate reset is approved.
+Additive `world_states` columns are migrated in place without deleting local data. Tests that use temporary databases do not touch the local `arvr_integration.db`. Preserve ignored SQLite runtime data unless a deliberate reset is approved.
 
 ## Tests
 
@@ -227,6 +239,10 @@ PYTHONPATH=backend python3 -m pytest -q
 ```
 
 Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
+
+### Previously verified boundary results
+
+The sections below record completed regressions from earlier tree states. The final regression for the current integrated world must be run once after implementation is finished; these numbers are not results for uncommitted changes.
 
 ### N14 Boundary Results
 
@@ -400,7 +416,7 @@ This is an existing Vite performance warning, not a type or build failure.
 
 ## Next Steps
 
-1. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
-2. Add repeatable local orchestration for all services.
+1. Finish the current integrated implementation, then run backend pytest, frontend typecheck/unit/build and the full Chrome Playwright suite once.
+2. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
 3. Reduce frontend bundle size and improve generated-station visualisation.
 4. Evaluate WebXR headset testing, optional PostgreSQL deployment and additional Luna/boutique stations.

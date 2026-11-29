@@ -101,6 +101,13 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
                   >
                     <strong>{itemName(item)}</strong>
                     {meta && <span style={metaStyle}>{meta}</span>}
+                    {item.representation && (
+                      <span style={metaStyle}>
+                        3D: {item.representation.fidelity_label}
+                        {item.representation.model_url ? ' · model ready' : ''}
+                        {item.representation.stale ? ' · stale' : ''}
+                      </span>
+                    )}
                   </button>
                 </div>
               )
@@ -110,6 +117,13 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
             <div role="region" aria-label="Workspace selected garment" style={detailStyle}>
               <strong>{itemName(selected)}</strong>
               {itemMeta(selected) && <div style={metaStyle}>{itemMeta(selected)}</div>}
+              {selected.representation && (
+                <div style={metaStyle}>
+                  3D representation: {selected.representation.fidelity_label}
+                  {selected.representation.model_url ? ' (GLB available)' : ' (procedural geometry only)'}
+                  {selected.representation.physically_accurate_fit ? '' : ' · fit is approximate'}
+                </div>
+              )}
             </div>
           )}
         </>

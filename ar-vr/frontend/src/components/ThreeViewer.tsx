@@ -3,6 +3,9 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { createEnvironment, hourOf, type LunaExpression, type Weather } from '../lib/environment'
+import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
+import { createNpcLayer, type NpcLayer, type NpcPresence } from '../lib/npcs'
+import type { AvatarProps } from './AvatarCustomisation'
 import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
 import { createFurniture, disposeFurniture, restingY, type FurnitureItem } from '../lib/furniture'
 import { createLuna, type LunaState } from '../lib/luna'
@@ -61,6 +64,12 @@ export interface ThreeViewerProps {
   onPickFurniture?: (itemId: string | null) => void
   /** Receives a synchronous PNG capture function once the renderer exists. */
   onCaptureReady?: (capture: (() => string | null) | null) => void
+  /** Persistent avatar identity shown in third person. */
+  avatar?: AvatarProps
+  /** Garments currently represented on the avatar. */
+  avatarOutfit?: AvatarOutfitPiece[]
+  /** Scheduled world inhabitants and their current targets. */
+  npcs?: NpcPresence[]
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -126,6 +135,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const previewKey = useRef('')
   const sceneRef = useRef<THREE.Scene | null>(null)
   const jewelleryRef = useRef<THREE.Object3D | null>(null)
+  const npcLayerRef = useRef<NpcLayer | null>(null)
+  const avatarRef = useRef<{ setAppearance: (props: AvatarProps, outfit?: AvatarOutfitPiece[]) => void } | null>(null)
   const [epoch, setEpoch] = useState(0)
 
   useEffect(() => {
@@ -184,12 +195,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     }
     scene.add(luna.mesh)
 
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.3, 1.0, 4, 12),
-      new THREE.MeshStandardMaterial({ color: 0x6c5ce7 }),
-    )
-    body.visible = false
-    scene.add(body)
+    const avatar = createAvatar(live.current.avatar, live.current.avatarOutfit)
+    avatarRef.current = avatar
+    avatar.mesh.visible = false
+    scene.add(avatar.mesh)
 
     // Track player position for walking animation
     let prevPlayerPos = new THREE.Vector3(live.current.playerRef.current.position.x, live.current.playerRef.current.position.y, live.current.playerRef.current.position.z)
@@ -475,9 +484,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
         luna.animateIdle(dt, elapsed)
       }
 
-      body.visible = p.mode === 'walk' && p.perspective === 'third'
-      body.position.set(player.position.x, player.position.y + (player.crouching ? 0.6 : 0.9), player.position.z)
-      body.rotation.y = player.yaw
+      avatar.mesh.visible = p.mode === 'walk' && p.perspective === 'third'
+      avatar.mesh.position.set(player.position.x, player.position.y - 1.6 + (player.crouching ? -0.35 : 0), player.position.z)
+      avatar.mesh.rotation.y = player.yaw
+      npcLayerRef.current?.update(dt, elapsed)
 
       if (p.placementMode && previewMesh.current) {
         const candidate = placementCandidateFromPlayer(
@@ -556,12 +566,31 @@ export function ThreeViewer(props: ThreeViewerProps) {
       sceneRef.current = null
       env.dispose()
       luna.dispose()
-      body.geometry.dispose()
-      ;(body.material as THREE.Material).dispose()
+      avatar.dispose()
+      avatarRef.current = null
       renderer.dispose()
       if (canvas.parentNode === mount) mount.removeChild(canvas)
     }
   }, [model])
+
+  useEffect(() => {
+    if (props.avatar) avatarRef.current?.setAppearance(props.avatar, props.avatarOutfit ?? [])
+  }, [props.avatar, props.avatarOutfit, epoch])
+
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene || !props.npcs) return
+    npcLayerRef.current?.dispose()
+    npcLayerRef.current = null
+    const layer = createNpcLayer(props.npcs)
+    npcLayerRef.current = layer
+    scene.add(layer.group)
+    return () => {
+      scene.remove(layer.group)
+      layer.dispose()
+      if (npcLayerRef.current === layer) npcLayerRef.current = null
+    }
+  }, [props.npcs, epoch])
 
   useEffect(() => {
     const scene = sceneRef.current

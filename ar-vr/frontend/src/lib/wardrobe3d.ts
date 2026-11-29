@@ -1,5 +1,21 @@
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { BASE_URL, getToken } from './api'
 import type { WallCollider } from './collision'
+
+export interface GarmentRepresentation {
+  item_id: string
+  fidelity: string
+  fidelity_label: string
+  garment_kind: GarmentKind
+  category: string
+  color?: string | null
+  model_url?: string | null
+  source_model_url?: string | null
+  detail: Record<string, unknown>
+  stale: boolean
+  physically_accurate_fit: boolean
+}
 
 /** A garment as stored in the user's WYA wardrobe. */
 export interface WardrobeItem {
@@ -13,6 +29,7 @@ export interface WardrobeItem {
   wear_count?: number
   price?: number
   sustainability_score?: number
+  representation?: GarmentRepresentation
 }
 
 export type GarmentKind = 'top' | 'outer' | 'dress' | 'bottom' | 'skirt' | 'shoes' | 'bag' | 'accessory'
@@ -149,6 +166,54 @@ function shelfItem(kind: GarmentKind, color: number): THREE.Group {
   return g
 }
 
+function attachGarmentModel(
+  url: string | null | undefined,
+  target: THREE.Group,
+  height: number,
+  itemId: string,
+  isDisposed: () => boolean,
+): void {
+  if (!url) return
+  const loader = new GLTFLoader()
+  const token = getToken()
+  if (token) loader.setRequestHeader({ Authorization: `Bearer ${token}` })
+  const fullUrl = /^https?:\/\//.test(url) ? url : `${BASE_URL}${url}`
+  loader.load(
+    fullUrl,
+    gltf => {
+      if (isDisposed()) {
+        gltf.scene.traverse(child => {
+          const mesh = child as THREE.Mesh
+          mesh.geometry?.dispose?.()
+          const material = mesh.material as THREE.Material | THREE.Material[] | undefined
+          if (Array.isArray(material)) material.forEach(item => item.dispose())
+          else material?.dispose?.()
+        })
+        return
+      }
+      const box = new THREE.Box3().setFromObject(gltf.scene)
+      const size = box.getSize(new THREE.Vector3())
+      const largest = Math.max(size.x, size.y, size.z, 0.001)
+      gltf.scene.scale.multiplyScalar(height / largest)
+      gltf.scene.position.y = -height / 2
+      for (const child of [...target.children]) {
+        child.traverse(object => {
+          const mesh = object as THREE.Mesh
+          mesh.geometry?.dispose?.()
+          const material = mesh.material as THREE.Material | THREE.Material[] | undefined
+          if (Array.isArray(material)) material.forEach(item => item.dispose())
+          else material?.dispose?.()
+        })
+      }
+      target.clear()
+      gltf.scene.traverse(object => (object.userData.wardrobeItemId = itemId))
+      target.add(gltf.scene)
+    },
+    undefined,
+    () => undefined,
+  )
+}
+
 function labelSprite(text: string): THREE.Sprite {
   const canvas = document.createElement('canvas')
   canvas.width = 512
@@ -243,6 +308,7 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
   }
 
   const entries = new Map<string, { node: THREE.Group; restZ: number; restRotY: number; item: WardrobeItem; height: number }>()
+  let disposed = false
 
   // clothes on hangers
   const usable = width - 0.3
@@ -252,10 +318,13 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
     const kind = garmentKind(item.category)
     const cloth = new THREE.MeshStandardMaterial({ color: colorFromName(item.color), roughness: 0.92, side: THREE.DoubleSide })
     const node = new THREE.Group()
+    const display = new THREE.Group()
     node.add(hanger(metal, kind === 'dress' || kind === 'top' || kind === 'outer' ? 0.42 : 0.34))
-    node.add(garmentBody(kind, cloth))
+    display.add(garmentBody(kind, cloth))
+    node.add(display)
+    attachGarmentModel(item.representation?.model_url, display, 0.82, item.item_id, () => disposed)
     node.position.set(x0 + i * step, RAIL_Y, DEPTH / 2)
-    node.rotation.y = Math.PI / 2 - 0.22 // hung side-on like a real wardrobe, slightly turned toward the viewer
+    node.rotation.y = Math.PI / 2 - 0.22
     node.userData.wardrobeItemId = item.item_id
     node.traverse(o => (o.userData.wardrobeItemId = item.item_id))
     group.add(node)
@@ -267,11 +336,15 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
   const sx0 = -((shelfItems.length - 1) * sStep) / 2
   shelfItems.forEach((item, i) => {
     const node = shelfItem(garmentKind(item.category), colorFromName(item.color))
-    node.position.set(sx0 + i * sStep, SHELF_Y + 0.015, DEPTH / 2)
-    node.traverse(o => (o.userData.wardrobeItemId = item.item_id))
-    node.userData.wardrobeItemId = item.item_id
-    group.add(node)
-    entries.set(item.item_id, { node, restZ: node.position.z, restRotY: node.rotation.y, item, height: 0.25 })
+    const display = new THREE.Group()
+    display.add(node)
+    const holder = new THREE.Group()
+    holder.add(display)
+    attachGarmentModel(item.representation?.model_url, display, 0.24, item.item_id, () => disposed)
+    holder.position.set(sx0 + i * sStep, SHELF_Y + 0.015, DEPTH / 2)
+    holder.traverse(o => (o.userData.wardrobeItemId = item.item_id))
+    group.add(holder)
+    entries.set(item.item_id, { node: holder, restZ: holder.position.z, restRotY: holder.rotation.y, item, height: 0.25 })
   })
 
   let label: THREE.Sprite | null = null
@@ -307,6 +380,7 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
   }
 
   const dispose = () => {
+    disposed = true
     select(null)
     group.traverse(o => {
       const m = o as THREE.Mesh

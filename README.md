@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces, N7 integration/readiness, N8 product hardening, N9 reliability/testing, N10 final regression, N11 reproducible multi-service development and N12 downstream integration validation are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, failed placements roll back, Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. N11 adds a managed local workflow with environment validation, service status, port-conflict detection and shutdown that only stops processes it started. N12 adds deterministic downstream contract tests, honest malformed-response rejection and optional credential-gated live probes. Verification results are recorded in [Tests](#tests) and the [Execution checkpoint](#execution-checkpoint). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
+> **Current state.** ORVYNE is being advanced as one integrated product, not as milestone-gated stages. The home is persistent and walkable, furniture and room functions survive reloads, room openings, simulated hour, season and wind are stored per signed-in user, and the world overview exposes exploration/creativity progress. WYA garments have cached in-world GLB representations with honest fidelity labels; a persistent low-poly avatar appears in third person; scheduled inhabitants follow hourly routines and remember conversations; saved galleries, complete looks and personal spaces remain scoped to the ORVYNE account. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces. Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
 
 ---
 
@@ -45,6 +45,8 @@ ORVYNE is a personalised virtual-world platform: a digital version of your own h
 4. Try on garments using image-based TryOn previews.
 5. Design or display jewellery through VELARIS-backed routes and gateway-generated GLB meshes.
 6. Get styling help from Luna, backed by WYA's Luna chat.
+7. Keep a persistent avatar, simulated weather/time and scheduled world inhabitants.
+8. Build an ongoing personal record of rooms, furniture, looks, spaces and gallery captures.
 
 The original projects keep their own databases, APIs and business logic. ORVYNE does not merge them; the `ar-vr` gateway coordinates them behind one ORVYNE account.
 
@@ -134,6 +136,23 @@ flowchart LR
 - Chat is proxied through `/api/luna/chat` to WYA's Luna router.
 - The frontend includes HUD controls and command handling.
 - Luna reports the current home zone and battery through persisted state; no pathfinding is claimed.
+
+### Persistent identity and progression
+- `GET`/`PUT /api/identity/avatar` store avatar type and primary/secondary colours for the signed-in user.
+- `GET /api/identity/progress` reports private counts, achievements and a recent activity history.
+- The avatar is drawn as a low-poly human/elf/cat/dog figure in third-person walk mode and can wear the currently selected WYA garment representation.
+
+### World simulation and openings
+- `GET`/`PUT /api/world/state` persist discovered rooms, weather, simulated time of day, season, wind, door states and window states.
+- The `O` world overview controls weather, season and wind and shows exploration progress.
+- `POST /api/room/interact/{room_id}/{action}`, `POST /api/room/door/open/{from_room}/{to_room}` and `POST /api/room/window/toggle/{room_id}` persist room opening changes.
+- Hour, weather, openings and NPCs are restored from the authenticated user's world state.
+
+### 3D garment representations and inhabitants
+- `GET /api/wardrobe/3d` reports persistent in-world representation metadata for genuine WYA garments.
+- `POST /api/wardrobe/3d/sync` regenerates procedural GLBs from WYA items and marks stale items honestly; `GET /api/wardrobe/3d/{item_id}/model` streams cached GLBs.
+- Fidelity is explicit: procedural geometry is never presented as a physically accurate source garment.
+- `GET`/`PUT /api/npcs` and `POST /api/npcs/{npc_id}/interact` provide scheduled inhabitants, presence preferences and remembered conversations.
 
 ---
 
@@ -280,12 +299,15 @@ The gateway's Luna chat route uses WYA's Luna router; the separate Luna server i
 | Navigation | `GET`/`PUT /api/navigation/state`; legacy user-id routes remain for compatibility |
 | Furniture | `POST /api/furniture/save`, `GET /api/furniture/restore`, `POST /api/furniture/delete` |
 | Integration | assign/get/delete room function, `POST /api/integrate/save-look`, `GET /api/integrate/looks`, `DELETE /api/integrate/looks/{look_id}` |
-| WYA | `GET /api/wardrobe`, `POST /api/wardrobe/browse`, recommendations, score, fabric scan |
+| WYA | `GET /api/wardrobe`, `POST /api/wardrobe/browse`, recommendations, score, fabric scan, `GET /api/wardrobe/3d`, `POST /api/wardrobe/3d/sync`, `GET /api/wardrobe/3d/{item_id}/model` |
 | TryOn | `POST /api/tryon/generate`, `GET /api/tryon/status` |
 | VELARIS | `POST /api/jewellery/generate-design`, `GET /api/jewellery/designs`, `POST /api/velaris/mesh` |
 | Luna | `POST /api/luna/chat`, state get/set/follow/expression routes |
+| World | `GET`/`PUT /api/world/state`, `POST /api/room/interact/{room_id}/{action}`, `POST /api/room/door/open/{from_room}/{to_room}`, `POST /api/room/window/toggle/{room_id}` |
+| Identity | `GET`/`PUT /api/identity/avatar`, `GET /api/identity/progress` |
+| Inhabitants | `GET /api/npcs`, `PUT /api/npcs/{npc_id}`, `POST /api/npcs/{npc_id}/interact` |
 
-Some older room/door/window routes intentionally return `501 Not Implemented`. The working N.4 path uses geometry-derived portals and gateway persistence instead of those legacy endpoints.
+Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings. Older user-id compatibility routes remain where present.
 
 ---
 
@@ -293,7 +315,9 @@ Some older room/door/window routes intentionally return `501 Not Implemented`. T
 
 - **BATISSE** keeps project geometry, plans and uploaded images in its own database and data folders.
 - **WYA, TryOn, VELARIS and Luna** keep their own data and business rules.
-- **`arvr_integration.db`** is a coordination database only. It holds ORVYNE users, downstream link references, room assignments, navigation state, furniture, looks and Luna state.
+- **`arvr_integration.db`** is a coordination database only. It holds ORVYNE users, downstream link references, room assignments, navigation state, furniture, inventory, looks, Luna state, world state, avatar identity, NPC preferences, activity events and garment representation metadata.
+- `world_states` now includes simulated hour, season, wind, door states and window states; additive columns are migrated in place without deleting local data.
+- `garment_representations`, `avatar_profiles`, `npc_states` and `activity_events` are scoped to the ORVYNE user id.
 - Complete looks are stored as versioned `items_json` envelopes scoped to the ORVYNE user id; legacy string arrays remain readable with a derived `look_id` and version.
 - No project database is merged into another.
 - Ignored SQLite files such as `batisse/backend/data/plan2reality.db` and `ar-vr/backend/arvr_integration.db` are local runtime/test data and must be preserved unless a deliberate data-reset procedure is approved.
@@ -328,9 +352,9 @@ The complete-look backend tests use a temporary SQLite database per test and do 
 
 Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable.
 
-### Verified results
+### Previously verified results
 
-N14 boundary regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+The table below records the last completed full regression on the tree before the current persistent-world integration. The final verification for the current tree must be run once after all implementation is complete; do not treat this table as a result for uncommitted changes.
 
 | Check | Result |
 |---|---|
@@ -375,6 +399,9 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Only three furniture types are stations; Luna remains available through its own `L` interaction rather than a furniture station.
 - A saved TryOn preview can expire; restore reports that honestly instead of pretending the preview is still valid.
 - Complete-look saves store metadata and design parameters, not raw GLB bytes or downstream account data.
+- Garment GLBs are procedural approximations unless a genuine source model URL is available; even genuine representations do not provide physically accurate fitting.
+- World inhabitants have hourly room schedules and scripted dialogue, not autonomous pathfinding or multiplayer presence.
+- No headset test, measured frame-time benchmark or live WYA source-model download has been included; the frontend build still emits a large-chunk warning.
 
 ---
 
@@ -488,14 +515,15 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Exact results: frontend typecheck passed; Vitest `72 passed` (13 files); build passed with the existing large-chunk warning (`index-CoSx_s0X.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-CXOk3pAE.js` `817.60 kB │ gzip: 214.73 kB`); full backend `169 passed, 8 skipped, 3 warnings`; targeted Playwright `1 passed`; gateway OpenAPI confirmed `/api/collections`; final full Playwright `112 tests`, `107 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
 - Known limitations: collections are snapshot metadata, not floor-plan geometry, thumbnails, version history, import/export or shared spaces. They do not copy WYA, TryOn or VELARIS records; complete looks remain in their own gateway workflow. Restore replaces personal space state and is protected by confirmation, but it has no undo beyond saving another snapshot. N21 does not yet add avatar identity, photography, galleries, outdoor locations, NPC routines or multiplayer, and no headset or measured frame-time benchmark was captured.
 - Remaining tasks in N21: none.
-- Next milestone: N22 personal identity, photography and galleries.
+- Ongoing work: personal identity, photography, galleries, 3D garment representation and world inhabitants are being integrated in the same unbroken product tree; there is no separate N22 stopping point.
 
 ---
 
 ## Roadmap
 
-1. N.4 through N21 are complete; verification is recorded above.
-2. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
+1. Development continues as one integrated product; recorded N.4–N21 sections are history, not permission to pause at a milestone boundary.
+2. Run the complete backend, unit, typecheck, production build and browser suites once after implementation is finished.
+3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---
 

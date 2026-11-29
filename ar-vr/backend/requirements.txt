@@ -10,5 +10,6 @@ PyJWT
 python-multipart
 trimesh
 numpy
+scipy
 # test
 pytest

@@ -97,7 +97,13 @@ class WYAService:
             f"{self.base_url}/api/wardrobe", headers={"Authorization": f"Bearer {token}"}
         )
         response.raise_for_status()
-        return response.json()
+        data = response.json()
+        if not isinstance(data, list):
+            raise ValueError("WYA wardrobe response is not a list")
+        for item in data:
+            if not isinstance(item, dict) or not isinstance(item.get("item_id"), str) or not item["item_id"].strip():
+                raise ValueError("WYA wardrobe item is missing item_id")
+        return data
 
     async def get_preferences(self, user_id: str, token: str) -> Dict[str, Any]:
         """Get user color/brand preferences from WYA backend."""

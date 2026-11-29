@@ -92,7 +92,11 @@ class TryOnService:
         )
         response.raise_for_status()
         data = response.json()
-        url = data.get("url", "")
+        if not isinstance(data, dict):
+            raise ValueError("TryOn preview response is not an object")
+        url = data.get("url")
+        if not isinstance(url, str) or not url.strip():
+            raise ValueError("TryOn preview response has no url")
         if url.startswith("/"):
             data["url"] = f"{self.base_url}{url}"
         return data

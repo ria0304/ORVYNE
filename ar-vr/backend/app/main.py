@@ -635,6 +635,8 @@ class TryOnBody(BaseModel):
 @app.post("/api/tryon/generate", tags=["tryon"], summary="Generate an image-based try-on preview")
 async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Image-based try-on on TryOn's stand-in body (not a 3D cloth simulation)."""
+    if not body.garment_image_url.strip():
+        raise HTTPException(status_code=422, detail="garment_image_url must not be empty")
     svc = get_tryon_service()
     try:
         tryon_id = await get_tryon_user_id(auth_user_id)
@@ -664,7 +666,12 @@ async def tryon_status(auth_user_id: str = Depends(get_current_user)) -> Dict[st
 @app.post("/api/jewellery/generate-design", tags=["jewellery"], summary="Generate a jewellery design via VELARIS AI")
 async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     try:
-        return await get_velaris_service().generate_design(req)
+        design = await get_velaris_service().generate_design(req)
+        if not isinstance(design, dict) or not design:
+            raise HTTPException(status_code=502, detail="VELARIS returned an invalid design response")
+        return design
+    except HTTPException:
+        raise
     except Exception as e:
         raise downstream_error("VELARIS", e)
 
@@ -672,7 +679,12 @@ async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_c
 @app.get("/api/jewellery/designs", tags=["jewellery"], summary="VELARIS design trends")
 async def jewellery_list_designs(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     try:
-        return await get_velaris_service().list_designs()
+        designs = await get_velaris_service().list_designs()
+        if not isinstance(designs, dict):
+            raise HTTPException(status_code=502, detail="VELARIS returned an invalid design list")
+        return designs
+    except HTTPException:
+        raise
     except Exception as e:
         raise downstream_error("VELARIS", e)
 

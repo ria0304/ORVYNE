@@ -83,12 +83,12 @@ def test_wya_contract_get_wardrobe():
     def handler(request: httpx.Request) -> httpx.Response:
         seen["path"] = request.url.path
         seen["authorization"] = request.headers.get("authorization")
-        return httpx.Response(200, json=[{"id": "item-1"}])
+        return httpx.Response(200, json=[{"item_id": "item-1", "name": "Linen shirt"}])
 
     service = _with_transport(WYAService(base_url="http://wya.test"), handler)
     result = asyncio.run(service.get_wardrobe("token-123"))
     asyncio.run(service.client.aclose())
-    assert result == [{"id": "item-1"}]
+    assert result == [{"item_id": "item-1", "name": "Linen shirt"}]
     assert seen["path"] == "/api/wardrobe"
     assert seen["authorization"] == "Bearer token-123"
 

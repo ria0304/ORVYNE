@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces, N7 integration/readiness, N8 product hardening, N9 reliability/testing, N10 final regression and N11 reproducible multi-service development are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, failed placements roll back, Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. N11 adds a managed local workflow with environment validation, service status, port-conflict detection and shutdown that only stops processes it started. Verification results are recorded in [Tests](#tests) and the [Execution checkpoint](#execution-checkpoint). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
+> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces, N7 integration/readiness, N8 product hardening, N9 reliability/testing, N10 final regression, N11 reproducible multi-service development and N12 downstream integration validation are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, failed placements roll back, Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. N11 adds a managed local workflow with environment validation, service status, port-conflict detection and shutdown that only stops processes it started. N12 adds deterministic downstream contract tests, honest malformed-response rejection and optional credential-gated live probes. Verification results are recorded in [Tests](#tests) and the [Execution checkpoint](#execution-checkpoint). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
 
 ---
 
@@ -330,11 +330,11 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Verified results
 
-N11 boundary regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+N12 boundary regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 156 passed, 4 skipped, 3 warnings |
+| Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests (`npm test`) | 23 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
@@ -345,6 +345,8 @@ N11 boundary regression was verified on the current tree with Chrome Playwright,
 | `outfit_saves` row count before and after verification | `4` and `4` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
+
+Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent tests skip unless the relevant `ORVYNE_LIVE_WYA_EMAIL`, `ORVYNE_LIVE_WYA_PASSWORD`, `ORVYNE_LIVE_TRYON_USER_ID`, `ORVYNE_LIVE_TRYON_GARMENT_URL`, `ORVYNE_LIVE_VELARIS_PROMPT`, `ORVYNE_LIVE_GATEWAY_EMAIL` and `ORVYNE_LIVE_GATEWAY_PASSWORD` values are provided. A skipped live test is never counted as live verification. With `ORVYNE_LIVE_SMOKE=1` and no credentials in this environment, the optional suite reported `1 passed, 7 skipped`; the passing check was BATISSE health reachability, not live generation.
 
 ---
 
@@ -387,14 +389,23 @@ WYA-dependent checks skip or report an honest failure when WYA is not linked or 
 - Remaining tasks in N11: none.
 - Next milestone: N12 live downstream integration validation.
 
+### N12 — Live downstream integration validation: COMPLETE
+
+- Implementation: deterministic tests now cover WYA register/login paths, wardrobe item fields and stored-token propagation, TryOn request/response contracts and blank-URL rejection, VELARIS design generation/retrieval shapes, timeout/status mapping and unavailable-service handling. The gateway now rejects non-list WYA wardrobes, malformed TryOn preview responses, blank TryOn image URLs and invalid VELARIS design payloads instead of returning them as success. The optional live suite verifies only services and credentials that are actually present and skips everything else.
+- Files changed: `ar-vr/backend/app/services/wya_service.py`, `ar-vr/backend/app/services/tryon_service.py`, `ar-vr/backend/app/main.py`, `ar-vr/tests/test_downstream_contracts.py`, `ar-vr/tests/test_downstream_integration.py`, `ar-vr/tests/test_live_integration_smoke.py`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: targeted downstream suite; full backend pytest; frontend typecheck/unit/build; full Chrome Playwright suite; `ORVYNE_LIVE_SMOKE=1 PYTHONPATH=backend python3 -m pytest -q tests/test_live_integration_smoke.py`.
+- Exact results: targeted downstream suite `92 passed, 8 skipped`; full backend `166 passed, 8 skipped, 3 warnings`; frontend typecheck passed, unit tests `23 passed`, build passed with the existing large-chunk warning; full Playwright `89 passed, 5 skipped`; optional live smoke with no credentials `1 passed, 7 skipped`; gateway/BATISSE/docs HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; `outfit_saves` count `4` before and after verification.
+- Known limitations: live WYA, TryOn and VELARIS functionality remains unverified because those services were unreachable and no credentials were provided; mocked contract tests prove gateway behaviour, not downstream correctness.
+- Remaining tasks in N12: none; rerun optional live probes when credentials and services are available.
+- Next milestone: N13 immersive world and visual experience.
+
 ---
 
 ## Roadmap
 
-1. N.4 through N11 are complete; final verification is recorded above.
-2. Complete N12 deterministic and optional live downstream integration validation.
-3. Continue with N13 immersive world work, then N14 Luna, N15 WebXR readiness, N16 performance and N17 end-to-end journeys.
-4. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
+1. N.4 through N12 are complete; final verification is recorded above.
+2. Continue with N13 immersive world work, then N14 Luna, N15 WebXR readiness, N16 performance and N17 end-to-end journeys.
+3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---
 

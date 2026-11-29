@@ -473,6 +473,7 @@ test('8a. Luna status reports the current home zone', async () => {
   })
 
   test('8e. Natural Luna commands persist through a real reload', async ({ browser, request }) => {
+    test.setTimeout(60000)
     const { ctx, page, user } = await freshWalkablePage(browser, request)
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))

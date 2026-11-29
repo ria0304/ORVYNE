@@ -350,23 +350,25 @@ PYTHONPATH=backend python3 -m pytest -q
 
 The complete-look backend tests use a temporary SQLite database per test and do not touch `arvr_integration.db`.
 
-Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable.
+Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable. `.github/workflows/ci.yml` runs backend tests, frontend typecheck/unit/build and full Playwright on push and pull requests, starting the gateway and BATISSE locally; it does not start or claim live WYA, TryOn or VELARIS services.
 
 ### Current integrated-world results
 
-The final clean regression was run after N25 configurable Luna chat was implemented and verified. Earlier milestone tables below remain historical and are not results for the current tree.
+The final clean regression was run after N26 inventory/crafting hardening was implemented and verified. Earlier milestone tables below remain historical and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop with hardened server-authoritative validation, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 199 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 202 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests (`npm test`) | 95 passed (20 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
 | Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
 | Targeted Playwright suites | Luna chat `2 passed`; avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
+| Targeted crafting backend suite | 10 passed |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
+| CI workflow | `.github/workflows/ci.yml` added for backend, frontend and Playwright jobs |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 
@@ -549,14 +551,24 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Exact results: frontend typecheck passed; Vitest `95 passed` (20 files); build passed with the existing large-chunk warning (`BatissePage-qfejzHin.js` `180.75 kB │ gzip: 55.31 kB`, `three-CCgiAPbj.js` `674.87 kB │ gzip: 169.25 kB`); full backend `199 passed, 8 skipped, 3 warnings`; targeted Luna chat backend `8 passed`; targeted Luna chat Playwright `2 passed`; targeted Luna controller regressions `4 passed`; final full Playwright `118 tests`, `113 passed, 5 skipped` in `11.4m`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
 - Known limitations: live chat still depends on WYA being reachable; with WYA down the gateway returns an honest error rather than falling back to fixtures. Mock mode is deterministic and labelled; it is not an LLM and does not generate free-form answers. There is no conversation history, streaming, voice input, standalone OpenRouter/Luna-stylist provider wiring or live Luna smoke credential gate. The frontend transcript and in-world feedback identify the source but do not replace a full chat history model. No headset or frame-time benchmark was captured.
 - Remaining tasks in N25: none.
-- Next milestone: remaining inventory/crafting defect hardening, CI and broader production-readiness checks.
+- Next milestone: N26 inventory/crafting hardening.
+
+### N26 — Inventory/crafting defect hardening: COMPLETE
+
+- Implementation: gathering and crafting now flush the player's current position before server-authoritative distance validation, so moving to a node or station and interacting immediately no longer depends on the two-second persistence tick. Each open station now carries the exact synced `station_id`; starting a job must use that station, and the crafting workspace only shows that station's jobs instead of mixing jobs from every station of the same kind. Completed and cancelled jobs remain visible in a `Crafting history` section of the active station workspace. Collection replays now return the single affected node in the same shape as a fresh collection instead of an array of all nodes. Cancellation and completion simulate the full inventory mutation on a copy and commit only when every refund input or crafted output fits, preventing partial refunds and partial output writes across multiple item types or a single shared free slot.
+- Files changed: `ar-vr/backend/app/crafting_service.py`, `ar-vr/tests/test_crafting.py`, `ar-vr/frontend/src/hooks/useHUD.ts`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/src/components/CraftingWorkspace.tsx`, `ar-vr/frontend/tests/e2e/crafting.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: targeted and full backend pytest; frontend typecheck, Vitest and production build; targeted crafting Playwright; full Chrome Playwright suite with `--workers=2`.
+- Exact results: frontend typecheck passed; Vitest `95 passed` (20 files); build passed with the existing large-chunk warning (`BatissePage-DGiaK3PJ.js` `181.16 kB │ gzip: 55.39 kB`, `three-CCgiAPbj.js` `674.87 kB │ gzip: 169.25 kB`); targeted crafting backend `10 passed`; full backend `202 passed, 8 skipped, 3 warnings`; targeted crafting Playwright `2 passed`; final full Playwright `118 tests`, `113 passed, 5 skipped` in `14.6m`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
+- Known limitations: the sandbox inventory still exposes starter furniture and material entries in the manual catalog, so catalog spawning of gathered or crafted-looking items remains a sandbox affordance rather than a provenance-gated store. Station sync is additive and stale station rows are not pruned after furniture removal. There is no headset test, no measured frame-time benchmark, and live WYA/TryOn/VELARIS generation remains unverified while those services are unreachable.
+- Remaining tasks in N26: none.
+- Next milestone: broader production-readiness checks; the GitHub Actions CI workflow was added after this regression run.
 
 ---
 
 ## Roadmap
 
-1. Development continues as one integrated product; recorded N.4–N25 sections are history, not permission to pause at a milestone boundary.
-2. Keep the complete backend, unit, typecheck, production build and browser suites green as implementation continues.
+1. Development continues as one integrated product; recorded N.4–N26 sections are history, not permission to pause at a milestone boundary.
+2. Keep CI, the complete backend suite, unit tests, typecheck, production build and browser suites green as implementation continues.
 3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---

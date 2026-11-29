@@ -238,23 +238,25 @@ From `ar-vr`:
 PYTHONPATH=backend python3 -m pytest -q
 ```
 
-Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
+Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite. The repository CI workflow at `.github/workflows/ci.yml` runs backend tests, frontend typecheck/unit/build and full Playwright on push and pull requests, starting the gateway and BATISSE locally without claiming live WYA, TryOn or VELARIS services.
 
 ### Current integrated-world results
 
-The final clean regression was run after N25 configurable Luna chat was implemented and verified. The boundary sections below record earlier tree states and are not results for the current tree.
+The final clean regression was run after N26 inventory/crafting hardening was implemented and verified. The boundary sections below record earlier tree states and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the hardened N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 199 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 202 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests | 95 passed (20 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
 | Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
 | Targeted Playwright suites | Luna chat `2 passed`; avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
+| Targeted crafting backend suite | 10 passed |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
+| CI workflow | `.github/workflows/ci.yml` added for backend, frontend and Playwright jobs |
 
 ### N14 Boundary Results
 
@@ -434,6 +436,20 @@ N24 adds authenticated per-user equipped clothing and jewellery slots with safe 
 
 N25 adds `LUNA_CHAT_MODE=mock|live`, `LUNA_LIVE_PROVIDER=wya`, `LUNA_MOCK_FIXTURE_PATH` and `LUNA_CHAT_TIMEOUT_SECONDS`; an authenticated capability endpoint; explicit `mode`, `source`, `intent`, `fixture_id` and `warnings` on chat replies; deterministic fixtures; message-based intent classification; a labelled `/luna` transcript with structured data; and in-world free-text routing to the configured provider. Live mode preserves real WYA errors and never falls back to fixtures. It does not claim an LLM, conversation history, standalone OpenRouter/Luna-stylist wiring, live generation while WYA is unreachable, a headset benchmark or a measured frame-time improvement.
 
+### N26 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 202 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 95 passed (20 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted crafting backend suite | 10 passed |
+| Targeted crafting Playwright suite | 2 passed |
+| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
+
+N26 makes gathering and crafting await a position flush before distance validation, carries the exact synced `station_id` into each job and workspace, scopes workspace jobs and history to the active station, preserves completed/cancelled jobs in `Crafting history`, returns a single node from collection replays, and refuses partial refunds or partial crafted-output writes by simulating the full inventory mutation before committing. It does not gate the sandbox catalog by provenance, prune stale additive station rows after furniture deletion, claim a headset benchmark or a measured frame-time improvement, or claim live WYA/TryOn/VELARIS generation while those services are unreachable.
+
 ## Architecture
 
 ```text
@@ -447,10 +463,12 @@ Gateway (FastAPI :8001)
    ├── /api/velaris/mesh   → gateway parametric GLB builder
    ├── /api/luna/chat      → configured WYA Luna router or deterministic fixtures
    ├── /api/luna/capabilities → configured chat mode and provider
-   ├── /api/navigation/*   → coordination DB
-   ├── /api/furniture/*    → coordination DB
-   ├── /api/integrate/*    → coordination DB
-   └── /api/health         → downstream readiness
+    ├── /api/navigation/*   → coordination DB
+    ├── /api/furniture/*    → coordination DB
+    ├── /api/crafting/*     → coordination DB
+    ├── /api/identity/outfit* → authenticated outfit metadata
+    ├── /api/integrate/*    → coordination DB
+    └── /api/health         → downstream readiness
 ```
 
 ## Troubleshooting

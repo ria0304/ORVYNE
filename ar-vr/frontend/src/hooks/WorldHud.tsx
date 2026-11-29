@@ -539,7 +539,7 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
             onChange={e => onChange({ ...settings, sensitivity: Number(e.target.value) })} />
         </label>
         <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>
-          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · O world · P creations · F3 coordinates · F5 perspective · Esc pause
+          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · O world · P creations · G gallery · F3 coordinates · F5 perspective · Esc pause
         </p>
         <div style={{ display: 'flex', gap: 8 }}>
           <button style={btn} onClick={onResume}>Resume</button>

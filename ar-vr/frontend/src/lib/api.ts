@@ -97,6 +97,26 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   return parseSuccess<T>(await res.text(), res.status, res.statusText)
 }
 
+export async function apiBlob(path: string): Promise<Blob> {
+  const headers = new Headers({ Accept: 'image/png' })
+  const token = getToken()
+  if (token) headers.set('Authorization', `Bearer ${token}`)
+  let res: Response
+  try {
+    res = await fetch(`${BASE_URL}${path}`, { headers })
+  } catch (e) {
+    throw new ApiError(0, e instanceof Error ? `Network error: ${e.message}` : 'Network error')
+  }
+  if (!res.ok) {
+    if (res.status === 401 && token) {
+      clearToken()
+      globalThis.dispatchEvent?.(new Event(SIGNED_OUT_EVENT))
+    }
+    throw new ApiError(res.status, await errorMessage(res))
+  }
+  return res.blob()
+}
+
 export const qs = (params: Record<string, string | number | undefined | null>): string => {
   const sp = new URLSearchParams()
   for (const [k, v] of Object.entries(params)) {

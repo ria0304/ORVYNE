@@ -59,6 +59,8 @@ export interface ThreeViewerProps {
   onPickWardrobe?: (itemId: string | null) => void
   /** A furniture item (userData.furnitureId) was pointed at in VR or clicked; null = clicked elsewhere. */
   onPickFurniture?: (itemId: string | null) => void
+  /** Receives a synchronous PNG capture function once the renderer exists. */
+  onCaptureReady?: (capture: (() => string | null) | null) => void
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -203,6 +205,14 @@ export function ThreeViewer(props: ThreeViewerProps) {
     mount.appendChild(renderer.domElement)
     const canvas = renderer.domElement
     rendererRef.current = renderer
+    live.current.onCaptureReady?.(() => {
+      try {
+        renderer.render(scene, camera)
+        return canvas.toDataURL('image/png')
+      } catch {
+        return null
+      }
+    })
 
     // ── WebXR: the camera rides on a rig we move; controllers point and pick ──
     renderer.xr.enabled = true
@@ -529,6 +539,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       controllerCleanups.forEach(dispose => dispose())
       controllers.forEach(c => rig.remove(c))
       scene.remove(rig)
+      live.current.onCaptureReady?.(null)
       rendererRef.current = null
       resizeObserver.disconnect()
       canvas.removeEventListener('click', onClick)

@@ -90,11 +90,13 @@ DEFAULT_MODEL_CHAIN = [
 ASSETS_DIR = os.getenv("ASSETS_DIR", str(__file__.replace("/config.py", "/assets")))
 MODELS_DIR = os.getenv("MODELS_DIR", str(__file__.replace("/config.py", "/assets/models")))
 TEXTURES_DIR = os.getenv("TEXTURES_DIR", str(__file__.replace("/config.py", "/assets/textures")))
+CAPTURES_DIR = os.getenv("CAPTURES_DIR", os.path.join(ASSETS_DIR, "captures"))
 
 # Ensure directories exist
 os.makedirs(ASSETS_DIR, exist_ok=True)
 os.makedirs(MODELS_DIR, exist_ok=True)
 os.makedirs(TEXTURES_DIR, exist_ok=True)
+os.makedirs(CAPTURES_DIR, exist_ok=True)
 
 
 def ensure_dirs():
@@ -102,3 +104,4 @@ def ensure_dirs():
     os.makedirs(ASSETS_DIR, exist_ok=True)
     os.makedirs(MODELS_DIR, exist_ok=True)
     os.makedirs(TEXTURES_DIR, exist_ok=True)
+    os.makedirs(CAPTURES_DIR, exist_ok=True)

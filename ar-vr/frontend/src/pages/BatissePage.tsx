@@ -9,6 +9,7 @@ import {
   normalizeCollectionPayload, normalizeCollectionSummary, snapshotCollection,
   type CollectionSummary, type PendingCollectionAction,
 } from '../lib/collections'
+import { captureViewpoint, normalizeCaptureName, normalizeCaptureSummary, type CaptureSummary } from '../lib/captures'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { markRoomVisited, nextRoomToExplore, normaliseVisitedRooms } from '../lib/exploration'
 import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE } from '../lib/inventory'
@@ -32,6 +33,7 @@ import {
 } from '../lib/scene'
 import { Card, buttonStyle } from '../components/ui'
 import { CreationsPanel } from '../components/CreationsPanel'
+import { GalleryPanel } from '../components/GalleryPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { LunaHUD } from '../components/LunaHUD'
@@ -268,6 +270,11 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [collectionsBusy, setCollectionsBusy] = useState(false)
   const [collectionsError, setCollectionsError] = useState<string | null>(null)
   const [pendingCollection, setPendingCollection] = useState<PendingCollectionAction | null>(null)
+  const [captures, setCaptures] = useState<CaptureSummary[]>([])
+  const [captureName, setCaptureName] = useState('')
+  const [capturesBusy, setCapturesBusy] = useState(false)
+  const [capturesError, setCapturesError] = useState<string | null>(null)
+  const [pendingCaptureDelete, setPendingCaptureDelete] = useState<string | null>(null)
   const [lunaAuto, setLunaAuto] = useState(true)
 
   // The controller is the single source of truth for Luna, including the in-world robot.
@@ -277,6 +284,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
   const hud = useHUD()
   const playerRef = useRef(createPlayer())
+  const captureViewerRef = useRef<(() => string | null) | null>(null)
   const modelRef = useRef<THREE.Object3D | null>(null)
   const furnitureRef = useRef<FurnitureItem[]>([])
   const furnitureBusyRef = useRef(false)
@@ -522,6 +530,72 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     if (hud.panel !== 'creations') return
     void loadCollections()
   }, [hud.panel, loadCollections])
+
+  const loadCaptures = useCallback(async () => {
+    setCapturesBusy(true)
+    setCapturesError(null)
+    try {
+      const data = await api<{ captures?: unknown[] }>('/api/captures')
+      setCaptures((data?.captures ?? []).map(normalizeCaptureSummary).filter((item): item is CaptureSummary => !!item))
+    } catch (e) {
+      setCapturesError(`Gallery could not be loaded: ${errText(e)}`)
+    } finally {
+      setCapturesBusy(false)
+    }
+  }, [])
+
+  const saveCapture = useCallback(async () => {
+    const capture = captureViewerRef.current
+    if (!capture || capturesBusy) return
+    setCapturesBusy(true)
+    setCapturesError(null)
+    try {
+      const dataUrl = capture()
+      if (!dataUrl || !dataUrl.startsWith('data:image/png;base64,') || dataUrl.length > 3_000_000) {
+        throw new Error('The 3D view could not be captured')
+      }
+      const name = normalizeCaptureName(captureName, `View in ${currentRoom || 'your home'}`)
+      await api('/api/captures', {
+        method: 'POST',
+        body: JSON.stringify({
+          name,
+          room_id: currentRoom,
+          data_url: dataUrl,
+          viewpoint: captureViewpoint({
+            mode, perspective, roomId: currentRoom, position: playerRef.current.position,
+          }),
+        }),
+      })
+      setCaptureName('')
+      await loadCaptures()
+      toast(`Captured: ${name}`)
+    } catch (e) {
+      setCapturesError(`Capture could not be saved: ${errText(e)}`)
+    } finally {
+      setCapturesBusy(false)
+    }
+  }, [captureName, capturesBusy, currentRoom, loadCaptures, mode, perspective, toast])
+
+  const confirmCaptureDeletion = useCallback(async () => {
+    if (!pendingCaptureDelete || capturesBusy) return
+    setCapturesBusy(true)
+    setCapturesError(null)
+    try {
+      await api(`/api/captures/${encodeURIComponent(pendingCaptureDelete)}`, { method: 'DELETE' })
+      await loadCaptures()
+      setPendingCaptureDelete(null)
+      toast('Capture deleted')
+    } catch (e) {
+      setCapturesError(`Capture could not be deleted: ${errText(e)}`)
+    } finally {
+      setCapturesBusy(false)
+    }
+  }, [capturesBusy, loadCaptures, pendingCaptureDelete, toast])
+
+  useEffect(() => {
+    if (hud.panel !== 'gallery') return
+    void loadCaptures()
+  }, [hud.panel, loadCaptures])
 
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
@@ -1552,6 +1626,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     onCollections: hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'creations')
       ? undefined
       : () => hud.togglePanel('creations'),
+    onGallery: hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'gallery')
+      ? undefined
+      : () => hud.togglePanel('gallery'),
     onCoords: hud.isBlocked ? undefined : hud.toggleCoords,
     onEscape: handleEscape,
   }, { blocked: hud.isBlocked })
@@ -1616,6 +1693,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         <button style={chip(false)} onClick={() => hud.togglePanel('creations')} aria-label="Open saved creations">
           Creations (P)
         </button>
+        <button style={chip(false)} onClick={() => hud.togglePanel('gallery')} aria-label="Open saved gallery">
+          Gallery (G)
+        </button>
         <select
           value={weather}
           onChange={e => changeWeather(e.target.value as Weather)}
@@ -1666,6 +1746,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             onHourChange={onHourChange}
             onPickWardrobe={selectGarment}
             onPickFurniture={pickFurniture}
+            onCaptureReady={capture => { captureViewerRef.current = capture }}
           />
         )}
         {placementMode && placementStatus && (
@@ -1758,6 +1839,22 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                 onRequestDelete={id => setPendingCollection({ collection_id: id, action: 'delete' })}
                 onConfirm={() => void confirmPendingCollection()}
                 onCancel={() => setPendingCollection(null)}
+                onClose={hud.closePanel}
+              />
+            )}
+            {hud.panel === 'gallery' && (
+              <GalleryPanel
+                captures={captures}
+                name={captureName}
+                busy={capturesBusy}
+                error={capturesError}
+                pendingDelete={pendingCaptureDelete}
+                canCapture={!!captureViewerRef.current}
+                onNameChange={setCaptureName}
+                onCapture={() => void saveCapture()}
+                onRequestDelete={setPendingCaptureDelete}
+                onConfirmDelete={() => void confirmCaptureDeletion()}
+                onCancelDelete={() => setPendingCaptureDelete(null)}
                 onClose={hud.closePanel}
               />
             )}

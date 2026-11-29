@@ -254,6 +254,24 @@ class DesignCollections(Base):
     __table_args__ = (Index("ux_design_collection_user_id", "user_id", "collection_id", unique=True),)
 
 
+class Captures(Base):
+    """A private PNG capture of one user's world."""
+
+    __tablename__ = "captures"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    capture_id = Column(String(120), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    room_id = Column(String(120), nullable=True)
+    filename = Column(String(120), nullable=False)
+    byte_size = Column(Integer, nullable=False, default=0)
+    viewpoint = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_capture_user_id", "user_id", "capture_id", unique=True),)
+
+
 # ── Player state (navigation persistence) ─────────────────────────────────────
 
 class PlayerState(Base):

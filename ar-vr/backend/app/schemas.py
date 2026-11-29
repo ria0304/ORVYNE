@@ -195,6 +195,15 @@ class DesignCollectionSaveBody(BaseModel):
     payload: DesignCollectionPayload
 
 
+class CaptureSaveBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(min_length=1, max_length=120)
+    room_id: Optional[str] = Field(default=None, max_length=120)
+    data_url: str = Field(min_length=100, max_length=3_000_000)
+    viewpoint: dict[str, Any] = Field(default_factory=dict, max_length=24)
+
+
 class IntegrationHealth(BaseModel):
     """Health check response for the integration service."""
     status: str = "ok"

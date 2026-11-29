@@ -9,6 +9,8 @@ layer coordinates API communication without merging databases or business logic.
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import math
@@ -24,7 +26,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 
@@ -35,6 +37,7 @@ from .schemas import (
     CompleteLookEnvelope,
     CompleteLookItem,
     CompleteLookListResponse,
+    CaptureSaveBody,
     CompleteLookSaveBody,
     DesignCollectionPayload,
     DesignCollectionSaveBody,
@@ -1324,6 +1327,151 @@ def collection_restore(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to restore collection: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+# ── Personal world captures ────────────────────────────────────────────────────
+
+def _capture_safe_user(user_id: str) -> str:
+    safe = "".join(ch for ch in user_id if ch.isalnum() or ch in "-_")[:64]
+    return safe or "unknown"
+
+
+def _capture_user_dir(user_id: str) -> str:
+    path = os.path.join(config.CAPTURES_DIR, _capture_safe_user(user_id))
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def _capture_summary(row: Any) -> Dict[str, Any]:
+    return {
+        "capture_id": row.capture_id,
+        "name": row.name,
+        "room_id": row.room_id,
+        "byte_size": row.byte_size,
+        "viewpoint": row.viewpoint or {},
+        "image_url": f"/api/captures/{row.capture_id}/image",
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+    }
+
+
+@app.get(
+    "/api/captures",
+    tags=["captures"],
+    summary="List the signed-in user's private world captures",
+)
+def captures_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.Captures) \
+            .filter_by(user_id=auth_user_id) \
+            .order_by(database.Captures.created_at.desc()) \
+            .all()
+        return {"success": True, "captures": [_capture_summary(row) for row in rows]}
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/captures",
+    tags=["captures"],
+    summary="Save a PNG capture of the signed-in user's current world view",
+)
+def capture_save(
+    capture: CaptureSaveBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    prefix = "data:image/png;base64,"
+    if not capture.data_url.startswith(prefix):
+        raise HTTPException(status_code=422, detail="Capture must be a PNG data URL")
+    try:
+        png = base64.b64decode(capture.data_url[len(prefix):], validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="Capture image data is invalid")
+    if len(png) < 100 or len(png) > 2_000_000:
+        raise HTTPException(status_code=422, detail="Capture image must be a PNG under 2 MB")
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise HTTPException(status_code=422, detail="Capture image is not a PNG")
+
+    cid = uuid.uuid4().hex
+    filename = f"{cid}.png"
+    path = os.path.join(_capture_user_dir(auth_user_id), filename)
+    db = database.get_db_session()
+    try:
+        with open(path, "wb") as handle:
+            handle.write(png)
+        row = database.Captures(
+            user_id=auth_user_id,
+            capture_id=cid,
+            name=capture.name.strip(),
+            room_id=(capture.room_id or "").strip() or None,
+            filename=filename,
+            byte_size=len(png),
+            viewpoint=capture.viewpoint,
+        )
+        db.add(row)
+        db.commit()
+        return {"success": True, **_capture_summary(row)}
+    except Exception as e:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save capture: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.get(
+    "/api/captures/{capture_id}/image",
+    tags=["captures"],
+    summary="Stream one private world capture PNG",
+)
+def capture_image(
+    capture_id: str,
+    auth_user_id: str = Depends(get_current_user),
+):
+    db = database.get_db_session()
+    try:
+        row = db.query(database.Captures).filter_by(
+            user_id=auth_user_id, capture_id=capture_id
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Capture not found")
+        path = os.path.join(_capture_user_dir(auth_user_id), row.filename)
+        if not os.path.isfile(path):
+            raise HTTPException(status_code=404, detail="Capture image is missing")
+        return FileResponse(path, media_type="image/png", filename=f"{row.name or 'capture'}.png")
+    finally:
+        db.close()
+
+
+@app.delete(
+    "/api/captures/{capture_id}",
+    tags=["captures"],
+    summary="Delete one of the signed-in user's world captures",
+)
+def capture_delete(
+    capture_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.Captures).filter_by(
+            user_id=auth_user_id, capture_id=capture_id
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Capture not found")
+        path = os.path.join(_capture_user_dir(auth_user_id), row.filename)
+        db.delete(row)
+        db.commit()
+        try:
+            os.remove(path)
+        except OSError:
+            logger.warning("Capture metadata deleted but image file was missing: %s", path)
+        return {"success": True, "capture_id": capture_id}
     finally:
         db.close()
 

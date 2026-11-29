@@ -4,6 +4,7 @@ Downstream projects are replaced with mocks at the adapter boundary so these
 tests assert the gateway's own behaviour (what it links, stores, forwards and
 returns). They are NOT proof that WYA/TryOn/BATISSE work live.
 """
+import base64
 import time
 import uuid
 from unittest.mock import AsyncMock, patch
@@ -440,6 +441,39 @@ def test_design_collections_are_private_and_restore_atomically():
         "name": "Bad", "payload": {**saved, "furniture": [{**saved["furniture"][0], "furniture_type": "lava"}]},
     })
     assert invalid.status_code == 422
+
+
+def test_world_captures_are_private_and_deletable():
+    with Downstream():
+        _, _, ra = _register()
+        _, _, rb = _register()
+    ha, hb = _auth(ra.json()["access_token"]), _auth(rb.json()["access_token"])
+    png = b"\x89PNG\r\n\x1a\n" + b"\0" * 220
+    data_url = "data:image/png;base64," + base64.b64encode(png).decode()
+
+    created = client.post("/api/captures", headers=ha, json={
+        "name": "Living room", "room_id": "room-a", "data_url": data_url,
+        "viewpoint": {"mode": "walk", "position": {"x": 1, "y": 0, "z": 2}},
+    })
+    assert created.status_code == 200
+    capture_id = created.json()["capture_id"]
+    assert created.json()["byte_size"] == len(png)
+    assert created.json()["image_url"] == f"/api/captures/{capture_id}/image"
+
+    listing = client.get("/api/captures", headers=ha).json()["captures"]
+    assert [item["name"] for item in listing] == ["Living room"]
+    assert client.get("/api/captures", headers=hb).json()["captures"] == []
+    image = client.get(f"/api/captures/{capture_id}/image", headers=ha)
+    assert image.status_code == 200 and image.headers["content-type"].startswith("image/png")
+    assert image.content.startswith(b"\x89PNG")
+    assert client.get(f"/api/captures/{capture_id}/image", headers=hb).status_code == 404
+    assert client.delete(f"/api/captures/{capture_id}", headers=hb).status_code == 404
+
+    invalid = client.post("/api/captures", headers=ha, json={"name": "Bad", "data_url": "data:text/plain,hello"})
+    assert invalid.status_code == 422
+    assert client.delete(f"/api/captures/{capture_id}", headers=ha).status_code == 200
+    assert client.get("/api/captures", headers=ha).json()["captures"] == []
+    assert client.get(f"/api/captures/{capture_id}/image", headers=ha).status_code == 404
 
 
 def test_scale_from_longest_wall_uses_the_longest_wall():

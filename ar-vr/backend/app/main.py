@@ -15,12 +15,13 @@ import json
 import logging
 import math
 import os
+import re
 import time
 import uuid
 import jwt  # PyJWT for token validation
 from datetime import datetime, timezone
 from typing import Any, Dict, Generator
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
@@ -28,8 +29,8 @@ from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Upload
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import func, text
 
 from . import config
 from . import database  # noqa: F401
@@ -203,13 +204,19 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError) 
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    import time
     client_ip_var.set(request.client.host if request.client else None)
+    supplied_id = request.headers.get("X-Request-Id", "")
+    request_id = supplied_id if supplied_id and len(supplied_id) <= 64 and all(
+        ch.isalnum() or ch in "-_" for ch in supplied_id
+    ) else uuid.uuid4().hex
+    request.state.request_id = request_id
     start = time.perf_counter()
     response = await call_next(request)
     duration_ms = (time.perf_counter() - start) * 1000
+    response.headers.setdefault("X-Request-Id", request_id)
     logger.info(
-        "%s %s → %s (%.1fms)",
+        "[%s] %s %s → %s (%.1fms)",
+        request_id,
         request.method,
         request.url.path,
         response.status_code,
@@ -221,10 +228,16 @@ async def log_requests(request: Request, call_next):
 # ── Health Check ───────────────────────────────────────────────────────────────
 
 @app.get("/api/health", response_model=IntegrationHealth, tags=["meta"])
-async def health() -> IntegrationHealth:
-    """Integration service health check with downstream service status."""
+async def health(strict: bool = False) -> IntegrationHealth:
+    """Integration service health with an explicit database probe and downstream readiness."""
     db = database.get_db_session()
     try:
+        try:
+            db.execute(text("SELECT 1"))
+            database_status = "ok"
+        except Exception:
+            database_status = "unavailable"
+
         services: Dict[str, str] = {}
 
         # Check BATISSE
@@ -258,8 +271,22 @@ async def health() -> IntegrationHealth:
         db.close()
 
     up = sum(1 for v in services.values() if v == "ok")
-    overall = "ok" if up == len(services) else ("down" if up == 0 else "degraded")
-    return IntegrationHealth(status=overall, gateway="ok", services=services, version=config.APP_VERSION)
+    if database_status != "ok":
+        overall = "down" if up == 0 else "degraded"
+        gateway_status = "unavailable"
+    else:
+        overall = "ok" if up == len(services) else ("down" if up == 0 else "degraded")
+        gateway_status = "ok"
+    body = IntegrationHealth(
+        status=overall,
+        gateway=gateway_status,
+        database=database_status,
+        services=services,
+        version=config.APP_VERSION,
+    )
+    if strict and overall != "ok":
+        return JSONResponse(status_code=503, content=body.model_dump())
+    return body
 
 
 # ── Downstream error mapping ──────────────────────────────────────────────────
@@ -810,17 +837,50 @@ def wardrobe_garment_model(item_id: str, auth_user_id: str = Depends(get_current
         path = os.path.join(_garment_user_dir(auth_user_id), row.filename)
         if not os.path.isfile(path):
             raise HTTPException(status_code=404, detail="Garment representation is missing")
-        return FileResponse(path, media_type="model/gltf-binary", filename=f"{row.item_id}.glb")
+        return FileResponse(
+            path,
+            media_type="model/gltf-binary",
+            filename=f"{row.item_id}.glb",
+            headers={"Cache-Control": "no-store, private", "Vary": "Authorization"},
+        )
     finally:
         db.close()
 
 
 # ── TryOn — Virtual fitting room ──────────────────────────────────────────────
 
+_TRYON_STATIC_PREFIXES = ("/static/cutouts/", "/static/uploads/", "/static/warped/")
+_TRYON_ASSET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+
+
+def validate_tryon_garment_url(value: str) -> str:
+    """Reject static URLs that could resolve outside TryOn's asset directories."""
+    url = value.strip()
+    if not url:
+        raise ValueError("garment_image_url must not be empty")
+    parsed = urlparse(url)
+    if parsed.scheme and parsed.scheme not in ("http", "https"):
+        raise ValueError("garment_image_url must be an http(s) URL or a local static path")
+    for prefix in _TRYON_STATIC_PREFIXES:
+        if prefix not in parsed.path:
+            continue
+        if parsed.query or parsed.fragment:
+            raise ValueError("garment_image_url must not contain a query or fragment")
+        name = parsed.path.split(prefix, 1)[1]
+        if not _TRYON_ASSET_NAME.fullmatch(name):
+            raise ValueError("garment_image_url must name a single file inside TryOn's static directory")
+    return url
+
+
 class TryOnBody(BaseModel):
     garment_image_url: str = Field(min_length=1, max_length=2000)
     avatar: str = "feminine"        # feminine | masculine | neutral
     category: str = "top"           # top | dress | jacket | bottom
+
+    @field_validator("garment_image_url")
+    @classmethod
+    def _validate_garment_url(cls, value: str) -> str:
+        return validate_tryon_garment_url(value)
 
 
 @app.post("/api/tryon/generate", tags=["tryon"], summary="Generate an image-based try-on preview")
@@ -1680,7 +1740,12 @@ def capture_image(
         path = os.path.join(_capture_user_dir(auth_user_id), row.filename)
         if not os.path.isfile(path):
             raise HTTPException(status_code=404, detail="Capture image is missing")
-        return FileResponse(path, media_type="image/png", filename=f"{row.name or 'capture'}.png")
+        return FileResponse(
+            path,
+            media_type="image/png",
+            filename=f"{row.name or 'capture'}.png",
+            headers={"Cache-Control": "no-store, private", "Vary": "Authorization"},
+        )
     finally:
         db.close()
 

@@ -1904,6 +1904,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             }}
             onPortalCrossing={handlePortalCrossing}
             weather={weather}
+            initialTimeOfDay={worldHour}
+            season={season}
+            wind={wind}
             lunaExpression={lunaState.currentExpression}
             lunaFollowing={lunaState.isFollowing}
             lunaBattery={lunaState.battery}

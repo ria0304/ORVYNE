@@ -24,7 +24,7 @@ import os
 import re
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
@@ -40,6 +40,8 @@ from .services.wya_service import get_wya_service
 logger = logging.getLogger(__name__)
 
 TOKEN_TTL_SECONDS = int(os.getenv("ORVYNE_TOKEN_TTL_SECONDS", str(12 * 3600)))
+WYA_TOKEN_FALLBACK_TTL_SECONDS = int(os.getenv("WYA_TOKEN_FALLBACK_TTL_SECONDS", str(3600)))
+WYA_TOKEN_SKEW_SECONDS = 30
 _PBKDF2_ITERATIONS = 260_000
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
@@ -117,12 +119,16 @@ def _upsert_link(db, user_id: str, service: str, **fields: Any) -> None:
     db.commit()
 
 
-def _token_expiry(token: str) -> Optional[datetime]:
+def _token_expiry(token: str) -> datetime:
+    """Conservative expiry for a WYA JWT; missing/invalid exp gets a bounded TTL."""
+    fallback = datetime.now(timezone.utc) + timedelta(seconds=WYA_TOKEN_FALLBACK_TTL_SECONDS)
     try:
         exp = jwt.decode(token, options={"verify_signature": False}).get("exp")
-        return datetime.fromtimestamp(exp, tz=timezone.utc) if exp else None
+        if isinstance(exp, bool) or not isinstance(exp, (int, float)):
+            return fallback
+        return datetime.fromtimestamp(exp, tz=timezone.utc)
     except Exception:
-        return None
+        return fallback
 
 
 def _as_utc(value: Optional[datetime]) -> Optional[datetime]:
@@ -135,7 +141,9 @@ def _wya_token_valid(link) -> bool:
     if link is None or not link.token:
         return False
     expires = _as_utc(link.token_expires_at)
-    return expires is None or expires > datetime.now(timezone.utc)
+    if expires is None:
+        return False
+    return expires > datetime.now(timezone.utc) + timedelta(seconds=WYA_TOKEN_SKEW_SECONDS)
 
 
 def _classify(exc: Exception) -> str:

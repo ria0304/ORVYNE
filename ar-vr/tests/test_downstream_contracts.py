@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, main as main_module
+from app import config, database, main as main_module
 from app.services.batisse_service import BatisseService
 from app.services.tryon_service import TryOnService
 from app.services.velaris_service import VelarisService
@@ -179,8 +179,33 @@ def test_health_reports_mocked_downstream_states(monkeypatch, states, expected):
     body = response.json()
     assert body["status"] == expected
     assert body["gateway"] == "ok"
+    assert body["database"] == "ok"
     assert body["version"] == "9.9.9-test"
     assert set(body["services"]) == {"batisse", "wya", "tryon", "velaris"}
     assert body["services"] == {
         name: ("ok" if ok else "unreachable") for name, ok in states.items()
     }
+
+
+def test_health_strict_reports_database_failure(monkeypatch):
+    class BrokenSession:
+        def execute(self, _statement):
+            raise RuntimeError("database unavailable")
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(database, "get_db_session", lambda: BrokenSession(), raising=True)
+    for service in ("batisse", "wya", "tryon", "velaris"):
+        monkeypatch.setattr(main_module, f"get_{service}_service", lambda: _PingService(True), raising=True)
+
+    client = TestClient(main_module.app)
+    relaxed = client.get("/api/health")
+    assert relaxed.status_code == 200
+    assert relaxed.json()["database"] == "unavailable"
+    assert relaxed.json()["gateway"] == "unavailable"
+    assert relaxed.json()["status"] == "degraded"
+
+    strict = client.get("/api/health?strict=1")
+    assert strict.status_code == 503
+    assert strict.json()["database"] == "unavailable"

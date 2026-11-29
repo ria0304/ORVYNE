@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
+import { askLuna, getLunaCapabilities, lunaSourceLabel, type LunaCapabilities } from '../lib/lunaChat'
 import { Card, buttonStyle } from '../components/ui'
 import { AvatarCustomisation, type AvatarColors, type AvatarProps, type AvatarType } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
@@ -148,33 +149,98 @@ export function VelarisPage({ toast }: { toast: Notify }) {
   )
 }
 
+type LunaTurn = { id: number; role: 'user' | 'luna' | 'error'; text: string; source?: string; details?: string }
+
 export function LunaPage({ toast }: { toast: Notify }) {
   const [input, setInput] = useState('I need an outfit for a summer wedding')
-  const [reply, setReply] = useState<string | null>(null)
+  const [intent, setIntent] = useState('outfit-help')
+  const [capabilities, setCapabilities] = useState<LunaCapabilities | null>(null)
+  const [turns, setTurns] = useState<LunaTurn[]>([])
   const [busy, setBusy] = useState(false)
+  const turnId = useRef(0)
+
+  useEffect(() => {
+    let active = true
+    getLunaCapabilities()
+      .then(data => {
+        if (!active) return
+        setCapabilities(data)
+        setIntent(data.intents[0] ?? 'outfit-help')
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
 
   const ask = () => {
+    const message = input.trim()
+    if (!message || busy) return
+    const userId = ++turnId.current
     setBusy(true)
-    setReply(null)
-    api('/api/luna/chat', { method: 'POST', body: JSON.stringify({ message: input, intent: 'outfit-help' }) })
-      .then(data => setReply(data?.reply || 'Luna had no reply.'))
-      .catch(fail(toast, 'Luna chat failed'))
+    setInput('')
+    setTurns(previous => [...previous, { id: userId, role: 'user', text: message }])
+    askLuna(message, intent)
+      .then(data => {
+        const hasValue = (value: unknown) => value != null && (!Array.isArray(value) || value.length > 0)
+        const structured: Record<string, unknown> = {}
+        if (hasValue(data.outfits)) structured.outfits = data.outfits
+        if (hasValue(data.gap_analysis)) structured.gap_analysis = data.gap_analysis
+        const details = Object.keys(structured).length ? JSON.stringify(structured, null, 2) : undefined
+        setTurns(previous => [...previous, {
+          id: ++turnId.current,
+          role: 'luna',
+          text: data.reply || 'Luna had no reply.',
+          source: lunaSourceLabel(data.mode, data.source),
+          details,
+        }])
+      })
+      .catch((e: unknown) => {
+        fail(toast, 'Luna chat failed')(e)
+        setTurns(previous => [...previous, {
+          id: ++turnId.current,
+          role: 'error',
+          text: `Luna chat failed: ${e instanceof Error && e.message ? e.message : 'unknown error'}`,
+          source: 'Error',
+        }])
+      })
       .finally(() => setBusy(false))
   }
 
+  const sourceLabel = capabilities ? lunaSourceLabel(capabilities.mode, capabilities.source) : 'Checking Luna source…'
+
   return (
     <Card title="luna-stylist — AI Fashion Chatbot" color="#ec4899" description="Chat with Luna for style advice and outfit suggestions.">
-      <input
-        value={input}
-        onChange={e => setInput(e.target.value)}
-        onKeyDown={e => e.key === 'Enter' && !busy && ask()}
-        aria-label="Message for Luna"
-        style={{ width: '100%', boxSizing: 'border-box', padding: '0.7rem', borderRadius: 8, border: '1px solid #ec4899', background: '#0f172a', color: '#e0e7ff' }}
-      />
-      <button style={buttonStyle('#ec4899')} onClick={ask} disabled={busy}>
-        {busy ? 'Thinking…' : 'Ask Luna →'}
-      </button>
-      {reply && <p role="status" style={{ marginTop: '1rem', color: '#f9a8d4' }}>{reply}</p>}
+      <p role="status" style={{ color: '#f9a8d4', marginBottom: '0.75rem' }}>Source: {sourceLabel}</p>
+      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
+        <input
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && !busy && ask()}
+          aria-label="Message for Luna"
+          style={{ flex: 1, padding: '0.7rem', borderRadius: 8, border: '1px solid #ec4899', background: '#0f172a', color: '#e0e7ff' }}
+        />
+        <select
+          aria-label="Luna intent"
+          value={intent}
+          onChange={e => setIntent(e.target.value)}
+          style={{ borderRadius: 8, border: '1px solid #ec4899', background: '#0f172a', color: '#e0e7ff' }}
+        >
+          {(capabilities?.intents ?? ['outfit-help', 'gap-analysis']).map(value => (
+            <option key={value} value={value}>{value}</option>
+          ))}
+        </select>
+        <button style={buttonStyle('#ec4899')} onClick={ask} disabled={busy}>
+          {busy ? 'Thinking…' : 'Ask Luna →'}
+        </button>
+      </div>
+      <div role="log" aria-label="Luna conversation">
+        {turns.map(turn => (
+          <article key={turn.id} style={{ marginTop: '0.75rem', color: turn.role === 'error' ? '#fca5a5' : '#e0e7ff' }}>
+            <strong>{turn.role === 'user' ? 'You' : turn.role === 'error' ? 'Error' : `Luna · ${turn.source ?? 'Unknown source'}`}</strong>
+            <p style={{ margin: '0.25rem 0', whiteSpace: 'pre-wrap' }}>{turn.text}</p>
+            {turn.details && <pre style={pre}>{turn.details}</pre>}
+          </article>
+        ))}
+      </div>
     </Card>
   )
 }

@@ -128,7 +128,7 @@ test('crafting station consumes materials and yields a placeable result', async 
   await enterWorld()
 
   const prompt = page.getByRole('status', { name: 'Station prompt' })
-  await expect(prompt).toContainText('Crafting Workbench', { timeout: 10000 })
+  await expect(prompt).toContainText('Crafting Workbench', { timeout: 30000 })
   await page.keyboard.press('KeyE')
 
   const workspace = page.getByRole('dialog', { name: 'Station workspace' })

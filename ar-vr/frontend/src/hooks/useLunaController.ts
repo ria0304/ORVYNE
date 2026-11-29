@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import type { LunaExpression } from '../lib/environment'
 import type { LunaState } from '../lib/luna'
 import { parseLunaCommand } from '../lib/lunaCommands'
+import { askLuna, lunaSourceLabel } from '../lib/lunaChat'
 
 export type { LunaState } from '../lib/luna'
 
@@ -149,6 +150,7 @@ export function useLunaController() {
   const generateHelpText = useCallback(() => `Hello! I'm Luna, your virtual companion. I can:
     • Follow you around the home or stay where I am.
     • Show your wardrobe items from WYA.
+    • Answer other questions through the configured Luna chat provider.
     • Tell you my status. Try "status" or "help".
     • I cannot navigate to rooms yet: pathfinding is not implemented.`, [])
 
@@ -283,10 +285,19 @@ export function useLunaController() {
         }
 
         default: {
-          const message = 'I didn\'t quite catch that. Try "help" for the commands I support.'
-          setFeedback(message)
-          speak(message)
-          result = { ok: false, message }
+          try {
+            const chat = await askLuna(cmd.trim())
+            const label = lunaSourceLabel(chat.mode, chat.source)
+            const message = `[${label}] ${chat.reply || 'Luna had no reply.'}`
+            setFeedback(message)
+            speak(message)
+            result = { ok: true, message }
+          } catch (e) {
+            const message = `Luna could not answer that right now: ${describe(e)}`
+            setFeedback(message)
+            speak(message)
+            result = { ok: false, message }
+          }
         }
       }
     } catch (e) {

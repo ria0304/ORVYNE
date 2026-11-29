@@ -980,29 +980,38 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
 # ── Luna — AI fashion stylist chatbot ──────────────────────────────────────────
 
 class LunaChatBody(BaseModel):
-    """Request body for the gateway's Luna chat proxy."""
+    """Request body for a Luna chat turn."""
     message: str = Field(min_length=1, max_length=2000)
-    intent: str = "outfit-help"            # WYA supports: outfit-help, gap-analysis
+    intent: str | None = None
 
 
-@app.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist (proxied to WYA)")
+@app.get("/api/luna/capabilities", tags=["luna"], summary="Get configured Luna chat capabilities")
+async def luna_capabilities(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Describe the configured Luna chat mode without contacting a provider."""
+    return luna_service.capabilities(config.LUNA_CHAT_MODE, config.LUNA_LIVE_PROVIDER)
+
+
+@app.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
 async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Proxy a Luna chat turn to WYA using the signed-in user's linked WYA session.
+    """Return a Luna turn from the configured provider with an explicit source label."""
+    intent = luna_service.resolve_intent(body.message, body.intent)
+    if config.LUNA_CHAT_MODE == "mock":
+        return luna_service.mock_chat(body.message, body.intent, config.LUNA_MOCK_FIXTURE_PATH)
 
-    Downstream failures are real HTTP errors (424 not linked / expired,
-    503 WYA down), never a 200 with an error string.
-    """
     async def run(token: str):
-        async with AsyncClient(timeout=15.0) as client:
+        async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
             response = await client.post(
                 f"{config.WYA_BASE_URL}/api/luna/chat",
-                json={"message": body.message, "intent": body.intent},
+                json={"message": body.message, "intent": intent},
                 headers={"Authorization": f"Bearer {token}", **({"X-Forwarded-For": client_ip_var.get()} if client_ip_var.get() else {})},
             )
             response.raise_for_status()
             return response.json()
+
     data = await _wya_call(auth_user_id, run)
-    return {"reply": data.get("text", ""), "outfits": data.get("outfits"), "gap_analysis": data.get("gapAnalysis")}
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
+    return luna_service.live_chat_response(data, intent)
 
 
 # ── Luna state ───────────────────────────────────────────────────────────

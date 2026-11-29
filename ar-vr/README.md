@@ -244,14 +244,16 @@ Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use 
 
 The final clean regression was run after all implementation was complete. The boundary sections below record earlier tree states and are not results for the current tree.
 
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, and vendor chunk splitting.
+
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 174 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 180 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 74 passed (14 files) |
-| Frontend production build | passed; existing large-chunk warning remains |
+| Frontend unit tests | 83 passed (17 files) |
+| Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
 | Full Playwright suite | 108 passed, 5 skipped because WYA was unavailable |
-| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
+| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 ### N14 Boundary Results
 

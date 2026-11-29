@@ -34,6 +34,13 @@ describe('pickInteractive', () => {
     expect(pick).toMatchObject({ kind: 'furniture', id: 'furn-1' })
   })
 
+  it('does not pick tagged objects hidden behind occluders', () => {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.2), new THREE.MeshBasicMaterial())
+    wall.position.z = -0.5
+    const furniture = tagged('furniture', 'furn-hidden', -1)
+    expect(pickInteractive(rayForward(), [furniture], [wall])).toBeNull()
+  })
+
   it('recognizes jewellery and returns null for an empty ray', () => {
     const jewellery = tagged('jewellery', null, -1)
     expect(pickInteractive(rayForward(), [jewellery])?.kind).toBe('jewellery')

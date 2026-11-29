@@ -252,7 +252,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const raycaster = new THREE.Raycaster()
     const handlePick = (rc: THREE.Raycaster) => {
       const roots = [model, group, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
-      const pick = pickInteractive(rc, roots)
+      const pick = pickInteractive(rc, roots, [model])
       if (pick?.kind === 'wardrobe') live.current.onPickWardrobe?.(pick.id)
       else if (pick?.kind === 'furniture') live.current.onPickFurniture?.(pick.id)
       else if (!pick) live.current.onPickWardrobe?.(null)
@@ -510,6 +510,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
       avatar.mesh.visible = p.mode === 'walk' && p.perspective === 'third'
       avatar.mesh.position.set(player.position.x, player.position.y - 1.6 + (player.crouching ? -0.35 : 0), player.position.z)
       avatar.mesh.rotation.y = player.yaw
+      const motionInput = p.inputRef.current
+      const avatarMoving = p.mode === 'walk' && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
+      const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
+      avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
       npcLayerRef.current?.update(dt, elapsed)
 
       if (p.placementMode && previewMesh.current) {
@@ -604,10 +608,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
   useEffect(() => {
     const scene = sceneRef.current
-    if (!scene || !props.npcs) return
+    if (!scene) return
     npcLayerRef.current?.dispose()
     npcLayerRef.current = null
-    const layer = createNpcLayer(props.npcs)
+    const layer = createNpcLayer(props.npcs ?? [], props.colliders ?? [])
     npcLayerRef.current = layer
     scene.add(layer.group)
     return () => {
@@ -615,7 +619,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
       layer.dispose()
       if (npcLayerRef.current === layer) npcLayerRef.current = null
     }
-  }, [props.npcs, epoch])
+  }, [epoch])
+
+  useEffect(() => {
+    npcLayerRef.current?.updatePresences(props.npcs ?? [], props.colliders ?? [])
+  }, [props.npcs, props.colliders, epoch])
 
   useEffect(() => {
     const scene = sceneRef.current

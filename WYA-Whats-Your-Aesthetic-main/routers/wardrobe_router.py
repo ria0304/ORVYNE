@@ -84,11 +84,13 @@ async def add_wardrobe_item(
 async def delete_wardrobe_item(item_id: str, user: UserProfile = Depends(get_current_user)):
     conn = get_db()
     try:
-        conn.execute(
+        cursor = conn.execute(
             "DELETE FROM wardrobe_items WHERE item_id = ? AND user_id = ?",
             (item_id, user.user_id)
         )
         conn.commit()
+        if cursor.rowcount == 0:
+            raise HTTPException(404, "Wardrobe item not found")
 
         try:
             import embedding_store
@@ -98,6 +100,8 @@ async def delete_wardrobe_item(item_id: str, user: UserProfile = Depends(get_cur
 
         logger.info("Wardrobe item deleted — user=%s item=%s", user.user_id[:8], item_id[:8])
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Delete wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
         raise HTTPException(500, "Failed to delete item")

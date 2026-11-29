@@ -37,8 +37,12 @@ class TestOutfitCRUD:
         res = client.post("/api/outfits", json=OUTFIT_PAYLOAD, headers=auth_headers)
         assert res.status_code == 200
         body = res.json()
-        assert body["name"] == "Summer Casual"
-        assert body["vibe"] == "relaxed"
+        assert body["success"] is True
+        assert body["id"]
+        outfits = client.get("/api/outfits", headers=auth_headers).json()
+        created = next(outfit for outfit in outfits if outfit["id"] == body["id"])
+        assert created["name"] == "Summer Casual"
+        assert created["vibe"] == "relaxed"
 
     def test_create_outfit_unauthenticated(self, client):
         res = client.post("/api/outfits", json=OUTFIT_PAYLOAD)

@@ -29,9 +29,22 @@ test('Luna page renders a labelled transcript and structured fixture data', asyn
       mode: 'mock',
       provider: 'fixture',
       source: 'mock-fixture',
-      intents: ['outfit-help', 'gap-analysis'],
-      conversation_history: false,
+      intents: ['outfit-help', 'gap-analysis', 'conversation'],
+      conversation_history: true,
       authenticated: true,
+    }),
+  }))
+  await page.route('**/api/luna/history', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      messages: [
+        { role: 'user', text: 'Earlier question' },
+        { role: 'assistant', text: 'Earlier answer' },
+      ],
+      mode: 'mock',
+      source: 'wya-conversation-memory',
+      conversation_history: true,
     }),
   }))
   await page.route('**/api/luna/chat', async route => {
@@ -60,6 +73,8 @@ test('Luna page renders a labelled transcript and structured fixture data', asyn
 
   const log = page.getByRole('log', { name: 'Luna conversation' })
   await expect(log).toContainText('You')
+  await expect(log).toContainText('Earlier question')
+  await expect(log).toContainText('Earlier answer')
   await expect(log).toContainText('What is missing from my wardrobe?')
   await expect(log).toContainText('Luna · Mock fixture')
   await expect(log).toContainText('Mock fixture: a wardrobe gap analysis was not generated from a live service.')

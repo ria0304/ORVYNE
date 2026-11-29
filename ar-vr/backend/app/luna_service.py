@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 
-LUNA_INTENTS = ("outfit-help", "gap-analysis")
+LUNA_INTENTS = ("outfit-help", "gap-analysis", "conversation")
 
 _MOCK_FIXTURES: Dict[str, Dict[str, Any]] = {
     "outfit-help": {
@@ -19,6 +18,11 @@ _MOCK_FIXTURES: Dict[str, Dict[str, Any]] = {
         "outfits": None,
         "gap_analysis": None,
     },
+    "conversation": {
+        "reply": "Mock fixture: a live OpenRouter Luna answer with conversation history would appear here. No live provider was contacted.",
+        "outfits": None,
+        "gap_analysis": None,
+    },
 }
 
 
@@ -28,7 +32,7 @@ def capabilities(mode: str, provider: str) -> Dict[str, Any]:
         "provider": provider if mode == "live" else "fixture",
         "source": "wya-luna-router" if mode == "live" else "mock-fixture",
         "intents": list(LUNA_INTENTS),
-        "conversation_history": False,
+        "conversation_history": mode == "live",
         "authenticated": True,
     }
 
@@ -42,7 +46,9 @@ def resolve_intent(message: str, requested: Optional[str] = None) -> str:
     text = message.lower()
     if any(term in text for term in ("gap", "missing", "need to add", "wardrobe hole")):
         return "gap-analysis"
-    return "outfit-help"
+    if any(term in text for term in ("outfit", "wear", "style", "dress", "what should i")):
+        return "outfit-help"
+    return "conversation"
 
 
 def _fixture_for(intent: str, fixture_path: str) -> Dict[str, Any]:
@@ -82,13 +88,15 @@ def mock_chat(message: str, requested: Optional[str], fixture_path: str = "") ->
 
 
 def live_chat_response(data: Dict[str, Any], intent: str) -> Dict[str, Any]:
+    source = data.get("source") or "wya-luna-router"
+    warnings = data.get("warnings") if isinstance(data.get("warnings"), list) else []
     return {
         "reply": data.get("text", ""),
         "outfits": data.get("outfits"),
         "gap_analysis": data.get("gapAnalysis"),
         "mode": "live",
-        "source": "wya-luna-router",
+        "source": source,
         "intent": intent,
         "fixture_id": None,
-        "warnings": [],
+        "warnings": warnings,
     }

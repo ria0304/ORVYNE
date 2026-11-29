@@ -29,7 +29,7 @@ class TestWardrobeAuth:
         assert res.status_code in (401, 403)
 
     def test_add_item_unauthenticated(self, client):
-        res = client.post("/api/wardrobe", json=ITEM_PAYLOAD)
+        res = client.post("/api/wardrobe", data=ITEM_PAYLOAD)
         assert res.status_code in (401, 403)
 
     def test_delete_item_unauthenticated(self, client):
@@ -54,7 +54,7 @@ class TestGetWardrobe:
     ):
         """User A's wardrobe must not contain User B's items."""
         # User A adds an item
-        client.post("/api/wardrobe", json=ITEM_PAYLOAD, headers=auth_headers)
+        client.post("/api/wardrobe", data=ITEM_PAYLOAD, headers=auth_headers)
 
         # User B's wardrobe should be empty
         res = client.get("/api/wardrobe", headers=second_auth_headers)
@@ -70,15 +70,19 @@ class TestAddItem:
 
     def test_add_item_success(self, client, auth_headers):
         """Adding a valid item returns 200 and the created item."""
-        res = client.post("/api/wardrobe", json=ITEM_PAYLOAD, headers=auth_headers)
+        res = client.post("/api/wardrobe", data=ITEM_PAYLOAD, headers=auth_headers)
         assert res.status_code == 200
         body = res.json()
-        assert body["name"] == "White Linen Shirt"
-        assert body["category"] == "Top"
+        assert body["success"] is True
+        assert body["item_id"]
+        items = client.get("/api/wardrobe", headers=auth_headers).json()
+        created = next(item for item in items if item["item_id"] == body["item_id"])
+        assert created["name"] == "White Linen Shirt"
+        assert created["category"] == "Top"
 
     def test_add_item_appears_in_wardrobe(self, client, auth_headers):
         """After adding, GET /api/wardrobe should include the new item."""
-        client.post("/api/wardrobe", json=ITEM_PAYLOAD, headers=auth_headers)
+        client.post("/api/wardrobe", data=ITEM_PAYLOAD, headers=auth_headers)
         res = client.get("/api/wardrobe", headers=auth_headers)
         items = res.json()
         assert len(items) == 1
@@ -86,8 +90,8 @@ class TestAddItem:
 
     def test_add_multiple_items(self, client, auth_headers):
         """Adding two items → wardrobe has two items."""
-        client.post("/api/wardrobe", json=ITEM_PAYLOAD, headers=auth_headers)
-        client.post("/api/wardrobe", json={
+        client.post("/api/wardrobe", data=ITEM_PAYLOAD, headers=auth_headers)
+        client.post("/api/wardrobe", data={
             "name": "Black Jeans",
             "category": "Bottom",
             "color": "Black"
@@ -105,7 +109,7 @@ class TestAddItem:
 
     def test_add_item_optional_fields_default(self, client, auth_headers):
         """Item with only required fields should still be created."""
-        res = client.post("/api/wardrobe", json={
+        res = client.post("/api/wardrobe", data={
             "name": "Plain Tee",
             "category": "Top"
         }, headers=auth_headers)
@@ -120,7 +124,7 @@ class TestDeleteItem:
 
     def _add_item(self, client, headers, payload=None):
         payload = payload or ITEM_PAYLOAD
-        res = client.post("/api/wardrobe", json=payload, headers=headers)
+        res = client.post("/api/wardrobe", data=payload, headers=headers)
         assert res.status_code == 200
         return res.json()["item_id"]
 

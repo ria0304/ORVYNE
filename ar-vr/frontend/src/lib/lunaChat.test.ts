@@ -11,6 +11,11 @@ describe('lunaSourceLabel', () => {
     expect(lunaSourceLabel('live', 'wya-luna-router')).toBe('Live WYA Luna router')
   })
 
+  it('labels OpenRouter and persisted history explicitly', () => {
+    expect(lunaSourceLabel('live', 'wya-openrouter-luna-stylist')).toBe('OpenRouter Luna stylist')
+    expect(lunaSourceLabel('live', 'wya-conversation-memory')).toBe('WYA conversation memory')
+  })
+
   it('does not claim a source when it is unknown', () => {
     expect(lunaSourceLabel(undefined, undefined)).toBe('Unknown source')
   })

@@ -985,10 +985,107 @@ class LunaChatBody(BaseModel):
     intent: str | None = None
 
 
+def _luna_world_context(user_id: str) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        player = db.query(database.PlayerState).filter_by(user_id=user_id).first()
+        world = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        companion = db.query(database.LunaState).filter_by(user_id=user_id).first()
+        inventory = db.query(database.InventoryStates).filter_by(user_id=user_id).first()
+        equipped = db.query(database.AvatarEquippedItems).filter_by(user_id=user_id).limit(12).all()
+        jobs = db.query(database.CraftingJob).filter_by(user_id=user_id).order_by(database.CraftingJob.created_at.desc()).limit(6).all()
+        activity = db.query(database.ActivityEvents).filter_by(user_id=user_id).order_by(database.ActivityEvents.created_at.desc()).limit(6).all()
+
+        slots = inventory.slots if inventory is not None and isinstance(inventory.slots, list) else []
+        inventory_items = []
+        for entry in slots[:20]:
+            if isinstance(entry, dict) and entry.get("label"):
+                inventory_items.append({
+                    "label": str(entry.get("label"))[:120],
+                    "category": str(entry.get("category") or "materials")[:40],
+                    "quantity": entry.get("quantity", 1),
+                })
+
+        return {
+            "room": getattr(player, "current_room", None),
+            "zone": getattr(companion, "zone", None),
+            "weather": getattr(world, "weather", None),
+            "time_of_day": getattr(world, "time_of_day", None),
+            "season": getattr(world, "season", None),
+            "inventory": inventory_items,
+            "equipped": [
+                {"slot": row.slot, "name": row.name, "category": row.category}
+                for row in equipped
+            ],
+            "crafting": [
+                {"recipe": row.recipe_id, "status": row.status, "output": row.output_item_id}
+                for row in jobs
+            ],
+            "recent_activity": [row.kind for row in activity],
+        }
+    finally:
+        db.close()
+
+
+async def _post_wya_luna_chat(token: str, payload: Dict[str, Any], forwarded_for: str | None) -> Dict[str, Any]:
+    headers = {"Authorization": f"Bearer {token}"}
+    if forwarded_for:
+        headers["X-Forwarded-For"] = forwarded_for
+    async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
+        response = await client.post(
+            f"{config.WYA_BASE_URL}/api/luna/chat",
+            json=payload,
+            headers=headers,
+        )
+        response.raise_for_status()
+        return response.json()
+
+
+async def _get_wya_luna_history(token: str, forwarded_for: str | None) -> Dict[str, Any]:
+    headers = {"Authorization": f"Bearer {token}"}
+    if forwarded_for:
+        headers["X-Forwarded-For"] = forwarded_for
+    async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
+        response = await client.get(
+            f"{config.WYA_BASE_URL}/api/luna/history",
+            headers=headers,
+        )
+        response.raise_for_status()
+        return response.json()
+
+
 @app.get("/api/luna/capabilities", tags=["luna"], summary="Get configured Luna chat capabilities")
 async def luna_capabilities(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Describe the configured Luna chat mode without contacting a provider."""
     return luna_service.capabilities(config.LUNA_CHAT_MODE, config.LUNA_LIVE_PROVIDER)
+
+
+@app.get("/api/luna/history", tags=["luna"], summary="Get the persisted Luna conversation")
+async def luna_history(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return persisted Luna turns from the configured provider."""
+    if config.LUNA_CHAT_MODE == "mock":
+        return {
+            "messages": [],
+            "mode": "mock",
+            "source": "mock-fixture",
+            "conversation_history": False,
+        }
+
+    async def run(token: str):
+        return await _get_wya_luna_history(token, client_ip_var.get())
+
+    data = await _wya_call(auth_user_id, run)
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="WYA Luna history returned an invalid payload")
+    messages = data.get("messages")
+    if not isinstance(messages, list):
+        messages = []
+    return {
+        "messages": messages[:24],
+        "mode": "live",
+        "source": data.get("source") or "wya-conversation-memory",
+        "conversation_history": True,
+    }
 
 
 @app.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
@@ -998,15 +1095,14 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     if config.LUNA_CHAT_MODE == "mock":
         return luna_service.mock_chat(body.message, body.intent, config.LUNA_MOCK_FIXTURE_PATH)
 
+    payload = {
+        "message": body.message,
+        "intent": intent,
+        "context": _luna_world_context(auth_user_id),
+    }
+
     async def run(token: str):
-        async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
-            response = await client.post(
-                f"{config.WYA_BASE_URL}/api/luna/chat",
-                json={"message": body.message, "intent": intent},
-                headers={"Authorization": f"Bearer {token}", **({"X-Forwarded-For": client_ip_var.get()} if client_ip_var.get() else {})},
-            )
-            response.raise_for_status()
-            return response.json()
+        return await _post_wya_luna_chat(token, payload, client_ip_var.get())
 
     data = await _wya_call(auth_user_id, run)
     if not isinstance(data, dict):

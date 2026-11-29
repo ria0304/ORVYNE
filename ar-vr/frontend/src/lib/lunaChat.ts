@@ -22,8 +22,26 @@ export interface LunaChatResponse {
   warnings?: string[]
 }
 
+export interface LunaHistoryMessage {
+  role: 'user' | 'assistant'
+  text: string
+  intent?: string | null
+  created_at?: string | null
+}
+
+export interface LunaHistoryResponse {
+  messages: LunaHistoryMessage[]
+  mode: LunaChatMode
+  source: string
+  conversation_history: boolean
+}
+
 export async function getLunaCapabilities(): Promise<LunaCapabilities> {
   return api<LunaCapabilities>('/api/luna/capabilities')
+}
+
+export async function getLunaHistory(): Promise<LunaHistoryResponse> {
+  return api<LunaHistoryResponse>('/api/luna/history')
 }
 
 export async function askLuna(message: string, intent?: string): Promise<LunaChatResponse> {
@@ -35,6 +53,8 @@ export async function askLuna(message: string, intent?: string): Promise<LunaCha
 
 export function lunaSourceLabel(mode: string | undefined, source: string | undefined): string {
   if (mode === 'mock' || source === 'mock-fixture') return 'Mock fixture'
+  if (source === 'wya-openrouter-luna-stylist' || source?.includes('openrouter')) return 'OpenRouter Luna stylist'
+  if (source === 'wya-conversation-memory' || source?.includes('conversation-memory')) return 'WYA conversation memory'
   if (mode === 'live' || source === 'wya-luna-router') return 'Live WYA Luna router'
   return 'Unknown source'
 }

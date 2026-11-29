@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { askLuna, getLunaCapabilities, lunaSourceLabel, type LunaCapabilities } from '../lib/lunaChat'
+import { askLuna, getLunaCapabilities, getLunaHistory, lunaSourceLabel, type LunaCapabilities } from '../lib/lunaChat'
 import { Card, buttonStyle } from '../components/ui'
 import { AvatarCustomisation, type AvatarColors, type AvatarProps, type AvatarType } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
@@ -166,6 +166,18 @@ export function LunaPage({ toast }: { toast: Notify }) {
         if (!active) return
         setCapabilities(data)
         setIntent(data.intents[0] ?? 'outfit-help')
+        if (!data.conversation_history) return Promise.resolve()
+        return getLunaHistory()
+          .then(history => {
+            if (!active) return
+            setTurns(history.messages.map(message => ({
+              id: ++turnId.current,
+              role: message.role === 'user' ? 'user' : 'luna',
+              text: message.text,
+              source: lunaSourceLabel(history.mode, history.source),
+            })))
+          })
+          .catch(() => {})
       })
       .catch(() => {})
     return () => { active = false }

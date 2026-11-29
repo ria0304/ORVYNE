@@ -4,7 +4,7 @@ conftest.py
 Shared fixtures for the WYA test suite.
 
 How it works:
-- Creates a real SQLite file (temp) that mimics production schema
+- Creates a real SQLite file (temp) that mirrors the production schema
 - Patches get_db in every router + auth_utils to use that temp DB
 - Wipes tables between each test so nothing bleeds across
 - Provides `client`, `registered_user`, and `auth_headers` fixtures
@@ -18,68 +18,13 @@ from fastapi.testclient import TestClient
 
 os.environ.setdefault("JWT_SECRET", "test-jwt-secret")
 
-# ── Temp DB setup (session-scoped — created once, shared across all tests) ────
-
 DB_FILE = tempfile.mktemp(suffix="_wya_test.db")
+os.environ["DB_PATH"] = DB_FILE
 
 
 def _create_schema() -> None:
-    conn = sqlite3.connect(DB_FILE)
-    conn.executescript("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id         TEXT PRIMARY KEY,
-            email           TEXT UNIQUE NOT NULL,
-            full_name       TEXT,
-            birthday        TEXT DEFAULT '',
-            gender          TEXT DEFAULT 'Female',
-            location        TEXT DEFAULT 'Global',
-            hashed_password TEXT NOT NULL,
-            created_at      TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS wardrobe_items (
-            item_id    TEXT PRIMARY KEY,
-            user_id    TEXT NOT NULL,
-            name       TEXT,
-            category   TEXT,
-            color      TEXT DEFAULT '',
-            fabric     TEXT DEFAULT '',
-            image_url  TEXT,
-            tags       TEXT DEFAULT '[]',
-            embedding  BLOB,
-            created_at TEXT,
-            archived   INTEGER DEFAULT 0
-        );
-
-        CREATE TABLE IF NOT EXISTS outfits (
-            outfit_id    TEXT PRIMARY KEY,
-            user_id      TEXT NOT NULL,
-            name         TEXT,
-            vibe         TEXT DEFAULT '',
-            items        TEXT DEFAULT '[]',
-            created_date TEXT,
-            last_worn    TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS style_dna (
-            user_id       TEXT PRIMARY KEY,
-            styles        TEXT DEFAULT '[]',
-            comfort_level INTEGER DEFAULT 5,
-            summary       TEXT DEFAULT '',
-            updated_at    TEXT
-        );
-
-        CREATE TABLE IF NOT EXISTS conversation_memory (
-            conversation_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id         TEXT NOT NULL,
-            message         TEXT NOT NULL,
-            response        TEXT,
-            intent          TEXT,
-            created_at      TEXT
-        );
-    """)
-    conn.commit()
-    conn.close()
+    from database import init_db
+    init_db()
 
 
 _create_schema()
@@ -92,8 +37,6 @@ def get_test_db():
     return conn
 
 
-# ── Patch every module that imports get_db ────────────────────────────────────
-
 @pytest.fixture(autouse=True)
 def patch_db(monkeypatch):
     """
@@ -105,17 +48,18 @@ def patch_db(monkeypatch):
     import routers.outfit_router    as outfit_r
     import routers.style_router     as style_r
     import routers.user_router      as user_r
+    import routers.ai_router        as ai_r
     import routers.Recommend_router as recommend_r
     import routers.health_router    as health_r
+    import routers.feedback_router  as feedback_r
+    import routers.dashboard_router as dashboard_r
     import routers.luna_router      as luna_r
     import auth_utils               as au
 
-    for mod in (auth_r, wardrobe_r, outfit_r, style_r, user_r, recommend_r, health_r, luna_r, au):
+    for mod in (auth_r, wardrobe_r, outfit_r, style_r, user_r, ai_r, recommend_r, health_r, feedback_r, dashboard_r, luna_r, au):
         if hasattr(mod, "get_db"):
             monkeypatch.setattr(mod, "get_db", get_test_db)
 
-
-# ── Wipe tables between every test ────────────────────────────────────────────
 
 @pytest.fixture(autouse=True)
 def reset_rate_limits():
@@ -129,16 +73,13 @@ def reset_rate_limits():
 def clean_db():
     yield
     conn = get_test_db()
-    conn.execute("DELETE FROM wardrobe_items")
-    conn.execute("DELETE FROM outfits")
-    conn.execute("DELETE FROM style_dna")
-    conn.execute("DELETE FROM conversation_memory")
-    conn.execute("DELETE FROM users")
+    tables = [row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()]
+    for table in tables:
+        if table != "sqlite_sequence":
+            conn.execute(f'DELETE FROM "{table}"')
     conn.commit()
     conn.close()
 
-
-# ── Core fixtures ─────────────────────────────────────────────────────────────
 
 @pytest.fixture(scope="session")
 def client():

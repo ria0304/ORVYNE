@@ -45,7 +45,7 @@ def test_luna_capabilities_match_configured_mode(isolated_client, monkeypatch):
         "mode": "mock",
         "provider": "fixture",
         "source": "mock-fixture",
-        "intents": ["outfit-help", "gap-analysis"],
+        "intents": ["outfit-help", "gap-analysis", "conversation"],
         "conversation_history": False,
         "authenticated": True,
     }
@@ -147,3 +147,93 @@ def test_live_chat_response_has_explicit_source_when_provider_succeeds(isolated_
     assert body["intent"] == "outfit-help"
     assert body["reply"] == "Try the linen shirt"
     assert body["warnings"] == []
+
+
+def test_mock_chat_defaults_free_form_to_conversation(isolated_client, monkeypatch):
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
+    r = isolated_client.post(
+        "/api/luna/chat",
+        headers=auth_headers(),
+        json={"message": "hello there"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["intent"] == "conversation"
+    assert body["source"] == "mock-fixture"
+
+
+def test_mock_history_is_empty_and_labelled(isolated_client, monkeypatch):
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
+    r = isolated_client.get("/api/luna/history", headers=auth_headers())
+    assert r.status_code == 200, r.text
+    assert r.json() == {
+        "messages": [],
+        "mode": "mock",
+        "source": "mock-fixture",
+        "conversation_history": False,
+    }
+
+
+def test_live_chat_forwards_world_context_and_labels_llm_source(isolated_client, monkeypatch):
+    captured = {}
+
+    async def fake_wya_call(user_id, fn):
+        return await fn("test-token")
+
+    async def fake_post(token, payload, forwarded_for):
+        captured["token"] = token
+        captured["payload"] = payload
+        return {
+            "text": "Use the linen shirt with tailored trousers",
+            "source": "wya-openrouter-luna-stylist",
+        }
+
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
+    monkeypatch.setattr("app.main._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.main._post_wya_luna_chat", fake_post, raising=True)
+    monkeypatch.setattr(
+        "app.main._luna_world_context",
+        lambda user_id: {"room": "atelier", "weather": "rain"},
+        raising=True,
+    )
+
+    r = isolated_client.post(
+        "/api/luna/chat",
+        headers=auth_headers(),
+        json={"message": "hello", "intent": "conversation"},
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["source"] == "wya-openrouter-luna-stylist"
+    assert body["intent"] == "conversation"
+    assert body["reply"] == "Use the linen shirt with tailored trousers"
+    assert captured["token"] == "test-token"
+    assert captured["payload"]["context"]["room"] == "atelier"
+    assert captured["payload"]["context"]["weather"] == "rain"
+
+
+def test_live_history_proxies_wya_conversation(isolated_client, monkeypatch):
+    async def fake_wya_call(user_id, fn):
+        return await fn("test-token")
+
+    async def fake_get_history(token, forwarded_for):
+        assert token == "test-token"
+        return {
+            "messages": [
+                {"role": "user", "text": "hello"},
+                {"role": "assistant", "text": "Use the linen shirt"},
+            ],
+            "source": "wya-conversation-memory",
+        }
+
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
+    monkeypatch.setattr("app.main._wya_call", fake_wya_call, raising=True)
+    monkeypatch.setattr("app.main._get_wya_luna_history", fake_get_history, raising=True)
+
+    r = isolated_client.get("/api/luna/history", headers=auth_headers())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["mode"] == "live"
+    assert body["source"] == "wya-conversation-memory"
+    assert body["conversation_history"] is True
+    assert [message["text"] for message in body["messages"]] == ["hello", "Use the linen shirt"]

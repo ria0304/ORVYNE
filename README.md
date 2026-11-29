@@ -330,11 +330,11 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Verified results
 
-N10 final regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+N11 boundary regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 148 passed, 4 skipped, 3 warnings |
+| Gateway pytest suite | 156 passed, 4 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests (`npm test`) | 23 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
@@ -381,8 +381,8 @@ WYA-dependent checks skip or report an honest failure when WYA is not linked or 
 
 - Implementation: `ar-vr/scripts/dev_services.py` provides `validate`, `start`, `status` and `stop` commands for gateway, BATISSE, frontend and optional WYA/TryOn/VELARIS services. It validates ports, CORS, entrypoints, commands and JWT-secret deployment safety, detects port conflicts, reports HTTP reachability separately from health status, and stops only processes with matching PID records, creation times and process tokens.
 - Files changed: `ar-vr/scripts/dev_services.py`, `ar-vr/tests/test_dev_services.py`, `.gitignore`, root `README.md`, `ar-vr/README.md`.
-- Tests executed: `PYTHONPATH=backend python3 -m pytest -q tests/test_dev_services.py`; `python3 scripts/dev_services.py validate`; `python3 scripts/dev_services.py status`.
-- Exact results: targeted pytest `8 passed`; CLI validate `ok: true` with no errors and one expected local-secret warning; CLI status reported gateway/BATISSE/frontend reachable and `degraded: true` because WYA/TryOn/VELARIS were unreachable.
+- Tests executed: `PYTHONPATH=backend python3 -m pytest -q tests/test_dev_services.py`; `python3 scripts/dev_services.py validate`; `python3 scripts/dev_services.py status`; full backend pytest, frontend typecheck/unit/build and full Chrome Playwright suite.
+- Exact results: targeted pytest `8 passed`; CLI validate `ok: true` with no errors and one expected local-secret warning; CLI status reported gateway/BATISSE/frontend reachable and `degraded: true` because WYA/TryOn/VELARIS were unreachable; full backend `156 passed, 4 skipped, 3 warnings`; frontend typecheck passed, unit tests `23 passed`, build passed with the existing large-chunk warning; full Playwright `89 passed, 5 skipped`; gateway docs/health and BATISSE health HTTP `200`; `outfit_saves` count `4` before and after regression.
 - Known limitations: no Docker Compose or PostgreSQL setup; status probes prove HTTP reachability, not live functional integration; process-token verification uses Linux `/proc`; live downstream services remain unavailable.
 - Remaining tasks in N11: none.
 - Next milestone: N12 live downstream integration validation.

@@ -225,11 +225,11 @@ PYTHONPATH=backend python3 -m pytest -q
 
 Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
 
-### N10 Final Results
+### N11 Boundary Results
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 148 passed, 4 skipped, 3 warnings |
+| Gateway pytest suite | 156 passed, 4 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
 | Frontend unit tests | 23 passed |
 | Frontend production build | passed; existing large-chunk warning remains |

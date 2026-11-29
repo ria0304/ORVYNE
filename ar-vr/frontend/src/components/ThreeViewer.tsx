@@ -7,7 +7,8 @@ import type { FurnitureItem } from '../lib/furniture'
 import { createLuna, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal } from '../lib/portal'
-import { applyLook, cameraPose, stepPlayer, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
+import { applyLook, cameraPose, dampVector, snapTurnStep, stepPlayer, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
+import { pickInteractive } from '../lib/picking'
 import { disposeObject } from '../lib/scene'
 
 export const VIEWER_HEIGHT = 480
@@ -47,6 +48,8 @@ export interface ThreeViewerProps {
   onHourChange?: (hour: number) => void
   /** A wardrobe item (userData.wardrobeItemId) was clicked, or pointed at in VR; null = clicked elsewhere. */
   onPickWardrobe?: (itemId: string | null) => void
+  /** A furniture item (userData.furnitureId) was pointed at in VR or clicked; null = clicked elsewhere. */
+  onPickFurniture?: (itemId: string | null) => void
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -65,6 +68,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const { model, meshUrl, furniture, selectedFurnitureId } = props
   const [vrSupported, setVrSupported] = useState(false)
   const [inVR, setInVR] = useState(false)
+  const [vrStatus, setVrStatus] = useState<'idle' | 'starting' | 'error' | 'active'>('idle')
+  const [vrError, setVrError] = useState('')
+  const [pointerLocked, setPointerLocked] = useState(false)
+  const [meshStatus, setMeshStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
 
   // WebXR: offer VR only where a headset session is really available.
@@ -72,7 +79,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const xr = (navigator as any).xr
     if (!xr?.isSessionSupported) return
     let alive = true
-    xr.isSessionSupported('immersive-vr').then((ok: boolean) => alive && setVrSupported(!!ok)).catch(() => undefined)
+    xr.isSessionSupported('immersive-vr')
+      .then((ok: boolean) => { if (alive) setVrSupported(!!ok) })
+      .catch(() => {
+        if (!alive) return
+        setVrError('WebXR support could not be checked on this device.')
+        setVrStatus('error')
+      })
     return () => {
       alive = false
     }
@@ -82,29 +95,60 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const renderer = rendererRef.current
     const xr = (navigator as any).xr
     if (!renderer || !xr) return
-    const session = await xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] })
-    await renderer.xr.setSession(session)
+    let session: XRSession | null = null
+    setVrStatus('starting')
+    setVrError('')
+    try {
+      session = await xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] })
+      await renderer.xr.setSession(session)
+    } catch (e) {
+      try { await session?.end?.() } catch { void 0 }
+      setVrError(`VR could not start: ${e instanceof Error ? e.message : String(e)}`)
+      setVrStatus('error')
+    }
   }
   const mountRef = useRef<HTMLDivElement>(null)
   const live = useRef(props)
   const furnitureGroup = useRef<THREE.Group | null>(null)
+  const sceneRef = useRef<THREE.Scene | null>(null)
+  const jewelleryRef = useRef<THREE.Object3D | null>(null)
   const [epoch, setEpoch] = useState(0)
 
   useEffect(() => {
     live.current = props
   })
 
+  const disposeJewellery = () => {
+    const current = jewelleryRef.current
+    if (!current) return
+    current.removeFromParent()
+    disposeObject(current)
+    jewelleryRef.current = null
+  }
+
   useEffect(() => {
     if ((props.paused || props.uiOpen) && document.pointerLockElement) document.exitPointerLock()
   }, [props.paused, props.uiOpen])
 
-  // Scene lifecycle: rebuilt only when the model or jewellery mesh changes.
+  useEffect(() => {
+    const update = () => {
+      const element = document.pointerLockElement as Node | null
+      setPointerLocked(!!element && !!mountRef.current?.contains(element))
+    }
+    document.addEventListener('pointerlockchange', update)
+    update()
+    return () => document.removeEventListener('pointerlockchange', update)
+  }, [])
+
+  // Scene lifecycle: rebuilt only when the model changes.
   useEffect(() => {
     const mount = mountRef.current
     if (!mount || !model) return
     let width = mount.clientWidth || 600
+    let height = mount.clientHeight || VIEWER_HEIGHT
 
     const scene = new THREE.Scene()
+    sceneRef.current = scene
     const background = new THREE.Color(0x0a0e17)
     scene.background = background
 
@@ -117,6 +161,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(group)
 
     const luna = createLuna()
+    if (typeof live.current.lunaBattery === 'number' && Number.isFinite(live.current.lunaBattery)) {
+      luna.setBattery(live.current.lunaBattery)
+    }
     scene.add(luna.mesh)
 
     const body = new THREE.Mesh(
@@ -130,12 +177,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let prevPlayerPos = new THREE.Vector3(live.current.playerRef.current.position.x, live.current.playerRef.current.position.y, live.current.playerRef.current.position.z)
     let walkTimer = 0
 
-    const camera = new THREE.PerspectiveCamera(60, width / VIEWER_HEIGHT, 0.1, 1000)
+    const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000)
     const center = frameModel(camera, model)
     const orbitPose = { position: camera.position.clone(), target: center.clone() }
 
     const renderer = new THREE.WebGLRenderer({ antialias: true })
-    renderer.setSize(width, VIEWER_HEIGHT)
+    renderer.setSize(width, height)
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     mount.appendChild(renderer.domElement)
     const canvas = renderer.domElement
@@ -147,20 +194,14 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const rig = new THREE.Group()
     scene.add(rig)
     const raycaster = new THREE.Raycaster()
-    const pickWardrobe = (rc: THREE.Raycaster) => {
-      const hit = rc.intersectObject(model, true).find(h => {
-        for (let o: THREE.Object3D | null = h.object; o; o = o.parent) if (o.userData?.wardrobeItemId) return true
-        return false
-      })
-      let id: string | null = null
-      for (let o: THREE.Object3D | null = hit?.object ?? null; o; o = o.parent) {
-        if (o.userData?.wardrobeItemId) {
-          id = String(o.userData.wardrobeItemId)
-          break
-        }
-      }
-      live.current.onPickWardrobe?.(id)
+    const handlePick = (rc: THREE.Raycaster) => {
+      const roots = [model, group, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
+      const pick = pickInteractive(rc, roots)
+      if (pick?.kind === 'wardrobe') live.current.onPickWardrobe?.(pick.id)
+      else if (pick?.kind === 'furniture') live.current.onPickFurniture?.(pick.id)
+      else if (!pick) live.current.onPickWardrobe?.(null)
     }
+    const controllerCleanups: Array<() => void> = []
     const controllers = [0, 1].map(i => {
       const c = renderer.xr.getController(i)
       const ray = new THREE.Line(
@@ -169,15 +210,28 @@ export function ThreeViewer(props: ThreeViewerProps) {
       )
       ray.scale.z = 3
       c.add(ray)
-      c.addEventListener('selectstart', () => {
+      const onSelectStart = () => {
         const m = new THREE.Matrix4().extractRotation(c.matrixWorld)
         raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld)
         raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m)
-        pickWardrobe(raycaster)
-      })
+        handlePick(raycaster)
+      }
+      c.addEventListener('selectstart', onSelectStart)
       rig.add(c)
+      controllerCleanups.push(() => {
+        c.removeEventListener('selectstart', onSelectStart)
+        ray.geometry.dispose()
+        const material = ray.material
+        if (Array.isArray(material)) material.forEach(item => item.dispose())
+        else material.dispose()
+      })
       return c
     })
+    const scratchPose = { position: new THREE.Vector3(), target: new THREE.Vector3() }
+    const scratchMove = new THREE.Vector3()
+    const scratchForward = new THREE.Vector3()
+    const scratchXrDelta = new THREE.Vector3()
+    const scratchXrFeet = new THREE.Vector3()
     const onXrStart = () => {
       const p = live.current.playerRef.current
       scene.remove(camera)
@@ -187,13 +241,20 @@ export function ThreeViewer(props: ThreeViewerProps) {
       rig.position.set(p.position.x, p.position.y, p.position.z)
       rig.rotation.set(0, p.yaw, 0)
       setInVR(true)
+      setVrStatus('active')
+      setVrError('')
     }
     const onXrEnd = () => {
       rig.remove(camera)
       scene.add(camera)
-      camera.position.copy(orbitPose.position)
-      camera.lookAt(orbitPose.target)
+      const pose = cameraPose(live.current.playerRef.current, live.current.perspective, scratchPose)
+      orbitPose.position.copy(pose.position)
+      orbitPose.target.copy(pose.target)
+      camera.position.copy(pose.position)
+      camera.lookAt(pose.target)
+      transitionRemaining = 0
       setInVR(false)
+      setVrStatus('idle')
     }
     renderer.xr.addEventListener('sessionstart', onXrStart)
     renderer.xr.addEventListener('sessionend', onXrEnd)
@@ -202,30 +263,32 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const session = renderer.xr.getSession()
       if (!session) return
       const p = live.current.playerRef.current
-      const forward = new THREE.Vector3()
+      const forward = scratchForward.set(0, 0, 0)
       camera.getWorldDirection(forward)
       forward.y = 0
       if (forward.lengthSq() < 1e-6) return
       forward.normalize()
-      const right = new THREE.Vector3(-forward.z, 0, forward.x)
+      const yaw = Math.atan2(forward.x, -forward.z)
       for (const src of session.inputSources) {
         const axes = src.gamepad?.axes
         if (!axes) continue
-        const x = axes[2] ?? axes[0] ?? 0, y = axes[3] ?? axes[1] ?? 0
-        if (src.handedness === 'left' && (Math.abs(x) > 0.15 || Math.abs(y) > 0.15)) {
-          const speed = 1.6
-          const next = rig.position.clone()
-          next.addScaledVector(forward, -y * speed * dt).addScaledVector(right, x * speed * dt)
-          resolveCollisions(next, live.current.colliders ?? [], PLAYER_RADIUS)
-          rig.position.set(next.x, rig.position.y, next.z)
+        const rawX = axes[2] ?? axes[0] ?? 0
+        const x = Number.isFinite(rawX) ? Math.max(-1, Math.min(1, rawX)) : 0
+        if (src.handedness === 'left') {
+          const delta = xrMoveDelta(axes, yaw, dt, scratchXrDelta)
+          if (delta.lengthSq() > 0) {
+            const next = rig.position.clone().add(delta)
+            resolveCollisions(next, live.current.colliders ?? [], PLAYER_RADIUS)
+            rig.position.set(next.x, rig.position.y, next.z)
+          }
         } else if (src.handedness === 'right') {
-          if (Math.abs(x) > 0.7 && snapReady) {
-            rig.rotation.y -= Math.sign(x) * (Math.PI / 6) // snap turn
-            snapReady = false
-          } else if (Math.abs(x) < 0.3) snapReady = true
+          const turn = snapTurnStep(x, snapReady)
+          rig.rotation.y += turn.delta
+          snapReady = turn.ready
         }
       }
-      p.position.set(rig.position.x, p.position.y, rig.position.z) // so the saved position follows the user
+      const feet = xrFeetFromRig(rig.position, camera.position, rig.rotation.y, scratchXrFeet)
+      p.position.copy(feet)
       p.yaw = rig.rotation.y
     }
 
@@ -233,31 +296,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
     controls.target.copy(center)
     controls.update()
 
-    // VELARIS jewellery mesh
-    let cancelled = false
-    let jewellery: THREE.Object3D | null = null
-    if (meshUrl) {
-      new GLTFLoader().load(
-        meshUrl,
-        gltf => {
-          if (cancelled) return disposeObject(gltf.scene)
-          jewellery = gltf.scene
-          const box = new THREE.Box3().setFromObject(jewellery)
-          const size = box.getSize(new THREE.Vector3())
-          const max = Math.max(size.x, size.y, size.z)
-          if (max > 0) jewellery.scale.multiplyScalar(0.8 / max)
-          jewellery.position.set(0, 1.4, 0)
-          scene.add(jewellery)
-        },
-        undefined,
-        error => console.error('Failed to load VELARIS mesh:', error),
-      )
-    }
-
     const onResize = () => {
       width = mount.clientWidth || width
-      renderer.setSize(width, VIEWER_HEIGHT)
-      camera.aspect = width / VIEWER_HEIGHT
+      height = mount.clientHeight || height
+      renderer.setSize(width, height)
+      camera.aspect = width / height
+
       camera.updateProjectionMatrix()
     }
     const resizeObserver = new ResizeObserver(onResize)
@@ -270,7 +314,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         ? new THREE.Vector2(0, 0)
         : new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
       raycaster.setFromCamera(ndc, camera)
-      pickWardrobe(raycaster)
+      handlePick(raycaster)
     }
     canvas.addEventListener('click', onClickPick)
     const onClick = () => {
@@ -296,14 +340,31 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let elapsed = 0
     let lastHour = -1
     let lastBatteryReport = 0
+    let lastReportedBattery = Math.round(luna.getBattery())
     let lastSpeechText = ''
+    let lastSpeechActive = false
     let lastMode: 'orbit' | 'walk' = live.current.mode
+    let lastPerspective: 'first' | 'third' = live.current.perspective
+    let transitionRemaining = 0
+    const smoothPosition = camera.position.clone()
+    const smoothTarget = controls.target.clone()
+    const syncSmoothPose = () => {
+      const forward = scratchForward.set(0, 0, 0)
+      camera.getWorldDirection(forward)
+      smoothPosition.copy(camera.position)
+      smoothTarget.copy(camera.position).add(forward)
+      transitionRemaining = 0.3
+    }
     const portalSides = new Map<string, number>()
     const portalLastCrossed = new Map<string, number>()
     const animate = () => {
       const dt = Math.min(clock.getDelta(), 0.1)
       elapsed += dt
       const p = live.current
+      if (typeof p.lunaBattery === 'number' && Number.isFinite(p.lunaBattery) && Math.abs(p.lunaBattery - lastReportedBattery) > 1) {
+        luna.setBattery(p.lunaBattery)
+        lastReportedBattery = Math.round(p.lunaBattery)
+      }
 
       const timeOfDay = (0.35 + elapsed / DAY_LENGTH_SECONDS) % 1
       env.update(timeOfDay, p.weather, dt, background)
@@ -317,12 +378,18 @@ export function ThreeViewer(props: ThreeViewerProps) {
         if (p.mode === 'walk') {
           orbitPose.position.copy(camera.position)
           orbitPose.target.copy(controls.target)
+          syncSmoothPose()
         } else {
           camera.position.copy(orbitPose.position)
           controls.target.copy(orbitPose.target)
+          transitionRemaining = 0
           if (document.pointerLockElement === canvas) document.exitPointerLock()
         }
         lastMode = p.mode
+      }
+      if (p.perspective !== lastPerspective) {
+        if (p.mode === 'walk') syncSmoothPose()
+        lastPerspective = p.perspective
       }
       controls.enabled = p.mode === 'orbit'
 
@@ -331,7 +398,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         xrLocomotion(dt)
         luna.animateIdle(dt, elapsed)
       } else if (p.mode === 'walk') {
-        stepPlayer(player, p.inputRef.current, dt, p.options, p.colliders)
+        stepPlayer(player, p.inputRef.current, dt, p.options, p.colliders, scratchMove)
         const portals = p.portals ?? []
         for (const portal of portals) {
           if (!portal.walkable || !portal.transitional) continue
@@ -341,9 +408,19 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
         const crossing = detectPortalCrossing(player.position, portals, portalSides, Date.now(), portalLastCrossed)
         if (crossing) p.onPortalCrossing?.(crossing.enteredRoomId, crossing.portal)
-        const pose = cameraPose(player, p.perspective)
-        camera.position.copy(pose.position)
-        camera.lookAt(pose.target)
+        const pose = cameraPose(player, p.perspective, scratchPose)
+        if (transitionRemaining > 0) {
+          dampVector(smoothPosition, pose.position, 14, dt)
+          dampVector(smoothTarget, pose.target, 14, dt)
+          transitionRemaining = Math.max(0, transitionRemaining - dt)
+          camera.position.copy(smoothPosition)
+          camera.lookAt(smoothTarget)
+        } else {
+          camera.position.copy(pose.position)
+          camera.lookAt(pose.target)
+          smoothPosition.copy(camera.position)
+          smoothTarget.copy(pose.target)
+        }
 
         // Detect walking - Luna only animates travel when she is actually following.
         const input = p.inputRef.current
@@ -378,10 +455,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
       luna.setExpression(p.lunaState?.currentExpression ?? p.lunaExpression)
       if (p.lunaFollowing) luna.follow(player, dt, elapsed)
-      if (p.lunaState?.speechText && p.lunaState.speechText !== lastSpeechText) {
-        lastSpeechText = p.lunaState.speechText
-        luna.doReaction()
-      }
+      const speechText = p.lunaState?.speechText ?? ''
+      const speechActive = p.lunaState?.speechActive ?? false
+      if ((speechText && speechText !== lastSpeechText) || (speechActive && !lastSpeechActive)) luna.doReaction()
+      lastSpeechText = speechText
+      lastSpeechActive = speechActive
+      luna.animateReaction(dt)
 
       // Battery simulation - drains slowly when active, then reported to the HUD.
       if (luna.getBatteryDecayRate() > 0) {
@@ -389,7 +468,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
       if (p.onBatteryChange && elapsed - lastBatteryReport > 5) {
         lastBatteryReport = elapsed
-        p.onBatteryChange(luna.getBattery())
+        lastReportedBattery = Math.round(luna.getBattery())
+        p.onBatteryChange(lastReportedBattery)
       }
 
       renderer.render(scene, camera)
@@ -398,12 +478,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
     setEpoch(e => e + 1)
 
     return () => {
-      cancelled = true
       renderer.setAnimationLoop(null)
       renderer.xr.getSession()?.end().catch(() => undefined)
       renderer.xr.removeEventListener('sessionstart', onXrStart)
       renderer.xr.removeEventListener('sessionend', onXrEnd)
       canvas.removeEventListener('click', onClickPick)
+      controllerCleanups.forEach(dispose => dispose())
       controllers.forEach(c => rig.remove(c))
       scene.remove(rig)
       rendererRef.current = null
@@ -414,7 +494,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
       controls.dispose()
       furnitureGroup.current = null
       scene.remove(model) // the model is owned by the caller; don't dispose it
-      if (jewellery) disposeObject(jewellery)
+      disposeJewellery()
+      sceneRef.current = null
       env.dispose()
       luna.dispose()
       body.geometry.dispose()
@@ -422,7 +503,44 @@ export function ThreeViewer(props: ThreeViewerProps) {
       renderer.dispose()
       if (canvas.parentNode === mount) mount.removeChild(canvas)
     }
-  }, [model, meshUrl])
+  }, [model])
+
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    let cancelled = false
+    disposeJewellery()
+    if (!meshUrl) {
+      setMeshStatus('idle')
+      return
+    }
+    setMeshStatus('loading')
+    new GLTFLoader().load(
+      meshUrl,
+      gltf => {
+        if (cancelled || sceneRef.current !== scene) return disposeObject(gltf.scene)
+        jewelleryRef.current = gltf.scene
+        gltf.scene.userData.jewellery = true
+        const box = new THREE.Box3().setFromObject(gltf.scene)
+        const size = box.getSize(new THREE.Vector3())
+        const max = Math.max(size.x, size.y, size.z)
+        if (max > 0) gltf.scene.scale.multiplyScalar(0.8 / max)
+        gltf.scene.position.set(0, 1.4, 0)
+        scene.add(gltf.scene)
+        setMeshStatus('idle')
+      },
+      undefined,
+      error => {
+        if (cancelled) return
+        setMeshStatus('error')
+        console.error('Failed to load VELARIS mesh:', error)
+      },
+    )
+    return () => {
+      cancelled = true
+      disposeJewellery()
+    }
+  }, [meshUrl, model])
 
   // Furniture meshes (owned by the page) are mirrored into the scene.
   useEffect(() => {
@@ -445,14 +563,56 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
   return (
     <div style={{ position: 'relative' }}>
-      <div ref={mountRef} style={{ width: '100%', height: VIEWER_HEIGHT, borderRadius: 8, overflow: 'hidden' }} />
+      <div ref={mountRef} style={{ width: '100%', height: 'clamp(320px, 60vh, 480px)', borderRadius: 8, overflow: 'hidden' }} />
+      {meshStatus === 'loading' && (
+        <div role="status" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.88)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.8rem', pointerEvents: 'none' }}>
+          Loading 3D jewellery…
+        </div>
+      )}
+      {meshStatus === 'error' && (
+        <div role="alert" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(69,10,10,0.9)', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.8rem', pointerEvents: 'none' }}>
+          3D jewellery preview unavailable
+        </div>
+      )}
+      {props.mode === 'walk' && !props.paused && !props.uiOpen && !inVR && !pointerLocked && (
+        <div role="status" aria-label="Look controls" style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 999, background: 'rgba(15,23,42,0.85)', border: '1px solid #334155', color: '#cbd5e1', fontSize: '0.75rem', pointerEvents: 'none' }}>
+          Click to look around · Esc releases the cursor
+        </div>
+      )}
+      {props.mode === 'walk' && props.perspective === 'first' && pointerLocked && !props.paused && !props.uiOpen && !inVR && (
+        <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '50%', width: 8, height: 8, transform: 'translate(-50%, -50%)', borderRadius: '50%', border: '1px solid #e0e7ff', boxShadow: '0 0 0 1px rgba(15,23,42,0.9), 0 0 8px rgba(96,165,250,0.8)', pointerEvents: 'none' }} />
+      )}
+      {vrSupported && (
+        <div role="status" aria-label="VR status" aria-live="polite" style={{ position: 'absolute', top: 12, right: 12, padding: '0.3rem 0.7rem', borderRadius: 8, background: 'rgba(15,23,42,0.85)', border: '1px solid #334155', color: '#cbd5e1', fontSize: '0.72rem', pointerEvents: 'none' }}>
+          VR {inVR ? 'active' : 'not active'}
+        </div>
+      )}
+      {vrStatus === 'error' && (
+        <div role="alert" aria-label="VR error" style={{ position: 'absolute', right: 12, bottom: 56, maxWidth: 320, padding: '0.5rem 0.7rem', borderRadius: 8, background: 'rgba(69,10,10,0.92)', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.75rem' }}>
+          {vrError}
+          <button type="button" onClick={() => void enterVR()} aria-label="Retry VR" style={{ marginLeft: 8, padding: '0.2rem 0.5rem', borderRadius: 6, border: '1px solid #f87171', background: 'rgba(127,29,29,0.8)', color: '#fff', cursor: 'pointer' }}>
+            Retry
+          </button>
+        </div>
+      )}
       {vrSupported && !inVR && (
         <button
-          onClick={() => void enterVR().catch(() => undefined)}
+          onClick={() => void enterVR()}
+          disabled={vrStatus === 'starting'}
+          aria-busy={vrStatus === 'starting'}
           aria-label="Enter VR"
+          style={{ position: 'absolute', right: 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: vrStatus === 'starting' ? 'wait' : 'pointer', opacity: vrStatus === 'starting' ? 0.7 : 1 }}
+        >
+          {vrStatus === 'starting' ? 'Starting VR…' : 'Enter VR'}
+        </button>
+      )}
+      {vrSupported && inVR && (
+        <button
+          onClick={() => void rendererRef.current?.xr.getSession()?.end().catch(() => undefined)}
+          aria-label="Exit VR"
           style={{ position: 'absolute', right: 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
         >
-          Enter VR
+          Exit VR
         </button>
       )}
     </div>

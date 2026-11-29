@@ -4,7 +4,8 @@
 
 This directory holds the gateway and unified frontend that connect BATISSE, WYA, TryOn, VELARIS and Luna Stylist into one virtual home. The original projects stay independent; this layer coordinates them behind one ORVYNE account without merging their databases or business logic.
 
-> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. N7 added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N8 hardened furniture failure rollback, keyboard isolation, Luna/downstream feedback and small-screen HUD behavior. N9 added auth/health and request validation hardening plus API error-path tests. N10 final verification results are recorded below. N11 added a managed local workflow with validation, status, port-conflict detection and safe shutdown. N12 added deterministic downstream contract coverage, honest malformed-response rejection and credential-gated live probes. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table, architecture overview and execution checkpoint.
+> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. N7 added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N8 hardened furniture failure rollback, keyboard isolation, Luna/downstream feedback and small-screen HUD behavior. N9 added auth/health and request validation hardening plus API error-path tests. N10 final verification results are recorded below. N11 added a managed local workflow with validation, status, port-conflict detection and safe shutdown. N12 added deterministic downstream contract coverage, honest malformed-response rejection and credential-gated live probes. N13 added in-viewer look controls/reticle, smooth perspective transitions, ordinary-furniture prompts and visible VELARIS mesh loading/failure feedback. N14 added natural Luna command phrasing, re-entry and speech lifecycle guards, honest persisted battery/zone handling, corrected follow/reaction animation and accessible companion HUD semantics. N15 added normalized XR locomotion, world-limit clamping, session status/error/retry feedback and general spatial picking for wardrobes, furniture and jewellery. N16 reduced per-frame allocations, made the viewer height responsive, completed XR controller teardown and stopped mesh URL changes from rebuilding the whole 3D scene. N17 added honest auth-restore retry/error handling and browser journeys for session restoration, Luna persistence and WYA failure/retry with HUD blocking. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling.
+ See the root [`README.md`](../README.md) for the full endpoint table, architecture overview and execution checkpoint.
 
 ## Purpose
 
@@ -225,21 +226,79 @@ PYTHONPATH=backend python3 -m pytest -q
 
 Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
 
-### N12 Boundary Results
+### N14 Boundary Results
 
 | Check | Result |
 |---|---|
 | Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 23 passed |
+| Frontend unit tests | 35 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Full Playwright suite | 89 passed, 5 skipped because WYA was unavailable |
+| Full Playwright suite | 93 passed, 5 skipped because WYA was unavailable |
+| Frontend probe | HTTP `200` |
 | Gateway docs | HTTP `200` |
 | Gateway `/api/health` | HTTP `200`; `degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 | BATISSE `/api/health` | HTTP `200`, `status: ok`, `tesseract_available: false` |
 | `outfit_saves` count before/after verification | `4` / `4` |
 
-Optional live contract probes remain skipped unless `ORVYNE_LIVE_SMOKE=1` is set and the downstream services are reachable. Credential-dependent probes also require the `ORVYNE_LIVE_WYA_EMAIL`, `ORVYNE_LIVE_WYA_PASSWORD`, `ORVYNE_LIVE_TRYON_USER_ID`, `ORVYNE_LIVE_TRYON_GARMENT_URL`, `ORVYNE_LIVE_VELARIS_PROMPT`, `ORVYNE_LIVE_GATEWAY_EMAIL` and `ORVYNE_LIVE_GATEWAY_PASSWORD` values. Mocked adapter tests run by default and are never reported as live verification.
+### N15 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 44 passed |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted VR Playwright suite | 3 passed |
+| Full Playwright suite | 94 passed, 5 skipped because WYA was unavailable |
+| Frontend probe | HTTP `200` |
+| Gateway docs | HTTP `200` |
+| Gateway `/api/health` | HTTP `200`; `degraded`, `gateway: ok`, WYA/TryOn/VELARIS `unreachable` |
+| BATISSE `/api/health` | HTTP `200`, `status: ok`, `tesseract_available: false` |
+| `outfit_saves` count before/after verification | `4` / `4` |
+
+No headset was available: WebXR tests use browser stubs only and do not claim immersive rendering or real controller verification.
+
+### N16 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 47 passed |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted responsive/VR Playwright suite | 17 passed |
+| Targeted VELARIS mesh Playwright suite | 13 passed |
+| Full Playwright suite | 94 passed, 5 skipped because WYA was unavailable |
+| Frontend probe | HTTP `200` |
+| Gateway docs | HTTP `200` |
+| Gateway `/api/health` | HTTP `200`; `degraded`, `gateway: ok`, WYA/TryOn/VELARIS `unreachable` |
+| BATISSE `/api/health` | HTTP `200`, `status: ok`, `tesseract_available: false` |
+| `outfit_saves` count before/after verification | `4` / `4` |
+
+No Chrome Performance trace or headset benchmark was captured: N16 improvements are structural, not quantified frame-time claims.
+
+### N17 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 47 passed |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted session restore Playwright suite | 9 passed |
+| Targeted Luna/WYA journey Playwright suites | 1 passed / 1 passed |
+| Full Playwright suite | 98 passed, 5 skipped because WYA was unavailable |
+| Frontend probe | HTTP `200` |
+| Gateway docs | HTTP `200` |
+| Gateway `/api/health` | HTTP `200`; `degraded`, `gateway: ok`, WYA/TryOn/VELARIS `unreachable` |
+| BATISSE `/api/health` | HTTP `200`, `status: ok`, `tesseract_available: false` |
+| `outfit_saves` count before/after verification | `4` / `4` |
+
+Live WYA garment/hanger journeys remain skipped while WYA is unreachable; TryOn and VELARIS browser journeys use gateway stubs and do not claim live generation.
+
+Optional live contract probes remain skipped unless `ORVYNE_LIVE_SMOKE=1` is set and the downstream services are reachable.
+ Credential-dependent probes also require the `ORVYNE_LIVE_WYA_EMAIL`, `ORVYNE_LIVE_WYA_PASSWORD`, `ORVYNE_LIVE_TRYON_USER_ID`, `ORVYNE_LIVE_TRYON_GARMENT_URL`, `ORVYNE_LIVE_VELARIS_PROMPT`, `ORVYNE_LIVE_GATEWAY_EMAIL` and `ORVYNE_LIVE_GATEWAY_PASSWORD` values. Mocked adapter tests run by default and are never reported as live verification.
 
 ## Architecture
 

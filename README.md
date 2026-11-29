@@ -330,15 +330,16 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Verified results
 
-N12 boundary regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+N14 boundary regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
 
 | Check | Result |
 |---|---|
 | Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 23 passed |
+| Frontend unit tests (`npm test`) | 35 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Full Playwright suite | 89 passed, 5 skipped because WYA was unavailable |
+| Full Playwright suite | 93 passed, 5 skipped because WYA was unavailable |
+| Frontend probe | HTTP `200` |
 | Gateway docs probe | HTTP `200` |
 | Gateway `/api/health` probe | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 | BATISSE `/api/health` probe | HTTP `200`, `status: ok`, `tesseract_available: false` |
@@ -399,13 +400,62 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N12: none; rerun optional live probes when credentials and services are available.
 - Next milestone: N13 immersive world and visual experience.
 
+### N13 — Immersive world and visual experience: COMPLETE
+
+- Implementation: walk mode now shows an in-viewer pointer-lock hint and a first-person reticle while locked, and hides both while paused or in a station/inventory dialog. Entering walk mode or changing perspective uses a short frame-rate-independent camera transition instead of an immediate snap, then returns to exact camera tracking. Station prompts keep priority, while nearby ordinary furniture now shows the same `E` prompt with labels matching the existing interaction behaviour. VELARIS mesh loading and load failure are visible in the viewer, and the test suite covers invalid mesh data even when the API returns a success payload.
+- Files changed: `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/src/lib/furniture.ts`, `ar-vr/frontend/src/lib/player.ts`, `ar-vr/frontend/src/lib/furniture.test.ts`, `ar-vr/frontend/src/lib/player.test.ts`, `ar-vr/frontend/tests/e2e/world-controls.spec.ts`, `ar-vr/frontend/tests/e2e/interaction-systems.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: focused Vitest suites; frontend typecheck, full Vitest suite and production build; targeted Chrome Playwright cases for hints, perspective, furniture prompts and mesh feedback; full backend pytest; full Chrome Playwright suite; read-only service and persistence probes.
+- Exact results: focused Vitest `10 passed`; frontend typecheck passed; full frontend unit suite `28 passed`; build passed with the existing large-chunk warning; targeted Playwright `6 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `91 passed, 5 skipped`; gateway health/docs and BATISSE health HTTP `200`; frontend HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; `outfit_saves` count `4` before and after verification.
+- Known limitations: pointer-lock feedback depends on browser pointer-lock support; no headset test is included; camera smoothing is limited to transitions and does not replace exact first-person tracking; mesh status reports loading/load failure but does not validate downstream geometry semantics; BATISSE geometry and door navigation were not redesigned.
+- Remaining tasks in N13: none.
+- Next milestone: N14 Luna companion expansion.
+
+### N14 — Luna companion expansion: COMPLETE
+
+- Implementation: Luna now understands polite and punctuated phrasings such as "Please follow me?", "stay here please", "where are you?" and "What can you do!" through a pure command parser; unsupported movement remains explicitly refused. Commands are guarded against re-entry, speech visual state is symmetric and time-bounded, stale speech/interaction flags are cleared on hydration, and the free-text dialog input is disabled while a command is busy. The world robot seeds and resyncs its battery from the authenticated persisted state instead of resetting to 100, and an empty zone is reported honestly as `unknown`. Follow no longer overwrites walking pose or facing, reactions run while Luna is staying or in VR, and the HUD exposes accessible region/status/progressbar semantics without duplicate feedback.
+- Files changed: `ar-vr/frontend/src/lib/lunaCommands.ts`, `ar-vr/frontend/src/lib/lunaCommands.test.ts`, `ar-vr/frontend/src/lib/luna.test.ts`, `ar-vr/frontend/src/lib/luna.ts`, `ar-vr/frontend/src/hooks/useLunaController.ts`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/src/components/LunaHUD.tsx`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/interaction-systems.spec.ts`, `ar-vr/frontend/tests/e2e/world-controls.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, Vitest suite and production build; Luna-focused Chrome Playwright cases for phrasing, persisted battery/zone, busy state and HUD accessibility; full backend pytest; full Chrome Playwright suite; read-only service and persistence probes.
+- Exact results: frontend typecheck passed; Vitest `35 passed`; build passed with the existing large-chunk warning; targeted Playwright `6 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `93 passed, 5 skipped`; gateway health/docs and BATISSE health HTTP `200`; frontend HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; `outfit_saves` count `4` before and after verification.
+- Known limitations: no LLM-generated or invented answers were added; unsupported requests still receive explicit refusals; speech synthesis remains browser-dependent and is bounded by a timer when `onend` never fires; no headset test is included; wardrobes still require WYA to be reachable for live data.
+- Remaining tasks in N14: none.
+- Next milestone: N15 WebXR and spatial interaction readiness.
+
+### N15 — WebXR and spatial interaction readiness: COMPLETE
+
+- Implementation: XR thumbstick locomotion is now pure, unit-tested math with radial dead-zone handling, diagonal normalization, frame-time clamping and world-limit clamping; snap turn uses hysteresis and cannot repeat while the stick stays deflected. The rig/headset offset is folded back into the persisted player position and yaw, and leaving VR restores the correct first- or third-person camera pose. Starting a WebXR session now reports its status, shows an honest error with retry when `requestSession` fails, prevents duplicate starts and exposes an `Exit VR` control. Spatial picking was generalized to the nearest tagged wardrobe item, furniture item or jewellery mesh; furniture picks reuse the existing station/non-station interaction behaviour and respect blocked HUD state.
+- Files changed: `ar-vr/frontend/src/lib/player.ts`, `ar-vr/frontend/src/lib/player.test.ts`, `ar-vr/frontend/src/lib/picking.ts`, `ar-vr/frontend/src/lib/picking.test.ts`, `ar-vr/frontend/src/lib/furniture.ts`, `ar-vr/frontend/src/lib/furniture.test.ts`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/vr-button.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; targeted Chrome Playwright coverage for VR support, absence and failed-session feedback; full backend pytest; full Chrome Playwright suite; read-only service and persistence probes.
+- Exact results: frontend typecheck passed; Vitest `44 passed`; build passed with the existing large-chunk warning (`BatissePage-CLpCMhMN.js` `780.42 kB │ gzip: 203.53 kB`); targeted Playwright `3 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `94 passed, 5 skipped`; frontend, gateway docs, gateway health and BATISSE health HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; BATISSE health `status: ok`, `tesseract_available: false`; `outfit_saves` count `4` before and after verification.
+- Known limitations: no headset was available, so immersive rendering, real controller input and hand tracking are not verified; browser stubs only prove support gating, lifecycle feedback and retry wiring. No live WYA, TryOn or VELARIS generation is claimed; the five wardrobe-hanger cases remain skipped while WYA is unavailable.
+- Remaining tasks in N15: none.
+- Next milestone: N16 performance and responsiveness.
+
+### N16 — Performance and responsiveness: COMPLETE
+
+- Implementation: per-frame player, camera, XR and Luna math now reuses scratch vectors through optional output parameters, preserving the original returned values while reducing steady-state allocations. The 3D viewer height follows the mount element with a `clamp(320px, 60vh, 480px)` fallback and updates both renderer size and camera aspect on resize; the small-viewport regression now asserts the canvas height. XR controller `selectstart` listeners and ray geometry/materials are disposed when the scene effect tears down. VELARIS mesh loading was split into its own effect: changing or clearing `meshUrl` no longer rebuilds the renderer, XR rig, controls, environment or Luna, and pending loads are cancelled with mesh status preserved.
+- Files changed: `ar-vr/frontend/src/lib/player.ts`, `ar-vr/frontend/src/lib/player.test.ts`, `ar-vr/frontend/src/lib/luna.ts`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/tests/e2e/world-controls.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; targeted Chrome Playwright coverage for responsive viewer/world controls, VR lifecycle and VELARIS mesh loading/failure; full backend pytest; full Chrome Playwright suite; read-only service and persistence probes.
+- Exact results: frontend typecheck passed; Vitest `47 passed`; build passed with the existing large-chunk warning (`BatissePage-BVhGwYU6.js` `781.20 kB │ gzip: 203.74 kB`); targeted Playwright `17 passed` and `13 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `94 passed, 5 skipped`; frontend, gateway docs, gateway health and BATISSE health HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; BATISSE health `status: ok`, `tesseract_available: false`; `outfit_saves` count `4` before and after verification.
+- Known limitations: no automated Chrome Performance trace or headset benchmark was captured, so improvements are structural rather than quantified frame-time claims; the large-chunk warning remains and lazy route boundaries were intentionally left unchanged; no live WYA, TryOn or VELARIS generation is claimed.
+- Remaining tasks in N16: none.
+- Next milestone: N17 end-to-end journeys.
+
+### N17 — End-to-end journeys: COMPLETE
+
+- Implementation: session restore now retries `/api/auth/me` once for transient failures, clears the stored token only for a real 401, and exposes a visible session-restore error with Retry and Use another account controls when the gateway remains unavailable. New browser journeys verify that a transient restore failure keeps the token until retry, an expired session returns to the single login, a natural Luna command and HUD toggle survive real reloads with backend agreement, and a WYA station failure preserves HUD blocking, Escape behaviour, retry and selection across close/reopen.
+- Files changed: `ar-vr/frontend/src/lib/auth.tsx`, `ar-vr/frontend/src/App.tsx`, `ar-vr/frontend/tests/e2e/sso-home.spec.ts`, `ar-vr/frontend/tests/e2e/interaction-systems.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; targeted Chrome Playwright coverage for session restore, Luna persistence and WYA failure/retry; full backend pytest; full Chrome Playwright suite; read-only service and persistence probes.
+- Exact results: frontend typecheck passed; Vitest `47 passed`; build passed with the existing large-chunk warning (`index-pcYDNO4Y.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-f11tyqVA.js` `781.20 kB │ gzip: 203.74 kB`); targeted Playwright `9 passed`, `1 passed` and `1 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `98 passed, 5 skipped`; frontend, gateway docs, gateway health and BATISSE health HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; BATISSE health `status: ok`, `tesseract_available: false`; `outfit_saves` count `4` before and after verification.
+- Known limitations: live WYA garment/hanger journeys remain skipped while WYA is unreachable; TryOn and VELARIS journeys use gateway stubs and do not claim live generation; no headset is available for immersive WebXR verification; the large-chunk warning remains.
+- Remaining tasks in N17: none.
+- Final state: all planned N.4–N17 milestones are complete on the current tree.
+
 ---
 
 ## Roadmap
 
-1. N.4 through N12 are complete; final verification is recorded above.
-2. Continue with N13 immersive world work, then N14 Luna, N15 WebXR readiness, N16 performance and N17 end-to-end journeys.
-3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
+1. N.4 through N17 are complete; final verification is recorded above.
+2. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---
 

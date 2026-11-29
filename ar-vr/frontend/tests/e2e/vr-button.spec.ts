@@ -35,3 +35,12 @@ test('Enter VR is hidden when WebXR is unavailable', async ({ browser, request }
   await expect(page.getByRole('button', { name: 'Enter VR' })).toHaveCount(0)
   await page.close()
 })
+
+test('Enter VR reports session failures and offers retry', async ({ browser, request }) => {
+  const page = await signedInPage(browser, request, true)
+  await page.getByRole('button', { name: 'Enter VR' }).click()
+  await expect(page.getByRole('alert', { name: 'VR error' })).toContainText('VR could not start: stub')
+  await expect(page.getByRole('status', { name: 'VR status' })).toHaveText('VR not active')
+  await expect(page.getByRole('button', { name: 'Retry VR' })).toBeVisible()
+  await page.close()
+})

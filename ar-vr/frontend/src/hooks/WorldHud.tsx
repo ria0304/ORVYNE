@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import type { WallCollider } from '../lib/collision'
 import {
-  FURNITURE_ICONS, FURNITURE_SPECS, nearestStation, type FurnitureItem, type FurnitureType, type StationTarget,
+  FURNITURE_ICONS, FURNITURE_SPECS, interactionLabelForFurniture, nearestFurniture, nearestStation,
+  type FurnitureItem, type FurnitureType, type StationTarget,
 } from '../lib/furniture'
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
@@ -216,31 +217,43 @@ export function CoordsOverlay({ playerRef, rooms, perspective, blocked }: {
   )
 }
 
-export function StationPrompt({ playerRef, furniture }: {
+interface InteractionPrompt {
+  id: string
+  label: string
+}
+
+export function StationPrompt({ playerRef, furniture, selectedFurnitureId }: {
   playerRef: MutableRefObject<PlayerState>
   furniture: FurnitureItem[]
+  selectedFurnitureId: string | null
 }) {
-  const [station, setStation] = useState<StationTarget | null>(null)
+  const [prompt, setPrompt] = useState<InteractionPrompt | null>(null)
 
   useEffect(() => {
     const tick = () => {
-      const next = nearestStation(playerRef.current.position, furniture)
-      setStation(prev => {
+      const station: StationTarget | null = nearestStation(playerRef.current.position, furniture)
+      const near = station ? null : nearestFurniture(playerRef.current.position, furniture)
+      const next: InteractionPrompt | null = station
+        ? { id: `station:${station.item.id}:${station.station.kind}`, label: station.station.label }
+        : near
+          ? { id: `furniture:${near.item.id}`, label: interactionLabelForFurniture(near.item, selectedFurnitureId) }
+          : null
+      setPrompt(prev => {
         if (!next && !prev) return prev
-        if (next && prev && next.item.id === prev.item.id && next.station.kind === prev.station.kind) return prev
+        if (next && prev && next.id === prev.id && next.label === prev.label) return prev
         return next
       })
     }
     tick()
     const id = setInterval(tick, 150)
     return () => clearInterval(id)
-  }, [furniture, playerRef])
+  }, [furniture, playerRef, selectedFurnitureId])
 
-  if (!station) return null
+  if (!prompt) return null
   return (
     <div role="status" aria-label="Station prompt"
       style={{ ...panel, position: 'absolute', bottom: 96, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', fontSize: '0.8rem' }}>
-      <strong>E</strong> · {station.station.label}
+      <strong>E</strong> · {prompt.label}
     </div>
   )
 }
@@ -362,9 +375,9 @@ export function LunaPrompt({ onSend, onClose, feedback, busy = false }: {
   useEffect(() => inputRef.current?.focus(), [])
   return (
     <form ref={dialogRef} role="dialog" aria-modal="true" aria-busy={busy} aria-label="Talk to Luna" tabIndex={-1} style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
-      onSubmit={e => { e.preventDefault(); if (text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
+      onSubmit={e => { e.preventDefault(); if (!busy && text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
       <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Luna: try follow, stay, come closer, status, help…</label>
-      <input id="luna-command" ref={inputRef} value={text} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
+      <input id="luna-command" ref={inputRef} value={text} disabled={busy} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
         style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff' }} />
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
         {(['follow', 'stay', 'status', 'help'] as const).map(cmd => (

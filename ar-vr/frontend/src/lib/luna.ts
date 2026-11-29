@@ -104,7 +104,11 @@ export function createLuna() {
 
   let eyeBlinkTimer = 0
   let reactionTimer = -1
-  let playerPositionTarget = new THREE.Vector3()
+  const playerPositionTarget = new THREE.Vector3()
+  const followSide = new THREE.Vector3()
+  const followTarget = new THREE.Vector3()
+  const followDirection = new THREE.Vector3()
+  const followUp = new THREE.Vector3(0, 1, 0)
   let batteryLevel = 100
   const batteryDecayRate = 0.0005
   let currentExpression: LunaExpression | null = null
@@ -173,16 +177,14 @@ export function createLuna() {
   }
 
   function follow(player: PlayerState, dt: number, time: number) {
-    const side = new THREE.Vector3(0.9, 0, 0.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw)
-    const target = player.position.clone().add(side)
-    target.y += 1.7 + Math.sin(time * 2) * 0.08 + Math.cos(time * 1.5) * 0.05
-    playerPositionTarget = target
-    mesh.position.lerp(target, 1 - Math.exp(-3 * dt))
-    const direction = player.position.clone().sub(mesh.position).normalize()
-    const angleToPlayer = Math.atan2(-direction.z, direction.x)
+    followSide.set(0.9, 0, 0.5).applyAxisAngle(followUp, player.yaw)
+    followTarget.copy(player.position).add(followSide)
+    followTarget.y += 1.7 + Math.sin(time * 2) * 0.08 + Math.cos(time * 1.5) * 0.05
+    playerPositionTarget.copy(followTarget)
+    mesh.position.lerp(followTarget, 1 - Math.exp(-3 * dt))
+    followDirection.copy(player.position).sub(mesh.position).normalize()
+    const angleToPlayer = Math.atan2(-followDirection.z, followDirection.x)
     mesh.rotation.y += (angleToPlayer - mesh.rotation.y) * Math.min(1, 2 * dt)
-    animateIdle(dt, time)
-    animateReaction(dt)
   }
 
   function setExpression(expression: LunaExpression) {
@@ -200,6 +202,7 @@ export function createLuna() {
     animateWalking,
     animateTurn,
     animateIdle,
+    animateReaction,
     doReaction,
     getBattery() { return batteryLevel },
     setBattery(value: number) { batteryLevel = Math.max(0, Math.min(100, value)) },

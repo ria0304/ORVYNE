@@ -4,7 +4,7 @@ import { api, ApiError } from '../lib/api'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { useLunaController } from '../hooks/useLunaController'
 import {
-  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, restingY,
+  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, restingY, stationForFurniture,
   type FurnitureItem, type FurnitureType,
 } from '../lib/furniture'
 import { createPlayer, defaultOptions } from '../lib/player'
@@ -997,21 +997,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
-  const interact = () => {
-    const station = nearestStation(playerRef.current.position, furnitureRef.current, 3)
-    if (station) {
-      hud.openStation(station.station.kind)
-      return
-    }
-    const near = nearestFurniture(playerRef.current.position, furnitureRef.current, 3)
-    if (!near) {
-      const door = portalsRef.current.find(p => p.walkable && p.transitional
-        && Math.hypot(p.center.x - playerRef.current.position.x, p.center.z - playerRef.current.position.z) < 1.5)
-      if (door) toast('Walk through the doorway to change rooms')
-      else toast('Nothing to interact with nearby')
-      return
-    }
-    const { item } = near
+  const interactWithFurniture = (item: FurnitureItem) => {
     if (item.id.startsWith('user-')) {
       setSelectedFurnitureId(prev => (prev === item.id ? null : item.id))
       const wasSelected = selectedFurnitureId === item.id
@@ -1031,6 +1017,32 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       case 'painting': toast('Admiring artwork'); break
       default: toast('Interact with object')
     }
+  }
+
+  const interact = () => {
+    const station = nearestStation(playerRef.current.position, furnitureRef.current, 3)
+    if (station) {
+      hud.openStation(station.station.kind)
+      return
+    }
+    const near = nearestFurniture(playerRef.current.position, furnitureRef.current, 3)
+    if (!near) {
+      const door = portalsRef.current.find(p => p.walkable && p.transitional
+        && Math.hypot(p.center.x - playerRef.current.position.x, p.center.z - playerRef.current.position.z) < 1.5)
+      if (door) toast('Walk through the doorway to change rooms')
+      else toast('Nothing to interact with nearby')
+      return
+    }
+    interactWithFurniture(near.item)
+  }
+
+  const pickFurniture = (itemId: string | null) => {
+    if (!itemId || hud.isBlocked) return
+    const item = furnitureRef.current.find(f => f.id === itemId)
+    if (!item) return
+    const station = stationForFurniture(item)
+    if (station) hud.openStation(station.kind)
+    else interactWithFurniture(item)
   }
 
   const rotateSelected = () => {
@@ -1202,12 +1214,13 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             onBatteryChange={reportBattery}
             onHourChange={onHourChange}
             onPickWardrobe={selectGarment}
+            onPickFurniture={pickFurniture}
           />
         )}
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
-            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} />}
+            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} />}
             <Hotbar
               selectedSlot={hud.selectedSlot}
               setSelectedSlot={hud.setSelectedSlot}
@@ -1315,7 +1328,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
       />
-      {!hud.isPaused && <LunaHUD luna={lunaState} feedback={lunaFeedback} busy={lunaBusy} onCommand={cmd => void executeCommand(cmd)} />}
+      {!hud.isPaused && <LunaHUD luna={lunaState} feedback={hud.panel === 'luna' ? '' : lunaFeedback} busy={lunaBusy} onCommand={cmd => void executeCommand(cmd)} />}
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
       {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}

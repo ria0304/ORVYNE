@@ -29,8 +29,15 @@ export default function App() {
 
 /** Shows the single ORVYNE login until the user is signed in. */
 function Gate() {
-  const { user, checking } = useAuth()
+  const { user, checking, restoreError, retryRestore, logout } = useAuth()
   if (checking) return <p style={{ color: '#94a3b8', padding: '2rem', background: '#0a0e17', minHeight: '100vh', margin: 0 }}>Restoring your session…</p>
+  if (restoreError) return (
+    <div style={{ color: '#e2e8f0', padding: '2rem', background: '#0a0e17', minHeight: '100vh' }}>
+      <p role="alert" aria-label="Session restore" style={{ color: '#fecaca' }}>{restoreError}</p>
+      <button type="button" aria-label="Retry session restore" onClick={retryRestore} style={{ marginRight: 8 }}>Retry</button>
+      <button type="button" aria-label="Use another account" onClick={() => void logout()}>Use another account</button>
+    </div>
+  )
   return user ? <Shell /> : <LoginPage />
 }
 

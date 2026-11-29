@@ -81,11 +81,13 @@ export function createFurniture(
   if (spec.shape === 'box') geometry = new THREE.BoxGeometry(...spec.size)
   else if (spec.shape === 'sphere') geometry = new THREE.SphereGeometry(spec.radius, 16, 16)
   else geometry = new THREE.PlaneGeometry(...spec.size)
+  const furnitureId = id ?? `furn-${nextId++}`
   const mesh = new THREE.Mesh(geometry, material)
   mesh.position.set(...position)
   if (spec.shape === 'plane' && spec.flat) mesh.rotation.x = -Math.PI / 2
   mesh.userData.furnitureType = type
-  return { id: id ?? `furn-${nextId++}`, type, mesh, roomId, rotatable: !!spec.rotatable }
+  mesh.userData.furnitureId = furnitureId
+  return { id: furnitureId, type, mesh, roomId, rotatable: !!spec.rotatable }
 }
 
 interface RoomRule {
@@ -146,6 +148,20 @@ export function nearestStation(
   if (!near) return null
   const station = stationForFurniture(near.item)
   return station ? { item: near.item, station, distance: near.distance } : null
+}
+
+export function interactionLabelForFurniture(item: FurnitureItem, selectedId: string | null): string {
+  if (item.id.startsWith('user-') || item.type === 'lamp' || item.type === 'table') {
+    return selectedId === item.id ? `Deselect ${item.type}` : `Select ${item.type}`
+  }
+  switch (item.type) {
+    case 'sofa': return 'Sit'
+    case 'bed': return 'Rest'
+    case 'counter': return 'Inspect counter'
+    case 'plant': return 'Water plant'
+    case 'painting': return 'Admire artwork'
+    default: return 'Interact with object'
+  }
 }
 
 export function disposeFurniture(items: FurnitureItem[]) {

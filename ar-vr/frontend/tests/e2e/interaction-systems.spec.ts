@@ -415,6 +415,97 @@ test('8a. Luna status reports the current home zone', async () => {
     }
   })
 
+  test('8c. Natural Luna phrasing maps to the supported commands', async ({ browser, request }) => {
+    const { ctx, page, user } = await freshWalkablePage(browser, request)
+    try {
+      await page.keyboard.press('KeyL')
+      let prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('textbox').fill('stay here please')
+      await prompt.getByRole('textbox').press('Enter')
+      await expect(page.getByRole('status', { name: 'Luna feedback' })).toContainText('Luna is staying here')
+
+      await page.keyboard.press('KeyL')
+      prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('textbox').fill('Please follow me?')
+      await prompt.getByRole('textbox').press('Enter')
+      await expect(page.getByRole('status', { name: 'Luna feedback' })).toContainText('Luna is following you')
+
+      const response = await request.get(`${GATEWAY}/api/luna/state/get_state`, { headers: auth(user.token) })
+      expect(response.status()).toBe(200)
+      expect((await response.json()).is_following).toBe(true)
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test('8d. Persisted Luna battery and unknown zone are not replaced by defaults', async ({ browser, request }) => {
+    const user = await register(request)
+    await request.post(`${GATEWAY}/api/luna/state/set_state`, {
+      headers: auth(user.token),
+      data: {
+        battery: 42,
+        zone: '',
+        interaction_status: 'providing_help',
+        speech_active: true,
+        speech_text: 'stale announcement',
+      },
+    })
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    try {
+      await signIn(page, user.token)
+      const companion = page.getByRole('region', { name: 'Luna companion' })
+      await expect(companion).toBeVisible()
+      await expect(companion.getByRole('progressbar', { name: 'Luna battery' })).toHaveAttribute('aria-valuenow', '42')
+      await expect(companion).toContainText('Zone unknown')
+      await expect(companion.getByRole('status', { name: 'Luna status' })).toContainText('Idle')
+
+      await buildHome(page)
+      await page.getByRole('button', { name: 'Walk inside' }).click()
+      await page.waitForTimeout(6000)
+      const response = await request.get(`${GATEWAY}/api/luna/state/get_state`, { headers: auth(user.token) })
+      expect((await response.json()).battery).toBeLessThanOrEqual(43)
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test('8e. Natural Luna commands persist through a real reload', async ({ browser, request }) => {
+    const { ctx, page, user } = await freshWalkablePage(browser, request)
+    const errors: string[] = []
+    page.on('pageerror', e => errors.push(e.message))
+    const lunaState = async () => (await (await page.request.get(`${GATEWAY}/api/luna/state/get_state`, { headers: auth(user.token) })).json()).is_following
+    try {
+      await page.keyboard.press('KeyL')
+      const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('textbox').fill('stay here please')
+      await prompt.getByRole('textbox').press('Enter')
+      await expect(page.getByRole('status', { name: 'Luna feedback' })).toContainText('Luna is staying here')
+      await expect.poll(lunaState).toBe(false)
+      await expect(page.getByText('Standing Still')).toBeVisible()
+
+      await page.reload()
+      await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible()
+      await expect(page.getByText('Standing Still')).toBeVisible()
+      await expect.poll(lunaState).toBe(false)
+
+      await page.getByRole('button', { name: 'Luna follow' }).click()
+      await expect.poll(lunaState).toBe(true)
+      await expect(page.getByText('Following You', { exact: true })).toBeVisible()
+
+      await page.reload()
+      await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible()
+      await expect(page.getByText('Following You', { exact: true })).toBeVisible()
+      await expect.poll(lunaState).toBe(true)
+      expect(errors).toEqual([])
+    } finally {
+      await ctx.close()
+    }
+  })
+
   test('9. Escape closes panels before pausing, then resumes', async () => {
   await page.keyboard.press('KeyI')
   const inventory = page.getByRole('dialog', { name: 'Inventory' })
@@ -592,7 +683,7 @@ test('16. Non-station furniture interactions remain unchanged', async ({ browser
   const { ctx, page } = await freshWalkablePage(browser, request)
   try {
     await placeFurnitureType(page, 'lamp')
-    await expect(page.getByRole('status', { name: 'Station prompt' })).toHaveCount(0)
+    await expect(page.getByRole('status', { name: 'Station prompt' })).toContainText('Select lamp')
     await page.keyboard.press('KeyE')
     await expect(page.getByRole('status').filter({ hasText: 'Selected lamp — press R to rotate' })).toBeVisible()
     await page.keyboard.press('KeyR')
@@ -658,6 +749,61 @@ test('19. WYA workspace shows a browse error and retry reissues the request', as
     await expect.poll(() => browseCount()).toBeGreaterThan(before)
     await expect(workspace.getByRole('alert')).toHaveCount(0)
     await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('19a. WYA failure journey keeps HUD blocking and selection through retry', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  let fail = true
+  const { ctx, page, browseCount } = await freshWalkablePage(browser, request, async route => {
+    if (fail) {
+      await route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'WYA unreachable' }),
+      })
+      return
+    }
+    await fulfillBrowse(route, WYA_GARMENTS)
+  })
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.message))
+  try {
+    const workspace = await openWardrobeStation(page)
+    await expect(workspace.getByRole('alert')).toContainText('WYA unreachable')
+    const position = page.getByRole('status', { name: 'Player position' })
+    const before = await position.innerText()
+
+    await page.keyboard.press('KeyI')
+    await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
+    await page.keyboard.press('KeyL')
+    await expect(page.getByRole('dialog', { name: 'Talk to Luna' })).toHaveCount(0)
+    await page.keyboard.down('KeyW')
+    await advanceFrames(page)
+    await page.keyboard.up('KeyW')
+    await expect(position).toHaveText(before)
+
+    await page.keyboard.press('Escape')
+    await expect(workspace).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
+    await page.keyboard.press('KeyE')
+    await expect(workspace).toBeVisible()
+    await expect(workspace.getByRole('alert')).toContainText('WYA unreachable')
+
+    fail = false
+    const beforeRetry = browseCount()
+    await workspace.getByRole('button', { name: 'Retry WYA browse' }).click()
+    await expect.poll(() => browseCount()).toBeGreaterThan(beforeRetry)
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible()
+    await workspace.getByRole('button', { name: 'Select White Tee' }).click()
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toHaveAttribute('aria-pressed', 'true')
+
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('KeyE')
+    await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toHaveAttribute('aria-pressed', 'true')
+    expect(errors).toEqual([])
   } finally {
     await ctx.close()
   }
@@ -946,6 +1092,31 @@ test('31. VELARIS design success with mesh failure keeps the design and reports 
     await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toHaveCount(0)
     await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
     await expect(page.locator('canvas').first()).toBeVisible()
+  } finally {
+    await ctx.close()
+  }
+})
+
+test('31a. Invalid VELARIS mesh data is reported in the 3D viewer', async ({ browser, request }) => {
+  test.setTimeout(90000)
+  const { ctx, page, workspace } = await freshVelarisWorkspace(browser, request, {
+    mesh: route => route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        mesh_url: 'data:model/gltf-binary;base64,not-a-mesh',
+        format: 'glb',
+        watertight: true,
+      }),
+    }),
+  })
+  try {
+    await workspace.getByRole('button', { name: 'Generate jewellery design' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS design summary' })).toBeVisible()
+    await workspace.getByRole('button', { name: 'Generate 3D mesh' }).click()
+    await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toBeVisible()
+    await expect(page.getByRole('alert', { name: '3D mesh status' })).toContainText('3D jewellery preview unavailable')
+    await expect(workspace.getByRole('alert')).toHaveCount(0)
   } finally {
     await ctx.close()
   }

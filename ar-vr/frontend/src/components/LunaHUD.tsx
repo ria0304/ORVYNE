@@ -22,10 +22,12 @@ const Indicator = ({
 const BatteryBar = ({ level }: { level: number }) => {
   const color = level > 30 ? '#22c55e' : level > 10 ? '#f59e0b' : '#ef4444'
   return (
-    <div style={{
-      width: 64, height: 6, background: 'rgba(255,255,255,0.15)', borderRadius: 3,
-      overflow: 'hidden',
-    }}>
+    <div role="progressbar" aria-label="Luna battery" aria-valuemin={0} aria-valuemax={100}
+      aria-valuenow={Math.round(level)} aria-valuetext={`${Math.round(level)}%`}
+      style={{
+        width: 64, height: 6, background: 'rgba(255,255,255,0.15)', borderRadius: 3,
+        overflow: 'hidden',
+      }}>
       <div
         style={{
           height: '100%', width: `${Math.max(0, Math.min(100, level))}%`, background: color, transition: 'width 0.5s',
@@ -53,23 +55,23 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand }: {
         : luna.currentExpression === 'walking' ? 'Walking' : 'Idle'
 
   return (
-    <div aria-busy={busy} style={{
+    <div role="region" aria-label="Luna companion" aria-busy={busy} style={{
       position: 'fixed', bottom: 72, right: 12, display: 'flex', flexDirection: 'column',
       gap: 6, zIndex: 20, userSelect: 'none', maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box',
     }}>
       <div style={{
         position: 'relative', height: 0, display: 'flex', justifyContent: 'center',
       }}>
-        <div style={{
+        <div role="status" aria-live="polite" aria-label="Luna status" style={{
           transform: 'translateY(-4px)',
           background: luna.interactionStatus === 'providing_help' ? 'rgba(59, 130, 246, 0.9)' : 'rgba(15, 23, 42, 0.9)',
           color: '#fff', padding: '2px 8px', borderRadius: 8, fontSize: '0.68rem',
           whiteSpace: 'nowrap', boxShadow: luna.speechActive ? '0 0 8px rgba(0, 255, 204, 0.6)' : 'none',
         }}>
-          {luna.speechActive ? 'Speaking…' : luna.interactionStatus === 'providing_help' ? 'Active' : 'Z4'}
+          {luna.speechActive ? 'Speaking…' : luna.interactionStatus === 'providing_help' ? 'Helping' : 'Idle'}
         </div>
       </div>
-      <div style={{
+      <div role="group" aria-label="Luna telemetry" style={{
         display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center',
         background: 'rgba(30, 41, 59, 0.85)', border: '1px solid rgba(255,255,255,0.1)',
         borderRadius: 8, padding: '5px 12px', fontSize: '0.72rem', color: '#e0e7ff',
@@ -81,7 +83,7 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand }: {
           icon="◉"
         />
         <Indicator label={expressionLabel} color="#3b82f6" value={String(luna.currentExpression).toUpperCase()} icon="◇" />
-        <Indicator label={`Zone ${luna.zone}`} color="#2dd4bf" value={luna.zone} icon="⌂" />
+        <Indicator label={`Zone ${luna.zone || 'unknown'}`} color="#2dd4bf" value={luna.zone || 'unknown'} icon="⌂" />
         <Indicator label="Power" color="#a78bfa" value={`${Math.round(luna.battery)}%`} icon="▣" />
         <BatteryBar level={luna.battery} />
       </div>

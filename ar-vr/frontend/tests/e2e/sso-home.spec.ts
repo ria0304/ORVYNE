@@ -49,6 +49,40 @@ test('the session survives a reload without asking again', async () => {
   await expect(page.getByRole('form', { name: 'Sign in' })).toHaveCount(0)
 })
 
+test('a transient auth restore failure keeps the stored session until retry', async () => {
+  const route = '**/api/auth/me'
+  let attempts = 0
+  let fail = true
+  await page.route(route, async r => {
+    attempts += 1
+    if (fail) await r.fulfill({ status: 503, contentType: 'application/json', body: '{"detail":"temporary"}' })
+    else await r.continue()
+  })
+  const originalToken = await token()
+  await page.reload()
+  await expect(page.getByRole('alert', { name: 'Session restore' })).toContainText('Could not restore your session')
+  expect(await token()).toBe(originalToken)
+  await expect(page.getByRole('form', { name: 'Sign in' })).toHaveCount(0)
+  fail = false
+  await page.getByRole('button', { name: 'Retry session restore' }).click()
+  await expect(page.getByText(email)).toBeVisible()
+  expect(attempts).toBeGreaterThanOrEqual(3)
+  await page.unroute(route)
+})
+
+test('an expired auth restore clears the session and returns to login', async () => {
+  const route = '**/api/auth/me'
+  await page.route(route, r => r.fulfill({ status: 401, contentType: 'application/json', body: '{"detail":"expired"}' }))
+  await page.reload()
+  await expect(page.getByRole('form', { name: 'Sign in' })).toBeVisible()
+  expect(await token()).toBeNull()
+  await page.unroute(route)
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Password').fill(password)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText(email)).toBeVisible()
+})
+
 test('floor plan upload -> scale -> 3D home built from BATISSE geometry', async () => {
   await page.getByRole('link', { name: 'BATISSE' }).click()
   await expect(page.getByText('No floor plan yet')).toBeVisible()

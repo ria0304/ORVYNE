@@ -5,6 +5,10 @@ import {
   placementCandidateAt, placementCandidateFromPlayer, rotatePlacement,
   type PlacementCandidate, type PlacementMode,
 } from '../lib/building'
+import {
+  normalizeCollectionPayload, normalizeCollectionSummary, snapshotCollection,
+  type CollectionSummary, type PendingCollectionAction,
+} from '../lib/collections'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { markRoomVisited, nextRoomToExplore, normaliseVisitedRooms } from '../lib/exploration'
 import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE } from '../lib/inventory'
@@ -27,6 +31,7 @@ import {
   SceneType, spawnFor,
 } from '../lib/scene'
 import { Card, buttonStyle } from '../components/ui'
+import { CreationsPanel } from '../components/CreationsPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { LunaHUD } from '../components/LunaHUD'
@@ -258,6 +263,11 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const worldStateLoadedRef = useRef(false)
   const [worldStateLoaded, setWorldStateLoaded] = useState(false)
   const [worldNote, setWorldNote] = useState<string | null>(null)
+  const [collections, setCollections] = useState<CollectionSummary[]>([])
+  const [collectionName, setCollectionName] = useState('')
+  const [collectionsBusy, setCollectionsBusy] = useState(false)
+  const [collectionsError, setCollectionsError] = useState<string | null>(null)
+  const [pendingCollection, setPendingCollection] = useState<PendingCollectionAction | null>(null)
   const [lunaAuto, setLunaAuto] = useState(true)
 
   // The controller is the single source of truth for Luna, including the in-world robot.
@@ -422,6 +432,96 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     setWeather(next)
     setWorldNote(null)
   }, [])
+
+  const loadCollections = useCallback(async () => {
+    setCollectionsBusy(true)
+    setCollectionsError(null)
+    try {
+      const data = await api<{ collections?: unknown[] }>('/api/collections')
+      setCollections((data?.collections ?? []).map(normalizeCollectionSummary).filter((item): item is CollectionSummary => !!item))
+    } catch (e) {
+      setCollectionsError(`Saved spaces could not be loaded: ${errText(e)}`)
+    } finally {
+      setCollectionsBusy(false)
+    }
+  }, [])
+
+  const saveCollection = useCallback(async () => {
+    const name = collectionName.trim()
+    if (!name || collectionsBusy) return
+    setCollectionsBusy(true)
+    setCollectionsError(null)
+    try {
+      const payload = snapshotCollection({
+        furniture: furnitureRef.current,
+        slots: hud.inventory,
+        storage: hud.storage,
+        roomAssignments: roomAssignmentsRef.current,
+        visitedRooms,
+        weather,
+      })
+      await api('/api/collections', { method: 'POST', body: JSON.stringify({ name, payload }) })
+      setCollectionName('')
+      await loadCollections()
+      toast(`Saved space: ${name}`)
+    } catch (e) {
+      setCollectionsError(`Space could not be saved: ${errText(e)}`)
+    } finally {
+      setCollectionsBusy(false)
+    }
+  }, [collectionName, collectionsBusy, hud.inventory, hud.storage, loadCollections, toast, visitedRooms, weather])
+
+  const confirmPendingCollection = useCallback(async () => {
+    if (!pendingCollection || collectionsBusy) return
+    const { collection_id: id, action } = pendingCollection
+    setCollectionsBusy(true)
+    setCollectionsError(null)
+    try {
+      if (action === 'delete') {
+        await api(`/api/collections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+        await loadCollections()
+        toast('Saved space deleted')
+      } else {
+        const data = await api<{ payload?: unknown }>(`/api/collections/${encodeURIComponent(id)}/restore`, { method: 'POST' })
+        const payload = normalizeCollectionPayload(data?.payload)
+        if (!payload) throw new Error('The saved snapshot could not be read')
+        const restoredFurniture = payload.furniture.map(saved => {
+          const item = createFurniture(
+            saved.furniture_type,
+            [saved.position_x, saved.position_y, saved.position_z],
+            saved.room_id,
+            saved.furniture_id,
+          )
+          item.mesh.rotation.y = saved.rotation_y
+          return item
+        })
+        furnitureRef.current = [
+          ...furnitureRef.current.filter(item => !item.id.startsWith('user-')),
+          ...restoredFurniture,
+        ]
+        setFurniture(furnitureRef.current)
+        setSelectedFurnitureId(null)
+        setUndoAvailable(false)
+        hud.replaceInventory(payload.slots, payload.storage)
+        setInventorySaveStatus('Saved')
+        roomAssignmentsRef.current = payload.room_assignments
+        setRoomAssignments(payload.room_assignments)
+        setVisitedRooms(normaliseVisitedRooms(payload.visited_rooms))
+        setWeather(payload.weather)
+        toast('Saved space restored')
+      }
+      setPendingCollection(null)
+    } catch (e) {
+      setCollectionsError(`Saved space could not be ${action === 'delete' ? 'deleted' : 'restored'}: ${errText(e)}`)
+    } finally {
+      setCollectionsBusy(false)
+    }
+  }, [collectionsBusy, hud, loadCollections, pendingCollection, toast])
+
+  useEffect(() => {
+    if (hud.panel !== 'creations') return
+    void loadCollections()
+  }, [hud.panel, loadCollections])
 
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
@@ -1439,16 +1539,19 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     onRemove: removeSelected,
     onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
     onHotbar: !hud.isBlocked || hud.panel === 'inventory' ? hud.setSelectedSlot : undefined,
-    onInventory: hud.activeStation || hud.isPaused || hud.panel === 'luna' || hud.panel === 'world'
+    onInventory: hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'inventory')
       ? undefined
       : () => hud.togglePanel('inventory'),
     onMinimap: hud.isBlocked ? undefined : hud.toggleMinimap,
-    onLuna: hud.activeStation || hud.isPaused || hud.panel === 'inventory' || hud.panel === 'world'
+    onLuna: hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'luna')
       ? undefined
       : () => hud.togglePanel('luna'),
-    onWorld: hud.activeStation || hud.isPaused || hud.panel === 'inventory' || hud.panel === 'luna'
+    onWorld: hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'world')
       ? undefined
       : () => hud.togglePanel('world'),
+    onCollections: hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'creations')
+      ? undefined
+      : () => hud.togglePanel('creations'),
     onCoords: hud.isBlocked ? undefined : hud.toggleCoords,
     onEscape: handleEscape,
   }, { blocked: hud.isBlocked })
@@ -1509,6 +1612,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         </button>
         <button style={chip(false)} onClick={() => hud.togglePanel('world')} aria-label="Open world overview">
           World overview (O)
+        </button>
+        <button style={chip(false)} onClick={() => hud.togglePanel('creations')} aria-label="Open saved creations">
+          Creations (P)
         </button>
         <select
           value={weather}
@@ -1639,6 +1745,22 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                 onClose={hud.closePanel}
               />
             )}
+            {hud.panel === 'creations' && (
+              <CreationsPanel
+                collections={collections}
+                name={collectionName}
+                busy={collectionsBusy}
+                error={collectionsError}
+                pending={pendingCollection}
+                onNameChange={setCollectionName}
+                onSave={() => void saveCollection()}
+                onRequestRestore={id => setPendingCollection({ collection_id: id, action: 'restore' })}
+                onRequestDelete={id => setPendingCollection({ collection_id: id, action: 'delete' })}
+                onConfirm={() => void confirmPendingCollection()}
+                onCancel={() => setPendingCollection(null)}
+                onClose={hud.closePanel}
+              />
+            )}
             {hud.isPaused && (
               <PauseMenu
                 settings={hud.settings}
@@ -1701,7 +1823,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       {mode === 'walk' && (
         <p style={small}>
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·
-          B build/edit preview · R rotate · F confirm or quick place · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna · O world ·
+          B build/edit preview · R rotate · F confirm or quick place · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna · O world · P creations ·
           F3 coordinates · V/F5 perspective · Escape cancel or pause
         </p>
       )}

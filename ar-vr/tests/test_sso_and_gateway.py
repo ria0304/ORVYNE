@@ -394,6 +394,54 @@ def test_world_state_sanitizes_and_is_user_scoped():
     assert client.put("/api/world/state", headers=ha, json={"weather": "snow"}).status_code == 422
 
 
+def test_design_collections_are_private_and_restore_atomically():
+    with Downstream():
+        _, _, ra = _register()
+        _, _, rb = _register()
+    ha, hb = _auth(ra.json()["access_token"]), _auth(rb.json()["access_token"])
+    lamp_stack = {"id": "lamp", "label": "Floor lamp", "icon": "💡", "category": "lighting",
+                  "quantity": 2, "placeable": True, "source": "batisse", "metadata": {}}
+    saved = {"slots": [lamp_stack], "storage": [], "furniture": [{
+        "furniture_id": "user-nook-lamp", "furniture_type": "lamp", "room_id": "room-a",
+        "position_x": 1.5, "position_y": 0.75, "position_z": -2, "rotation_y": 0.4,
+    }], "room_assignments": {"room-a": "wardrobe"}, "visited_rooms": ["room-a"], "weather": "cloudy"}
+    created = client.post("/api/collections", headers=ha, json={"name": "Reading nook", "payload": saved})
+    assert created.status_code == 200
+    cid = created.json()["collection_id"]
+    assert created.json()["item_count"] == 1 and created.json()["room_count"] == 1
+    listing = client.get("/api/collections", headers=ha).json()["collections"]
+    assert [item["name"] for item in listing] == ["Reading nook"]
+    assert client.get("/api/collections", headers=hb).json()["collections"] == []
+    assert client.delete(f"/api/collections/{cid}", headers=hb).status_code == 404
+    assert client.post(f"/api/collections/{cid}/restore", headers=hb).status_code == 404
+
+    client.post("/api/furniture/save", headers=ha, json={
+        "furniture_id": "user-temp", "furniture_type": "plant", "room_id": "room-b",
+        "position_x": 9, "position_y": 0, "position_z": 9, "rotation_y": 0,
+    })
+    client.put("/api/inventory/state", headers=ha, json={"slots": [{"id": "plant", "quantity": 1}]})
+    client.put("/api/world/state", headers=ha, json={"visited_rooms": ["room-b"], "weather": "rain"})
+    client.post("/api/integrate/assign-room-function", headers=ha, json={"room_id": "room-b", "function": "kitchen"})
+
+    restored = client.post(f"/api/collections/{cid}/restore", headers=ha)
+    assert restored.status_code == 200
+    furniture = client.get("/api/furniture/restore", headers=ha).json()["furniture"]
+    assert [item["furniture_id"] for item in furniture] == ["user-nook-lamp"]
+    assert furniture[0]["position"]["x"] == 1.5 and furniture[0]["rotation_y"] == 0.4
+    inventory = client.get("/api/inventory/state", headers=ha).json()
+    assert inventory["slots"][0]["id"] == "lamp" and inventory["slots"][0]["quantity"] == 2
+    assert client.get("/api/world/state", headers=ha).json() == {
+        "saved": True, "visited_rooms": ["room-a"], "weather": "cloudy",
+    }
+    assert client.get("/api/integrate/room-assignments", headers=ha).json()["assignments"] == {"room-a": "wardrobe"}
+    assert client.get("/api/furniture/restore", headers=hb).json()["count"] == 0
+
+    invalid = client.post("/api/collections", headers=ha, json={
+        "name": "Bad", "payload": {**saved, "furniture": [{**saved["furniture"][0], "furniture_type": "lava"}]},
+    })
+    assert invalid.status_code == 422
+
+
 def test_scale_from_longest_wall_uses_the_longest_wall():
     sent = {}
 

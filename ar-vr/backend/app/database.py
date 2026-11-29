@@ -237,6 +237,23 @@ class WorldStates(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class DesignCollections(Base):
+    """A named, restorable snapshot of one user's personal space."""
+
+    __tablename__ = "design_collections"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    collection_id = Column(String(120), nullable=False, index=True)
+    name = Column(String(120), nullable=False)
+    kind = Column(String(32), nullable=False, default="room-layout")
+    payload = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_design_collection_user_id", "user_id", "collection_id", unique=True),)
+
+
 # ── Player state (navigation persistence) ─────────────────────────────────────
 
 class PlayerState(Base):

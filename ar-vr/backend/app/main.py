@@ -14,6 +14,7 @@ import logging
 import math
 import os
 import time
+import uuid
 import jwt  # PyJWT for token validation
 from datetime import datetime, timezone
 from typing import Any, Dict, Generator
@@ -35,6 +36,8 @@ from .schemas import (
     CompleteLookItem,
     CompleteLookListResponse,
     CompleteLookSaveBody,
+    DesignCollectionPayload,
+    DesignCollectionSaveBody,
     FurnitureSaveBody,
     IntegrationHealth,
     InventoryStateBody,
@@ -1038,6 +1041,21 @@ def _normalize_inventory_slots(raw: Any, size: int) -> list[Any]:
     return slots + [None] * (size - len(slots))
 
 
+def _normalize_visited_rooms(raw: Any) -> list[str]:
+    visited: list[str] = []
+    if raw is None:
+        return visited
+    if not isinstance(raw, list):
+        raise HTTPException(status_code=422, detail="visited_rooms must be a list")
+    for room in raw[:200]:
+        if not isinstance(room, str):
+            continue
+        clean = room.strip()
+        if clean and len(clean) <= 120 and clean not in visited:
+            visited.append(clean)
+    return visited
+
+
 @app.get(
     "/api/inventory/state",
     tags=["inventory"],
@@ -1113,14 +1131,7 @@ def world_state_put(
     state: WorldStateBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    visited: list[str] = []
-    if state.visited_rooms is not None:
-        for room in state.visited_rooms:
-            if not isinstance(room, str):
-                continue
-            clean = room.strip()
-            if clean and len(clean) <= 120 and clean not in visited:
-                visited.append(clean)
+    visited = _normalize_visited_rooms(state.visited_rooms)
     weather = state.weather or "clear"
     db = database.get_db_session()
     try:
@@ -1135,6 +1146,184 @@ def world_state_put(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save world state: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+# ── Personal design collections ───────────────────────────────────────────────
+
+def _collection_summary(row: Any) -> Dict[str, Any]:
+    payload = row.payload or {}
+    return {
+        "collection_id": row.collection_id,
+        "name": row.name,
+        "kind": row.kind,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "item_count": len(payload.get("furniture") or []),
+        "room_count": len(payload.get("room_assignments") or {}),
+    }
+
+
+@app.get(
+    "/api/collections",
+    tags=["collections"],
+    summary="List the signed-in user's saved personal spaces",
+)
+def collections_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.DesignCollections) \
+            .filter_by(user_id=auth_user_id) \
+            .order_by(database.DesignCollections.updated_at.desc()) \
+            .all()
+        return {"success": True, "collections": [_collection_summary(row) for row in rows]}
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/collections",
+    tags=["collections"],
+    summary="Save a named snapshot of the signed-in user's personal space",
+)
+def collection_save(
+    collection: DesignCollectionSaveBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    payload = collection.payload.model_dump(mode="json")
+    if len(json.dumps(payload)) > 200_000:
+        raise HTTPException(status_code=422, detail="Collection snapshot is too large")
+    payload["saved_at"] = datetime.now(timezone.utc).isoformat()
+    cid = (collection.collection_id or "").strip() or uuid.uuid4().hex
+    name = collection.name.strip()
+    db = database.get_db_session()
+    try:
+        row = db.query(database.DesignCollections).filter_by(
+            user_id=auth_user_id, collection_id=cid
+        ).first()
+        if row is None:
+            row = database.DesignCollections(
+                user_id=auth_user_id, collection_id=cid, name=name, kind=collection.kind
+            )
+            db.add(row)
+        row.name = name
+        row.kind = collection.kind
+        row.payload = payload
+        db.commit()
+        return {"success": True, **_collection_summary(row)}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save collection: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.delete(
+    "/api/collections/{collection_id}",
+    tags=["collections"],
+    summary="Delete one of the signed-in user's saved personal spaces",
+)
+def collection_delete(
+    collection_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.DesignCollections).filter_by(
+            user_id=auth_user_id, collection_id=collection_id
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Collection not found")
+        db.delete(row)
+        db.commit()
+        return {"success": True, "collection_id": collection_id}
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/collections/{collection_id}/restore",
+    tags=["collections"],
+    summary="Atomically restore a saved personal space",
+)
+def collection_restore(
+    collection_id: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.DesignCollections).filter_by(
+            user_id=auth_user_id, collection_id=collection_id
+        ).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Collection not found")
+        payload = DesignCollectionPayload.model_validate(row.payload or {})
+        slots = _normalize_inventory_slots(payload.slots, 9)
+        storage = _normalize_inventory_slots(payload.storage, 24)
+        visited = _normalize_visited_rooms(payload.visited_rooms)
+        assignments: Dict[str, str] = {}
+        for room_id, function in payload.room_assignments.items():
+            clean = room_id.strip()
+            if clean and len(clean) <= 120:
+                assignments[clean] = function
+
+        db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id).delete(synchronize_session=False)
+        seen: set[str] = set()
+        for item in payload.furniture:
+            fid = item.furniture_id.strip()
+            if not fid or fid in seen:
+                continue
+            seen.add(fid)
+            db.add(database.FurnitureSaves(
+                user_id=auth_user_id,
+                furniture_id=fid,
+                furniture_type=item.furniture_type,
+                room_id=item.room_id,
+                position_x=item.position_x,
+                position_y=item.position_y,
+                position_z=item.position_z,
+                rotation_y=item.rotation_y,
+                world_state={"placed_by_user": True},
+            ))
+
+        inventory = db.query(database.InventoryStates).filter_by(user_id=auth_user_id).first()
+        if inventory is None:
+            inventory = database.InventoryStates(user_id=auth_user_id)
+            db.add(inventory)
+        inventory.slots = slots
+        inventory.storage = storage
+
+        world = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        if world is None:
+            world = database.WorldStates(user_id=auth_user_id)
+            db.add(world)
+        world.visited_rooms = visited
+        world.weather = payload.weather
+
+        integration = db.query(database.IntegrationMetadata).filter_by(user_id=auth_user_id).first()
+        if integration is None:
+            integration = database.IntegrationMetadata(user_id=auth_user_id, room_assignments={})
+            db.add(integration)
+        integration.room_assignments = assignments
+
+        db.commit()
+        return {
+            "success": True,
+            "collection_id": collection_id,
+            "payload": {
+                **payload.model_dump(mode="json"),
+                "slots": slots,
+                "storage": storage,
+                "room_assignments": assignments,
+                "visited_rooms": visited,
+            },
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to restore collection: {str(e)[:100]}")
     finally:
         db.close()
 

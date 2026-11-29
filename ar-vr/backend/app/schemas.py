@@ -156,6 +156,45 @@ class RoomFunctionAssignmentBody(BaseModel):
     function: RoomFunction
 
 
+CollectionFurnitureType = Literal[
+    "sofa", "coffee table", "bed", "nightstand", "counter", "vanity", "wardrobe",
+    "fitting-room", "lamp", "plant", "rug", "table", "painting", "display case",
+]
+
+
+class CollectionFurnitureItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    furniture_id: str = Field(min_length=1, max_length=120)
+    furniture_type: CollectionFurnitureType
+    room_id: str = Field(default="free", max_length=120)
+    position_x: float = Field(ge=-1000, le=1000, allow_inf_nan=False)
+    position_y: float = Field(ge=-1000, le=1000, allow_inf_nan=False)
+    position_z: float = Field(ge=-1000, le=1000, allow_inf_nan=False)
+    rotation_y: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
+
+
+class DesignCollectionPayload(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    slots: list[Any] = Field(default_factory=list, max_length=9)
+    storage: list[Any] = Field(default_factory=list, max_length=24)
+    furniture: list[CollectionFurnitureItem] = Field(default_factory=list, max_length=100)
+    room_assignments: dict[str, RoomFunction] = Field(default_factory=dict, max_length=100)
+    visited_rooms: list[Any] = Field(default_factory=list, max_length=200)
+    weather: Literal["clear", "cloudy", "rain"] = "clear"
+    saved_at: Optional[str] = Field(default=None, max_length=64)
+
+
+class DesignCollectionSaveBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    collection_id: Optional[str] = Field(default=None, min_length=1, max_length=120)
+    name: str = Field(min_length=1, max_length=120)
+    kind: Literal["room-layout"] = "room-layout"
+    payload: DesignCollectionPayload
+
+
 class IntegrationHealth(BaseModel):
     """Health check response for the integration service."""
     status: str = "ok"

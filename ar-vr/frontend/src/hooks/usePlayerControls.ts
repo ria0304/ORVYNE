@@ -24,6 +24,8 @@ export interface ControlHandlers {
   onLuna?: () => void
   /** O pressed: world overview. */
   onWorld?: () => void
+  /** P pressed: saved creations. */
+  onCollections?: () => void
   /** F3 pressed: coordinates. */
   onCoords?: () => void
   /** Escape pressed: close a panel or pause. */
@@ -54,7 +56,7 @@ const MOVEMENT_KEYS: Record<string, keyof InputState> = {
 }
 
 /** Overlay keys keep working while movement is blocked, so panels can be closed. */
-const OVERLAY_KEYS = new Set(['F3', 'KeyI', 'KeyM', 'KeyL', 'KeyB', 'KeyO'])
+const OVERLAY_KEYS = new Set(['F3', 'KeyI', 'KeyM', 'KeyL', 'KeyB', 'KeyO', 'KeyP'])
 
 /**
  * Tracks keyboard state in a ref (no per-frame React renders) and dispatches
@@ -103,6 +105,7 @@ export function usePlayerControls(
         else if (e.code === 'KeyM') current.handlers.onMinimap?.()
         else if (e.code === 'KeyL') current.handlers.onLuna?.()
         else if (e.code === 'KeyO') current.handlers.onWorld?.()
+        else if (e.code === 'KeyP') current.handlers.onCollections?.()
         else if (e.code === 'KeyB') current.handlers.onBuild?.()
         else if (/^Digit[1-9]$/.test(e.code)) current.handlers.onHotbar?.(Number(e.code.slice(5)) - 1)
         return

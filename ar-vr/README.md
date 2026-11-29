@@ -64,6 +64,7 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 - BATISSE upload, scale and geometry-driven 3D home generation.
 - Room polygons, wall collision, walkable openings, portal cooldown and persisted room restoration.
 - Furniture placement, removal back to inventory, minimap, F3 coordinates, first/third-person camera and walk mode.
+- Per-user room functions, discovered-room tracking, weather persistence and the `O` world overview.
 - Luna HUD state, chat proxy and persisted zone/battery reports.
 - Modal inventory, station, pause and Luna panels trap keyboard focus and expose `aria-modal`.
 - Adapter health contracts are tested offline; optional live smoke tests can be enabled explicitly.
@@ -327,6 +328,20 @@ N18 adds snapped translucent placement previews, room/wall/door/furniture valida
 | Full Playwright suite | 105 passed, 5 skipped because WYA was unavailable |
 
 N19 adds typed stack inventories, a per-user persisted 24-slot storage area, category/search filtering, quantity badges, drag-and-drop transfers and authenticated `GET`/`PUT /api/inventory/state`. It does not claim live WYA/TryOn/VELARIS asset imports, containers/sorting/weight rules, transactional saves across reloads or a headset inventory benchmark. The first full Playwright run had a VELARIS loading-toast timing flake; the case passed in isolation and in the final clean run.
+
+### N20 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 168 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 69 passed (12 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted world-exploration Playwright suite | 1 passed |
+| Full Playwright suite | 106 passed, 5 skipped because WYA was unavailable |
+| Gateway OpenAPI route probe | `/api/world/state` and `/api/inventory/state` present after restart on port 8001 |
+
+N20 adds per-user visited-room and weather persistence, a validated room-function catalog and assignment workflow, an `O` world overview with exploration progress and next-room guidance, simulated room activities and minimap fog. It does not claim persistent simulated time, wind, seasons, outdoor locations, NPC routines, regeneration of existing furniture from metadata, multiplayer or a headset benchmark. The five live WYA hanger cases remain skipped because WYA is unreachable.
 
 ## Architecture
 

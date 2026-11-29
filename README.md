@@ -470,11 +470,21 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N19: none.
 - Next milestone: N20 exploration, room functions and world simulation.
 
+### N20 — Exploration, room functions and world simulation: COMPLETE
+
+- Implementation: users can now assign validated functions to rooms from an `O` world overview, see exploration progress and a next-room suggestion derived from the portal graph, and switch the existing sky/lighting/rain environment from the same panel. Visited rooms and weather are stored per signed-in user in a new `world_states` table behind authenticated `GET`/`PUT /api/world/state`, with string-only, de-duplicated and bounded room ids. The minimap fogs undiscovered rooms while always revealing the current room. Room assignments are loaded from the existing integration metadata, survive reloads and replace display labels as well as geometry-derived room-function heuristics; geometry itself is unchanged. Room-function validation was tightened to accepted ORVYNE functions and bounded room ids without breaking legacy aliases such as `living_room`.
+- Files changed: `ar-vr/backend/app/database.py`, `ar-vr/backend/app/schemas.py`, `ar-vr/backend/app/main.py`, `ar-vr/tests/test_sso_and_gateway.py`, `ar-vr/frontend/src/lib/roomFunctions.ts`, `ar-vr/frontend/src/lib/roomFunctions.test.ts`, `ar-vr/frontend/src/lib/exploration.ts`, `ar-vr/frontend/src/lib/exploration.test.ts`, `ar-vr/frontend/src/lib/worldSimulation.ts`, `ar-vr/frontend/src/lib/worldSimulation.test.ts`, `ar-vr/frontend/src/hooks/useHUD.ts`, `ar-vr/frontend/src/hooks/usePlayerControls.ts`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/world-exploration.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; full backend pytest; targeted N20 Playwright journey; read-only service probes; full Chrome Playwright suite with `--workers=2` after restarting the gateway on its original port.
+- Exact results: frontend typecheck passed; Vitest `69 passed` (12 files); build passed with the existing large-chunk warning (`index-J5BTqBfy.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-CmSKvkR3.js` `809.59 kB │ gzip: 212.11 kB`); full backend `168 passed, 8 skipped, 3 warnings`; targeted Playwright `1 passed`; gateway OpenAPI confirmed both `/api/world/state` and `/api/inventory/state`; final full Playwright `111 tests`, `106 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
+- Known limitations: world state persists visited room ids and weather, not the simulated hour, wind, seasons or furniture/light states; the hour resets to 08:24 on reload. Weather drives the existing lighting and rain particles but has no audio, wetness or exterior-local effects. Room functions are metadata: changing one does not regenerate existing furniture. The next-room suggestion is informational and does not pathfind or teleport. N20 adds no outdoor neighbourhood, NPC routines or shared-world features, and no headset or measured frame-time benchmark was captured.
+- Remaining tasks in N20: none.
+- Next milestone: N21 creation, collections and personal identity.
+
 ---
 
 ## Roadmap
 
-1. N.4 through N19 are complete; verification is recorded above.
+1. N.4 through N20 are complete; verification is recorded above.
 2. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---

@@ -340,7 +340,7 @@ PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/doors.spec.ts
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-`npm test` runs Vitest unit tests only from `src/**/*.test.ts`. Playwright tests live in `tests/e2e/`. Use `--workers=2` for the full suite; the default worker count is too high for this environment.
+`npm test` runs Vitest unit tests only from `src/**/*.test.ts`. Playwright tests live in `tests/e2e/`. Use `--workers=2` for the full suite; the default worker count is too high for this environment. If `npx` resolves a different global installation, run `PLAYWRIGHT_CHANNEL=chrome ./node_modules/.bin/playwright test --workers=2` from `ar-vr/frontend`.
 
 From `ar-vr`:
 
@@ -354,17 +354,18 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Current integrated-world results
 
-The final clean regression was run after all implementation was complete. Earlier milestone tables below remain historical and are not results for the current tree.
+The final clean regression was run after N23 was implemented and debugged. Earlier milestone tables below remain historical and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, and vendor chunk splitting.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, and the N23 resource collection/crafting/progression loop.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 180 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 187 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 83 passed (17 files) |
+| Frontend unit tests (`npm test`) | 89 passed (18 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 108 passed, 5 skipped because WYA was unavailable |
+| Full Playwright suite | 115 tests, 110 passed, 5 skipped because WYA was unavailable |
+| Targeted Playwright suites | crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
@@ -394,12 +395,15 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - The VR button is gated by WebXR support; no headset test is included in the automated suite.
 - There is no unified Docker Compose setup or PostgreSQL deployment configuration yet.
 - The frontend build currently emits a large-chunk performance warning.
-- Only three furniture types are stations; Luna remains available through its own `L` interaction rather than a furniture station.
+- Stations include the existing WYA/TryOn/VELARIS furniture workflows and the N23 workbench/loom/cauldron crafting stations; Luna remains available through its own `L` interaction rather than a furniture station.
 - A saved TryOn preview can expire; restore reports that honestly instead of pretending the preview is still valid.
 - Complete-look saves store metadata and design parameters, not raw GLB bytes or downstream account data.
 - Garment GLBs are procedural approximations unless a genuine source model URL is available; even genuine representations do not provide physically accurate fitting.
 - World inhabitants have hourly room schedules and scripted dialogue, not autonomous pathfinding or multiplayer presence.
 - No headset test, measured frame-time benchmark or live WYA source-model download has been included; the frontend build still emits a large-chunk warning.
+- Resource nodes and crafting stations are procedurally visualised metadata, not physics-driven objects; collection and crafting are validated server-side against distance and rate limits.
+- Crafting recipes are a fixed catalog with timed jobs; there is no recipe discovery, player trading, market or multiplayer/shared-world crafting.
+- Gathered and crafted entries are typed inventory stacks, but storage remains a flat 24-slot list without containers, sorting or weight rules.
 
 ---
 
@@ -515,11 +519,21 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N21: none.
 - Ongoing work: personal identity, photography, galleries, 3D garment representation and world inhabitants are integrated and verified in the same unbroken product tree; there is no separate N22 stopping point.
 
+### N23 — Resource collection, crafting and progression: COMPLETE
+
+- Implementation: users can now find procedural resource nodes and crafting stations in BATISSE, collect wood/fabric/herb/ore/hide/gem resources, open a dedicated crafting workspace, start bounded timed jobs, cancel or complete them, and receive gathered or crafted typed inventory stacks. New per-user `resource_node_states`, `resource_collection_logs`, `crafting_station_states`, `crafting_progress` and `crafting_jobs` tables persist node availability, cooldowns, station state, job state and progression. Authenticated `GET /api/crafting/state`, `POST /api/crafting/nodes/sync`, `POST /api/crafting/stations/sync`, `POST /api/crafting/collect`, `POST /api/crafting/craft`, `POST /api/crafting/craft/cancel` and `POST /api/crafting/craft/complete` endpoints are user-scoped and server-authoritative for distance, rate limits, idempotency, job limits and progression. The gateway preserves unknown inventory items such as `wya-garment` when publishing crafting state, so downstream catalogue entries are no longer dropped.
+- Files changed: `ar-vr/backend/app/crafting.py`, `ar-vr/backend/app/crafting_service.py`, `ar-vr/backend/app/database.py`, `ar-vr/backend/app/main.py`, `ar-vr/backend/app/schemas.py`, `ar-vr/tests/test_crafting.py`, `ar-vr/frontend/src/components/CraftingWorkspace.tsx`, `ar-vr/frontend/src/components/StationWorkspace.tsx`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/src/lib/crafting.ts`, `ar-vr/frontend/src/lib/crafting.test.ts`, `ar-vr/frontend/src/lib/furniture.ts`, `ar-vr/frontend/src/lib/inventory.ts`, `ar-vr/frontend/src/lib/picking.ts`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/crafting.spec.ts`, `ar-vr/frontend/tests/e2e/interaction-systems.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; full backend pytest; targeted crafting, inventory, sandbox-building, focus-trap and Luna Playwright suites; full Chrome Playwright suite with `--workers=2`.
+- Exact results: frontend typecheck passed; Vitest `89 passed` (18 files); build passed with the existing large-chunk warning (`BatissePage-Bhw3O8ua.js` `186.40 kB │ gzip: 57.75 kB`, `three-CCgiAPbj.js` `674.87 kB │ gzip: 169.25 kB`); full backend `187 passed, 8 skipped, 3 warnings`; targeted Playwright crafting `2 passed`, inventory `2 passed`, sandbox-building `5 passed`, focus-trap `1 passed` and Luna persistence `1 passed`; final full Playwright `115 tests`, `110 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable. The first full Playwright run exposed three defects—starter inventory clobbering, unknown-item loss and a spawn-position mismatch in the crafting fixture—which were fixed before the final clean run.
+- Known limitations: resource nodes and stations are procedurally visualised metadata, not physics-driven objects. Recipes are fixed and jobs are timed; there is no recipe discovery, player trading, market or multiplayer crafting. Gathered and crafted entries are typed inventory stacks, but storage remains flat with no containers, sorting or weight rules. No headset or measured performance benchmark was captured, and live WYA/TryOn/VELARIS asset generation remains unavailable.
+- Remaining tasks in N23: none.
+- Next milestone: N24 post-core expansion and polish.
+
 ---
 
 ## Roadmap
 
-1. Development continues as one integrated product; recorded N.4–N21 sections are history, not permission to pause at a milestone boundary.
+1. Development continues as one integrated product; recorded N.4–N23 sections are history, not permission to pause at a milestone boundary.
 2. Keep the complete backend, unit, typecheck, production build and browser suites green as implementation continues.
 3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 

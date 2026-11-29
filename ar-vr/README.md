@@ -242,17 +242,18 @@ Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use 
 
 ### Current integrated-world results
 
-The final clean regression was run after all implementation was complete. The boundary sections below record earlier tree states and are not results for the current tree.
+The final clean regression was run after N23 was implemented and debugged. The boundary sections below record earlier tree states and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, and vendor chunk splitting.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, and the N23 resource collection/crafting/progression loop.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 180 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 187 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 83 passed (17 files) |
+| Frontend unit tests | 89 passed (18 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 108 passed, 5 skipped because WYA was unavailable |
+| Full Playwright suite | 115 tests, 110 passed, 5 skipped because WYA was unavailable |
+| Targeted Playwright suites | crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 ### N14 Boundary Results
@@ -385,6 +386,23 @@ N20 adds per-user visited-room and weather persistence, a validated room-functio
 
 N21 adds authenticated per-user design collections with validated snapshots of furniture, inventory, room assignments, discovery and weather. Restore is atomic and confirmation-gated; generated furniture is preserved. It does not claim floor-plan snapshots, thumbnails, version history, sharing, import/export, avatar identity, photography, galleries, outdoor locations, NPC routines, multiplayer or a headset benchmark.
 
+### N23 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 187 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 89 passed (18 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted crafting Playwright suite | 2 passed |
+| Targeted inventory Playwright suite | 2 passed |
+| Targeted sandbox-building Playwright suite | 5 passed |
+| Targeted focus-trap and Luna persistence cases | 1 passed / 1 passed |
+| Full Playwright suite | 115 tests, 110 passed, 5 skipped because WYA was unavailable |
+| Gateway OpenAPI route probe | `/api/crafting/state`, `/api/crafting/nodes/sync`, `/api/crafting/stations/sync`, `/api/crafting/collect`, `/api/crafting/craft`, `/api/crafting/craft/cancel` and `/api/crafting/craft/complete` present after restarting on port 8001 |
+
+N23 adds persisted per-user resource nodes, crafting stations, timed jobs, recipes, progression, server-authoritative collection and crafting validation, HUD prompts, procedural node visuals and gathered/crafted typed inventory entries. The gateway preserves unknown inventory entries such as `wya-garment` when publishing crafting state. It does not claim live WYA/TryOn/VELARIS asset imports, recipe discovery, trading, multiplayer/shared-world crafting, a headset benchmark or a measured frame-time improvement. The five live WYA hanger cases remain skipped because WYA is unreachable.
+
 ## Architecture
 
 ```text
@@ -419,7 +437,7 @@ This is expected when WYA, TryOn or VELARIS is not running. BATISSE availability
 
 ### Full Playwright run is unstable or slow
 
-Use `PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2`. The default worker count is too high for this environment.
+Use `PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2` from `ar-vr/frontend`. The default worker count is too high for this environment. If `npx` resolves a different global installation, use `PLAYWRIGHT_CHANNEL=chrome ./node_modules/.bin/playwright test --workers=2` from the same directory.
 
 ### Build warns about large chunks
 

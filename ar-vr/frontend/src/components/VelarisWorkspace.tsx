@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
 
 export const VELARIS_JEWELRY_TYPES = ['ring', 'necklace', 'pendant', 'earrings', 'bracelet'] as const
 export const VELARIS_GEMSTONES = ['diamond', 'ruby', 'sapphire', 'emerald', 'pearl', 'moissanite'] as const
@@ -53,6 +54,9 @@ export interface VelarisWorkspaceProps {
   meshError: string | null
   onGenerateMesh: () => void
   onRetryMesh: () => void
+  equippedItem?: AvatarOutfitItem | null
+  onEquip?: () => void
+  onUnequip?: (slot: AvatarOutfitSlot) => void
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -142,10 +146,14 @@ export function VelarisWorkspace({
   meshError,
   onGenerateMesh,
   onRetryMesh,
+  equippedItem,
+  onEquip,
+  onUnequip,
 }: VelarisWorkspaceProps) {
   const designBusy = designState === 'generating'
   const canGenerateDesign = isValidVelarisForm(form) && !designBusy && designState !== 'loading'
   const canGenerateMesh = designState === 'ready' && !!design && meshState !== 'generating'
+  const hasWornJewellery = equippedItem?.source === 'velaris'
 
   return (
     <div aria-label="VELARIS jewellery workspace" style={stackStyle}>
@@ -263,6 +271,27 @@ export function VelarisWorkspace({
               typeof mesh.watertight === 'boolean' ? (mesh.watertight ? 'watertight' : 'open mesh') : null,
             ].filter(Boolean).join(' · ')}
           </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            <button
+              type="button"
+              aria-label="Wear jewellery"
+              disabled={!onEquip || !design}
+              style={actionStyle(!!onEquip && !!design)}
+              onClick={() => { if (onEquip) onEquip() }}
+            >
+              Wear jewellery
+            </button>
+            {hasWornJewellery && onUnequip && equippedItem && (
+              <button
+                type="button"
+                aria-label="Remove worn jewellery"
+                style={actionStyle(true)}
+                onClick={() => onUnequip(equippedItem.slot)}
+              >
+                Remove worn jewellery
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

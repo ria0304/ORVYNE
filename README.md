@@ -354,18 +354,18 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Current integrated-world results
 
-The final clean regression was run after N23 was implemented and debugged. Earlier milestone tables below remain historical and are not results for the current tree.
+The final clean regression was run after N24 persistent avatar outfits were implemented and verified. Earlier milestone tables below remain historical and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, and the N23 resource collection/crafting/progression loop.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop, and per-user persistent avatar clothing and jewellery.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 187 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 191 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 89 passed (18 files) |
+| Frontend unit tests (`npm test`) | 92 passed (19 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 115 tests, 110 passed, 5 skipped because WYA was unavailable |
-| Targeted Playwright suites | crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
+| Full Playwright suite | 116 tests, 111 passed, 5 skipped because WYA was unavailable |
+| Targeted Playwright suites | avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
@@ -399,6 +399,7 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - A saved TryOn preview can expire; restore reports that honestly instead of pretending the preview is still valid.
 - Complete-look saves store metadata and design parameters, not raw GLB bytes or downstream account data.
 - Garment GLBs are procedural approximations unless a genuine source model URL is available; even genuine representations do not provide physically accurate fitting.
+- Persistent worn outfits store authenticated asset references and metadata, not raw GLB bytes; the avatar renders approved garment slots and jewellery with procedural fallback geometry.
 - World inhabitants have hourly room schedules and scripted dialogue, not autonomous pathfinding or multiplayer presence.
 - No headset test, measured frame-time benchmark or live WYA source-model download has been included; the frontend build still emits a large-chunk warning.
 - Resource nodes and crafting stations are procedurally visualised metadata, not physics-driven objects; collection and crafting are validated server-side against distance and rate limits.
@@ -529,11 +530,21 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N23: none.
 - Next milestone: N24 post-core expansion and polish.
 
+### N24 — Persistent avatar clothing and jewellery: COMPLETE
+
+- Implementation: users can now wear WYA garments and VELARIS jewellery in BATISSE, see them on the persistent avatar, remove individual slots, and keep the outfit across reloads. A new per-user `avatar_equipped_items` table stores one bounded entry per clothing or jewellery slot with source, item id, display metadata and safe asset references. Authenticated `GET`/`PUT /api/identity/outfit` and `DELETE /api/identity/outfit/{slot}` validate slot names, duplicate slots, payload size and inline GLB/script references. The wardrobe workspace adds Wear/Remove garment actions, the VELARIS workspace adds Wear/Remove jewellery actions, and the avatar renderer uses durable slot-to-shape mappings with procedural fallback geometry. Saved complete looks now include the worn outfit metadata, and restoring a look re-equips those slots.
+- Files changed: `ar-vr/backend/app/database.py`, `ar-vr/backend/app/schemas.py`, `ar-vr/backend/app/main.py`, `ar-vr/tests/test_avatar_outfit.py`, `ar-vr/frontend/src/App.tsx`, `ar-vr/frontend/src/lib/avatarOutfit.ts`, `ar-vr/frontend/src/lib/avatarOutfit.test.ts`, `ar-vr/frontend/src/components/WardrobeWorkspace.tsx`, `ar-vr/frontend/src/components/VelarisWorkspace.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/avatar-outfit.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; full backend pytest; targeted avatar outfit backend tests; targeted avatar outfit Playwright reload journey; full Chrome Playwright suite with `--workers=2`.
+- Exact results: frontend typecheck passed; Vitest `92 passed` (19 files); build passed with the existing large-chunk warning (`BatissePage-CfCULMxI.js` `180.44 kB │ gzip: 55.19 kB`, `three-CCgiAPbj.js` `674.87 kB │ gzip: 169.25 kB`); full backend `191 passed, 8 skipped, 3 warnings`; targeted backend `4 passed`; targeted Playwright `1 passed`; final full Playwright `116 tests`, `111 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
+- Known limitations: worn garments and jewellery are persisted as authenticated metadata and approved asset references rather than raw mesh bytes. The avatar uses procedural fallback shapes for equipped items; there is no physically accurate cloth fitting or anatomy-attached VELARIS GLB. Live WYA/TryOn/VELARIS asset generation remains unverified while those services are unreachable, and no headset or frame-time benchmark was captured.
+- Remaining tasks in N24: none.
+- Next milestone: continued conversational Assistant/Q&A integration and additional production-readiness hardening.
+
 ---
 
 ## Roadmap
 
-1. Development continues as one integrated product; recorded N.4–N23 sections are history, not permission to pause at a milestone boundary.
+1. Development continues as one integrated product; recorded N.4–N24 sections are history, not permission to pause at a milestone boundary.
 2. Keep the complete backend, unit, typecheck, production build and browser suites green as implementation continues.
 3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 

@@ -35,8 +35,11 @@ from sqlalchemy import func, text
 from . import config
 from . import database  # noqa: F401
 from . import crafting_service
+from . import luna_service
 from .schemas import (
     COMPLETE_LOOK_VERSION,
+    AvatarOutfitBody,
+    AvatarOutfitResponse,
     AvatarProfileBody,
     CompleteLookEnvelope,
     CompleteLookItem,
@@ -2012,6 +2015,74 @@ def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_
         db.close()
 
 
+_AVATAR_OUTFIT_SLOTS = {
+    "top", "outer", "dress", "bottom", "shoes", "bag",
+    "necklace", "ring", "earrings", "bracelet",
+}
+
+
+def _equipped_item_payload(row: Any) -> Dict[str, Any]:
+    return {
+        "slot": row.slot,
+        "source": row.source,
+        "item_id": row.item_id,
+        "name": row.name,
+        "category": row.category,
+        "color": row.color,
+        "preview_url": row.preview_url,
+        "asset_url": row.asset_url,
+        "metadata": row.detail or {},
+    }
+
+
+@app.get("/api/identity/outfit", response_model=AvatarOutfitResponse, tags=["identity"], summary="Restore the signed-in user's worn clothing and jewellery")
+def avatar_outfit_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.AvatarEquippedItems).filter_by(user_id=auth_user_id).all()
+        rows.sort(key=lambda row: (row.slot, row.id or 0))
+        return {"saved": bool(rows), "items": [_equipped_item_payload(row) for row in rows]}
+    finally:
+        db.close()
+
+
+@app.put("/api/identity/outfit", response_model=AvatarOutfitResponse, tags=["identity"], summary="Save the signed-in user's worn clothing and jewellery")
+def avatar_outfit_put(body: AvatarOutfitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        db.query(database.AvatarEquippedItems).filter_by(user_id=auth_user_id).delete(synchronize_session=False)
+        for item in body.items:
+            values = item.model_dump()
+            detail = values.pop("metadata")
+            db.add(database.AvatarEquippedItems(user_id=auth_user_id, detail=detail, **values))
+        db.commit()
+        _record_activity(auth_user_id, "avatar_outfit_updated", {"items": len(body.items)}, db=db)
+        return {"saved": bool(body.items), "items": [item.model_dump() for item in body.items]}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save outfit: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.delete("/api/identity/outfit/{slot}", tags=["identity"], summary="Remove one worn clothing or jewellery slot")
+def avatar_outfit_delete(slot: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if slot not in _AVATAR_OUTFIT_SLOTS:
+        raise HTTPException(status_code=422, detail="Unknown avatar outfit slot")
+    db = database.get_db_session()
+    try:
+        deleted = db.query(database.AvatarEquippedItems).filter_by(user_id=auth_user_id, slot=slot).delete(synchronize_session=False)
+        db.commit()
+        if deleted:
+            _record_activity(auth_user_id, "avatar_outfit_cleared", {"slot": slot}, db=db)
+        return {"success": True, "slot": slot, "removed": bool(deleted)}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to clear outfit slot: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
 @app.get("/api/identity/progress", tags=["identity"], summary="Private activity history and creativity progression")
 def identity_progress(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -2229,6 +2300,11 @@ def _normalize_complete_look_items(body: CompleteLookSaveBody) -> list[Any]:
         items.append(
             _normalize_legacy_complete_look_item(body.jewellery_item, "velaris_design", "jewellery_item")
         )
+    if body.outfit:
+        for index, item in enumerate(body.outfit):
+            payload = item.model_dump(mode="json")
+            payload["kind"] = "avatar_outfit"
+            items.append(_validate_complete_look_item(payload, f"outfit[{index}]"))
     return items
 
 

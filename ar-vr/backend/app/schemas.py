@@ -268,6 +268,61 @@ def reject_glb_data_uri(value: Any, path: str = "value") -> None:
             reject_glb_data_uri(nested, f"{path}[{index}]")
 
 
+AvatarOutfitSlot = Literal[
+    "top", "outer", "dress", "bottom", "shoes", "bag",
+    "necklace", "ring", "earrings", "bracelet",
+]
+AvatarOutfitSource = Literal["wya", "tryon", "velaris", "crafted", "custom"]
+
+
+class EquippedItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    slot: AvatarOutfitSlot
+    source: AvatarOutfitSource = "custom"
+    item_id: str = Field(min_length=1, max_length=255)
+    name: str = Field(default="", max_length=255)
+    category: str = Field(default="", max_length=100)
+    color: Optional[str] = Field(default=None, max_length=100)
+    preview_url: Optional[str] = Field(default=None, max_length=4000)
+    asset_url: Optional[str] = Field(default=None, max_length=4000)
+    metadata: dict[str, Any] = Field(default_factory=dict, max_length=40)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_raw_asset(cls, values: Any) -> Any:
+        reject_glb_data_uri(values, "item")
+        return values
+
+    @field_validator("preview_url", "asset_url")
+    @classmethod
+    def _safe_reference(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        lowered = value.strip().lower()
+        if lowered.startswith("data:") or lowered.startswith("javascript:"):
+            raise ValueError("item references must not be inline data or script URLs")
+        return value
+
+
+class AvatarOutfitBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    items: list[EquippedItem] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def unique_slots(self):
+        slots = [item.slot for item in self.items]
+        if len(slots) != len(set(slots)):
+            raise ValueError("each avatar slot may contain only one item")
+        return self
+
+
+class AvatarOutfitResponse(BaseModel):
+    saved: bool
+    items: list[EquippedItem]
+
+
 class CompleteLookItem(BaseModel):
     model_config = ConfigDict(extra="allow")
 
@@ -307,6 +362,7 @@ class CompleteLookSaveBody(BaseModel):
     items: list[Any] = Field(default_factory=list)
     clothing_items: Optional[list[Any]] = None
     jewellery_item: Optional[Any] = None
+    outfit: Optional[list[EquippedItem]] = Field(default=None, max_length=20)
     rating: Optional[int] = Field(default=None, ge=1, le=5)
 
     @model_validator(mode="before")

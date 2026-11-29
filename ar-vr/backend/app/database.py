@@ -378,6 +378,27 @@ class AvatarProfiles(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class AvatarEquippedItems(Base):
+    """Persistent clothing and jewellery currently worn by an avatar."""
+
+    __tablename__ = "avatar_equipped_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    slot = Column(String(32), nullable=False)
+    source = Column(String(32), nullable=False, default="custom")
+    item_id = Column(String(255), nullable=False)
+    name = Column(String(255), nullable=False, default="")
+    category = Column(String(100), nullable=False, default="")
+    color = Column(String(100), nullable=True)
+    preview_url = Column(Text, nullable=True)
+    asset_url = Column(Text, nullable=True)
+    detail = Column(JSON, nullable=False, default=dict)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_avatar_equipped_user_slot", "user_id", "slot", unique=True),)
+
+
 class NpcStates(Base):
     """Per-user interaction history for the world's scheduled inhabitants."""
 

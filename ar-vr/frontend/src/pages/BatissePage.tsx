@@ -28,6 +28,10 @@ import {
   type GarmentRepresentation, type WardrobeItem, type WardrobeUnit,
 } from '../lib/wardrobe3d'
 import type { AvatarOutfitPiece } from '../lib/avatar'
+import {
+  avatarOutfitPieces, normalizeAvatarOutfit, velarisDesignToOutfitItem, wyaGarmentToOutfitItem,
+  type AvatarOutfitItem, type AvatarOutfitSlot,
+} from '../lib/avatarOutfit'
 import type { NpcPresence } from '../lib/npcs'
 import {
   buildCraftingStationPayloads, buildResourceNodePayloads, createRequestId, emptyCraftingState,
@@ -243,7 +247,14 @@ const designParamsFromItem = (item: SavedLookItem | null): JewelleryDesignParams
   }
 }
 
-export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps: AvatarProps }) {
+export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onClearOutfitSlot, onRestoreOutfit }: {
+  toast: Notify
+  avatarProps: AvatarProps
+  avatarOutfit: AvatarOutfitItem[]
+  onEquipOutfit: (item: AvatarOutfitItem) => void
+  onClearOutfitSlot: (slot: AvatarOutfitSlot) => void
+  onRestoreOutfit: (items: AvatarOutfitItem[]) => void
+}) {
   const [sceneType, setSceneType] = useState<SceneType>(SceneType.PLACEHOLDER)
   const [model, setModel] = useState<THREE.Object3D | null>(null)
   const [rooms, setRooms] = useState<SpatialRoom[]>([])
@@ -515,11 +526,15 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     })
   }, [npcList, rooms])
 
-  const avatarOutfit = useMemo<AvatarOutfitPiece[]>(() => {
-    const item = wardrobeItems?.find(candidate => candidate.item_id === selectedGarmentId)
-    if (!item) return []
-    return [{ kind: garmentKind(item.category), color: item.color, name: item.name }]
-  }, [selectedGarmentId, wardrobeItems])
+  const equippedGarment = useMemo(
+    () => avatarOutfit.find(item => item.source === 'wya' && item.item_id === selectedGarmentId) ?? null,
+    [avatarOutfit, selectedGarmentId],
+  )
+  const wornJewellery = useMemo(
+    () => avatarOutfit.find(item => item.source === 'velaris') ?? null,
+    [avatarOutfit],
+  )
+  const viewerOutfit = useMemo<AvatarOutfitPiece[]>(() => avatarOutfitPieces(avatarOutfit), [avatarOutfit])
 
   const assignRoomFunction = useCallback(async (roomId: string, fn: string | null) => {
     const normalized = normalizeRoomFunction(fn)
@@ -855,6 +870,17 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }, [selectedGarmentId, model, rooms, wardrobeItems, wardrobeRoomId])
 
   const selectedGarment = wardrobeItems?.find(i => i.item_id === selectedGarmentId) ?? null
+
+  const wearSelectedGarment = useCallback((item: WardrobeItem) => {
+    onEquipOutfit(wyaGarmentToOutfitItem(item))
+    toast(`Wearing ${item.name ?? item.item_id}`)
+  }, [onEquipOutfit, toast])
+
+  const wearVelarisDesign = useCallback(() => {
+    if (!velarisDesign) return toast('Generate a VELARIS design before wearing it')
+    onEquipOutfit(velarisDesignToOutfitItem(velarisDesign))
+    toast(`Wearing ${velarisDesign.name ?? 'VELARIS jewellery'}`)
+  }, [onEquipOutfit, toast, velarisDesign])
 
   const toDataUrl = async (url: string): Promise<string> => {
     if (url.startsWith('data:')) return url
@@ -1455,6 +1481,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       category: selectedGarment ? garmentKind(selectedGarment.category) : undefined,
     })
     if (jewelleryDesign) items.push({ kind: 'velaris_design', ...jewelleryDesign })
+    for (const item of avatarOutfit) {
+      items.push({ kind: 'avatar_outfit', ...item, metadata: { ...item.metadata, source: item.source } })
+    }
     return items
   }
 
@@ -1488,6 +1517,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     const garmentId = garment?.item_id ? String(garment.item_id) : null
     const garmentMatches = !!garmentId && (wardrobeItems ?? []).some(i => i.item_id === garmentId)
     const notes: string[] = []
+    const restoredOutfit = normalizeAvatarOutfit({
+      items: (Array.isArray(look.items) ? look.items : []).filter(item => item?.kind === 'avatar_outfit'),
+    })
+    if (restoredOutfit.length) onRestoreOutfit(restoredOutfit)
 
     const restoredId = garmentMatches ? garmentId : null
     selectedGarmentIdRef.current = restoredId
@@ -2121,7 +2154,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
             avatar={avatarProps}
-            avatarOutfit={avatarOutfit}
+            avatarOutfit={viewerOutfit}
             npcs={npcPresences}
           />
         )}
@@ -2270,6 +2303,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                     selectedId={selectedGarmentId}
                     onSelect={selectGarment}
                     onRetry={() => void loadWardrobe()}
+                    equippedItem={equippedGarment}
+                    onEquip={wearSelectedGarment}
+                    onUnequip={onClearOutfitSlot}
                   />
                 ) : hud.activeStation === 'fitting-room' ? (
                   <TryOnWorkspace
@@ -2304,6 +2340,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                     meshError={velarisMeshError}
                     onGenerateMesh={() => void generateVelarisMesh()}
                     onRetryMesh={() => void generateVelarisMesh()}
+                    equippedItem={wornJewellery}
+                    onEquip={wearVelarisDesign}
+                    onUnequip={onClearOutfitSlot}
                   />
                 ) : hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop' ? (
                   <CraftingWorkspace

@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+import json
+import os
+from typing import Any, Dict, Optional
+
+from fastapi import HTTPException
+
+LUNA_INTENTS = ("outfit-help", "gap-analysis")
+
+_MOCK_FIXTURES: Dict[str, Dict[str, Any]] = {
+    "outfit-help": {
+        "reply": "Mock fixture: outfit advice would come from the linked WYA wardrobe. No live provider was contacted.",
+        "outfits": [],
+        "gap_analysis": None,
+    },
+    "gap-analysis": {
+        "reply": "Mock fixture: a wardrobe gap analysis would compare your linked WYA items with your style profile. No live provider was contacted.",
+        "outfits": None,
+        "gap_analysis": None,
+    },
+}
+
+
+def capabilities(mode: str, provider: str) -> Dict[str, Any]:
+    return {
+        "mode": mode,
+        "provider": provider if mode == "live" else "fixture",
+        "source": "wya-luna-router" if mode == "live" else "mock-fixture",
+        "intents": list(LUNA_INTENTS),
+        "conversation_history": False,
+        "authenticated": True,
+    }
+
+
+def resolve_intent(message: str, requested: Optional[str] = None) -> str:
+    candidate = (requested or "").strip().lower()
+    if candidate:
+        if candidate not in LUNA_INTENTS:
+            raise HTTPException(status_code=422, detail=f"Unsupported Luna intent: {requested}")
+        return candidate
+    text = message.lower()
+    if any(term in text for term in ("gap", "missing", "need to add", "wardrobe hole")):
+        return "gap-analysis"
+    return "outfit-help"
+
+
+def _fixture_for(intent: str, fixture_path: str) -> Dict[str, Any]:
+    if not fixture_path:
+        return _MOCK_FIXTURES[intent]
+    try:
+        with open(fixture_path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=f"Luna mock fixture could not be loaded: {exc}") from exc
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=422, detail="Luna mock fixture must be a JSON object")
+    fixture = data.get(intent)
+    if not isinstance(fixture, dict):
+        raise HTTPException(status_code=422, detail=f"Luna mock fixture for intent '{intent}' is unavailable")
+    return fixture
+
+
+def mock_chat(message: str, requested: Optional[str], fixture_path: str = "") -> Dict[str, Any]:
+    intent = resolve_intent(message, requested)
+    fixture = _fixture_for(intent, fixture_path)
+    reply = fixture.get("reply")
+    if not isinstance(reply, str) or not reply.strip():
+        raise HTTPException(status_code=422, detail="Luna mock fixture reply must be a non-empty string")
+    if len(reply) > 2000:
+        raise HTTPException(status_code=422, detail="Luna mock fixture reply is too long")
+    return {
+        "reply": reply,
+        "outfits": fixture.get("outfits"),
+        "gap_analysis": fixture.get("gap_analysis"),
+        "mode": "mock",
+        "source": "mock-fixture",
+        "intent": intent,
+        "fixture_id": intent,
+        "warnings": ["Mock fixture response; no live provider was contacted."],
+    }
+
+
+def live_chat_response(data: Dict[str, Any], intent: str) -> Dict[str, Any]:
+    return {
+        "reply": data.get("text", ""),
+        "outfits": data.get("outfits"),
+        "gap_analysis": data.get("gapAnalysis"),
+        "mode": "live",
+        "source": "wya-luna-router",
+        "intent": intent,
+        "fixture_id": None,
+        "warnings": [],
+    }

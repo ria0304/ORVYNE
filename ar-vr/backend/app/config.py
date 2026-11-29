@@ -85,6 +85,21 @@ DEFAULT_MODEL_CHAIN = [
     "google/gemini-2.5-flash",
 ]
 
+LUNA_CHAT_MODE = os.getenv("LUNA_CHAT_MODE", "live").strip().lower()
+LUNA_LIVE_PROVIDER = os.getenv("LUNA_LIVE_PROVIDER", "wya").strip().lower()
+LUNA_MOCK_FIXTURE_PATH = os.getenv("LUNA_MOCK_FIXTURE_PATH", "").strip()
+try:
+    LUNA_CHAT_TIMEOUT_SECONDS = float(os.getenv("LUNA_CHAT_TIMEOUT_SECONDS", "15"))
+except ValueError as exc:
+    raise RuntimeError("LUNA_CHAT_TIMEOUT_SECONDS must be a number") from exc
+
+if LUNA_CHAT_MODE not in {"mock", "live"}:
+    raise RuntimeError("LUNA_CHAT_MODE must be 'mock' or 'live'")
+if LUNA_LIVE_PROVIDER != "wya":
+    raise RuntimeError("LUNA_LIVE_PROVIDER must be 'wya'")
+if LUNA_CHAT_TIMEOUT_SECONDS <= 0:
+    raise RuntimeError("LUNA_CHAT_TIMEOUT_SECONDS must be greater than zero")
+
 # ─── Asset Directories ───────────────────────────────────────────────────────
 
 ASSETS_DIR = os.getenv("ASSETS_DIR", str(__file__.replace("/config.py", "/assets")))

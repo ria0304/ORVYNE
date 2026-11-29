@@ -1,10 +1,18 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
 import { api, BASE_URL } from './lib/api'
 import { AuthProvider, useAuth } from './lib/auth'
 import { LoginPage } from './pages/LoginPage'
 import { useToast } from './hooks/useToast'
 import type { AvatarColors, AvatarProps, AvatarType } from './components/AvatarCustomisation'
+import {
+  clearAvatarOutfitSlot,
+  loadAvatarOutfit,
+  saveAvatarOutfit,
+  upsertAvatarOutfitItem,
+  type AvatarOutfitItem,
+  type AvatarOutfitSlot,
+} from './lib/avatarOutfit'
 import { LunaPage, TryOnPage, VelarisPage, WyaPage } from './pages/SimplePages'
 
 // three.js is heavy; load it only when the BATISSE route is opened.
@@ -48,6 +56,38 @@ function Shell() {
   const [avatarColors, setAvatarColors] = useState<AvatarColors>({ primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarProps, setAvatarProps] = useState<AvatarProps>({ type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarReady, setAvatarReady] = useState(false)
+  const [avatarOutfit, setAvatarOutfit] = useState<AvatarOutfitItem[]>([])
+
+  useEffect(() => {
+    let active = true
+    loadAvatarOutfit()
+      .then(items => { if (active) setAvatarOutfit(items) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+
+  const applyOutfit = useCallback(async (items: AvatarOutfitItem[]) => {
+    setAvatarOutfit(items)
+    try {
+      setAvatarOutfit(await saveAvatarOutfit(items))
+    } catch {
+      toast('Outfit could not be saved')
+    }
+  }, [toast])
+
+  const equipOutfitItem = useCallback(async (item: AvatarOutfitItem) => {
+    await applyOutfit(upsertAvatarOutfitItem(avatarOutfit, item))
+  }, [applyOutfit, avatarOutfit])
+
+  const clearOutfitSlot = useCallback(async (slot: AvatarOutfitSlot) => {
+    const next = avatarOutfit.filter(item => item.slot !== slot)
+    setAvatarOutfit(next)
+    try {
+      await clearAvatarOutfitSlot(slot)
+    } catch {
+      toast('Outfit slot could not be cleared')
+    }
+  }, [avatarOutfit, toast])
 
   useEffect(() => {
     let active = true
@@ -163,7 +203,19 @@ function Shell() {
                 </>
               }
             />
-            <Route path="/batisse" element={<BatissePage toast={toast} avatarProps={avatarProps} />} />
+            <Route
+              path="/batisse"
+              element={
+                <BatissePage
+                  toast={toast}
+                  avatarProps={avatarProps}
+                  avatarOutfit={avatarOutfit}
+                  onEquipOutfit={item => void equipOutfitItem(item)}
+                  onClearOutfitSlot={slot => void clearOutfitSlot(slot)}
+                  onRestoreOutfit={items => void applyOutfit(items)}
+                />
+              }
+            />
             <Route path="/wardrobe" element={<WyaPage toast={toast} />} />
             <Route
               path="/tryon"

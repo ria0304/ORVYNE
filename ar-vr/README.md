@@ -242,18 +242,18 @@ Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use 
 
 ### Current integrated-world results
 
-The final clean regression was run after N23 was implemented and debugged. The boundary sections below record earlier tree states and are not results for the current tree.
+The final clean regression was run after N24 persistent avatar outfits were implemented and verified. The boundary sections below record earlier tree states and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, and the N23 resource collection/crafting/progression loop.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop, and per-user persistent avatar clothing and jewellery.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 187 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 191 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 89 passed (18 files) |
+| Frontend unit tests | 92 passed (19 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 115 tests, 110 passed, 5 skipped because WYA was unavailable |
-| Targeted Playwright suites | crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
+| Full Playwright suite | 116 tests, 111 passed, 5 skipped because WYA was unavailable |
+| Targeted Playwright suites | avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 ### N14 Boundary Results
@@ -402,6 +402,21 @@ N21 adds authenticated per-user design collections with validated snapshots of f
 | Gateway OpenAPI route probe | `/api/crafting/state`, `/api/crafting/nodes/sync`, `/api/crafting/stations/sync`, `/api/crafting/collect`, `/api/crafting/craft`, `/api/crafting/craft/cancel` and `/api/crafting/craft/complete` present after restarting on port 8001 |
 
 N23 adds persisted per-user resource nodes, crafting stations, timed jobs, recipes, progression, server-authoritative collection and crafting validation, HUD prompts, procedural node visuals and gathered/crafted typed inventory entries. The gateway preserves unknown inventory entries such as `wya-garment` when publishing crafting state. It does not claim live WYA/TryOn/VELARIS asset imports, recipe discovery, trading, multiplayer/shared-world crafting, a headset benchmark or a measured frame-time improvement. The five live WYA hanger cases remain skipped because WYA is unreachable.
+
+### N24 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 191 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 92 passed (19 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted avatar outfit backend suite | 4 passed |
+| Targeted avatar outfit Playwright suite | 1 passed |
+| Full Playwright suite | 116 tests, 111 passed, 5 skipped because WYA was unavailable |
+| Gateway route probe | `/api/identity/outfit` and `/api/identity/outfit/{slot}` present after restarting on port 8001 |
+
+N24 adds authenticated per-user equipped clothing and jewellery slots with safe asset references, Wardrobe and VELARIS wear/remove actions, persistent avatar rendering, complete-look outfit metadata and look-restore re-equipping. Raw GLB data URIs and script URLs are rejected. It does not claim physically accurate fitting, anatomy-attached VELARIS GLBs, live WYA/TryOn/VELARIS generation, a headset benchmark or a measured frame-time improvement.
 
 ## Architecture
 

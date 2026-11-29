@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
+import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
 
 export interface WardrobeWorkspaceProps {
   items: WardrobeItem[] | null
@@ -8,6 +9,9 @@ export interface WardrobeWorkspaceProps {
   selectedId: string | null
   onSelect: (id: string | null) => void
   onRetry: () => void
+  equippedItem?: AvatarOutfitItem | null
+  onEquip?: (item: WardrobeItem) => void
+  onUnequip?: (slot: AvatarOutfitSlot) => void
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -51,6 +55,14 @@ const detailStyle: CSSProperties = {
   borderRadius: 8,
   background: 'rgba(30, 64, 175, 0.12)',
 }
+const actionStyle = (enabled: boolean): CSSProperties => ({
+  padding: '0.35rem 0.65rem',
+  border: `1px solid ${enabled ? 'rgba(96, 165, 250, 0.8)' : 'rgba(148, 163, 184, 0.35)'}`,
+  borderRadius: 8,
+  background: enabled ? 'rgba(59, 130, 246, 0.25)' : 'rgba(148, 163, 184, 0.12)',
+  color: enabled ? '#bfdbfe' : '#94a3b8',
+  cursor: enabled ? 'pointer' : 'not-allowed',
+})
 
 const itemName = (item: WardrobeItem) => item.name ?? item.item_id
 const itemMeta = (item: WardrobeItem) => [
@@ -61,8 +73,9 @@ const itemMeta = (item: WardrobeItem) => [
   typeof item.price === 'number' ? `$${item.price}` : null,
 ].filter(Boolean).join(' · ')
 
-export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry }: WardrobeWorkspaceProps) {
+export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip }: WardrobeWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
+  const selectedIsEquipped = !!selected && !!equippedItem && equippedItem.item_id === selected.item_id
 
   return (
     <div aria-label="WYA garment workspace" style={stackStyle}>
@@ -121,10 +134,31 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
                 <div style={metaStyle}>
                   3D representation: {selected.representation.fidelity_label}
                   {selected.representation.model_url ? ' (GLB available)' : ' (procedural geometry only)'}
-                  {selected.representation.physically_accurate_fit ? '' : ' · fit is approximate'}
-                </div>
-              )}
-            </div>
+                   {selected.representation.physically_accurate_fit ? '' : ' · fit is approximate'}
+                 </div>
+               )}
+               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+                 <button
+                   type="button"
+                   aria-label="Wear selected garment"
+                   disabled={!onEquip || selectedIsEquipped}
+                   style={actionStyle(!!onEquip && !selectedIsEquipped)}
+                   onClick={() => { if (selected && onEquip) onEquip(selected) }}
+                 >
+                   {selectedIsEquipped ? 'Worn by avatar' : 'Wear garment'}
+                 </button>
+                 {selectedIsEquipped && equippedItem && onUnequip && (
+                   <button
+                     type="button"
+                     aria-label="Remove worn garment"
+                     style={actionStyle(true)}
+                     onClick={() => onUnequip(equippedItem.slot)}
+                   >
+                     Remove garment
+                   </button>
+                 )}
+               </div>
+             </div>
           )}
         </>
       )}

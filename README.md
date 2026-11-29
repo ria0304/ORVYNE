@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces, N7 integration/readiness, N8 product hardening and N9 reliability/testing are complete; N10 final regression is complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, failed placements roll back, Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. Verification results are recorded in [Tests](#tests). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
+> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces, N7 integration/readiness, N8 product hardening, N9 reliability/testing, N10 final regression and N11 reproducible multi-service development are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, failed placements roll back, Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. N11 adds a managed local workflow with environment validation, service status, port-conflict detection and shutdown that only stops processes it started. Verification results are recorded in [Tests](#tests) and the [Execution checkpoint](#execution-checkpoint). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
 
 ---
 
@@ -29,6 +29,7 @@ ORVYNE is a personalised virtual-world platform: a digital version of your own h
 - [Gateway API overview](#gateway-api-overview)
 - [Persistence model](#persistence-model)
 - [Tests](#tests)
+- [Execution checkpoint](#execution-checkpoint)
 - [Repository hygiene](#repository-hygiene)
 - [Known limitations](#known-limitations)
 - [Roadmap](#roadmap)
@@ -169,7 +170,20 @@ Key implementation files:
 
 ## Quick start
 
-Each project remains its own service. Start the downstream services you need, then start the gateway and frontend.
+Each project remains its own service. The managed workflow starts the gateway, BATISSE and frontend by default; WYA, TryOn and VELARIS are optional and can be added explicitly.
+
+From a clean terminal in `ar-vr/`:
+
+```bash
+python3 scripts/dev_services.py validate
+python3 scripts/dev_services.py start
+python3 scripts/dev_services.py status
+python3 scripts/dev_services.py stop
+```
+
+`start --all` also starts the optional downstream services. `start --services gateway,batisse` starts an explicit subset, and `status --services wya,tryon,velaris` filters the readiness report. Every command prints JSON. Port conflicts are reported without killing or replacing existing processes. Shutdown uses the PID records in `ar-vr/.dev-runtime/pids.json`, verifies a process token and creation time, and stops only processes this script started. Existing gateway/BATISSE/Vite processes are left untouched.
+
+Manual startup commands remain available below for troubleshooting.
 
 ### Port map
 
@@ -361,13 +375,26 @@ WYA-dependent checks skip or report an honest failure when WYA is not linked or 
 
 ---
 
+## Execution checkpoint
+
+### N11 — Reproducible multi-service development: COMPLETE
+
+- Implementation: `ar-vr/scripts/dev_services.py` provides `validate`, `start`, `status` and `stop` commands for gateway, BATISSE, frontend and optional WYA/TryOn/VELARIS services. It validates ports, CORS, entrypoints, commands and JWT-secret deployment safety, detects port conflicts, reports HTTP reachability separately from health status, and stops only processes with matching PID records, creation times and process tokens.
+- Files changed: `ar-vr/scripts/dev_services.py`, `ar-vr/tests/test_dev_services.py`, `.gitignore`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: `PYTHONPATH=backend python3 -m pytest -q tests/test_dev_services.py`; `python3 scripts/dev_services.py validate`; `python3 scripts/dev_services.py status`.
+- Exact results: targeted pytest `8 passed`; CLI validate `ok: true` with no errors and one expected local-secret warning; CLI status reported gateway/BATISSE/frontend reachable and `degraded: true` because WYA/TryOn/VELARIS were unreachable.
+- Known limitations: no Docker Compose or PostgreSQL setup; status probes prove HTTP reachability, not live functional integration; process-token verification uses Linux `/proc`; live downstream services remain unavailable.
+- Remaining tasks in N11: none.
+- Next milestone: N12 live downstream integration validation.
+
+---
+
 ## Roadmap
 
-1. N.4 through N10 are complete; final verification is recorded above.
-2. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
-3. Add optional Luna and boutique station placement beyond the three current station types.
-4. Reduce frontend bundle size and visualise generated stations consistently.
-5. Evaluate WebXR headset testing and optional PostgreSQL deployment.
+1. N.4 through N11 are complete; final verification is recorded above.
+2. Complete N12 deterministic and optional live downstream integration validation.
+3. Continue with N13 immersive world work, then N14 Luna, N15 WebXR readiness, N16 performance and N17 end-to-end journeys.
+4. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---
 

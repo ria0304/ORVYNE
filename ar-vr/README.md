@@ -4,7 +4,7 @@
 
 This directory holds the gateway and unified frontend that connect BATISSE, WYA, TryOn, VELARIS and Luna Stylist into one virtual home. The original projects stay independent; this layer coordinates them behind one ORVYNE account without merging their databases or business logic.
 
-> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. N7 added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N8 hardened furniture failure rollback, keyboard isolation, Luna/downstream feedback and small-screen HUD behavior. N9 added auth/health and request validation hardening plus API error-path tests. N10 final verification results are recorded below. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table and architecture overview.
+> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. N7 added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N8 hardened furniture failure rollback, keyboard isolation, Luna/downstream feedback and small-screen HUD behavior. N9 added auth/health and request validation hardening plus API error-path tests. N10 final verification results are recorded below. N11 added a managed local workflow with validation, status, port-conflict detection and safe shutdown. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table, architecture overview and execution checkpoint.
 
 ## Purpose
 
@@ -41,6 +41,8 @@ ar-vr/
 │   │   ├── lib/                   # API client, geometry/portal and furniture logic
 │   │   └── pages/                 # BATISSE home and integration pages
 │   └── tests/e2e/                 # Playwright journeys and fixtures
+├── scripts/
+│   └── dev_services.py            # managed local startup, status and shutdown
 └── tests/                         # gateway pytest suite
 ```
 
@@ -104,6 +106,19 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 - BATISSE on `9001` for floor-plan geometry; WYA on `9002`, TryOn on `9003` and VELARIS on `9004` for live generation.
 
 ### Quick Start
+
+Managed workflow from `ar-vr/`:
+
+```bash
+python3 scripts/dev_services.py validate
+python3 scripts/dev_services.py start
+python3 scripts/dev_services.py status
+python3 scripts/dev_services.py stop
+```
+
+`start` manages gateway, BATISSE and frontend. `start --all` also manages WYA, TryOn and VELARIS. The script never kills processes it did not start; use `status` to identify external services already occupying ports.
+
+Manual startup for troubleshooting:
 
 ```bash
 # 1. Backend

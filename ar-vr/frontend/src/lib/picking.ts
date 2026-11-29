@@ -18,9 +18,17 @@ function tagFor(object: THREE.Object3D | null): Omit<InteractivePick, 'object'> 
   return null
 }
 
-export function pickInteractive(raycaster: THREE.Raycaster, roots: readonly THREE.Object3D[]): InteractivePick | null {
+export function pickInteractive(
+  raycaster: THREE.Raycaster,
+  roots: readonly THREE.Object3D[],
+  occluders: readonly THREE.Object3D[] = [],
+): InteractivePick | null {
   for (const root of roots) root.updateMatrixWorld(true)
+  for (const root of occluders) root.updateMatrixWorld(true)
+  const occluderHits = occluders.length ? raycaster.intersectObjects([...occluders], true) : []
+  const nearestOccluder = occluderHits.find(hit => !tagFor(hit.object))?.distance ?? Infinity
   for (const hit of raycaster.intersectObjects([...roots], true)) {
+    if (hit.distance > nearestOccluder - 0.01) break
     const tag = tagFor(hit.object)
     if (tag) return { ...tag, object: hit.object }
   }

@@ -356,14 +356,16 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 The final clean regression was run after all implementation was complete. Earlier milestone tables below remain historical and are not results for the current tree.
 
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, and vendor chunk splitting.
+
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 174 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 180 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 74 passed (14 files) |
-| Frontend production build | passed; existing large-chunk warning remains |
+| Frontend unit tests (`npm test`) | 83 passed (17 files) |
+| Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
 | Full Playwright suite | 108 passed, 5 skipped because WYA was unavailable |
-| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
+| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 

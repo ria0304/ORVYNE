@@ -69,15 +69,20 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const secondary = new THREE.MeshStandardMaterial({ color: initial.secondary, roughness: 0.65 })
   const dark = new THREE.MeshStandardMaterial({ color: 0x23283a, roughness: 0.85 })
 
-  body.add(mesh(new THREE.CapsuleGeometry(0.19, 0.42, 4, 12), primary, 0, 0.95, 0))
-  body.add(mesh(new THREE.SphereGeometry(0.17, 16, 12), skin, 0, 1.48, 0))
-  const arms = [-1, 1].map(side => {
+  const torso = mesh(new THREE.CapsuleGeometry(0.19, 0.42, 4, 12), primary, 0, 0.95, 0)
+  torso.name = 'avatar-torso'
+  const head = mesh(new THREE.SphereGeometry(0.17, 16, 12), skin, 0, 1.48, 0)
+  head.name = 'avatar-head'
+  body.add(torso, head)
+  const arms = [-1, 1].map((side, index) => {
     const arm = createLimb(skin, 0.055, 0.42, side * 0.27, 1.25)
+    arm.name = index === 0 ? 'avatar-arm-left' : 'avatar-arm-right'
     body.add(arm)
     return arm
   })
-  const legs = [-1, 1].map(side => {
+  const legs = [-1, 1].map((side, index) => {
     const leg = createLimb(dark, 0.075, 0.48, side * 0.1, 0.7)
+    leg.name = index === 0 ? 'avatar-leg-left' : 'avatar-leg-right'
     body.add(leg)
     return leg
   })

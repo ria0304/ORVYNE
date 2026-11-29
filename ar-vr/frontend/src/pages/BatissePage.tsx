@@ -1041,10 +1041,34 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   ) => {
     try {
       if (nodes.length) {
-        await api('/api/crafting/nodes/sync', { method: 'POST', body: JSON.stringify({ nodes }) })
+        await api('/api/crafting/nodes/sync', {
+          method: 'POST',
+          body: JSON.stringify({
+            nodes: nodes.map(node => ({
+              node_id: node.nodeId,
+              resource_id: node.resourceId,
+              room_id: node.roomId,
+              position_x: node.positionX,
+              position_y: node.positionY,
+              position_z: node.positionZ,
+            })),
+          }),
+        })
       }
       if (stations.length) {
-        await api('/api/crafting/stations/sync', { method: 'POST', body: JSON.stringify({ stations }) })
+        await api('/api/crafting/stations/sync', {
+          method: 'POST',
+          body: JSON.stringify({
+            stations: stations.map(station => ({
+              station_id: station.stationId,
+              station: station.station,
+              room_id: station.roomId,
+              position_x: station.positionX,
+              position_y: station.positionY,
+              position_z: station.positionZ,
+            })),
+          }),
+        })
       }
       await loadCraftingState()
     } catch {

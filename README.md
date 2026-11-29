@@ -352,22 +352,18 @@ The complete-look backend tests use a temporary SQLite database per test and do 
 
 Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable.
 
-### Previously verified results
+### Current integrated-world results
 
-The table below records the last completed full regression on the tree before the current persistent-world integration. The final verification for the current tree must be run once after all implementation is complete; do not treat this table as a result for uncommitted changes.
+The final clean regression was run after all implementation was complete. Earlier milestone tables below remain historical and are not results for the current tree.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 174 passed, 8 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 35 passed |
+| Frontend unit tests (`npm test`) | 74 passed (14 files) |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Full Playwright suite | 93 passed, 5 skipped because WYA was unavailable |
-| Frontend probe | HTTP `200` |
-| Gateway docs probe | HTTP `200` |
-| Gateway `/api/health` probe | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
-| BATISSE `/api/health` probe | HTTP `200`, `status: ok`, `tesseract_available: false` |
-| `outfit_saves` row count before and after verification | `4` and `4` |
+| Full Playwright suite | 108 passed, 5 skipped because WYA was unavailable |
+| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 
@@ -515,14 +511,14 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Exact results: frontend typecheck passed; Vitest `72 passed` (13 files); build passed with the existing large-chunk warning (`index-CoSx_s0X.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-CXOk3pAE.js` `817.60 kB │ gzip: 214.73 kB`); full backend `169 passed, 8 skipped, 3 warnings`; targeted Playwright `1 passed`; gateway OpenAPI confirmed `/api/collections`; final full Playwright `112 tests`, `107 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
 - Known limitations: collections are snapshot metadata, not floor-plan geometry, thumbnails, version history, import/export or shared spaces. They do not copy WYA, TryOn or VELARIS records; complete looks remain in their own gateway workflow. Restore replaces personal space state and is protected by confirmation, but it has no undo beyond saving another snapshot. N21 does not yet add avatar identity, photography, galleries, outdoor locations, NPC routines or multiplayer, and no headset or measured frame-time benchmark was captured.
 - Remaining tasks in N21: none.
-- Ongoing work: personal identity, photography, galleries, 3D garment representation and world inhabitants are being integrated in the same unbroken product tree; there is no separate N22 stopping point.
+- Ongoing work: personal identity, photography, galleries, 3D garment representation and world inhabitants are integrated and verified in the same unbroken product tree; there is no separate N22 stopping point.
 
 ---
 
 ## Roadmap
 
 1. Development continues as one integrated product; recorded N.4–N21 sections are history, not permission to pause at a milestone boundary.
-2. Run the complete backend, unit, typecheck, production build and browser suites once after implementation is finished.
+2. Keep the complete backend, unit, typecheck, production build and browser suites green as implementation continues.
 3. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---

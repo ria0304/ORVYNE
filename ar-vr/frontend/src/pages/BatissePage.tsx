@@ -1998,12 +1998,12 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                 windowStates={windowStates}
                 npcs={npcPresences}
                 npcDialogue={npcDialogue}
-                progress={identityProgress}
+                identityProgress={identityProgress}
                 onAssignFunction={(id, fn) => void assignRoomFunction(id, fn)}
                 onWeather={changeWeather}
                 onSeason={changeSeason}
                 onWind={changeWind}
-                onDoor={roomId => void setDoor(roomId, !doorStates[roomId])}
+                onDoor={(roomId, open) => void setDoor(roomId, open)}
                 onWindow={roomId => void toggleWindow(roomId)}
                 onNpcTalk={npcId => void talkToNpc(npcId)}
                 onNpcEnabled={(npcId, enabled) => void toggleNpc(npcId, enabled)}

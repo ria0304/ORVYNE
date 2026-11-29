@@ -279,14 +279,15 @@ def test_batisse_home_is_per_user_and_uploads_reuse_the_project():
             assert client.get("/api/batisse/projects/1001/geometry", headers=ha).status_code == 200
 
 
-def test_batisse_empty_upload_rejected_and_unimplemented_routes_are_501():
+def test_batisse_empty_upload_rejected_and_unimplemented_routes_stay_501():
     with Downstream():
         _, _, r = _register()
         h = _auth(r.json()["access_token"])
         assert client.post("/api/batisse/upload", headers=h, files={"file": ("p.png", b"", "image/png")}).status_code == 422
         for method, path in [("post", "/api/batisse/export-glb"), ("post", "/api/batisse/rooms"),
-                             ("post", "/api/room/interact/r1/open"), ("post", "/api/batisse/rooms/connect")]:
+                             ("post", "/api/batisse/rooms/connect")]:
             assert getattr(client, method)(path, headers=h).status_code == 501, path
+        assert client.post("/api/room/interact/r1/open", headers=h).status_code == 200
 
 
 # ── Persistence ───────────────────────────────────────────────────────────────
@@ -381,16 +382,19 @@ def test_world_state_sanitizes_and_is_user_scoped():
         _, _, ra = _register()
         _, _, rb = _register()
     ha, hb = _auth(ra.json()["access_token"]), _auth(rb.json()["access_token"])
-    assert client.get("/api/world/state", headers=ha).json() == {
-        "saved": False, "visited_rooms": [], "weather": "clear",
-    }
+    state = client.get("/api/world/state", headers=ha).json()
+    assert state["saved"] is False
+    assert state["visited_rooms"] == []
+    assert state["weather"] == "clear"
     r = client.put("/api/world/state", headers=ha, json={
         "visited_rooms": [" bedroom ", "bedroom", "", "kitchen", 7],
         "weather": "rain",
     })
     assert r.status_code == 200
     state = client.get("/api/world/state", headers=ha).json()
-    assert state == {"saved": True, "visited_rooms": ["bedroom", "kitchen"], "weather": "rain"}
+    assert state["saved"] is True
+    assert state["visited_rooms"] == ["bedroom", "kitchen"]
+    assert state["weather"] == "rain"
     assert client.get("/api/world/state", headers=hb).json()["saved"] is False
     assert client.put("/api/world/state", headers=ha, json={"weather": "snow"}).status_code == 422
 
@@ -431,9 +435,10 @@ def test_design_collections_are_private_and_restore_atomically():
     assert furniture[0]["position"]["x"] == 1.5 and furniture[0]["rotation_y"] == 0.4
     inventory = client.get("/api/inventory/state", headers=ha).json()
     assert inventory["slots"][0]["id"] == "lamp" and inventory["slots"][0]["quantity"] == 2
-    assert client.get("/api/world/state", headers=ha).json() == {
-        "saved": True, "visited_rooms": ["room-a"], "weather": "cloudy",
-    }
+    restored_world = client.get("/api/world/state", headers=ha).json()
+    assert restored_world["saved"] is True
+    assert restored_world["visited_rooms"] == ["room-a"]
+    assert restored_world["weather"] == "cloudy"
     assert client.get("/api/integrate/room-assignments", headers=ha).json()["assignments"] == {"room-a": "wardrobe"}
     assert client.get("/api/furniture/restore", headers=hb).json()["count"] == 0
 

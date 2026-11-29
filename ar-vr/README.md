@@ -240,9 +240,18 @@ PYTHONPATH=backend python3 -m pytest -q
 
 Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
 
-### Previously verified boundary results
+### Current integrated-world results
 
-The sections below record completed regressions from earlier tree states. The final regression for the current integrated world must be run once after implementation is finished; these numbers are not results for uncommitted changes.
+The final clean regression was run after all implementation was complete. The boundary sections below record earlier tree states and are not results for the current tree.
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 174 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 74 passed (14 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Full Playwright suite | 108 passed, 5 skipped because WYA was unavailable |
+| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 
 ### N14 Boundary Results
 
@@ -416,7 +425,7 @@ This is an existing Vite performance warning, not a type or build failure.
 
 ## Next Steps
 
-1. Finish the current integrated implementation, then run backend pytest, frontend typecheck/unit/build and the full Chrome Playwright suite once.
+1. Keep backend pytest, frontend typecheck/unit/build and the full Chrome Playwright suite green as implementation continues.
 2. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
 3. Reduce frontend bundle size and improve generated-station visualisation.
 4. Evaluate WebXR headset testing, optional PostgreSQL deployment and additional Luna/boutique stations.

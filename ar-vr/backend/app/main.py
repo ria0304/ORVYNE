@@ -775,7 +775,11 @@ async def wardrobe_3d_sync(auth_user_id: str = Depends(get_current_user)) -> Dic
             "source": "wya",
             "count": len(results),
             "items": [
-                {"item": entry["item"], "representation": _garment_representation(entry["item"], entry["row"])}
+                {
+                    "item": entry["item"],
+                    "item_id": str(entry["item"].get("item_id") or entry["item"].get("id") or entry["row"].item_id),
+                    "representation": _garment_representation(entry["item"], entry["row"]),
+                }
                 for entry in results
             ],
             "note": "WYA remains authoritative; representations are procedural approximations unless marked genuine source models.",
@@ -1750,8 +1754,10 @@ class NpcEnabledBody(BaseModel):
 def _npc_state_row(db: Any, user_id: str, npc_id: str) -> Any:
     row = db.query(database.NpcStates).filter_by(user_id=user_id, npc_id=npc_id).first()
     if row is None:
-        row = database.NpcStates(user_id=user_id, npc_id=npc_id)
+        row = database.NpcStates(user_id=user_id, npc_id=npc_id, enabled=True, interaction_count=0)
         db.add(row)
+    elif row.interaction_count is None:
+        row.interaction_count = 0
     return row
 
 
@@ -1816,7 +1822,10 @@ def identity_progress(auth_user_id: str = Depends(get_current_user)) -> Dict[str
             "captures": db.query(database.Captures).filter_by(user_id=auth_user_id).count(),
             "saved_looks": db.query(database.OutfitSaves).filter_by(user_id=auth_user_id).count(),
             "garments_in_world": db.query(database.GarmentRepresentations).filter_by(user_id=auth_user_id, stale=False).count(),
-            "npc_conversations": db.query(database.NpcStates).filter_by(user_id=auth_user_id).count(),
+            "npc_conversations": int(
+                db.query(func.coalesce(func.sum(database.NpcStates.interaction_count), 0))
+                .filter_by(user_id=auth_user_id).scalar() or 0
+            ),
         }
         achievements = [
             {"id": "first-steps", "label": "First steps", "unlocked": counts["rooms_discovered"] > 0},

@@ -432,7 +432,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
 }
 
 /** O: room functions, exploration progress and world simulation. */
-export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, progress, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onClose }: {
+export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onClose }: {
   rooms: HudRoom[]
   currentRoomId?: string | null
   visitedRooms: readonly string[]
@@ -446,12 +446,12 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   windowStates: Record<string, boolean>
   npcs: NpcPresence[]
   npcDialogue: string | null
-  progress: IdentityProgress | null
+  identityProgress: IdentityProgress | null
   onAssignFunction: (roomId: string, fn: string | null) => void
   onWeather: (weather: Weather) => void
   onSeason: (season: WorldSeason) => void
   onWind: (wind: number) => void
-  onDoor: (roomId: string) => void
+  onDoor: (roomId: string, open: boolean) => void
   onWindow: (roomId: string) => void
   onNpcTalk: (npcId: string) => void
   onNpcEnabled: (npcId: string, enabled: boolean) => void
@@ -521,7 +521,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
           <div key={room.room_id} role="group" aria-label={`Openings for ${roomLabel(room, rooms.indexOf(room))}`}
             style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '0.3rem 0', borderBottom: '1px solid #1e293b', fontSize: '0.78rem' }}>
             <span style={{ minWidth: 140 }}>{roomLabel(room, rooms.indexOf(room))}{room.room_id === currentRoomId ? ' · here' : ''}</span>
-            <button style={btn(doorStates[room.room_id] === false)} onClick={() => onDoor(room.room_id)}
+            <button style={btn(doorStates[room.room_id] === false)} onClick={() => onDoor(room.room_id, doorStates[room.room_id] === false)}
               aria-label={`${doorStates[room.room_id] === false ? 'Open' : 'Close'} door for ${roomLabel(room, rooms.indexOf(room))}`}>
               Door {doorStates[room.room_id] === false ? 'closed' : 'open'}
             </button>
@@ -549,14 +549,14 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
       </section>
       <section aria-label="Creativity progress" style={{ marginTop: 12 }}>
         <strong>Creativity progress</strong>
-        {!progress && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Progress could not be loaded.</p>}
-        {progress && (
+        {!identityProgress && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Progress could not be loaded.</p>}
+        {identityProgress && (
           <>
             <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginTop: 4 }}>
-              {Object.entries(progress.counts).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ')}
+              {Object.entries(identityProgress.counts).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ')}
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
-              {progress.achievements.map(achievement => (
+              {identityProgress.achievements.map(achievement => (
                 <span key={achievement.id} aria-label={`Achievement ${achievement.label}`}
                   style={{ padding: '0.2rem 0.5rem', borderRadius: 999, fontSize: '0.7rem', border: `1px solid ${achievement.unlocked ? '#34d399' : '#334155'}`, color: achievement.unlocked ? '#a7f3d0' : '#64748b' }}>
                   {achievement.unlocked ? '✓ ' : ''}{achievement.label}

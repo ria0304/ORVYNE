@@ -116,7 +116,7 @@ def test_wardrobe_representation_round_trip(isolated_client, monkeypatch):
     user = "wardrobe-3d-user"
 
     class FakeWya:
-        def get_wardrobe(self, token):
+        async def get_wardrobe(self, token):
             assert token == "wya-token"
             return [
                 {"item_id": "coat-1", "category": "outerwear", "color": "navy"},

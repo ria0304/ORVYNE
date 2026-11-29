@@ -133,6 +133,13 @@ class InventoryStateBody(BaseModel):
     storage: list[Any] = Field(default_factory=list, max_length=24)
 
 
+class WorldStateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    visited_rooms: Optional[list[str]] = Field(default=None, max_length=200)
+    weather: Optional[Literal["clear", "cloudy", "rain"]] = None
+
+
 class IntegrationHealth(BaseModel):
     """Health check response for the integration service."""
     status: str = "ok"

@@ -225,6 +225,18 @@ class InventoryStates(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class WorldStates(Base):
+    """Exploration and weather state for one ORVYNE user."""
+
+    __tablename__ = "world_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, unique=True, index=True)
+    visited_rooms = Column(JSON, nullable=False, default=list)
+    weather = Column(String(16), nullable=False, default="clear")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 # ── Player state (navigation persistence) ─────────────────────────────────────
 
 class PlayerState(Base):

@@ -314,6 +314,20 @@ Optional live contract probes remain skipped unless `ORVYNE_LIVE_SMOKE=1` is set
 
 N18 adds snapped translucent placement previews, room/wall/door/furniture validation, hotbar build mode, object move/duplicate/remove, one-level undo and save-first rollback. It does not claim material/colour/dimension variants, saved room layouts, arbitrary pitch-ray placement or a measured frame-time improvement.
 
+### N19 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 167 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 58 passed |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted inventory Playwright suite | 2 passed |
+| Targeted world-controls Playwright suite | 14 passed |
+| Full Playwright suite | 105 passed, 5 skipped because WYA was unavailable |
+
+N19 adds typed stack inventories, a per-user persisted 24-slot storage area, category/search filtering, quantity badges, drag-and-drop transfers and authenticated `GET`/`PUT /api/inventory/state`. It does not claim live WYA/TryOn/VELARIS asset imports, containers/sorting/weight rules, transactional saves across reloads or a headset inventory benchmark. The first full Playwright run had a VELARIS loading-toast timing flake; the case passed in isolation and in the final clean run.
+
 ## Architecture
 
 ```text

@@ -10,7 +10,7 @@ import type { StationKind } from '../lib/furniture'
 export { HOTBAR_SIZE, STORAGE_SIZE }
 export type { InventoryItem, InventorySlot }
 
-export type WorldPanel = 'inventory' | 'luna' | null
+export type WorldPanel = 'inventory' | 'luna' | 'world' | null
 
 export interface WorldSettings {
   showMinimap: boolean

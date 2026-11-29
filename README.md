@@ -460,11 +460,21 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N18: none.
 - Next milestone: N19 inventory and item ecosystem.
 
+### N19 — Inventory and item ecosystem: COMPLETE
+
+- Implementation: the hotbar now holds typed item stacks with ids, labels, icons, categories, quantities, source systems, metadata and a persisted 24-slot storage area. `GET`/`PUT /api/inventory/state` store each signed-in user's hotbar and storage in a dedicated `inventory_states` table with per-user isolation, payload size limits and quantity validation. The gateway is the source of truth: new users start with the existing six furniture items, saves are debounced, failures are shown in the panel, and a failed restore falls back to the local starter hotbar. The inventory dialog adds catalogue search, category filtering, empty states, quantity badges, drag-and-drop hotbar/storage transfers, context-menu clearing, Remove one, Move to storage and Take from storage while preserving the original keyboard and placement behaviour.
+- Files changed: `ar-vr/backend/app/database.py`, `ar-vr/backend/app/schemas.py`, `ar-vr/backend/app/main.py`, `ar-vr/frontend/src/lib/inventory.ts`, `ar-vr/frontend/src/lib/inventory.test.ts`, `ar-vr/frontend/src/hooks/useHUD.ts`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/src/components/Hud.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/inventory-ecosystem.spec.ts`, `ar-vr/frontend/tests/e2e/world-controls.spec.ts`, `ar-vr/tests/test_sso_and_gateway.py`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; full backend pytest; targeted Playwright inventory and world-controls suites; two full Chrome Playwright suite runs with `--workers=2`; read-only service probes.
+- Exact results: frontend typecheck passed; Vitest `58 passed` (9 files); build passed with the existing large-chunk warning (`index-C9-tWDs6.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-DF59FUQS.js` `798.64 kB │ gzip: 208.89 kB`); full backend `167 passed, 8 skipped, 3 warnings`; targeted Playwright `2 passed` and `14 passed`; final full Playwright `110 tests`, `105 passed, 5 skipped`. The first full run had one VELARIS loading-toast timing flake, which passed in isolation and in the final clean run.
+- Known limitations: garment, TryOn and VELARIS catalogue entries are typed inventory items only; they do not import live downstream assets while WYA, TryOn and VELARIS are unavailable. Storage is a flat 24-slot list without containers, sorting or weight rules. Saves are debounced rather than transactional across reloads, and no headset inventory UI was benchmarked.
+- Remaining tasks in N19: none.
+- Next milestone: N20 exploration, room functions and world simulation.
+
 ---
 
 ## Roadmap
 
-1. N.4 through N18 are complete; verification is recorded above.
+1. N.4 through N19 are complete; verification is recorded above.
 2. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---

@@ -6,7 +6,10 @@ import {
   type PlacementCandidate, type PlacementMode,
 } from '../lib/building'
 import { expressionForHour, type Weather } from '../lib/environment'
+import { markRoomVisited, nextRoomToExplore, normaliseVisitedRooms } from '../lib/exploration'
 import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE } from '../lib/inventory'
+import { applyRoomAssignments, normalizeRoomFunction, type RoomAssignments } from '../lib/roomFunctions'
+import { advanceWorldHour } from '../lib/worldSimulation'
 import { useLunaController } from '../hooks/useLunaController'
 import {
   buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, stationForFurniture,
@@ -43,7 +46,7 @@ import {
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
-import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationPrompt } from '../hooks/WorldHud'
+import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationPrompt, WorldOverview } from '../hooks/WorldHud'
 import type { Notify } from '../hooks/useToast'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -248,6 +251,13 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [mode, setMode] = useState<'orbit' | 'walk'>('orbit')
   const [perspective, setPerspective] = useState<'first' | 'third'>('first')
   const [weather, setWeather] = useState<Weather>('clear')
+  const [worldHour, setWorldHour] = useState(0.35)
+  const [visitedRooms, setVisitedRooms] = useState<string[]>([])
+  const [roomAssignments, setRoomAssignments] = useState<RoomAssignments>({})
+  const roomAssignmentsRef = useRef<RoomAssignments>({})
+  const worldStateLoadedRef = useRef(false)
+  const [worldStateLoaded, setWorldStateLoaded] = useState(false)
+  const [worldNote, setWorldNote] = useState<string | null>(null)
   const [lunaAuto, setLunaAuto] = useState(true)
 
   // The controller is the single source of truth for Luna, including the in-world robot.
@@ -291,6 +301,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
   const onHourChange = useCallback(
     (hour: number) => {
+      setWorldHour(advanceWorldHour(hour / 24, 0))
       if (!lunaAuto) return
       const next = expressionForHour(hour)
       if (next !== lunaState.currentExpression) void setExpression(next)
@@ -346,6 +357,71 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   useEffect(() => {
     void loadWardrobe()
   }, [loadWardrobe])
+
+  useEffect(() => {
+    if (worldStateLoadedRef.current) return
+    worldStateLoadedRef.current = true
+    api<{ assignments?: RoomAssignments }>('/api/integrate/room-assignments')
+      .then(data => setRoomAssignments(data?.assignments ?? {}))
+      .catch(() => setRoomAssignments({}))
+    api<{ saved?: boolean; visited_rooms?: unknown; weather?: Weather }>('/api/world/state')
+      .then(data => {
+        setVisitedRooms(normaliseVisitedRooms(data?.visited_rooms))
+        if (data?.weather === 'clear' || data?.weather === 'cloudy' || data?.weather === 'rain') setWeather(data.weather)
+      })
+      .catch(() => setVisitedRooms([]))
+      .finally(() => setWorldStateLoaded(true))
+  }, [])
+
+  useEffect(() => {
+    roomAssignmentsRef.current = roomAssignments
+    setRooms(prev => {
+      const next = applyRoomAssignments(prev, roomAssignments)
+      return next.some((room, i) => room.room_function !== prev[i]?.room_function) ? next : prev
+    })
+    const hit = Object.entries(roomAssignments).find(([, fn]) => /wardrobe/i.test(String(fn)))
+    setWardrobeRoomId(hit ? hit[0] : null)
+  }, [roomAssignments])
+
+  useEffect(() => {
+    if (!worldStateLoaded) return
+    const timer = window.setTimeout(() => {
+      api('/api/world/state', {
+        method: 'PUT',
+        body: JSON.stringify({ visited_rooms: visitedRooms, weather }),
+      }).catch(() => setWorldNote('World state could not be saved'))
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [visitedRooms, weather, worldStateLoaded])
+
+  const assignRoomFunction = useCallback(async (roomId: string, fn: string | null) => {
+    const normalized = normalizeRoomFunction(fn)
+    try {
+      if (normalized) {
+        await api('/api/integrate/assign-room-function', {
+          method: 'POST',
+          body: JSON.stringify({ room_id: roomId, function: normalized }),
+        })
+      } else {
+        await api(`/api/integrate/room-assignments/${encodeURIComponent(roomId)}`, { method: 'DELETE' })
+      }
+      const nextAssignments = { ...roomAssignmentsRef.current }
+      if (normalized) nextAssignments[roomId] = normalized
+      else delete nextAssignments[roomId]
+      roomAssignmentsRef.current = nextAssignments
+      setRoomAssignments(nextAssignments)
+      setRooms(prev => applyRoomAssignments(prev, nextAssignments))
+      setWorldNote(null)
+      toast(normalized ? `Room function set to ${normalized}` : 'Room function cleared')
+    } catch (e) {
+      toast(`Room function could not be saved: ${errText(e)}`)
+    }
+  }, [toast])
+
+  const changeWeather = useCallback((next: Weather) => {
+    setWeather(next)
+    setWorldNote(null)
+  }, [])
 
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
@@ -592,9 +668,11 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     furnitureRef.current = items
     roomsRef.current = roomList
     portalsRef.current = homePortals
+    const displayRooms = applyRoomAssignments(roomList, roomAssignmentsRef.current)
     setModel(next)
     setSceneType(type)
-    setRooms(roomList)
+    setRooms(displayRooms)
+    setVisitedRooms(prev => markRoomVisited(prev, displayRooms[0]?.room_id))
     setPortals(homePortals)
     setFurniture(items)
     setSelectedFurnitureId(null)
@@ -639,6 +717,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     if (!setActiveRoom(roomId)) return
     const room = roomsRef.current.find(r => r.room_id === roomId)
     const name = room?.room_name || room?.room_function || `room ${roomId}`
+    setVisitedRooms(prev => markRoomVisited(prev, roomId))
     toast(`Entered ${name} through the ${portal.kind || 'door'}`)
     savePosition()
   }, [savePosition, setActiveRoom, toast])
@@ -1360,13 +1439,16 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     onRemove: removeSelected,
     onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
     onHotbar: !hud.isBlocked || hud.panel === 'inventory' ? hud.setSelectedSlot : undefined,
-    onInventory: hud.activeStation || hud.isPaused || hud.panel === 'luna'
+    onInventory: hud.activeStation || hud.isPaused || hud.panel === 'luna' || hud.panel === 'world'
       ? undefined
       : () => hud.togglePanel('inventory'),
     onMinimap: hud.isBlocked ? undefined : hud.toggleMinimap,
-    onLuna: hud.activeStation || hud.isPaused || hud.panel === 'inventory'
+    onLuna: hud.activeStation || hud.isPaused || hud.panel === 'inventory' || hud.panel === 'world'
       ? undefined
       : () => hud.togglePanel('luna'),
+    onWorld: hud.activeStation || hud.isPaused || hud.panel === 'inventory' || hud.panel === 'luna'
+      ? undefined
+      : () => hud.togglePanel('world'),
     onCoords: hud.isBlocked ? undefined : hud.toggleCoords,
     onEscape: handleEscape,
   }, { blocked: hud.isBlocked })

@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent, type MutableRefObject } from 'react'
 import type { WallCollider } from '../lib/collision'
+import type { Weather } from '../lib/environment'
+import { explorationProgress, isRoomDiscovered } from '../lib/exploration'
 import {
   interactionLabelForFurniture, nearestFurniture, nearestStation,
   type FurnitureItem, type StationTarget,
@@ -10,6 +12,8 @@ import {
 } from '../lib/inventory'
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
+import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } from '../lib/roomFunctions'
+import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
 
@@ -86,11 +90,12 @@ function mapLayout(colliders: readonly WallCollider[], rooms: HudRoom[]): MapLay
 }
 
 /** M: top-down map of the real walls, room bounds and names, plus the moving player. */
-export function Minimap({ colliders, rooms, playerRef, currentRoomId }: {
+export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRooms = [] }: {
   colliders: readonly WallCollider[]
   rooms: HudRoom[]
   playerRef: MutableRefObject<PlayerState>
   currentRoomId?: string | null
+  visitedRooms?: readonly string[]
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const positionRef = useRef<HTMLSpanElement>(null)
@@ -113,16 +118,17 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId }: {
     ctx.lineJoin = 'round'
     rooms.forEach((r, i) => {
       const b = roomBounds(r)
-      ctx.fillStyle = 'rgba(96, 165, 250, 0.10)'
+      const discovered = isRoomDiscovered(visitedRooms, r.room_id, currentRoomId)
+      ctx.fillStyle = discovered ? 'rgba(96, 165, 250, 0.10)' : 'rgba(71, 85, 105, 0.10)'
       traceRoom(ctx, r, layout)
       ctx.fill()
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)'
+      ctx.strokeStyle = discovered ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.22)'
       ctx.lineWidth = 1
       ctx.stroke()
-      ctx.fillStyle = '#94a3b8'
+      ctx.fillStyle = discovered ? '#94a3b8' : '#475569'
       ctx.font = '9px system-ui, sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText(roomLabel(r, i), layout.tx((b.minX + b.maxX) / 2), layout.tz((b.minZ + b.maxZ) / 2))
+      ctx.fillText(discovered ? roomLabel(r, i) : '?', layout.tx((b.minX + b.maxX) / 2), layout.tz((b.minZ + b.maxZ) / 2))
     })
     ctx.lineCap = 'round'
     ctx.strokeStyle = '#94a3b8'
@@ -135,7 +141,7 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId }: {
       ctx.stroke()
     }
     staticLayer.current = off
-  }, [colliders, rooms, layout])
+  }, [colliders, rooms, layout, visitedRooms, currentRoomId])
 
   // Only the player marker and status text change per frame.
   useEffect(() => {
@@ -414,6 +420,100 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
   )
 }
 
+/** O: room functions, exploration progress and world simulation. */
+export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, onAssignFunction, onWeather, onClose }: {
+  rooms: HudRoom[]
+  currentRoomId?: string | null
+  visitedRooms: readonly string[]
+  assignments: RoomAssignments
+  weather: Weather
+  hour: number
+  nextRoomId: string | null
+  onAssignFunction: (roomId: string, fn: string | null) => void
+  onWeather: (weather: Weather) => void
+  onClose: () => void
+}) {
+  const btn = (active: boolean) => ({
+    padding: '0.4rem 0.7rem', borderRadius: 8, border: `1px solid ${active ? '#3b82f6' : '#334155'}`,
+    background: active ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.05)',
+    color: '#e0e7ff', cursor: 'pointer',
+  } as const)
+  const progress = explorationProgress(rooms.map(room => room.room_id), visitedRooms)
+  const current = rooms.find(room => room.room_id === currentRoomId) ?? null
+  const next = rooms.find(room => room.room_id === nextRoomId) ?? null
+  const summary = simulationForRoom(current?.room_function, hour)
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref)
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="World overview" tabIndex={-1}
+      style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(720px, 94%)', maxHeight: '88vh', overflow: 'auto' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <strong>World overview</strong>
+        <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }} aria-label="Close world overview">✕</button>
+      </div>
+      <section aria-label="Exploration progress" style={{ marginTop: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#94a3b8' }}>
+          <span>Rooms discovered: {progress.visited}/{progress.total}</span>
+          <span>{progress.percent}%</span>
+        </div>
+        <div role="progressbar" aria-label="Rooms discovered" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}
+          style={{ height: 8, borderRadius: 4, marginTop: 4, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
+          <div style={{ height: '100%', width: `${progress.percent}%`, background: '#3b82f6' }} />
+        </div>
+        <p role="status" aria-label="Next room" style={{ color: '#94a3b8', fontSize: '0.75rem', margin: '8px 0 0' }}>
+          {next ? `Suggested next: ${next.room_name || functionLabel(next.room_function) || next.room_id}` : 'Every reachable room has been discovered.'}
+        </p>
+      </section>
+      <section aria-label="World simulation" style={{ marginTop: 12, padding: 10, background: '#0b1220', borderRadius: 8 }}>
+        <strong>{summary.icon} {current ? current.room_name || functionLabel(current.room_function) : 'Outside'} · {formatWorldHour(hour)}</strong>
+        <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: 4 }}>
+          {summary.label} · {summary.activity} · {weatherIcon(weather)} {weather}
+        </div>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: '0.78rem' }}>
+          Weather
+          <select aria-label="World weather" value={weather} onChange={e => onWeather(e.target.value as Weather)}
+            style={{ padding: '0.3rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+            <option value="clear">Clear</option>
+            <option value="cloudy">Cloudy</option>
+            <option value="rain">Rain</option>
+          </select>
+        </label>
+      </section>
+      <section aria-label="Room functions" style={{ marginTop: 12 }}>
+        <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>
+          Saved functions replace the geometry-derived room label and guide generated furniture.
+        </div>
+        <div style={{ display: 'grid', gap: 6 }}>
+          {rooms.map((room, i) => (
+            <div key={room.room_id} role="group" aria-label={`Room function for ${roomLabel(room, i)}`}
+              style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid #1e293b' }}>
+              <span>
+                {functionIcon(room.room_function)} {roomLabel(room, i)}
+                {isRoomDiscovered(visitedRooms, room.room_id, currentRoomId) ? '' : ' · undiscovered'}
+              </span>
+              <select aria-label={`Room function for ${roomLabel(room, i)}`} value={normalizeFunction(assignments[room.room_id] ?? room.room_function)}
+                onChange={e => onAssignFunction(room.room_id, e.target.value || null)}
+                style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+                <option value="">Unassigned</option>
+                {ROOM_FUNCTIONS.map(option => <option key={option.id} value={option.id}>{option.icon} {option.label}</option>)}
+              </select>
+              <button style={btn(false)} onClick={() => onAssignFunction(room.room_id, null)}>Clear</button>
+            </div>
+          ))}
+          {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home from a floor plan to assign rooms.</p>}
+        </div>
+      </section>
+    </div>
+  )
+}
+
+function normalizeFunction(value: string | null | undefined): string {
+  const clean = value?.trim().toLowerCase()
+  if (!clean) return ''
+  const alias: Record<string, string> = { fitting_room: 'fitting-room', living_room: 'living', jewellery_studio: 'jewellery studio' }
+  return alias[clean] ?? clean
+}
+
 /** Esc: pause the world (movement stops) and adjust settings. */
 export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
   settings: WorldSettings
@@ -437,7 +537,7 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
             onChange={e => onChange({ ...settings, sensitivity: Number(e.target.value) })} />
         </label>
         <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>
-          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · F3 coordinates · F5 perspective · Esc pause
+          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · O world · F3 coordinates · F5 perspective · Esc pause
         </p>
         <div style={{ display: 'flex', gap: 8 }}>
           <button style={btn} onClick={onResume}>Resume</button>

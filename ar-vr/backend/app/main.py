@@ -39,6 +39,7 @@ from .schemas import (
     IntegrationHealth,
     InventoryStateBody,
     LunaExpression,
+    WorldStateBody,
     LunaStateUpdate,
     reject_glb_data_uri,
 )
@@ -1076,6 +1077,61 @@ def inventory_state_put(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save inventory: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+# ── Exploration/world simulation persistence ──────────────────────────────────
+
+@app.get(
+    "/api/world/state",
+    tags=["world"],
+    summary="Restore the signed-in user's exploration and weather state",
+)
+def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        state = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        if state is None:
+            return {"saved": False, "visited_rooms": [], "weather": "clear"}
+        return {
+            "saved": True,
+            "visited_rooms": [str(room) for room in (state.visited_rooms or [])],
+            "weather": state.weather or "clear",
+        }
+    finally:
+        db.close()
+
+
+@app.put(
+    "/api/world/state",
+    tags=["world"],
+    summary="Save the signed-in user's exploration and weather state",
+)
+def world_state_put(
+    state: WorldStateBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    visited: list[str] = []
+    if state.visited_rooms is not None:
+        for room in state.visited_rooms:
+            clean = str(room).strip()
+            if clean and len(clean) <= 120 and clean not in visited:
+                visited.append(clean)
+    weather = state.weather or "clear"
+    db = database.get_db_session()
+    try:
+        row = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            row = database.WorldStates(user_id=auth_user_id)
+            db.add(row)
+        row.visited_rooms = visited
+        row.weather = weather
+        db.commit()
+        return {"success": True, "visited_rooms": visited, "weather": weather}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save world state: {str(e)[:100]}")
     finally:
         db.close()
 

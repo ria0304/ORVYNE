@@ -287,12 +287,12 @@ class TestDatabaseRestart:
         """Luna state set before a 'restart' is still available after."""
         # Set state
         client_a.post("/api/luna/state/set_state", json={
-            "state": "walkng", "voice_volume": 0.5, "battery": 80
+            "state": "walking", "voice_volume": 0.5, "battery": 80
         })
         
         # Verify immediately
         data = client_a.get("/api/luna/state/get_state").json()
-        assert data["state"] == "walkng"
+        assert data["state"] == "walking"
         assert data["voice_volume"] == 0.5
         assert data["battery"] == 80
 

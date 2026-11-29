@@ -237,13 +237,14 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
 
   // The controller is the single source of truth for Luna, including the in-world robot.
   const {
-    lunaState, feedback: lunaFeedback, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone,
+    lunaState, feedback: lunaFeedback, busy: lunaBusy, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone,
   } = useLunaController()
 
   const hud = useHUD()
   const playerRef = useRef(createPlayer())
   const modelRef = useRef<THREE.Object3D | null>(null)
   const furnitureRef = useRef<FurnitureItem[]>([])
+  const furnitureBusyRef = useRef(false)
   const roomsRef = useRef<SpatialRoom[]>([])
   const portalsRef = useRef<Portal[]>([])
   const currentRoomRef = useRef<string | null>(null)
@@ -1040,23 +1041,32 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     if (item.id.startsWith('user-')) void saveFurnitureItem(item)
   }
 
-  const removeSelected = () => {
+  const removeSelected = async () => {
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
     const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
     if (!item) return toast('Select furniture with E first')
     if (!item.id.startsWith('user-')) return toast('Only furniture you placed can be removed')
-    if (!hud.inventory.includes(null)) toast('Inventory full — removed item has no slot')
-    hud.returnItemToInventory(item.type)
-    furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
-    setFurniture(furnitureRef.current)
-    setSelectedFurnitureId(null)
-    toast(`Removed ${item.type}`)
-    void api('/api/furniture/delete', {
-      method: 'POST',
-      body: JSON.stringify({ furniture_id: item.id }),
-    }).catch(e => toast(`Removed locally, but save could not be cleared: ${errText(e)}`))
+    if (!hud.inventory.includes(null)) return toast('Inventory full — free a slot before removing furniture')
+    furnitureBusyRef.current = true
+    try {
+      await api('/api/furniture/delete', {
+        method: 'POST',
+        body: JSON.stringify({ furniture_id: item.id }),
+      })
+      furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
+      setFurniture(furnitureRef.current)
+      setSelectedFurnitureId(null)
+      hud.returnItemToInventory(item.type)
+      toast(`Removed ${item.type}`)
+    } catch (e) {
+      toast(`Furniture could not be removed: ${errText(e)}`)
+    } finally {
+      furnitureBusyRef.current = false
+    }
   }
 
-  const placeSelectedSlot = () => {
+  const placeSelectedSlot = async () => {
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
     const type = hud.inventory[hud.selectedSlot]
     if (!type) return toast('Empty slot')
     const p = playerRef.current
@@ -1069,10 +1079,21 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       : `${Date.now()}-${Math.random().toString(36).slice(2)}`
     const item = createFurniture(type, [x, restingY(type), z], roomId, `user-${unique}`)
     item.mesh.rotation.y = p.yaw
-    setFurniture(prev => [...prev, item])
-    hud.clearSlot(hud.selectedSlot)
-    toast(`Placed ${type}`)
-    void saveFurnitureItem(item)
+    const slot = hud.selectedSlot
+    furnitureBusyRef.current = true
+    furnitureRef.current = [...furnitureRef.current, item]
+    setFurniture(furnitureRef.current)
+    try {
+      if (!await saveFurnitureItem(item)) {
+        furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
+        setFurniture(furnitureRef.current)
+        return
+      }
+      hud.clearSlot(slot)
+      toast(`Placed ${type}`)
+    } finally {
+      furnitureBusyRef.current = false
+    }
   }
 
   const handleEscape = () => {
@@ -1088,11 +1109,15 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     onPlace: placeSelectedSlot,
     onRemove: removeSelected,
     onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
-    onHotbar: hud.setSelectedSlot,
-    onInventory: () => { if (!hud.activeStation) hud.togglePanel('inventory') },
-    onMinimap: hud.toggleMinimap,
-    onLuna: () => { if (!hud.activeStation) hud.togglePanel('luna') },
-    onCoords: hud.toggleCoords,
+    onHotbar: !hud.isBlocked || hud.panel === 'inventory' ? hud.setSelectedSlot : undefined,
+    onInventory: hud.activeStation || hud.isPaused || hud.panel === 'luna'
+      ? undefined
+      : () => hud.togglePanel('inventory'),
+    onMinimap: hud.isBlocked ? undefined : hud.toggleMinimap,
+    onLuna: hud.activeStation || hud.isPaused || hud.panel === 'inventory'
+      ? undefined
+      : () => hud.togglePanel('luna'),
+    onCoords: hud.isBlocked ? undefined : hud.toggleCoords,
     onEscape: handleEscape,
   }, { blocked: hud.isBlocked })
 
@@ -1213,7 +1238,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
               />
             )}
             {hud.panel === 'luna' && (
-              <LunaPrompt onSend={cmd => void executeCommand(cmd)} onClose={hud.closePanel} feedback={lunaFeedback} />
+              <LunaPrompt onSend={cmd => void executeCommand(cmd)} onClose={hud.closePanel} feedback={lunaFeedback} busy={lunaBusy} />
             )}
             {hud.isPaused && (
               <PauseMenu
@@ -1290,7 +1315,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
       />
-      <LunaHUD luna={lunaState} feedback={lunaFeedback} onCommand={cmd => void executeCommand(cmd)} />
+      {!hud.isPaused && <LunaHUD luna={lunaState} feedback={lunaFeedback} busy={lunaBusy} onCommand={cmd => void executeCommand(cmd)} />}
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
       {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}

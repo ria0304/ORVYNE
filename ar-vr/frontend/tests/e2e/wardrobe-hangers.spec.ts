@@ -25,6 +25,18 @@ const STUB_GARMENT = {
   brand: 'ORVYNE', image_url: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', wear_count: 2,
   price: 25, sustainability_score: 8,
 }
+const advanceFrames = async (page: Page, frames = 30) => {
+  await page.evaluate((total) => new Promise<void>((resolve) => {
+    let remaining = total
+    const step = () => {
+      remaining -= 1
+      if (remaining <= 0) resolve()
+      else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }), frames)
+}
+
 const VALID_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAAAAACw='
 const EXPIRED_IMAGE = 'data:image/png;base64,not-an-image'
 const MESH_URL = 'data:model/gltf-binary;base64,Z2xURgIAAACgAQAAYAEAAEpTT057ImFzc2V0Ijp7InZlcnNpb24iOiIyLjAifSwic2NlbmUiOjAsInNjZW5lcyI6W3sibm9kZXMiOlswXX1dLCJub2RlcyI6W3sibWVzaCI6MH1dLCJtZXNoZXMiOlt7InByaW1pdGl2ZXMiOlt7ImF0dHJpYnV0ZXMiOnsiUE9TSVRJT04iOjB9fV19XSwiYnVmZmVycyI6W3siYnl0ZUxlbmd0aCI6MzZ9XSwiYnVmZmVyVmlld3MiOlt7ImJ1ZmZlciI6MCwiYnl0ZU9mZnNldCI6MCwiYnl0ZUxlbmd0aCI6MzYsInRhcmdldCI6MzQ5NjJ9XSwiYWNjZXNzb3JzIjpbeyJidWZmZXJWaWV3IjowLCJjb21wb25lbnRUeXBlIjo1MTI2LCJjb3VudCI6MywidHlwZSI6IlZFQzMiLCJtaW4iOlswLDAsMF0sIm1heCI6WzEsMSwwXX1dfSAgJAAAAEJJTgAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAAAAAACAPwAAAAA='
@@ -151,7 +163,7 @@ test('walk up to the wardrobe and look at it', async () => {
   test.skip(!wyaAvailable, 'WYA service is not running')
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await page.locator('canvas').first().hover()
-  await page.waitForTimeout(800)
+  await advanceFrames(page)
   await page.screenshot({ path: 'test-results/wardrobe-walk.png' })
 })
 

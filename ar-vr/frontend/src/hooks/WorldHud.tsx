@@ -349,10 +349,11 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
 }
 
 /** L: send a command to Luna, or use one of the quick commands. */
-export function LunaPrompt({ onSend, onClose, feedback }: {
+export function LunaPrompt({ onSend, onClose, feedback, busy = false }: {
   onSend: (text: string) => void
   onClose: () => void
   feedback?: string
+  busy?: boolean
 }) {
   const [text, setText] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -360,15 +361,15 @@ export function LunaPrompt({ onSend, onClose, feedback }: {
   useFocusTrap(dialogRef)
   useEffect(() => inputRef.current?.focus(), [])
   return (
-    <form ref={dialogRef} role="dialog" aria-modal="true" aria-label="Talk to Luna" tabIndex={-1} style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
+    <form ref={dialogRef} role="dialog" aria-modal="true" aria-busy={busy} aria-label="Talk to Luna" tabIndex={-1} style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
       onSubmit={e => { e.preventDefault(); if (text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
       <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Luna: try follow, stay, come closer, status, help…</label>
       <input id="luna-command" ref={inputRef} value={text} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
         style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff' }} />
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
         {(['follow', 'stay', 'status', 'help'] as const).map(cmd => (
-          <button key={cmd} type="button" onClick={() => onSend(cmd)}
-            style={{ padding: '0.25rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: 'rgba(255,255,255,0.05)', color: '#e0e7ff', cursor: 'pointer', fontSize: '0.7rem' }}>
+          <button key={cmd} type="button" disabled={busy} onClick={() => onSend(cmd)}
+            style={{ padding: '0.25rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: 'rgba(255,255,255,0.05)', color: '#e0e7ff', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1, fontSize: '0.7rem' }}>
             {cmd}
           </button>
         ))}

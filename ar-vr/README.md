@@ -4,7 +4,7 @@
 
 This directory holds the gateway and unified frontend that connect BATISSE, WYA, TryOn, VELARIS and Luna Stylist into one virtual home. The original projects stay independent; this layer coordinates them behind one ORVYNE account without merging their databases or business logic.
 
-> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. The N7 pass added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N7 verification results are recorded below. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table and architecture overview.
+> **Current status.** The gateway, authenticated coordination database, React/TypeScript frontend, BATISSE-backed 3D home, walkable doors, complete save/restore/delete looks and all three N.6 station workspaces are implemented. N7 added adapter contract checks, furniture removal, Luna zone/battery reporting, dialog focus trapping and complete-look deletion. N8 hardened furniture failure rollback, keyboard isolation, Luna/downstream feedback and small-screen HUD behavior. N9 added auth/health and request validation hardening plus API error-path tests. N10 final verification results are recorded below. Live WYA, TryOn and VELARIS generation still requires those services to be reachable; gateway-stubbed tests only prove ORVYNE routing, state and error handling. See the root [`README.md`](../README.md) for the full endpoint table and architecture overview.
 
 ## Purpose
 
@@ -210,23 +210,18 @@ PYTHONPATH=backend python3 -m pytest -q
 
 Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` when bundled Chromium is unavailable, and `--workers=2` for the full suite.
 
-### N7 Results
+### N10 Final Results
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 127 passed, 4 skipped, 3 warnings |
+| Gateway pytest suite | 148 passed, 4 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 16 passed |
+| Frontend unit tests | 23 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Interaction/station Playwright suite | 39 passed |
-| Wardrobe/complete-look Playwright suite | 6 passed, 5 skipped because WYA was unavailable |
-| Door Playwright suite | 9 passed |
-| World-controls Playwright suite | 9 passed |
-| Full Playwright suite | 83 passed, 5 skipped |
+| Full Playwright suite | 89 passed, 5 skipped because WYA was unavailable |
 | Gateway docs | HTTP `200` |
 | Gateway `/api/health` | HTTP `200`; `degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
 | BATISSE `/api/health` | HTTP `200`, `status: ok`, `tesseract_available: false` |
-| WYA, TryOn and VELARIS probes | unreachable during verification |
 | `outfit_saves` count before/after verification | `4` / `4` |
 
 Optional live contract probes remain skipped unless `ORVYNE_LIVE_SMOKE=1` is set and the downstream services are reachable. Mocked adapter tests run by default.

@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces and the N7 integration/readiness pass are complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, Luna reports the current home zone and battery, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. Verification results are recorded in [Tests](#tests). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
+> **Current state.** N.4 walkable doors, N.5 complete-look workflows, N.6.1–N.6.4 station workspaces, N7 integration/readiness, N8 product hardening and N9 reliability/testing are complete; N10 final regression is complete. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces; complete looks can be saved, listed, restored and deleted per signed-in user. Furniture can be removed back to inventory, failed placements roll back, Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. Verification results are recorded in [Tests](#tests). WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
 
 ---
 
@@ -316,22 +316,18 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Verified results
 
-N7 was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
+N10 final regression was verified on the current tree with Chrome Playwright, two workers for the full suite, and read-only service/persistence checks.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 127 passed, 4 skipped, 3 warnings |
+| Gateway pytest suite | 148 passed, 4 skipped, 3 warnings |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 16 passed |
+| Frontend unit tests (`npm test`) | 23 passed |
 | Frontend production build | passed; existing large-chunk warning remains |
-| Playwright interaction/station suite | 39 passed |
-| Playwright wardrobe/complete-look suite | 6 passed, 5 skipped because WYA was unavailable |
-| Playwright door suite | 9 passed |
-| Playwright world-controls suite | 9 passed |
-| Full Playwright suite | 83 passed, 5 skipped |
+| Full Playwright suite | 89 passed, 5 skipped because WYA was unavailable |
 | Gateway docs probe | HTTP `200` |
-| Gateway `/api/health` probe | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok` |
-| WYA, TryOn and VELARIS health probes | unreachable during verification |
+| Gateway `/api/health` probe | HTTP `200`; `status: degraded`, `gateway: ok`, BATISSE `ok`, WYA/TryOn/VELARIS `unreachable` |
+| BATISSE `/api/health` probe | HTTP `200`, `status: ok`, `tesseract_available: false` |
 | `outfit_saves` row count before and after verification | `4` and `4` |
 
 WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
@@ -367,7 +363,7 @@ WYA-dependent checks skip or report an honest failure when WYA is not linked or 
 
 ## Roadmap
 
-1. N.4, N.5, N.6 and the N7 integration/readiness pass are complete; verification is recorded above.
+1. N.4 through N10 are complete; final verification is recorded above.
 2. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
 3. Add optional Luna and boutique station placement beyond the three current station types.
 4. Reduce frontend bundle size and visualise generated stations consistently.

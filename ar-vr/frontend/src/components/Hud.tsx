@@ -13,7 +13,8 @@ export function Hotbar({ selectedSlot, setSelectedSlot, inventory, setInventory 
       style={{
         position: 'absolute', bottom: 16, left: '50%', transform: 'translateX(-50%)',
         display: 'flex', gap: 4, padding: 4, background: 'rgba(15, 23, 42, 0.8)',
-        borderRadius: 12, zIndex: 10,
+        borderRadius: 12, zIndex: 10, maxWidth: 'calc(100% - 16px)',
+        overflowX: 'auto', boxSizing: 'border-box',
       }}
     >
       {inventory.map((item, i) => (
@@ -29,7 +30,7 @@ export function Hotbar({ selectedSlot, setSelectedSlot, inventory, setInventory 
             setInventory(inv => inv.map((v, j) => (j === i ? null : v)))
           }}
           style={{
-            width: 36, height: 36, position: 'relative',
+            width: 'clamp(24px, 7vw, 36px)', height: 36, position: 'relative', flex: '0 0 auto',
             background: i === selectedSlot ? 'rgba(255, 255, 255, 0.3)' : 'rgba(255, 255, 255, 0.1)',
             border: `2px solid ${i === selectedSlot ? '#3b82f6' : 'transparent'}`,
             borderRadius: 6, display: 'flex', alignItems: 'center', justifyContent: 'center',

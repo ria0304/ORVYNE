@@ -17,6 +17,18 @@ const fulfillBrowse = (route: Route, items: unknown[]) => route.fulfill({
   body: browseBody(items),
 })
 
+const advanceFrames = async (page: Page, frames = 3) => {
+  await page.evaluate((count) => new Promise<void>((resolve) => {
+    let remaining = count
+    const step = () => {
+      remaining -= 1
+      if (remaining <= 0) resolve()
+      else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }), frames)
+}
+
 const TRYON_GARMENTS = [
   { item_id: 'wya-tee', name: 'White Tee', category: 'Tops', color: 'White', image_url: 'https://example.test/tee.png' },
   { item_id: 'wya-jeans', name: 'Blue Jeans', category: 'Bottoms', color: 'Blue', image_url: 'https://example.test/jeans.png' },
@@ -321,9 +333,11 @@ test('5. Minimap displays the player position and follows movement', async () =>
   await expect(position).toContainText(/X -?[\d.]+/)
   const before = await position.innerText()
   await page.keyboard.down('KeyW')
-  await page.waitForTimeout(900)
-  await page.keyboard.up('KeyW')
-  await expect.poll(() => position.innerText()).not.toBe(before)
+  try {
+    await expect.poll(() => position.innerText(), { timeout: 10000 }).not.toBe(before)
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
 })
 
 test('6. F3 coordinate display works', async () => {
@@ -378,7 +392,30 @@ test('8a. Luna status reports the current home zone', async () => {
   await expect(prompt).toHaveCount(0)
 })
 
-test('9. Escape closes panels before pausing, then resumes', async () => {
+  test('8b. Luna commands expose busy state and replace stale feedback', async ({ browser, request }) => {
+    const { ctx, page } = await freshWalkablePage(browser, request)
+    try {
+      await page.route('**/api/luna/state/set_state', async route => {
+        await new Promise(resolve => setTimeout(resolve, 600))
+        await route.continue()
+      })
+      await page.keyboard.press('KeyL')
+      const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
+      await expect(prompt).toBeVisible()
+      await prompt.getByRole('button', { name: 'follow', exact: true }).click()
+      await expect(prompt).toHaveAttribute('aria-busy', 'true')
+      await expect(prompt.getByRole('button', { name: 'stay', exact: true })).toBeDisabled()
+      await expect(prompt.getByRole('status', { name: 'Luna feedback' })).toHaveCount(0)
+      await expect(prompt).toHaveAttribute('aria-busy', 'false')
+      await expect(prompt.getByRole('status', { name: 'Luna feedback' })).toContainText('Luna is following you')
+      await page.keyboard.press('Escape')
+      await expect(prompt).toHaveCount(0)
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test('9. Escape closes panels before pausing, then resumes', async () => {
   await page.keyboard.press('KeyI')
   const inventory = page.getByRole('dialog', { name: 'Inventory' })
   await expect(inventory).toBeVisible()
@@ -468,6 +505,13 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     await expect(workspace.getByRole('heading', { name: 'WYA Wardrobe' })).toBeVisible()
     await expect(page.locator('canvas').first()).toBeVisible()
     await expect(prompt).toHaveCount(0)
+
+    const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
+    await page.keyboard.press('Digit3')
+    await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
+    await page.keyboard.press('KeyM')
+    await expect(page.getByRole('region', { name: 'Minimap' })).toBeVisible()
+
     await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toBeVisible()
     await expect(workspace).toContainText('cotton')
     await expect.poll(() => browseCount()).toBeGreaterThan(beforeBrowse)
@@ -485,7 +529,7 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     await page.keyboard.press('KeyE')
     await expect(page.getByRole('dialog', { name: 'Station workspace' })).toHaveCount(1)
     await page.keyboard.down('KeyW')
-    await page.waitForTimeout(300)
+    await advanceFrames(page)
     await page.keyboard.up('KeyW')
     await expect(position).toHaveText(before)
 
@@ -774,7 +818,7 @@ test('26. TryOn selection survives close and reopen with HUD blocking intact', a
     await page.keyboard.press('KeyE')
     await expect(workspace).toHaveCount(1)
     await page.keyboard.down('KeyW')
-    await page.waitForTimeout(300)
+    await advanceFrames(page)
     await page.keyboard.up('KeyW')
     await expect(position).toHaveText(before)
 
@@ -870,8 +914,7 @@ test('30. VELARIS mesh generation renders the returned mesh in the 3D viewer', a
     await workspace.getByRole('button', { name: 'Generate 3D mesh' }).click()
     await expect(workspace.getByRole('region', { name: 'VELARIS mesh result' })).toContainText('3D jewellery mesh')
     await expect(page.locator('canvas').first()).toBeVisible()
-    await page.waitForTimeout(500)
-    expect(meshRequests).toHaveLength(1)
+    await expect.poll(() => meshRequests.length).toBe(1)
     expect(meshRequests[0].body).toMatchObject({
       jewelry_type: 'ring',
       gemstone: 'diamond',
@@ -1025,7 +1068,7 @@ test('37. VELARIS results survive close and reopen with HUD blocking intact', as
     await page.keyboard.press('KeyL')
     await expect(page.getByRole('dialog', { name: 'Talk to Luna' })).toHaveCount(0)
     await page.keyboard.down('KeyW')
-    await page.waitForTimeout(300)
+    await advanceFrames(page)
     await page.keyboard.up('KeyW')
     await expect(position).toHaveText(before)
 

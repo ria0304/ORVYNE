@@ -71,16 +71,20 @@ test('keyboard walking moves the player and the position is saved by the backend
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await page.locator('canvas').first().hover()
   await page.keyboard.down('KeyW')
-  await page.waitForTimeout(2500)
-  await page.keyboard.up('KeyW')
-  await page.waitForTimeout(2600) // the save interval is 2 s
+  try {
+    await expect.poll(async () => {
+      const state = await navState()
+      if (!state.saved) return 0
+      return before.saved
+        ? Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z)
+        : Math.hypot(state.position.x, state.position.z) // first save: compare with the default origin
+    }, { timeout: 15000 }).toBeGreaterThan(0.5)
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
 
   const after = await navState()
   expect(after.saved).toBe(true)
-  const moved = before.saved
-    ? Math.hypot(after.position.x - before.position.x, after.position.z - before.position.z)
-    : Math.hypot(after.position.x, after.position.z) // first save: compare with the default origin
-  expect(moved).toBeGreaterThan(0.5)
   await page.screenshot({ path: 'test-results/walking.png' })
 })
 

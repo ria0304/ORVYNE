@@ -35,9 +35,10 @@ const BatteryBar = ({ level }: { level: number }) => {
   )
 }
 
-export function LunaHUD({ luna, feedback, onCommand }: {
+export function LunaHUD({ luna, feedback, busy = false, onCommand }: {
   luna: LunaState | null
   feedback?: string
+  busy?: boolean
   onCommand?: (command: string) => void
 }) {
   if (!luna) return null
@@ -52,9 +53,9 @@ export function LunaHUD({ luna, feedback, onCommand }: {
         : luna.currentExpression === 'walking' ? 'Walking' : 'Idle'
 
   return (
-    <div style={{
-      position: 'fixed', bottom: 12, right: 12, display: 'flex', flexDirection: 'column',
-      gap: 6, zIndex: 20, userSelect: 'none',
+    <div aria-busy={busy} style={{
+      position: 'fixed', bottom: 72, right: 12, display: 'flex', flexDirection: 'column',
+      gap: 6, zIndex: 20, userSelect: 'none', maxWidth: 'calc(100vw - 24px)', boxSizing: 'border-box',
     }}>
       <div style={{
         position: 'relative', height: 0, display: 'flex', justifyContent: 'center',
@@ -89,11 +90,11 @@ export function LunaHUD({ luna, feedback, onCommand }: {
         border: '1px solid rgba(255,255,255,0.1)', borderRadius: 8, padding: '6px 12px',
       }}>
         {(['follow', 'stay', 'status', 'help'] as const).map(cmd => (
-          <button key={cmd} onClick={() => send(cmd)} aria-label={`Luna ${cmd}`}
+          <button key={cmd} type="button" disabled={busy} onClick={() => send(cmd)} aria-label={`Luna ${cmd}`}
             style={{
               background: 'rgba(59, 130, 246, 0.25)', border: '1px solid rgba(59, 130, 246, 0.5)',
-              color: '#e0e7ff', padding: '4px 10px', borderRadius: 6, cursor: 'pointer',
-              fontSize: '0.7rem', transition: 'all 0.2s',
+              color: '#e0e7ff', padding: '4px 10px', borderRadius: 6, cursor: busy ? 'wait' : 'pointer',
+              fontSize: '0.7rem', transition: 'all 0.2s', opacity: busy ? 0.6 : 1,
             }}
             onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.4)'}
             onMouseLeave={(e) => e.currentTarget.style.background = 'rgba(59, 130, 246, 0.25)'}
@@ -103,7 +104,7 @@ export function LunaHUD({ luna, feedback, onCommand }: {
         ))}
       </div>
       {feedback && <p role="status" aria-label="Luna feedback" style={{
-        margin: 0, maxWidth: 340, fontSize: '0.7rem', color: '#cbd5e1',
+        margin: 0, maxWidth: '100%', fontSize: '0.7rem', color: '#cbd5e1',
         background: 'rgba(15,23,42,0.9)', border: '1px solid #334155', borderRadius: 8, padding: '4px 8px',
       }}>{feedback}</p>}
     </div>

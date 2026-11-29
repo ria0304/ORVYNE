@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import time
 import jwt  # PyJWT for token validation
@@ -20,7 +21,9 @@ import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func
 
@@ -32,7 +35,10 @@ from .schemas import (
     CompleteLookItem,
     CompleteLookListResponse,
     CompleteLookSaveBody,
+    FurnitureSaveBody,
     IntegrationHealth,
+    LunaExpression,
+    LunaStateUpdate,
     reject_glb_data_uri,
 )
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
@@ -163,6 +169,24 @@ app.add_middleware(
 app.include_router(auth_router)
 
 
+def _json_safe(value: Any) -> Any:
+    if isinstance(value, float) and not math.isfinite(value):
+        return "non-finite number"
+    if isinstance(value, BaseException):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe(nested) for key, nested in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(nested) for nested in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Return JSON-safe validation details even when input contains non-finite numbers."""
+    return JSONResponse(status_code=422, content={"detail": _json_safe(exc.errors())})
+
+
 # ── Request Logging Middleware ────────────────────────────────────────────────
 
 @app.middleware("http")
@@ -223,7 +247,7 @@ async def health() -> IntegrationHealth:
 
     up = sum(1 for v in services.values() if v == "ok")
     overall = "ok" if up == len(services) else ("down" if up == 0 else "degraded")
-    return IntegrationHealth(status=overall, gateway="ok", services=services)
+    return IntegrationHealth(status=overall, gateway="ok", services=services, version=config.APP_VERSION)
 
 
 # ── Downstream error mapping ──────────────────────────────────────────────────
@@ -711,27 +735,17 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
 
 # ── Luna state ───────────────────────────────────────────────────────────
 
-@app.get("/api/luna/state/get_state", tags=["luna"], summary="Get Luna state")
-async def luna_get_state(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Get current Luna companion state for the authenticated user."""
-    db = database.get_db_session()
-    try:
-        state = db.query(database.LunaState).filter_by(user_id=auth_user_id).first()
-        if state:
-            return {
-                "state": state.current_expression,
-                "is_following": state.is_following,
-                "following_offset": state.following_offset or {},
-                "voice_volume": getattr(state, 'voice_volume', 0.8) or 0.8,
-                "voice_muted": getattr(state, 'voice_muted', False) or False,
-                "battery": getattr(state, 'battery', 100) or 100,
-                "zone": getattr(state, 'zone', '') or '',
-                "interaction_status": getattr(state, 'interaction_status', 'idle') or 'idle',
-                "speech_active": getattr(state, 'speech_active', False) or False,
-                "speech_text": getattr(state, 'speech_text', '') or '',
-                "dismissible": state.dismissible,
-                "last_seen": state.last_seen,
-            }
+_LUNA_EXPRESSIONS = {"idle", "happy", "thinking", "walking", "sleepy"}
+_LUNA_INTERACTIONS = {"none", "idle", "providing_help"}
+
+
+def _luna_read_value(state: Any, field: str, default: Any) -> Any:
+    value = getattr(state, field, default)
+    return default if value is None else value
+
+
+def _sanitize_luna_state(state: Any | None) -> Dict[str, Any]:
+    if state is None:
         return {
             "state": "idle",
             "is_following": True,
@@ -746,6 +760,43 @@ async def luna_get_state(auth_user_id: str = Depends(get_current_user)) -> Dict[
             "dismissible": True,
             "last_seen": None,
         }
+
+    expression = _luna_read_value(state, "current_expression", "idle")
+    interaction = _luna_read_value(state, "interaction_status", "idle")
+    volume = _luna_read_value(state, "voice_volume", 0.8)
+    battery = _luna_read_value(state, "battery", 100)
+    following_offset = _luna_read_value(state, "following_offset", {})
+    zone = _luna_read_value(state, "zone", "")
+    speech_text = _luna_read_value(state, "speech_text", "")
+    is_following = _luna_read_value(state, "is_following", True)
+    voice_muted = _luna_read_value(state, "voice_muted", False)
+    speech_active = _luna_read_value(state, "speech_active", False)
+    dismissible = _luna_read_value(state, "dismissible", True)
+    last_seen = getattr(state, "last_seen", None)
+
+    return {
+        "state": expression if expression in _LUNA_EXPRESSIONS else "idle",
+        "is_following": is_following if isinstance(is_following, bool) else True,
+        "following_offset": following_offset if isinstance(following_offset, dict) else {},
+        "voice_volume": min(1.0, max(0.0, float(volume))) if isinstance(volume, (int, float)) and not isinstance(volume, bool) else 0.8,
+        "voice_muted": voice_muted if isinstance(voice_muted, bool) else False,
+        "battery": min(100, max(0, int(battery))) if isinstance(battery, (int, float)) and not isinstance(battery, bool) else 100,
+        "zone": zone if isinstance(zone, str) else "",
+        "interaction_status": interaction if interaction in _LUNA_INTERACTIONS else "idle",
+        "speech_active": speech_active if isinstance(speech_active, bool) else False,
+        "speech_text": speech_text if isinstance(speech_text, str) else "",
+        "dismissible": dismissible if isinstance(dismissible, bool) else True,
+        "last_seen": last_seen,
+    }
+
+
+@app.get("/api/luna/state/get_state", tags=["luna"], summary="Get Luna state")
+async def luna_get_state(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Get current Luna companion state for the authenticated user."""
+    db = database.get_db_session()
+    try:
+        state = db.query(database.LunaState).filter_by(user_id=auth_user_id).first()
+        return _sanitize_luna_state(state)
     finally:
         db.close()
 
@@ -774,7 +825,7 @@ async def luna_toggle_following(auth_user_id: str = Depends(get_current_user)) -
 
 @app.post("/api/luna/state/set_expression", tags=["luna"], summary="Set Luna expression")
 async def luna_set_expression(
-    expression: str = Form(...),
+    expression: LunaExpression = Form(...),
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Set Luna's current expression for the authenticated user."""
@@ -797,7 +848,7 @@ async def luna_set_expression(
 
 @app.post("/api/luna/state/set_state", tags=["luna"], summary="Update Luna full state")
 async def luna_set_state(
-    body: Dict[str, Any],
+    body: LunaStateUpdate,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Update full Luna state for the authenticated user (voice, battery, zone, etc)."""
@@ -807,26 +858,22 @@ async def luna_set_state(
         if not state:
             state = database.LunaState(user_id=auth_user_id)
             db.add(state)
-        
-        if 'state' in body:
-            state.current_expression = body['state']
-        if 'is_following' in body:
-            state.is_following = body['is_following']
-        if 'voice_volume' in body:
-            state.voice_volume = body['voice_volume']
-        if 'voice_muted' in body:
-            state.voice_muted = body['voice_muted']
-        if 'battery' in body:
-            state.battery = body['battery']
-        if 'zone' in body:
-            state.zone = body['zone']
-        if 'interaction_status' in body:
-            state.interaction_status = body['interaction_status']
-        if 'speech_active' in body:
-            state.speech_active = body['speech_active']
-        if 'speech_text' in body:
-            state.speech_text = body['speech_text']
-            
+
+        updates = body.model_dump(exclude_none=True)
+        field_map = {
+            "state": "current_expression",
+            "is_following": "is_following",
+            "voice_volume": "voice_volume",
+            "voice_muted": "voice_muted",
+            "battery": "battery",
+            "zone": "zone",
+            "interaction_status": "interaction_status",
+            "speech_active": "speech_active",
+            "speech_text": "speech_text",
+        }
+        for field, value in updates.items():
+            setattr(state, field_map[field], value)
+
         state.last_seen = func.now()
         db.commit()
         return {"success": True, "state": state.current_expression}
@@ -845,24 +892,24 @@ async def luna_set_state(
     summary="Save a furniture placement for the user",
 )
 def furniture_save(
-    furniture: dict,
+    furniture: FurnitureSaveBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Save a furniture placement (type, room_id, position, rotation)."""
     db = database.get_db_session()
     try:
-        fid = furniture.get("furniture_id", f"furn-{int(time.time() * 1000)}")
+        fid = furniture.furniture_id or f"furn-{int(time.time() * 1000)}"
         save = db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id, furniture_id=fid).first()
         if save is None:
             save = database.FurnitureSaves(user_id=auth_user_id, furniture_id=fid)
             db.add(save)
-        save.furniture_type = furniture.get("furniture_type", save.furniture_type or "")
-        save.room_id = furniture.get("room_id", save.room_id or "free")
-        save.position_x = furniture.get("position_x", save.position_x or 0.0)
-        save.position_y = furniture.get("position_y", save.position_y or 0.0)
-        save.position_z = furniture.get("position_z", save.position_z or 0.0)
-        save.rotation_y = furniture.get("rotation_y", save.rotation_y or 0.0)
-        save.world_state = furniture.get("world_state", save.world_state or {})
+        save.furniture_type = furniture.furniture_type
+        save.room_id = furniture.room_id
+        save.position_x = furniture.position_x
+        save.position_y = furniture.position_y
+        save.position_z = furniture.position_z
+        save.rotation_y = furniture.rotation_y
+        save.world_state = furniture.world_state
         db.commit()
         return {"success": True, "furniture_id": save.furniture_id}
     except Exception as e:
@@ -901,7 +948,7 @@ def furniture_restore(auth_user_id: str = Depends(get_current_user)) -> Dict[str
             ],
         }
     except Exception as e:
-        db.close()
+        db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to restore furniture: {str(e)[:100]}")
     finally:
         db.close()
@@ -1049,6 +1096,16 @@ def _normalize_complete_look_items(body: CompleteLookSaveBody) -> list[Any]:
     return items
 
 
+def _sanitize_saved_complete_look_items(items: list[Any]) -> list[Any]:
+    sanitized: list[Any] = []
+    for index, item in enumerate(items):
+        try:
+            sanitized.append(_validate_complete_look_item(item, f"items[{index}]"))
+        except Exception:
+            sanitized.append({"kind": "invalid", "reason": "omitted"})
+    return sanitized
+
+
 def _parse_complete_look_saved(save: Any) -> Dict[str, Any]:
     stored = getattr(save, "items_json", None)
     parsed: Any = []
@@ -1073,6 +1130,8 @@ def _parse_complete_look_saved(save: Any) -> Dict[str, Any]:
             items = stored_items
     elif isinstance(parsed, list):
         items = parsed
+
+    items = _sanitize_saved_complete_look_items(items)
 
     if not look_id:
         name = getattr(save, "outfit_name", "") or ""
@@ -1175,13 +1234,13 @@ def delete_complete_look(
     db = database.get_db_session()
     try:
         saves = db.query(database.OutfitSaves).filter_by(user_id=auth_user_id).all()
-        match = next(
-            (save for save in saves if _parse_complete_look_saved(save)["look_id"] == look_id),
-            None,
-        )
-        if match is None:
+        matches = [
+            save for save in saves if _parse_complete_look_saved(save)["look_id"] == look_id
+        ]
+        if not matches:
             raise HTTPException(status_code=404, detail="Saved look not found")
-        db.delete(match)
+        for match in matches:
+            db.delete(match)
         db.commit()
         return {"success": True, "look_id": look_id}
     finally:

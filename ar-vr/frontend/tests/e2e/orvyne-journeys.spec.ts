@@ -70,6 +70,24 @@ test('Journey E: VELARIS page; generation either returns a result or fails visib
   await expect(page.getByRole('status').or(page.getByLabel('VELARIS result'))).toBeVisible({ timeout: 20000 })
 })
 
+test('Journey E2: a stale VELARIS result is cleared on a failed request', async ({ page, request }) => {
+  const { token } = await createAccount(request)
+  await page.route('**/api/jewellery/designs', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ trendingStyles: [{ style: 'Cached trend' }] }),
+  }))
+  await openSignedIn(page, token, '/jewellery')
+  await page.getByRole('button', { name: /Design Trends/ }).click()
+  await expect(page.getByLabel('VELARIS result')).toContainText('Cached trend')
+
+  await page.unroute('**/api/jewellery/designs')
+  await page.route('**/api/jewellery/designs', route => route.fulfill({
+    status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'trends unavailable' }),
+  }))
+  await page.getByRole('button', { name: /Design Trends/ }).click()
+  await expect(page.getByLabel('VELARIS result')).toHaveCount(0)
+  await expect(page.getByRole('status')).toContainText('Failed to load trends')
+})
+
 test('Journey F: Luna companion HUD is shown in the home', async ({ page, request }) => {
   const { token } = await createAccount(request)
   await openSignedIn(page, token, '/batisse')

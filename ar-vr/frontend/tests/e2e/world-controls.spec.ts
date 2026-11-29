@@ -28,6 +28,18 @@ test.afterAll(async () => {
 
 const count = () => page.getByRole('status', { name: 'Furniture count' })
 
+const advanceFrames = async (frames = 3) => {
+  await page.evaluate((total) => new Promise<void>((resolve) => {
+    let remaining = total
+    const step = () => {
+      remaining -= 1
+      if (remaining <= 0) resolve()
+      else requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }), frames)
+}
+
 test('build the home, then walk in', async () => {
   await page.goto('/batisse')
   await page.getByLabel('Floor plan file').setInputFiles(PLAN)
@@ -70,6 +82,18 @@ test('I opens the inventory; Esc closes it first, not the game', async () => {
   await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
 })
 
+test('a failed furniture save keeps the item in the inventory and out of the room', async () => {
+  await page.route('**/api/furniture/save', route => route.fulfill({
+    status: 500, contentType: 'application/json', body: JSON.stringify({ detail: 'save failed' }),
+  }))
+  await page.keyboard.press('KeyF')
+  await expect(page.getByText('Furniture could not be saved')).toBeVisible()
+  await expect(count()).toContainText('0 placed by you')
+  await expect(page.getByRole('button', { name: 'Hotbar slot 1: plant' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText('Placed plant')).toHaveCount(0)
+  await page.unroute('**/api/furniture/save')
+})
+
 test('placed furniture is saved and is still there after a reload', async () => {
   const before = await count().innerText()
   expect(before).toContain('0 placed by you')
@@ -95,6 +119,20 @@ test('L opens Luna; the command box takes text without moving the player', async
   await expect(prompt).toHaveCount(0)
 })
 
+test('a failed furniture delete keeps the item selected and placed', async () => {
+  await page.route('**/api/furniture/delete', route => route.fulfill({
+    status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'delete failed' }),
+  }))
+  await page.keyboard.press('KeyE')
+  await expect(page.getByRole('status').filter({ hasText: 'Selected plant' })).toBeVisible()
+  await page.keyboard.press('Delete')
+  await expect(page.getByText('Furniture could not be removed')).toBeVisible()
+  await expect(count()).toContainText('1 placed by you')
+  await page.unroute('**/api/furniture/delete')
+  await page.keyboard.press('KeyE')
+  await expect(page.getByText('Deselected')).toBeVisible()
+})
+
 test('selected furniture can be removed and its save cleared', async () => {
   await page.keyboard.press('KeyE')
   await expect(page.getByRole('status').filter({ hasText: 'Selected plant' })).toBeVisible()
@@ -106,16 +144,57 @@ test('selected furniture can be removed and its save cleared', async () => {
   }).toBe(0)
 })
 
+test('removal is refused when every inventory slot is full', async () => {
+  await page.keyboard.press('KeyF')
+  await expect(count()).toContainText('1 placed by you')
+  await page.keyboard.press('KeyI')
+  const inv = page.getByRole('dialog', { name: 'Inventory' })
+  const fills = [
+    { slot: 'Inventory slot 1: empty', type: 'lamp' },
+    { slot: 'Inventory slot 8: empty', type: 'table' },
+    { slot: 'Inventory slot 9: empty', type: 'rug' },
+  ]
+  for (const fill of fills) {
+    await inv.getByRole('button', { name: fill.slot }).click()
+    await inv.getByRole('button', { name: `Add ${fill.type} to slot` }).click()
+  }
+  await expect(inv.getByRole('button', { name: /Inventory slot \d+: (?!empty)/ })).toHaveCount(9)
+  await page.keyboard.press('Escape')
+
+  let deleteCalls = 0
+  await page.route('**/api/furniture/delete', async route => {
+    deleteCalls += 1
+    await route.continue()
+  })
+  await page.keyboard.press('KeyE')
+  await expect(page.getByRole('status').filter({ hasText: 'Selected lamp' })).toBeVisible()
+  await page.keyboard.press('Delete')
+  await expect(page.getByText('Inventory full — free a slot before removing furniture')).toBeVisible()
+  await expect(count()).toContainText('1 placed by you')
+  expect(deleteCalls).toBe(0)
+  await page.unroute('**/api/furniture/delete')
+  await page.keyboard.press('KeyE')
+})
+
 test('Esc pauses: movement stops, settings work, Resume continues', async () => {
   await page.keyboard.press('F3')
   const coords = page.getByRole('status', { name: 'Coordinates' })
   await page.keyboard.press('Escape')
   const paused = page.getByRole('dialog', { name: 'Paused' })
   await expect(paused).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Luna follow' })).toHaveCount(0)
+
+  const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
+  await page.keyboard.press('Digit3')
+  await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
+  await page.keyboard.press('KeyM')
+  await expect(page.getByRole('region', { name: 'Minimap' })).toBeVisible()
+  await page.keyboard.press('F3')
+  await expect(coords).toBeVisible()
 
   const frozen = await coords.innerText()
   await page.keyboard.down('KeyW')
-  await page.waitForTimeout(1200)
+  await advanceFrames()
   await page.keyboard.up('KeyW')
   expect(await coords.innerText()).toBe(frozen) // W did nothing while paused
 
@@ -124,11 +203,33 @@ test('Esc pauses: movement stops, settings work, Resume continues', async () => 
   await page.screenshot({ path: 'test-results/world-paused.png' })
   await paused.getByRole('button', { name: 'Resume' }).click()
   await expect(paused).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Luna follow' })).toBeVisible()
 
   await page.keyboard.down('KeyW')
-  await page.waitForTimeout(1200)
-  await page.keyboard.up('KeyW')
-  expect(await coords.innerText()).not.toBe(frozen) // moving again
+  try {
+    await expect.poll(() => coords.innerText(), { timeout: 10000 }).not.toBe(frozen)
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
+})
+
+test('small viewport keeps the hotbar and Luna HUD usable', async () => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  const hotbar = page.getByRole('button', { name: 'Hotbar slot 1' })
+  const hotbarBox = await hotbar.boundingBox()
+  expect(hotbarBox).not.toBeNull()
+  expect(hotbarBox!.x).toBeGreaterThanOrEqual(0)
+  expect(hotbarBox!.x + hotbarBox!.width).toBeLessThanOrEqual(360)
+
+  const lunaButton = page.getByRole('button', { name: 'Luna follow' })
+  const lunaBox = await lunaButton.boundingBox()
+  expect(lunaBox).not.toBeNull()
+  expect(lunaBox!.y + lunaBox!.height).toBeLessThanOrEqual(hotbarBox!.y)
+  await page.getByRole('button', { name: 'Luna status' }).click()
+  await expect(page.getByRole('status', { name: 'Luna feedback' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/world-small-viewport.png' })
+  await page.setViewportSize({ width: 1280, height: 720 })
 })
 
 test('no uncaught page errors', async () => {

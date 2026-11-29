@@ -19,6 +19,7 @@ export function WyaPage({ toast }: { toast: Notify }) {
 
   const browse = () => {
     setBusy(true)
+    setItems(null)
     api('/api/wardrobe/browse', { method: 'POST' })
       .then(data => setItems(data?.items ?? []))
       .catch(fail(toast, 'Wardrobe browse failed'))
@@ -120,21 +121,29 @@ export function TryOnPage({ toast, avatarType, setAvatarType, avatarColors, setA
 
 export function VelarisPage({ toast }: { toast: Notify }) {
   const [result, setResult] = useState<unknown>(null)
-  const run = (label: string, call: () => Promise<unknown>) =>
-    call().then(setResult).catch(fail(toast, label))
+  const [busy, setBusy] = useState(false)
+  const run = (label: string, call: () => Promise<unknown>) => {
+    setBusy(true)
+    setResult(null)
+    return call()
+      .then(setResult)
+      .catch(fail(toast, label))
+      .finally(() => setBusy(false))
+  }
   return (
     <Card title="VELARIS — Jewellery Boutique" color="#8b5cf6" description="AI-generated jewellery designs and trends.">
-      <button style={buttonStyle('#a855f7')} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
-        Design Trends →
+      <button style={buttonStyle('#a855f7')} disabled={busy} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
+        {busy ? 'Working…' : 'Design Trends →'}
       </button>
       <button
         style={buttonStyle('#a855f7')}
+        disabled={busy}
         onClick={() => void run('Design generation failed', () =>
           api('/api/jewellery/generate-design', { method: 'POST', body: JSON.stringify({ gemstone: 'diamond', metal: 'gold', occasion: 'gift' }) }))}
       >
         Generate Design →
       </button>
-      {result != null && <pre style={pre} aria-label="VELARIS result">{JSON.stringify(result, null, 2).slice(0, 4000)}</pre>}
+      {result != null && <pre role="status" style={pre} aria-label="VELARIS result">{JSON.stringify(result, null, 2).slice(0, 4000)}</pre>}
     </Card>
   )
 }
@@ -146,6 +155,7 @@ export function LunaPage({ toast }: { toast: Notify }) {
 
   const ask = () => {
     setBusy(true)
+    setReply(null)
     api('/api/luna/chat', { method: 'POST', body: JSON.stringify({ message: input, intent: 'outfit-help' }) })
       .then(data => setReply(data?.reply || 'Luna had no reply.'))
       .catch(fail(toast, 'Luna chat failed'))
@@ -164,7 +174,7 @@ export function LunaPage({ toast }: { toast: Notify }) {
       <button style={buttonStyle('#ec4899')} onClick={ask} disabled={busy}>
         {busy ? 'Thinking…' : 'Ask Luna →'}
       </button>
-      {reply && <p style={{ marginTop: '1rem', color: '#f9a8d4' }}>{reply}</p>}
+      {reply && <p role="status" style={{ marginTop: '1rem', color: '#f9a8d4' }}>{reply}</p>}
     </Card>
   )
 }

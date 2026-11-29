@@ -5,7 +5,10 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
+from fastapi.testclient import TestClient
 
+from app import config, main as main_module
 from app.services.batisse_service import BatisseService
 from app.services.tryon_service import TryOnService
 from app.services.velaris_service import VelarisService
@@ -144,3 +147,40 @@ def test_velaris_contract_generate_design():
     assert result == {"id": "design-1"}
     assert seen["path"] == "/api/generate-design"
     assert seen["body"] == {"prompt": "ruby ring"}
+
+
+class _PingService:
+    def __init__(self, ok: bool):
+        self.ok = ok
+
+    async def ping(self) -> bool:
+        return self.ok
+
+
+@pytest.mark.parametrize(
+    ("states", "expected"),
+    [
+        ({"batisse": True, "wya": True, "tryon": True, "velaris": True}, "ok"),
+        ({"batisse": True, "wya": False, "tryon": True, "velaris": False}, "degraded"),
+        ({"batisse": False, "wya": False, "tryon": False, "velaris": False}, "down"),
+    ],
+)
+def test_health_reports_mocked_downstream_states(monkeypatch, states, expected):
+    for service, ok in states.items():
+        monkeypatch.setattr(
+            main_module,
+            f"get_{service}_service",
+            lambda ok=ok: _PingService(ok),
+        )
+    monkeypatch.setattr(config, "APP_VERSION", "9.9.9-test")
+
+    response = TestClient(main_module.app).get("/api/health")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == expected
+    assert body["gateway"] == "ok"
+    assert body["version"] == "9.9.9-test"
+    assert set(body["services"]) == {"batisse", "wya", "tryon", "velaris"}
+    assert body["services"] == {
+        name: ("ok" if ok else "unreachable") for name, ok in states.items()
+    }

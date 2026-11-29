@@ -195,6 +195,58 @@ def test_legacy_saved_look_is_readable_in_isolated_database(isolated_client):
     assert looks[0]["items"] == ["Shirt", {"kind": "velaris_design", "value": "Ring"}]
 
 
+def test_legacy_raw_glb_is_not_returned(isolated_client):
+    headers = auth_headers("phase5-sanitize")
+    db = database.get_db_session()
+    try:
+        db.add(
+            database.OutfitSaves(
+                user_id="phase5-sanitize",
+                outfit_name="Saved Look - legacy-raw-glb",
+                garment_type="outfit",
+                items_json=json.dumps(
+                    {
+                        "version": 1,
+                        "look_id": "legacy-raw-glb",
+                        "items": [{"kind": "wya_garment", "url": "data:model/gltf-binary;base64,AAAA"}],
+                    }
+                ),
+                rating=None,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    looks = isolated_client.get("/api/integrate/looks", headers=headers).json()["looks"]
+    look = next(item for item in looks if item["look_id"] == "legacy-raw-glb")
+    assert "data:model" not in json.dumps(look)
+    assert look["items"] == [{"kind": "invalid", "reason": "omitted"}]
+
+
+def test_delete_removes_all_duplicate_look_ids(isolated_client):
+    headers = auth_headers("phase5-duplicates")
+    for index in range(2):
+        response = isolated_client.post(
+            "/api/integrate/save-look",
+            headers=headers,
+            json={
+                "look_id": "phase5-duplicate",
+                "name": f"Duplicate {index}",
+                "items": [{"kind": "wya_garment", "item_id": f"item-{index}"}],
+            },
+        )
+        assert response.status_code == 200
+
+    looks = isolated_client.get("/api/integrate/looks", headers=headers).json()["looks"]
+    assert len([look for look in looks if look["look_id"] == "phase5-duplicate"]) == 2
+
+    deleted = isolated_client.delete("/api/integrate/looks/phase5-duplicate", headers=headers)
+    assert deleted.json() == {"success": True, "look_id": "phase5-duplicate"}
+    looks = isolated_client.get("/api/integrate/looks", headers=headers).json()["looks"]
+    assert all(look["look_id"] != "phase5-duplicate" for look in looks)
+
+
 def test_complete_look_endpoints_require_authentication(isolated_client):
     assert isolated_client.get("/api/integrate/looks").status_code == 401
     assert isolated_client.post("/api/integrate/save-look", json={"items": []}).status_code == 401

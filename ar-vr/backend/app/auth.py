@@ -85,10 +85,15 @@ def create_access_token(user_id: str) -> str:
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
     """Validate the ORVYNE JWT and return the user id (`sub`)."""
     try:
-        payload = jwt.decode(token, config.INTEGRATION_JWT_SECRET, algorithms=["HS256"])
+        payload = jwt.decode(
+            token,
+            config.INTEGRATION_JWT_SECRET,
+            algorithms=["HS256"],
+            options={"require": ["exp", "sub"]},
+        )
         user_id: Optional[str] = payload.get("sub")
-        if user_id is None:
-            raise jwt.PyJWTError("Token missing sub claim")
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise jwt.PyJWTError("Token has an invalid sub claim")
         return user_id
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")

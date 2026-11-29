@@ -67,6 +67,24 @@ class TestAuthenticationErrors:
         response = client.get("/api/luna/state/get_state")
         assert response.status_code == 401
 
+    def test_token_without_exp_rejected(self):
+        """JWT without 'exp' claim returns 401."""
+        bad_token = jwt.encode({"sub": "no-exp-user"}, SECRET, algorithm="HS256")
+        client = TestClient(app, headers={"Authorization": f"Bearer {bad_token}"})
+        response = client.get("/api/luna/state/get_state")
+        assert response.status_code == 401
+
+    def test_token_with_empty_sub_rejected(self):
+        """JWT with an empty 'sub' claim returns 401."""
+        bad_token = jwt.encode({"sub": "   ", "exp": int(time.time()) + 3600}, SECRET, algorithm="HS256")
+        client = TestClient(app, headers={"Authorization": f"Bearer {bad_token}"})
+        response = client.get("/api/luna/state/get_state")
+        assert response.status_code == 401
+
+def client_for(sub: str) -> TestClient:
+    return TestClient(app, headers={"Authorization": f"Bearer {make_token(sub)}"})
+
+
 # ── Invalid request body tests ──────────────────────────────────────────────
 
 class TestInvalidRequestBodies:
@@ -91,6 +109,103 @@ class TestInvalidRequestBodies:
         """Setting state without auth returns 401."""
         response = client_noauth.post("/api/luna/state/set_state", json={"state": "idle"})
         assert response.status_code == 401
+
+
+class TestValidationHardening:
+    def test_zero_luna_values_are_preserved(self):
+        client = client_for("validation-zero")
+        response = client.post(
+            "/api/luna/state/set_state",
+            json={
+                "state": "idle",
+                "voice_volume": 0,
+                "battery": 0,
+                "interaction_status": "none",
+                "speech_text": "",
+            },
+        )
+        assert response.status_code == 200
+        state = client.get("/api/luna/state/get_state").json()
+        assert state["voice_volume"] == 0
+        assert state["battery"] == 0
+        assert state["interaction_status"] == "none"
+        assert state["speech_text"] == ""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            {"state": "teleporting"},
+            {"interaction_status": "unknown"},
+            {"voice_volume": 1.5},
+            {"battery": -1},
+            {"battery": 101},
+            {"zone": "x" * 51},
+            {"speech_text": "x" * 501},
+        ],
+    )
+    def test_invalid_luna_state_values_rejected(self, payload):
+        response = client_for("validation-luna").post("/api/luna/state/set_state", json=payload)
+        assert response.status_code == 422
+
+    def test_invalid_luna_expression_form_rejected(self):
+        response = client_for("validation-luna").post(
+            "/api/luna/state/set_expression", data={"expression": "teleporting"}
+        )
+        assert response.status_code == 422
+
+    def test_furniture_zero_position_persists(self):
+        client = client_for("validation-furniture-zero")
+        payload = {
+            "furniture_id": "chair-zero",
+            "furniture_type": "chair",
+            "room_id": "living",
+            "position_x": 0,
+            "position_y": 0,
+            "position_z": 0,
+            "rotation_y": 0,
+            "world_state": {"placed_by_user": True},
+        }
+        assert client.post("/api/furniture/save", json=payload).status_code == 200
+        restored = client.get("/api/furniture/restore").json()
+        item = next(f for f in restored["furniture"] if f["furniture_id"] == "chair-zero")
+        assert item["position"] == {"x": 0, "y": 0, "z": 0}
+        assert item["rotation_y"] == 0
+
+    @pytest.mark.parametrize(
+        "patch",
+        [
+            {"position_x": -1001},
+            {"room_id": ""},
+            {"world_state": ["not", "a", "dict"]},
+        ],
+    )
+    def test_invalid_furniture_payload_rejected(self, patch):
+        payload = {
+            "furniture_id": "chair-invalid",
+            "furniture_type": "chair",
+            "room_id": "living",
+            "position_x": 0,
+            "position_y": 0,
+            "position_z": 0,
+            "rotation_y": 0,
+            "world_state": {},
+            **patch,
+        }
+        response = client_for("validation-furniture-invalid").post("/api/furniture/save", json=payload)
+        assert response.status_code == 422
+
+    def test_non_finite_furniture_coordinate_rejected(self):
+        payload = (
+            '{"furniture_id":"chair-nan","furniture_type":"chair","room_id":"living",'
+            '"position_x":0,"position_y":NaN,"position_z":0,"rotation_y":0,"world_state":{}}'
+        )
+        client = client_for("validation-furniture-nan")
+        response = client.post(
+            "/api/furniture/save",
+            content=payload,
+            headers={"Content-Type": "application/json"},
+        )
+        assert response.status_code == 422
 
 # ── User isolation tests ─────────────────────────────────────────────────────
 
@@ -193,14 +308,14 @@ class TestSecurityTests:
     def test_no_query_param_user_id_injection(self):
         """User ID cannot be overridden via query parameter."""
         # Set user A's state to a unique value to detect if user B is exposed
-        client_a.post('/api/luna/state/set_state', json={'state': 'user_a_unique_state'})
-        
+        client_a.post('/api/luna/state/set_state', json={'battery': 43})
+    
         # Even if we pass ?user_id=user-b, it should use the JWT-derived ID (user A)
         response = client_a.get("/api/luna/state/get_state?user_id=user-b")
         assert response.status_code == 200
         data = response.json()
         # Must return user A's state (not user B's or default)
-        assert data["state"] == "user_a_unique_state"
+        assert data["battery"] == 43
 
     def test_cors_does_not_allow_invalid_origins(self):
         """CORS rejects requests from unauthorized origins."""

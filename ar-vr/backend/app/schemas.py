@@ -95,6 +95,37 @@ class AssetReference(BaseModel):
 # Integration Request/Response DTOs
 # ---------------------------------------------------------------------------
 
+LunaExpression = Literal["idle", "happy", "thinking", "walking", "sleepy"]
+LunaInteractionStatus = Literal["none", "idle", "providing_help"]
+
+
+class LunaStateUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    state: Optional[LunaExpression] = None
+    is_following: Optional[bool] = None
+    voice_volume: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    voice_muted: Optional[bool] = None
+    battery: Optional[int] = Field(default=None, ge=0, le=100)
+    zone: Optional[str] = Field(default=None, max_length=50)
+    interaction_status: Optional[LunaInteractionStatus] = None
+    speech_active: Optional[bool] = None
+    speech_text: Optional[str] = Field(default=None, max_length=500)
+
+
+class FurnitureSaveBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    furniture_id: Optional[str] = Field(default=None, min_length=1, max_length=255)
+    furniture_type: str = Field(min_length=1, max_length=100)
+    room_id: str = Field(default="free", min_length=1, max_length=100)
+    position_x: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
+    position_y: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
+    position_z: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
+    rotation_y: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
+    world_state: dict[str, Any] = Field(default_factory=dict)
+
+
 class IntegrationHealth(BaseModel):
     """Health check response for the integration service."""
     status: str = "ok"

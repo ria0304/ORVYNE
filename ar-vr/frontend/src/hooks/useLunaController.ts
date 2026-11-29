@@ -74,7 +74,9 @@ export function useLunaController() {
         stateRef.current = next
         setLunaState(next)
       })
-      .catch(() => undefined) // offline: keep the local default and let commands report failures
+      .catch(() => {
+        if (alive) setFeedback('Luna status unavailable; showing local defaults.')
+      })
     return () => { alive = false }
   }, [])
 
@@ -152,29 +154,42 @@ export function useLunaController() {
     return result
   }, [commit, speak])
 
+  const persistReport = useCallback(async (previous: LunaState, next: LunaState) => {
+    try {
+      await persist(next)
+    } catch (e) {
+      stateRef.current = previous
+      setLunaState(previous)
+      setFeedback(`Luna status could not be saved: ${describe(e)}`)
+    }
+  }, [persist])
+
   /** Battery comes from the in-world robot; it is not a separate fake source. */
   const reportBattery = useCallback((level: number) => {
     if (!Number.isFinite(level)) return
-    const rounded = Math.round(level)
-    if (rounded === stateRef.current.battery) return
-    const next = { ...stateRef.current, battery: rounded }
+    const rounded = Math.max(0, Math.min(100, Math.round(level)))
+    const previous = stateRef.current
+    if (rounded === previous.battery) return
+    const next = { ...previous, battery: rounded }
     stateRef.current = next
     setLunaState(next)
-    void persist(next).catch(() => undefined)
-  }, [persist])
+    void persistReport(previous, next)
+  }, [persistReport])
 
   const reportZone = useCallback((zone: string) => {
     const normalized = zone.trim()
-    if (!normalized || normalized === stateRef.current.zone) return
-    const next = { ...stateRef.current, zone: normalized }
+    const previous = stateRef.current
+    if (!normalized || normalized === previous.zone) return
+    const next = { ...previous, zone: normalized }
     stateRef.current = next
     setLunaState(next)
-    void persist(next).catch(() => undefined)
-  }, [persist])
+    void persistReport(previous, next)
+  }, [persistReport])
 
   const executeCommand = useCallback(async (cmd: string): Promise<LunaCommandResult> => {
     const normalized = cmd.toLowerCase().trim()
     setBusy(true)
+    setFeedback('')
     setLunaState(prev => ({ ...prev, interactionStatus: 'providing_help' }))
     if (statusTimerRef.current) clearTimeout(statusTimerRef.current)
 
@@ -265,8 +280,8 @@ export function useLunaController() {
 
     statusTimerRef.current = setTimeout(() => {
       setLunaState(prev => ({ ...prev, interactionStatus: 'idle' }))
-      setBusy(false)
     }, 3000)
+    setBusy(false)
     return result
   }, [generateHelpText, setFollowing, speak])
 

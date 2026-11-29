@@ -52,6 +52,15 @@ async function errorMessage(res: Response): Promise<string> {
   return fallback
 }
 
+function parseSuccess<T>(text: string, status: number, statusText: string): T {
+  if (!text) return undefined as T
+  try {
+    return JSON.parse(text) as T
+  } catch {
+    throw new ApiError(status, `${status} ${statusText}: Invalid JSON response`.trim())
+  }
+}
+
 /**
  * Thin fetch wrapper for the ORVYNE gateway.
  * - sends auth + user headers
@@ -85,8 +94,7 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
     throw new ApiError(res.status, await errorMessage(res))
   }
   if (res.status === 204) return undefined as T
-  const text = await res.text()
-  return (text ? JSON.parse(text) : undefined) as T
+  return parseSuccess<T>(await res.text(), res.status, res.statusText)
 }
 
 export const qs = (params: Record<string, string | number | undefined | null>): string => {

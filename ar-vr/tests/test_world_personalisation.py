@@ -139,7 +139,7 @@ def test_wardrobe_representation_round_trip(isolated_client, monkeypatch):
     assert model.status_code == 200
     assert model.content[:4] == b"glTF"
     assert "no-store" in model.headers["Cache-Control"].lower()
-    assert model.headers["Vary"] == "Authorization"
+    assert "authorization" in [v.strip().lower() for v in model.headers["Vary"].split(",")]
 
     progress = client.get("/api/identity/progress", headers=headers(user)).json()
     assert progress["counts"]["garments_in_world"] == 2

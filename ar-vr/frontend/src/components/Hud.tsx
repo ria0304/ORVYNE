@@ -1,5 +1,4 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { FURNITURE_ICONS } from '../lib/furniture'
 import type { InventorySlot } from '../hooks/useHUD'
 
 export function Hotbar({ selectedSlot, setSelectedSlot, inventory, setInventory }: {
@@ -21,9 +20,9 @@ export function Hotbar({ selectedSlot, setSelectedSlot, inventory, setInventory 
         <button
           key={i}
           type="button"
-          aria-label={`Hotbar slot ${i + 1}${item ? `: ${item}` : ': empty'}`}
+          aria-label={`Hotbar slot ${i + 1}${item ? `: ${item.id}` : ': empty'}`}
           aria-pressed={i === selectedSlot}
-          title={item ? `${item} (right-click to clear)` : `Slot ${i + 1}`}
+          title={item ? `${item.label} ×${item.quantity} (right-click to clear)` : `Slot ${i + 1}`}
           onClick={() => setSelectedSlot(i)}
           onContextMenu={e => {
             e.preventDefault()
@@ -37,7 +36,8 @@ export function Hotbar({ selectedSlot, setSelectedSlot, inventory, setInventory 
             color: '#e0e7ff', fontSize: '1.1rem', cursor: 'pointer', userSelect: 'none',
           }}
         >
-          {item ? FURNITURE_ICONS[item] : '▢'}
+          {item ? item.icon : '▢'}
+          {item && item.quantity > 1 && <span style={{ position: 'absolute', top: 0, right: 2, fontSize: 9, color: '#fbbf24' }}>×{item.quantity}</span>}
           <span style={{ position: 'absolute', top: 0, left: 3, fontSize: 9, opacity: 0.6 }}>{i + 1}</span>
         </button>
       ))}

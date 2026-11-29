@@ -213,6 +213,18 @@ class FurnitureSaves(BaseModelMixin, Base):
     __table_args__ = ()
 
 
+class InventoryStates(Base):
+    """One sandbox inventory per ORVYNE user."""
+
+    __tablename__ = "inventory_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, unique=True, index=True)
+    slots = Column(JSON, nullable=False, default=list)
+    storage = Column(JSON, nullable=False, default=list)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 # ── Player state (navigation persistence) ─────────────────────────────────────
 
 class PlayerState(Base):

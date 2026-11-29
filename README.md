@@ -448,13 +448,23 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Exact results: frontend typecheck passed; Vitest `47 passed`; build passed with the existing large-chunk warning (`index-pcYDNO4Y.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-f11tyqVA.js` `781.20 kB │ gzip: 203.74 kB`); targeted Playwright `9 passed`, `1 passed` and `1 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `98 passed, 5 skipped`; frontend, gateway docs, gateway health and BATISSE health HTTP `200`; gateway health `degraded` with WYA/TryOn/VELARIS unreachable; BATISSE health `status: ok`, `tesseract_available: false`; `outfit_saves` count `4` before and after verification.
 - Known limitations: live WYA garment/hanger journeys remain skipped while WYA is unreachable; TryOn and VELARIS journeys use gateway stubs and do not claim live generation; no headset is available for immersive WebXR verification; the large-chunk warning remains.
 - Remaining tasks in N17: none.
-- Final state: all planned N.4–N17 milestones are complete on the current tree.
+- Next milestone: N18 advanced sandbox building.
+
+### N18 — Advanced sandbox building: COMPLETE
+
+- Implementation: BATISSE now has a real build-preview flow. `B` opens placement or edit mode for a hotbar item or the selected user-placed object; a translucent green/red ghost mesh follows player yaw, snaps to a 0.5 m grid and reports valid/invalid placement live. `R` rotates the preview, `F` confirms and `Esc` cancels; `F` without a preview remains a quick-place shortcut. Placement validation rejects room-boundary violations, wall overlaps, walkable-door obstruction, furniture overlap, invalid coordinates and world-limit crossings. Existing objects can be moved with identity/metadata preserved, duplicated into a nearby clear spot, removed with one-level undo, and all mutations use save-first rollback on failure. The inventory gained an explicit Build preview action and selected objects gained move/duplicate/remove controls.
+- Files changed: `ar-vr/frontend/src/lib/building.ts`, `ar-vr/frontend/src/lib/building.test.ts`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/src/hooks/useHUD.ts`, `ar-vr/frontend/src/hooks/usePlayerControls.ts`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/tests/e2e/sandbox-building.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: focused Vitest building suite; frontend typecheck, full Vitest suite and production build; targeted Chrome Playwright sandbox-building and world-controls suites; full backend pytest; full Chrome Playwright suite with `--workers=2`.
+- Exact results: frontend typecheck passed; Vitest `52 passed` (8 files); build passed with the existing large-chunk warning (`index-PAQKDNiK.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-DpU3fvai.js` `789.75 kB │ gzip: 206.22 kB`); targeted Playwright `5 passed` and `14 passed`; full backend `166 passed, 8 skipped, 3 warnings`; full Playwright `103 passed, 5 skipped` with the same five WYA-dependent cases skipped while WYA is unavailable.
+- Known limitations: placement previews use player yaw rather than arbitrary camera pitch raycasts; room-boundary validation checks the snapped object centre, not every footprint corner; undo is one-level and only covers removals in the current session; material/colour/dimension variants and saved room layouts are not implemented because the current procedural furniture specs do not expose them; no measured performance benchmark was captured for the extra preview mesh.
+- Remaining tasks in N18: none.
+- Next milestone: N19 inventory and item ecosystem.
 
 ---
 
 ## Roadmap
 
-1. N.4 through N17 are complete; final verification is recorded above.
+1. N.4 through N18 are complete; verification is recorded above.
 2. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---

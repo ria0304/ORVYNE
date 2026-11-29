@@ -126,6 +126,13 @@ class FurnitureSaveBody(BaseModel):
     world_state: dict[str, Any] = Field(default_factory=dict)
 
 
+class InventoryStateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    slots: list[Any] = Field(default_factory=list, max_length=9)
+    storage: list[Any] = Field(default_factory=list, max_length=24)
+
+
 class IntegrationHealth(BaseModel):
     """Health check response for the integration service."""
     status: str = "ok"

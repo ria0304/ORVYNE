@@ -8,6 +8,8 @@ export interface ControlHandlers {
   onRotate?: () => void
   /** F pressed. */
   onPlace?: () => void
+  /** B pressed: enter placement/edit mode. */
+  onBuild?: () => void
   /** Delete or Backspace pressed. */
   onRemove?: () => void
   /** F5 or V pressed. */
@@ -50,7 +52,7 @@ const MOVEMENT_KEYS: Record<string, keyof InputState> = {
 }
 
 /** Overlay keys keep working while movement is blocked, so panels can be closed. */
-const OVERLAY_KEYS = new Set(['F3', 'KeyI', 'KeyM', 'KeyL'])
+const OVERLAY_KEYS = new Set(['F3', 'KeyI', 'KeyM', 'KeyL', 'KeyB'])
 
 /**
  * Tracks keyboard state in a ref (no per-frame React renders) and dispatches
@@ -98,6 +100,7 @@ export function usePlayerControls(
         } else if (e.code === 'KeyI') current.handlers.onInventory?.()
         else if (e.code === 'KeyM') current.handlers.onMinimap?.()
         else if (e.code === 'KeyL') current.handlers.onLuna?.()
+        else if (e.code === 'KeyB') current.handlers.onBuild?.()
         else if (/^Digit[1-9]$/.test(e.code)) current.handlers.onHotbar?.(Number(e.code.slice(5)) - 1)
         return
       }

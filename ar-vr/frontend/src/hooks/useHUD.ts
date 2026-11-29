@@ -1,24 +1,36 @@
-import { useCallback, useState } from 'react'
-import type { FurnitureType, StationKind } from '../lib/furniture'
+import { useCallback, useState, type Dispatch, type SetStateAction } from 'react'
+import {
+  clearInventorySlot, consumeSlot as consumeInventorySlot, createInventoryItem, emptySlots,
+  HOTBAR_SIZE, normalizeInventorySlots, returnItemToSlots, starterInventory,
+  STORAGE_SIZE, swapSlots, transferSlot,
+  type InventoryItem, type InventorySlot,
+} from '../lib/inventory'
+import type { StationKind } from '../lib/furniture'
 
-export type InventorySlot = FurnitureType | null
-export const HOTBAR_SIZE = 9
+export { HOTBAR_SIZE, STORAGE_SIZE }
+export type { InventoryItem, InventorySlot }
 
 export type WorldPanel = 'inventory' | 'luna' | null
 
 export interface WorldSettings {
   showMinimap: boolean
   showCoords: boolean
-  /** Multiplier on the default mouse-look sensitivity. */
   sensitivity: number
 }
 
-const STARTER: InventorySlot[] = ['lamp', 'table', 'plant', 'painting', 'sofa', 'rug', null, null, null]
+interface InventoryState {
+  hotbar: InventorySlot[]
+  storage: InventorySlot[]
+}
 
 /** One place for every world-UI control, so no two overlays own the same state. */
 export function useHUD() {
   const [selectedSlot, setSelectedSlotRaw] = useState(0)
-  const [inventory, setInventory] = useState<InventorySlot[]>(STARTER)
+  const [items, setItems] = useState<InventoryState>(() => ({
+    hotbar: starterInventory(),
+    storage: emptySlots(STORAGE_SIZE),
+  }))
+  const [inventoryLoaded, setInventoryLoaded] = useState(false)
   const [panel, setPanel] = useState<WorldPanel>(null)
   const [activeStation, setActiveStation] = useState<StationKind | null>(null)
   const [isPaused, setIsPaused] = useState(false)
@@ -28,41 +40,81 @@ export function useHUD() {
     sensitivity: 1,
   })
 
+  const inventory = items.hotbar
+  const storage = items.storage
+
   const setSelectedSlot = useCallback((slot: number) => {
     setSelectedSlotRaw(Math.max(0, Math.min(HOTBAR_SIZE - 1, Math.floor(slot))))
   }, [])
 
-  const assignToSlot = useCallback((type: FurnitureType, slot?: number) => {
+  const setInventory: Dispatch<SetStateAction<InventorySlot[]>> = useCallback(action => {
+    setItems(prev => ({
+      ...prev,
+      hotbar: typeof action === 'function' ? action(prev.hotbar) : action,
+    }))
+  }, [])
+
+  const assignToSlot = useCallback((id: string, slot?: number) => {
     const target = slot ?? selectedSlot
-    setInventory(prev => prev.map((item, i) => (i === target ? type : item)))
+    setItems(prev => ({
+      ...prev,
+      hotbar: assignItem(prev.hotbar, target, createInventoryItem(id)),
+    }))
     setSelectedSlot(target)
   }, [selectedSlot, setSelectedSlot])
 
   const clearSlot = useCallback((slot: number) => {
-    setInventory(prev => prev.map((item, i) => (i === slot ? null : item)))
+    setItems(prev => ({ ...prev, hotbar: clearInventorySlot(prev.hotbar, slot) }))
   }, [])
 
-  const returnItemToInventory = useCallback((type: FurnitureType) => {
-    setInventory(prev => {
-      const slot = prev.indexOf(null)
-      if (slot === -1) return prev
-      const next = [...prev]
-      next[slot] = type
-      return next
-    })
+  const consumeSlot = useCallback((slot: number) => {
+    setItems(prev => ({ ...prev, hotbar: consumeInventorySlot(prev.hotbar, slot) }))
   }, [])
+
+  const removeOne = useCallback((slot: number) => {
+    setItems(prev => ({ ...prev, hotbar: consumeInventorySlot(prev.hotbar, slot) }))
+  }, [])
+
+  const returnItemToInventory = useCallback((item: InventoryItem) => {
+    const result = returnItemToSlots(inventory, item)
+    setItems(prev => ({ ...prev, hotbar: result.slots }))
+    return result.slot
+  }, [inventory])
 
   const moveSlot = useCallback((from: number, to: number) => {
-    if (from === to || from < 0 || to < 0 || from >= HOTBAR_SIZE || to >= HOTBAR_SIZE) return
-    setInventory(prev => {
-      const next = [...prev]
-      const held = next[to]
-      next[to] = next[from]
-      next[from] = held
-      return next
-    })
+    setItems(prev => ({ ...prev, hotbar: swapSlots(prev.hotbar, from, to) }))
     setSelectedSlot(to)
   }, [setSelectedSlot])
+
+  const moveStorageSlot = useCallback((from: number, to: number) => {
+    setItems(prev => ({ ...prev, storage: swapSlots(prev.storage, from, to) }))
+  }, [])
+
+  const clearStorageSlot = useCallback((slot: number) => {
+    setItems(prev => ({ ...prev, storage: clearInventorySlot(prev.storage, slot) }))
+  }, [])
+
+  const transferToStorage = useCallback((from: number, to: number) => {
+    setItems(prev => {
+      const result = transferSlot(prev.hotbar, from, prev.storage, to)
+      return { hotbar: result.from, storage: result.to }
+    })
+  }, [])
+
+  const transferToHotbar = useCallback((from: number, to: number) => {
+    setItems(prev => {
+      const result = transferSlot(prev.storage, from, prev.hotbar, to)
+      return { hotbar: result.to, storage: result.from }
+    })
+  }, [])
+
+  const replaceInventory = useCallback((slots: unknown, nextStorage: unknown) => {
+    setItems({
+      hotbar: normalizeInventorySlots(slots, HOTBAR_SIZE),
+      storage: normalizeInventorySlots(nextStorage, STORAGE_SIZE),
+    })
+    setInventoryLoaded(true)
+  }, [])
 
   const togglePanel = useCallback((name: Exclude<WorldPanel, null>) => {
     setActiveStation(null)
@@ -96,10 +148,19 @@ export function useHUD() {
     setSelectedSlot,
     inventory,
     setInventory,
+    storage,
+    inventoryLoaded,
+    replaceInventory,
     assignToSlot,
     clearSlot,
+    consumeSlot,
+    removeOne,
     returnItemToInventory,
     moveSlot,
+    moveStorageSlot,
+    clearStorageSlot,
+    transferToStorage,
+    transferToHotbar,
     panel,
     togglePanel,
     closePanel,
@@ -116,4 +177,15 @@ export function useHUD() {
     toggleCoords,
     isBlocked: isPaused || panel !== null || activeStation !== null,
   }
+}
+
+function assignItem(slots: InventorySlot[], slot: number, item: InventoryItem): InventorySlot[] {
+  const next = [...slots]
+  const existing = next[slot]
+  if (existing?.id === item.id) {
+    next[slot] = { ...existing, quantity: Math.min(999, existing.quantity + item.quantity) }
+    return next
+  }
+  next[slot] = item
+  return next
 }

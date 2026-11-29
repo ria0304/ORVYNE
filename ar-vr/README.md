@@ -300,6 +300,20 @@ Live WYA garment/hanger journeys remain skipped while WYA is unreachable; TryOn 
 Optional live contract probes remain skipped unless `ORVYNE_LIVE_SMOKE=1` is set and the downstream services are reachable.
  Credential-dependent probes also require the `ORVYNE_LIVE_WYA_EMAIL`, `ORVYNE_LIVE_WYA_PASSWORD`, `ORVYNE_LIVE_TRYON_USER_ID`, `ORVYNE_LIVE_TRYON_GARMENT_URL`, `ORVYNE_LIVE_VELARIS_PROMPT`, `ORVYNE_LIVE_GATEWAY_EMAIL` and `ORVYNE_LIVE_GATEWAY_PASSWORD` values. Mocked adapter tests run by default and are never reported as live verification.
 
+### N18 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 166 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 52 passed |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted sandbox-building Playwright suite | 5 passed |
+| Targeted world-controls Playwright suite | 14 passed |
+| Full Playwright suite | 103 passed, 5 skipped because WYA was unavailable |
+
+N18 adds snapped translucent placement previews, room/wall/door/furniture validation, hotbar build mode, object move/duplicate/remove, one-level undo and save-first rollback. It does not claim material/colour/dimension variants, saved room layouts, arbitrary pitch-ray placement or a measured frame-time improvement.
+
 ## Architecture
 
 ```text

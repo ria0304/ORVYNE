@@ -3,10 +3,11 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { createEnvironment, hourOf, type LunaExpression, type Weather } from '../lib/environment'
-import type { FurnitureItem } from '../lib/furniture'
+import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
+import { createFurniture, disposeFurniture, restingY, type FurnitureItem } from '../lib/furniture'
 import { createLuna, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
-import { detectPortalCrossing, type Portal } from '../lib/portal'
+import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
 import { applyLook, cameraPose, dampVector, snapTurnStep, stepPlayer, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
 import { pickInteractive } from '../lib/picking'
 import { disposeObject } from '../lib/scene'
@@ -30,6 +31,14 @@ export interface ThreeViewerProps {
   colliders?: WallCollider[]
   /** Walkable door openings derived from BATISSE geometry. */
   portals?: Portal[]
+  /** Rooms used to validate placement boundaries. */
+  rooms?: SpatialRoom[]
+  /** Active placement/edit mode. */
+  placementMode?: PlacementMode | null
+  /** Yaw applied to the placement preview. */
+  placementRotation?: number
+  /** Reports the current snapped preview candidate. */
+  onPlacementCandidate?: (candidate: PlacementCandidate) => void
   /** Fires once when the player physically crosses a portal. */
   onPortalCrossing?: (roomId: string, portal: Portal) => void
   weather: Weather
@@ -110,6 +119,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const live = useRef(props)
   const furnitureGroup = useRef<THREE.Group | null>(null)
+  const previewGroup = useRef<THREE.Group | null>(null)
+  const previewMesh = useRef<THREE.Mesh | null>(null)
+  const previewKey = useRef('')
   const sceneRef = useRef<THREE.Scene | null>(null)
   const jewelleryRef = useRef<THREE.Object3D | null>(null)
   const [epoch, setEpoch] = useState(0)
@@ -159,6 +171,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const group = new THREE.Group()
     furnitureGroup.current = group
     scene.add(group)
+
+    const preview = new THREE.Group()
+    previewGroup.current = preview
+    scene.add(preview)
 
     const luna = createLuna()
     if (typeof live.current.lunaBattery === 'number' && Number.isFinite(live.current.lunaBattery)) {
@@ -453,6 +469,33 @@ export function ThreeViewer(props: ThreeViewerProps) {
       body.position.set(player.position.x, player.position.y + (player.crouching ? 0.6 : 0.9), player.position.z)
       body.rotation.y = player.yaw
 
+      if (p.placementMode && previewMesh.current) {
+        const candidate = placementCandidateFromPlayer(
+          player,
+          p.placementMode,
+          p.placementRotation ?? 0,
+          p.rooms ?? [],
+          p.colliders ?? [],
+          p.portals ?? [],
+          p.furniture,
+        )
+        previewMesh.current.visible = true
+        previewMesh.current.position.set(...candidate.position)
+        previewMesh.current.rotation.y = candidate.rotationY
+        const previewMaterial = previewMesh.current.material as THREE.MeshStandardMaterial
+        const tint = candidate.valid ? 0x22c55e : 0xef4444
+        previewMaterial.color.setHex(tint)
+        previewMaterial.emissive.setHex(tint)
+        const key = placementKey(candidate)
+        if (key !== previewKey.current) {
+          previewKey.current = key
+          p.onPlacementCandidate?.(candidate)
+        }
+      } else if (previewMesh.current) {
+        previewMesh.current.visible = false
+        previewKey.current = ''
+      }
+
       luna.setExpression(p.lunaState?.currentExpression ?? p.lunaExpression)
       if (p.lunaFollowing) luna.follow(player, dt, elapsed)
       const speechText = p.lunaState?.speechText ?? ''
@@ -492,6 +535,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
       document.removeEventListener('mousemove', onMouseMove)
       if (document.pointerLockElement === canvas) document.exitPointerLock()
       controls.dispose()
+      previewMesh.current?.removeFromParent()
+      previewMesh.current = null
+      previewGroup.current = null
+      previewKey.current = ''
       furnitureGroup.current = null
       scene.remove(model) // the model is owned by the caller; don't dispose it
       disposeJewellery()
@@ -552,6 +599,35 @@ export function ThreeViewer(props: ThreeViewerProps) {
     }
   }, [furniture, epoch])
 
+  useEffect(() => {
+    const group = previewGroup.current
+    const current = previewMesh.current
+    if (current) {
+      current.removeFromParent()
+      disposeFurniture([{ id: 'preview', type: props.placementMode?.type ?? 'lamp', mesh: current, roomId: 'preview', rotatable: false }])
+      previewMesh.current = null
+    }
+    previewKey.current = ''
+    const mode = props.placementMode
+    if (!group || !mode) return
+    const ghost = createFurniture(mode.type, [0, restingY(mode.type), 0], 'preview', 'preview')
+    const material = ghost.mesh.material as THREE.MeshStandardMaterial
+    material.transparent = true
+    material.opacity = 0.45
+    material.depthWrite = false
+    material.emissive.setHex(0x22c55e)
+    material.emissiveIntensity = 0.35
+    ghost.mesh.visible = false
+    group.add(ghost.mesh)
+    previewMesh.current = ghost.mesh
+    return () => {
+      ghost.mesh.removeFromParent()
+      disposeFurniture([ghost])
+      if (previewMesh.current === ghost.mesh) previewMesh.current = null
+      previewKey.current = ''
+    }
+  }, [props.placementMode?.kind, props.placementMode?.itemId, props.placementMode?.type, epoch])
+
   // Highlight the furniture selected for rotation.
   useEffect(() => {
     for (const f of furniture) {
@@ -572,6 +648,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
       {meshStatus === 'error' && (
         <div role="alert" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(69,10,10,0.9)', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.8rem', pointerEvents: 'none' }}>
           3D jewellery preview unavailable
+        </div>
+      )}
+      {props.placementMode && (
+        <div role="status" aria-label="Building preview" style={{ position: 'absolute', top: 12, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.88)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.75rem', pointerEvents: 'none' }}>
+          {props.placementMode.kind === 'move' ? 'Moving' : 'Placing'} {props.placementMode.type} · R rotate · F confirm · Esc cancel
         </div>
       )}
       {props.mode === 'walk' && !props.paused && !props.uiOpen && !inVR && !pointerLocked && (

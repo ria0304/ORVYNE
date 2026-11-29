@@ -158,20 +158,26 @@ test('selected furniture can be removed and its save cleared', async () => {
 })
 
 test('removal is refused when every inventory slot is full', async () => {
+  await page.keyboard.press('KeyI')
+  const inv = page.getByRole('dialog', { name: 'Inventory' })
+  await inv.getByRole('region', { name: 'Hotbar slots' }).locator('button[aria-label^="Inventory slot 1:"]').click()
+  await inv.getByRole('button', { name: 'Add bed to slot' }).click()
+  const emptySlots = await inv.getByRole('region', { name: 'Hotbar slots' })
+    .locator('button[aria-label$=": empty"]')
+    .evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label') ?? ''))
+  const fillTypes = ['lamp', 'table', 'rug', 'painting', 'sofa', 'storage-box']
+  for (const [i, slot] of emptySlots.entries()) {
+    await inv.getByRole('button', { name: slot, exact: true }).click()
+    await inv.getByRole('button', { name: `Add ${fillTypes[i % fillTypes.length]} to slot` }).click()
+  }
+  await expect(inv.getByRole('button', { name: /Inventory slot \d+: (?!empty)/ })).toHaveCount(9)
+  await inv.getByRole('region', { name: 'Hotbar slots' }).locator('button[aria-label^="Inventory slot 1:"]').click()
+  await page.keyboard.press('Escape')
   await page.keyboard.press('KeyF')
   await expect(count()).toContainText('1 placed by you')
   await page.keyboard.press('KeyI')
-  const inv = page.getByRole('dialog', { name: 'Inventory' })
-  const fills = [
-    { slot: 'Inventory slot 1: empty', type: 'lamp' },
-    { slot: 'Inventory slot 8: empty', type: 'table' },
-    { slot: 'Inventory slot 9: empty', type: 'rug' },
-  ]
-  for (const fill of fills) {
-    await inv.getByRole('button', { name: fill.slot }).click()
-    await inv.getByRole('button', { name: `Add ${fill.type} to slot` }).click()
-  }
-  await expect(inv.getByRole('button', { name: /Inventory slot \d+: (?!empty)/ })).toHaveCount(9)
+  await inv.getByRole('region', { name: 'Hotbar slots' }).locator('button[aria-label="Inventory slot 1: empty"]').click()
+  await inv.getByRole('button', { name: 'Add storage-box to slot' }).click()
   await page.keyboard.press('Escape')
 
   let deleteCalls = 0
@@ -180,7 +186,7 @@ test('removal is refused when every inventory slot is full', async () => {
     await route.continue()
   })
   await page.keyboard.press('KeyE')
-  await expect(page.getByRole('status').filter({ hasText: 'Selected lamp' })).toBeVisible()
+  await expect(page.getByRole('status', { name: 'Station prompt' })).toContainText('Deselect bed')
   await page.keyboard.press('Delete')
   await expect(page.getByText('Inventory full — free a slot before removing furniture')).toBeVisible()
   await expect(count()).toContainText('1 placed by you')

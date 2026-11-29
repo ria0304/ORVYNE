@@ -1,12 +1,16 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent, type MutableRefObject } from 'react'
 import type { WallCollider } from '../lib/collision'
 import {
-  FURNITURE_ICONS, FURNITURE_SPECS, interactionLabelForFurniture, nearestFurniture, nearestStation,
-  type FurnitureItem, type FurnitureType, type StationTarget,
+  interactionLabelForFurniture, nearestFurniture, nearestStation,
+  type FurnitureItem, type StationTarget,
 } from '../lib/furniture'
+import {
+  catalogItems, HOTBAR_SIZE, INVENTORY_CATEGORIES, matchesInventoryFilter,
+  STORAGE_SIZE, type InventoryCategory, type InventorySlot,
+} from '../lib/inventory'
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
-import { HOTBAR_SIZE, type InventorySlot, type WorldSettings } from './useHUD'
+import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
 
 export type HudRoom = SpatialRoom
@@ -258,70 +262,153 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId }: {
   )
 }
 
-/** I: assign, clear, move and place items. Mouse and keyboard both work here. */
-export function InventoryPanel({ selectedSlot, inventory, onAssign, onSelectSlot, onClearSlot, onMoveSlot, onPlace, onClose }: {
+/** I: assign, filter, transfer, clear, move and place items. Mouse and keyboard both work here. */
+export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onSelectSlot, onClearSlot, onClearStorageSlot, onRemoveOne, onMoveSlot, onMoveStorageSlot, onTransferToStorage, onTransferToHotbar, onPlace, onBuild, onClose, saveStatus }: {
   selectedSlot: number
   inventory: InventorySlot[]
-  onAssign: (type: FurnitureType) => void
+  storage: InventorySlot[]
+  onAssign: (id: string) => void
   onSelectSlot: (slot: number) => void
   onClearSlot: (slot: number) => void
+  onClearStorageSlot: (slot: number) => void
+  onRemoveOne: (slot: number) => void
   onMoveSlot: (from: number, to: number) => void
+  onMoveStorageSlot: (from: number, to: number) => void
+  onTransferToStorage: (from: number, to: number) => void
+  onTransferToHotbar: (from: number, to: number) => void
   onPlace: () => void
+  onBuild: () => void
   onClose: () => void
+  saveStatus?: string
 }) {
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState<InventoryCategory | 'all'>('all')
+  const [selectedStorageSlot, setSelectedStorageSlot] = useState(0)
   const btn = (active: boolean) => ({
     padding: '0.5rem', borderRadius: 8, border: `1px solid ${active ? '#3b82f6' : '#334155'}`,
     background: active ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.05)',
     color: '#e0e7ff', cursor: 'pointer',
   } as const)
+  const entries = useMemo(
+    () => catalogItems().filter(entry => matchesInventoryFilter({
+      id: entry.id, label: entry.label, icon: entry.icon, category: entry.category,
+      quantity: 1, placeable: entry.placeable, source: entry.source, metadata: {},
+    }, category, query)),
+    [category, query],
+  )
   const selected = inventory[selectedSlot]
+  const stored = storage[selectedStorageSlot]
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(ref)
+
+  const readDrop = (event: DragEvent) => {
+    const raw = event.dataTransfer.getData('text/plain')
+    const [area, index] = raw.split(':')
+    return { area, index: Number(index) }
+  }
+
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label="Inventory" tabIndex={-1}
       onKeyDown={e => {
+        if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return
         if (e.key === 'ArrowLeft') { e.preventDefault(); onSelectSlot(selectedSlot - 1) }
         else if (e.key === 'ArrowRight') { e.preventDefault(); onSelectSlot(selectedSlot + 1) }
         else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); onClearSlot(selectedSlot) }
       }}
-      style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(460px, 92%)' }}>
+      style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(780px, 94%)', maxHeight: '88vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <strong>Inventory</strong>
         <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }} aria-label="Close inventory">✕</button>
       </div>
       <p role="status" aria-label="Selected item" style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '4px 0 10px' }}>
-        Selected: {selected ?? 'empty'} · slot {selectedSlot + 1}. Click an item to assign it, then press F to place it.
+        Selected: {selected?.id ?? 'empty'} · slot {selectedSlot + 1}
+        {selected ? ` · ${selected.label} ×${selected.quantity} · ${selected.category}${selected.source ? ` · from ${selected.source}` : ''}` : ''}
+        {saveStatus ? ` · ${saveStatus}` : ''}
       </p>
-      <div aria-label="Hotbar slots" style={{ display: 'grid', gridTemplateColumns: 'repeat(9, 1fr)', gap: 4 }}>
-        {inventory.slice(0, HOTBAR_SIZE).map((item, i) => (
-          <button key={i} aria-label={`Inventory slot ${i + 1}${item ? `: ${item}` : ': empty'}`} title={item ?? 'empty'}
-            onClick={() => onSelectSlot(i)}
-            onContextMenu={e => { e.preventDefault(); onClearSlot(i) }}
-            draggable
-            onDragStart={e => e.dataTransfer.setData('text/plain', String(i))}
-            onDragOver={e => e.preventDefault()}
-            onDrop={e => { e.preventDefault(); onMoveSlot(Number(e.dataTransfer.getData('text/plain')), i) }}
-            style={{ ...btn(i === selectedSlot), fontSize: '1rem', padding: '0.35rem 0' }}>
-            {item ? FURNITURE_ICONS[item] : '·'}
-            <span style={{ display: 'block', fontSize: '0.6rem' }}>{i + 1}</span>
-          </button>
-        ))}
-      </div>
-      <p style={{ color: '#94a3b8', fontSize: '0.72rem', margin: '10px 0 4px' }}>
-        Available furniture (arrows move slots, Delete clears, 1–9 select; placing consumes the slot):
-      </p>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 8 }}>
-        {(Object.keys(FURNITURE_SPECS) as FurnitureType[]).map(type => (
-          <button key={type} onClick={() => onAssign(type)} title={type} aria-label={`Add ${type} to slot`}
-            style={btn(selected === type)}>
-            <div style={{ fontSize: '1.4rem' }}>{FURNITURE_ICONS[type]}</div>
-            <div style={{ fontSize: '0.7rem' }}>{type}</div>
-          </button>
-        ))}
-      </div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-        <button onClick={onPlace} style={btn(false)}>Place item (F)</button>
-        <button onClick={() => onClearSlot(selectedSlot)} style={btn(false)}>Clear slot</button>
+      {selected && Object.keys(selected.metadata).length > 0 && (
+        <p style={{ color: '#64748b', fontSize: '0.7rem', margin: '-4px 0 8px' }}>
+          {Object.entries(selected.metadata).slice(0, 3).map(([key, value]) => `${key}: ${value}`).join(' · ')}
+        </p>
+      )}
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 0.85fr) minmax(360px, 1.15fr)', gap: 12 }}>
+        <section aria-label="Item catalogue">
+          <input aria-label="Search items" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search items"
+            style={{ width: '100%', boxSizing: 'border-box', padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }} />
+          <select aria-label="Item category" value={category} onChange={e => setCategory(e.target.value as InventoryCategory | 'all')}
+            style={{ width: '100%', marginTop: 6, padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+            <option value="all">All categories</option>
+            {INVENTORY_CATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}
+          </select>
+          <div role="region" aria-label="Catalogue items" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 6, maxHeight: 260, overflow: 'auto', marginTop: 8 }}>
+            {entries.map(entry => (
+              <button key={entry.id} onClick={() => onAssign(entry.id)} title={entry.label} aria-label={`Add ${entry.id} to slot`}
+                aria-pressed={selected?.id === entry.id} style={btn(selected?.id === entry.id)}>
+                <div style={{ fontSize: '1.3rem' }}>{entry.icon}</div>
+                <div style={{ fontSize: '0.68rem' }}>{entry.label}</div>
+                <div style={{ fontSize: '0.6rem', color: '#64748b' }}>{entry.category}</div>
+              </button>
+            ))}
+            {entries.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem', gridColumn: '1 / -1' }}>No items match this filter.</p>}
+          </div>
+        </section>
+        <section aria-label="Owned items">
+          <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginBottom: 4 }}>
+            Hotbar (arrows move slots, Delete clears, 1–9 select; placing consumes one):
+          </div>
+          <div role="region" aria-label="Hotbar slots" style={{ display: 'grid', gridTemplateColumns: 'repeat(9, 1fr)', gap: 4 }}>
+            {inventory.slice(0, HOTBAR_SIZE).map((item, i) => (
+              <button key={i} aria-label={`Inventory slot ${i + 1}${item ? `: ${item.id}` : ': empty'}`} title={item ? `${item.label} ×${item.quantity}` : 'empty'}
+                onClick={() => onSelectSlot(i)}
+                onContextMenu={e => { e.preventDefault(); onClearSlot(i) }}
+                draggable
+                onDragStart={e => e.dataTransfer.setData('text/plain', `hotbar:${i}`)}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => {
+                  e.preventDefault()
+                  const { area, index } = readDrop(e)
+                  if (area === 'storage') onTransferToHotbar(index, i)
+                  else if (area === 'hotbar') onMoveSlot(index, i)
+                }}
+                style={{ ...btn(i === selectedSlot), position: 'relative', fontSize: '1rem', padding: '0.35rem 0' }}>
+                {item ? item.icon : '·'}
+                {item && item.quantity > 1 && <sup style={{ position: 'absolute', top: 0, right: 2, fontSize: '0.6rem' }}>×{item.quantity}</sup>}
+                <span style={{ display: 'block', fontSize: '0.6rem' }}>{i + 1}</span>
+              </button>
+            ))}
+          </div>
+          <div style={{ color: '#94a3b8', fontSize: '0.72rem', margin: '10px 0 4px' }}>
+            Storage ({storage.filter(Boolean).length}/{STORAGE_SIZE}):
+          </div>
+          <div role="region" aria-label="Storage slots" style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
+            {storage.slice(0, STORAGE_SIZE).map((item, i) => (
+              <button key={i} aria-label={`Storage slot ${i + 1}${item ? `: ${item.id}` : ': empty'}`} title={item ? `${item.label} ×${item.quantity}` : 'empty'}
+                onClick={() => setSelectedStorageSlot(i)}
+                onContextMenu={e => { e.preventDefault(); onClearStorageSlot(i) }}
+                draggable
+                onDragStart={e => e.dataTransfer.setData('text/plain', `storage:${i}`)}
+                onDragOver={e => e.preventDefault()}
+                onDrop={e => {
+                  e.preventDefault()
+                  const { area, index } = readDrop(e)
+                  if (area === 'hotbar') onTransferToStorage(index, i)
+                  else if (area === 'storage') onMoveStorageSlot(index, i)
+                }}
+                style={{ ...btn(i === selectedStorageSlot), position: 'relative', fontSize: '0.9rem', padding: '0.3rem 0' }}>
+                {item ? item.icon : '·'}
+                {item && item.quantity > 1 && <sup style={{ position: 'absolute', top: 0, right: 2, fontSize: '0.55rem' }}>×{item.quantity}</sup>}
+              </button>
+            ))}
+          </div>
+          <div style={{ display: 'flex', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+            <button onClick={() => onTransferToStorage(selectedSlot, selectedStorageSlot)} style={btn(false)} disabled={!selected}>Move to storage</button>
+            <button onClick={() => onTransferToHotbar(selectedStorageSlot, selectedSlot)} style={btn(false)} disabled={!stored}>Take from storage</button>
+            <button onClick={() => onRemoveOne(selectedSlot)} style={btn(false)} disabled={!selected}>Remove one</button>
+            <button onClick={() => onPlace()} style={btn(false)} disabled={!selected?.placeable}>Quick place (F)</button>
+            <button onClick={onBuild} style={btn(false)} disabled={!selected?.placeable}>Build preview (B)</button>
+            <button onClick={() => onClearSlot(selectedSlot)} style={btn(false)} disabled={!selected}>Clear slot</button>
+          </div>
+          {!selected && <p style={{ color: '#64748b', fontSize: '0.72rem', marginTop: 8 }}>Select a catalogue item to add it to the current slot.</p>}
+        </section>
       </div>
     </div>
   )

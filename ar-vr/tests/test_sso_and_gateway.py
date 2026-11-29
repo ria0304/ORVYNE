@@ -348,6 +348,31 @@ def test_furniture_save_updates_in_place_and_restore_is_private():
     assert client.get("/api/furniture/restore", headers=hb).json()["count"] == 0
 
 
+def test_inventory_state_is_user_scoped_and_normalized():
+    with Downstream():
+        _, _, ra = _register()
+        _, _, rb = _register()
+    ha, hb = _auth(ra.json()["access_token"]), _auth(rb.json()["access_token"])
+    assert client.get("/api/inventory/state", headers=ha).json()["saved"] is False
+    stack = {"id": "wya-garment", "label": "Linen coat", "icon": "👗", "category": "clothing",
+             "quantity": 3, "placeable": False, "source": "wya", "metadata": {"name": "Linen coat"}}
+    r = client.put("/api/inventory/state", headers=ha, json={
+        "slots": [stack, None],
+        "storage": [{**stack, "id": "material-wood", "quantity": 2}],
+    })
+    assert r.status_code == 200
+    state = TestClient(app).get("/api/inventory/state", headers=ha).json()
+    assert state["saved"] is True
+    assert len(state["slots"]) == 9 and len(state["storage"]) == 24
+    assert state["slots"][0]["id"] == "wya-garment" and state["slots"][0]["quantity"] == 3
+    assert state["slots"][0]["metadata"] == {"name": "Linen coat"}
+    assert state["storage"][0]["id"] == "material-wood"
+    assert client.get("/api/inventory/state", headers=hb).json()["saved"] is False
+    assert client.put("/api/inventory/state", headers=ha, json={
+        "slots": [{**stack, "quantity": 0}],
+    }).status_code == 422
+
+
 def test_scale_from_longest_wall_uses_the_longest_wall():
     sent = {}
 

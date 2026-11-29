@@ -1,10 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { api, ApiError } from '../lib/api'
+import {
+  placementCandidateAt, placementCandidateFromPlayer, rotatePlacement,
+  type PlacementCandidate, type PlacementMode,
+} from '../lib/building'
 import { expressionForHour, type Weather } from '../lib/environment'
+import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE } from '../lib/inventory'
 import { useLunaController } from '../hooks/useLunaController'
 import {
-  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, restingY, stationForFurniture,
+  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, stationForFurniture,
   type FurnitureItem, type FurnitureType,
 } from '../lib/furniture'
 import { createPlayer, defaultOptions } from '../lib/player'
@@ -42,6 +47,11 @@ import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationP
 import type { Notify } from '../hooks/useToast'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+const newFurnitureId = () => {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return `user-${crypto.randomUUID()}`
+  return `user-${Date.now()}-${Math.random().toString(36).slice(2)}`
+}
 
 interface JewelleryDesignParams {
   jewelry_type: string
@@ -210,6 +220,11 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [furniture, setFurniture] = useState<FurnitureItem[]>([])
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
+  const [inventorySaveStatus, setInventorySaveStatus] = useState('Saved locally')
+  const [placementMode, setPlacementMode] = useState<PlacementMode | null>(null)
+  const [placementRotation, setPlacementRotation] = useState(0)
+  const [placementStatus, setPlacementStatus] = useState<string | null>(null)
+  const [undoAvailable, setUndoAvailable] = useState(false)
   const [meshUrl, setMeshUrl] = useState<string | undefined>(undefined)
   const [jewelleryDesign, setJewelleryDesign] = useState<JewelleryDesignParams | null>(null)
   const [velarisForm, setVelarisForm] = useState<VelarisFormValues>({
@@ -245,6 +260,15 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const modelRef = useRef<THREE.Object3D | null>(null)
   const furnitureRef = useRef<FurnitureItem[]>([])
   const furnitureBusyRef = useRef(false)
+  const placementCandidateRef = useRef<PlacementCandidate | null>(null)
+  const undoRef = useRef<{
+    id: string
+    type: FurnitureType
+    roomId: string
+    position: [number, number, number]
+    rotationY: number
+    slot: number
+  } | null>(null)
   const roomsRef = useRef<SpatialRoom[]>([])
   const portalsRef = useRef<Portal[]>([])
   const currentRoomRef = useRef<string | null>(null)
@@ -523,6 +547,36 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       return []
     }
   }, [])
+
+  const inventoryLoadStartedRef = useRef(false)
+  useEffect(() => {
+    if (inventoryLoadStartedRef.current) return
+    inventoryLoadStartedRef.current = true
+    api<{ saved?: boolean; slots?: unknown; storage?: unknown }>('/api/inventory/state')
+      .then(data => {
+        if (data?.saved) hud.replaceInventory(data.slots, data.storage)
+        else hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
+        setInventorySaveStatus('Saved')
+      })
+      .catch(() => {
+        hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
+        setInventorySaveStatus('Using local inventory')
+      })
+  }, [hud.replaceInventory])
+
+  useEffect(() => {
+    if (!hud.inventoryLoaded) return
+    setInventorySaveStatus('Saving…')
+    const timer = window.setTimeout(() => {
+      api('/api/inventory/state', {
+        method: 'PUT',
+        body: JSON.stringify({ slots: hud.inventory, storage: hud.storage }),
+      })
+        .then(() => setInventorySaveStatus('Saved'))
+        .catch(() => setInventorySaveStatus('Not saved'))
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [hud.inventory, hud.storage, hud.inventoryLoaded])
 
   const installHome = useCallback((
     next: THREE.Object3D,
@@ -1001,7 +1055,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     if (item.id.startsWith('user-')) {
       setSelectedFurnitureId(prev => (prev === item.id ? null : item.id))
       const wasSelected = selectedFurnitureId === item.id
-      toast(wasSelected ? 'Deselected' : `Selected ${item.type}${item.rotatable ? ' — press R to rotate or Delete to remove' : ' — press Delete to remove'}`)
+      toast(wasSelected ? 'Deselected' : `Selected ${item.type} — press R to rotate, B to move or Delete to remove`)
       return
     }
     switch (item.type) {
@@ -1045,12 +1099,118 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     else interactWithFurniture(item)
   }
 
+  const candidateFor = (mode: PlacementMode, rotation: number) => placementCandidateFromPlayer(
+    playerRef.current,
+    mode,
+    rotation,
+    roomsRef.current,
+    colliders,
+    portalsRef.current,
+    furnitureRef.current,
+  )
+
+  const endPlacement = () => {
+    placementCandidateRef.current = null
+    setPlacementMode(null)
+    setPlacementStatus(null)
+  }
+
+  const beginPlacement = (slot = hud.selectedSlot) => {
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
+    const stack = hud.inventory[slot]
+    if (!stack) return toast('Empty slot')
+    const type = placeableFurnitureType(stack)
+    if (!type) return toast('This item cannot be placed')
+    setSelectedFurnitureId(null)
+    setPlacementRotation(playerRef.current.yaw)
+    setPlacementMode({ kind: 'new', type, slot })
+    setPlacementStatus('Choose a valid spot')
+    hud.closePanel()
+    toast(`Placing ${type} — move to aim, R rotate, F confirm, Esc cancel`)
+  }
+
+  const beginMoveSelected = () => {
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
+    const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
+    if (!item) return beginPlacement()
+    if (!item.id.startsWith('user-')) return toast('Only furniture you placed can be moved')
+    setPlacementRotation(item.mesh.rotation.y)
+    setPlacementMode({ kind: 'move', type: item.type, itemId: item.id })
+    setPlacementStatus('Choose a valid spot')
+    hud.closePanel()
+    toast(`Moving ${item.type} — R rotate, F confirm, Esc cancel`)
+  }
+
   const rotateSelected = () => {
+    if (placementMode) {
+      setPlacementRotation(prev => rotatePlacement(prev))
+      return
+    }
     const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
     if (!item) return toast('Select a lamp or table with E first')
     if (!item.rotatable) return toast('This item cannot be rotated')
-    item.mesh.rotation.y += Math.PI / 4
+    item.mesh.rotation.y = rotatePlacement(item.mesh.rotation.y)
     if (item.id.startsWith('user-')) void saveFurnitureItem(item)
+  }
+
+  const commitPlacement = async () => {
+    if (!placementMode) return placeSelectedSlot()
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
+    const candidate = candidateFor(placementMode, placementRotation)
+    if (!candidate.valid) return toast(candidate.reason ?? 'Invalid placement')
+    furnitureBusyRef.current = true
+    try {
+      if (placementMode.kind === 'new') {
+        const slot = placementMode.slot ?? hud.selectedSlot
+        const stack = hud.inventory[slot]
+        const type = placeableFurnitureType(stack)
+        if (!type || stack?.id !== placementMode.type) {
+          toast('The selected hotbar slot changed')
+          return
+        }
+        const item = createFurniture(type, candidate.position, candidate.roomId, newFurnitureId())
+        item.mesh.rotation.y = candidate.rotationY
+        furnitureRef.current = [...furnitureRef.current, item]
+        setFurniture(furnitureRef.current)
+        if (!await saveFurnitureItem(item)) {
+          furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
+          setFurniture(furnitureRef.current)
+          return
+        }
+        hud.consumeSlot(slot)
+        toast(`Placed ${type}`)
+        endPlacement()
+      } else {
+        const item = furnitureRef.current.find(f => f.id === placementMode.itemId)
+        if (!item) {
+          toast('That object is no longer in the room')
+          return
+        }
+        const previous = {
+          position: item.mesh.position.clone(),
+          rotationY: item.mesh.rotation.y,
+          roomId: item.roomId,
+        }
+        item.mesh.position.set(...candidate.position)
+        item.mesh.rotation.y = candidate.rotationY
+        item.roomId = candidate.roomId
+        furnitureRef.current = [...furnitureRef.current]
+        setFurniture(furnitureRef.current)
+        if (!await saveFurnitureItem(item)) {
+          item.mesh.position.copy(previous.position)
+          item.mesh.rotation.y = previous.rotationY
+          item.roomId = previous.roomId
+          furnitureRef.current = [...furnitureRef.current]
+          setFurniture(furnitureRef.current)
+          return
+        }
+        toast(`Moved ${item.type}`)
+        setSelectedFurnitureId(item.id)
+        endPlacement()
+      }
+    } finally {
+      furnitureBusyRef.current = false
+    }
   }
 
   const removeSelected = async () => {
@@ -1058,17 +1218,28 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
     if (!item) return toast('Select furniture with E first')
     if (!item.id.startsWith('user-')) return toast('Only furniture you placed can be removed')
-    if (!hud.inventory.includes(null)) return toast('Inventory full — free a slot before removing furniture')
+    if (!hud.inventory.some(stack => stack === null || stack.id === item.type)) {
+      return toast('Inventory full — free a slot before removing furniture')
+    }
     furnitureBusyRef.current = true
     try {
       await api('/api/furniture/delete', {
         method: 'POST',
         body: JSON.stringify({ furniture_id: item.id }),
       })
+      const slot = hud.returnItemToInventory(createInventoryItem(item.type))
+      undoRef.current = {
+        id: item.id,
+        type: item.type,
+        roomId: item.roomId,
+        position: [item.mesh.position.x, item.mesh.position.y, item.mesh.position.z],
+        rotationY: item.mesh.rotation.y,
+        slot,
+      }
+      setUndoAvailable(true)
       furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
       setFurniture(furnitureRef.current)
       setSelectedFurnitureId(null)
-      hud.returnItemToInventory(item.type)
       toast(`Removed ${item.type}`)
     } catch (e) {
       toast(`Furniture could not be removed: ${errText(e)}`)
@@ -1077,20 +1248,81 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
+  const undoRemoval = async () => {
+    const snapshot = undoRef.current
+    if (!snapshot || furnitureBusyRef.current) return
+    if (furnitureRef.current.some(f => f.id === snapshot.id)) return
+    const slot = hud.inventory[snapshot.slot]?.id === snapshot.type
+      ? snapshot.slot
+      : hud.inventory.findIndex(entry => entry?.id === snapshot.type)
+    if (slot === -1) return toast('No returned item is available to undo this removal')
+    furnitureBusyRef.current = true
+    const item = createFurniture(snapshot.type, snapshot.position, snapshot.roomId, snapshot.id)
+    item.mesh.rotation.y = snapshot.rotationY
+    try {
+      furnitureRef.current = [...furnitureRef.current, item]
+      setFurniture(furnitureRef.current)
+      if (!await saveFurnitureItem(item)) {
+        furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
+        setFurniture(furnitureRef.current)
+        return
+      }
+      hud.consumeSlot(slot)
+      undoRef.current = null
+      setUndoAvailable(false)
+      setSelectedFurnitureId(item.id)
+      toast(`Restored ${item.type}`)
+    } finally {
+      furnitureBusyRef.current = false
+    }
+  }
+
+  const duplicateSelected = async () => {
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
+    const selected = furnitureRef.current.find(f => f.id === selectedFurnitureId)
+    if (!selected || !selected.id.startsWith('user-')) return toast('Select furniture you placed first')
+    const offsets: [number, number][] = [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5], [2.5, 0], [-2.5, 0]]
+    const candidate = offsets
+      .map(([dx, dz]) => placementCandidateAt(
+        selected.type,
+        selected.mesh.position.x + dx,
+        selected.mesh.position.z + dz,
+        selected.mesh.rotation.y,
+        roomsRef.current,
+        colliders,
+        portalsRef.current,
+        furnitureRef.current,
+      ))
+      .find(option => option.valid)
+    if (!candidate) return toast('No clear spot nearby for a duplicate')
+    furnitureBusyRef.current = true
+    const item = createFurniture(selected.type, candidate.position, candidate.roomId, newFurnitureId())
+    item.mesh.rotation.y = candidate.rotationY
+    try {
+      furnitureRef.current = [...furnitureRef.current, item]
+      setFurniture(furnitureRef.current)
+      if (!await saveFurnitureItem(item)) {
+        furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
+        setFurniture(furnitureRef.current)
+        return
+      }
+      setSelectedFurnitureId(item.id)
+      toast(`Duplicated ${item.type}`)
+    } finally {
+      furnitureBusyRef.current = false
+    }
+  }
+
   const placeSelectedSlot = async () => {
     if (furnitureBusyRef.current) return toast('Furniture update in progress')
-    const type = hud.inventory[hud.selectedSlot]
-    if (!type) return toast('Empty slot')
-    const p = playerRef.current
-    const ahead = new THREE.Vector3(0, 0, -2).applyAxisAngle(new THREE.Vector3(0, 1, 0), p.yaw)
-    const x = p.position.x + ahead.x
-    const z = p.position.z + ahead.z
-    const roomId = roomAtPolygon(roomsRef.current, x, z, currentRoomRef.current)?.room_id ?? 'free'
-    const unique = typeof crypto !== 'undefined' && 'randomUUID' in crypto
-      ? crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    const item = createFurniture(type, [x, restingY(type), z], roomId, `user-${unique}`)
-    item.mesh.rotation.y = p.yaw
+    const stack = hud.inventory[hud.selectedSlot]
+    if (!stack) return toast('Empty slot')
+    const type = placeableFurnitureType(stack)
+    if (!type) return toast('This item cannot be placed')
+    const candidate = candidateFor({ kind: 'new', type, slot: hud.selectedSlot }, playerRef.current.yaw)
+    if (!candidate.valid) return toast(candidate.reason ?? 'Invalid placement')
+    const item = createFurniture(type, candidate.position, candidate.roomId, newFurnitureId())
+    item.mesh.rotation.y = candidate.rotationY
     const slot = hud.selectedSlot
     furnitureBusyRef.current = true
     furnitureRef.current = [...furnitureRef.current, item]
@@ -1101,7 +1333,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         setFurniture(furnitureRef.current)
         return
       }
-      hud.clearSlot(slot)
+      hud.consumeSlot(slot)
       toast(`Placed ${type}`)
     } finally {
       furnitureBusyRef.current = false
@@ -1109,6 +1341,11 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   }
 
   const handleEscape = () => {
+    if (placementMode) {
+      endPlacement()
+      toast('Placement cancelled')
+      return
+    }
     if (hud.activeStation) hud.closeStation()
     else if (hud.panel) hud.closePanel()
     else if (hud.isPaused) hud.resume()
@@ -1118,7 +1355,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const inputRef = usePlayerControls(mode === 'walk', {
     onInteract: interact,
     onRotate: rotateSelected,
-    onPlace: placeSelectedSlot,
+    onPlace: commitPlacement,
+    onBuild: beginMoveSelected,
     onRemove: removeSelected,
     onTogglePerspective: () => setPerspective(p => (p === 'first' ? 'third' : 'first')),
     onHotbar: !hud.isBlocked || hud.panel === 'inventory' ? hud.setSelectedSlot : undefined,
@@ -1203,6 +1441,14 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             lookSensitivity={lookSensitivity}
             colliders={colliders}
             portals={portals}
+            rooms={rooms}
+            placementMode={placementMode}
+            placementRotation={placementRotation}
+            onPlacementCandidate={candidate => {
+              placementCandidateRef.current = candidate
+              const status = candidate.valid ? 'Valid position — press F to confirm' : `Invalid: ${candidate.reason ?? 'position'}`
+              setPlacementStatus(prev => (prev === status ? prev : status))
+            }}
             onPortalCrossing={handlePortalCrossing}
             weather={weather}
             lunaExpression={lunaState.currentExpression}
@@ -1217,10 +1463,27 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             onPickFurniture={pickFurniture}
           />
         )}
+        {placementMode && placementStatus && (
+          <div role="status" aria-label="Placement status" style={{ position: 'absolute', top: 48, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.9)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.75rem', pointerEvents: 'none' }}>
+            {placementStatus}
+          </div>
+        )}
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
             {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} />}
+            {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (
+              <div role="group" aria-label="Furniture editing" style={{ position: 'absolute', bottom: 64, right: 12, display: 'flex', gap: 6, zIndex: 12 }}>
+                <button type="button" onClick={beginMoveSelected} style={chip(false)}>Move (B)</button>
+                <button type="button" onClick={() => void duplicateSelected()} style={chip(false)}>Duplicate</button>
+                <button type="button" onClick={() => void removeSelected()} style={chip(false)}>Remove</button>
+              </div>
+            )}
+            {!hud.isBlocked && !placementMode && undoAvailable && (
+              <button type="button" onClick={() => void undoRemoval()} aria-label="Undo furniture removal" style={{ ...chip(false), position: 'absolute', bottom: 104, right: 12, zIndex: 12 }}>
+                Undo removal
+              </button>
+            )}
             <Hotbar
               selectedSlot={hud.selectedSlot}
               setSelectedSlot={hud.setSelectedSlot}
@@ -1242,12 +1505,20 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
               <InventoryPanel
                 selectedSlot={hud.selectedSlot}
                 inventory={hud.inventory}
+                storage={hud.storage}
                 onAssign={hud.assignToSlot}
                 onSelectSlot={hud.setSelectedSlot}
                 onClearSlot={hud.clearSlot}
+                onClearStorageSlot={hud.clearStorageSlot}
+                onRemoveOne={hud.removeOne}
                 onMoveSlot={hud.moveSlot}
+                onMoveStorageSlot={hud.moveStorageSlot}
+                onTransferToStorage={hud.transferToStorage}
+                onTransferToHotbar={hud.transferToHotbar}
                 onPlace={placeSelectedSlot}
+                onBuild={() => beginPlacement()}
                 onClose={hud.closePanel}
+                saveStatus={inventorySaveStatus}
               />
             )}
             {hud.panel === 'luna' && (
@@ -1315,8 +1586,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
       {mode === 'walk' && (
         <p style={small}>
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·
-          R rotate selected · F place hotbar item · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna ·
-          F3 coordinates · V/F5 perspective · Escape pause
+          B build/edit preview · R rotate · F confirm or quick place · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna ·
+          F3 coordinates · V/F5 perspective · Escape cancel or pause
         </p>
       )}
 

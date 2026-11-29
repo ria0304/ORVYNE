@@ -1,4 +1,5 @@
 import { FURNITURE_ICONS, FURNITURE_SPECS, type FurnitureType } from './furniture'
+import { RESOURCE_DEFINITIONS } from './crafting'
 
 export const HOTBAR_SIZE = 9
 export const STORAGE_SIZE = 24
@@ -17,7 +18,7 @@ export interface InventoryItem {
   category: InventoryCategory
   quantity: number
   placeable: boolean
-  source: 'batisse' | 'wya' | 'tryon' | 'velaris' | null
+  source: 'batisse' | 'wya' | 'tryon' | 'velaris' | 'gathered' | 'crafted' | null
   metadata: Record<string, string>
 }
 
@@ -48,8 +49,16 @@ const EXTRA_CATALOG: Record<string, CatalogEntry> = {
   'collectible-token': { label: 'Collectible', icon: '🏅', category: 'collectibles', placeable: false, source: null },
 }
 
+const RESOURCE_CATALOG: Record<string, CatalogEntry> = Object.fromEntries(
+  Object.values(RESOURCE_DEFINITIONS).map(resource => [
+    `resource-${resource.id}`,
+    { label: resource.name, icon: resource.icon, category: 'materials' as InventoryCategory, placeable: false, source: 'gathered' as const },
+  ]),
+)
+
 const catalog: Record<string, CatalogEntry> = {
   ...EXTRA_CATALOG,
+  ...RESOURCE_CATALOG,
 }
 
 for (const type of Object.keys(FURNITURE_SPECS) as FurnitureType[]) {
@@ -67,7 +76,12 @@ export const catalogItems = () => Object.entries(catalog)
   .map(([id, entry]) => ({ id, ...entry }))
   .sort((a, b) => a.label.localeCompare(b.label))
 
-export function createInventoryItem(id: string, quantity = 1, metadata: Record<string, unknown> = {}): InventoryItem {
+export function createInventoryItem(
+  id: string,
+  quantity = 1,
+  metadata: Record<string, unknown> = {},
+  source?: InventoryItem['source'],
+): InventoryItem {
   const entry = catalog[id] ?? {
     label: id,
     icon: '▢',
@@ -86,7 +100,7 @@ export function createInventoryItem(id: string, quantity = 1, metadata: Record<s
     category: entry.category,
     quantity: Math.max(1, Math.min(999, Math.floor(quantity) || 1)),
     placeable: entry.placeable,
-    source: entry.source,
+    source: source ?? entry.source,
     metadata: cleaned,
   }
 }
@@ -109,10 +123,15 @@ export function normalizeInventorySlots(raw: unknown, size: number): InventorySl
     const id = String(value.id ?? '').trim()
     if (!id) return
     const quantity = Number(value.quantity)
+    const rawSource = value.source
+    const source = ['batisse', 'wya', 'tryon', 'velaris', 'gathered', 'crafted'].includes(String(rawSource))
+      ? String(rawSource) as InventoryItem['source']
+      : undefined
     slots[index] = createInventoryItem(
       id,
       Number.isFinite(quantity) ? quantity : 1,
       typeof value.metadata === 'object' && value.metadata ? value.metadata as Record<string, unknown> : {},
+      source,
     )
   })
   return slots

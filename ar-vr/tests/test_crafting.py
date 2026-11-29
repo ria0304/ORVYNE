@@ -1,0 +1,374 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, config, crafting_service, database, main
+from app.main import app
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'crafting.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    monkeypatch.setattr(config, "GARMENTS_DIR", str(tmp_path / "garments"), raising=True)
+    crafting_service._RATE_LIMITS.clear()
+    crafting_service._LOCKS.clear()
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def headers(user_id: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def place_player(client, user_id: str, x: float = 0.0, z: float = 0.0) -> None:
+    response = client.put(
+        "/api/navigation/state",
+        headers=headers(user_id),
+        json={"position": {"x": x, "y": 1.6, "z": z}},
+    )
+    assert response.status_code == 200, response.text
+
+
+def sync_nodes(client, user_id: str, nodes: list[dict]) -> None:
+    response = client.post("/api/crafting/nodes/sync", headers=headers(user_id), json={"nodes": nodes})
+    assert response.status_code == 200, response.text
+
+
+def sync_stations(client, user_id: str, stations: list[dict]) -> None:
+    response = client.post("/api/crafting/stations/sync", headers=headers(user_id), json={"stations": stations})
+    assert response.status_code == 200, response.text
+
+
+def seed_progression(client, user_id: str, tag: str) -> None:
+    nodes = [
+        {"node_id": f"{tag}-wood", "resource_id": "wood", "position_x": 0, "position_y": 0, "position_z": 0},
+        {"node_id": f"{tag}-fabric", "resource_id": "fabric", "position_x": 0, "position_y": 0, "position_z": 0},
+        {"node_id": f"{tag}-herb", "resource_id": "herb", "position_x": 0, "position_y": 0, "position_z": 0},
+        {"node_id": f"{tag}-stone", "resource_id": "stone", "position_x": 0, "position_y": 0, "position_z": 0},
+    ]
+    sync_nodes(client, user_id, nodes)
+    for index, node in enumerate(nodes):
+        response = client.post(
+            "/api/crafting/collect",
+            headers=headers(user_id),
+            json={"node_id": node["node_id"], "request_id": f"{tag}-seed-{index}", "quantity": 3},
+        )
+        assert response.status_code == 200, response.text
+
+
+def test_catalog_and_state_are_personal_and_additive(isolated_client):
+    client = isolated_client
+    user = "catalog-user"
+    state = client.get("/api/crafting/state", headers=headers(user))
+    assert state.status_code == 200, state.text
+    body = state.json()
+    assert body["progression"]["level"] == 1
+    assert {resource["id"] for resource in body["catalog"]["resources"]} >= {"wood", "fabric", "crystal"}
+    assert {recipe["id"] for recipe in body["catalog"]["recipes"]} >= {"woven-rug", "workbench"}
+    assert body["catalog"]["recipes"][0]["inputs"]
+    assert body["nodes"] == []
+    assert body["jobs"] == []
+
+    other = client.get("/api/crafting/state", headers=headers("other-user")).json()
+    assert other["progression"] == body["progression"]
+
+
+def test_collection_is_server_validated_idempotent_and_persistent(isolated_client):
+    client = isolated_client
+    user = "collector"
+    place_player(client, user)
+    sync_nodes(
+        client,
+        user,
+        [
+            {
+                "node_id": "kitchen-wood",
+                "resource_id": "wood",
+                "room_id": "kitchen",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+
+    first = client.post(
+        "/api/crafting/collect",
+        headers=headers(user),
+        json={"node_id": "kitchen-wood", "request_id": "collect-0001", "quantity": 3},
+    )
+    assert first.status_code == 200, first.text
+    collected = first.json()
+    assert collected["replayed"] is False
+    assert collected["quantity"] == 2
+    assert collected["item_id"] == "resource-wood"
+    assert collected["inventory"]["slots"][0]["quantity"] == 2
+    assert collected["progression"]["resources_collected"] == 2
+    assert collected["progression"]["xp"] == 2
+    assert collected["node"]["available"] is False
+
+    replay = client.post(
+        "/api/crafting/collect",
+        headers=headers(user),
+        json={"node_id": "kitchen-wood", "request_id": "collect-0001", "quantity": 3},
+    )
+    assert replay.status_code == 200, replay.text
+    replayed = replay.json()
+    assert replayed["replayed"] is True
+    assert replayed["inventory"]["slots"][0]["quantity"] == 2
+
+    cooldown = client.post(
+        "/api/crafting/collect",
+        headers=headers(user),
+        json={"node_id": "kitchen-wood", "request_id": "collect-0002", "quantity": 1},
+    )
+    assert cooldown.status_code == 409
+
+    far = client.post(
+        "/api/crafting/collect",
+        headers=headers(user),
+        json={"node_id": "kitchen-wood", "request_id": "collect-far", "quantity": 1},
+    )
+    assert far.status_code == 409
+
+    db = database.get_db_session()
+    try:
+        row = db.query(database.ResourceNodeState).filter_by(user_id=user).one()
+        row.ready_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+        db.commit()
+    finally:
+        db.close()
+
+    after = client.post(
+        "/api/crafting/collect",
+        headers=headers(user),
+        json={"node_id": "kitchen-wood", "request_id": "collect-0003", "quantity": 1},
+    )
+    assert after.status_code == 200, after.text
+    assert after.json()["inventory"]["slots"][0]["quantity"] == 3
+
+    reloaded = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert reloaded["progression"]["resources_collected"] == 3
+    assert reloaded["nodes"][0]["generation"] == 2
+
+
+def test_concurrent_duplicate_collection_applies_once(isolated_client):
+    client = isolated_client
+    user = "concurrent-collector"
+    place_player(client, user)
+    sync_nodes(
+        client,
+        user,
+        [
+            {
+                "node_id": "stone-node",
+                "resource_id": "stone",
+                "room_id": "balcony",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+
+    body = {"node_id": "stone-node", "request_id": "concurrent-collect", "quantity": 2}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(pool.map(lambda _: client.post("/api/crafting/collect", headers=headers(user), json=body), range(2)))
+
+    assert all(response.status_code == 200 for response in responses), [response.text for response in responses]
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert state["progression"]["resources_collected"] == 2
+    assert state["inventory"]["slots"][0]["quantity"] == 2
+    assert sum(1 for node in state["nodes"] if node["generation"] == 1) == 1
+
+
+def test_crafting_consumes_inputs_completes_refunds_and_is_idempotent(isolated_client):
+    client = isolated_client
+    user = "crafter"
+    place_player(client, user)
+    seed_progression(client, user, "crafter")
+    sync_stations(
+        client,
+        user,
+        [
+            {
+                "station_id": "kitchen-workbench",
+                "station": "workbench",
+                "room_id": "kitchen",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+    inventory = client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood", "quantity": 6, "source": "gathered"},
+                {"id": "resource-fabric", "quantity": 5, "source": "gathered"},
+            ],
+            "storage": [],
+        },
+    )
+    assert inventory.status_code == 200, inventory.text
+
+    locked = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "workbench", "station_id": "kitchen-workbench", "request_id": "craft-locked"},
+    )
+    assert locked.status_code == 409
+
+    started = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "woven-rug", "station_id": "kitchen-workbench", "request_id": "craft-0001"},
+    )
+    assert started.status_code == 200, started.text
+    job = started.json()["job"]
+    assert job["status"] == "running"
+    assert job["seconds_remaining"] > 0
+
+    replay_start = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "woven-rug", "station_id": "kitchen-workbench", "request_id": "craft-0001"},
+    )
+    assert replay_start.json()["job"]["job_id"] == job["job_id"]
+
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    slots = {entry["id"]: entry["quantity"] for entry in state["inventory"]["slots"] if entry}
+    assert slots == {"resource-wood": 4, "resource-fabric": 2}
+
+    early = client.post(
+        "/api/crafting/craft/complete",
+        headers=headers(user),
+        json={"job_id": job["job_id"], "request_id": "complete-early"},
+    )
+    assert early.status_code == 409
+
+    db = database.get_db_session()
+    try:
+        row = db.query(database.CraftingJob).filter_by(user_id=user, job_id=job["job_id"]).one()
+        row.ready_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+        db.commit()
+    finally:
+        db.close()
+
+    completed = client.post(
+        "/api/crafting/craft/complete",
+        headers=headers(user),
+        json={"job_id": job["job_id"], "request_id": "complete-0001"},
+    )
+    assert completed.status_code == 200, completed.text
+    finished = completed.json()
+    assert finished["job"]["status"] == "completed"
+    assert finished["progression"]["items_crafted"] == 1
+    assert any(entry and entry["id"] == "rug" for entry in finished["inventory"]["slots"])
+
+    replay_complete = client.post(
+        "/api/crafting/craft/complete",
+        headers=headers(user),
+        json={"job_id": job["job_id"], "request_id": "complete-0001"},
+    )
+    assert replay_complete.json()["replayed"] is True
+    after_replay = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert after_replay["progression"]["items_crafted"] == 1
+    assert sum(entry["quantity"] for entry in after_replay["inventory"]["slots"] if entry and entry["id"] == "rug") == 1
+
+
+def test_cancelling_running_job_refunds_inputs(isolated_client):
+    client = isolated_client
+    user = "canceller"
+    place_player(client, user)
+    seed_progression(client, user, "canceller")
+    sync_stations(
+        client,
+        user,
+        [
+            {
+                "station_id": "home-workshop",
+                "station": "decorative workshop",
+                "room_id": "living",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+    inventory = client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood", "quantity": 4, "source": "gathered"},
+                {"id": "resource-clay", "quantity": 2, "source": "gathered"},
+            ],
+            "storage": [],
+        },
+    )
+    assert inventory.status_code == 200, inventory.text
+    started = client.post(
+        "/api/crafting/craft",
+        headers=headers(user),
+        json={"recipe_id": "garden-planter", "station_id": "home-workshop", "request_id": "craft-cancel"},
+    )
+    assert started.status_code == 200, started.text
+    cancelled = client.post(
+        "/api/crafting/craft/cancel",
+        headers=headers(user),
+        json={"job_id": started.json()["job"]["job_id"], "request_id": "cancel-0001"},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["refunded"] is True
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    slots = {entry["id"]: entry["quantity"] for entry in state["inventory"]["slots"] if entry}
+    assert slots == {"resource-wood": 4, "resource-clay": 2}
+
+
+def test_invalid_resources_stations_and_distances_are_rejected(isolated_client):
+    client = isolated_client
+    user = "validator"
+    place_player(client, user, x=20, z=20)
+    invalid_resource = client.post(
+        "/api/crafting/nodes/sync",
+        headers=headers(user),
+        json={"nodes": [{"node_id": "bad", "resource_id": "dragon-fire", "position_x": 0, "position_z": 0}]},
+    )
+    assert invalid_resource.status_code == 422
+    sync_nodes(
+        client,
+        user,
+        [{"node_id": "far-node", "resource_id": "wood", "position_x": 0, "position_y": 0, "position_z": 0}],
+    )
+    far = client.post(
+        "/api/crafting/collect",
+        headers=headers(user),
+        json={"node_id": "far-node", "request_id": "far-collect", "quantity": 1},
+    )
+    assert far.status_code == 409
+    invalid_station = client.post(
+        "/api/crafting/stations/sync",
+        headers=headers(user),
+        json={"stations": [{"station_id": "bad-station", "station": "magic-portal", "position_x": 0, "position_z": 0}]},
+    )
+    assert invalid_station.status_code == 422

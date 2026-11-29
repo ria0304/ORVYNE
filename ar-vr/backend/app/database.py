@@ -410,6 +410,95 @@ class ActivityEvents(Base):
     __table_args__ = (Index("ux_activity_event_user_id", "user_id", "event_id", unique=True),)
 
 
+class ResourceNodeState(Base):
+    __tablename__ = "resource_node_state"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    node_id = Column(String(120), nullable=False)
+    resource_id = Column(String(64), nullable=False)
+    room_id = Column(String(120), nullable=False, default="free")
+    pos_x = Column(Float, nullable=False)
+    pos_y = Column(Float, nullable=False, default=0.0)
+    pos_z = Column(Float, nullable=False)
+    ready_at = Column(DateTime(timezone=True), nullable=True)
+    generation = Column(Integer, nullable=False, default=0)
+    last_request_id = Column(String(120), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_resource_node_user_node", "user_id", "node_id", unique=True),)
+
+
+class ResourceCollectionLog(Base):
+    __tablename__ = "resource_collection_log"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    request_id = Column(String(120), nullable=False)
+    node_id = Column(String(120), nullable=False)
+    resource_id = Column(String(64), nullable=False)
+    quantity = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_resource_collection_user_request", "user_id", "request_id", unique=True),)
+
+
+class CraftingStationState(Base):
+    __tablename__ = "crafting_station_state"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    station_id = Column(String(120), nullable=False)
+    station = Column(String(64), nullable=False)
+    room_id = Column(String(120), nullable=False, default="free")
+    pos_x = Column(Float, nullable=False)
+    pos_y = Column(Float, nullable=False, default=0.0)
+    pos_z = Column(Float, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_crafting_station_user_id", "user_id", "station_id", unique=True),)
+
+
+class CraftingProgress(Base):
+    __tablename__ = "crafting_progress"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    resources_collected = Column(Integer, nullable=False, default=0)
+    items_crafted = Column(Integer, nullable=False, default=0)
+    xp = Column(Integer, nullable=False, default=0)
+    level = Column(Integer, nullable=False, default=1)
+    recipes_discovered = Column(JSON, nullable=False, default=list)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class CraftingJob(Base):
+    __tablename__ = "crafting_job"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    job_id = Column(String(120), nullable=False)
+    request_id = Column(String(120), nullable=False)
+    recipe_id = Column(String(64), nullable=False)
+    station_id = Column(String(120), nullable=False)
+    status = Column(String(24), nullable=False, default="running")
+    output_item_id = Column(String(120), nullable=False)
+    output_quantity = Column(Integer, nullable=False, default=1)
+    inputs = Column(JSON, nullable=False, default=dict)
+    started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    ready_at = Column(DateTime(timezone=True), nullable=False)
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    completion_request_id = Column(String(120), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_crafting_job_user_job", "user_id", "job_id", unique=True),
+        Index("ux_crafting_job_user_request", "user_id", "request_id", unique=True),
+    )
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False

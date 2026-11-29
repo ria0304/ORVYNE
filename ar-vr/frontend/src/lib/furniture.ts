@@ -3,6 +3,7 @@ import * as THREE from 'three'
 export type FurnitureType =
   | 'sofa' | 'coffee table' | 'bed' | 'nightstand' | 'counter' | 'vanity' | 'wardrobe'
   | 'fitting-room' | 'lamp' | 'plant' | 'rug' | 'table' | 'painting' | 'display case'
+  | 'workbench' | 'decorative workshop'
 
 export interface FurnitureItem {
   id: string
@@ -12,7 +13,7 @@ export interface FurnitureItem {
   rotatable: boolean
 }
 
-export type StationKind = 'wardrobe' | 'fitting-room' | 'display case'
+export type StationKind = 'wardrobe' | 'fitting-room' | 'display case' | 'workbench' | 'decorative workshop'
 
 export interface StationInfo {
   kind: StationKind
@@ -29,6 +30,14 @@ export const STATION_DEFINITIONS: Record<StationKind, StationInfo> = {
   wardrobe: { kind: 'wardrobe', label: 'WYA Wardrobe' },
   'fitting-room': { kind: 'fitting-room', label: 'TryOn Fitting Room' },
   'display case': { kind: 'display case', label: 'VELARIS Jewellery Display' },
+  workbench: { kind: 'workbench', label: 'Crafting Workbench' },
+  'decorative workshop': { kind: 'decorative workshop', label: 'Decorative Workshop' },
+}
+
+export const CRAFTING_STATION_KINDS: StationKind[] = ['workbench', 'decorative workshop']
+
+export function isCraftingStationType(type: FurnitureType): boolean {
+  return CRAFTING_STATION_KINDS.includes(type as StationKind)
 }
 
 export function stationForFurniture(item: FurnitureItem): StationInfo | null {
@@ -55,13 +64,15 @@ export const FURNITURE_SPECS: Record<FurnitureType, Spec> = {
   table: { shape: 'box', size: [1.5, 0.5, 1.5], color: 0x8b4513, rotatable: true },
   painting: { shape: 'plane', size: [1, 1.5], color: 0x2f4f4f },
   'display case': { shape: 'box', size: [2, 1, 1], color: 0xd4af37 },
+  workbench: { shape: 'box', size: [2.5, 0.9, 1.2], color: 0x8b5a2b, rotatable: true },
+  'decorative workshop': { shape: 'box', size: [2.2, 1.1, 1.4], color: 0x6d7f65, rotatable: true },
 }
 
 /** Emoji used by the hotbar. */
 export const FURNITURE_ICONS: Record<FurnitureType, string> = {
   sofa: '🛋️', 'coffee table': '☕', bed: '🛏️', nightstand: '🗄️', counter: '🍳', vanity: '🪞',
   wardrobe: '👗', 'fitting-room': '🚪', lamp: '💡', plant: '🪴', rug: '🟥', table: '🪑',
-  painting: '🖼️', 'display case': '💎',
+  painting: '🖼️', 'display case': '💎', workbench: '🛠️', 'decorative workshop': '🧰',
 }
 
 let nextId = 0
@@ -105,6 +116,8 @@ const ROOM_RULES: RoomRule[] = [
   { keywords: ['wardrobe', 'closet'], items: [['wardrobe', [-3, 1.25, 0]]] },
   { keywords: ['fitting', 'tryon', 'try-on'], items: [['fitting-room', [0, 1.25, 0]]] },
   { keywords: ['jewel', 'studio', 'boutique'], items: [['display case', [0, 0.5, 0]]] },
+  { keywords: ['kitchen', 'cook', 'studio', 'office', 'study', 'boutique'], items: [['workbench', [2.5, 0.45, -2]]] },
+  { keywords: ['living', 'sitting', 'bed', 'wardrobe', 'closet'], items: [['decorative workshop', [3, 0.55, 2]]] },
 ]
 
 /** Build furniture for each room from its name/function. */
@@ -120,7 +133,8 @@ export function buildFurnitureForRooms(rooms: any[]): FurnitureItem[] {
     for (const rule of ROOM_RULES) {
       if (!rule.keywords.some(k => name.includes(k))) continue
       for (const [type, [x, y, z]] of rule.items) {
-        out.push(createFurniture(type, [x + ox, y, z + oz], roomId))
+        const id = isCraftingStationType(type) ? `station-${roomId}-${type}` : undefined
+        out.push(createFurniture(type, [x + ox, y, z + oz], roomId, id))
       }
     }
   })
@@ -162,6 +176,8 @@ export function interactionLabelForFurniture(item: FurnitureItem, selectedId: st
     case 'counter': return 'Inspect counter'
     case 'plant': return 'Water plant'
     case 'painting': return 'Admire artwork'
+    case 'workbench': return 'Craft at workbench'
+    case 'decorative workshop': return 'Craft at workshop'
     default: return 'Interact with object'
   }
 }

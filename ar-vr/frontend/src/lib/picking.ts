@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-export type InteractivePickKind = 'wardrobe' | 'furniture' | 'jewellery'
+export type InteractivePickKind = 'wardrobe' | 'furniture' | 'jewellery' | 'resource'
 
 export interface InteractivePick {
   kind: InteractivePickKind
@@ -13,6 +13,7 @@ function tagFor(object: THREE.Object3D | null): Omit<InteractivePick, 'object'> 
     const data = current.userData
     if (data?.wardrobeItemId) return { kind: 'wardrobe', id: String(data.wardrobeItemId) }
     if (data?.furnitureId) return { kind: 'furniture', id: String(data.furnitureId) }
+    if (data?.resourceNodeId) return { kind: 'resource', id: String(data.resourceNodeId) }
     if (data?.jewellery === true) return { kind: 'jewellery', id: null }
   }
   return null

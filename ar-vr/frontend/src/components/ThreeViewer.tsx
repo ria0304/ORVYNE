@@ -8,6 +8,7 @@ import { createNpcLayer, type NpcLayer, type NpcPresence } from '../lib/npcs'
 import type { AvatarProps } from './AvatarCustomisation'
 import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
 import { createFurniture, disposeFurniture, restingY, type FurnitureItem } from '../lib/furniture'
+import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } from '../lib/crafting'
 import { createLuna, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
@@ -73,6 +74,10 @@ export interface ThreeViewerProps {
   avatarOutfit?: AvatarOutfitPiece[]
   /** Scheduled world inhabitants and their current targets. */
   npcs?: NpcPresence[]
+  /** Persisted resource nodes available for collection. */
+  resourceNodes?: ResourceNode[]
+  /** A resource node was pointed at in VR or clicked; null = clicked elsewhere. */
+  onPickResource?: (nodeId: string | null) => void
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -134,6 +139,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const live = useRef(props)
   const furnitureGroup = useRef<THREE.Group | null>(null)
+  const resourceGroup = useRef<THREE.Group | null>(null)
+  const resourceKeyRef = useRef('')
   const previewGroup = useRef<THREE.Group | null>(null)
   const previewMesh = useRef<THREE.Mesh | null>(null)
   const previewKey = useRef('')
@@ -207,6 +214,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     furnitureGroup.current = group
     scene.add(group)
 
+    const resourceNodes = new THREE.Group()
+    resourceGroup.current = resourceNodes
+    scene.add(resourceNodes)
+
     const preview = new THREE.Group()
     previewGroup.current = preview
     scene.add(preview)
@@ -251,11 +262,15 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(rig)
     const raycaster = new THREE.Raycaster()
     const handlePick = (rc: THREE.Raycaster) => {
-      const roots = [model, group, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
+      const roots = [model, group, resourceNodes, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
       const pick = pickInteractive(rc, roots, [model])
       if (pick?.kind === 'wardrobe') live.current.onPickWardrobe?.(pick.id)
       else if (pick?.kind === 'furniture') live.current.onPickFurniture?.(pick.id)
-      else if (!pick) live.current.onPickWardrobe?.(null)
+      else if (pick?.kind === 'resource') live.current.onPickResource?.(pick.id)
+      else if (!pick) {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickResource?.(null)
+      }
     }
     const controllerCleanups: Array<() => void> = []
     const controllers = [0, 1].map(i => {
@@ -590,6 +605,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
       previewGroup.current = null
       previewKey.current = ''
       furnitureGroup.current = null
+      disposeObject(resourceNodes)
+      resourceGroup.current = null
       scene.remove(model) // the model is owned by the caller; don't dispose it
       disposeJewellery()
       sceneRef.current = null
@@ -671,6 +688,26 @@ export function ThreeViewer(props: ThreeViewerProps) {
       furniture.forEach(f => group.remove(f.mesh))
     }
   }, [furniture, epoch])
+
+  useEffect(() => {
+    const group = resourceGroup.current
+    if (!group) return
+    const nodes = props.resourceNodes ?? []
+    const key = nodes.map(node => `${node.node_id}:${node.resource_id}`).join('|')
+    if (resourceKeyRef.current !== key) {
+      for (const child of [...group.children]) {
+        child.removeFromParent()
+        disposeObject(child)
+      }
+      for (const node of nodes) group.add(createResourceNodeMesh(node))
+      resourceKeyRef.current = key
+    } else {
+      for (const [index, node] of nodes.entries()) {
+        const child = group.children[index]
+        if (child instanceof THREE.Group) updateResourceNodeMesh(child, node)
+      }
+    }
+  }, [props.resourceNodes, epoch])
 
   useEffect(() => {
     const group = previewGroup.current

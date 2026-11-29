@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -178,12 +178,6 @@ class RoomFunctionAssignmentBody(BaseModel):
     function: RoomFunction
 
 
-CollectionFurnitureType = Literal[
-    "sofa", "coffee table", "bed", "nightstand", "counter", "vanity", "wardrobe",
-    "fitting-room", "lamp", "plant", "rug", "table", "painting", "display case",
-]
-
-
 class CollectionFurnitureItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -341,3 +335,88 @@ class SavedCompleteLook(BaseModel):
 class CompleteLookListResponse(BaseModel):
     success: bool
     looks: list[SavedCompleteLook]
+
+
+CollectionFurnitureType = Literal[
+    "sofa", "coffee table", "bed", "nightstand", "counter", "vanity", "wardrobe",
+    "fitting-room", "lamp", "plant", "rug", "table", "painting", "display case",
+    "workbench", "decorative workshop",
+]
+
+
+class ResourceNodeSyncItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    node_id: str = Field(min_length=1, max_length=120)
+    resource_id: str = Field(min_length=1, max_length=64)
+    room_id: str = Field(default="free", max_length=120)
+    position_x: float = Field(ge=-100, le=100, allow_inf_nan=False)
+    position_y: float = Field(default=0.0, ge=-100, le=100, allow_inf_nan=False)
+    position_z: float = Field(ge=-100, le=100, allow_inf_nan=False)
+
+
+class CraftingStationSyncItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    station_id: str = Field(min_length=1, max_length=120)
+    station: str = Field(min_length=1, max_length=64)
+    room_id: str = Field(default="free", max_length=120)
+    position_x: float = Field(ge=-100, le=100, allow_inf_nan=False)
+    position_y: float = Field(default=0.0, ge=-100, le=100, allow_inf_nan=False)
+    position_z: float = Field(ge=-100, le=100, allow_inf_nan=False)
+
+
+class ResourceSyncBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    nodes: list[ResourceNodeSyncItem] = Field(default_factory=list, max_length=40)
+
+
+class CraftingStationSyncBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    stations: list[CraftingStationSyncItem] = Field(default_factory=list, max_length=20)
+
+
+class ResourceCollectBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    node_id: str = Field(min_length=1, max_length=120)
+    request_id: str = Field(min_length=8, max_length=120)
+    quantity: int = Field(default=1, ge=1, le=3)
+
+    @field_validator("request_id")
+    @classmethod
+    def _valid_request_id(cls, value: str) -> str:
+        if not value.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("request_id must contain only letters, numbers, hyphens and underscores")
+        return value
+
+
+class CraftStartBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    recipe_id: str = Field(min_length=1, max_length=64)
+    station_id: str = Field(min_length=1, max_length=120)
+    request_id: str = Field(min_length=8, max_length=120)
+
+    @field_validator("request_id")
+    @classmethod
+    def _valid_request_id(cls, value: str) -> str:
+        if not value.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("request_id must contain only letters, numbers, hyphens and underscores")
+        return value
+
+
+class CraftActionBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    job_id: str = Field(min_length=1, max_length=120)
+    request_id: str = Field(min_length=8, max_length=120)
+
+    @field_validator("request_id")
+    @classmethod
+    def _valid_request_id(cls, value: str) -> str:
+        if not value.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("request_id must contain only letters, numbers, hyphens and underscores")
+        return value

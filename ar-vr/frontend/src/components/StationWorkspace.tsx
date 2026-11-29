@@ -12,6 +12,8 @@ export const STATION_WORKSPACE_TITLES: Record<StationKind, string> = {
   wardrobe: STATION_DEFINITIONS.wardrobe.label,
   'fitting-room': STATION_DEFINITIONS['fitting-room'].label,
   'display case': STATION_DEFINITIONS['display case'].label,
+  workbench: STATION_DEFINITIONS.workbench.label,
+  'decorative workshop': STATION_DEFINITIONS['decorative workshop'].label,
 }
 
 const shellStyle: CSSProperties = {

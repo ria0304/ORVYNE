@@ -13,6 +13,7 @@ import {
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
 import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } from '../lib/roomFunctions'
+import { nearestResourceNode, resourceLabel, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
@@ -243,22 +244,46 @@ interface InteractionPrompt {
   label: string
 }
 
-export function StationPrompt({ playerRef, furniture, selectedFurnitureId }: {
+export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [] }: {
   playerRef: MutableRefObject<PlayerState>
   furniture: FurnitureItem[]
   selectedFurnitureId: string | null
+  resourceNodes?: ResourceNode[]
 }) {
   const [prompt, setPrompt] = useState<InteractionPrompt | null>(null)
 
   useEffect(() => {
     const tick = () => {
-      const station: StationTarget | null = nearestStation(playerRef.current.position, furniture)
-      const near = station ? null : nearestFurniture(playerRef.current.position, furniture)
-      const next: InteractionPrompt | null = station
-        ? { id: `station:${station.item.id}:${station.station.kind}`, label: station.station.label }
-        : near
-          ? { id: `furniture:${near.item.id}`, label: interactionLabelForFurniture(near.item, selectedFurnitureId) }
-          : null
+      const position = playerRef.current.position
+      const resource = nearestResourceNode(position, resourceNodes)
+      const station: StationTarget | null = nearestStation(position, furniture)
+      const near = nearestFurniture(position, furniture)
+      const candidates: Array<InteractionPrompt & { distance: number }> = []
+      if (resource) {
+        candidates.push({
+          id: `resource:${resource.node_id}`,
+          label: `Collect ${resourceLabel(resource.resource_id)}`,
+          distance: Math.hypot(resource.position.x - position.x, resource.position.z - position.z),
+        })
+      }
+      if (station) {
+        candidates.push({
+          id: `station:${station.item.id}:${station.station.kind}`,
+          label: station.station.label,
+          distance: station.distance,
+        })
+      }
+      if (near) {
+        candidates.push({
+          id: `furniture:${near.item.id}`,
+          label: interactionLabelForFurniture(near.item, selectedFurnitureId),
+          distance: near.distance,
+        })
+      }
+      candidates.sort((a, b) => a.distance - b.distance)
+      const next: InteractionPrompt | null = candidates[0]
+        ? { id: candidates[0].id, label: candidates[0].label }
+        : null
       setPrompt(prev => {
         if (!next && !prev) return prev
         if (next && prev && next.id === prev.id && next.label === prev.label) return prev
@@ -268,7 +293,7 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId }: {
     tick()
     const id = setInterval(tick, 150)
     return () => clearInterval(id)
-  }, [furniture, playerRef, selectedFurnitureId])
+  }, [furniture, playerRef, resourceNodes, selectedFurnitureId])
 
   if (!prompt) return null
   return (

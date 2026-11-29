@@ -34,6 +34,7 @@ from sqlalchemy import func, text
 
 from . import config
 from . import database  # noqa: F401
+from . import crafting_service
 from .schemas import (
     COMPLETE_LOOK_VERSION,
     AvatarProfileBody,
@@ -49,6 +50,11 @@ from .schemas import (
     InventoryStateBody,
     LunaExpression,
     RoomFunctionAssignmentBody,
+    CraftActionBody,
+    CraftStartBody,
+    CraftingStationSyncBody,
+    ResourceCollectBody,
+    ResourceSyncBody,
     WorldStateBody,
     LunaStateUpdate,
     reject_glb_data_uri,
@@ -1264,7 +1270,7 @@ def _sanitize_inventory_stack(raw: Any) -> Dict[str, Any] | None:
     if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1 or quantity > 999:
         raise HTTPException(status_code=422, detail="Inventory quantity must be between 1 and 999")
     source = raw.get("source")
-    source = source if source in {"batisse", "wya", "tryon", "velaris"} else None
+    source = source if source in {"batisse", "wya", "tryon", "velaris", "gathered", "crafted"} else None
     metadata_raw = raw.get("metadata")
     metadata: Dict[str, str] = {}
     if isinstance(metadata_raw, dict):
@@ -1344,6 +1350,137 @@ def inventory_state_put(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save inventory: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+# ── Resource collection, crafting and progression ──────────────────────────────
+
+def _raise_crafting_error(error: crafting_service.CraftingError) -> None:
+    raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+
+@app.get(
+    "/api/crafting/state",
+    tags=["crafting"],
+    summary="Restore resource nodes, stations, crafting jobs and progression",
+)
+def crafting_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return crafting_service.full_state(db, auth_user_id)
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/crafting/nodes/sync",
+    tags=["crafting"],
+    summary="Register generated resource nodes for a signed-in user",
+)
+def crafting_nodes_sync(
+    body: ResourceSyncBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = crafting_service.sync_nodes(db, auth_user_id, body.nodes)
+        return {"success": True, **result}
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/crafting/stations/sync",
+    tags=["crafting"],
+    summary="Register generated crafting stations for a signed-in user",
+)
+def crafting_stations_sync(
+    body: CraftingStationSyncBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = crafting_service.sync_stations(db, auth_user_id, body.stations)
+        return {"success": True, **result}
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/crafting/collect",
+    tags=["crafting"],
+    summary="Collect a validated resource node into server-side inventory",
+)
+def crafting_collect(
+    body: ResourceCollectBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return crafting_service.collect_resource(db, auth_user_id, body)
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/crafting/craft",
+    tags=["crafting"],
+    summary="Start a validated crafting job at a nearby station",
+)
+def crafting_start(
+    body: CraftStartBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return crafting_service.start_craft(db, auth_user_id, body)
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/crafting/craft/cancel",
+    tags=["crafting"],
+    summary="Cancel a running crafting job and refund its inputs",
+)
+def crafting_cancel(
+    body: CraftActionBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return crafting_service.cancel_craft(db, auth_user_id, body)
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/crafting/craft/complete",
+    tags=["crafting"],
+    summary="Complete a finished crafting job and add its output",
+)
+def crafting_complete(
+    body: CraftActionBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return crafting_service.complete_craft(db, auth_user_id, body)
+    except crafting_service.CraftingError as error:
+        _raise_crafting_error(error)
     finally:
         db.close()
 

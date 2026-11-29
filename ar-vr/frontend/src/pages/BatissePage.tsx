@@ -30,6 +30,11 @@ import {
 import type { AvatarOutfitPiece } from '../lib/avatar'
 import type { NpcPresence } from '../lib/npcs'
 import {
+  buildCraftingStationPayloads, buildResourceNodePayloads, createRequestId, emptyCraftingState,
+  nearestResourceNode, resourceLabel, RESOURCE_DEFINITIONS,
+  type CraftingState, type ResourceNode,
+} from '../lib/crafting'
+import {
   createHomeFromGeometry, createPlaceholderScene, disposeObject,
   SceneType, spawnFor,
 } from '../lib/scene'
@@ -41,6 +46,7 @@ import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
 import { StationWorkspace } from '../components/StationWorkspace'
+import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
 import {
@@ -253,6 +259,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
   const [inventorySaveStatus, setInventorySaveStatus] = useState('Saved locally')
+  const [craftingState, setCraftingState] = useState<CraftingState | null>(null)
+  const [craftingMessage, setCraftingMessage] = useState<string | null>(null)
   const [placementMode, setPlacementMode] = useState<PlacementMode | null>(null)
   const [placementRotation, setPlacementRotation] = useState(0)
   const [placementStatus, setPlacementStatus] = useState<string | null>(null)
@@ -996,6 +1004,74 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     return () => window.clearTimeout(timer)
   }, [hud.inventory, hud.storage, hud.inventoryLoaded])
 
+  const craftingLoadedRef = useRef(false)
+  const craftingSyncKeyRef = useRef('')
+  const craftingNoticeTimerRef = useRef<number | null>(null)
+
+  const noticeCrafting = useCallback((text: string) => {
+    setCraftingMessage(text)
+    if (craftingNoticeTimerRef.current !== null) window.clearTimeout(craftingNoticeTimerRef.current)
+    craftingNoticeTimerRef.current = window.setTimeout(() => setCraftingMessage(null), 5000)
+  }, [])
+
+  const applyCraftingInventory = useCallback((inventory: { slots?: unknown; storage?: unknown } | undefined) => {
+    if (inventory && Array.isArray(inventory.slots) && Array.isArray(inventory.storage)) {
+      hud.replaceInventory(inventory.slots, inventory.storage)
+    }
+  }, [hud.replaceInventory])
+
+  const loadCraftingState = useCallback(async (replaceInventory = false) => {
+    try {
+      const state = await api<CraftingState>('/api/crafting/state')
+      setCraftingState(state)
+      if (replaceInventory || !craftingLoadedRef.current) {
+        craftingLoadedRef.current = true
+        applyCraftingInventory(state.inventory)
+      }
+      return state
+    } catch {
+      if (!craftingLoadedRef.current) setCraftingState(emptyCraftingState())
+      return null
+    }
+  }, [applyCraftingInventory])
+
+  const syncCraftingWorld = useCallback(async (
+    nodes: ReturnType<typeof buildResourceNodePayloads>,
+    stations: ReturnType<typeof buildCraftingStationPayloads>,
+  ) => {
+    try {
+      if (nodes.length) {
+        await api('/api/crafting/nodes/sync', { method: 'POST', body: JSON.stringify({ nodes }) })
+      }
+      if (stations.length) {
+        await api('/api/crafting/stations/sync', { method: 'POST', body: JSON.stringify({ stations }) })
+      }
+      await loadCraftingState()
+    } catch {
+      if (!craftingLoadedRef.current) setCraftingState(emptyCraftingState())
+    }
+  }, [loadCraftingState])
+
+  useEffect(() => {
+    const nodes = buildResourceNodePayloads(rooms)
+    const stations = buildCraftingStationPayloads(furniture)
+    const key = JSON.stringify({ nodes, stations })
+    if (key === craftingSyncKeyRef.current) return
+    craftingSyncKeyRef.current = key
+    void syncCraftingWorld(nodes, stations)
+  }, [rooms, furniture, syncCraftingWorld])
+
+  useEffect(() => {
+    const isCrafting = hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop'
+    if (!isCrafting) return
+    const id = window.setInterval(() => { void loadCraftingState(false) }, 1500)
+    return () => window.clearInterval(id)
+  }, [hud.activeStation, loadCraftingState])
+
+  useEffect(() => () => {
+    if (craftingNoticeTimerRef.current !== null) window.clearTimeout(craftingNoticeTimerRef.current)
+  }, [])
+
   const installHome = useCallback((
     next: THREE.Object3D,
     type: SceneType,
@@ -1494,21 +1570,117 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
   }
 
+  const collectNode = useCallback(async (node: ResourceNode) => {
+    try {
+      const result = await api<{
+        quantity: number
+        item_id: string
+        inventory?: { slots: unknown; storage: unknown }
+        progression?: CraftingState['progression']
+        node?: ResourceNode
+      }>('/api/crafting/collect', {
+        method: 'POST',
+        body: JSON.stringify({
+          node_id: node.node_id,
+          request_id: createRequestId('collect'),
+          quantity: RESOURCE_DEFINITIONS[node.resource_id]?.yield ?? 1,
+        }),
+      })
+      applyCraftingInventory(result.inventory)
+      setCraftingState(prev => {
+        const base = prev ?? emptyCraftingState()
+        const updatedNode = result.node
+        return {
+          ...base,
+          progression: result.progression ?? base.progression,
+          nodes: updatedNode ? base.nodes.map(entry => entry.node_id === updatedNode.node_id ? updatedNode : entry) : base.nodes,
+        }
+      })
+      toast(`Gathered ${result.quantity} × ${resourceLabel(node.resource_id)}`)
+    } catch (e) {
+      noticeCrafting(`Could not gather: ${errText(e)}`)
+    }
+  }, [applyCraftingInventory, noticeCrafting, toast])
+
+  const startCraft = useCallback(async (recipeId: string) => {
+    try {
+      const stationKind = hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop'
+        ? hud.activeStation
+        : 'workbench'
+      const stationId = craftingState?.stations.find(entry => entry.station === stationKind)?.station_id
+        ?? `station-${currentRoom ?? 'free'}-${stationKind}`
+      await api('/api/crafting/craft', {
+        method: 'POST',
+        body: JSON.stringify({ recipe_id: recipeId, station_id: stationId, request_id: createRequestId('craft') }),
+      })
+      noticeCrafting('Crafting started — inputs were reserved safely.')
+      await loadCraftingState(true)
+    } catch (e) {
+      noticeCrafting(`Crafting failed: ${errText(e)}`)
+    }
+  }, [craftingState?.stations, currentRoom, hud.activeStation, loadCraftingState, noticeCrafting])
+
+  const cancelCraft = useCallback(async (jobId: string) => {
+    try {
+      await api('/api/crafting/craft/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ job_id: jobId, request_id: createRequestId('cancel') }),
+      })
+      noticeCrafting('Crafting cancelled and materials refunded.')
+      await loadCraftingState(true)
+    } catch (e) {
+      noticeCrafting(`Cancellation failed: ${errText(e)}`)
+    }
+  }, [loadCraftingState, noticeCrafting])
+
+  const completeCraft = useCallback(async (jobId: string) => {
+    try {
+      await api('/api/crafting/craft/complete', {
+        method: 'POST',
+        body: JSON.stringify({ job_id: jobId, request_id: createRequestId('complete') }),
+      })
+      noticeCrafting('Crafted item added to your inventory.')
+      await loadCraftingState(true)
+    } catch (e) {
+      noticeCrafting(`Collection failed: ${errText(e)}`)
+    }
+  }, [loadCraftingState, noticeCrafting])
+
+  const pickResource = useCallback((nodeId: string | null) => {
+    if (!nodeId || hud.isBlocked) return
+    const node = craftingState?.nodes.find(entry => entry.node_id === nodeId)
+    if (node?.available) void collectNode(node)
+  }, [craftingState?.nodes, collectNode, hud.isBlocked])
+
   const interact = () => {
-    const station = nearestStation(playerRef.current.position, furnitureRef.current, 3)
-    if (station) {
-      hud.openStation(station.station.kind)
+    const position = playerRef.current.position
+    const nodes = craftingState?.nodes ?? []
+    const resource = nearestResourceNode(position, nodes)
+    const station = nearestStation(position, furnitureRef.current, 3)
+    const near = nearestFurniture(position, furnitureRef.current, 3)
+    const candidates = [
+      resource ? { kind: 'resource' as const, distance: Math.hypot(resource.position.x - position.x, resource.position.z - position.z), resource } : null,
+      station ? { kind: 'station' as const, distance: station.distance, station } : null,
+      near ? { kind: 'furniture' as const, distance: near.distance, item: near.item } : null,
+    ].filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+    candidates.sort((a, b) => a.distance - b.distance)
+    const closest = candidates[0]
+    if (closest?.kind === 'resource') {
+      void collectNode(closest.resource)
       return
     }
-    const near = nearestFurniture(playerRef.current.position, furnitureRef.current, 3)
-    if (!near) {
-      const door = portalsRef.current.find(p => p.walkable && p.transitional
-        && Math.hypot(p.center.x - playerRef.current.position.x, p.center.z - playerRef.current.position.z) < 1.5)
-      if (door) toast('Walk through the doorway to change rooms')
-      else toast('Nothing to interact with nearby')
+    if (closest?.kind === 'station') {
+      hud.openStation(closest.station.station.kind)
       return
     }
-    interactWithFurniture(near.item)
+    if (closest?.kind === 'furniture') {
+      interactWithFurniture(closest.item)
+      return
+    }
+    const door = portalsRef.current.find(p => p.walkable && p.transitional
+      && Math.hypot(p.center.x - position.x, p.center.z - position.z) < 1.5)
+    if (door) toast('Walk through the doorway to change rooms')
+    else toast('Nothing to interact with nearby')
   }
 
   const pickFurniture = (itemId: string | null) => {
@@ -1917,6 +2089,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             onHourChange={onHourChange}
             onPickWardrobe={selectGarment}
             onPickFurniture={pickFurniture}
+            onPickResource={pickResource}
+            resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
             avatar={avatarProps}
             avatarOutfit={avatarOutfit}
@@ -1928,10 +2102,15 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
             {placementStatus}
           </div>
         )}
+        {craftingMessage && (
+          <div role="status" aria-label="Crafting status" style={{ position: 'absolute', top: 48, right: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.9)', border: '1px solid #22c55e', color: '#dcfce7', fontSize: '0.75rem', pointerEvents: 'none' }}>
+            {craftingMessage}
+          </div>
+        )}
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
-            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} />}
+            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (
               <div role="group" aria-label="Furniture editing" style={{ position: 'absolute', bottom: 64, right: 12, display: 'flex', gap: 6, zIndex: 12 }}>
                 <button type="button" onClick={beginMoveSelected} style={chip(false)}>Move (B)</button>
@@ -2097,6 +2276,16 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                     meshError={velarisMeshError}
                     onGenerateMesh={() => void generateVelarisMesh()}
                     onRetryMesh={() => void generateVelarisMesh()}
+                  />
+                ) : hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop' ? (
+                  <CraftingWorkspace
+                    station={hud.activeStation}
+                    state={craftingState ?? emptyCraftingState()}
+                    message={craftingMessage ?? undefined}
+                    onStart={recipeId => void startCraft(recipeId)}
+                    onCancel={jobId => void cancelCraft(jobId)}
+                    onComplete={jobId => void completeCraft(jobId)}
+                    onClose={hud.closeStation}
                   />
                 ) : undefined}
               </StationWorkspace>

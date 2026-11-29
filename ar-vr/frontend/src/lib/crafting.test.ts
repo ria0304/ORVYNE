@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import {
   buildCraftingStationPayloads, buildResourceNodePayloads, createResourceNodeMesh,
-  nearestResourceNode, updateResourceNodeMesh, type ResourceNode,
+  nearestCraftingStation, nearestResourceNode, updateResourceNodeMesh, type CraftingStation, type ResourceNode,
 } from './crafting'
 import { createFurniture } from './furniture'
 import { catalogItems, createInventoryItem } from './inventory'
@@ -55,6 +55,15 @@ describe('crafting world layout', () => {
     const nodes = [node('a', 'wood', 0, false), node('b', 'stone', 2, true), node('c', 'herb', 5, true)]
     expect(nearestResourceNode(new THREE.Vector3(0, 0, 0), nodes)?.node_id).toBe('b')
     expect(nearestResourceNode(new THREE.Vector3(5, 0, 0), nodes)?.node_id).toBe('c')
+  })
+
+  it('picks a nearby server-authoritative crafting station', () => {
+    const stations: CraftingStation[] = [
+      { station_id: 'far', station: 'decorative workshop', room_id: 'kitchen', position: { x: 8, y: 0.45, z: 0 } },
+      { station_id: 'near', station: 'workbench', room_id: 'kitchen', position: { x: 2, y: 0.45, z: 0 } },
+    ]
+    expect(nearestCraftingStation(new THREE.Vector3(0, 0, 0), stations)?.station.station_id).toBe('near')
+    expect(nearestCraftingStation(new THREE.Vector3(20, 0, 0), stations)).toBeNull()
   })
 })
 

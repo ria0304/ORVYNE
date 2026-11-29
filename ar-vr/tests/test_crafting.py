@@ -90,6 +90,36 @@ def test_catalog_and_state_are_personal_and_additive(isolated_client):
     assert other["progression"] == body["progression"]
 
 
+def test_unknown_inventory_items_are_preserved_by_crafting_state(isolated_client):
+    client = isolated_client
+    user = "inventory-user"
+    saved = client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {
+                    "id": "wya-garment",
+                    "label": "WYA garment",
+                    "icon": "👕",
+                    "category": "clothing",
+                    "quantity": 2,
+                    "placeable": False,
+                    "source": "wya",
+                    "metadata": {"item_id": "garment-1"},
+                }
+            ],
+            "storage": [],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    state = client.get("/api/crafting/state", headers=headers(user))
+    assert state.status_code == 200, state.text
+    assert state.json()["inventory"]["slots"][0]["id"] == "wya-garment"
+    assert state.json()["inventory"]["slots"][0]["quantity"] == 2
+    assert state.json()["inventory"]["slots"][0]["source"] == "wya"
+
+
 def test_collection_is_server_validated_idempotent_and_persistent(isolated_client):
     client = isolated_client
     user = "collector"

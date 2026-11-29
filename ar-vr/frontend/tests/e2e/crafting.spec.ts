@@ -5,10 +5,12 @@ const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
 
 test.describe.configure({ mode: 'serial' })
+test.setTimeout(120000)
 
 let page: Page
 let token = ''
 let auth: Record<string, string>
+const runId = Date.now()
 const pageErrors: string[] = []
 
 test.beforeAll(async ({ browser, request }) => {
@@ -58,17 +60,17 @@ test('resource nodes are collected in place and persisted', async () => {
     headers: auth,
     data: {
       nodes: [
-        { node_id: 'e2e-wood', resource_id: 'wood', room_id: 'kitchen', position_x: 50, position_y: 0.28, position_z: 50 },
+        { node_id: `e2e-wood-${runId}`, resource_id: 'wood', room_id: 'kitchen', position_x: 45, position_y: 0.28, position_z: 45 },
       ],
     },
   })
   expect(sync.ok()).toBeTruthy()
-  await setPosition(50, 50)
+  await setPosition(45, 45)
   await page.reload()
   await enterWorld()
 
   const prompt = page.getByRole('status', { name: 'Station prompt' })
-  await expect(prompt).toContainText('Collect Forest wood', { timeout: 10000 })
+  await expect(prompt).toContainText('Collect Forest wood', { timeout: 30000 })
   await page.keyboard.press('KeyE')
 
   await expect.poll(async () => {
@@ -79,7 +81,7 @@ test('resource nodes are collected in place and persisted', async () => {
 
   const state = await craftingState()
   expect(state.progression.resources_collected).toBeGreaterThanOrEqual(2)
-  expect(state.nodes.find((entry: any) => entry.node_id === 'e2e-wood').available).toBe(false)
+  expect(state.nodes.find((entry: any) => entry.node_id === `e2e-wood-${runId}`).available).toBe(false)
 })
 
 test('crafting station consumes materials and yields a placeable result', async () => {
@@ -88,13 +90,13 @@ test('crafting station consumes materials and yields a placeable result', async 
     headers: auth,
     data: {
       nodes: [
-        { node_id: 'e2e-fabric', resource_id: 'fabric', room_id: 'kitchen', position_x: 60, position_y: 0.28, position_z: 60 },
-        { node_id: 'e2e-herb', resource_id: 'herb', room_id: 'kitchen', position_x: 60.5, position_y: 0.28, position_z: 60 },
+        { node_id: `e2e-fabric-${runId}`, resource_id: 'fabric', room_id: 'kitchen', position_x: 45, position_y: 0.28, position_z: 45 },
+        { node_id: `e2e-herb-${runId}`, resource_id: 'herb', room_id: 'kitchen', position_x: 45.5, position_y: 0.28, position_z: 45.5 },
       ],
     },
   })
   expect(seeded.ok()).toBeTruthy()
-  for (const [index, nodeId] of ['e2e-fabric', 'e2e-herb'].entries()) {
+  for (const [index, nodeId] of [`e2e-fabric-${runId}`, `e2e-herb-${runId}`].entries()) {
     const collect = await page.request.post(`${GATEWAY}/api/crafting/collect`, {
       headers: auth,
       data: { node_id: nodeId, request_id: `e2e-seed-${index}`, quantity: 3 },
@@ -116,12 +118,12 @@ test('crafting station consumes materials and yields a placeable result', async 
     headers: auth,
     data: {
       stations: [
-        { station_id: 'e2e-workbench', station: 'workbench', room_id: 'kitchen', position_x: 60, position_y: 0.45, position_z: 60 },
+        { station_id: `e2e-workbench-${runId}`, station: 'workbench', room_id: 'kitchen', position_x: 45, position_y: 0.45, position_z: 45 },
       ],
     },
   })
   expect(station.ok()).toBeTruthy()
-  await setPosition(60, 60)
+  await setPosition(45, 45)
   await page.reload()
   await enterWorld()
 

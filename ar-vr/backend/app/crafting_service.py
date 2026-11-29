@@ -164,25 +164,29 @@ def _normalize_stacks(raw: Iterable[Any], size: int) -> list[Any]:
         if not isinstance(entry, dict):
             result.append(None)
             continue
-        item_id = str(entry.get("id", "")).strip()
-        if not item_id or item_id not in crafting.ITEM_CATALOG:
+        item_id = str(entry.get("id", "")).strip()[:120]
+        if not item_id:
             result.append(None)
             continue
         quantity = entry.get("quantity", 1)
         if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
             result.append(None)
             continue
-        definition = crafting.ITEM_CATALOG[item_id]
+        definition = crafting.ITEM_CATALOG.get(item_id)
+        default_label = definition.label if definition else item_id
+        default_icon = definition.icon if definition else "\U0001f4e6"
+        default_category = definition.category if definition else "misc"
+        default_source = definition.source if definition else "batisse"
         source = entry.get("source")
         result.append(
             {
                 "id": item_id,
-                "label": str(entry.get("label", definition.label))[:120] or definition.label,
-                "icon": str(entry.get("icon", definition.icon))[:12] or definition.icon,
-                "category": str(entry.get("category", definition.category))[:40] or definition.category,
+                "label": str(entry.get("label") or default_label)[:120] or default_label,
+                "icon": str(entry.get("icon") or default_icon)[:12] or default_icon,
+                "category": str(entry.get("category") or default_category)[:40] or default_category,
                 "quantity": min(quantity, 999),
-                "placeable": definition.placeable,
-                "source": source if source in {"batisse", "wya", "tryon", "velaris", "gathered", "crafted"} else definition.source,
+                "placeable": bool(entry.get("placeable", definition.placeable if definition else False)),
+                "source": source if source in {"batisse", "wya", "tryon", "velaris", "gathered", "crafted"} else default_source,
                 "metadata": _json_dict(entry.get("metadata")),
             }
         )

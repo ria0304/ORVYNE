@@ -272,6 +272,15 @@ export function nearestResourceNode(position: THREE.Vector3, nodes: ResourceNode
   return best
 }
 
+export function nearestCraftingStation(position: THREE.Vector3, stations: CraftingStation[], maxDistance = 3.4): { station: CraftingStation; distance: number } | null {
+  let best: { station: CraftingStation; distance: number } | null = null
+  for (const station of stations) {
+    const distance = Math.hypot(station.position.x - position.x, station.position.z - position.z)
+    if (distance <= maxDistance && (!best || distance < best.distance)) best = { station, distance }
+  }
+  return best
+}
+
 export function resourceLabel(resourceId: ResourceId): string {
   return RESOURCE_DEFINITIONS[resourceId]?.name ?? resourceId
 }

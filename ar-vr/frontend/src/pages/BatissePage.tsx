@@ -31,7 +31,7 @@ import type { AvatarOutfitPiece } from '../lib/avatar'
 import type { NpcPresence } from '../lib/npcs'
 import {
   buildCraftingStationPayloads, buildResourceNodePayloads, createRequestId, emptyCraftingState,
-  nearestResourceNode, resourceLabel, RESOURCE_DEFINITIONS,
+  nearestCraftingStation, nearestResourceNode, resourceLabel, RESOURCE_DEFINITIONS,
   type CraftingState, type ResourceNode,
 } from '../lib/crafting'
 import {
@@ -1024,10 +1024,8 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     try {
       const state = await api<CraftingState>('/api/crafting/state')
       setCraftingState(state)
-      if (replaceInventory || !craftingLoadedRef.current) {
-        craftingLoadedRef.current = true
-        applyCraftingInventory(state.inventory)
-      }
+      craftingLoadedRef.current = true
+      if (replaceInventory) applyCraftingInventory(state.inventory)
       return state
     } catch {
       if (!craftingLoadedRef.current) setCraftingState(emptyCraftingState())
@@ -1681,10 +1679,12 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     const nodes = craftingState?.nodes ?? []
     const resource = nearestResourceNode(position, nodes)
     const station = nearestStation(position, furnitureRef.current, 3)
+    const craftingStation = nearestCraftingStation(position, craftingState?.stations ?? [], 3)
     const near = nearestFurniture(position, furnitureRef.current, 3)
     const candidates = [
       resource ? { kind: 'resource' as const, distance: Math.hypot(resource.position.x - position.x, resource.position.z - position.z), resource } : null,
       station ? { kind: 'station' as const, distance: station.distance, station } : null,
+      craftingStation ? { kind: 'crafting-station' as const, distance: craftingStation.distance, station: craftingStation.station } : null,
       near ? { kind: 'furniture' as const, distance: near.distance, item: near.item } : null,
     ].filter((entry): entry is NonNullable<typeof entry> => entry !== null)
     candidates.sort((a, b) => a.distance - b.distance)
@@ -1695,6 +1695,10 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
     }
     if (closest?.kind === 'station') {
       hud.openStation(closest.station.station.kind)
+      return
+    }
+    if (closest?.kind === 'crafting-station') {
+      hud.openStation(closest.station.station)
       return
     }
     if (closest?.kind === 'furniture') {
@@ -2134,7 +2138,7 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
-            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} />}
+            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (
               <div role="group" aria-label="Furniture editing" style={{ position: 'absolute', bottom: 64, right: 12, display: 'flex', gap: 6, zIndex: 12 }}>
                 <button type="button" onClick={beginMoveSelected} style={chip(false)}>Move (B)</button>
@@ -2308,9 +2312,9 @@ export function BatissePage({ toast, avatarProps }: { toast: Notify; avatarProps
                     message={craftingMessage ?? undefined}
                     onStart={recipeId => void startCraft(recipeId)}
                     onCancel={jobId => void cancelCraft(jobId)}
-                    onComplete={jobId => void completeCraft(jobId)}
-                    onClose={hud.closeStation}
-                  />
+                      onComplete={jobId => void completeCraft(jobId)}
+                    />
+
                 ) : undefined}
               </StationWorkspace>
             )}

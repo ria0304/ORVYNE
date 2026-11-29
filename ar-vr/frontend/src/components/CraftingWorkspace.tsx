@@ -1,5 +1,4 @@
 import type { CSSProperties } from 'react'
-import { StationWorkspace } from './StationWorkspace'
 import { createInventoryItem } from '../lib/inventory'
 import { formatSeconds, type CraftingState, type CraftingJob } from '../lib/crafting'
 import type { StationKind } from '../lib/furniture'
@@ -11,7 +10,6 @@ export interface CraftingWorkspaceProps {
   onStart: (recipeId: string) => void
   onCancel: (jobId: string) => void
   onComplete: (jobId: string) => void
-  onClose: () => void
 }
 
 const row: CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }
@@ -63,7 +61,7 @@ function JobRow({ job, onCancel, onComplete }: {
   )
 }
 
-export function CraftingWorkspace({ station, state, message, onStart, onCancel, onComplete, onClose }: CraftingWorkspaceProps) {
+export function CraftingWorkspace({ station, state, message, onStart, onCancel, onComplete }: CraftingWorkspaceProps) {
   const counts = inventoryCounts(state)
   const stationIds = new Set(state.stations.filter(entry => entry.station === station).map(entry => entry.station_id))
   const jobs = state.jobs.filter(job => stationIds.has(job.station_id))
@@ -72,7 +70,7 @@ export function CraftingWorkspace({ station, state, message, onStart, onCancel, 
   const { progression } = state
 
   return (
-    <StationWorkspace station={station} onClose={onClose}>
+    <>
       <div style={muted}>
         Level {progression.level} · {progression.xp} XP · {progression.resources_collected} gathered · {progression.items_crafted} crafted
       </div>
@@ -124,6 +122,6 @@ export function CraftingWorkspace({ station, state, message, onStart, onCancel, 
           )
         })}
       </section>
-    </StationWorkspace>
+    </>
   )
 }

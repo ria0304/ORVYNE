@@ -3,7 +3,7 @@ import type { WallCollider } from '../lib/collision'
 import type { Weather } from '../lib/environment'
 import { explorationProgress, isRoomDiscovered } from '../lib/exploration'
 import {
-  interactionLabelForFurniture, nearestFurniture, nearestStation,
+  interactionLabelForFurniture, nearestFurniture, nearestStation, STATION_DEFINITIONS,
   type FurnitureItem, type StationTarget,
 } from '../lib/furniture'
 import {
@@ -13,7 +13,7 @@ import {
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
 import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } from '../lib/roomFunctions'
-import { nearestResourceNode, resourceLabel, type ResourceNode } from '../lib/crafting'
+import { nearestCraftingStation, nearestResourceNode, resourceLabel, type CraftingStation, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
@@ -244,11 +244,12 @@ interface InteractionPrompt {
   label: string
 }
 
-export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [] }: {
+export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [], craftingStations = [] }: {
   playerRef: MutableRefObject<PlayerState>
   furniture: FurnitureItem[]
   selectedFurnitureId: string | null
   resourceNodes?: ResourceNode[]
+  craftingStations?: CraftingStation[]
 }) {
   const [prompt, setPrompt] = useState<InteractionPrompt | null>(null)
 
@@ -273,6 +274,14 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
           distance: station.distance,
         })
       }
+      const craftingStation = nearestCraftingStation(position, craftingStations)
+      if (craftingStation) {
+        candidates.push({
+          id: `crafting-station:${craftingStation.station.station_id}`,
+          label: STATION_DEFINITIONS[craftingStation.station.station]?.label ?? craftingStation.station.station,
+          distance: craftingStation.distance,
+        })
+      }
       if (near) {
         candidates.push({
           id: `furniture:${near.item.id}`,
@@ -293,7 +302,7 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
     tick()
     const id = setInterval(tick, 150)
     return () => clearInterval(id)
-  }, [furniture, playerRef, resourceNodes, selectedFurnitureId])
+  }, [craftingStations, furniture, playerRef, resourceNodes, selectedFurnitureId])
 
   if (!prompt) return null
   return (

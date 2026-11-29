@@ -65,6 +65,7 @@ The database file is created relative to the Uvicorn launch directory unless `DA
 - Room polygons, wall collision, walkable openings, portal cooldown and persisted room restoration.
 - Furniture placement, removal back to inventory, minimap, F3 coordinates, first/third-person camera and walk mode.
 - Per-user room functions, discovered-room tracking, weather persistence and the `O` world overview.
+- Named personal-space snapshots with atomic, confirmed restore from the `P` creations panel.
 - Luna HUD state, chat proxy and persisted zone/battery reports.
 - Modal inventory, station, pause and Luna panels trap keyboard focus and expose `aria-modal`.
 - Adapter health contracts are tested offline; optional live smoke tests can be enabled explicitly.
@@ -342,6 +343,20 @@ N19 adds typed stack inventories, a per-user persisted 24-slot storage area, cat
 | Gateway OpenAPI route probe | `/api/world/state` and `/api/inventory/state` present after restart on port 8001 |
 
 N20 adds per-user visited-room and weather persistence, a validated room-function catalog and assignment workflow, an `O` world overview with exploration progress and next-room guidance, simulated room activities and minimap fog. It does not claim persistent simulated time, wind, seasons, outdoor locations, NPC routines, regeneration of existing furniture from metadata, multiplayer or a headset benchmark. The five live WYA hanger cases remain skipped because WYA is unreachable.
+
+### N21 Boundary Results
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 169 passed, 8 skipped, 3 warnings |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 72 passed (13 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted creation-collections Playwright suite | 1 passed |
+| Full Playwright suite | 107 passed, 5 skipped because WYA was unavailable |
+| Gateway OpenAPI route probe | `/api/collections` present after restart on port 8001 |
+
+N21 adds authenticated per-user design collections with validated snapshots of furniture, inventory, room assignments, discovery and weather. Restore is atomic and confirmation-gated; generated furniture is preserved. It does not claim floor-plan snapshots, thumbnails, version history, sharing, import/export, avatar identity, photography, galleries, outdoor locations, NPC routines, multiplayer or a headset benchmark.
 
 ## Architecture
 

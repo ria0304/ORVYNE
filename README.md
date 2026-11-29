@@ -480,11 +480,21 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N20: none.
 - Next milestone: N21 creation, collections and personal identity.
 
+### N21 — Personal creation collections: COMPLETE
+
+- Implementation: users can save named snapshots of their personal space from a `P` creations panel. Each snapshot contains user-placed furniture, the nine-slot hotbar, 24-slot storage, room function assignments, discovered rooms and weather. `GET`/`POST`/`DELETE /api/collections` and `POST /api/collections/{collection_id}/restore` are authenticated and scoped to the ORVYNE JWT user. Restore is an atomic server-side transaction that replaces the user's furniture rows, inventory, world state and room assignments together, so a failed step cannot leave a partially restored space. The UI requires explicit two-step confirmation before restore or delete, and generated furniture that was not placed by the user is preserved. Collection payloads are validated for known furniture types, coordinate bounds and size limits.
+- Files changed: `ar-vr/backend/app/database.py`, `ar-vr/backend/app/schemas.py`, `ar-vr/backend/app/main.py`, `ar-vr/tests/test_sso_and_gateway.py`, `ar-vr/frontend/src/lib/collections.ts`, `ar-vr/frontend/src/lib/collections.test.ts`, `ar-vr/frontend/src/components/CreationsPanel.tsx`, `ar-vr/frontend/src/hooks/useHUD.ts`, `ar-vr/frontend/src/hooks/usePlayerControls.ts`, `ar-vr/frontend/src/hooks/WorldHud.tsx`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/tests/e2e/creation-collections.spec.ts`, root `README.md`, `ar-vr/README.md`.
+- Tests executed: frontend typecheck, full Vitest suite and production build; full backend pytest; targeted N21 Playwright journey; OpenAPI route probe after gateway restart; full Chrome Playwright suite with `--workers=2`.
+- Exact results: frontend typecheck passed; Vitest `72 passed` (13 files); build passed with the existing large-chunk warning (`index-CoSx_s0X.js` `277.89 kB │ gzip: 88.24 kB`, `BatissePage-CXOk3pAE.js` `817.60 kB │ gzip: 214.73 kB`); full backend `169 passed, 8 skipped, 3 warnings`; targeted Playwright `1 passed`; gateway OpenAPI confirmed `/api/collections`; final full Playwright `112 tests`, `107 passed, 5 skipped`. The five skips remain WYA-dependent hanger cases while WYA is unavailable.
+- Known limitations: collections are snapshot metadata, not floor-plan geometry, thumbnails, version history, import/export or shared spaces. They do not copy WYA, TryOn or VELARIS records; complete looks remain in their own gateway workflow. Restore replaces personal space state and is protected by confirmation, but it has no undo beyond saving another snapshot. N21 does not yet add avatar identity, photography, galleries, outdoor locations, NPC routines or multiplayer, and no headset or measured frame-time benchmark was captured.
+- Remaining tasks in N21: none.
+- Next milestone: N22 personal identity, photography and galleries.
+
 ---
 
 ## Roadmap
 
-1. N.4 through N20 are complete; verification is recorded above.
+1. N.4 through N21 are complete; verification is recorded above.
 2. Do not claim live WYA, TryOn or VELARIS generation until those services are actually available and exercised.
 
 ---

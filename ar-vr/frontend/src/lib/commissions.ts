@@ -1,5 +1,13 @@
 export type CommissionStatus = 'offered' | 'active' | 'ready' | 'claimed' | 'dismissed'
 
+export interface CommissionStep {
+  id: string
+  label: string
+  event: string
+  venue_id?: string
+  waypoint?: { x: number; z: number; label: string }
+}
+
 export interface Commission {
   commission_id: string
   giver_kind: 'luna' | 'npc'
@@ -8,6 +16,10 @@ export interface Commission {
   title: string
   prompt: string
   requirements: Record<string, unknown>
+  steps?: CommissionStep[]
+  current_step?: number
+  total_steps?: number
+  waypoint?: { x: number; z: number; label: string } | null
   rewards: {
     pillar?: string
     xp?: number

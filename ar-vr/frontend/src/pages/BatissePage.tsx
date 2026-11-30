@@ -65,8 +65,9 @@ import {
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
-import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationPrompt, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
-import type { Commission } from '../lib/commissions'
+import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
+import { formatCommissionReward, type Commission } from '../lib/commissions'
+import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
 
@@ -467,6 +468,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [])
   const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
   const [commissions, setCommissions] = useState<Commission[]>([])
+  const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
+  const [ridingCruiser, setRidingCruiser] = useState(false)
+  const [missionPassed, setMissionPassed] = useState<{ title: string; reward: string } | null>(null)
   const prevGlobalLevelRef = useRef<number | null>(null)
   const prevHarmonyAvgRef = useRef<number | null>(null)
 
@@ -521,16 +525,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   const claimCommission = useCallback(async (commissionId: string) => {
     try {
+      const target = commissions.find(c => c.commission_id === commissionId)
       await api(`/api/commissions/${encodeURIComponent(commissionId)}/claim`, {
         method: 'POST',
         body: JSON.stringify({ request_id: createRequestId('claim') }),
       })
       await refreshGamification()
+      if (target) {
+        setMissionPassed({ title: target.title, reward: formatCommissionReward(target.rewards) })
+        window.setTimeout(() => setMissionPassed(null), 4500)
+      }
       toast('Commission reward claimed!')
     } catch (e) {
       toast(`Could not claim reward: ${errText(e)}`)
     }
-  }, [refreshGamification, toast])
+  }, [commissions, refreshGamification, toast])
 
   const dismissCommission = useCallback(async (commissionId: string) => {
     try {
@@ -1905,6 +1914,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       interactWithFurniture(closest.item)
       return
     }
+    const venueHit = nearestVenue(position, districtVenues, 5.2)
+    if (venueHit) {
+      void api('/api/commissions/venue-visit', {
+        method: 'POST',
+        body: JSON.stringify({ venue_id: venueHit.venue.id }),
+      }).then(() => refreshGamification()).catch(() => undefined)
+      if (venueHit.venue.station) {
+        hud.openStation(venueHit.venue.station)
+      }
+      toast(`Visited ${venueHit.venue.label}`)
+      return
+    }
+    if (ridingCruiser || Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z) <= 3.5) {
+      setRidingCruiser(prev => {
+        toast(!prev ? 'Cruiser active — cruise the district!' : 'Parked cruiser')
+        return !prev
+      })
+      return
+    }
     const door = portalsRef.current.find(p => p.walkable && p.transitional
       && Math.hypot(p.center.x - position.x, p.center.z - position.z) < 1.5)
     if (door) toast('Walk through the doorway to change rooms')
@@ -2179,6 +2207,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     else hud.pause()
   }
 
+  const activeMission = useMemo(
+    () => commissions.find(c => c.status === 'ready' || c.status === 'active') ?? null,
+    [commissions],
+  )
+
+  useEffect(() => {
+    if (mode !== 'walk') return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code !== 'KeyQ') return
+      const tag = (event.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      if (hud.activeStation || hud.isPaused || (hud.panel !== null && hud.panel !== 'wheel')) return
+      event.preventDefault()
+      hud.togglePanel('wheel')
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mode, hud])
+
   const inputRef = usePlayerControls(mode === 'walk', {
     onInteract: interact,
     onRotate: rotateSelected,
@@ -2296,8 +2343,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             perspective={perspective}
             playerRef={playerRef}
             inputRef={inputRef}
-            options={defaultOptions}
+            options={ridingCruiser ? { ...defaultOptions, speedMultiplier: 2.4 } : defaultOptions}
             lookSensitivity={lookSensitivity}
+            ridingCruiser={ridingCruiser}
+            onDistrictVenues={setDistrictVenues}
             colliders={colliders}
             portals={portals}
             rooms={rooms}
@@ -2372,7 +2421,42 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               </div>
             )}
             {hud.settings.showMinimap && (
-              <Minimap colliders={colliders} rooms={rooms} playerRef={playerRef} currentRoomId={currentRoom} visitedRooms={visitedRooms} />
+              <Minimap
+                colliders={colliders}
+                rooms={rooms}
+                playerRef={playerRef}
+                currentRoomId={currentRoom}
+                visitedRooms={visitedRooms}
+                venues={districtVenues}
+                waypoint={activeMission?.waypoint ?? null}
+              />
+            )}
+            <GtaStatusHud
+              hour={worldHour}
+              weather={weather}
+              identityProgress={identityProgress}
+              harmony={harmony}
+              equippedCount={avatarOutfit.length}
+              activeMission={activeMission}
+              ridingCruiser={ridingCruiser}
+            />
+            <MissionPassedBanner banner={missionPassed} />
+            {hud.panel === 'wheel' && (
+              <ActionWheel
+                looks={(savedLooks ?? []).map(l => ({ look_id: l.look_id, name: l.name }))}
+                ridingCruiser={ridingCruiser}
+                lunaFollowing={lunaState.isFollowing}
+                onEquipLook={lookId => {
+                  const found = (savedLooks ?? []).find(l => l.look_id === lookId)
+                  if (found) void restoreSavedLook(found)
+                }}
+                onToggleCruiser={() => setRidingCruiser(prev => !prev)}
+                onToggleLuna={() => void toggleFollowing()}
+                onToggleCamera={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}
+                onOpenGallery={() => hud.togglePanel('gallery')}
+                onOpenWorld={() => hud.togglePanel('world')}
+                onClose={hud.closePanel}
+              />
             )}
             {hud.settings.showCoords && (
               <CoordsOverlay playerRef={playerRef} rooms={rooms} perspective={perspective} blocked={hud.isBlocked} />

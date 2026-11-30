@@ -426,3 +426,52 @@ def test_n26_database_upgrade_preserves_existing_data(tmp_path, monkeypatch):
     finally:
         client.close()
         engine.dispose()
+
+
+def test_multi_step_district_mission_lifecycle(isolated_client, monkeypatch):
+    client = isolated_client
+    u1 = "gta-mission-u1"
+
+    class _Dead:
+        async def ping(self):
+            return False
+
+    for svc_name in ("get_wya_service", "get_tryon_service", "get_velaris_service"):
+        monkeypatch.setattr(main, svc_name, lambda: _Dead())
+
+    # Dismiss 1 existing offered commission so story-district-tour is seeded on next list
+    initial = client.get("/api/commissions", headers=headers(u1)).json()["commissions"]
+    client.post(f"/api/commissions/{initial[0]['commission_id']}/dismiss", headers=headers(u1))
+    listed = client.get("/api/commissions", headers=headers(u1)).json()["commissions"]
+    story = next(c for c in listed if c["template_id"] == "story-district-tour")
+    assert story["total_steps"] == 2
+    assert story["current_step"] == 0
+    assert story["waypoint"]["label"] == "VELARIS Atelier"
+
+    assert client.post(f"/api/commissions/{story['commission_id']}/accept", headers=headers(u1)).status_code == 200
+
+    # Step 1: visit VELARIS Atelier -> advances current_step to 1 (still active, not ready yet)
+    visit = client.post("/api/commissions/venue-visit", headers=headers(u1), json={"venue_id": "velaris-atelier"})
+    assert visit.status_code == 200
+    mid = next(c for c in client.get("/api/commissions", headers=headers(u1)).json()["commissions"] if c["commission_id"] == story["commission_id"])
+    assert mid["status"] == "active"
+    assert mid["current_step"] == 1
+    assert mid["waypoint"]["label"] == "Home"
+
+    # Step 2: place furniture in home -> completes step 2 and transitions to ready
+    client.post(
+        "/api/furniture/save",
+        headers=headers(u1),
+        json={"furniture_id": "user-gta-lamp", "furniture_type": "lamp", "room_id": "r1", "world_state": {"placed_by_user": True}},
+    )
+    done = next(c for c in client.get("/api/commissions", headers=headers(u1)).json()["commissions"] if c["commission_id"] == story["commission_id"])
+    assert done["status"] == "ready"
+    assert done["current_step"] == 2
+
+    claimed = client.post(
+        f"/api/commissions/{story['commission_id']}/claim",
+        headers=headers(u1),
+        json={"request_id": "claim-story-1"},
+    )
+    assert claimed.status_code == 200
+    assert claimed.json()["mastery"]["pillars"]["architect"]["xp"] >= 40

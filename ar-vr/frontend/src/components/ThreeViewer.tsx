@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
+import { createDistrict, type DistrictVenue } from '../lib/district'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { createNpcLayer, type NpcLayer, type NpcPresence } from '../lib/npcs'
@@ -81,6 +82,8 @@ export interface ThreeViewerProps {
   /** A resource node was pointed at in VR or clicked; null = clicked elsewhere. */
   onPickResource?: (nodeId: string | null) => void
   onPickNpc?: (npcId: string | null) => void
+  ridingCruiser?: boolean
+  onDistrictVenues?: (venues: DistrictVenue[]) => void
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -214,6 +217,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const env = createEnvironment()
     scene.add(env.group)
     scene.add(model)
+
+    const district = createDistrict(new THREE.Box3().setFromObject(model))
+    scene.add(district.group)
+    live.current.onDistrictVenues?.(district.venues)
 
     const lampPool = Array.from({ length: 4 }, () => {
       const light = new THREE.PointLight(0xffd28a, 0, 7, 1.5)
@@ -575,6 +582,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
       npcLayerRef.current?.update(dt, elapsed)
+      if (p.ridingCruiser) {
+        district.cruiserMesh.position.set(player.position.x, 0, player.position.z)
+        district.cruiserMesh.rotation.y = player.yaw + Math.PI
+      }
       if (diegeticGroup.current) {
         for (const child of diegeticGroup.current.children) {
           if (child.userData.spin) child.rotation.y += dt * 0.9
@@ -700,6 +711,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       disposeJewellery()
       sceneRef.current = null
       env.dispose()
+      district.dispose()
       luna.dispose()
       avatar.dispose()
       avatarRef.current = null

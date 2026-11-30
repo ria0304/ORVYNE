@@ -433,6 +433,12 @@ class CommissionClaimBody(BaseModel):
         return value
 
 
+class VenueVisitBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    venue_id: Literal["wya-boutique", "tryon-studio", "velaris-atelier", "artisan-plaza"]
+
+
 class ResourceNodeSyncItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

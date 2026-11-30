@@ -15,6 +15,7 @@ export interface PlayerOptions {
   canJump: boolean
   canSprint: boolean
   canCrouch: boolean
+  speedMultiplier?: number
 }
 
 export interface PlayerState {
@@ -86,7 +87,8 @@ export function stepPlayer(
 
   p.crouching = options.canCrouch && input.crouch
   p.sprinting = options.canSprint && input.sprint && !p.crouching
-  const speed = p.sprinting ? SPRINT_SPEED : p.crouching ? CROUCH_SPEED : WALK_SPEED
+  const baseSpeed = p.sprinting ? SPRINT_SPEED : p.crouching ? CROUCH_SPEED : WALK_SPEED
+  const speed = baseSpeed * (options.speedMultiplier ?? 1)
 
   scratchMove.set(
     (input.right ? 1 : 0) - (input.left ? 1 : 0),

@@ -600,6 +600,8 @@ class Commission(Base):
     rewards = Column(JSON, nullable=False, default=dict)
     status = Column(String(24), nullable=False, default="offered")
     mode = Column(String(24), nullable=False, default="offline_safe")
+    steps = Column(JSON, nullable=False, default=list)
+    current_step = Column(Integer, nullable=False, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=True)
     claimed_at = Column(DateTime(timezone=True), nullable=True)
     claim_request_id = Column(String(120), nullable=True)
@@ -632,6 +634,10 @@ _ADDITIVE_COLUMNS = {
     "npc_states": {
         "dialogue_history": "TEXT DEFAULT '[]' NOT NULL",
     },
+    "commissions": {
+        "steps": "TEXT DEFAULT '[]' NOT NULL",
+        "current_step": "INTEGER DEFAULT 0 NOT NULL",
+    },
 }
 
 
@@ -639,6 +645,8 @@ def _column_definition(table: str, name: str, definition: str) -> str:
     if table == "world_states" and name in ("door_states", "window_states") and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
     if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '[]'::json NOT NULL"
+    if table == "commissions" and name == "steps" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"
     return definition
 

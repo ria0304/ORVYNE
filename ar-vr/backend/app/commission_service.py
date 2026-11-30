@@ -104,13 +104,35 @@ def _templates_for_context(
         "title": "Home Lookbook Snapshot",
         "prompt": "Capture a favorite corner of your home in the Gallery (G) to remember this moment.",
         "requirements": {"event": "capture_saved"},
+        "steps": [
+            {"id": "capture", "label": "Take a Gallery capture (G)", "event": "capture_saved", "waypoint": {"x": 0, "z": 0, "label": "Home"}},
+        ],
         "rewards": {"pillar": "companion", "xp": 20},
+    })
+
+    candidates.append({
+        "template_id": "story-district-tour",
+        "giver_kind": "luna",
+        "giver_id": "luna",
+        "mode": "offline_safe",
+        "title": "District Atelier Tour",
+        "prompt": "Step outside to visit the VELARIS Atelier in the district, then place decor in your home.",
+        "requirements": {"event": "furniture_placed"},
+        "steps": [
+            {"id": "visit-velaris", "label": "Visit VELARIS Atelier in the district", "event": "venue_visited", "venue_id": "velaris-atelier", "waypoint": {"x": 0, "z": -22, "label": "VELARIS Atelier"}},
+            {"id": "decorate-home", "label": "Place a piece of furniture in your home", "event": "furniture_placed", "waypoint": {"x": 0, "z": 0, "label": "Home"}},
+        ],
+        "rewards": {"pillar": "architect", "xp": 40, "cosmetics": ["lamp-warm-amber"]},
     })
 
     return candidates
 
 
 def _serialize(row: database.Commission) -> dict[str, Any]:
+    steps = list(row.steps or []) if isinstance(row.steps, list) else []
+    current_step = max(0, int(row.current_step or 0))
+    active_step = steps[current_step] if current_step < len(steps) else (steps[-1] if steps else None)
+    waypoint = active_step.get("waypoint") if isinstance(active_step, dict) else None
     return {
         "commission_id": row.commission_id,
         "giver_kind": row.giver_kind,
@@ -119,6 +141,10 @@ def _serialize(row: database.Commission) -> dict[str, Any]:
         "title": row.title,
         "prompt": row.prompt,
         "requirements": dict(row.requirements or {}),
+        "steps": steps,
+        "current_step": current_step,
+        "total_steps": len(steps) if steps else 1,
+        "waypoint": waypoint,
         "rewards": dict(row.rewards or {}),
         "status": row.status,
         "mode": row.mode,
@@ -154,11 +180,17 @@ def list_commissions(
 
     if len(open_rows) < 3:
         existing_templates = {row.template_id for row in open_rows}
+        dismissed_templates = {
+            row.template_id
+            for row in db.query(database.Commission)
+            .filter_by(user_id=user_id, status="dismissed")
+            .all()
+        }
         templates = _templates_for_context(weather, period, ready)
         for tpl in templates:
             if len(open_rows) >= 3:
                 break
-            if tpl["template_id"] in existing_templates:
+            if tpl["template_id"] in existing_templates or tpl["template_id"] in dismissed_templates:
                 continue
             if tpl["giver_kind"] == "npc" and tpl["giver_id"] in disabled_npcs:
                 continue
@@ -171,6 +203,8 @@ def list_commissions(
                 title=tpl["title"],
                 prompt=tpl["prompt"],
                 requirements=tpl["requirements"],
+                steps=tpl.get("steps") or [],
+                current_step=0,
                 rewards=tpl["rewards"],
                 status="offered",
                 mode=tpl["mode"],
@@ -222,6 +256,8 @@ def _matches_requirements(
 
     if req.get("furniture_type") and detail.get("furniture_type") != req["furniture_type"]:
         return False
+    if req.get("venue_id") and detail.get("venue_id") != req["venue_id"]:
+        return False
     if req.get("room_id") and detail.get("room_id") != req["room_id"]:
         return False
 
@@ -258,7 +294,7 @@ def evaluate_commissions(
     event_kind: str,
     detail: dict[str, Any],
 ) -> list[dict[str, Any]]:
-    """Transition matching active commissions to ready when server events fire."""
+    """Advance multi-step or single-step active commissions when server events fire."""
     active = (
         db.query(database.Commission)
         .filter_by(user_id=user_id, status="active")
@@ -266,6 +302,19 @@ def evaluate_commissions(
     )
     newly_ready: list[dict[str, Any]] = []
     for row in active:
+        steps = list(row.steps or []) if isinstance(row.steps, list) else []
+        if steps:
+            idx = max(0, int(row.current_step or 0))
+            if idx < len(steps) and isinstance(steps[idx], dict):
+                if _matches_requirements(db, user_id, steps[idx], event_kind, detail):
+                    row.current_step = idx + 1
+                    if row.current_step >= len(steps):
+                        row.status = "ready"
+                        newly_ready.append(_serialize(row))
+                    else:
+                        db.flush()
+            continue
+
         req = dict(row.requirements or {})
         if _matches_requirements(db, user_id, req, event_kind, detail):
             row.status = "ready"

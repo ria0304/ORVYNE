@@ -16,6 +16,7 @@ import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } fro
 import { nearestCraftingStation, nearestResourceNode, resourceLabel, type CraftingStation, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
+import { auraStarsCount, type DistrictVenue } from '../lib/district'
 import { harmonyBadge, harmonyForRoom, type WorldHarmonyState } from '../lib/harmony'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
@@ -128,13 +129,15 @@ function mapLayout(colliders: readonly WallCollider[], rooms: HudRoom[]): MapLay
   }
 }
 
-/** M: top-down map of the real walls, room bounds and names, plus the moving player. */
-export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRooms = [] }: {
+/** M: top-down radar of walls, rooms, district venues, and active mission GPS waypoint. */
+export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRooms = [], venues = [], waypoint = null }: {
   colliders: readonly WallCollider[]
   rooms: HudRoom[]
   playerRef: MutableRefObject<PlayerState>
   currentRoomId?: string | null
   visitedRooms?: readonly string[]
+  venues?: readonly DistrictVenue[]
+  waypoint?: { x: number; z: number; label: string } | null
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const positionRef = useRef<HTMLSpanElement>(null)
@@ -182,7 +185,7 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
     staticLayer.current = off
   }, [colliders, rooms, layout, visitedRooms, currentRoomId])
 
-  // Only the player marker and status text change per frame.
+  // Only the player marker, GPS waypoint, and status text change per frame.
   useEffect(() => {
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
@@ -199,8 +202,31 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
         traceRoom(ctx, room, layout)
         ctx.fill()
       }
+      for (const v of venues) {
+        const vx = Math.max(4, Math.min(MAP_SIZE - 4, layout.tx(v.position.x)))
+        const vz = Math.max(4, Math.min(MAP_SIZE - 4, layout.tz(v.position.z)))
+        ctx.fillStyle = `#${v.accent.toString(16).padStart(6, '0')}`
+        ctx.fillRect(vx - 3, vz - 3, 6, 6)
+      }
       const px = Math.max(0, Math.min(MAP_SIZE, layout.tx(p.position.x)))
       const pz = Math.max(0, Math.min(MAP_SIZE, layout.tz(p.position.z)))
+      if (waypoint) {
+        const wx = Math.max(5, Math.min(MAP_SIZE - 5, layout.tx(waypoint.x)))
+        const wz = Math.max(5, Math.min(MAP_SIZE - 5, layout.tz(waypoint.z)))
+        ctx.save()
+        ctx.setLineDash([4, 3])
+        ctx.strokeStyle = '#fbbf24'
+        ctx.lineWidth = 1.5
+        ctx.beginPath()
+        ctx.moveTo(px, pz)
+        ctx.lineTo(wx, wz)
+        ctx.stroke()
+        ctx.restore()
+        ctx.fillStyle = '#fbbf24'
+        ctx.beginPath()
+        ctx.arc(wx, wz, 4 + Math.sin(now / 250) * 1.2, 0, Math.PI * 2)
+        ctx.fill()
+      }
       const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw) // yaw 0 looks down -Z
       ctx.strokeStyle = '#f87171'
       ctx.lineWidth = 2
@@ -213,7 +239,7 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
       ctx.arc(px, pz, 4, 0, Math.PI * 2)
       ctx.fill()
       if (now - lastText > 150 && positionRef.current) {
-        const name = room ? roomLabel(room, rooms.indexOf(room)) : 'outside'
+        const name = room ? roomLabel(room, rooms.indexOf(room)) : 'District'
         positionRef.current.textContent = `X ${p.position.x.toFixed(1)} · Z ${p.position.z.toFixed(1)} · ${name}`
         lastText = now
       }
@@ -221,7 +247,7 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
     }
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [colliders, rooms, playerRef, layout, currentRoomId])
+  }, [colliders, rooms, playerRef, layout, currentRoomId, venues, waypoint])
 
   const discoveredCount = rooms.filter(room => isRoomDiscovered(visitedRooms, room.room_id, currentRoomId)).length
   return (
@@ -734,6 +760,130 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
           {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home from a floor plan to assign rooms.</p>}
         </div>
       </section>
+    </div>
+  )
+}
+
+export function GtaStatusHud({
+  hour, weather, identityProgress, harmony, equippedCount, activeMission, ridingCruiser,
+}: {
+  hour: number
+  weather: Weather
+  identityProgress: IdentityProgress | null
+  harmony: WorldHarmonyState | null
+  equippedCount: number
+  activeMission: Commission | null
+  ridingCruiser: boolean
+}) {
+  const mastery = identityProgress?.mastery
+  const stars = auraStarsCount({
+    homeHarmonyAvg: harmony?.home_harmony_avg ?? 0,
+    equippedCount,
+    globalLevel: mastery?.global_level ?? 1,
+  })
+  const stepLabel = activeMission?.steps?.length
+    ? `Step ${Math.min((activeMission.current_step ?? 0) + 1, activeMission.steps.length)}/${activeMission.steps.length}: ${activeMission.steps[activeMission.current_step ?? 0]?.label ?? activeMission.title}`
+    : activeMission?.prompt
+  return (
+    <div role="status" aria-label="World status HUD" style={{
+      position: 'absolute', top: 12, left: 12, zIndex: 18, pointerEvents: 'none',
+      display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 280,
+    }}>
+      <div style={{
+        background: 'rgba(15, 23, 42, 0.88)', border: '1px solid #334155', borderRadius: 8,
+        padding: '6px 10px', color: '#e0e7ff', fontSize: '0.74rem',
+      }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <span aria-label={`Aura stars: ${stars} of 5`} style={{ color: '#fbbf24', letterSpacing: 2 }}>
+            {'★'.repeat(stars)}{'☆'.repeat(5 - stars)}
+          </span>
+          <span>{formatWorldHour(hour)} · {weatherIcon(weather)}</span>
+        </div>
+        <div style={{ marginTop: 2, color: '#cbd5e1', fontSize: '0.7rem' }}>
+          {mastery ? `${mastery.active_title} · Lv ${mastery.global_level}` : 'ORVYNE World'}
+          {ridingCruiser ? ' · 🚗 Cruiser' : ''}
+        </div>
+      </div>
+      {activeMission && (
+        <div style={{
+          background: 'rgba(15, 23, 42, 0.9)',
+          border: `1px solid ${activeMission.status === 'ready' ? '#34d399' : '#fbbf24'}`,
+          borderRadius: 8, padding: '6px 10px', color: '#f8fafc', fontSize: '0.72rem',
+        }}>
+          <div style={{ fontWeight: 700, color: activeMission.status === 'ready' ? '#34d399' : '#fbbf24' }}>
+            {activeMission.status === 'ready' ? 'MISSION READY (O to Claim)' : activeMission.title}
+          </div>
+          {activeMission.status !== 'ready' && stepLabel && (
+            <div style={{ color: '#cbd5e1', marginTop: 2 }}>{stepLabel}</div>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function ActionWheel({
+  looks, ridingCruiser, lunaFollowing, onEquipLook, onToggleCruiser, onToggleLuna, onToggleCamera, onOpenGallery, onOpenWorld, onClose,
+}: {
+  looks: Array<{ look_id: string; name: string }>
+  ridingCruiser: boolean
+  lunaFollowing: boolean
+  onEquipLook: (lookId: string) => void
+  onToggleCruiser: () => void
+  onToggleLuna: () => void
+  onToggleCamera: () => void
+  onOpenGallery: () => void
+  onOpenWorld: () => void
+  onClose: () => void
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  useFocusTrap(ref)
+  const btnStyle = {
+    padding: '0.5rem 0.75rem', borderRadius: 8, border: '1px solid #334155',
+    background: 'rgba(30, 41, 59, 0.9)', color: '#e0e7ff', cursor: 'pointer', fontSize: '0.78rem', textAlign: 'left',
+  } as const
+  return (
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="Lifestyle Action Wheel" tabIndex={-1}
+      style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(420px, 92%)' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+        <strong>Quick Action Wheel (Q)</strong>
+        <button onClick={onClose} aria-label="Close action wheel" style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>✕</button>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <button style={btnStyle} onClick={() => { onToggleCruiser(); onClose() }}>{ridingCruiser ? '🚶 Exit Cruiser' : '🚗 Summon Cruiser'}</button>
+        <button style={btnStyle} onClick={() => { onToggleLuna(); onClose() }}>{lunaFollowing ? '🔋 Dock / Stay Luna' : '🤖 Summon Luna'}</button>
+        <button style={btnStyle} onClick={() => { onToggleCamera(); onClose() }}>🎥 Switch Camera (F5)</button>
+        <button style={btnStyle} onClick={() => { onClose(); onOpenGallery() }}>📸 Lookbook Gallery (G)</button>
+        <button style={btnStyle} onClick={() => { onClose(); onOpenWorld() }}>🗺️ Missions & World (O)</button>
+      </div>
+      {looks.length > 0 && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: 4 }}>Quick-Equip Saved Looks</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {looks.slice(0, 4).map(look => (
+              <button key={look.look_id} style={{ ...btnStyle, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }}
+                onClick={() => { onEquipLook(look.look_id); onClose() }}>
+                👗 {look.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function MissionPassedBanner({ banner }: { banner: { title: string; reward: string } | null }) {
+  if (!banner) return null
+  return (
+    <div role="status" aria-live="polite" aria-label="Mission Passed" style={{
+      position: 'absolute', top: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 35,
+      padding: '0.75rem 1.4rem', borderRadius: 10, background: 'rgba(15, 23, 42, 0.94)',
+      border: '2px solid #fbbf24', boxShadow: '0 10px 30px rgba(0,0,0,0.6)', textAlign: 'center', pointerEvents: 'none',
+    }}>
+      <div style={{ color: '#fbbf24', fontWeight: 800, fontSize: '1rem', letterSpacing: 1 }}>MISSION PASSED!</div>
+      <div style={{ color: '#f8fafc', fontSize: '0.84rem', marginTop: 2 }}>{banner.title}</div>
+      <div style={{ color: '#34d399', fontSize: '0.75rem', marginTop: 2 }}>{banner.reward}</div>
     </div>
   )
 }

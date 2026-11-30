@@ -66,6 +66,7 @@ from .schemas import (
     ResourceCollectBody,
     ResourceSyncBody,
     TitleUpdateBody,
+    VenueVisitBody,
     WorldStateBody,
     LunaStateUpdate,
     reject_glb_data_uri,
@@ -2489,6 +2490,26 @@ def commissions_claim(
         return commission_service.claim_commission(db, auth_user_id, commission_id, body.request_id)
     except commission_service.CommissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    finally:
+        db.close()
+
+
+@app.post("/api/commissions/venue-visit", tags=["commissions"], summary="Record visiting a 3D district venue")
+def commissions_venue_visit(
+    body: VenueVisitBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = progression_service.emit_world_event(
+            db,
+            auth_user_id,
+            "venue_visited",
+            detail={"venue_id": body.venue_id},
+            dedupe_key=f"venue_visited:{body.venue_id}",
+        )
+        db.commit()
+        return {"success": True, "venue_id": body.venue_id, **result}
     finally:
         db.close()
 

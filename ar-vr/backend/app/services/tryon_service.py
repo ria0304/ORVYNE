@@ -168,16 +168,35 @@ class TryOnService:
             return parsed.path
         if parsed.query or parsed.fragment or not self._remote_host_is_allowed(parsed):
             raise ValueError("garment_image_url host is not allowed for remote import")
-        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as fetcher:
-            fetched = await fetcher.get(url)
-        fetched.raise_for_status()
-        content_type = fetched.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        if content_type not in _GARMENT_CONTENT_TYPES:
-            raise ValueError("remote garment_image_url is not a supported image")
-        raw = fetched.content
-        if not raw or len(raw) > _MAX_GARMENT_BYTES:
-            raise ValueError("remote garment_image_url exceeds the TryOn upload limit")
-        return await self._upload_garment_bytes(raw, content_type, tryon_user_id)
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=False) as fetcher:
+            current_url = url
+            for _ in range(11):  # allow up to 10 redirects + final request
+                resp = await fetcher.get(current_url, follow_redirects=False)
+                if resp.is_redirect or resp.status_code in (301, 302, 303, 307, 308):
+                    location = resp.headers.get("Location")
+                    if not location:
+                        raise ValueError("redirect without Location header")
+                    loc_parsed = urlsplit(location)
+                    # Re‑validate the redirect target host
+                    if not self._remote_host_is_allowed(loc_parsed):
+                        raise ValueError("redirect to disallowed host")
+                    current_url = urlsplit(current_url)._replace(
+                        netloc=loc_parsed.netloc,
+                        path=loc_parsed.path,
+                        query=loc_parsed.query,
+                        fragment=loc_parsed.fragment,
+                    ).geturl()
+                    continue
+                # final (non‑redirect) response
+                resp.raise_for_status()
+                content_type = resp.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                if content_type not in _GARMENT_CONTENT_TYPES:
+                    raise ValueError("remote garment_image_url is not a supported image")
+                raw = resp.content
+                if not raw or len(raw) > _MAX_GARMENT_BYTES:
+                    raise ValueError("remote garment_image_url exceeds the TryOn upload limit")
+                return await self._upload_garment_bytes(raw, content_type, tryon_user_id)
+            raise ValueError("too many redirects")
 
     async def generate_tryon(
         self, garment_image_url: str, avatar: str, category: str, tryon_user_id: str

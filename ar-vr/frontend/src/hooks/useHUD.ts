@@ -78,8 +78,8 @@ export function useHUD() {
 
   const returnItemToInventory = useCallback((item: InventoryItem) => {
     const result = returnItemToSlots(inventory, item)
-    setItems(prev => ({ ...prev, hotbar: result.slots }))
-    return result.slot
+    setItems(prev => (result.success ? { ...prev, hotbar: result.slots } : prev))
+    return result.success ? result.slot : -1
   }, [inventory])
 
   const moveSlot = useCallback((from: number, to: number) => {

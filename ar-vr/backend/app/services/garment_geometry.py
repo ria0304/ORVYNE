@@ -113,11 +113,40 @@ def source_model_url(item: Dict[str, Any]) -> Optional[str]:
     return None
 
 
-def _material(rgb: Tuple[float, float, float], roughness: float = 0.82) -> PBRMaterial:
+FABRIC_MATERIALS: Dict[str, Dict[str, float]] = {
+    "cotton": {"roughness": 0.75, "sheen": 0.05, "sheenTint": (0.8, 0.8, 0.8)},
+    "linen": {"roughness": 0.78, "sheen": 0.03, "sheenTint": (0.9, 0.9, 0.9)},
+    "silk": {"roughness": 0.45, "sheen": 0.6, "sheenTint": (0.95, 0.95, 0.95)},
+    "satin": {"roughness": 0.35, "sheen": 0.8, "sheenTint": (0.98, 0.98, 0.98)},
+    "wool": {"roughness": 0.65, "sheen": 0.08, "sheenTint": (0.85, 0.85, 0.85)},
+    "denim": {"roughness": 0.6, "sheen": 0.04, "sheenTint": (0.85, 0.85, 0.85)},
+    "leather": {"roughness": 0.55, "sheen": 0.2, "sheenTint": (0.8, 0.8, 0.8)},
+    "polyester": {"roughness": 0.5, "sheen": 0.1, "sheenTint": (0.9, 0.9, 0.9)},
+    "nylon": {"roughness": 0.48, "sheen": 0.1, "sheenTint": (0.9, 0.9, 0.9)},
+    "silk-blend": {"roughness": 0.52, "sheen": 0.3, "sheenTint": (0.92, 0.92, 0.92)},
+    "viscose": {"roughness": 0.62, "sheen": 0.06, "sheenTint": (0.9, 0.9, 0.9)},
+    "rayon": {"roughness": 0.6, "sheen": 0.07, "sheenTint": (0.91, 0.91, 0.91)},
+    "acetate": {"roughness": 0.58, "sheen": 0.09, "sheenTint": (0.9, 0.9, 0.9)},
+    "suede": {"roughness": 0.8, "sheen": 0.02, "sheenTint": (0.85, 0.85, 0.85)},
+    "velvet": {"roughness": 0.5, "sheen": 0.15, "sheenTint": (0.9, 0.95, 0.98)},
+    "leatherette": {"roughness": 0.6, "sheen": 0.1, "sheenTint": (0.8, 0.8, 0.8)},
+    "default": {"roughness": 0.75, "sheen": 0.0, "sheenTint": (0.85, 0.85, 0.85)},
+}
+
+
+def _fabric_material(fabric: Optional[str]) -> Dict[str, float]:
+    key = (fabric or "").strip().lower().replace(" ", "-")
+    return FABRIC_MATERIALS.get(key, FABRIC_MATERIALS["default"])
+
+
+def _material(rgb: Tuple[float, float, float], fabric: Optional[str] = None) -> PBRMaterial:
+    fm = _fabric_material(fabric)
     return PBRMaterial(
         baseColorFactor=[rgb[0], rgb[1], rgb[2], 1.0],
         metallicFactor=0.0,
-        roughnessFactor=roughness,
+        roughnessFactor=fm["roughness"],
+        sheenFactor=fm["sheen"],
+        sheenTint=fm["sheenTint"],
     )
 
 
@@ -136,9 +165,9 @@ def _rotate_x(radians: float) -> np.ndarray:
     return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
 
 
-def _geometry_for_kind(kind: str, rgb: Tuple[float, float, float]) -> Tuple[trimesh.Trimesh, ...]:
-    cloth = _material(rgb)
-    trim = _material(tuple(max(0.0, c * 0.45) for c in rgb), 0.95)
+def _geometry_for_kind(kind: str, rgb: Tuple[float, float, float], fabric: Optional[str] = None) -> Tuple[trimesh.Trimesh, ...]:
+    cloth = _material(rgb, fabric)
+    trim = _material(tuple(max(0.0, c * 0.45) for c in rgb), 0.95, fabric)
     parts = []
 
     if kind in ("top", "outer"):
@@ -190,8 +219,9 @@ def build_garment_glb(item: Dict[str, Any]) -> Tuple[bytes, str, Dict[str, Any]]
     kind = garment_kind(str(item.get("category") or ""))
     fidelity = classify_category(str(item.get("category") or ""))
     rgb = color_from_name(item.get("color") or item.get("colour"))
+    fabric = item.get("fabric")
     scene = trimesh.Scene()
-    for index, part in enumerate(_geometry_for_kind(kind, rgb)):
+    for index, part in enumerate(_geometry_for_kind(kind, rgb, fabric)):
         scene.add_geometry(part, geom_name=f"{kind}-{index}", node_name=f"{kind}-{index}")
     bounds = scene.bounds
     size = np.array(bounds[1] - bounds[0], dtype=float)
@@ -210,6 +240,7 @@ def build_garment_glb(item: Dict[str, Any]) -> Tuple[bytes, str, Dict[str, Any]]
     detail = {
         "kind": kind,
         "color_rgb": [round(value, 3) for value in rgb],
+        "fabric": fabric or "",
         "geometry_parts": len(scene.geometry),
         "bounds_m": [round(float(value), 3) for value in size * scale],
         "source_image": item.get("image_url") if isinstance(item.get("image_url"), str) else None,

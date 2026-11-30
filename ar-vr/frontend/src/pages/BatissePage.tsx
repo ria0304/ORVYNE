@@ -1817,6 +1817,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }
 
   const rotateSelected = () => {
+    if (furnitureBusyRef.current) return toast('Furniture update in progress')
     if (placementMode) {
       setPlacementRotation(prev => rotatePlacement(prev))
       return
@@ -1824,8 +1825,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const item = furnitureRef.current.find(f => f.id === selectedFurnitureId)
     if (!item) return toast('Select a lamp or table with E first')
     if (!item.rotatable) return toast('This item cannot be rotated')
-    item.mesh.rotation.y = rotatePlacement(item.mesh.rotation.y)
-    if (item.id.startsWith('user-')) void saveFurnitureItem(item)
+    furnitureBusyRef.current = true
+    try {
+      item.mesh.rotation.y = rotatePlacement(item.mesh.rotation.y)
+      if (item.id.startsWith('user-')) void saveFurnitureItem(item)
+    } finally {
+      furnitureBusyRef.current = false
+    }
   }
 
   const commitPlacement = async () => {
@@ -2272,6 +2278,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onWindow={roomId => void toggleWindow(roomId)}
                 onNpcTalk={npcId => void talkToNpc(npcId)}
                 onNpcEnabled={(npcId, enabled) => void toggleNpc(npcId, enabled)}
+                blocked={hud.isBlocked}
                 onClose={hud.closePanel}
               />
             )}

@@ -163,17 +163,19 @@ export function consumeSlot(slots: readonly InventorySlot[], slot: number): Inve
   return next
 }
 
-export function returnItemToSlots(slots: readonly InventorySlot[], item: InventoryItem): { slots: InventorySlot[]; slot: number } {
+export function returnItemToSlots(slots: readonly InventorySlot[], item: InventoryItem): { success: boolean; slots: InventorySlot[]; slot: number } {
   const next = [...slots]
   const existing = next.findIndex(entry => entry?.id === item.id)
   if (existing >= 0) {
     next[existing] = { ...next[existing]!, quantity: Math.min(999, next[existing]!.quantity + item.quantity) }
-    return { slots: next, slot: existing }
+    return { success: true, slots: next, slot: existing }
   }
   const empty = next.indexOf(null)
-  if (empty === -1) return { slots: next, slot: -1 }
-  next[empty] = item
-  return { slots: next, slot: empty }
+  if (empty >= 0) {
+    next[empty] = item
+    return { success: true, slots: next, slot: empty }
+  }
+  return { success: false, slots: next, slot: -1 }
 }
 
 export function swapSlots(slots: readonly InventorySlot[], from: number, to: number): InventorySlot[] {

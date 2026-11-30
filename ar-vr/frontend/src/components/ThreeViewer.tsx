@@ -103,6 +103,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const [meshStatus, setMeshStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [webglError, setWebglError] = useState('')
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
+  const [syncedInitialHour, setSyncedInitialHour] = useState(false)
 
   // WebXR: offer VR only where a headset session is really available.
   useEffect(() => {
@@ -432,6 +433,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let elapsed = Number.isFinite(savedTime)
       ? Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
       : 0
+    // If initialTimeOfDay is provided and differs from the hard-coded default (0.35),
+    // synchronise elapsed so the world starts at the persisted hour.
+    if (Number.isFinite(savedTime) && !syncedInitialHour) {
+      elapsed = Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
+      setSyncedInitialHour(true)
+    }
     let lastHour = -1
     let lastBatteryReport = 0
     let lastReportedBattery = Math.round(luna.getBattery())
@@ -452,8 +459,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const portalSides = new Map<string, number>()
     const portalLastCrossed = new Map<string, number>()
     const animate = () => {
-      const dt = Math.min(clock.getDelta(), 0.1)
-      elapsed += dt
+  if (props.paused || props.uiOpen) return
+  const dt = Math.min(clock.getDelta(), 0.1)
+  elapsed += dt
       const p = live.current
       if (typeof p.lunaBattery === 'number' && Number.isFinite(p.lunaBattery) && Math.abs(p.lunaBattery - lastReportedBattery) > 1) {
         luna.setBattery(p.lunaBattery)

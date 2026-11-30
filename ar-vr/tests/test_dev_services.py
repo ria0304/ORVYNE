@@ -91,7 +91,7 @@ def test_default_services_have_stable_ports_and_boundaries():
         for name, expected in {
             "gateway": "/api/health",
             "batisse": "/api/health",
-            "wya": "/health",
+            "wya": "/health/ready",
             "tryon": "/api/health",
             "velaris": "/api/health",
         }.items()

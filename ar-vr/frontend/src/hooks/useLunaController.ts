@@ -24,6 +24,8 @@ const INITIAL: LunaState = {
   speechText: '',
 }
 
+const speechSynthRef = useRef<SpeechSynthesis | null>(null)
+
 const backendPayload = (s: LunaState) => ({
   state: s.currentExpression,
   is_following: s.isFollowing,
@@ -122,6 +124,7 @@ export function useLunaController() {
 
   const speak = useCallback((text: string) => {
     const synth = typeof window !== 'undefined' ? window.speechSynthesis : null
+    speechSynthRef.current = synth
     const volume = stateRef.current.voiceMuted ? 0 : stateRef.current.voiceVolume
 
     speechIdRef.current++
@@ -337,7 +340,10 @@ export function useLunaController() {
       if (text) void executeCommand(text)
     }
     window.addEventListener('luna-command', handler)
-    return () => window.removeEventListener('luna-command', handler)
+    return () => {
+      window.removeEventListener('luna-command', handler)
+      speechSynthRef.current?.cancel()
+    }
   }, [executeCommand])
 
   return {

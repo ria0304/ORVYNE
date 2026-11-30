@@ -352,7 +352,7 @@ PYTHONPATH=backend python3 -m pytest -q
 
 The complete-look backend tests use a temporary SQLite database per test and do not touch `arvr_integration.db`.
 
-Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable. `.github/workflows/ci.yml` runs backend tests, frontend typecheck/unit/build and full Playwright on push and pull requests, starting the gateway and BATISSE locally; it does not start or claim live WYA, TryOn or VELARIS services.
+Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server is started by `playwright.config.ts`. Use `PLAYWRIGHT_CHANNEL=chrome` where Playwright's bundled browser is unavailable.
 
 ### Current integrated-world results
 
@@ -376,7 +376,7 @@ The current tree also includes gateway request correlation IDs, a strict databas
 | Targeted gateway regressions | world personalisation `5 passed`; full gateway suite `225 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
 | VELARIS smoke/health | `4 passed`; managed start became healthy with all four `ml_status` values `deferred` |
-| CI workflow | `.github/workflows/ci.yml` added for backend, frontend and Playwright jobs |
+| CI workflow | *disabled locally* |
 
 A serial no-retry full Playwright run recorded one 90-second VELARIS navigation timeout; that case passed in isolation and in the clean final full run with one retry. No assertion or test case was weakened. WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 

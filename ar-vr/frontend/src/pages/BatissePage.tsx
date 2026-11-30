@@ -467,6 +467,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [])
   const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
   const [commissions, setCommissions] = useState<Commission[]>([])
+  const prevGlobalLevelRef = useRef<number | null>(null)
+  const prevHarmonyAvgRef = useRef<number | null>(null)
 
   const refreshGamification = useCallback(async () => {
     const [progress, nextHarmony, nextCommissions] = await Promise.all([
@@ -474,10 +476,24 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       api<WorldHarmonyState>('/api/world/harmony').catch(() => null),
       api<{ commissions?: Commission[] }>('/api/commissions').catch(() => null),
     ])
-    if (progress) setIdentityProgress(progress)
-    if (nextHarmony) setHarmony(nextHarmony)
+    if (progress) {
+      const nextLevel = progress.mastery?.global_level ?? 1
+      if (prevGlobalLevelRef.current !== null && nextLevel > prevGlobalLevelRef.current) {
+        toast(`Lifestyle Mastery Level Up! Now Lv ${nextLevel}`)
+      }
+      prevGlobalLevelRef.current = nextLevel
+      setIdentityProgress(progress)
+    }
+    if (nextHarmony) {
+      const nextAvg = nextHarmony.home_harmony_avg ?? 0
+      if (prevHarmonyAvgRef.current !== null && nextAvg > prevHarmonyAvgRef.current) {
+        toast(`Room Harmony increased (${nextAvg}/100)`)
+      }
+      prevHarmonyAvgRef.current = nextAvg
+      setHarmony(nextHarmony)
+    }
     if (Array.isArray(nextCommissions?.commissions)) setCommissions(nextCommissions.commissions)
-  }, [])
+  }, [toast])
 
   useEffect(() => {
     void refreshGamification()
@@ -1707,7 +1723,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       const currentId = String(item.worldState?.look_id ?? '')
       const idx = list.findIndex(l => l.look_id === currentId)
       const next = list[(idx + 1) % list.length]
-      item.worldState = { ...(item.worldState ?? {}), look_id: next.look_id }
+      const garment = lookItem(next, 'wya_garment') ?? lookItem(next, 'avatar_outfit')
+      item.worldState = {
+        ...(item.worldState ?? {}),
+        look_id: next.look_id,
+        look_color: String(garment?.color ?? ''),
+      }
+      furnitureRef.current = [...furnitureRef.current]
+      setFurniture(furnitureRef.current)
       void saveFurnitureItem(item)
       toast(`Mannequin displaying: ${next.name}`)
       return
@@ -1718,9 +1741,31 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         return
       }
       item.worldState = { ...(item.worldState ?? {}), design_params: velarisDesignParams(velarisDesign) }
+      furnitureRef.current = [...furnitureRef.current]
+      setFurniture(furnitureRef.current)
       void saveFurnitureItem(item)
       toast(`Atelier pedestal showcasing: ${velarisDesign.name ?? velarisDesign.jewelry_type}`)
       return
+    }
+    if (item.type === 'lamp' && item.id.startsWith('user-')) {
+      const unlocked = identityProgress?.mastery?.unlocked_cosmetics ?? []
+      const tintMap: Array<[string, string]> = [
+        ['lamp-warm-amber', 'amber'],
+        ['lamp-rose-quartz', 'rose'],
+        ['lamp-moonlight', 'cool'],
+        ['lamp-emerald-grove', 'emerald'],
+      ]
+      const availableTints = tintMap.filter(([cosmetic]) => unlocked.includes(cosmetic)).map(([, tint]) => tint)
+      if (availableTints.length > 0) {
+        const currentTint = String(item.worldState?.tint ?? '')
+        const nextTint = availableTints[(availableTints.indexOf(currentTint) + 1) % availableTints.length]
+        item.worldState = { ...(item.worldState ?? {}), tint: nextTint }
+        furnitureRef.current = [...furnitureRef.current]
+        setFurniture(furnitureRef.current)
+        void saveFurnitureItem(item)
+        toast(`Lamp tint set to ${nextTint}`)
+        return
+      }
     }
     if (item.type === 'luna dock') {
       if (lunaState?.isFollowing) void toggleFollowing()

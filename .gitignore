@@ -61,9 +61,6 @@ logs/
 # OS files
 Thumbs.db
 
-# Ignore GitHub Actions workflows
-.github/workflows/
-
 # TryOn generated runtime data — never commit
 /TryOn-main/backend/storage/uploads/*
 /TryOn-main/backend/storage/cutouts/*

@@ -4,6 +4,8 @@ uvicorn[standard]
 pydantic
 httpx[http2]
 sqlalchemy
+alembic
+psycopg2-binary
 python-dotenv
 slowapi
 PyJWT

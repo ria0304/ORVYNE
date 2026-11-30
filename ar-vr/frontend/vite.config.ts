@@ -14,7 +14,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('/node_modules/three/')) return 'three'
+          if (id.includes('/node_modules/three/examples/')) return 'three-addons'
+          if (id.includes('/node_modules/three/')) return 'three-core'
           if (id.includes('/node_modules/react/') || id.includes('/node_modules/react-dom/') || id.includes('/node_modules/scheduler/')) return 'react'
           if (id.includes('/node_modules/')) return 'vendor'
           return undefined

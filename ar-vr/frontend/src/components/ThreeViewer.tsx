@@ -143,6 +143,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const mountRef = useRef<HTMLDivElement>(null)
   const live = useRef(props)
   const furnitureGroup = useRef<THREE.Group | null>(null)
+  const diegeticGroup = useRef<THREE.Group | null>(null)
   const resourceGroup = useRef<THREE.Group | null>(null)
   const resourceKeyRef = useRef('')
   const previewGroup = useRef<THREE.Group | null>(null)
@@ -224,6 +225,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const group = new THREE.Group()
     furnitureGroup.current = group
     scene.add(group)
+
+    const diegetic = new THREE.Group()
+    diegeticGroup.current = diegetic
+    scene.add(diegetic)
 
     const resourceNodes = new THREE.Group()
     resourceGroup.current = resourceNodes
@@ -570,6 +575,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
       npcLayerRef.current?.update(dt, elapsed)
+      if (diegeticGroup.current) {
+        for (const child of diegeticGroup.current.children) {
+          if (child.userData.spin) child.rotation.y += dt * 0.9
+        }
+      }
 
       if (p.placementMode && previewMesh.current) {
         const candidate = placementCandidateFromPlayer(
@@ -872,6 +882,89 @@ export function ThreeViewer(props: ThreeViewerProps) {
       alive = false
       textures.forEach(tex => tex.dispose())
       urls.forEach(url => URL.revokeObjectURL(url))
+    }
+  }, [furniture, epoch])
+
+  // Render diegetic 3D overlays for bound outfit mannequins and atelier pedestals.
+  useEffect(() => {
+    const group = diegeticGroup.current
+    if (!group) return
+    const metalColor = (metal: unknown): number => {
+      const m = String(metal ?? '').toLowerCase()
+      if (m.includes('silver') || m.includes('platinum') || m.includes('white')) return 0xe2e8f0
+      if (m.includes('rose')) return 0xf4a29e
+      return 0xf5c542
+    }
+    const gemColor = (gem: unknown): number => {
+      const g = String(gem ?? '').toLowerCase()
+      if (g.includes('emerald')) return 0x10b981
+      if (g.includes('ruby')) return 0xef4444
+      if (g.includes('sapphire')) return 0x3b82f6
+      if (g.includes('amethyst')) return 0xa855f7
+      return 0xe0f2fe
+    }
+    const namedColor = (raw: unknown): number => {
+      const s = String(raw ?? '').trim().toLowerCase()
+      if (s.startsWith('#') && s.length === 7) {
+        const n = Number.parseInt(s.slice(1), 16)
+        if (Number.isFinite(n)) return n
+      }
+      if (s.includes('red') || s.includes('burgundy')) return 0xc0392b
+      if (s.includes('blue') || s.includes('navy')) return 0x2563eb
+      if (s.includes('green') || s.includes('emerald')) return 0x16a34a
+      if (s.includes('gold')) return 0xd4af37
+      if (s.includes('black')) return 0x1e293b
+      if (s.includes('white') || s.includes('ivory')) return 0xf1f5f9
+      return 0xa855f7
+    }
+
+    for (const item of furniture) {
+      if (item.type === 'atelier pedestal' && item.worldState?.design_params) {
+        const params = item.worldState.design_params as Record<string, unknown>
+        const holder = new THREE.Group()
+        holder.position.set(item.mesh.position.x, item.mesh.position.y + 0.78, item.mesh.position.z)
+        holder.userData.spin = true
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.14, 0.03, 10, 24),
+          new THREE.MeshStandardMaterial({ color: metalColor(params.metal), metalness: 0.85, roughness: 0.2 }),
+        )
+        const gem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.08, 0),
+          new THREE.MeshStandardMaterial({
+            color: gemColor(params.gemstone),
+            emissive: gemColor(params.gemstone),
+            emissiveIntensity: 0.35,
+            roughness: 0.15,
+            metalness: 0.2,
+          }),
+        )
+        gem.position.y = 0.16
+        holder.add(ring, gem)
+        group.add(holder)
+      } else if (item.type === 'outfit mannequin' && item.worldState?.look_id) {
+        const holder = new THREE.Group()
+        holder.position.set(item.mesh.position.x, item.mesh.position.y, item.mesh.position.z)
+        holder.rotation.y = item.mesh.rotation.y
+        const garmentMat = new THREE.MeshStandardMaterial({ color: namedColor(item.worldState.look_color), roughness: 0.7 })
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 12, 10),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 }),
+        )
+        head.position.y = 1.05
+        const bodice = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.55, 12), garmentMat)
+        bodice.position.y = 0.65
+        const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 12), garmentMat)
+        skirt.position.y = 0.15
+        holder.add(head, bodice, skirt)
+        group.add(holder)
+      }
+    }
+
+    return () => {
+      for (const child of [...group.children]) {
+        child.removeFromParent()
+        disposeObject(child)
+      }
     }
   }, [furniture, epoch])
 

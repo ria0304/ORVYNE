@@ -1,0 +1,52 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-orvyne}
+      POSTGRES_USER: ${POSTGRES_USER:-orvyne}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-orvyne} -d ${POSTGRES_DB:-orvyne}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  gateway:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ORVYNE_ENV: production
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER:-orvyne}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-orvyne}
+      INTEGRATION_JWT_SECRET: ${INTEGRATION_JWT_SECRET:?Set a 32+ char INTEGRATION_JWT_SECRET}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      BATISSE_BASE_URL: ${BATISSE_BASE_URL:-http://host.docker.internal:9001}
+      WYA_BASE_URL: ${WYA_BASE_URL:-http://host.docker.internal:9002}
+      TRYON_BASE_URL: ${TRYON_BASE_URL:-http://host.docker.internal:9003}
+      VELARIS_BASE_URL: ${VELARIS_BASE_URL:-http://host.docker.internal:9004}
+      LUNA_CHAT_MODE: ${LUNA_CHAT_MODE:-live}
+    volumes:
+      - gateway_data:/app/data
+    ports:
+      - "${GATEWAY_PORT:-8001}:8001"
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+    restart: unless-stopped
+    depends_on:
+      - gateway
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+
+volumes:
+  pgdata:
+  gateway_data:

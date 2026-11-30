@@ -191,6 +191,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const npcLayerRef = useRef<NpcLayer | null>(null)
   const npcWorldContextRef = useRef<{ colliders: WallCollider[]; navigation?: DistrictNavigation }>({ colliders: [] })
   const vehicleCollidersRef = useRef<WallCollider[]>([])
+  const cityCollidersRef = useRef<WallCollider[]>([])
   const vehicleStateRef = useRef(createVehicleState())
   const avatarRef = useRef<{ setAppearance: (props: AvatarProps, outfit?: AvatarOutfitPiece[]) => void } | null>(null)
   const [epoch, setEpoch] = useState(0)
@@ -272,7 +273,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const city = createCity(district.navigation.bounds.maxX)
     scene.add(city.group)
     scene.fog = new THREE.Fog(background.getHex(), 110, 300)
-    const worldColliders = [...(live.current.colliders ?? []), ...district.colliders, ...city.colliders]
+    cityCollidersRef.current = [...city.colliders, ...city.carColliders]
+    vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current]
+    const cityReach = city.plan.extent + 4
+    const cityBounds = { minX: -cityReach, maxX: cityReach, minZ: -cityReach, maxZ: cityReach }
+    const walkOptions: PlayerOptions = { canJump: true, canSprint: true, canCrouch: true }
+    const worldColliders = [...(live.current.colliders ?? []), ...district.colliders, ...cityCollidersRef.current]
     let wasRidingCruiser = false
 
     const beaconGroup = new THREE.Group()
@@ -609,8 +615,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
         wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {
-          if (p.ridingCruiser) stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, district.navigation.bounds)
-          else stepPlayer(player, p.inputRef.current, dt, p.options, [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+          if (p.ridingCruiser) stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
+          else stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1 }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
           const portals = p.portals ?? []
           for (const portal of portals) {
             if (!portal.walkable || !portal.transitional) continue
@@ -788,6 +794,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     return () => {
       renderer.setAnimationLoop(null)
       vehicleCollidersRef.current = []
+      cityCollidersRef.current = []
       renderer.xr.getSession()?.end().catch(() => undefined)
       renderer.xr.removeEventListener('sessionstart', onXrStart)
       renderer.xr.removeEventListener('sessionend', onXrEnd)
@@ -855,6 +862,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     vehicleCollidersRef.current = [
       ...colliders.filter(collider => collider.kind !== 'vehicle'),
       ...furnitureColliders(props.furniture),
+      ...cityCollidersRef.current,
     ]
     npcLayerRef.current?.updatePresences(props.npcs ?? [], [...colliders, ...furnitureColliders(props.furniture)], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {}, context.navigation)
   }, [props.npcs, props.colliders, props.rooms, props.portals, props.doorStates, props.furniture, epoch])

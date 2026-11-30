@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { createNpcLayer, resolveNpcSpawn, type NpcPresence } from './npcs'
-import type { Portal, SpatialRoom } from './portal'
+import type { WallCollider } from './collision'
+import { pointInPolygon, type Portal, type SpatialRoom } from './portal'
 
 const presence = (
   npcId: string,
@@ -164,5 +165,68 @@ describe('createNpcLayer', () => {
     for (let i = 0; i < 40; i++) layer.update(0.1, i / 10)
     expect(npc.position.z).toBeGreaterThan(0.8)
     expect(layer.navigationState('obstacle-walker')).toBe('idle')
+  })
+
+  it('routes around tagged furniture without crossing its collision boundary', () => {
+    const room: SpatialRoom = { room_id: 'r', polygon: [[-3,-3],[3,-3],[3,3],[-3,3]], center: { x: 0, z: 0 }, width: 6, depth: 6, floorId: 'ground', elevation: 0 }
+    const furniture: WallCollider[] = [
+      { ax: -0.35, az: -0.45, bx: 0.35, bz: -0.45, r: 0.05, kind: 'furniture', furnitureId: 'table' },
+      { ax: 0.35, az: -0.45, bx: 0.35, bz: 0.45, r: 0.05, kind: 'furniture', furnitureId: 'table' },
+      { ax: 0.35, az: 0.45, bx: -0.35, bz: 0.45, r: 0.05, kind: 'furniture', furnitureId: 'table' },
+      { ax: -0.35, az: 0.45, bx: -0.35, bz: -0.45, r: 0.05, kind: 'furniture', furnitureId: 'table' },
+    ]
+    const start = presence('furniture-walker', '#22c55e', [-1, 0, 0], 'r')
+    const goal = presence('furniture-walker', '#22c55e', [1, 0, 0], 'r')
+    const layer = createNpcLayer([start], furniture, [room])
+    const npc = layer.group.getObjectByName('npc-furniture-walker') as THREE.Group
+    layer.updatePresences([goal], furniture, [room], [])
+    let crossedFurniture = false
+    for (let i = 0; i < 400 && layer.navigationState('furniture-walker') !== 'idle'; i++) {
+      layer.update(0.1, i / 10)
+      if (Math.abs(npc.position.x) < 0.4 && Math.abs(npc.position.z) < 0.5) crossedFurniture = true
+    }
+    expect(layer.navigationState('furniture-walker')).toBe('idle')
+    expect(crossedFurniture).toBe(false)
+    expect(npc.position.x).toBeCloseTo(1, 1)
+    layer.dispose()
+  })
+
+  it('separates two NPCs that meet on a narrow route and lets both continue', () => {
+    const room: SpatialRoom = { room_id: 'r', polygon: [[-4,-3],[4,-3],[4,3],[-4,3]], center: { x: 0, z: 0 }, width: 8, depth: 6, floorId: 'ground', elevation: 0 }
+    const left = presence('walker-a', '#22c55e', [-1.5, 0, 0], 'r')
+    const right = presence('walker-b', '#3b82f6', [1.5, 0, 0], 'r')
+    const layer = createNpcLayer([left, right], [], [room])
+    const a = layer.group.getObjectByName('npc-walker-a') as THREE.Group
+    const b = layer.group.getObjectByName('npc-walker-b') as THREE.Group
+    layer.updatePresences([
+      { ...left, target: [1.5, 0, 0] },
+      { ...right, target: [-1.5, 0, 0] },
+    ], [], [room], [])
+    let closest = Infinity
+    for (let i = 0; i < 500; i++) {
+      layer.update(0.1, i / 10)
+      closest = Math.min(closest, Math.hypot(a.position.x - b.position.x, a.position.z - b.position.z))
+    }
+    expect(closest).toBeGreaterThanOrEqual(0.49)
+    expect(layer.navigationState('walker-a')).toBe('idle')
+    expect(layer.navigationState('walker-b')).toBe('idle')
+    expect(Math.hypot(a.position.x - 1.5, a.position.z)).toBeLessThan(0.13)
+    expect(Math.hypot(b.position.x + 1.5, b.position.z)).toBeLessThan(0.13)
+    layer.dispose()
+  })
+
+  it('assigns safe initial positions when multiple NPCs share a scheduled room spawn', () => {
+    const room: SpatialRoom = { room_id: 'r', polygon: [[-3,-3],[3,-3],[3,3],[-3,3]], center: { x: 0, z: 0 }, width: 6, depth: 6, floorId: 'ground', elevation: 0 }
+    const layer = createNpcLayer([
+      presence('spawn-a', '#22c55e', [0, 0, 0], 'r'),
+      presence('spawn-b', '#3b82f6', [0, 0, 0], 'r'),
+      presence('spawn-c', '#f97316', [0, 0, 0], 'r'),
+    ], [], [room])
+    const positions = ['spawn-a', 'spawn-b', 'spawn-c'].map(id => (layer.group.getObjectByName(`npc-${id}`) as THREE.Group).position)
+    for (let i = 0; i < positions.length; i++) for (let j = i + 1; j < positions.length; j++) {
+      expect(Math.hypot(positions[i].x - positions[j].x, positions[i].z - positions[j].z)).toBeGreaterThanOrEqual(0.55)
+    }
+    expect(positions.every(position => pointInPolygon(position.x, position.z, room.polygon))).toBe(true)
+    layer.dispose()
   })
 })

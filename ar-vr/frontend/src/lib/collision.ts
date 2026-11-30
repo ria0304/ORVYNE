@@ -7,6 +7,9 @@ export interface WallCollider {
   bx: number
   bz: number
   r: number
+  /** Optional source label for dynamic navigation around movable obstacles. */
+  kind?: 'furniture'
+  furnitureId?: string
 }
 
 export const PLAYER_RADIUS = 0.3

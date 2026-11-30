@@ -71,6 +71,7 @@ interface NpcEntry {
   pendingExit?: { x: number; z: number }
   navigationState: NpcNavigationState
   destinationId: string
+  crowdBlocked?: boolean
 }
 
 const NPC_RADIUS = 0.25
@@ -80,9 +81,101 @@ function sameColliders(a: readonly WallCollider[] | undefined, b: readonly WallC
   if (!a || !b || a.length !== b.length) return false
   for (let i = 0; i < a.length; i++) {
     const left = a[i], right = b[i]
-    if (left.ax !== right.ax || left.az !== right.az || left.bx !== right.bx || left.bz !== right.bz || left.r !== right.r) return false
+    if (left.ax !== right.ax || left.az !== right.az || left.bx !== right.bx || left.bz !== right.bz || left.r !== right.r
+      || left.kind !== right.kind || left.furnitureId !== right.furnitureId) return false
   }
   return true
+}
+
+function pointSegmentDistance(x: number, z: number, collider: WallCollider) {
+  const dx = collider.bx - collider.ax, dz = collider.bz - collider.az
+  const lengthSq = dx * dx + dz * dz
+  const t = lengthSq ? Math.max(0, Math.min(1, ((x - collider.ax) * dx + (z - collider.az) * dz) / lengthSq)) : 0
+  return Math.hypot(x - collider.ax - dx * t, z - collider.az - dz * t)
+}
+
+function segmentsIntersect(a: THREE.Vector3, b: THREE.Vector3, c: WallCollider) {
+  const orient = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) => (qx - px) * (rz - pz) - (qz - pz) * (rx - px)
+  const onSegment = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+    qx <= Math.max(px, rx) + 1e-8 && qx + 1e-8 >= Math.min(px, rx)
+    && qz <= Math.max(pz, rz) + 1e-8 && qz + 1e-8 >= Math.min(pz, rz)
+  const a1 = orient(a.x, a.z, b.x, b.z, c.ax, c.az), a2 = orient(a.x, a.z, b.x, b.z, c.bx, c.bz)
+  const b1 = orient(c.ax, c.az, c.bx, c.bz, a.x, a.z), b2 = orient(c.ax, c.az, c.bx, c.bz, b.x, b.z)
+  if (((a1 > 0 && a2 < 0) || (a1 < 0 && a2 > 0)) && ((b1 > 0 && b2 < 0) || (b1 < 0 && b2 > 0))) return true
+  return (Math.abs(a1) < 1e-8 && onSegment(a.x, a.z, c.ax, c.az, b.x, b.z))
+    || (Math.abs(a2) < 1e-8 && onSegment(a.x, a.z, c.bx, c.bz, b.x, b.z))
+    || (Math.abs(b1) < 1e-8 && onSegment(c.ax, c.az, a.x, a.z, c.bx, c.bz))
+    || (Math.abs(b2) < 1e-8 && onSegment(c.ax, c.az, b.x, b.z, c.bx, c.bz))
+}
+
+function segmentClear(a: THREE.Vector3, b: THREE.Vector3, colliders: readonly WallCollider[]) {
+  return colliders.every(collider => {
+    const min = NPC_RADIUS + collider.r + 0.025
+    if (segmentsIntersect(a, b, collider)) return false
+    return Math.min(
+      pointSegmentDistance(a.x, a.z, collider), pointSegmentDistance(b.x, b.z, collider),
+      pointSegmentDistance(collider.ax, collider.az, { ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0 }),
+      pointSegmentDistance(collider.bx, collider.bz, { ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0 }),
+    ) >= min
+  })
+}
+
+/** Insert a short visibility-graph detour around movable furniture, keeping the validated world route intact. */
+function routeAroundFurniture(startPosition: THREE.Vector3, path: readonly THREE.Vector3[], colliders: readonly WallCollider[]) {
+  if (!path.length) return []
+  const result = [startPosition]
+  for (let index = 0; index < path.length; index++) {
+    const start = result[result.length - 1], goal = path[index]
+    if (start.distanceTo(goal) < 0.01) continue
+    if (segmentClear(start, goal, colliders)) { result.push(goal); continue }
+    const blockers = colliders.filter(collider => collider.kind === 'furniture'
+      && !segmentClear(start, goal, [collider]))
+    if (!blockers.length || colliders.some(collider => collider.kind !== 'furniture'
+      && !segmentClear(start, goal, [collider]))) { result.push(goal); continue }
+
+    const candidates = new Map<string, THREE.Vector3>()
+    const addRing = (x: number, z: number, radius: number) => {
+      for (let point = 0; point < 12; point++) {
+        const angle = point * Math.PI / 6
+        const candidate = new THREE.Vector3(x + Math.cos(angle) * radius, start.y, z + Math.sin(angle) * radius)
+        if (!colliders.every(collider => pointSegmentDistance(candidate.x, candidate.z, collider) >= collider.r + NPC_RADIUS + 0.025)) continue
+        candidates.set(`${candidate.x.toFixed(3)}:${candidate.z.toFixed(3)}`, candidate)
+      }
+    }
+    for (const obstacle of blockers) {
+      const length = Math.hypot(obstacle.bx - obstacle.ax, obstacle.bz - obstacle.az)
+      const radius = obstacle.r + NPC_RADIUS + 0.18
+      addRing(obstacle.ax, obstacle.az, radius)
+      if (length > 0.01) addRing(obstacle.bx, obstacle.bz, radius)
+      if (length > 1) addRing((obstacle.ax + obstacle.bx) / 2, (obstacle.az + obstacle.bz) / 2, radius)
+    }
+    const nodes = [start, ...candidates.values(), goal]
+    const goalIndex = nodes.length - 1
+    const costs = nodes.map(() => Infinity), previous = nodes.map(() => -1), visited = nodes.map(() => false)
+    costs[0] = 0
+    for (let iteration = 0; iteration < nodes.length; iteration++) {
+      let current = -1
+      for (let node = 0; node < nodes.length; node++) if (!visited[node] && (current < 0 || costs[node] < costs[current])) current = node
+      if (current < 0 || !Number.isFinite(costs[current])) break
+      if (current === goalIndex) break
+      visited[current] = true
+      for (let next = 1; next < nodes.length; next++) {
+        if (visited[next] || !segmentClear(nodes[current], nodes[next], colliders)) continue
+        const cost = costs[current] + nodes[current].distanceTo(nodes[next])
+        if (cost >= costs[next]) continue
+        costs[next] = cost
+        previous[next] = current
+      }
+    }
+    if (!Number.isFinite(costs[goalIndex])) return []
+    const detour: THREE.Vector3[] = []
+    for (let at = goalIndex; at > 0; at = previous[at]) {
+      if (previous[at] < 0 || detour.length > nodes.length) return []
+      detour.push(nodes[at])
+    }
+    result.push(...detour.reverse())
+  }
+  return result.slice(1)
 }
 
 /** Plan a doorway-aware path across rooms using walkable portals. */
@@ -314,8 +407,8 @@ function buildEntry(
     destinationId: presence.destination_id ?? presence.room_id, navigationState: 'idle',
   }
   if (presence.destination_id) {
-    const planned = planDoorwayPath(spawn, target, context.rooms ?? [], context.portals ?? [], presence.room_id,
-      presence.destination_id, context.doorStates, context.district)
+    const planned = routeAroundFurniture(spawn, planDoorwayPath(spawn, target, context.rooms ?? [], context.portals ?? [], presence.room_id,
+      presence.destination_id, context.doorStates, context.district), context.colliders ?? [])
     entry.waypoints = planned
     entry.navigationState = planned.length ? 'moving' : 'unreachable'
   }
@@ -334,6 +427,35 @@ export function createNpcLayer(
   group.name = 'world-inhabitants'
   const entries = new Map<string, NpcEntry>()
   let activeContext: NpcSpawnContext = { colliders, rooms, portals, doorStates, district }
+
+  const separateSpawn = (entry: NpcEntry) => {
+    const origin = entry.mesh.position.clone()
+    const tooClose = (point: THREE.Vector3) => {
+      for (const other of entries.values()) {
+        if (Math.hypot(point.x - other.mesh.position.x, point.z - other.mesh.position.z) < NPC_RADIUS * 2 + 0.06) return true
+      }
+      return false
+    }
+    if (!tooClose(origin)) return
+    const room = activeContext.rooms?.find(candidate => candidate.room_id === entry.presence.room_id)
+    for (const radius of [0.65, 0.95, 1.25]) for (let index = 0; index < 16; index++) {
+      const angle = (index / 16) * Math.PI * 2
+      const candidate = new THREE.Vector3(origin.x + Math.cos(angle) * radius, origin.y, origin.z + Math.sin(angle) * radius)
+      resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
+      if (room?.polygon?.length && !pointInPolygon(candidate.x, candidate.z, room.polygon)) continue
+      if (tooClose(candidate)) continue
+      entry.mesh.position.copy(candidate)
+      if (entry.destinationId !== entry.presence.room_id) {
+        const path = planDoorwayPath(candidate, entry.target, activeContext.rooms ?? [], activeContext.portals ?? [],
+          entry.presence.room_id, entry.destinationId, activeContext.doorStates, activeContext.district)
+        entry.waypoints = routeAroundFurniture(candidate, path, activeContext.colliders ?? [])
+        entry.navigationState = entry.waypoints.length ? 'moving' : 'unreachable'
+      }
+      return
+    }
+    entry.navigationState = 'blocked'
+    entry.crowdBlocked = true
+  }
 
   const updatePresences = (
     next: readonly NpcPresence[],
@@ -361,11 +483,12 @@ export function createNpcLayer(
         existing.presence = presence
         existing.target.copy(target)
         if (moved || destinationChanged || topologyChanged) {
-          const planned = planDoorwayPath(existing.mesh.position, target, nextRooms, nextPortals, existing.currentRoomId, destinationId, nextDoorStates, nextDistrict)
+          const planned = routeAroundFurniture(existing.mesh.position, planDoorwayPath(existing.mesh.position, target, nextRooms, nextPortals, existing.currentRoomId, destinationId, nextDoorStates, nextDistrict), nextColliders)
           existing.waypoints = planned
           existing.destinationId = destinationId
           existing.pendingRoomId = undefined
           existing.pendingExit = undefined
+          existing.crowdBlocked = false
           existing.navigationState = planned.length ? 'moving' : 'unreachable'
         }
         const color = new THREE.Color(presence.color || '#6fbf73')
@@ -375,6 +498,7 @@ export function createNpcLayer(
         continue
       }
       const entry = buildEntry(presence, activeContext)
+      separateSpawn(entry)
       entries.set(presence.npc_id, entry)
       group.add(entry.mesh)
     }
@@ -394,25 +518,63 @@ export function createNpcLayer(
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
       for (const entry of entries.values()) {
         if (!entry.waypoints.length && entry.navigationState === 'unreachable') continue
-        if (entry.navigationState === 'blocked') continue
+        if (entry.navigationState === 'blocked' && !entry.crowdBlocked) continue
         const goal = entry.waypoints[0] ?? entry.target
         const dx = goal.x - entry.mesh.position.x
         const dz = goal.z - entry.mesh.position.z
         const distance = Math.hypot(dx, dz)
         if (distance > 0.12) {
           const step = Math.min(distance, safeDt * 0.85)
-          const candidate = new THREE.Vector3(
-            entry.mesh.position.x + (dx / distance) * step,
-            goal.y,
-            entry.mesh.position.z + (dz / distance) * step,
-          )
-          const beforeDistance = distance
-          resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
-          const remaining = Math.hypot(goal.x - candidate.x, goal.z - candidate.z)
-          if (remaining >= beforeDistance - 0.002) {
+          const forwardX = dx / distance, forwardZ = dz / distance
+          let conflictingNpcId = ''
+          const conflicts = (point: THREE.Vector3) => {
+            conflictingNpcId = ''
+            for (const other of entries.values()) {
+              if (other === entry || other.navigationState === 'unreachable') continue
+              if (Math.hypot(point.x - other.mesh.position.x, point.z - other.mesh.position.z) < NPC_RADIUS * 2 + 0.06) {
+                conflictingNpcId = other.presence.npc_id
+                return true
+              }
+            }
+            return false
+          }
+          const makeCandidate = (sidestep: -1 | 0 | 1) => {
+            let directionX = forwardX, directionZ = forwardZ
+            if (sidestep) {
+              const other = entries.get(conflictingNpcId)
+              let referenceX = forwardX, referenceZ = forwardZ
+              if (other && entry.presence.npc_id.localeCompare(other.presence.npc_id) > 0 && other.waypoints.length) {
+                const otherGoal = other.waypoints[0]
+                const otherDx = otherGoal.x - other.mesh.position.x, otherDz = otherGoal.z - other.mesh.position.z
+                const otherLength = Math.hypot(otherDx, otherDz)
+                if (otherLength > 0.001) { referenceX = otherDx / otherLength; referenceZ = otherDz / otherLength }
+              }
+              const participantSide = entry.presence.npc_id.localeCompare(conflictingNpcId) < 0 ? 1 : -1
+              const lateral = sidestep * participantSide
+              directionX = forwardX * 0.25 + -referenceZ * lateral * 0.9682458
+              directionZ = forwardZ * 0.25 + referenceX * lateral * 0.9682458
+            }
+            const candidate = new THREE.Vector3(
+              entry.mesh.position.x + directionX * step,
+              goal.y,
+              entry.mesh.position.z + directionZ * step,
+            )
+            resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
+            if (conflicts(candidate) || Math.hypot(goal.x - candidate.x, goal.z - candidate.z) >= distance - 0.002) return null
+            return candidate
+          }
+          let candidate = makeCandidate(0)
+          if (!candidate && conflicts(new THREE.Vector3(
+            entry.mesh.position.x + forwardX * step, goal.y, entry.mesh.position.z + forwardZ * step,
+          ))) {
+            candidate = makeCandidate(1) ?? makeCandidate(-1)
+          }
+          if (!candidate) {
             entry.navigationState = 'blocked'
+            entry.crowdBlocked = !!conflictingNpcId
             continue
           }
+          entry.crowdBlocked = false
           entry.navigationState = 'moving'
           entry.mesh.position.x = candidate.x
           entry.mesh.position.z = candidate.z

@@ -103,7 +103,7 @@ function furnitureColliders(items: readonly FurnitureItem[]): WallCollider[] {
     if (!box) continue
     if (spec.shape === 'sphere') {
       const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2
-      out.push({ ax: item.mesh.position.x, az: item.mesh.position.z, bx: item.mesh.position.x, bz: item.mesh.position.z, r: radius })
+      out.push({ ax: item.mesh.position.x, az: item.mesh.position.z, bx: item.mesh.position.x, bz: item.mesh.position.z, r: radius, kind: 'furniture', furnitureId: item.id })
       continue
     }
     const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2
@@ -115,7 +115,7 @@ function furnitureColliders(items: readonly FurnitureItem[]): WallCollider[] {
     }))
     for (let i = 0; i < corners.length; i++) {
       const a = corners[i], b = corners[(i + 1) % corners.length]
-      out.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.08 })
+      out.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.08, kind: 'furniture', furnitureId: item.id })
     }
   }
   return out

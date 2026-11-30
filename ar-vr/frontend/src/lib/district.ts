@@ -265,6 +265,12 @@ export function planDistrictPath(
   }
   chain.reverse()
   const path = [new THREE.Vector3(start.x, goal.position.y, start.z)]
+  const firstNode = byId.get(chain.length ? chain[0].from : destinationId)
+  if (firstNode && Math.hypot(firstNode.position.x - start.x, firstNode.position.z - start.z) > 0.01) {
+    // Include the selected snap node: omitting it made the route jump diagonally to the
+    // next graph edge and could cut across a venue's solid wall from inside its pavilion.
+    path.push(new THREE.Vector3(firstNode.position.x, firstNode.position.y, firstNode.position.z))
+  }
   for (const edge of chain) for (const point of edge.waypoints) path.push(new THREE.Vector3(point.x, point.y, point.z))
   if (path[path.length - 1].distanceTo(new THREE.Vector3(goal.position.x, goal.position.y, goal.position.z)) > 0.01) {
     path.push(new THREE.Vector3(goal.position.x, goal.position.y, goal.position.z))

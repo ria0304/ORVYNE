@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import batisseGeometry from './__fixtures__/batisse-door-geometry.json'
-import { createDistrict } from './district'
+import { createDistrict, DISTRICT_VENUES } from './district'
 import { createNpcLayer, planDoorwayPath, type NpcPresence } from './npcs'
 import { deriveSpatialModel, detectPortalCrossing } from './portal'
 import { createHomeFromGeometry, geometryWithExteriorExit } from './scene'
@@ -96,5 +96,38 @@ describe('unified home and district navigation', () => {
     expect(home?.exteriorExit ?? null).toBeNull()
     expect(deriveSpatialModel({ units: 'px', floors: [] })).toBeNull()
     if (home) home.group.traverse(object => (object as THREE.Mesh).geometry?.dispose())
+  })
+
+  it('physically walks between the home and every validated venue entrance', () => {
+    const home = createHomeFromGeometry(batisseGeometry)!
+    const district = createDistrict(new THREE.Box3().setFromObject(home.group), home.colliders, home.exteriorExit)
+    const presence: NpcPresence = {
+      npc_id: 'all-venues-walker', name: 'Walker', role: 'guide', color: '#22c55e', room_id: 'room-a',
+      activity: 'walking', dialogue: 'Hello', enabled: true, target: [0, 0, 0],
+    }
+    const layer = createNpcLayer([presence], district.navigationColliders, home.rooms, home.portals, {}, district.navigation)
+    try {
+      for (const venue of DISTRICT_VENUES) {
+        const visit = { ...presence, destination_id: venue.id }
+        layer.updatePresences([visit], district.navigationColliders, home.rooms, home.portals, {}, district.navigation)
+        for (let frame = 0; frame < 3000 && layer.navigationState(presence.npc_id) !== 'idle'; frame++) layer.update(0.1, frame / 10)
+        expect(layer.navigationState(presence.npc_id)).toBe('idle')
+        expect(layer.currentRoomId(presence.npc_id)).toBe(venue.id)
+
+        layer.updatePresences([presence], district.navigationColliders, home.rooms, home.portals, {}, district.navigation)
+        for (let frame = 0; frame < 3000 && layer.navigationState(presence.npc_id) !== 'idle'; frame++) layer.update(0.1, frame / 10)
+        expect(layer.navigationState(presence.npc_id)).toBe('idle')
+        expect(layer.currentRoomId(presence.npc_id)).toBe('room-a')
+      }
+    } finally {
+      layer.dispose()
+      district.dispose()
+      home.group.traverse(object => {
+        const mesh = object as THREE.Mesh
+        mesh.geometry?.dispose()
+        if (Array.isArray(mesh.material)) mesh.material.forEach(material => material.dispose())
+        else mesh.material?.dispose()
+      })
+    }
   })
 })

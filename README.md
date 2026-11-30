@@ -95,7 +95,7 @@ flowchart LR
 - WYA Flagship Boutique, VELARIS Atelier, TryOn Fitting Studio and Artisan Plaza each have split-wall entrances with approach, threshold and interior waypoints.
 - NPCs move through the waypoints using home, district, venue and furniture collision data. Routes that are missing, blocked or invalid remain blocked/unreachable rather than snapping to a destination.
 - The World overview can select a venue for the current session; hourly room schedules remain the default. Venue overrides and transient positions are not stored in the database.
-- N36.1 verification: frontend typecheck passed; unit tests `113 passed` (24 files); production build passed with the existing large-chunk warning; dedicated Chrome NPC navigation journey passed (1 test, 2.9 minutes). Backend pytest stalled in the local Starlette/httpx2 TestClient bridge; the complete Playwright suite was not run in this continuation.
+- N36.2 verification: frontend typecheck passed; unit tests `117 passed` (24 files); production build passed with the existing large-chunk warning; dedicated Chrome NPC navigation journey passed (1 test, 2.8 minutes). Backend pytest timed out after 40 seconds without test output; the stalled Starlette/httpx2 TestClient bridge was identified in an earlier trace. The complete Playwright suite was not run in this continuation.
 
 ### Persistent state
 - Player position, rotation and current room: `/api/navigation/state`.

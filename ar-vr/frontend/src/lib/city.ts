@@ -331,12 +331,14 @@ export interface City {
   group: THREE.Group
   plan: CityPlan
   colliders: WallCollider[]
+  /** One capsule per ambient car, mutated in place every update so spread copies stay current. */
+  carColliders: WallCollider[]
   stats: CityStats
   update(frame: CityUpdate): void
   dispose(): void
 }
 
-interface Car { mesh: THREE.Group; loopIndex: number; s: number; speed: number; length: number }
+interface Car { mesh: THREE.Group; loopIndex: number; s: number; speed: number; length: number; collider: WallCollider }
 interface Walker { mesh: THREE.Group; legs: [THREE.Object3D, THREE.Object3D]; loop: CityLoop; s: number; speed: number; phase: number }
 
 export function createCity(limit: number, seed = 20260101): City {
@@ -507,6 +509,7 @@ export function createCity(limit: number, seed = 20260101): City {
   const headsGeo = lampPair(2.17)
   const tailsGeo = lampPair(-2.17)
   const cars: Car[] = []
+  const carColliders: WallCollider[] = []
   plan.carLoops.forEach(({ loop, cars: count, speed }, loopIndex) => {
     for (let n = 0; n < count; n++) {
       const mesh = new THREE.Group()
@@ -516,7 +519,12 @@ export function createCity(limit: number, seed = 20260101): City {
       mesh.add(body, cabin)
       mesh.add(new THREE.Mesh(wheelsGeo, tyreMat), new THREE.Mesh(headsGeo, headMat), new THREE.Mesh(tailsGeo, tailMat))
       group.add(mesh)
-      cars.push({ mesh, loopIndex, s: (loop.length / count) * n, speed, length: 4.3 })
+      const collider: WallCollider = { ax: 0, az: 0, bx: 0, bz: 0, r: 0.95, kind: 'vehicle' }
+      const start = sampleLoop(loop, (loop.length / count) * n)
+      collider.ax = start.x - Math.sin(start.yaw) * 1.2; collider.az = start.z - Math.cos(start.yaw) * 1.2
+      collider.bx = start.x + Math.sin(start.yaw) * 1.2; collider.bz = start.z + Math.cos(start.yaw) * 1.2
+      carColliders.push(collider)
+      cars.push({ mesh, loopIndex, s: (loop.length / count) * n, speed, length: 4.3, collider })
     }
   })
 
@@ -588,6 +596,9 @@ export function createCity(limit: number, seed = 20260101): City {
         const pos = sampleLoop(loop, car.s)
         car.mesh.position.set(pos.x, 0, pos.z)
         car.mesh.rotation.y = pos.yaw
+        const fx = Math.sin(pos.yaw) * 1.2, fz = Math.cos(pos.yaw) * 1.2
+        car.collider.ax = pos.x - fx; car.collider.az = pos.z - fz
+        car.collider.bx = pos.x + fx; car.collider.bz = pos.z + fz
       }
     }
 
@@ -617,7 +628,7 @@ export function createCity(limit: number, seed = 20260101): City {
   }
 
   return {
-    group, plan, colliders: cityColliders(plan), update, dispose,
+    group, plan, colliders: cityColliders(plan), carColliders, update, dispose,
     stats: { buildings: plan.lots.length, cars: cars.length, pedestrians: walkers.length, lamps: plan.lamps.length, trees: plan.trees.length, crossings: plan.crossings.length },
   }
 }

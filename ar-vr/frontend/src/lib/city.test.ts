@@ -177,3 +177,19 @@ describe('daylightAt', () => {
     expect(daylightAt(1.5)).toBeCloseTo(daylightAt(0.5), 9)
   })
 })
+
+describe('ambient car colliders', () => {
+  it('start on the road network, not at the origin, and track their cars', () => {
+    const city = createCity(LIMIT)
+    const cars = city.group.children.filter(o => o.name === 'ambient-car')
+    expect(city.carColliders).toHaveLength(cars.length)
+    for (const c of city.carColliders) expect(Math.hypot((c.ax + c.bx) / 2, (c.az + c.bz) / 2)).toBeGreaterThan(LIMIT)
+    for (let step = 0; step < 50; step++) city.update({ timeOfDay: 0.5, weather: 'clear', season: 'spring', dt: 0.1, elapsed: step * 0.1 })
+    city.carColliders.forEach((c, i) => {
+      expect((c.ax + c.bx) / 2).toBeCloseTo(cars[i].position.x, 6)
+      expect((c.az + c.bz) / 2).toBeCloseTo(cars[i].position.z, 6)
+      expect(c.kind).toBe('vehicle')
+    })
+    city.dispose()
+  })
+})

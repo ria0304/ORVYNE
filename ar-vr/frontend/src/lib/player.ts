@@ -16,6 +16,8 @@ export interface PlayerOptions {
   canSprint: boolean
   canCrouch: boolean
   speedMultiplier?: number
+  /** Half-extent of the walkable square. Defaults to WORLD_LIMIT; the city world raises it. */
+  worldLimit?: number
 }
 
 export interface PlayerState {
@@ -107,8 +109,9 @@ export function stepPlayer(
     p.position.add(scratchMove)
     resolveCollisions(p.position, colliders)
   }
-  p.position.x = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.position.x))
-  p.position.z = Math.max(-WORLD_LIMIT, Math.min(WORLD_LIMIT, p.position.z))
+  const limit = options.worldLimit ?? WORLD_LIMIT
+  p.position.x = Math.max(-limit, Math.min(limit, p.position.x))
+  p.position.z = Math.max(-limit, Math.min(limit, p.position.z))
 
   if (options.canJump && input.jump && p.onGround) {
     p.velocityY = JUMP_SPEED
@@ -166,10 +169,11 @@ export function stepVehicle(
   resolveCollisions(scratchPosition, colliders, VEHICLE_RADIUS)
   const collisionDisplacement = Math.hypot(scratchPosition.x - desiredX, scratchPosition.z - desiredZ)
   if (collisionDisplacement > 0.04) vehicle.speed = 0
-  const minX = Math.max(-WORLD_LIMIT + VEHICLE_RADIUS, (bounds?.minX ?? -WORLD_LIMIT) + VEHICLE_RADIUS)
-  const maxX = Math.min(WORLD_LIMIT - VEHICLE_RADIUS, (bounds?.maxX ?? WORLD_LIMIT) - VEHICLE_RADIUS)
-  const minZ = Math.max(-WORLD_LIMIT + VEHICLE_RADIUS, (bounds?.minZ ?? -WORLD_LIMIT) + VEHICLE_RADIUS)
-  const maxZ = Math.min(WORLD_LIMIT - VEHICLE_RADIUS, (bounds?.maxZ ?? WORLD_LIMIT) - VEHICLE_RADIUS)
+  // Explicit bounds replace the default world limit (the city world is larger than WORLD_LIMIT).
+  const minX = (bounds?.minX ?? -WORLD_LIMIT) + VEHICLE_RADIUS
+  const maxX = (bounds?.maxX ?? WORLD_LIMIT) - VEHICLE_RADIUS
+  const minZ = (bounds?.minZ ?? -WORLD_LIMIT) + VEHICLE_RADIUS
+  const maxZ = (bounds?.maxZ ?? WORLD_LIMIT) - VEHICLE_RADIUS
   const boundedX = Math.max(minX, Math.min(maxX, scratchPosition.x))
   const boundedZ = Math.max(minZ, Math.min(maxZ, scratchPosition.z))
   if (boundedX !== scratchPosition.x || boundedZ !== scratchPosition.z) vehicle.speed = 0

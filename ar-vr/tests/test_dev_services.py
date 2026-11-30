@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -103,6 +104,18 @@ def test_validate_accepts_documented_environment():
     assert report["environment"]["environment"] == "development"
     assert report["environment"]["cors_includes_frontend"] is True
     assert all(service["cwd_ok"] and service["entrypoint_ok"] for service in report["services"])
+
+
+def test_stable_dev_secrets_are_reused_and_private(tmp_path, monkeypatch):
+    monkeypatch.setenv("ORVYNE_ENV", "development")
+    manager = ServiceManager(repo_root=REPO_ROOT, runtime_dir=tmp_path)
+    first = manager.stable_dev_secret("gateway")
+    second = manager.stable_dev_secret("gateway")
+    assert first == second
+    assert len(first) >= 32
+    assert stat.S_IMODE((tmp_path / "gateway.secret").stat().st_mode) == 0o600
+    assert set(manager.development_secrets()) == {"INTEGRATION_JWT_SECRET", "JWT_SECRET"}
+    assert manager.development_env()["DB_PATH"] == str(tmp_path / "wya.db")
 
 
 def test_parse_env_ignores_comments_and_quotes(tmp_path):

@@ -33,6 +33,27 @@ def _safe_context_text(value: Any, limit: int = 120) -> str:
     return re.sub(r"\s+", " ", text).strip()[:limit]
 
 
+_CONTEXT_SENSITIVE_KEYS = {"api_key", "token", "secret", "password", "authorization"}
+
+
+def _sanitize_context_value(value: Any, depth: int = 0) -> Any:
+    if value is None:
+        return None
+    if depth >= 2:
+        return _safe_context_text(value)
+    if isinstance(value, dict):
+        clean: Dict[str, Any] = {}
+        for name, detail in list(value.items())[:8]:
+            key = _safe_context_text(name, 40)
+            if not key or key.lower() in _CONTEXT_SENSITIVE_KEYS:
+                continue
+            clean[key] = _sanitize_context_value(detail, depth + 1)
+        return clean
+    if isinstance(value, list):
+        return [_sanitize_context_value(entry, depth + 1) for entry in value[:12] if entry is not None]
+    return _safe_context_text(value)
+
+
 def _sanitize_context(value: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if not isinstance(value, dict):
         return {}
@@ -40,16 +61,7 @@ def _sanitize_context(value: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     for key in _ALLOWED_CONTEXT_KEYS:
         if key not in value or value[key] is None:
             continue
-        item = value[key]
-        if isinstance(item, list):
-            clean[key] = [_safe_context_text(entry) for entry in item[:12] if entry is not None]
-        elif isinstance(item, dict):
-            clean[key] = {
-                _safe_context_text(name, 40): _safe_context_text(detail)
-                for name, detail in list(item.items())[:8]
-            }
-        else:
-            clean[key] = _safe_context_text(item)
+        clean[key] = _sanitize_context_value(value[key])
     return clean
 
 

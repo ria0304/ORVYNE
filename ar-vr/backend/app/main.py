@@ -897,8 +897,10 @@ def wardrobe_garment_model(item_id: str, auth_user_id: str = Depends(get_current
 
 # ── TryOn — Virtual fitting room ──────────────────────────────────────────────
 
-_TRYON_STATIC_PREFIXES = ("/static/cutouts/", "/static/uploads/", "/static/warped/")
+_TRYON_STATIC_PREFIXES = ("/static/cutouts/", "/static/uploads/", "/static/warped/", "/static/")
 _TRYON_ASSET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+_TRYON_DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$", re.IGNORECASE)
+_MAX_TRYON_DATA_URL = 16 * 1024 * 1024
 
 
 def validate_tryon_garment_url(value: str) -> str:
@@ -906,22 +908,27 @@ def validate_tryon_garment_url(value: str) -> str:
     url = value.strip()
     if not url:
         raise ValueError("garment_image_url must not be empty")
+    if url.lower().startswith("data:"):
+        if len(url) > _MAX_TRYON_DATA_URL or not _TRYON_DATA_IMAGE.fullmatch(url):
+            raise ValueError("garment_image_url must be a supported base64 image data URL")
+        return url
     parsed = urlparse(url)
     if parsed.scheme and parsed.scheme not in ("http", "https"):
         raise ValueError("garment_image_url must be an http(s) URL or a local static path")
-    for prefix in _TRYON_STATIC_PREFIXES:
-        if prefix not in parsed.path:
-            continue
-        if parsed.query or parsed.fragment:
-            raise ValueError("garment_image_url must not contain a query or fragment")
-        name = parsed.path.split(prefix, 1)[1]
+    if parsed.query or parsed.fragment:
+        raise ValueError("garment_image_url must not contain a query or fragment")
+    if not parsed.scheme:
+        prefix = next((item for item in _TRYON_STATIC_PREFIXES if parsed.path.startswith(item)), None)
+        if prefix is None:
+            raise ValueError("garment_image_url must be a TryOn local static path")
+        name = parsed.path[len(prefix):]
         if not _TRYON_ASSET_NAME.fullmatch(name):
             raise ValueError("garment_image_url must name a single file inside TryOn's static directory")
     return url
 
 
 class TryOnBody(BaseModel):
-    garment_image_url: str = Field(min_length=1, max_length=2000)
+    garment_image_url: str = Field(min_length=1, max_length=16 * 1024 * 1024)
     avatar: str = "feminine"        # feminine | masculine | neutral
     category: str = "top"           # top | dress | jacket | bottom
 
@@ -2315,12 +2322,14 @@ def npc_interact(npc_id: str, auth_user_id: str = Depends(get_current_user)) -> 
         raise HTTPException(status_code=404, detail="NPC not found")
     db = database.get_db_session()
     try:
+        row = _npc_state_row(db, auth_user_id, npc_id)
+        if not row.enabled:
+            raise HTTPException(status_code=409, detail="NPC is disabled")
         world = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
         hour = float(world.time_of_day if world else 0.35) * 24
         entry = _npc_schedule_entry(npc, hour)
         weather = world.weather if world else "clear"
         reply = f"{entry['dialogue']} It is {weather} where I am."
-        row = _npc_state_row(db, auth_user_id, npc_id)
         row.interaction_count += 1
         row.last_dialogue = reply[:500]
         row.last_interaction = datetime.now(timezone.utc)

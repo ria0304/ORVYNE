@@ -202,6 +202,8 @@ python3 scripts/dev_services.py stop
 
 `start --all` also starts the optional downstream services. `start --services gateway,batisse` starts an explicit subset, and `status --services wya,tryon,velaris` filters the readiness report. Every command prints JSON. Port conflicts are reported without killing or replacing existing processes. Shutdown uses the PID records in `ar-vr/.dev-runtime/pids.json`, verifies a process token and creation time, and stops only processes this script started. Existing gateway/BATISSE/Vite processes are left untouched.
 
+In development (`ORVYNE_ENV` unset or `development`), `start` also injects stable 0600 secrets from `ar-vr/.dev-runtime` and a local WYA `DB_PATH` when the example/`.env` values are placeholders or missing. Explicit environment values take precedence; production must still provide real secret sources.
+
 Manual startup commands remain available below for troubleshooting.
 
 ### Port map
@@ -354,23 +356,26 @@ Playwright expects the gateway on `8001` and BATISSE on `9001`; the Vite server 
 
 ### Current integrated-world results
 
-The final clean regression was run after N26 inventory/crafting hardening was implemented and verified. Earlier milestone tables below remain historical and are not results for the current tree.
+The final clean regression was run after the latest integration-hardening pass. Earlier milestone tables below remain historical and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the N23 resource collection/crafting/progression loop with hardened server-authoritative validation, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, strict TryOn upload/static-path validation with a gateway retry path for rejected URLs, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs with disabled-NPC refusal, occlusion-aware picking with single-kind selection, floor-scoped portal holes, UI/pause-aware movement, shadow-map disposal, vendor chunk splitting, the N23 resource collection/crafting/progression loop with hardened server-authoritative validation, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript, bounded structured context and in-world free-text routing.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 202 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 224 passed, 8 skipped, 5 warnings |
+| WYA pytest suite | 68 passed |
+| Standalone Luna pytest suite | 12 passed |
+| TryOn backend pytest suite | 129 passed |
 | Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 95 passed (20 files) |
+| Frontend unit tests (`npm test`) | 97 passed (20 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
-| Targeted Playwright suites | Luna chat `2 passed`; avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
-| Targeted crafting backend suite | 10 passed |
+| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable; clean final run used `--workers=2 --retries=1` |
+| Targeted Playwright suites | doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed-response case `1 passed` in isolation |
+| Targeted gateway regressions | downstream contracts, release hardening and world personalisation `28 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
 | CI workflow | `.github/workflows/ci.yml` added for backend, frontend and Playwright jobs |
 
-WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
+A serial no-retry full Playwright run recorded one 90-second VELARIS navigation timeout; that case passed in isolation and in the clean final full run with one retry. No assertion or test case was weakened. WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
 
 Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent tests skip unless the relevant `ORVYNE_LIVE_WYA_EMAIL`, `ORVYNE_LIVE_WYA_PASSWORD`, `ORVYNE_LIVE_TRYON_USER_ID`, `ORVYNE_LIVE_TRYON_GARMENT_URL`, `ORVYNE_LIVE_VELARIS_PROMPT`, `ORVYNE_LIVE_GATEWAY_EMAIL` and `ORVYNE_LIVE_GATEWAY_PASSWORD` values are provided. A skipped live test is never counted as live verification. With `ORVYNE_LIVE_SMOKE=1` and no credentials in this environment, the optional suite reported `1 passed, 7 skipped`; the passing check was BATISSE health reachability, not live generation.
 
@@ -582,6 +587,16 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Known limitations: WYA/TryOn/VELARIS were unreachable in the local status probe, BATISSE `tesseract_available` is false, BATISSE frontend typecheck could not run because local `node_modules/.bin/tsc` is absent, WYA frontend audit remains blocked by `ENOLOCK`, `pip-audit` is unavailable, live OpenRouter/headset/production checks were not performed, and no Docker/CI workflow was reintroduced. Refresh-token rotation/reuse detection and session listing remain deferred; logout revocation is implemented.
 - Remaining tasks in N28: none.
 - Next milestone: continue product/vision implementation and explicit live verification; do not declare core complete until every live integration and production-readiness gate is explicitly verified.
+
+### N29 — Integration correctness and local startup stability: COMPLETE locally
+
+- Implementation: WYA now loads `.env` before importing database/rate-limiter/router modules and its Luna router preserves bounded structured inventory context while dropping nested sensitive keys. The gateway refuses disabled NPCs without incrementing conversation progress, accepts bounded image data URLs and legacy local static garment paths, and retries TryOn `400` responses by importing same-origin/data/allowed remote images through TryOn's own upload endpoint before retrying. Dev service startup injects stable 0600 development secrets and a local WYA `DB_PATH` when placeholders are present. The 3D viewer clears all other selections on a new pick, blocks movement/XR locomotion/portal crossing during pause or UI, uses floor-scoped wall holes and disposes directional-light shadow maps.
+- Files changed: `WYA-Whats-Your-Aesthetic-main/main.py`, `WYA-Whats-Your-Aesthetic-main/routers/luna_router.py`, `WYA-Whats-Your-Aesthetic-main/tests/test_configuration_security.py`, `WYA-Whats-Your-Aesthetic-main/tests/test_luna_chat.py`, `ar-vr/backend/app/main.py`, `ar-vr/backend/app/services/tryon_service.py`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/lib/environment.ts`, `ar-vr/frontend/src/lib/environment.test.ts`, `ar-vr/frontend/src/lib/portal.ts`, `ar-vr/scripts/dev_services.py`, `ar-vr/tests/test_dev_services.py`, `ar-vr/tests/test_downstream_contracts.py`, `ar-vr/tests/test_release_hardening.py`, `ar-vr/tests/test_world_personalisation.py` and the affected READMEs.
+- Tests executed: full gateway, WYA, standalone Luna and TryOn pytest suites; focused gateway downstream/release/world regressions; frontend typecheck, Vitest and production build; focused doors, saved-space, isolation and VELARIS Playwright regressions; serial full Chrome Playwright; final full Chrome Playwright with `--workers=2 --retries=1`; `dev_services.py start/status/stop`; `git diff --check`.
+- Exact results: gateway `224 passed, 8 skipped, 5 warnings`; WYA `68 passed`; standalone Luna `12 passed`; TryOn `129 passed`; focused gateway regressions `28 passed`; frontend typecheck passed; Vitest `97 passed (20 files)`; build passed with the existing large-`three` chunk warning; focused Playwright regressions passed; final full Playwright `118 tests`, `113 passed, 5 skipped`; managed WYA and TryOn services became ready with stable dev secrets, while Velaris did not become ready within 45 seconds; `git diff --check` passed.
+- Known limitations: the five live WYA hanger cases remain skipped in the final browser run because WYA was stopped before that run; live WYA/TryOn generation, OpenRouter, WebXR headset testing, production secret sources and reverse-proxy trust remain unverified. The serial no-retry Playwright run had one VELARIS navigation timeout that passed in isolation and in the clean retry run; no test was weakened.
+- Remaining tasks in N29: none.
+- Next milestone: continue explicit live verification and production-readiness review; do not declare core complete until every live integration and production gate is explicitly verified.
 
 ---
 

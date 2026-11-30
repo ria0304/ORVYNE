@@ -205,6 +205,7 @@ export function deriveSpatialModel(geometry: any): SpatialModel | null {
       if (!resolved) continue
       const { wall, offset } = resolved
       const wallId = String(wall.id)
+      const holeKey = `${floorId}:${wallId}`
       const sx = asFinite(wall.start?.[0]), sz = asFinite(wall.start?.[1])
       const ex = asFinite(wall.end?.[0]), ez = asFinite(wall.end?.[1])
       const length = Math.hypot(ex - sx, ez - sz)
@@ -217,20 +218,20 @@ export function deriveSpatialModel(geometry: any): SpatialModel | null {
       const to = clamp(along + width / 2, 0, length)
       const sill = asFinite(opening.sill_height)
       const top = Math.min(wallHeight, sill + asFinite(opening.height, wallHeight))
-      const holes = wallHoles.get(wallId) ?? []
+      const holes = wallHoles.get(holeKey) ?? []
       holes.push({ from, to, sill, top, openingId: String(opening.id ?? ''), kind: String(opening.type ?? '') })
-      wallHoles.set(wallId, holes)
+      wallHoles.set(holeKey, holes)
     }
 
     for (const wall of walls) {
-      const wallId = String(wall.id)
+      const holeKey = `${floorId}:${String(wall.id)}`
       const sx = asFinite(wall.start?.[0]), sz = asFinite(wall.start?.[1])
       const ex = asFinite(wall.end?.[0]), ez = asFinite(wall.end?.[1])
       const length = Math.hypot(ex - sx, ez - sz)
       if (length <= EPS) continue
       const thickness = asFinite(wall.thickness, 0.15)
       const wallH = asFinite(wall.height, wallHeight)
-      for (const [start, end] of solidIntervals(wallHoles.get(wallId) ?? [], length)) {
+      for (const [start, end] of solidIntervals(wallHoles.get(holeKey) ?? [], length)) {
         if (end - start < 0.01) continue
         colliders.push({
           ax: sx + ((ex - sx) * start) / length,
@@ -246,7 +247,7 @@ export function deriveSpatialModel(geometry: any): SpatialModel | null {
       const resolved = resolveWall(opening, walls)
       if (!resolved) continue
       const { wall, offset } = resolved
-      const wallId = String(wall.id)
+      const holeKey = `${floorId}:${String(wall.id)}`
       const sx = asFinite(wall.start?.[0]), sz = asFinite(wall.start?.[1])
       const ex = asFinite(wall.end?.[0]), ez = asFinite(wall.end?.[1])
       const length = Math.hypot(ex - sx, ez - sz)
@@ -261,7 +262,7 @@ export function deriveSpatialModel(geometry: any): SpatialModel | null {
       const tangent = { x: (ex - sx) / length, z: (ez - sz) / length }
       const normal = { x: -tangent.z, z: tangent.x }
       const center = { x: sx + tangent.x * along, z: sz + tangent.z * along }
-      const [gapStart, gapEnd] = gapAround(solidIntervals(wallHoles.get(wallId) ?? [], length), along, length)
+      const [gapStart, gapEnd] = gapAround(solidIntervals(wallHoles.get(holeKey) ?? [], length), along, length)
       const required = 2 * (PLAYER_RADIUS + thickness / 2)
       const geometricallyWalkable = String(opening.type ?? '') !== 'window'
         && Math.abs(elevation) <= EPS

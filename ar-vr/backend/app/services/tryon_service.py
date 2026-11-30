@@ -12,7 +12,14 @@ investigated incrementally in later phases.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import ipaddress
 import json
+import re
+import socket
+from urllib.parse import urlsplit
+
 import httpx
 from typing import Any, Dict, Optional, List
 
@@ -24,7 +31,17 @@ from ..schemas import (
 from .health import health_response_ok
 
 # TryOn backend base URL
-from ..config import TRYON_BASE_URL as TRYON_BASE  # configured via config.TRYON_BASE_URL in production
+from ..config import (  # configured via config in production
+    BATISSE_BASE_URL,
+    TRYON_BASE_URL as TRYON_BASE,
+    VELARIS_BASE_URL,
+    WYA_BASE_URL,
+)
+
+_MAX_GARMENT_BYTES = 12 * 1024 * 1024
+_GARMENT_CONTENT_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
+_SAFE_STATIC_PATH = re.compile(r"^/static/(?:cutouts|uploads|warped)/[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
+_DATA_IMAGE_URL = re.compile(r"^data:image/(?P<type>png|jpeg|webp);base64,(?P<data>[A-Za-z0-9+/=]+)$", re.IGNORECASE)
 
 
 class TryOnService:
@@ -77,20 +94,116 @@ class TryOnService:
 
     # ── Try-on ────────────────────────────────────────────────────────────
 
+    def _remote_host_is_allowed(self, parsed: urlsplit) -> bool:
+        configured = {
+            urlsplit(url).netloc.lower()
+            for url in (TRYON_BASE, WYA_BASE_URL, VELARIS_BASE_URL, BATISSE_BASE_URL)
+            if urlsplit(url).netloc
+        }
+        if parsed.netloc.lower() in configured:
+            return True
+        host = parsed.hostname
+        if not host:
+            return False
+        try:
+            try:
+                literal = ipaddress.ip_address(host)
+                addresses = [literal]
+            except ValueError:
+                port = parsed.port or (443 if parsed.scheme == "https" else 80)
+                addresses = [
+                    ipaddress.ip_address(info[4][0]) for info in socket.getaddrinfo(host, port)
+                ]
+        except (ValueError, OSError):
+            return False
+        return bool(addresses) and all(address.is_global for address in addresses)
+
+    async def _upload_garment_bytes(
+        self, raw: bytes, content_type: str, tryon_user_id: str
+    ) -> str:
+        extension = _GARMENT_CONTENT_TYPES[content_type]
+        response = await self.client.post(
+            f"{self.base_url}/api/uploads/garment",
+            headers={"X-User-Id": tryon_user_id},
+            files={"file": (f"gateway-garment{extension}", raw, content_type)},
+        )
+        response.raise_for_status()
+        data = response.json()
+        if not isinstance(data, dict):
+            raise ValueError("TryOn upload response is not an object")
+        for key in ("cutoutUrl", "cutout_url", "url"):
+            candidate = data.get(key)
+            if isinstance(candidate, str) and _SAFE_STATIC_PATH.fullmatch(candidate):
+                return candidate
+        raise ValueError("TryOn upload response has no local garment asset")
+
+    async def _prepare_garment_url(self, url: str, tryon_user_id: str) -> str:
+        """Convert a gateway-accepted reference into TryOn's local static contract."""
+        parsed = urlsplit(url)
+        if not parsed.scheme:
+            if not _SAFE_STATIC_PATH.fullmatch(parsed.path):
+                raise ValueError("garment_image_url must name a local TryOn static file")
+            return parsed.path
+
+        if parsed.scheme.lower() == "data":
+            match = _DATA_IMAGE_URL.fullmatch(url)
+            if not match or len(match.group("data")) > int(_MAX_GARMENT_BYTES * 4 / 3) + 8:
+                raise ValueError("garment_image_url must be a supported base64 image data URL")
+            try:
+                raw = base64.b64decode(match.group("data"), validate=True)
+            except (binascii.Error, ValueError) as exc:
+                raise ValueError("garment_image_url has invalid base64 data") from exc
+            if not raw or len(raw) > _MAX_GARMENT_BYTES:
+                raise ValueError("garment_image_url exceeds the TryOn upload limit")
+            return await self._upload_garment_bytes(
+                raw, f"image/{match.group('type').lower()}", tryon_user_id
+            )
+
+        if parsed.scheme.lower() not in ("http", "https"):
+            raise ValueError("garment_image_url must be http(s), a data image or a local static path")
+        base = urlsplit(self.base_url)
+        if parsed.netloc.lower() == base.netloc.lower():
+            if parsed.query or parsed.fragment or not _SAFE_STATIC_PATH.fullmatch(parsed.path):
+                raise ValueError("garment_image_url must name a local TryOn static file")
+            return parsed.path
+        if parsed.query or parsed.fragment or not self._remote_host_is_allowed(parsed):
+            raise ValueError("garment_image_url host is not allowed for remote import")
+        async with httpx.AsyncClient(timeout=30.0, follow_redirects=True) as fetcher:
+            fetched = await fetcher.get(url)
+        fetched.raise_for_status()
+        content_type = fetched.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+        if content_type not in _GARMENT_CONTENT_TYPES:
+            raise ValueError("remote garment_image_url is not a supported image")
+        raw = fetched.content
+        if not raw or len(raw) > _MAX_GARMENT_BYTES:
+            raise ValueError("remote garment_image_url exceeds the TryOn upload limit")
+        return await self._upload_garment_bytes(raw, content_type, tryon_user_id)
+
     async def generate_tryon(
         self, garment_image_url: str, avatar: str, category: str, tryon_user_id: str
     ) -> Dict[str, Any]:
         """Image-based try-on: TryOn `POST /api/tryon` (X-User-Id = the user's TryOn guest id).
 
-        TryOn dresses its own stand-in body; it takes no person photo. The
-        result `url` is made absolute so the browser can display the image.
+        TryOn dresses its own stand-in body; it takes no person photo. If it
+        rejects a remote or data URL, import the image through TryOn's own
+        upload endpoint once and retry with the returned local static asset.
         """
-        response = await self.client.post(
-            f"{self.base_url}/api/tryon",
-            headers={"X-User-Id": tryon_user_id},
-            json={"avatar": avatar, "garmentImageUrl": garment_image_url, "category": category},
-        )
-        response.raise_for_status()
+        async def post(value: str) -> httpx.Response:
+            return await self.client.post(
+                f"{self.base_url}/api/tryon",
+                headers={"X-User-Id": tryon_user_id},
+                json={"avatar": avatar, "garmentImageUrl": value, "category": category},
+            )
+
+        response = await post(garment_image_url)
+        try:
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code != 400:
+                raise
+            prepared = await self._prepare_garment_url(garment_image_url, tryon_user_id)
+            response = await post(prepared)
+            response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):
             raise ValueError("TryOn preview response is not an object")

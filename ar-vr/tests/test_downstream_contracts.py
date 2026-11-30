@@ -117,6 +117,56 @@ def test_tryon_contract_generate_tryon():
     assert seen["body"]["category"] == "tops"
 
 
+def test_tryon_retries_same_origin_url_with_local_static_path():
+    bodies = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        bodies.append(body)
+        if len(bodies) == 1:
+            return httpx.Response(400, json={"detail": "Unrecognized garment image URL"})
+        return httpx.Response(200, json={"url": "/static/tryon_results/look.png"})
+
+    service = _with_transport(TryOnService(base_url="http://tryon.test"), handler)
+    result = asyncio.run(
+        service.generate_tryon(
+            "http://tryon.test/static/uploads/shirt.png", "stand-in", "top", "tryon-user-1"
+        )
+    )
+    asyncio.run(service.client.aclose())
+    assert result["url"] == "http://tryon.test/static/tryon_results/look.png"
+    assert bodies[0]["garmentImageUrl"] == "http://tryon.test/static/uploads/shirt.png"
+    assert bodies[1]["garmentImageUrl"] == "/static/uploads/shirt.png"
+
+
+def test_tryon_imports_data_url_after_downstream_rejection():
+    bodies = []
+    uploads = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/uploads/garment":
+            uploads.append(request)
+            return httpx.Response(
+                200,
+                json={"url": "/static/uploads/imported.png", "cutoutUrl": "/static/cutouts/imported.png"},
+            )
+        body = json.loads(request.content)
+        bodies.append(body)
+        if len(bodies) == 1:
+            return httpx.Response(400, json={"detail": "Unrecognized garment image URL"})
+        return httpx.Response(200, json={"url": "/static/tryon_results/look.png"})
+
+    service = _with_transport(TryOnService(base_url="http://tryon.test"), handler)
+    data_url = "data:image/png;base64,iVBORw0KGgo="
+    result = asyncio.run(service.generate_tryon(data_url, "stand-in", "top", "tryon-user-2"))
+    asyncio.run(service.client.aclose())
+    assert result["url"] == "http://tryon.test/static/tryon_results/look.png"
+    assert bodies[0]["garmentImageUrl"] == data_url
+    assert bodies[1]["garmentImageUrl"] == "/static/cutouts/imported.png"
+    assert uploads[0].headers["x-user-id"] == "tryon-user-2"
+    assert b"gateway-garment.png" in uploads[0].content
+
+
 def test_velaris_contract_list_designs():
     seen = {}
 

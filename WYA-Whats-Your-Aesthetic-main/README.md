@@ -288,7 +288,7 @@ Standard CRUD endpoints (`/api/wardrobe`, `/api/auth`, `/api/outfits`, etc.) are
 
 - Auth and profile responses use a public-field allowlist and never return `hashed_password`.
 - `/api/style/dna/{user_id}` is owner-scoped to the authenticated user.
-- `/api/luna/chat` ignores client-supplied history, sanitizes context keys and values, and returns a generic provider error instead of raw exception text.
+- `/api/luna/chat` ignores client-supplied history, sanitizes context keys and bounded nested dict/list values, drops nested sensitive keys, and returns a generic provider error instead of raw exception text.
 - Validation errors omit submitted `input` and `ctx` values so passwords and tokens are not echoed.
 - The Vite config does not inject `GEMINI_API_KEY` or `process.env.API_KEY` into the browser bundle.
 
@@ -378,7 +378,7 @@ python3 Test_sagemaker.py /path/to/garment.jpg
 
 ## Testing
 
-**58 tests** covering auth, wardrobe CRUD, health endpoints, outfit generation, AI rate limiting, Luna input hardening, style-DNA isolation and secret-safe configuration.
+**68 tests** covering auth, wardrobe CRUD, health endpoints, outfit generation, AI rate limiting, Luna input hardening, style-DNA isolation, secret-safe configuration and dotenv load ordering.
 
 ```bash
 pip install pytest httpx
@@ -391,8 +391,8 @@ pytest
 | `test_wardrobe.py` | CRUD, auth enforcement, cross-user isolation |
 | `test_health.py` | Liveness, readiness, DB check, build info |
 | `test_outfits.py` | Outfit CRUD, rate limit enforcement (429) |
-| `test_luna_chat.py` | Ignored client history, sanitized context, generic provider errors |
-| `test_configuration_security.py` | No frontend secret injection through Vite |
+| `test_luna_chat.py` | Ignored client history, bounded structured context sanitization, generic provider errors |
+| `test_configuration_security.py` | No frontend secret injection through Vite; `.env` loaded before routers are imported |
 
 Tests use a temporary SQLite database — your real database is never touched.
 
@@ -541,8 +541,9 @@ WYA-Whats-Your-Aesthetic/
 - Access tokens include `exp`, issuer, audience and `token_version`; verification rejects missing or malformed claims with generic errors.
 - Registration normalizes email, requires a minimum password length and validates field lengths. Login uses a dummy hash for unknown users, and `POST /api/auth/logout` increments the account token version so existing tokens stop working.
 - SQLite uses absolute paths, WAL and a busy timeout; the additive `token_version` migration preserves existing data.
+- `.env` is loaded before database, rate-limiter and router imports so trusted-proxy and secret configuration are available at import time.
 - API responses carry conservative security headers and an API CSP.
-- Fresh local suite: `python3 -m pytest -q --disable-warnings` → `67 passed, 80 warnings in 49.50s`. The frontend audit remains blocked locally by `npm ERR! code ENOLOCK` because this copy has no lockfile.
+- Fresh local suite: `PYTHONPATH=.:../luna-stylist-main/server python3 -m pytest -q` → `68 passed`. The frontend audit remains blocked locally by `npm ERR! code ENOLOCK` because this copy has no lockfile.
 
 ## License
 

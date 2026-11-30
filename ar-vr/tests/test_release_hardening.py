@@ -54,11 +54,14 @@ def test_tryon_garment_url_validator_rejects_path_traversal():
         "/static/cutouts/nested/shirt.png",
         "https://host.test/static/warped/a.png?raw=1",
         "ftp://host.test/static/uploads/a.png",
+        "data:text/javascript;base64,YWxlcnQoMSk=",
     ):
         with pytest.raises(ValueError):
             main.validate_tryon_garment_url(bad)
     assert main.validate_tryon_garment_url("/static/uploads/shirt_1.png") == "/static/uploads/shirt_1.png"
     assert main.validate_tryon_garment_url("https://example.test/jeans.png") == "https://example.test/jeans.png"
+    data_url = "data:image/png;base64,iVBORw0KGgo="
+    assert main.validate_tryon_garment_url(data_url) == data_url
 
 
 def test_tryon_generate_rejects_traversal_before_calling_downstream(isolated_client, monkeypatch):

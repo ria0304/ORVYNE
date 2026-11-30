@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 import json
 import os
+import secrets
 import shutil
 import signal
 import socket
@@ -267,6 +268,52 @@ class ServiceManager:
         self.runtime_dir.mkdir(parents=True, exist_ok=True)
         self.pid_path.write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
+    def stable_dev_secret(self, name: str) -> str:
+        path = self.runtime_dir / f"{name}.secret"
+        if path.exists():
+            existing = path.read_text(encoding="utf-8").strip()
+            if len(existing) >= 32:
+                path.chmod(0o600)
+                return existing
+        value = secrets.token_urlsafe(48)
+        self.runtime_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(value + "\n", encoding="utf-8")
+        path.chmod(0o600)
+        return value
+
+    def development_secrets(self) -> dict[str, str]:
+        environment = os.getenv("ORVYNE_ENV", "development").strip().lower()
+        if environment != "development":
+            return {}
+        result: dict[str, str] = {}
+        gateway_env = self.repo_root / "ar-vr" / "backend" / ".env"
+        gateway_values = parse_env(gateway_env if gateway_env.exists() else self.repo_root / "ar-vr" / "backend" / "env.example")
+        gateway_secret = gateway_values.get("INTEGRATION_JWT_SECRET", "").strip()
+        if (
+            len(gateway_secret) < 32
+            or gateway_secret.startswith("replace-with-")
+            or gateway_secret.lower() in {
+                "ar-vr-dev-secret-change-in-production",
+                "replace-with-a-long-random-local-development-secret",
+            }
+        ):
+            result["INTEGRATION_JWT_SECRET"] = self.stable_dev_secret("gateway")
+        wya_env = self.repo_root / "WYA-Whats-Your-Aesthetic-main" / ".env"
+        wya_secret = parse_env(wya_env).get("JWT_SECRET", "").strip() if wya_env.exists() else ""
+        if len(wya_secret) < 32:
+            result["JWT_SECRET"] = self.stable_dev_secret("wya")
+        return result
+
+    def development_env(self) -> dict[str, str]:
+        result = self.development_secrets()
+        if not result:
+            return {}
+        wya_env = self.repo_root / "WYA-Whats-Your-Aesthetic-main" / ".env"
+        wya_values = parse_env(wya_env) if wya_env.exists() else {}
+        if not wya_values.get("DB_PATH", "").strip():
+            result["DB_PATH"] = str(self.runtime_dir / "wya.db")
+        return result
+
     def same_process(self, record: Mapping[str, Any]) -> bool:
         pid = record.get("pid")
         if not isinstance(pid, int) or pid <= 0:
@@ -409,6 +456,8 @@ class ServiceManager:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             token = uuid.uuid4().hex
             child_env = os.environ.copy()
+            for key, value in self.development_env().items():
+                child_env.setdefault(key, value)
             child_env["ORVYNE_DEV_SERVICE_TOKEN"] = token
             child_env["PYTHONUNBUFFERED"] = "1"
             log_path = self.log_dir / f"{spec.name}.log"

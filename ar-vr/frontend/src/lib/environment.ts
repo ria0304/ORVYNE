@@ -135,6 +135,8 @@ export function createEnvironment(): Environment {
         m.geometry?.dispose()
         const material = m.material as THREE.Material | undefined
         material?.dispose()
+        const light = o as THREE.Light & { shadow?: { map?: { dispose(): void } } }
+        light.shadow?.map?.dispose()
       })
     },
   }

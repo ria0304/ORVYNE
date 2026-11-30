@@ -105,6 +105,11 @@ def test_npc_schedule_preferences_and_conversation_persist(isolated_client):
     assert disabled.status_code == 200
     assert client.get("/api/npcs?hour=10", headers=headers(user)).json()["npcs"][0]["enabled"] is False
 
+    blocked = client.post("/api/npcs/lumi/interact", headers=headers(user))
+    assert blocked.status_code == 409
+    assert blocked.json()["detail"] == "NPC is disabled"
+    assert client.get("/api/identity/progress", headers=headers(user)).json()["counts"]["npc_conversations"] == 0
+
     conversation = client.post("/api/npcs/orin/interact", headers=headers(user))
     assert conversation.status_code == 200, conversation.text
     assert conversation.json()["reply"]

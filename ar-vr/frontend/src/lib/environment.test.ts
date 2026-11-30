@@ -20,6 +20,19 @@ describe('environment', () => {
     environment.dispose()
   })
 
+  it('disposes directional light shadow maps', () => {
+    const environment = createEnvironment()
+    const sun = environment.group.children.find(
+      child => (child as THREE.DirectionalLight).isDirectionalLight,
+    ) as THREE.DirectionalLight
+    const shadowMap = new THREE.WebGLRenderTarget(1, 1)
+    let disposed = false
+    shadowMap.dispose = () => { disposed = true }
+    sun.shadow.map = shadowMap
+    environment.dispose()
+    expect(disposed).toBe(true)
+  })
+
   it('blows rain sideways when wind is present', () => {
     const environment = createEnvironment()
     const rain = environment.group.children.find(child => (child as THREE.Points).isPoints) as THREE.Points

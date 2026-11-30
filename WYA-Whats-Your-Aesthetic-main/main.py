@@ -8,6 +8,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi.middleware import SlowAPIMiddleware
 from dotenv import load_dotenv
 
+load_dotenv()
+
 from database import init_db
 from logger import setup_logging, get_logger
 from rate_limiter import init_rate_limiter
@@ -21,7 +23,6 @@ from routers.Recommend_router import router as recommend_router
 from routers.health_router import router as health_router
 from routers.luna_router import router as luna_router  
 
-load_dotenv()
 setup_logging()
 logger = get_logger(__name__)
 

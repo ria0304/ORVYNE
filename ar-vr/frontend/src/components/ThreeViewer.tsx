@@ -264,11 +264,21 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const handlePick = (rc: THREE.Raycaster) => {
       const roots = [model, group, resourceNodes, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
       const pick = pickInteractive(rc, roots, [model])
-      if (pick?.kind === 'wardrobe') live.current.onPickWardrobe?.(pick.id)
-      else if (pick?.kind === 'furniture') live.current.onPickFurniture?.(pick.id)
-      else if (pick?.kind === 'resource') live.current.onPickResource?.(pick.id)
-      else if (!pick) {
+      if (pick?.kind === 'wardrobe') {
+        live.current.onPickWardrobe?.(pick.id)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(null)
+      } else if (pick?.kind === 'furniture') {
         live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(pick.id)
+        live.current.onPickResource?.(null)
+      } else if (pick?.kind === 'resource') {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(pick.id)
+      } else {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(null)
       }
     }
@@ -468,20 +478,23 @@ export function ThreeViewer(props: ThreeViewerProps) {
       controls.enabled = p.mode === 'orbit'
 
       const player = p.playerRef.current
+      const movementBlocked = !!p.paused || !!p.uiOpen
       if (renderer.xr.isPresenting) {
-        xrLocomotion(dt)
+        if (!movementBlocked) xrLocomotion(dt)
         luna.animateIdle(dt, elapsed)
       } else if (p.mode === 'walk') {
-        stepPlayer(player, p.inputRef.current, dt, p.options, p.colliders, scratchMove)
-        const portals = p.portals ?? []
-        for (const portal of portals) {
-          if (!portal.walkable || !portal.transitional) continue
-          const dx = player.position.x - portal.center.x
-          const dz = player.position.z - portal.center.z
-          portalSides.set(portal.id, dx * portal.normal.x + dz * portal.normal.z)
+        if (!movementBlocked) {
+          stepPlayer(player, p.inputRef.current, dt, p.options, p.colliders, scratchMove)
+          const portals = p.portals ?? []
+          for (const portal of portals) {
+            if (!portal.walkable || !portal.transitional) continue
+            const dx = player.position.x - portal.center.x
+            const dz = player.position.z - portal.center.z
+            portalSides.set(portal.id, dx * portal.normal.x + dz * portal.normal.z)
+          }
+          const crossing = detectPortalCrossing(player.position, portals, portalSides, Date.now(), portalLastCrossed)
+          if (crossing) p.onPortalCrossing?.(crossing.enteredRoomId, crossing.portal)
         }
-        const crossing = detectPortalCrossing(player.position, portals, portalSides, Date.now(), portalLastCrossed)
-        if (crossing) p.onPortalCrossing?.(crossing.enteredRoomId, crossing.portal)
         const pose = cameraPose(player, p.perspective, scratchPose)
         if (transitionRemaining > 0) {
           dampVector(smoothPosition, pose.position, 14, dt)
@@ -498,7 +511,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
         // Detect walking - Luna only animates travel when she is actually following.
         const input = p.inputRef.current
-        const speed = (input.forward || input.backward) ? 0.8 : (input.left || input.right) ? 0.4 : 0
+        const speed = movementBlocked ? 0 : (input.forward || input.backward) ? 0.8 : (input.left || input.right) ? 0.4 : 0
         const isWalking = speed > 0 && p.lunaFollowing
 
         // Walking animation
@@ -526,7 +539,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       avatar.mesh.position.set(player.position.x, player.position.y - 1.6 + (player.crouching ? -0.35 : 0), player.position.z)
       avatar.mesh.rotation.y = player.yaw
       const motionInput = p.inputRef.current
-      const avatarMoving = p.mode === 'walk' && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
+      const avatarMoving = p.mode === 'walk' && !movementBlocked && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
       npcLayerRef.current?.update(dt, elapsed)

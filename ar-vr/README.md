@@ -121,7 +121,7 @@ python3 scripts/dev_services.py status
 python3 scripts/dev_services.py stop
 ```
 
-`start` manages gateway, BATISSE and frontend. `start --all` also manages WYA, TryOn and VELARIS. The script never kills processes it did not start; use `status` to identify external services already occupying ports.
+`start` manages gateway, BATISSE and frontend. `start --all` also manages WYA, TryOn and VELARIS. The script never kills processes it did not start; use `status` to identify external services already occupying ports. In development, `start` also injects reusable 0600 secrets from `.dev-runtime` and a local WYA `DB_PATH` when configured values are placeholders or missing; explicit environment values take precedence.
 
 Manual startup for troubleshooting:
 
@@ -190,7 +190,7 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 | Luna | chat, state, follow and expression routes |
 | World | authenticated world state, room interactions, door opening and window toggling |
 | Identity | authenticated avatar profile and progress |
-| NPCs | scheduled inhabitant list, presence preference and conversation |
+| NPCs | scheduled inhabitant list, presence preference and conversation; disabled NPCs are refused with HTTP `409` |
 
 Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 
@@ -242,19 +242,22 @@ Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use 
 
 ### Current integrated-world results
 
-The final clean regression was run after N26 inventory/crafting hardening was implemented and verified. The boundary sections below record earlier tree states and are not results for the current tree.
+The final clean regression was run after the latest integration-hardening pass. The boundary sections below record earlier tree states and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, TryOn static URL validation, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs, occlusion-aware picking, shadow-casting surfaces, vendor chunk splitting, the hardened N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript and in-world free-text routing.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, strict TryOn upload/static-path validation with a gateway retry path for rejected URLs, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs with disabled-NPC refusal, occlusion-aware picking with single-kind selection, floor-scoped portal holes, UI/pause-aware movement, shadow-map disposal, vendor chunk splitting, the hardened N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript, bounded structured context and in-world free-text routing.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 202 passed, 8 skipped, 3 warnings |
+| Gateway pytest suite | 224 passed, 8 skipped, 5 warnings |
+| WYA pytest suite | 68 passed |
+| Standalone Luna pytest suite | 12 passed |
+| TryOn backend pytest suite | 129 passed |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 95 passed (20 files) |
+| Frontend unit tests | 97 passed (20 files) |
 | Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
-| Targeted Playwright suites | Luna chat `2 passed`; avatar outfit `1 passed`; crafting `2 passed`; inventory `2 passed`; sandbox-building `5 passed`; focus-trap `1 passed`; Luna persistence `1 passed` |
-| Targeted crafting backend suite | 10 passed |
+| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable; clean final run used `--workers=2 --retries=1` |
+| Targeted Playwright suites | doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed-response case `1 passed` in isolation |
+| Targeted gateway regressions | downstream contracts, release hardening and world personalisation `28 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
 | CI workflow | `.github/workflows/ci.yml` added for backend, frontend and Playwright jobs |
 
@@ -490,11 +493,12 @@ Gateway (FastAPI :8001)
 
 - Gateway auth now checks real active accounts, issuer/audience/token-version claims and revokes tokens on `POST /api/auth/logout`. Standalone Luna requires authentication on every reply path and fetches wardrobe items from the server.
 - Gateway responses carry conservative security headers/CSP and API requests are bounded by `MAX_REQUEST_BYTES`; forwarded client IPs are trusted only from configured proxy peers. WYA, TryOn and standalone Luna also send their own security headers.
-- TryOn upload validation checks content type, magic bytes, dimensions and pixel limits before writing files; static file serving is restricted to known directories and tryon garment URLs must be local, well-formed paths.
+- WYA loads `.env` before importing database/rate-limiter/router modules, and its Luna router preserves bounded structured context while dropping nested sensitive keys.
+- TryOn upload validation checks content type, magic bytes, dimensions and pixel limits before writing files; static file serving is restricted to known directories and TryOn keeps a strict local static-path contract. The gateway accepts bounded image data URLs and legacy local static paths, and imports same-origin/data/allowed remote images through TryOn's own upload endpoint only after a downstream `400`, then retries once.
 - The coordination DB preserves duplicate rows for manual review instead of deleting data, adds a unique crafting completion index and returns idempotent replay payloads on concurrent collect/start/complete.
-- `scripts/dev_services.py` validates service commands and ports, and checks WYA's actual `/health` endpoint. A temporary isolated WYA smoke run returned `{"status":"ok"}` with security headers.
+- `scripts/dev_services.py` validates service commands and ports, checks WYA's actual `/health` endpoint, and injects stable 0600 development secrets and a local WYA `DB_PATH` when placeholder values are present. These are development conveniences, not production secret sources.
 
-Fresh local checks: gateway `221 passed, 8 skipped, 5 warnings`; frontend typecheck passed; Vitest `96 passed`; build passed with the existing large-`three` chunk warning; full Chrome Playwright `118 tests`, `113 passed, 5 skipped` in `13.4m`; `dev_services.py validate` returned `ok: true` and `status` returned `ok: true`/`degraded: true`.
+Fresh local checks: gateway `224 passed, 8 skipped, 5 warnings`; WYA `68 passed`; standalone Luna `12 passed`; TryOn `129 passed`; frontend typecheck passed; Vitest `97 passed`; build passed with the existing large-`three` chunk warning; full Chrome Playwright `118 tests`, `113 passed, 5 skipped` in `13.3m` with `--workers=2 --retries=1`; managed WYA and TryOn services became ready with stable dev secrets while Velaris did not become ready within 45 seconds.
 
 ## Troubleshooting
 
@@ -512,7 +516,7 @@ This is expected when WYA, TryOn or VELARIS is not running. BATISSE availability
 
 ### Full Playwright run is unstable or slow
 
-Use `PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2` from `ar-vr/frontend`. The default worker count is too high for this environment. If `npx` resolves a different global installation, use `PLAYWRIGHT_CHANNEL=chrome ./node_modules/.bin/playwright test --workers=2` from the same directory.
+Use `PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2 --retries=1` from `ar-vr/frontend`. The default worker count is too high for this environment; a serial no-retry run can still hit a single VELARIS navigation timeout that passes in isolation. If `npx` resolves a different global installation, use `PLAYWRIGHT_CHANNEL=chrome ./node_modules/.bin/playwright test --workers=2 --retries=1` from the same directory.
 
 ### Build warns about large chunks
 

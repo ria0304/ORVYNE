@@ -15,7 +15,7 @@ import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } fro
 import { createLuna, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
-import { applyLook, cameraPose, dampVector, snapTurnStep, stepPlayer, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
+import { applyLook, cameraPose, createVehicleState, dampVector, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_RADIUS, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
 import { pickInteractive } from '../lib/picking'
 import { disposeObject } from '../lib/scene'
 
@@ -189,6 +189,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const jewelleryRef = useRef<THREE.Object3D | null>(null)
   const npcLayerRef = useRef<NpcLayer | null>(null)
   const npcWorldContextRef = useRef<{ colliders: WallCollider[]; navigation?: DistrictNavigation }>({ colliders: [] })
+  const vehicleCollidersRef = useRef<WallCollider[]>([])
+  const vehicleStateRef = useRef(createVehicleState())
   const avatarRef = useRef<{ setAppearance: (props: AvatarProps, outfit?: AvatarOutfitPiece[]) => void } | null>(null)
   const [epoch, setEpoch] = useState(0)
 
@@ -256,6 +258,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const exteriorExit = live.current.portals?.find(portal => portal.externalNodeId === 'district:entry') ?? null
     const district = createDistrict(new THREE.Box3().setFromObject(model), homeColliders, exteriorExit)
     npcWorldContextRef.current = { colliders: district.navigationColliders, navigation: district.navigation }
+    vehicleCollidersRef.current = [
+      ...district.navigationColliders.filter(collider => collider.kind !== 'vehicle'),
+      ...furnitureColliders(live.current.furniture ?? []),
+    ]
     npcLayerRef.current?.updatePresences(live.current.npcs ?? [], [
       ...district.navigationColliders,
       ...furnitureColliders(live.current.furniture ?? []),
@@ -263,6 +269,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(district.group)
     live.current.onDistrictVenues?.(district.venues)
     const worldColliders = [...(live.current.colliders ?? []), ...district.colliders]
+    let wasRidingCruiser = false
 
     const beaconGroup = new THREE.Group()
     beaconGroup.visible = false
@@ -581,8 +588,24 @@ export function ThreeViewer(props: ThreeViewerProps) {
         if (!movementBlocked) xrLocomotion(dt)
         luna.animateIdle(dt, elapsed)
       } else if (p.mode === 'walk') {
+        if (p.ridingCruiser && !wasRidingCruiser) {
+          player.position.set(district.cruiserMesh.position.x, 0, district.cruiserMesh.position.z)
+          player.yaw = district.cruiserMesh.rotation.y
+          vehicleStateRef.current.speed = 0
+        } else if (!p.ridingCruiser && wasRidingCruiser) {
+          const exitPosition = player.position.clone().add(new THREE.Vector3(
+            Math.cos(player.yaw) * (VEHICLE_RADIUS + PLAYER_RADIUS + 0.15),
+            0,
+            Math.sin(player.yaw) * (VEHICLE_RADIUS + PLAYER_RADIUS + 0.15),
+          ))
+          resolveCollisions(exitPosition, worldColliders, PLAYER_RADIUS)
+          player.position.copy(exitPosition)
+          vehicleStateRef.current.speed = 0
+        }
+        wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {
-          stepPlayer(player, p.inputRef.current, dt, p.options, [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+          if (p.ridingCruiser) stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, district.navigation.bounds)
+          else stepPlayer(player, p.inputRef.current, dt, p.options, [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
           const portals = p.portals ?? []
           for (const portal of portals) {
             if (!portal.walkable || !portal.transitional) continue
@@ -633,7 +656,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         luna.animateIdle(dt, elapsed)
       }
 
-      avatar.mesh.visible = p.mode === 'walk' && p.perspective === 'third'
+      avatar.mesh.visible = p.mode === 'walk' && p.perspective === 'third' && !p.ridingCruiser
       avatar.mesh.position.set(player.position.x, player.position.y - 1.6 + (player.crouching ? -0.35 : 0), player.position.z)
       avatar.mesh.rotation.y = player.yaw
       const motionInput = p.inputRef.current
@@ -647,7 +670,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
       if (p.ridingCruiser) {
         district.cruiserMesh.position.set(player.position.x, 0, player.position.z)
-        district.cruiserMesh.rotation.y = player.yaw + Math.PI
+        district.cruiserMesh.rotation.y = player.yaw
+        district.cruiserCollider.ax = player.position.x
+        district.cruiserCollider.az = player.position.z
+        district.cruiserCollider.bx = player.position.x
+        district.cruiserCollider.bz = player.position.z
       }
       if (p.waypoint) {
         beaconGroup.visible = true
@@ -754,6 +781,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
     return () => {
       renderer.setAnimationLoop(null)
+      vehicleCollidersRef.current = []
       renderer.xr.getSession()?.end().catch(() => undefined)
       renderer.xr.removeEventListener('sessionstart', onXrStart)
       renderer.xr.removeEventListener('sessionend', onXrEnd)
@@ -815,6 +843,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
   useEffect(() => {
     const context = npcWorldContextRef.current
     const colliders = context.colliders.length ? context.colliders : props.colliders ?? []
+    vehicleCollidersRef.current = [
+      ...colliders.filter(collider => collider.kind !== 'vehicle'),
+      ...furnitureColliders(props.furniture),
+    ]
     npcLayerRef.current?.updatePresences(props.npcs ?? [], [...colliders, ...furnitureColliders(props.furniture)], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {}, context.navigation)
   }, [props.npcs, props.colliders, props.rooms, props.portals, props.doorStates, props.furniture, epoch])
 

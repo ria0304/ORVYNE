@@ -128,9 +128,9 @@ function routeAroundFurniture(startPosition: THREE.Vector3, path: readonly THREE
     const start = result[result.length - 1], goal = path[index]
     if (start.distanceTo(goal) < 0.01) continue
     if (segmentClear(start, goal, colliders)) { result.push(goal); continue }
-    const blockers = colliders.filter(collider => collider.kind === 'furniture'
+    const blockers = colliders.filter(collider => (collider.kind === 'furniture' || collider.kind === 'vehicle')
       && !segmentClear(start, goal, [collider]))
-    if (!blockers.length || colliders.some(collider => collider.kind !== 'furniture'
+    if (!blockers.length || colliders.some(collider => collider.kind !== 'furniture' && collider.kind !== 'vehicle'
       && !segmentClear(start, goal, [collider]))) { result.push(goal); continue }
 
     const candidates = new Map<string, THREE.Vector3>()

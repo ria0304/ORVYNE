@@ -1905,6 +1905,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   const interact = () => {
     const position = playerRef.current.position
+    if (ridingCruiser) {
+      setRidingCruiser(false)
+      toast('Exited cruiser')
+      return
+    }
     const nodes = craftingState?.nodes ?? []
     const resource = nearestResourceNode(position, nodes)
     const station = nearestStation(position, furnitureRef.current, 3)
@@ -1947,11 +1952,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
-    if (ridingCruiser || Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z) <= 3.5) {
-      setRidingCruiser(prev => {
-        toast(!prev ? 'Cruiser active — cruise the district!' : 'Parked cruiser')
-        return !prev
-      })
+    if (Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z) <= 3.5) {
+      setRidingCruiser(true)
+      toast('Entered cruiser')
       return
     }
     const door = portalsRef.current.find(p => p.walkable && p.transitional
@@ -2364,7 +2367,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             perspective={perspective}
             playerRef={playerRef}
             inputRef={inputRef}
-            options={ridingCruiser ? { ...defaultOptions, speedMultiplier: 2.4 } : defaultOptions}
+            options={defaultOptions}
             lookSensitivity={lookSensitivity}
             ridingCruiser={ridingCruiser}
             waypoint={activeMission?.waypoint ?? null}
@@ -2486,7 +2489,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   const found = (savedLooks ?? []).find(l => l.look_id === lookId)
                   if (found) void restoreSavedLook(found)
                 }}
-                onToggleCruiser={() => setRidingCruiser(prev => !prev)}
+            onToggleCruiser={() => {
+              if (ridingCruiser) {
+                setRidingCruiser(false)
+                toast('Exited cruiser')
+              } else if (Math.hypot(CRUISER_DOCK_POSITION.x - playerRef.current.position.x, CRUISER_DOCK_POSITION.z - playerRef.current.position.z) <= 3.5) {
+                setRidingCruiser(true)
+                toast('Entered cruiser')
+              } else toast('Approach the parked cruiser to enter')
+            }}
                 onToggleLuna={() => void toggleFollowing()}
                 onToggleCamera={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}
                 onOpenGallery={() => hud.togglePanel('gallery')}

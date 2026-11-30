@@ -835,7 +835,7 @@ export function GtaStatusHud({
         </div>
         <div style={{ marginTop: 2, color: '#cbd5e1', fontSize: '0.7rem' }}>
           {mastery ? `${mastery.active_title} · Lv ${mastery.global_level}` : 'ORVYNE World'}
-          {ridingCruiser ? ' · 🚗 Cruiser (Shift boost · E park)' : ''}
+          {ridingCruiser ? ' · 🚗 Cruiser (W accelerate · S brake/reverse · A/D steer · Shift boost · E exit)' : ''}
         </div>
       </div>
       {activeMission && (
@@ -884,7 +884,7 @@ export function ActionWheel({
         <button onClick={onClose} aria-label="Close action wheel" style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>✕</button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        <button style={btnStyle} onClick={() => { onToggleCruiser(); onClose() }}>{ridingCruiser ? '🚶 Exit Cruiser' : '🚗 Summon Cruiser'}</button>
+        <button style={btnStyle} onClick={() => { onToggleCruiser(); onClose() }}>{ridingCruiser ? '🚶 Exit Cruiser' : '🚗 Enter Cruiser'}</button>
         <button style={btnStyle} onClick={() => { onToggleLuna(); onClose() }}>{lunaFollowing ? '🔋 Dock / Stay Luna' : '🤖 Summon Luna'}</button>
         <button style={btnStyle} onClick={() => { onToggleCamera(); onClose() }}>🎥 Switch Camera (F5)</button>
         <button style={btnStyle} onClick={() => { onClose(); onOpenGallery() }}>📸 Lookbook Gallery (G)</button>

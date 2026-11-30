@@ -8,7 +8,7 @@ export interface WallCollider {
   bz: number
   r: number
   /** Optional source label for dynamic navigation around movable obstacles. */
-  kind?: 'furniture'
+  kind?: 'furniture' | 'vehicle'
   furnitureId?: string
 }
 

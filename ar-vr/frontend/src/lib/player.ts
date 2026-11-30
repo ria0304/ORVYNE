@@ -39,7 +39,14 @@ export const CROUCH_SPEED = 2
 export const JUMP_SPEED = 5
 export const GRAVITY = 9.8
 export const WORLD_LIMIT = 45
+export const VEHICLE_RADIUS = 0.82
+export const VEHICLE_MAX_SPEED = 12
+export const VEHICLE_BOOST_SPEED = 16
 const MAX_PITCH = Math.PI / 2 - 0.05
+
+export interface VehicleState { speed: number }
+
+export function createVehicleState(): VehicleState { return { speed: 0 } }
 
 export const emptyInput = (): InputState => ({
   forward: false,
@@ -115,6 +122,61 @@ export function stepPlayer(
     p.onGround = true
   }
   return p
+}
+
+/** Advance the existing cruiser with bounded acceleration, reverse, steering and shared wall collision. */
+export function stepVehicle(
+  player: PlayerState,
+  vehicle: VehicleState,
+  input: InputState,
+  dt: number,
+  colliders: readonly WallCollider[] = [],
+  scratchPosition: THREE.Vector3 = new THREE.Vector3(),
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
+): VehicleState {
+  dt = Math.min(Math.max(dt, 0), 0.1)
+  const forward = input.forward && !input.backward
+  const reverse = input.backward && !input.forward
+  if (forward) {
+    vehicle.speed = vehicle.speed < 0
+      ? Math.min(0, vehicle.speed + 9 * dt)
+      : Math.min(input.sprint ? VEHICLE_BOOST_SPEED : VEHICLE_MAX_SPEED, vehicle.speed + 5.5 * dt)
+  } else if (reverse) {
+    vehicle.speed = vehicle.speed > 0
+      ? Math.max(0, vehicle.speed - 10 * dt)
+      : Math.max(-3.5, vehicle.speed - 3.5 * dt)
+  } else {
+    const drag = 2.8 * dt
+    vehicle.speed = Math.sign(vehicle.speed) * Math.max(0, Math.abs(vehicle.speed) - drag)
+  }
+
+  const steering = Number(input.left) - Number(input.right)
+  if (steering && Math.abs(vehicle.speed) > 0.15) {
+    const speedFactor = Math.min(1, Math.abs(vehicle.speed) / 2.5)
+    player.yaw += steering * 0.7 * speedFactor * Math.sign(vehicle.speed) * dt
+  }
+  player.sprinting = input.sprint && forward
+  player.crouching = false
+  player.velocityY = 0
+  player.onGround = true
+
+  const desiredX = player.position.x - Math.sin(player.yaw) * vehicle.speed * dt
+  const desiredZ = player.position.z - Math.cos(player.yaw) * vehicle.speed * dt
+  scratchPosition.set(desiredX, 0, desiredZ)
+  resolveCollisions(scratchPosition, colliders, VEHICLE_RADIUS)
+  const collisionDisplacement = Math.hypot(scratchPosition.x - desiredX, scratchPosition.z - desiredZ)
+  if (collisionDisplacement > 0.04) vehicle.speed = 0
+  const minX = Math.max(-WORLD_LIMIT + VEHICLE_RADIUS, (bounds?.minX ?? -WORLD_LIMIT) + VEHICLE_RADIUS)
+  const maxX = Math.min(WORLD_LIMIT - VEHICLE_RADIUS, (bounds?.maxX ?? WORLD_LIMIT) - VEHICLE_RADIUS)
+  const minZ = Math.max(-WORLD_LIMIT + VEHICLE_RADIUS, (bounds?.minZ ?? -WORLD_LIMIT) + VEHICLE_RADIUS)
+  const maxZ = Math.min(WORLD_LIMIT - VEHICLE_RADIUS, (bounds?.maxZ ?? WORLD_LIMIT) - VEHICLE_RADIUS)
+  const boundedX = Math.max(minX, Math.min(maxX, scratchPosition.x))
+  const boundedZ = Math.max(minZ, Math.min(maxZ, scratchPosition.z))
+  if (boundedX !== scratchPosition.x || boundedZ !== scratchPosition.z) vehicle.speed = 0
+  player.position.x = boundedX
+  player.position.z = boundedZ
+  player.position.y = 0
+  return vehicle
 }
 
 export function dampVector(current: THREE.Vector3, target: THREE.Vector3, lambda: number, dt: number): THREE.Vector3 {

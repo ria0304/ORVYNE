@@ -285,6 +285,7 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
   navigationColliders: WallCollider[]
   navigation: DistrictNavigation
   cruiserMesh: THREE.Group
+  cruiserCollider: WallCollider
   dispose: () => void
 } {
   const group = new THREE.Group()
@@ -408,7 +409,8 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
   }
   cruiserMesh.add(chassis, trim)
   group.add(cruiserMesh)
-  colliders.push({ ax: CRUISER_DOCK_POSITION.x, az: CRUISER_DOCK_POSITION.z, bx: CRUISER_DOCK_POSITION.x, bz: CRUISER_DOCK_POSITION.z, r: 0.8 })
+  const cruiserCollider: WallCollider = { ax: CRUISER_DOCK_POSITION.x, az: CRUISER_DOCK_POSITION.z, bx: CRUISER_DOCK_POSITION.x, bz: CRUISER_DOCK_POSITION.z, r: 0.8, kind: 'vehicle' }
+  colliders.push(cruiserCollider)
 
   const navigationColliders = [...homeColliders, ...colliders]
   const navigation = districtGraph(minClear, venues, navigationColliders, homeBounds, externalExit)
@@ -441,7 +443,7 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
     mats.forEach(m => m.dispose())
   }
 
-  return { group, venues, colliders, navigation, navigationColliders, cruiserMesh, dispose }
+  return { group, venues, colliders, navigation, navigationColliders, cruiserMesh, cruiserCollider, dispose }
 }
 
 export function nearestVenue(

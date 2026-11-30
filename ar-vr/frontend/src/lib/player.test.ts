@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { cameraPose, createPlayer, dampVector, defaultOptions, emptyInput, snapTurnStep, stepPlayer, xrFeetFromRig, xrMoveDelta, XR_MOVE_SPEED } from './player'
+import { cameraPose, createPlayer, createVehicleState, dampVector, defaultOptions, emptyInput, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_BOOST_SPEED, VEHICLE_MAX_SPEED, xrFeetFromRig, xrMoveDelta, XR_MOVE_SPEED } from './player'
 
 describe('dampVector', () => {
   it('moves toward the target without overshooting', () => {
@@ -122,5 +122,39 @@ describe('per-frame scratch outputs', () => {
     stepPlayer(owned, input, 0.1, defaultOptions, [], scratch)
     stepPlayer(reused, input, 0.1, defaultOptions, [], scratch)
     expect(reused.position.distanceTo(owned.position)).toBeCloseTo(0, 6)
+  })
+})
+
+describe('cruiser vehicle movement', () => {
+  it('accelerates, steers, boosts and brakes with a bounded speed', () => {
+    const player = createPlayer(new THREE.Vector3(0, 0, 0))
+    const vehicle = createVehicleState()
+    for (let i = 0; i < 30; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true, right: true }, 0.1)
+    expect(vehicle.speed).toBeLessThanOrEqual(VEHICLE_MAX_SPEED)
+    expect(player.yaw).toBeLessThan(0)
+    expect(player.position.x).toBeGreaterThan(0)
+
+    for (let i = 0; i < 30; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true, sprint: true }, 0.1)
+    expect(vehicle.speed).toBeLessThanOrEqual(VEHICLE_BOOST_SPEED)
+    for (let i = 0; i < 20; i++) stepVehicle(player, vehicle, { ...emptyInput(), backward: true }, 0.1)
+    expect(vehicle.speed).toBeLessThan(VEHICLE_MAX_SPEED)
+  })
+
+  it('stops at a solid obstacle using the shared collision resolver', () => {
+    const player = createPlayer(new THREE.Vector3(0, 0, 0))
+    const vehicle = createVehicleState()
+    const wall = { ax: -4, az: -1, bx: 4, bz: -1, r: 0.1 }
+    for (let i = 0; i < 80; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true }, 0.1, [wall])
+    expect(player.position.z).toBeGreaterThan(-0.15)
+    expect(vehicle.speed).toBe(0)
+  })
+
+  it('stays inside the supplied district bounds', () => {
+    const player = createPlayer(new THREE.Vector3(1, 0, 0))
+    player.yaw = -Math.PI / 2
+    const vehicle = createVehicleState()
+    for (let i = 0; i < 20; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true }, 0.1, [], new THREE.Vector3(), { minX: -2, maxX: 2, minZ: -2, maxZ: 2 })
+    expect(player.position.x).toBeLessThanOrEqual(2 - 0.82)
+    expect(vehicle.speed).toBe(0)
   })
 })

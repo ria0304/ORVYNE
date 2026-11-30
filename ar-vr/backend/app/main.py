@@ -359,6 +359,12 @@ def downstream_error(service: str, exc: Exception) -> HTTPException:
             return HTTPException(status_code=424, detail=f"{detail} (the {service} session was rejected; sign in again)")
         if code == 503:
             return HTTPException(status_code=503, detail=detail)
+        if code == 429:
+            # Preserve 429 with Retry‑After when available; do not convert to 502.
+            retry_after = exc.response.headers.get("retry-after")
+            if retry_after:
+                return HTTPException(status_code=429, detail=detail, headers={"Retry-After": retry_after})
+            return HTTPException(status_code=429, detail=detail)
         return HTTPException(status_code=502, detail=detail)
     if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
         return HTTPException(status_code=503, detail=f"{service} is unavailable")
@@ -761,8 +767,13 @@ def _garment_user_dir(user_id: str) -> str:
 def _garment_representation(item: Dict[str, Any], row: Any) -> Dict[str, Any]:
     fidelity = row.fidelity or garment_geometry.UNAVAILABLE
     model_url = None
-    if not row.stale and (row.filename or row.source_url):
-        model_url = f"/api/wardrobe/3d/{quote(str(row.item_id), safe='')}/model"
+    if not row.stale and row.filename:
+        # Only expose a model URL when a cached GLB actually exists on disk.
+        # Source‑URL‑only garments fall back to procedural geometry; do not advertise
+        # a gateway‑owned URL that the gateway cannot serve.
+        cache_path = os.path.join(config.MODELS_DIR, row.filename) if row.filename else None
+        if cache_path and os.path.exists(cache_path):
+            model_url = f"/api/wardrobe/3d/{quote(str(row.item_id), safe='')}/model"
     return {
         "item_id": row.item_id,
         "fidelity": fidelity,

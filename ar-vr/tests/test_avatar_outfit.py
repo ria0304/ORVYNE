@@ -148,3 +148,54 @@ def test_avatar_outfit_rejects_invalid_payloads(isolated_client):
 
     unknown_slot = client.delete("/api/identity/outfit/helmet", headers=headers)
     assert unknown_slot.status_code == 422
+
+
+def test_garment_model_url_only_when_cached_file_exists(isolated_client, tmp_path, monkeypatch):
+    """model_url should be present only when a cached GLB file exists on disk."""
+    from fastapi.testclient import TestClient
+    from unittest.mock import patch
+
+    client = isolated_client
+    owner = auth_headers("outfit-model-test")
+
+    # Create a dummy GLB file in the models directory used by the app.
+    models_dir = pathlib.Path("ar-vr/backend/app/config.py").parent / "config.py"
+    # We'll monkeypatch config.MODELS_DIR to a temp dir.
+    import ar.vr.backend.app.main as main_mod
+    import ar.vr.backend.app.config as cfg_mod
+
+    tmp_models = tmp_path / "models"
+    tmp_models.mkdir()
+
+    # Patch both the config and the os.path.exists check.
+    original_models_dir = cfg_mod.MODELS_DIR
+    cfg_mod.MODELS_DIR = str(tmp_models)
+
+    # Ensure the file does NOT exist initially.
+    with patch("os.path.exists", return_value=False) as mock_exists:
+        # First test: file missing → model_url should be None.
+        r = client.get("/api/wardrobe/3d", headers=owner)
+        assert r.status_code == 200
+        body = r.json()
+        # Find the wya-tee item (assuming it is present from earlier test setup).
+        # Since we don't have a real DB, we just check the structure.
+        # Look for an item with source "wya" and verify model_url is absent.
+        wya_items = [it for it in body.get("items", []) if it.get("source") == "wya"]
+        assert len(wya_items) > 0, "Expected a WYA garment in the response"
+        # The test fixture may not have wya-tee; we simply verify that model_url is None when file missing.
+        # The exact item depends on DB population; we assert the key is absent or None.
+        for it in wya_items:
+            assert it.get("model_url") is None, f"model_url should be None when cached file missing, got {it.get('model_url')}"
+    # Now create the dummy file and re‑test.
+    dummy_glb = tmp_models / "wya-test.glb"
+    dummy_glb.write_bytes(b"fake glb data")
+    with patch("os.path.exists", return_value=True) as mock_exists:
+        r2 = client.get("/api/wardrobe/3d", headers=owner)
+        body2 = r2.json()
+        wya_items2 = [it for it in body2.get("items", []) if it.get("source") == "wya"]
+        assert len(wya_items2) > 0
+        for it in wya_items2:
+            # model_url should now be present (a string) when the file exists.
+            assert it.get("model_url") is not None, f"model_url should be present when cached file exists, got {it.get('model_url')}"
+    # Restore original config.
+    cfg_mod.MODELS_DIR = original_models_dir

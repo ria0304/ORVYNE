@@ -637,6 +637,8 @@ class ServiceManager:
             managed = bool(record and self.same_process(record))
             probe = probe_http(f"http://{HOST}:{spec.port}{spec.health_path}")
             health = probe.get("json") if isinstance(probe.get("json"), dict) else None
+            # compute per‑service healthy flag using the service's expected health semantics
+            result_healthy = health_is_ready(spec, probe) if spec else None
             results.append(
                 {
                     "service": spec.name,
@@ -645,6 +647,7 @@ class ServiceManager:
                     "reachable": probe["reachable"],
                     "http_status": probe["status"],
                     "health_status": health.get("status") if health else None,
+                    "healthy": result_healthy,
                     "managed": managed,
                     "pid": record.get("pid") if managed else None,
                     "external_process_on_port": port_in_use(spec.port) and not managed,

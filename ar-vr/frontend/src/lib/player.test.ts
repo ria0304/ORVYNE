@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { cameraPose, createPlayer, createVehicleState, dampVector, defaultOptions, emptyInput, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_BOOST_SPEED, VEHICLE_MAX_SPEED, xrFeetFromRig, xrMoveDelta, XR_MOVE_SPEED } from './player'
+import { WORLD_LIMIT, VEHICLE_RADIUS, cameraPose, createPlayer, createVehicleState, dampVector, defaultOptions, emptyInput, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_BOOST_SPEED, VEHICLE_MAX_SPEED, xrFeetFromRig, xrMoveDelta, XR_MOVE_SPEED } from './player'
 
 describe('dampVector', () => {
   it('moves toward the target without overshooting', () => {
@@ -155,6 +155,48 @@ describe('cruiser vehicle movement', () => {
     const vehicle = createVehicleState()
     for (let i = 0; i < 20; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true }, 0.1, [], new THREE.Vector3(), { minX: -2, maxX: 2, minZ: -2, maxZ: 2 })
     expect(player.position.x).toBeLessThanOrEqual(2 - 0.82)
+    expect(vehicle.speed).toBe(0)
+  })
+})
+
+describe('city-scale world limits', () => {
+  it('keeps the default walkable limit but lets callers raise it', () => {
+    const run = (options: Parameters<typeof stepPlayer>[3]) => {
+      const p = createPlayer(new THREE.Vector3(0, 0, 0))
+      for (let i = 0; i < 400; i++) stepPlayer(p, { ...emptyInput(), right: true, sprint: true }, 0.1, options)
+      return p.position.x
+    }
+    expect(run(defaultOptions)).toBe(WORLD_LIMIT)
+    const wide = run({ ...defaultOptions, worldLimit: 200 })
+    expect(wide).toBeGreaterThan(WORLD_LIMIT + 15)
+    expect(wide).toBeLessThanOrEqual(200)
+  })
+
+  it('lets the vehicle use explicit bounds beyond WORLD_LIMIT and still clamps to them', () => {
+    const player = createPlayer(new THREE.Vector3(0, 0, 0))
+    player.yaw = -Math.PI / 2 // forward = +x
+    const vehicle = createVehicleState()
+    const bounds = { minX: -150, maxX: 150, minZ: -150, maxZ: 150 }
+    for (let i = 0; i < 400; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true }, 0.1, [], new THREE.Vector3(), bounds)
+    expect(player.position.x).toBeGreaterThan(WORLD_LIMIT + 15)
+    expect(player.position.x).toBeLessThanOrEqual(150 - VEHICLE_RADIUS + 1e-9)
+  })
+
+  it('still clamps the vehicle to WORLD_LIMIT when no bounds are given', () => {
+    const player = createPlayer(new THREE.Vector3(0, 0, 0))
+    player.yaw = -Math.PI / 2
+    const vehicle = createVehicleState()
+    for (let i = 0; i < 400; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true }, 0.1)
+    expect(player.position.x).toBeLessThanOrEqual(WORLD_LIMIT - VEHICLE_RADIUS + 1e-9)
+  })
+
+  it('stops the vehicle against a car-style capsule collider', () => {
+    const player = createPlayer(new THREE.Vector3(0, 0, 0))
+    player.yaw = -Math.PI / 2
+    const vehicle = createVehicleState()
+    const car = { ax: 20, az: -1.2, bx: 20, bz: 1.2, r: 0.95, kind: 'vehicle' as const }
+    for (let i = 0; i < 200; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true }, 0.1, [car], new THREE.Vector3(), { minX: -150, maxX: 150, minZ: -150, maxZ: 150 })
+    expect(player.position.x).toBeLessThan(20 - 0.95 - VEHICLE_RADIUS + 0.1)
     expect(vehicle.speed).toBe(0)
   })
 })

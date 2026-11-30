@@ -447,6 +447,8 @@ http://localhost:3000/docs
 curl http://localhost:3000/api/health
 ```
 
+`/api/health` does not initialize optional ML models. Boolean fields stay `false` until a model is actually used; the added `ml_status` object reports `deferred` for installed routers whose first-use model load has not happened, `ready` after initialization succeeds, and `unavailable` when a router or model is missing.
+
 ```bash
 curl -X POST http://localhost:3000/api/generate-design \
   -H "Content-Type: application/json" \
@@ -470,7 +472,7 @@ pytest tests/test_smoke.py
 pytest tests/test_pipeline.py -k "not live and not ml_health and not gemstone_hint"
 ```
 
-The remaining tests in `tests/test_pipeline.py` (`*_live`, `test_ml_health_flags`, `test_gemstone_hint_flows_to_design`) assert that the ML modules are active and read sample images from `ml_training/data/`, so they only pass after you have trained the models and downloaded the dataset locally.
+The remaining tests in `tests/test_pipeline.py` (`*_live`, `test_ml_health_flags`, `test_gemstone_hint_flows_to_design`) initialize the ML modules through their endpoints and read sample images from `ml_training/data/`, so they only pass after you have trained the models and downloaded the dataset locally.
 
 ---
 
@@ -530,7 +532,7 @@ Local-only. The app runs locally — see **Run Locally** above. `velaris.db` is 
 | `POST` | `/api/export-pdf` | Export a saved design as a base64-encoded PDF (rate-limited to 20/min) |
 | `POST` | `/api/jewellery-advisor` | Gifting advisor recommendations |
 | `GET` | `/api/trends` | Trend intelligence data |
-| `GET` | `/api/health` | Service status and which ML modules are active |
+| `GET` | `/api/health` | Service status, boolean readiness and `ml_status` (`deferred`/`ready`/`unavailable`) without loading optional models |
 
 **Visuals and CAD**
 
@@ -561,6 +563,7 @@ Local-only. The app runs locally — see **Run Locally** above. `velaris.db` is 
 - CAD SVG labels now include the phoenix motif marker, and the displayed stone dimensions derive from the canonical `JewelryModel` half-width/half-height, so Marquise and Round garments no longer reuse one stone radius.
 - Frontend lint and build pass after removing unused imports, and `npm audit --omit=dev` / `npm audit` both report `found 0 vulnerabilities`.
 - The local Python suite is split by dependency availability: `21 passed, 6 deselected` for offline-deterministic coverage. The six live-ML cases require trained checkpoints, a similarity index, OWL-ViT weights and the `ml_training/data/test/ring` photo fixtures; without them the full offline run reports `21 passed, 6 failed`. No tests were skipped or rewritten to hide those failures.
+- `tests/test_smoke.py` now verifies that `/api/health` reports `ml_status` without triggering model downloads; when started through the ORVYNE dev service manager, the service becomes healthy with all four statuses `deferred`.
 - `pypdf>=4.0.0` is already declared in `requirements.txt`; on externally managed Python installs, install it in a project virtual environment before running the PDF test.
 
 ## Known Limitations

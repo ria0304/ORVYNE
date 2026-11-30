@@ -1,4 +1,5 @@
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 from datetime import datetime
 import time
 
@@ -30,12 +31,15 @@ async def readiness_check():
     finally:
         if conn is not None:
             conn.close()
-    return {
+    body = {
         "status": "ready" if database_status == "ok" else "degraded",
         "checks": {"database": database_status},
         "database": database_status,
         "uptime_seconds": int(time.time() - startup_time),
     }
+    if database_status != "ok":
+        return JSONResponse(status_code=503, content=body)
+    return body
 
 @router.get("/info")
 async def health_info():

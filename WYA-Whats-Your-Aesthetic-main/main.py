@@ -141,7 +141,8 @@ async def root():
     return {
         "app": "WYA — What's Your Aesthetic",
         "version": "1.0.0",
-        "health": "/api/health",
+        "health": "/health",
+        "health_ready": "/health/ready",
     }
 
 # ── Routers ───────────────────────────────────────────────────────────────────

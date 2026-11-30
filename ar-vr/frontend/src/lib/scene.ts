@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { WallCollider } from './collision'
-import { deriveSpatialModel, type Portal, type SpatialRoom } from './portal'
+import { deriveSpatialModel, type Portal, type SpatialModel, type SpatialRoom, type WallHole } from './portal'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 
 export enum SceneType {
@@ -10,6 +10,14 @@ export enum SceneType {
 }
 
 const mat = (color: number) => new THREE.MeshStandardMaterial({ color })
+
+export function wallHolesFor(spatial: SpatialModel, floorId: string, wallId: string): WallHole[] {
+  const scoped = spatial.wallHoles.get(`${floorId}:${wallId}`) ?? []
+  const legacy = spatial.wallHoles.get(wallId) ?? []
+  if (!legacy.length) return scoped
+  const seen = new Set(scoped)
+  return [...scoped, ...legacy.filter(hole => !seen.has(hole))]
+}
 
 function baseRoom(group: THREE.Group, w = 10, d = 10) {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat(0x2a2e37))
@@ -54,6 +62,10 @@ export function createHomeFromGeometry(geometry: any): {
   const group = new THREE.Group()
   const wallMat = mat(0xd9d4cb)
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x9bd1ff, transparent: true, opacity: 0.35 })
+  const windowRooms = new Map<string, string[]>()
+  for (const portal of spatial.portals) {
+    if (portal.kind === 'window') windowRooms.set(portal.sourceId, portal.roomIds)
+  }
 
   for (const floor of geometry.floors) {
     const y0 = Number(floor.elevation) || 0
@@ -90,7 +102,8 @@ export function createHomeFromGeometry(geometry: any): {
         m.receiveShadow = true
         group.add(m)
       }
-      const holes = [...(spatial.wallHoles.get(String(wall.id)) ?? [])].sort((p, q) => p.from - q.from)
+      const holes = [...wallHolesFor(spatial, String(floor.id ?? `floor-${floor.level ?? 0}`), String(wall.id))]
+        .sort((p, q) => p.from - q.from)
       let cursor = 0
       for (const hole of holes) {
         piece(cursor, hole.from, 0, h)

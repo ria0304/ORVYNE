@@ -23,6 +23,9 @@ from typing import Any, Iterable, Mapping, Sequence
 HOST = "127.0.0.1"
 
 
+HEALTHY_STATUS_VALUES = frozenset({"ok", "ready", "healthy"})
+
+
 @dataclass(frozen=True)
 class ServiceSpec:
     name: str
@@ -33,6 +36,7 @@ class ServiceSpec:
     entrypoint: str
     required: bool
     description: str
+    health_kind: str = "api"
 
     def as_dict(self, repo_root: Path) -> dict[str, Any]:
         return {
@@ -42,9 +46,41 @@ class ServiceSpec:
             "command": list(self.command),
             "port": self.port,
             "health_path": self.health_path,
+            "health_kind": self.health_kind,
             "entrypoint": self.entrypoint,
             "required": self.required,
         }
+
+
+def health_is_ready(spec: ServiceSpec, probe: Mapping[str, Any]) -> bool:
+    if not probe.get("reachable"):
+        return False
+    status = probe.get("status")
+    if not isinstance(status, int) or not 200 <= status < 300:
+        return False
+    if spec.health_kind == "html":
+        return True
+    health = probe.get("json")
+    if not isinstance(health, dict):
+        return False
+    seen = False
+    if "status" in health:
+        if not isinstance(health["status"], str) or health["status"].strip().lower() not in HEALTHY_STATUS_VALUES:
+            return False
+        seen = True
+    if "ready" in health:
+        ready = health["ready"]
+        if isinstance(ready, bool):
+            if not ready:
+                return False
+        elif not isinstance(ready, str) or ready.strip().lower() not in HEALTHY_STATUS_VALUES:
+            return False
+        seen = True
+    if "gateway" in health:
+        gateway = health["gateway"]
+        if not isinstance(gateway, str) or gateway.strip().lower() not in HEALTHY_STATUS_VALUES:
+            return False
+    return seen
 
 
 def default_repo_root() -> Path:
@@ -81,6 +117,7 @@ def default_services(repo_root: Path | None = None) -> tuple[ServiceSpec, ...]:
             command=("npm", "run", "dev", "--", "--host", HOST),
             port=5173,
             health_path="/",
+            health_kind="html",
             entrypoint="package.json",
             required=True,
             description="Unified ORVYNE frontend",
@@ -90,7 +127,7 @@ def default_services(repo_root: Path | None = None) -> tuple[ServiceSpec, ...]:
             cwd=root / "WYA-Whats-Your-Aesthetic-main",
             command=(python, "-m", "uvicorn", "main:app", "--host", HOST, "--port", "9002", "--reload"),
             port=9002,
-            health_path="/health",
+            health_path="/health/ready",
             entrypoint="main.py",
             required=False,
             description="Wardrobe and style service",
@@ -147,33 +184,36 @@ def free_port(host: str = HOST) -> int:
         return int(probe.getsockname()[1])
 
 
-def probe_http(url: str, timeout: float = 1.5) -> dict[str, Any]:
+def probe_http(url: str, timeout: float = 1.5, spec: ServiceSpec | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {
         "url": url,
         "reachable": False,
+        "healthy": None,
         "status": None,
         "json": None,
         "text": None,
         "error": None,
     }
+    body = None
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             body = response.read(4096).decode("utf-8", "replace")
             result["reachable"] = True
             result["status"] = int(response.status)
-            result["text"] = body[:512]
     except urllib.error.HTTPError as error:
         body = error.read(4096).decode("utf-8", "replace")
         result["reachable"] = True
         result["status"] = int(error.code)
-        result["text"] = body[:512]
     except Exception as error:
         result["error"] = f"{type(error).__name__}: {error}"
-    if result["text"] is not None:
+    if body is not None:
+        result["text"] = body[:512]
         try:
-            result["json"] = json.loads(result["text"])
+            result["json"] = json.loads(body)
         except (TypeError, ValueError):
             pass
+    if spec is not None:
+        result["healthy"] = health_is_ready(spec, result)
     return result
 
 
@@ -304,14 +344,18 @@ class ServiceManager:
             result["JWT_SECRET"] = self.stable_dev_secret("wya")
         return result
 
-    def development_env(self) -> dict[str, str]:
-        result = self.development_secrets()
-        if not result:
+    def development_env(self, spec: ServiceSpec | None = None) -> dict[str, str]:
+        environment = os.getenv("ORVYNE_ENV", "development").strip().lower()
+        if environment != "development":
             return {}
+        result = self.development_secrets()
         wya_env = self.repo_root / "WYA-Whats-Your-Aesthetic-main" / ".env"
         wya_values = parse_env(wya_env) if wya_env.exists() else {}
         if not wya_values.get("DB_PATH", "").strip():
             result["DB_PATH"] = str(self.runtime_dir / "wya.db")
+        if spec is not None and spec.name == "wya":
+            configured = os.getenv("TRUSTED_PROXY_IPS", "").strip() or wya_values.get("TRUSTED_PROXY_IPS", "").strip()
+            result["TRUSTED_PROXY_IPS"] = configured or HOST
         return result
 
     def same_process(self, record: Mapping[str, Any]) -> bool:
@@ -418,8 +462,8 @@ class ServiceManager:
             if record:
                 records.pop(spec.name, None)
             if port_in_use(spec.port):
-                existing_probe = probe_http(f"http://{HOST}:{spec.port}{spec.health_path}")
-                existing_ready = existing_probe["reachable"] and existing_probe["status"] is not None and existing_probe["status"] < 500
+                existing_probe = probe_http(f"http://{HOST}:{spec.port}{spec.health_path}", spec=spec)
+                existing_ready = bool(existing_probe["healthy"])
                 results.append(
                     {
                         "service": spec.name,
@@ -456,7 +500,7 @@ class ServiceManager:
             self.log_dir.mkdir(parents=True, exist_ok=True)
             token = uuid.uuid4().hex
             child_env = os.environ.copy()
-            for key, value in self.development_env().items():
+            for key, value in self.development_env(spec).items():
                 child_env.setdefault(key, value)
             child_env["ORVYNE_DEV_SERVICE_TOKEN"] = token
             child_env["PYTHONUNBUFFERED"] = "1"
@@ -501,8 +545,8 @@ class ServiceManager:
                 probe, alive = self.wait_for_ready(spec, wait_seconds)
                 if not alive:
                     error = f"Process exited during startup; see {log_path}"
-                elif not probe["reachable"]:
-                    error = f"Process started but {spec.health_path} was not ready in {wait_seconds:g}s"
+                elif not probe["healthy"]:
+                    error = f"Process started but {spec.health_path} was not healthy in {wait_seconds:g}s"
             results.append(
                 {
                     "service": spec.name,

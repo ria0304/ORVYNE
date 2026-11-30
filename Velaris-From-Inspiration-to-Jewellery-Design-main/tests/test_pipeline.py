@@ -6,8 +6,6 @@ import re
 
 import pytest
 
-os.environ["VELARIS_DB_PATH"] = "/tmp/velaris_test2.db"
-
 from fastapi.testclient import TestClient
 
 import main

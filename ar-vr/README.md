@@ -190,7 +190,7 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 | Luna | chat, state, follow and expression routes |
 | World | authenticated world state, room interactions, door opening and window toggling |
 | Identity | authenticated avatar profile and progress |
-| NPCs | scheduled inhabitant list, presence preference and conversation; disabled NPCs are refused with HTTP `409` |
+| NPCs | hour-aware inhabitant list, presence preference, private conversation history and in-world picking; disabled NPCs are refused with HTTP `409` |
 
 Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 
@@ -244,20 +244,22 @@ Playwright starts the Vite dev server from `frontend/playwright.config.ts`. Use 
 
 The final clean regression was run after the latest integration-hardening pass. The boundary sections below record earlier tree states and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, strict TryOn upload/static-path validation with a gateway retry path for rejected URLs, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, in-place collision-aware NPCs with disabled-NPC refusal, occlusion-aware picking with single-kind selection, floor-scoped portal holes, UI/pause-aware movement, shadow-map disposal, vendor chunk splitting, the hardened N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript, bounded structured context and in-world free-text routing.
+The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, strict TryOn upload/static-path validation with a gateway retry path for rejected URLs, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, room-safe hourly NPCs with private conversation history, in-world inhabitant picking and disabled-NPC refusal, occlusion-aware picking with single-kind selection, floor-scoped portal holes, UI/pause-aware movement, shadow-map disposal, an initial bundle that no longer preloads `three`, the hardened N23 resource collection/crafting/progression loop, per-user persistent avatar clothing and jewellery, and explicit mock/live Luna chat with source-labelled transcript, bounded structured context and in-world free-text routing.
 
 | Check | Result |
 |---|---|
-| Gateway pytest suite | 224 passed, 8 skipped, 5 warnings |
+| Gateway pytest suite | 225 passed, 8 skipped, 5 warnings |
 | WYA pytest suite | 68 passed |
 | Standalone Luna pytest suite | 12 passed |
 | TryOn backend pytest suite | 129 passed |
+| BATISSE backend pytest suite | 48 passed, 1 skipped |
+| BATISSE frontend typecheck/unit/build | passed; 8 unit tests |
 | Frontend TypeScript check | passed |
-| Frontend unit tests | 97 passed (20 files) |
-| Frontend production build | passed; large-chunk warning remains for the `three` vendor chunk |
-| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable; clean final run used `--workers=2 --retries=1` |
-| Targeted Playwright suites | doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed-response case `1 passed` in isolation |
-| Targeted gateway regressions | downstream contracts, release hardening and world personalisation `28 passed` |
+| Frontend unit tests | 101 passed (20 files) |
+| Frontend production build | passed; large `three` chunk warning remains, but the initial HTML no longer preloads it |
+| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable; clean final run used `--workers=2 --retries=1` in `12.0m` |
+| Targeted Playwright suites | world overview/NPC journey `1 passed`; doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed-response case `1 passed` in isolation |
+| Targeted gateway regressions | world personalisation `5 passed`; full gateway suite `225 passed` |
 | Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
 | CI workflow | `.github/workflows/ci.yml` added for backend, frontend and Playwright jobs |
 
@@ -498,7 +500,7 @@ Gateway (FastAPI :8001)
 - The coordination DB preserves duplicate rows for manual review instead of deleting data, adds a unique crafting completion index and returns idempotent replay payloads on concurrent collect/start/complete.
 - `scripts/dev_services.py` validates service commands and ports, checks WYA's actual `/health` endpoint, and injects stable 0600 development secrets and a local WYA `DB_PATH` when placeholder values are present. These are development conveniences, not production secret sources.
 
-Fresh local checks: gateway `224 passed, 8 skipped, 5 warnings`; WYA `68 passed`; standalone Luna `12 passed`; TryOn `129 passed`; frontend typecheck passed; Vitest `97 passed`; build passed with the existing large-`three` chunk warning; full Chrome Playwright `118 tests`, `113 passed, 5 skipped` in `13.3m` with `--workers=2 --retries=1`; managed WYA and TryOn services became ready with stable dev secrets while Velaris did not become ready within 45 seconds.
+Fresh local checks: gateway `225 passed, 8 skipped, 5 warnings`; WYA `68 passed`; standalone Luna `12 passed`; TryOn `129 passed`; BATISSE backend `48 passed, 1 skipped` and frontend `8 passed`; frontend typecheck passed; Vitest `101 passed`; build passed with the existing large-`three` chunk warning while the initial HTML no longer preloads it; full Chrome Playwright `118 tests`, `113 passed, 5 skipped` in `12.0m` with `--workers=2 --retries=1`. VELARIS smoke tests passed `4 passed` and a managed VELARIS start became healthy with all four `ml_status` values `deferred` before the service was stopped again.
 
 ## Troubleshooting
 

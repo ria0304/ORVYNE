@@ -65,7 +65,10 @@ test('world overview assigns rooms, tracks discovery and persists weather', asyn
   const saved = await (await page.request.get(`${GATEWAY}/api/world/state`, { headers: auth })).json()
   expect(saved.visited_rooms.length).toBeGreaterThan(0)
   expect(saved.season).toBe('autumn')
-  expect(Object.values(saved.door_states)).toContain(false)
+  await expect.poll(async () => {
+    const state = await (await page.request.get(`${GATEWAY}/api/world/state`, { headers: auth })).json()
+    return Object.values(state.door_states ?? {})
+  }).toContain(false)
   const assignments = await (await page.request.get(`${GATEWAY}/api/integrate/room-assignments`, { headers: auth })).json()
   expect(Object.values(assignments.assignments)).toContain('wardrobe')
 

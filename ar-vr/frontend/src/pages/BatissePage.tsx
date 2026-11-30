@@ -2261,7 +2261,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 wind={wind}
                 doorStates={doorStates}
                 windowStates={windowStates}
-                npcs={npcPresences}
+                npcs={npcList}
                 npcDialogue={npcDialogue}
                 identityProgress={identityProgress}
                 onAssignFunction={(id, fn) => void assignRoomFunction(id, fn)}

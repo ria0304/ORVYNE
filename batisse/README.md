@@ -340,7 +340,9 @@ http://localhost:8000/docs
 
 ```bash
 curl http://localhost:8000/api/health
-# {"status":"ok","version":"0.1.0","tesseract_available":true}
+# {"status":"ok","version":"0.1.0","tesseract_available":true,
+#  "ocr_python_package_available":true,"ocr_binary_available":true,
+#  "ocr_mode":"tesseract","ocr_warning":null}
 ```
 
 ```bash
@@ -362,13 +364,14 @@ curl -X POST http://localhost:8000/api/projects/1/process \
 cd backend
 pip install -r requirements-dev.txt
 
-# Backend (45 tests, no API keys or models needed)
+# Backend (48 passed, 1 skipped; no API keys or models needed)
 pytest
 
 # Frontend type-check, tests and production build
 cd ../frontend
+npm ci
 npm run typecheck
-npm test        # 7 tests (API client + type constants)
+npm test        # 8 tests (API client + type constants)
 npm run build   # tsc --noEmit && vite build
 ```
 
@@ -381,7 +384,7 @@ The one test that reads labels from real rendered pixels is skipped automaticall
 | Problem | Fix |
 |---|---|
 | Frontend shows "Cannot reach the Plan2Reality backend" | Start the backend first, and check it is on port 8000 (or change the proxy target in `frontend/vite.config.ts`) |
-| `tesseract_available` is `false` in `/api/health` | Install the Tesseract binary. Image plans then get no OCR labels or scale proposals; PDFs with a text layer still work |
+| `ocr_mode` is `unavailable` in `/api/health` | Check `ocr_python_package_available` and `ocr_binary_available`, then install `pytesseract` and the Tesseract binary as needed. Image plans then infer without OCR labels or scale proposals; PDFs with a text layer still work |
 | Upload rejected with `extension_mismatch` | The file's real content (JPG/PNG/PDF) differs from its extension — re-export it |
 | Upload rejected with `file_too_large` | Raise `PLAN2REALITY_MAX_UPLOAD_MB` (default 25) |
 | Password-protected PDF rejected | Remove the password and upload again |

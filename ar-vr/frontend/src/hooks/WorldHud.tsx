@@ -17,7 +17,7 @@ import { nearestCraftingStation, nearestResourceNode, resourceLabel, type Crafti
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
-import type { NpcPresence } from '../lib/npcs'
+import type { NpcDialogueEntry, NpcPresence } from '../lib/npcs'
 
 export type WorldSeason = 'spring' | 'summer' | 'autumn' | 'winter'
 
@@ -28,6 +28,15 @@ export interface IdentityProgress {
 }
 
 export type HudRoom = SpatialRoom
+
+export interface NpcOverviewItem {
+  npc_id: string
+  name: string
+  role: string
+  activity: string
+  enabled: boolean
+  history?: NpcDialogueEntry[]
+}
 
 const panel = {
   background: 'rgba(15, 23, 42, 0.9)', border: '1px solid #3b82f6', borderRadius: 10, color: '#e0e7ff',
@@ -478,7 +487,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   wind: number
   doorStates: Record<string, boolean>
   windowStates: Record<string, boolean>
-  npcs: NpcPresence[]
+  npcs: readonly NpcOverviewItem[]
   npcDialogue: string | null
   identityProgress: IdentityProgress | null
   onAssignFunction: (roomId: string, fn: string | null) => void

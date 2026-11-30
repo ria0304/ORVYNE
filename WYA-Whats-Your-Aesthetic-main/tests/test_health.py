@@ -6,6 +6,8 @@ Tests for GET /health, /health/ready, /health/info
 
 import pytest
 
+import routers.health_router as health_router
+
 
 class TestLiveness:
 
@@ -20,10 +22,30 @@ class TestLiveness:
 
 class TestReadiness:
 
-    def test_readiness_returns_200_or_503(self, client):
-        """Returns 200 when DB is reachable, 503 when not."""
+    def test_readiness_returns_200_with_working_db(self, client):
         res = client.get("/health/ready")
-        assert res.status_code in (200, 503)
+        assert res.status_code == 200
+        assert res.json()["status"] == "ready"
+
+    def test_readiness_returns_503_with_degraded_body_when_db_fails(self, client, monkeypatch):
+        def broken_db():
+            raise RuntimeError("database unavailable")
+
+        monkeypatch.setattr(health_router, "get_db", broken_db)
+        res = client.get("/health/ready")
+        assert res.status_code == 503
+        body = res.json()
+        assert body["status"] == "degraded"
+        assert body["checks"]["database"] == "unavailable"
+        assert body["database"] == "unavailable"
+        assert "uptime_seconds" in body
+
+    def test_liveness_stays_200_when_db_fails(self, client, monkeypatch):
+        def broken_db():
+            raise RuntimeError("database unavailable")
+
+        monkeypatch.setattr(health_router, "get_db", broken_db)
+        assert client.get("/health").status_code == 200
 
     def test_readiness_has_database_check(self, client):
         """Response must include a database field in checks."""
@@ -66,3 +88,13 @@ class TestInfo:
     def test_info_has_environment(self, client):
         res = client.get("/health/info")
         assert "environment" in res.json()
+
+
+class TestDiscovery:
+    def test_root_advertises_real_health_paths(self, client):
+        body = client.get("/").json()
+        assert body["health"] == "/health"
+        assert body["health_ready"] == "/health/ready"
+        assert "/api/health" not in str(body)
+        assert client.get(body["health"]).status_code == 200
+        assert client.get(body["health_ready"]).status_code == 200

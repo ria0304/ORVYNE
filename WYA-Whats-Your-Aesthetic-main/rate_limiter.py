@@ -4,17 +4,39 @@ from slowapi.errors import RateLimitExceeded
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+import ipaddress
 import os
 
 # Callers allowed to tell us the real client address (e.g. a load balancer or the ORVYNE gateway).
-# Comma-separated IPs in TRUSTED_PROXY_IPS. Empty (default) = never trust X-Forwarded-For.
-_TRUSTED_PROXIES = {ip.strip() for ip in os.getenv("TRUSTED_PROXY_IPS", "").split(",") if ip.strip()}
+# Comma-separated IPs or CIDRs in TRUSTED_PROXY_IPS. Empty (default) = never trust X-Forwarded-For.
+_TRUSTED_PROXIES = {item.strip() for item in os.getenv("TRUSTED_PROXY_IPS", "").split(",") if item.strip()}
+
+
+def _trusted_networks(values):
+    networks = []
+    for value in values:
+        try:
+            networks.append(ipaddress.ip_network(value, strict=False))
+        except ValueError:
+            continue
+    return tuple(networks)
+
+
+_TRUSTED_NETWORKS = _trusted_networks(_TRUSTED_PROXIES)
+
+
+def _peer_is_trusted(peer: str) -> bool:
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    return any(address in network for network in _TRUSTED_NETWORKS)
 
 
 def client_key(request: Request) -> str:
     """Rate-limit key: the real client when a trusted proxy forwards it, else the peer address."""
     peer = request.client.host if request.client else get_remote_address(request)
-    if peer in _TRUSTED_PROXIES:
+    if peer in _TRUSTED_PROXIES or _peer_is_trusted(peer):
         forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
         if forwarded:
             return forwarded

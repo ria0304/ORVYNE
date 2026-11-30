@@ -486,6 +486,16 @@ Gateway (FastAPI :8001)
     └── /api/health         → downstream readiness
 ```
 
+## Security and integration verification
+
+- Gateway auth now checks real active accounts, issuer/audience/token-version claims and revokes tokens on `POST /api/auth/logout`. Standalone Luna requires authentication on every reply path and fetches wardrobe items from the server.
+- Gateway responses carry conservative security headers/CSP and API requests are bounded by `MAX_REQUEST_BYTES`; forwarded client IPs are trusted only from configured proxy peers. WYA, TryOn and standalone Luna also send their own security headers.
+- TryOn upload validation checks content type, magic bytes, dimensions and pixel limits before writing files; static file serving is restricted to known directories and tryon garment URLs must be local, well-formed paths.
+- The coordination DB preserves duplicate rows for manual review instead of deleting data, adds a unique crafting completion index and returns idempotent replay payloads on concurrent collect/start/complete.
+- `scripts/dev_services.py` validates service commands and ports, and checks WYA's actual `/health` endpoint. A temporary isolated WYA smoke run returned `{"status":"ok"}` with security headers.
+
+Fresh local checks: gateway `221 passed, 8 skipped, 5 warnings`; frontend typecheck passed; Vitest `96 passed`; build passed with the existing large-`three` chunk warning; full Chrome Playwright `118 tests`, `113 passed, 5 skipped` in `13.4m`; `dev_services.py validate` returned `ok: true` and `status` returned `ok: true`/`degraded: true`.
+
 ## Troubleshooting
 
 ### Backend tests fail with `No module named 'app'`

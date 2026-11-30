@@ -536,6 +536,14 @@ WYA-Whats-Your-Aesthetic/
 
 ---
 
+## Local security hardening
+
+- Access tokens include `exp`, issuer, audience and `token_version`; verification rejects missing or malformed claims with generic errors.
+- Registration normalizes email, requires a minimum password length and validates field lengths. Login uses a dummy hash for unknown users, and `POST /api/auth/logout` increments the account token version so existing tokens stop working.
+- SQLite uses absolute paths, WAL and a busy timeout; the additive `token_version` migration preserves existing data.
+- API responses carry conservative security headers and an API CSP.
+- Fresh local suite: `python3 -m pytest -q --disable-warnings` → `67 passed, 80 warnings in 49.50s`. The frontend audit remains blocked locally by `npm ERR! code ENOLOCK` because this copy has no lockfile.
+
 ## License
 
 **Copyright © 2024 Ria S & Mitakshi Sinha**

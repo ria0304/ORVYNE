@@ -100,7 +100,7 @@ class CadParams:
                                   stone_l_mm=stone_length_mm,
                                   stone_w_mm=stone_width_mm, motif=motif)
         self.band_r = self.model.ring_size_mm / 2  # derived, no fixed 9.0
-        self.stone_r = self.model.stone_r_mm
+        self.stone_r = self.model.stone_rx_mm
         # px-per-mm scale into 200px canvas with padding
         self.scale = 4.2
         self.gem = gem_colors(self.stone)
@@ -126,14 +126,7 @@ class CadParams:
                 "est_total_wt_g": round(metal_wt + self.carat * 0.2, 1)}
 
     def gem_dims_px(self) -> tuple[float, float]:
-        r = self.px(self.stone_r)
-        if "oval" in self.stone_shape or "pear" in self.stone_shape:
-            return r * 0.85, r * 1.2
-        if "marquise" in self.stone_shape:
-            return r * 0.7, r * 1.4
-        if "emerald" in self.stone_shape or "cushion" in self.stone_shape or "princess" in self.stone_shape:
-            return r * 1.0, r * 1.0
-        return r, r  # round
+        return self.px(self.model.stone_rx_mm), self.px(self.model.stone_ry_mm)
 
 
 def gem_shape_elements(g: CadParams, cx: float, cy: float,
@@ -404,7 +397,13 @@ def render_cad_svg(jewelry_type: str, metal: str, stone: str, stone_shape: str,
     if t == "brooch" and ((motif or {}).get("description") or "").lower().find("phoenix") >= 0:
         pv = "front" if view == "back" else view
         body = _phoenix(g, uid, "#EF4444", pv) + body
-    body += _dim(f'{g.dims()["width_mm"]}mm · {g.carat}ct {g.stone_shape}')
+    motif_label = (
+        " · phoenix"
+        if t == "brooch"
+        and ((motif or {}).get("description") or "").lower().find("phoenix") >= 0
+        else ""
+    )
+    body += _dim(f'{g.dims()["width_mm"]}mm · {g.carat}ct {g.stone_shape}{motif_label}')
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{VIEWBOX}" width="200" height="200" role="img">'
            f'{_defs(g, uid)}<g>{body}</g></svg>')
     return svg, g

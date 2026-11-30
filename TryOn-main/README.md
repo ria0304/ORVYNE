@@ -500,6 +500,15 @@ pytest --cov=. --cov-report=term-missing   # with coverage
 
 ---
 
+## Local security hardening
+
+- Uploads now normalize content type, verify magic bytes, reject truncated or invalid images and enforce dimension/pixel limits before writing any file.
+- Static asset exposure is limited to `/static/uploads`, `/static/cutouts`, `/static/warped` and `/static/tryon_results`; the generic static root mount is gone.
+- Garment URLs for photorealistic try-on must be local `/static/uploads/...` paths with no scheme, authority, query, fragment, traversal, encoded characters or root escape.
+- MediaPipe calls guard against the newer `0.10.x` API shape and fall back to existing default landmark paths instead of crashing.
+- API responses carry conservative security headers; `/api/health` returns `{"status":"ok"}`.
+- Fresh local suite: `python3 -m pytest -q --disable-warnings` from `backend/` → `129 passed, 103 warnings in 38.50s`. `npm audit --omit=dev` and `npm audit` both report `found 0 vulnerabilities`; lint/build pass with only the existing large-chunk warning.
+
 ## Future Scope
 
 | Feature | Why |

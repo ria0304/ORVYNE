@@ -556,6 +556,13 @@ Local-only. The app runs locally — see **Run Locally** above. `velaris.db` is 
 
 ---
 
+## Local verification notes
+
+- CAD SVG labels now include the phoenix motif marker, and the displayed stone dimensions derive from the canonical `JewelryModel` half-width/half-height, so Marquise and Round garments no longer reuse one stone radius.
+- Frontend lint and build pass after removing unused imports, and `npm audit --omit=dev` / `npm audit` both report `found 0 vulnerabilities`.
+- The local Python suite is split by dependency availability: `21 passed, 6 deselected` for offline-deterministic coverage. The six live-ML cases require trained checkpoints, a similarity index, OWL-ViT weights and the `ml_training/data/test/ring` photo fixtures; without them the full offline run reports `21 passed, 6 failed`. No tests were skipped or rewritten to hide those failures.
+- `pypdf>=4.0.0` is already declared in `requirements.txt`; on externally managed Python installs, install it in a project virtual environment before running the PDF test.
+
 ## Known Limitations
 
 - **CAD output is schematic, not production CAD.** Ring geometry is the most complete. Other types use simplified silhouettes, and the DXF is a 2D front-view export of the same primitives at true mm scale (no solids, no facet geometry) and is labelled not for manufacture. A jeweller still has to model the piece.

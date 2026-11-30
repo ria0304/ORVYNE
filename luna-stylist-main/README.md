@@ -318,6 +318,13 @@ ALLOWED_ORIGINS=https://d34nojihupg1cl.cloudfront.net
 
 ---
 
+## Local security hardening
+
+- The standalone server authenticates every `/chat` path, including instant, general and special-intent replies; missing or invalid tokens are rejected generically.
+- Wardrobe items are fetched server-side from WYA using the caller's token; client-supplied wardrobe data is ignored. `WYA_API_URL` is normalized to the WYA `/api` base.
+- CORS is limited to configured localhost origins with explicit methods and headers, validation errors no longer echo request bodies/context, messages are bounded and responses carry conservative security headers.
+- Fresh local suite: `PYTHONPATH=server python3 -m pytest -q --disable-warnings` → `12 passed, 1 warning in 1.54s`. `npm audit --omit=dev` and `npm audit` both report `found 0 vulnerabilities`, and the frontend build passes.
+
 ## Related
 
 [WYA — What's Your Aesthetic](https://github.com/ria0304/WYA-Whats-Your-Aesthetic) — the full wardrobe intelligence platform Luna connects to. Computer vision, style profiling, outfit matching, sustainability scoring — all the heavy lifting happens here.

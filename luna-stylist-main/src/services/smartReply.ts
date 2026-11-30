@@ -1,9 +1,8 @@
-import { ChatMessage, WardrobeItem } from '../types';
+import { ChatMessage } from '../types';
 import { lunaApi } from './api';
 
 export async function buildSmartReply(
   text: string,
-  allItems: WardrobeItem[],
   base: Partial<ChatMessage>,
   token: string
 ): Promise<ChatMessage> {
@@ -36,7 +35,7 @@ export async function buildSmartReply(
 
   // Everything else → Luna's LLM backend
   try {
-    const result = await lunaApi.chat(text, token, allItems);
+    const result = await lunaApi.chat(text, token);
     return {
       ...base,
       text: result.reply,

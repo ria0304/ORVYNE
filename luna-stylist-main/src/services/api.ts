@@ -254,15 +254,11 @@ export const wyaApi = {
 const LUNA_BASE = import.meta.env.VITE_LUNA_API_URL as string;
 
 export const lunaApi = {
-  async chat(message: string, token: string, wardrobeItems: any[] = []) {
+  async chat(message: string, token: string) {
     const response = await fetch(`${LUNA_BASE}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message,
-        token,
-        wardrobe_items: wardrobeItems,
-      }),
+      body: JSON.stringify({ message, token }),
     });
 
     if (!response.ok) {

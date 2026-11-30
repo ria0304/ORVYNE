@@ -3,7 +3,7 @@ from datetime import datetime
 import uuid
 import logging
 from database import get_db
-from auth_utils import hash_password, verify_password, create_access_token
+from auth_utils import hash_password, verify_password, create_access_token, public_user
 from schemas import UserRegister, UserLogin
 from rate_limiter import limiter
 
@@ -25,7 +25,7 @@ async def register(request: Request, response: Response, data: UserRegister):
         conn.commit()
         token = create_access_token(user_id)
         user_row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
-        return {"access_token": token, "user": dict(user_row)}
+        return {"access_token": token, "user": public_user(user_row)}
     except Exception as e:
         logger.error(f"Registration error: {e}")
         raise HTTPException(status_code=400, detail="Registration failed.")
@@ -41,4 +41,4 @@ async def login(request: Request, response: Response, credentials: UserLogin):
     if not user or not verify_password(credentials.password, user['hashed_password']):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     token = create_access_token(user['user_id'])
-    return {"access_token": token, "user": dict(user)}
+    return {"access_token": token, "user": public_user(user)}

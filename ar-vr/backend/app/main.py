@@ -29,6 +29,7 @@ from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Upload
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from slowapi.middleware import SlowAPIMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, text
 
@@ -36,6 +37,7 @@ from . import config
 from . import database  # noqa: F401
 from . import crafting_service
 from . import luna_service
+from .rate_limiter import client_key, init_rate_limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
     AvatarOutfitBody,
@@ -84,7 +86,7 @@ async def lifespan(_: FastAPI):
     if config.USING_DEV_JWT_SECRET:
         if config.ORVYNE_ENV == "production":
             raise RuntimeError("INTEGRATION_JWT_SECRET must be set in production; refusing to use the public dev secret")
-        logger.warning("Using the public dev JWT secret: anyone can forge tokens. Set INTEGRATION_JWT_SECRET before deploying.")
+        logger.warning("Using an ephemeral development JWT secret; tokens will invalidate on restart. Set INTEGRATION_JWT_SECRET before deploying.")
     # Startup
     config.ensure_dirs()
     database.init_db()
@@ -175,6 +177,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+init_rate_limiter(app)
+app.add_middleware(SlowAPIMiddleware)
+
 # CORS — allow origins from config
 allowed_origins = config.CORS_ORIGINS if isinstance(config.CORS_ORIGINS, list) else [config.CORS_ORIGINS]
 app.add_middleware(
@@ -205,15 +210,19 @@ def _json_safe(value: Any) -> Any:
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
-    """Return JSON-safe validation details even when input contains non-finite numbers."""
-    return JSONResponse(status_code=422, content={"detail": _json_safe(exc.errors())})
+    """Return JSON-safe validation details without echoing submitted values."""
+    errors = [
+        {key: value for key, value in error.items() if key not in {"input", "ctx"}}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": _json_safe(errors)})
 
 
 # ── Request Logging Middleware ────────────────────────────────────────────────
 
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
-    client_ip_var.set(request.client.host if request.client else None)
+    client_ip_var.set(client_key(request))
     supplied_id = request.headers.get("X-Request-Id", "")
     request_id = supplied_id if supplied_id and len(supplied_id) <= 64 and all(
         ch.isalnum() or ch in "-_" for ch in supplied_id

@@ -20,11 +20,12 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.main import app
 
 # ── Token helpers ────────────────────────────────────────────────────────────
 
-SECRET = "ar-vr-dev-secret-change-in-production"
+SECRET = config.INTEGRATION_JWT_SECRET
 
 def make_token(sub: str, exp_offset: int = 3600) -> str:
     return jwt.encode({"sub": sub, "exp": int(time.time()) + exp_offset}, SECRET, algorithm="HS256")

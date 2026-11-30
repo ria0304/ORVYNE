@@ -1,7 +1,7 @@
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from typing import Optional, List
+from typing import Any, Optional
 import httpx
 import os
 from intent import classify_intent
@@ -12,7 +12,7 @@ app = FastAPI(title="Luna API", version="1.0.0", root_path="/luna-api")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=os.getenv("ALLOWED_ORIGINS", "*").split(","),
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -25,12 +25,11 @@ WYA_API_URL = os.getenv("WYA_API_URL", "http://localhost:8000")
 class ChatRequest(BaseModel):
     message: str
     token: str
-    wardrobe_items: Optional[List[dict]] = None
 
 class ChatResponse(BaseModel):
     reply: str
     intent: str
-    data: Optional[dict] = None
+    data: Optional[Any] = None
 
 class LoginRequest(BaseModel):
     email: str
@@ -46,7 +45,7 @@ class LoginResponse(BaseModel):
 def auth_headers(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
-async def call_wya(method: str, path: str, token: str, **kwargs) -> dict:
+async def call_wya(method: str, path: str, token: str, **kwargs) -> Any:
     async with httpx.AsyncClient() as client:
         try:
             response = await client.request(
@@ -59,7 +58,11 @@ async def call_wya(method: str, path: str, token: str, **kwargs) -> dict:
             response.raise_for_status()
             return response.json()
         except httpx.HTTPStatusError as e:
-            raise HTTPException(status_code=e.response.status_code, detail=str(e))
+            if e.response.status_code in (401, 403):
+                detail = "WYA credentials were rejected"
+            else:
+                detail = "WYA request failed"
+            raise HTTPException(status_code=e.response.status_code, detail=detail)
         except httpx.RequestError:
             raise HTTPException(status_code=503, detail="WYA backend unreachable")
 
@@ -90,6 +93,9 @@ async def login(body: LoginRequest):
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(body: ChatRequest):
+    if not body.token or body.token in ("null", "undefined"):
+        raise HTTPException(status_code=401, detail="Invalid or missing credentials")
+
     intent = classify_intent(body.message)
 
     if intent == "outfit_suggestion":
@@ -98,7 +104,7 @@ async def chat(body: ChatRequest):
 
     elif intent == "wardrobe_search":
         query = extract_search_query(body.message)
-        data = await call_wya("GET", f"/wardrobe/search?q={query}", body.token)
+        data = await call_wya("GET", "/wardrobe/search", body.token, params={"q": query})
         reply = format_wardrobe(data)
 
     elif intent == "gap_analysis":
@@ -110,9 +116,14 @@ async def chat(body: ChatRequest):
         reply = format_style(data)
 
     else:
-        data = None
         instant = get_instant_reply(body.message)
-        reply = instant if instant else await get_llm_reply(body.message, body.wardrobe_items or [])
+        if instant:
+            data = None
+            reply = instant
+        else:
+            data = await call_wya("GET", "/wardrobe", body.token)
+            items = data if isinstance(data, list) else data.get("items", [])
+            reply = await get_llm_reply(body.message, items)
 
     return ChatResponse(reply=reply, intent=intent, data=data)
 

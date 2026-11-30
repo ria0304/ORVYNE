@@ -2378,7 +2378,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
       />
-      {!hud.isPaused && <LunaHUD luna={lunaState} feedback={hud.panel === 'luna' ? '' : lunaFeedback} busy={lunaBusy} onCommand={cmd => void executeCommand(cmd)} />}
+            {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && <LunaHUD luna={lunaState} feedback={lunaFeedback} busy={lunaBusy} onCommand={cmd => void executeCommand(cmd)} />}
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
       {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}

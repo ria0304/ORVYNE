@@ -280,7 +280,17 @@ AI endpoints are protected with [slowapi](https://github.com/laurentS/slowapi) t
 | `POST /api/ai/gap-analysis` | 10 / minute |
 | `POST /api/ai/green-audit` | 20 / minute |
 
-Standard CRUD endpoints (`/api/wardrobe`, `/api/auth`, `/api/outfits`, etc.) are not rate limited.
+Standard CRUD endpoints (`/api/wardrobe`, `/api/auth`, `/api/outfits`, etc.) are not rate limited by WYA itself; ORVYNE's gateway adds its own auth-route limits.
+
+---
+
+## Security behavior
+
+- Auth and profile responses use a public-field allowlist and never return `hashed_password`.
+- `/api/style/dna/{user_id}` is owner-scoped to the authenticated user.
+- `/api/luna/chat` ignores client-supplied history, sanitizes context keys and values, and returns a generic provider error instead of raw exception text.
+- Validation errors omit submitted `input` and `ctx` values so passwords and tokens are not echoed.
+- The Vite config does not inject `GEMINI_API_KEY` or `process.env.API_KEY` into the browser bundle.
 
 ---
 
@@ -368,19 +378,21 @@ python3 Test_sagemaker.py /path/to/garment.jpg
 
 ## Testing
 
-**47 tests** covering auth, wardrobe CRUD, health endpoints, outfit generation, and AI rate limiting.
+**58 tests** covering auth, wardrobe CRUD, health endpoints, outfit generation, AI rate limiting, Luna input hardening, style-DNA isolation and secret-safe configuration.
 
 ```bash
 pip install pytest httpx
 pytest
 ```
 
-| File | Tests | Coverage |
-|---|---|---|
-| `test_auth.py` | 15 | Register, login, duplicates, missing fields, token validation |
-| `test_wardrobe.py` | 12 | CRUD, auth enforcement, cross-user isolation |
-| `test_health.py` | 10 | Liveness, readiness, DB check, build info |
-| `test_outfits.py` | 10 | Outfit CRUD, rate limit enforcement (429) |
+| File | Coverage |
+|---|---|
+| `test_auth.py` | Register, login, duplicates, token validation, public responses, validation errors, style-DNA ownership |
+| `test_wardrobe.py` | CRUD, auth enforcement, cross-user isolation |
+| `test_health.py` | Liveness, readiness, DB check, build info |
+| `test_outfits.py` | Outfit CRUD, rate limit enforcement (429) |
+| `test_luna_chat.py` | Ignored client history, sanitized context, generic provider errors |
+| `test_configuration_security.py` | No frontend secret injection through Vite |
 
 Tests use a temporary SQLite database — your real database is never touched.
 

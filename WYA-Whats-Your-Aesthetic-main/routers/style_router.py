@@ -66,8 +66,10 @@ async def get_evolution(user: UserProfile = Depends(get_current_user)):
 
 @router.get("/style/dna/{user_id}")
 async def get_style_dna(user_id: str, user: UserProfile = Depends(get_current_user)):
+    if user_id != user.user_id:
+        raise HTTPException(status_code=404, detail="Style DNA not found")
     conn = get_db()
-    row = conn.execute("SELECT * FROM style_dna WHERE user_id = ?", (user_id,)).fetchone()
+    row = conn.execute("SELECT * FROM style_dna WHERE user_id = ?", (user.user_id,)).fetchone()
     conn.close()
     if row:
         return {"has_dna": True, **dict(row)}

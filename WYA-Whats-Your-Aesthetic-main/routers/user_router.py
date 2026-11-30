@@ -5,7 +5,7 @@ import json
 import logging
 
 from database import get_db
-from auth_utils import get_current_user, UserProfile
+from auth_utils import get_current_user, UserProfile, public_user
 
 router = APIRouter(prefix="/api/user", tags=["user"])
 logger = logging.getLogger("uvicorn.error")
@@ -29,7 +29,7 @@ async def update_profile(data: Dict[str, Any], user: UserProfile = Depends(get_c
     conn.commit()
     user_row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user.user_id,)).fetchone()
     conn.close()
-    return dict(user_row)
+    return public_user(user_row)
 
 
 @router.get("/preferences")

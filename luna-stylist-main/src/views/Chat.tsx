@@ -393,7 +393,7 @@ export default function Chat({ session, onLogout }: ChatProps) {
       }
 
       default: {
-        return buildSmartReply(text, allItemsRef.current, base, session.token);
+        return buildSmartReply(text, base, session.token);
       }
     }
   };

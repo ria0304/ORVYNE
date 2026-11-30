@@ -522,6 +522,27 @@ def test_production_refuses_the_public_dev_secret(monkeypatch):
         asyncio.run(boot())
 
 
+def test_jwt_secret_is_never_the_public_development_default():
+    assert config.INTEGRATION_JWT_SECRET != "ar-vr-dev-secret-change-in-production"
+    assert len(config.INTEGRATION_JWT_SECRET) >= config._MIN_JWT_SECRET_LENGTH
+
+
+def test_jwt_secret_resolution_rejects_weak_and_missing_secrets():
+    secret, ephemeral = config._resolve_integration_jwt_secret("", "development")
+    assert ephemeral is True
+    assert len(secret) >= config._MIN_JWT_SECRET_LENGTH
+
+    secret, ephemeral = config._resolve_integration_jwt_secret("short", "development")
+    assert ephemeral is True
+    assert secret != "short"
+
+    with pytest.raises(RuntimeError, match="INTEGRATION_JWT_SECRET"):
+        config._resolve_integration_jwt_secret("short", "production")
+
+    with pytest.raises(RuntimeError, match="INTEGRATION_JWT_SECRET"):
+        config._resolve_integration_jwt_secret("replace-with-a-long-random-local-development-secret", "production")
+
+
 def test_fabric_scan_forwards_the_image_with_the_users_own_wya_token():
     seen = {}
 

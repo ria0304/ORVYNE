@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import math
 import threading
 import time
 from collections import defaultdict, deque
@@ -301,7 +302,7 @@ def node_payload(row: database.ResourceNodeState, now: datetime | None = None) -
         "position": {"x": float(row.pos_x), "y": float(row.pos_y), "z": float(row.pos_z)},
         "available": available,
         "ready_at": ready_at.isoformat() if ready_at else None,
-        "seconds_remaining": max(0, int((ready_at - current).total_seconds())) if ready_at and not available else 0,
+        "seconds_remaining": max(0, math.ceil((ready_at - current).total_seconds())) if ready_at and not available else 0,
         "generation": int(row.generation or 0),
     }
 
@@ -390,7 +391,7 @@ def job_payload(row: database.CraftingJob, now: datetime | None = None) -> dict[
         "inputs": _json_dict(row.inputs),
         "started_at": _as_utc(row.started_at).isoformat() if row.started_at else None,
         "ready_at": ready_at.isoformat() if ready_at else None,
-        "seconds_remaining": max(0, int((ready_at - current).total_seconds())) if row.status == "running" and ready_at else 0,
+        "seconds_remaining": max(0, math.ceil((ready_at - current).total_seconds())) if row.status == "running" and ready_at else 0,
         "finished_at": finished_at.isoformat() if finished_at else None,
     }
 

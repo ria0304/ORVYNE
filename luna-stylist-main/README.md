@@ -260,6 +260,22 @@ uvicorn main:app --reload --port 8001
 >
 > You also need a WYA account — Luna has no standalone auth. It authenticates directly against your WYA wardrobe.
 
+### Server security behavior
+
+- `POST /chat` requires a WYA token and never uses the OpenRouter provider without one.
+- General chat fetches wardrobe items from WYA server-side; client-supplied `wardrobe_items` are ignored.
+- Wardrobe search uses encoded query parameters instead of interpolated URL text.
+- CORS does not allow wildcard credentialed requests.
+- Provider failures use generic details instead of raw WYA exception text.
+
+### Server tests
+
+```bash
+PYTHONPATH=server python3 -m pytest -q
+```
+
+The local suite currently reports `3 passed, 1 warning`.
+
 ---
 
 ## Deployment

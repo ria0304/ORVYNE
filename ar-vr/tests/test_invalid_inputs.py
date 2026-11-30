@@ -17,11 +17,12 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 
+from app import config
 from app.main import app
 
 # ── Token helpers ────────────────────────────────────────────────────────────
 
-SECRET = "ar-vr-dev-secret-change-in-production"
+SECRET = config.INTEGRATION_JWT_SECRET
 
 def make_token(sub: str, exp_offset: int = 3600) -> str:
     return jwt.encode({"sub": sub, "exp": int(time.time()) + exp_offset}, SECRET, algorithm="HS256")
@@ -112,6 +113,13 @@ class TestInvalidRequestBodies:
 
 
 class TestValidationHardening:
+    def test_validation_errors_never_echo_submitted_secrets(self):
+        secret_marker = "NeverEchoGatewaySecret123"
+        response = client_noauth.post("/api/auth/login", json={"password": secret_marker})
+        assert response.status_code == 422
+        assert secret_marker not in response.text
+        assert "input" not in response.json()["detail"][0]
+
     def test_zero_luna_values_are_preserved(self):
         client = client_for("validation-zero")
         response = client.post(
@@ -299,6 +307,26 @@ class TestDownstreamFailures:
         """TRY-ON status returns graceful message when service is down."""
         response = client_a.get("/api/tryon/status")
         assert response.status_code in (200, 422, 503)
+
+# ── Rate limiting tests ──────────────────────────────────────────────────────
+
+class TestRateLimiting:
+    def test_login_rate_limit_ignores_untrusted_forwarded_header(self):
+        test_client = TestClient(app)
+        for index in range(20):
+            response = test_client.post(
+                "/api/auth/login",
+                json={"email": f"nobody-{index}@example.com", "password": "WrongPassword1"},
+                headers={"X-Forwarded-For": f"203.0.113.{index}"},
+            )
+            assert response.status_code == 401
+        response = test_client.post(
+            "/api/auth/login",
+            json={"email": "nobody-final@example.com", "password": "WrongPassword1"},
+        )
+        assert response.status_code == 429
+        assert "retry_after" in response.json()
+
 
 # ── Security tests ───────────────────────────────────────────────────────────
 

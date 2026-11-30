@@ -485,6 +485,6 @@ class TestTwoUserIsolation:
         
         # Verify different user IDs in tokens are used (isolation)
         import jwt
-        payload1 = jwt.decode(auth_token, "ar-vr-dev-secret-change-in-production", algorithms=["HS256"])
-        payload2 = jwt.decode(user_token_2, "ar-vr-dev-secret-change-in-production", algorithms=["HS256"])
+        payload1 = jwt.decode(auth_token, _config.INTEGRATION_JWT_SECRET, algorithms=["HS256"])
+        payload2 = jwt.decode(user_token_2, _config.INTEGRATION_JWT_SECRET, algorithms=["HS256"])
         assert payload1["sub"] != payload2["sub"]

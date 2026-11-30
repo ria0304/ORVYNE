@@ -48,7 +48,10 @@ const enterWorld = async () => {
 
 const openCreations = async () => {
   await page.keyboard.press('KeyP')
-  return page.getByRole('dialog', { name: 'Creations' })
+  const creations = page.getByRole('dialog', { name: 'Creations' })
+  await expect(creations).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Luna companion' })).toHaveCount(0)
+  return creations
 }
 
 test('saved spaces restore furniture and can be deleted', async () => {

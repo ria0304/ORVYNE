@@ -73,6 +73,26 @@ class UserProfile(BaseModel):
     created_at: Optional[str] = None
 
 
+PUBLIC_USER_FIELDS = (
+    "user_id",
+    "email",
+    "full_name",
+    "birthday",
+    "gender",
+    "location",
+    "email_notifications",
+    "created_at",
+    "updated_at",
+)
+
+
+def public_user(row) -> dict:
+    if row is None:
+        return {}
+    keys = row.keys() if hasattr(row, "keys") else {}
+    return {field: row[field] for field in PUBLIC_USER_FIELDS if field in keys}
+
+
 # ── Password helpers ──────────────────────────────────────────────────────────
 
 def hash_password(password: str) -> str:

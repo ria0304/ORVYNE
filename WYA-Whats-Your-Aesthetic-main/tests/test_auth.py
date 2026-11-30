@@ -94,8 +94,7 @@ class TestRegister:
             "full_name": "Hash Check"
         })
         user = res.json()["user"]
-        # hashed_password should not equal the plain password
-        assert user.get("hashed_password") != "PlainText123"
+        assert "hashed_password" not in user
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -122,6 +121,51 @@ class TestLogin:
         user = res.json()["user"]
         assert user["email"] == "ria@wya.com"
         assert user["full_name"] == "Ria S"
+
+    def test_login_response_never_exposes_password_hash(self, client, registered_user):
+        res = client.post("/api/auth/login", json={
+            "email": "ria@wya.com",
+            "password": "Test1234!"
+        })
+        assert "hashed_password" not in res.json()["user"]
+
+
+def test_validation_errors_never_echo_submitted_secrets(client):
+    secret_marker = "NeverEchoWyaSecret123"
+    response = client.post("/api/auth/login", json={"password": secret_marker})
+    assert response.status_code == 422
+    assert secret_marker not in response.text
+    assert "input" not in response.json()["detail"][0]
+
+
+def test_profile_update_never_exposes_password_hash(client, auth_headers):
+    res = client.put("/api/user/profile", headers=auth_headers, json={"full_name": "Updated Name"})
+    assert res.status_code == 200
+    assert "hashed_password" not in res.json()
+
+
+def test_style_dna_is_not_accessible_to_another_user(client, auth_headers, second_user, second_auth_headers):
+    own = client.get(f"/api/style/dna/{second_user['user']['user_id']}", headers=auth_headers)
+    assert own.status_code == 404
+    assert own.json()["detail"] == "Style DNA not found"
+
+    created = client.post("/api/style/dna", headers=second_auth_headers, json={
+        "styles": ["Minimalist"],
+        "comfort_level": 7,
+        "summary": "Second user private style",
+    })
+    assert created.status_code == 200
+
+    victim_id = second_user["user"]["user_id"]
+    cross_user = client.get(f"/api/style/dna/{victim_id}", headers=auth_headers)
+    assert cross_user.status_code == 404
+
+    owner = client.get(f"/api/style/dna/{victim_id}", headers=second_auth_headers)
+    assert owner.status_code == 200
+    assert owner.json()["has_dna"] is True
+    assert owner.json()["summary"] == "Second user private style"
+
+
 
     def test_login_wrong_password(self, client, registered_user):
         """Wrong password must return 401."""

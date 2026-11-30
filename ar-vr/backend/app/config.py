@@ -7,6 +7,7 @@ Never commit .env files to version control.
 from __future__ import annotations
 
 import os
+import secrets
 from typing import List, Optional
 
 from dotenv import load_dotenv
@@ -52,11 +53,32 @@ VELARIS_BASE_URL = os.getenv(
 # or generated here for development). User tokens from each project are NEVER
 # shared across services; instead, the integration layer validates that a user
 # has authorized access to the requested resource via per-project JWTs.
-_DEV_JWT_SECRET = "ar-vr-dev-secret-change-in-production"
-INTEGRATION_JWT_SECRET = os.getenv("INTEGRATION_JWT_SECRET", _DEV_JWT_SECRET)
-USING_DEV_JWT_SECRET = INTEGRATION_JWT_SECRET == _DEV_JWT_SECRET
-# With ORVYNE_ENV=production the gateway refuses to start on the public dev secret.
-ORVYNE_ENV = os.getenv("ORVYNE_ENV", "development")
+ORVYNE_ENV = os.getenv("ORVYNE_ENV", "development").strip().lower()
+_MIN_JWT_SECRET_LENGTH = 32
+_INSECURE_JWT_SECRETS = {
+    "ar-vr-dev-secret-change-in-production",
+    "replace-with-a-long-random-local-development-secret",
+}
+
+
+def _resolve_integration_jwt_secret(value: str, environment: str):
+    configured = value.strip()
+    insecure = (
+        not configured
+        or len(configured) < _MIN_JWT_SECRET_LENGTH
+        or configured.lower() in _INSECURE_JWT_SECRETS
+    )
+    if insecure:
+        if environment != "development":
+            raise RuntimeError("INTEGRATION_JWT_SECRET must be a high-entropy secret outside development")
+        return secrets.token_urlsafe(48), True
+    return configured, False
+
+
+INTEGRATION_JWT_SECRET, USING_DEV_JWT_SECRET = _resolve_integration_jwt_secret(
+    os.getenv("INTEGRATION_JWT_SECRET", ""),
+    ORVYNE_ENV,
+)
 
 # ─── Database ─────────────────────────────────────────────────────────────────
 

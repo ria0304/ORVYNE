@@ -450,6 +450,21 @@ N25 adds `LUNA_CHAT_MODE=mock|live`, `LUNA_LIVE_PROVIDER=wya`, `LUNA_MOCK_FIXTUR
 
 N26 makes gathering and crafting await a position flush before distance validation, carries the exact synced `station_id` into each job and workspace, scopes workspace jobs and history to the active station, preserves completed/cancelled jobs in `Crafting history`, returns a single node from collection replays, and refuses partial refunds or partial crafted-output writes by simulating the full inventory mutation before committing. It does not gate the sandbox catalog by provenance, prune stale additive station rows after furniture deletion, claim a headset benchmark or a measured frame-time improvement, or claim live WYA/TryOn/VELARIS generation while those services are unreachable.
 
+## N27 — Security hardening and regression stability
+
+| Check | Result |
+|---|---|
+| Gateway pytest suite | 210 passed, 8 skipped, 5 warnings |
+| WYA pytest suite | 58 passed |
+| Standalone Luna server pytest suite | 3 passed, 1 warning |
+| Frontend TypeScript check | passed |
+| Frontend unit tests | 96 passed (20 files) |
+| Frontend production build | passed; existing large-chunk warning remains |
+| Targeted Creations, Luna, crafting and isolation Playwright regressions | passed |
+| Full Playwright suite | 118 tests, 113 passed, 5 skipped because WYA was unavailable |
+
+N27 removes the public JWT secret default, enforces high-entropy secrets outside development, strips sensitive validation error bodies, adds IP-based auth rate limiting with trusted-proxy handling, keeps the Luna HUD available during Luna chat but not over the Creations dialog, and prevents `Collect` from appearing before the server job is ready by reporting whole-second countdowns. WYA response payloads are public-field only, style DNA is owner-scoped, Luna context is sanitized and client history is ignored, and the Vite config no longer bundles `GEMINI_API_KEY`. The standalone Luna server requires a WYA token and fetches wardrobe items server-side. Gateway limits are not account-based or distributed; live WYA/TryOn/VELARIS, OpenRouter, WYA frontend build, headset testing and frame-time benchmarks remain unverified.
+
 ## Architecture
 
 ```text
@@ -495,7 +510,8 @@ This is an existing Vite performance warning, not a type or build failure.
 
 ## Next Steps
 
-1. Keep backend pytest, frontend typecheck/unit/build and the full Chrome Playwright suite green as implementation continues.
+1. Keep backend, WYA, standalone Luna, frontend typecheck/unit/build and the full Chrome Playwright suite green as implementation continues.
 2. Run the optional live smoke tests with `ORVYNE_LIVE_SMOKE=1` when WYA, TryOn and VELARIS are available.
-3. Reduce frontend bundle size and improve generated-station visualisation.
-4. Evaluate WebXR headset testing, optional PostgreSQL deployment and additional Luna/boutique stations.
+3. Review production secret sources, reverse-proxy trust and CORS before any deployment claim.
+4. Reduce frontend bundle size and improve generated-station visualisation.
+5. Evaluate WebXR headset testing, optional PostgreSQL deployment and additional Luna/boutique stations.

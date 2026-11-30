@@ -1,4 +1,5 @@
 import logging
+import re
 import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -19,6 +20,37 @@ if str(_LUNA_STYLIST_SERVER) not in sys.path:
 from smart_reply import get_llm_reply
 
 router = APIRouter(prefix="/api/luna", tags=["Luna AI Orchestrator"])
+
+_ALLOWED_CONTEXT_KEYS = {
+    "room", "zone", "weather", "time_of_day", "season",
+    "inventory", "equipped", "crafting", "recent_activity",
+}
+
+
+def _safe_context_text(value: Any, limit: int = 120) -> str:
+    text = str(value)
+    text = re.sub(r"[\x00-\x1f\x7f]", " ", text)
+    return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def _sanitize_context(value: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if not isinstance(value, dict):
+        return {}
+    clean: Dict[str, Any] = {}
+    for key in _ALLOWED_CONTEXT_KEYS:
+        if key not in value or value[key] is None:
+            continue
+        item = value[key]
+        if isinstance(item, list):
+            clean[key] = [_safe_context_text(entry) for entry in item[:12] if entry is not None]
+        elif isinstance(item, dict):
+            clean[key] = {
+                _safe_context_text(name, 40): _safe_context_text(detail)
+                for name, detail in list(item.items())[:8]
+            }
+        else:
+            clean[key] = _safe_context_text(item)
+    return clean
 
 
 class LunaChatRequest(BaseModel):
@@ -109,18 +141,19 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
 
     if intent == "conversation":
         items = _wardrobe_items(user_id)
-        history = payload.history if payload.history is not None else _conversation_messages(user_id)
+        history = _conversation_messages(user_id)
+        context = _sanitize_context(payload.context)
         try:
             reply = await get_llm_reply(
                 payload.message,
                 items,
                 history=history,
-                context=payload.context or {},
+                context=context,
                 strict=True,
             )
         except Exception as e:
             logger.error("Luna conversation failed user=%s: %s", user_id[:8], e)
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, f"Luna LLM failed: {e}")
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Luna provider is unavailable")
         _save_turn(user_id, payload.message, reply, intent)
         return LunaChatResponse(text=reply, source="wya-openrouter-luna-stylist")
 

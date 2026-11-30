@@ -2,6 +2,8 @@ import time
 import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.middleware import SlowAPIMiddleware
 from dotenv import load_dotenv
@@ -66,6 +68,27 @@ app = FastAPI(
     redoc_url="/redoc" if DEBUG else None,    # Hide ReDoc in production
     lifespan=lifespan,                        # Modern FastAPI lifecycle
 )
+
+def _json_safe(value):
+    if isinstance(value, float):
+        return value if value == value and abs(value) != float("inf") else "non-finite number"
+    if isinstance(value, BaseException):
+        return str(value)
+    if isinstance(value, dict):
+        return {str(key): _json_safe(nested) for key, nested in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(nested) for nested in value]
+    return value
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = [
+        {key: value for key, value in error.items() if key not in {"input", "ctx"}}
+        for error in exc.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": _json_safe(errors)})
+
 
 init_rate_limiter(app)
 app.add_middleware(SlowAPIMiddleware)

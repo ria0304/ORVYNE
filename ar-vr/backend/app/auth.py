@@ -29,11 +29,12 @@ from typing import Any, Dict, Optional
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
 
 from . import config, database
+from .rate_limiter import limiter
 from .services.tryon_service import get_tryon_service
 from .services.wya_service import get_wya_service
 
@@ -269,7 +270,8 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 @router.post("/register", status_code=201, summary="Create the ORVYNE account (the only sign-up)")
-async def register(body: RegisterBody) -> Dict[str, Any]:
+@limiter.limit("100/minute")
+async def register(request: Request, response: Response, body: RegisterBody) -> Dict[str, Any]:
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="A valid email address is required")
@@ -296,7 +298,8 @@ async def register(body: RegisterBody) -> Dict[str, Any]:
 
 
 @router.post("/login", summary="Sign in once; downstream projects are linked automatically")
-async def login(body: LoginBody) -> Dict[str, Any]:
+@limiter.limit("20/minute")
+async def login(request: Request, response: Response, body: LoginBody) -> Dict[str, Any]:
     email = body.email.strip().lower()
     db = database.get_db_session()
     try:
@@ -313,6 +316,8 @@ async def login(body: LoginBody) -> Dict[str, Any]:
             "wya": "linked" if _wya_token_valid(wya_link) else await link_wya(db, acct.id, email, body.password, acct.full_name),
             "tryon": await link_tryon(db, acct.id),
         }
+        if linked["wya"] == "rate_limited":
+            raise HTTPException(status_code=429, detail="WYA sign-in is rate limited; try again shortly")
         return {"access_token": create_access_token(acct.id), "token_type": "bearer",
                 "user": _public_user(acct), "services": linked}
     finally:

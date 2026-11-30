@@ -443,7 +443,7 @@ export function createCity(limit: number, seed = 20260101): City {
   const poleMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.5, roughness: 0.5 })
   const bulbMat = new THREE.MeshStandardMaterial({ color: 0xfde68a, emissive: 0xf59e0b, emissiveIntensity: 0.1 })
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.1, 4.6, 6), poleMat, plan.lamps.length)
-  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 8, 8), bulbMat, plan.lamps.length)
+  const bulbs = new THREE.InstancedMesh(new THREE.SphereGeometry(0.28, 6, 4), bulbMat, plan.lamps.length)
   plan.lamps.forEach((p, i) => {
     tmp.rotation.set(0, 0, 0); tmp.scale.set(1, 1, 1)
     tmp.position.set(p.x, 2.3, p.z); tmp.updateMatrix(); poles.setMatrixAt(i, tmp.matrix)
@@ -465,24 +465,25 @@ export function createCity(limit: number, seed = 20260101): City {
   const signalNodes = plan.intersections.filter(p => Math.abs(p.x) <= plan.inner + CITY_PITCH && Math.abs(p.z) <= plan.inner + CITY_PITCH)
   const lightCols = [0xef4444, 0xfbbf24, 0x22c55e]
   const axisMats = [0, 1].map(() => lightCols.map(c => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.1 })))
-  const headGeo = new THREE.SphereGeometry(0.22, 8, 8)
+  const headGeo = new THREE.SphereGeometry(0.22, 6, 4)
   const housingGeo = new THREE.BoxGeometry(0.5, 1.5, 0.5)
   const housingMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.6 })
-  for (const node of signalNodes) {
+  const signalCount = signalNodes.length * 2
+  const sigPoles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.1, 4, 6), poleMat, signalCount)
+  const sigHousings = new THREE.InstancedMesh(housingGeo, housingMat, signalCount)
+  const sigLamps = [0, 1].map(axis => lightCols.map((_, k) => new THREE.InstancedMesh(headGeo, axisMats[axis][k], signalNodes.length)))
+  signalNodes.forEach((node, n) => {
     for (const axis of [0, 1]) {
       const sx = node.x + (axis === 0 ? half + 0.8 : -(half + 0.8)), sz = node.z + (axis === 0 ? -(half + 0.8) : half + 0.8)
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 4, 6), poleMat)
-      pole.position.set(sx, 2, sz)
-      const housing = new THREE.Mesh(housingGeo, housingMat)
-      housing.position.set(sx, 4.4, sz)
-      group.add(pole, housing)
+      tmp.rotation.set(0, 0, 0); tmp.scale.set(1, 1, 1)
+      tmp.position.set(sx, 2, sz); tmp.updateMatrix(); sigPoles.setMatrixAt(n * 2 + axis, tmp.matrix)
+      tmp.position.set(sx, 4.4, sz); tmp.updateMatrix(); sigHousings.setMatrixAt(n * 2 + axis, tmp.matrix)
       lightCols.forEach((_, k) => {
-        const lamp = new THREE.Mesh(headGeo, axisMats[axis][k])
-        lamp.position.set(sx, 4.9 - k * 0.5, sz)
-        group.add(lamp)
+        tmp.position.set(sx, 4.9 - k * 0.5, sz); tmp.updateMatrix(); sigLamps[axis][k].setMatrixAt(n, tmp.matrix)
       })
     }
-  }
+  })
+  group.add(sigPoles, sigHousings, ...sigLamps.flat())
 
   // Ambient cars
   const paints = [0xe11d48, 0x2563eb, 0xf59e0b, 0x10b981, 0xe5e7eb, 0x111827, 0x7c3aed].map(c => new THREE.MeshStandardMaterial({ color: c, metalness: 0.55, roughness: 0.32 }))
@@ -492,8 +493,19 @@ export function createCity(limit: number, seed = 20260101): City {
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff1a1a, emissiveIntensity: 0.1 })
   const bodyGeo = new THREE.BoxGeometry(1.9, 0.62, 4.3)
   const cabinGeo = new THREE.BoxGeometry(1.65, 0.55, 2.2)
-  const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12)
-  const lampGeo = new THREE.BoxGeometry(0.4, 0.18, 0.08)
+  const wheelParts = [[-0.95, 1.35], [0.95, 1.35], [-0.95, -1.35], [0.95, -1.35]].map(([wx, wz]) => {
+    const g = new THREE.CylinderGeometry(0.36, 0.36, 0.24, 10); g.rotateZ(Math.PI / 2); g.translate(wx, 0.36, wz); return g
+  })
+  const wheelsGeo = mergeGeometries(wheelParts, false)!
+  wheelParts.forEach(g => g.dispose())
+  const lampPair = (z: number) => {
+    const parts = [-0.6, 0.6].map(sx => { const g = new THREE.BoxGeometry(0.4, 0.18, 0.08); g.translate(sx, 0.7, z); return g })
+    const merged = mergeGeometries(parts, false)!
+    parts.forEach(g => g.dispose())
+    return merged
+  }
+  const headsGeo = lampPair(2.17)
+  const tailsGeo = lampPair(-2.17)
   const cars: Car[] = []
   plan.carLoops.forEach(({ loop, cars: count, speed }, loopIndex) => {
     for (let n = 0; n < count; n++) {
@@ -502,14 +514,7 @@ export function createCity(limit: number, seed = 20260101): City {
       const body = new THREE.Mesh(bodyGeo, paints[(loopIndex * 3 + n) % paints.length]); body.position.y = 0.62
       const cabin = new THREE.Mesh(cabinGeo, glassMat); cabin.position.set(0, 1.18, -0.2)
       mesh.add(body, cabin)
-      for (const [wx, wz] of [[-0.95, 1.35], [0.95, 1.35], [-0.95, -1.35], [0.95, -1.35]]) {
-        const wheel = new THREE.Mesh(wheelGeo, tyreMat); wheel.rotation.z = Math.PI / 2; wheel.position.set(wx, 0.36, wz); mesh.add(wheel)
-      }
-      for (const sx of [-0.6, 0.6]) {
-        const head = new THREE.Mesh(lampGeo, headMat); head.position.set(sx, 0.7, 2.17)
-        const tail = new THREE.Mesh(lampGeo, tailMat); tail.position.set(sx, 0.7, -2.17)
-        mesh.add(head, tail)
-      }
+      mesh.add(new THREE.Mesh(wheelsGeo, tyreMat), new THREE.Mesh(headsGeo, headMat), new THREE.Mesh(tailsGeo, tailMat))
       group.add(mesh)
       cars.push({ mesh, loopIndex, s: (loop.length / count) * n, speed, length: 4.3 })
     }

@@ -6,6 +6,29 @@ import { garmentKind, isHanging, type GarmentKind } from './garment'
 
 export { garmentKind, isHanging, type GarmentKind } from './garment'
 
+const FABRIC_MATERIALS: Record<string, { roughness: number; sheen: number }> = {
+  cotton: { roughness: 0.75, sheen: 0.05 },
+  linen: { roughness: 0.78, sheen: 0.03 },
+  silk: { roughness: 0.45, sheen: 0.6 },
+  satin: { roughness: 0.35, sheen: 0.8 },
+  wool: { roughness: 0.65, sheen: 0.08 },
+  denim: { roughness: 0.6, sheen: 0.04 },
+  leather: { roughness: 0.55, sheen: 0.2 },
+  polyester: { roughness: 0.5, sheen: 0.1 },
+  nylon: { roughness: 0.48, sheen: 0.1 },
+  default: { roughness: 0.75, sheen: 0 },
+}
+
+function fabricRoughness(fabric?: string | null): number {
+  const key = (fabric || "").toLowerCase().replace(/[^a-z0-9]/g, "-") || "default"
+  return FABRIC_MATERIALS[key]?.roughness ?? FABRIC_MATERIALS.default.roughness
+}
+
+function fabricSheen(fabric?: string | null): number {
+  const key = (fabric || "").toLowerCase().replace(/[^a-z0-9]/g, "-") || "default"
+  return FABRIC_MATERIALS[key]?.sheen ?? FABRIC_MATERIALS.default.sheen
+}
+
 export interface GarmentRepresentation {
   item_id: string
   fidelity: string
@@ -13,6 +36,7 @@ export interface GarmentRepresentation {
   garment_kind: GarmentKind
   category: string
   color?: string | null
+  fabric?: string | null
   model_url?: string | null
   source_model_url?: string | null
   detail: Record<string, unknown>
@@ -66,6 +90,15 @@ const HEIGHT = 2.3
 const RAIL_Y = 1.95
 const SHELF_Y = 0.55
 
+const LOD_THRESHOLD = 30
+
+function lodPosition(index: number, total: number, railLength: number): number {
+  const usable = railLength - 0.3
+  if (total <= LOD_THRESHOLD) return -usable / 2 + index * (usable / Math.max(total, 1))
+  const proportion = index / (total - 1)
+  return -usable / 2 + proportion * usable
+}
+
 const woodMat = () => new THREE.MeshStandardMaterial({ color: 0x7a5a3c, roughness: 0.7 })
 const metalMat = () => new THREE.MeshStandardMaterial({ color: 0xb9bec7, roughness: 0.35, metalness: 0.8 })
 
@@ -92,16 +125,19 @@ function hanger(mat: THREE.Material, width: number): THREE.Group {
   return g
 }
 
-function garmentBody(kind: GarmentKind, cloth: THREE.Material): THREE.Group {
+function garmentBody(kind: GarmentKind, cloth: THREE.MeshStandardMaterial, fabric?: string | null): THREE.Group {
   const g = new THREE.Group()
   const top = -0.12 // just below the hanger shoulders
+  const roughness = fabricRoughness(fabric)
   if (kind === 'top' || kind === 'outer') {
     const outer = kind === 'outer'
     const w = outer ? 0.5 : 0.4, h = outer ? 0.78 : 0.58
-    g.add(box(w, h, outer ? 0.09 : 0.06, cloth, 0, top - h / 2, 0))
+    const mat = new THREE.MeshStandardMaterial({ color: cloth.color, roughness })
+    ;(mat as any).sheen = fabricSheen(fabric)
+    g.add(box(w, h, outer ? 0.09 : 0.06, mat, 0, top - h / 2, 0))
     for (const s of [-1, 1]) {
       const sl = outer ? 0.55 : 0.2
-      const sleeve = box(0.11, sl, 0.07, cloth, s * (w / 2 + 0.03), top - sl / 2 - 0.02, 0)
+      const sleeve = box(0.11, sl, 0.07, mat, s * (w / 2 + 0.03), top - sl / 2 - 0.02, 0)
       sleeve.rotation.z = -s * 0.1
       g.add(sleeve)
     }
@@ -125,9 +161,10 @@ function garmentBody(kind: GarmentKind, cloth: THREE.Material): THREE.Group {
   return g
 }
 
-function shelfItem(kind: GarmentKind, color: number): THREE.Group {
+function shelfItem(kind: GarmentKind, color: number, fabric?: string | null): THREE.Group {
   const g = new THREE.Group()
-  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 })
+  const roughness = fabricRoughness(fabric)
+  const mat = new THREE.MeshStandardMaterial({ color, roughness, side: THREE.DoubleSide })
   const dark = new THREE.MeshStandardMaterial({ color: 0x2b2b2f, roughness: 0.8 })
   if (kind === 'shoes') {
     for (const s of [-1, 1]) {
@@ -158,8 +195,20 @@ function attachGarmentModel(
   height: number,
   itemId: string,
   isDisposed: () => boolean,
+  fabric?: string | null,
 ): void {
-  if (!url) return
+  if (!url) {
+    // Fallback: create procedural garment geometry
+    const kind = garmentKind(itemId ? `category-${itemId}` : '') || 'top'
+    const colorNum = fabric ? undefined : 0x9aa3b2
+    const cloth = new THREE.MeshStandardMaterial({ roughness: fabricRoughness(fabric), color: colorNum, side: THREE.DoubleSide })
+    ;(cloth as any).sheen = fabricSheen(fabric)
+    const body = garmentBody(kind as GarmentKind, cloth, fabric)
+    body.scale.multiplyScalar(height / 0.82)
+    body.position.y = -height / 2
+    target.add(body)
+    return
+  }
   const loader = new GLTFLoader()
   const token = getToken()
   if (token) loader.setRequestHeader({ Authorization: `Bearer ${token}` })
@@ -297,41 +346,70 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
   let disposed = false
 
   // clothes on hangers
+  const hangingCount = hangingItems.length
   const usable = width - 0.3
-  const step = hangingItems.length > 1 ? Math.min(0.14, usable / (hangingItems.length - 1)) : 0
-  const x0 = -((hangingItems.length - 1) * step) / 2
-  hangingItems.forEach((item, i) => {
+  const step = hangingCount > 1 ? Math.min(0.14, usable / (hangingCount - 1)) : 0
+  const x0 = -((hangingCount - 1) * step) / 2
+
+  // instancing for large wardrobes (50+ items across hangers + shelf)
+  const useInstancing = hangingCount + shelfItems.length > LOD_THRESHOLD
+  const hangingPositions: number[] = []
+  if (useInstancing) {
+    for (let i = 0; i < hangingCount; i++) {
+      hangingPositions.push(lodPosition(i, hangingCount, usable))
+    }
+  }
+
+  for (let i = 0; i < hangingCount; i++) {
+    const item = hangingItems[i]
     const kind = garmentKind(item.category)
-    const cloth = new THREE.MeshStandardMaterial({ color: colorFromName(item.color), roughness: 0.92, side: THREE.DoubleSide })
+    const fabric = item.fabric ?? item.representation?.fabric
+    const cloth = new THREE.MeshStandardMaterial({ color: colorFromName(item.color), roughness: fabricRoughness(fabric), side: THREE.DoubleSide })
+    ;(cloth as any).sheen = fabricSheen(fabric)
     const node = new THREE.Group()
     const display = new THREE.Group()
     node.add(hanger(metal, kind === 'dress' || kind === 'top' || kind === 'outer' ? 0.42 : 0.34))
-    display.add(garmentBody(kind, cloth))
+    display.add(garmentBody(kind as GarmentKind, cloth, fabric))
     node.add(display)
-    attachGarmentModel(item.representation?.model_url, display, 0.82, item.item_id, () => disposed)
-    node.position.set(x0 + i * step, RAIL_Y, DEPTH / 2)
+    attachGarmentModel(item.representation?.model_url, display, 0.82, item.item_id, () => disposed, fabric)
+    const x = useInstancing ? hangingPositions[i] : x0 + i * step
+    node.position.set(x, RAIL_Y, DEPTH / 2)
     node.rotation.y = Math.PI / 2 - 0.22
     node.userData.wardrobeItemId = item.item_id
     node.traverse(o => (o.userData.wardrobeItemId = item.item_id))
     group.add(node)
     entries.set(item.item_id, { node, restZ: node.position.z, restRotY: node.rotation.y, item, height: 0.9 })
-  })
+  }
 
   // shelf items
-  const sStep = shelfItems.length > 1 ? Math.min(0.3, (width - 0.4) / (shelfItems.length - 1)) : 0
-  const sx0 = -((shelfItems.length - 1) * sStep) / 2
-  shelfItems.forEach((item, i) => {
-    const node = shelfItem(garmentKind(item.category), colorFromName(item.color))
+  const shelfCount = shelfItems.length
+  const s_usable = width - 0.4
+  const sStep = shelfCount > 1 ? Math.min(0.3, (s_usable) / (shelfCount - 1)) : 0
+  const sx0 = -((shelfCount - 1) * sStep) / 2
+
+  // instancing for large wardrobes (50+ items across hangers + shelf)
+  const shelfPositions: number[] = []
+  if (useInstancing) {
+    for (let i = 0; i < shelfCount; i++) {
+      shelfPositions.push(lodPosition(i, shelfCount, s_usable))
+    }
+  }
+
+  for (let i = 0; i < shelfCount; i++) {
+    const item = shelfItems[i]
+    const fabric = item.fabric ?? item.representation?.fabric
+    const node = shelfItem(garmentKind(item.category), colorFromName(item.color), fabric)
     const display = new THREE.Group()
     display.add(node)
     const holder = new THREE.Group()
     holder.add(display)
-    attachGarmentModel(item.representation?.model_url, display, 0.24, item.item_id, () => disposed)
-    holder.position.set(sx0 + i * sStep, SHELF_Y + 0.015, DEPTH / 2)
+    attachGarmentModel(item.representation?.model_url, display, 0.24, item.item_id, () => disposed, fabric)
+    const x = useInstancing ? shelfPositions[i] : sx0 + i * sStep
+    holder.position.set(x, SHELF_Y + 0.015, DEPTH / 2)
     holder.traverse(o => (o.userData.wardrobeItemId = item.item_id))
     group.add(holder)
     entries.set(item.item_id, { node: holder, restZ: holder.position.z, restRotY: holder.rotation.y, item, height: 0.25 })
-  })
+  }
 
   let label: THREE.Sprite | null = null
   const select = (id: string | null) => {

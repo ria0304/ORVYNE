@@ -139,12 +139,16 @@ def _fabric_material(fabric: Optional[str]) -> Dict[str, float]:
     return FABRIC_MATERIALS.get(key, FABRIC_MATERIALS["default"])
 
 
-def _material(rgb: Tuple[float, float, float], fabric: Optional[str] = None) -> PBRMaterial:
+def _material(
+    rgb: Tuple[float, float, float],
+    fabric: Optional[str] = None,
+    roughness: Optional[float] = None,
+) -> PBRMaterial:
     fm = _fabric_material(fabric)
     return PBRMaterial(
         baseColorFactor=[rgb[0], rgb[1], rgb[2], 1.0],
         metallicFactor=0.0,
-        roughnessFactor=fm["roughness"],
+        roughnessFactor=fm["roughness"] if roughness is None else roughness,
         sheenFactor=fm["sheen"],
         sheenTint=fm["sheenTint"],
     )
@@ -167,7 +171,7 @@ def _rotate_x(radians: float) -> np.ndarray:
 
 def _geometry_for_kind(kind: str, rgb: Tuple[float, float, float], fabric: Optional[str] = None) -> Tuple[trimesh.Trimesh, ...]:
     cloth = _material(rgb, fabric)
-    trim = _material(tuple(max(0.0, c * 0.45) for c in rgb), 0.95, fabric)
+    trim = _material(tuple(max(0.0, c * 0.45) for c in rgb), fabric=fabric, roughness=0.95)
     parts = []
 
     if kind in ("top", "outer"):

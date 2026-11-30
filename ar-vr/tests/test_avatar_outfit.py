@@ -1,32 +1,112 @@
 from __future__ import annotations
 
 import pytest
-
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, config, database
+from app.main import app
+from auth_support import ensure_account
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'avatar_outfit.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    monkeypatch.setattr(config, "GARMENTS_DIR", str(tmp_path / "garments"), raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
 
 
 def auth_headers(user_id: str):
-    from app import auth
+    ensure_account(user_id)
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 
-# ---------------------------------------------------------------------------
-# Existing tests (unchanged – kept for suite completeness)
-# ----------------------------------------------------------------------------
 def test_avatar_outfit_round_trip_is_user_scoped(isolated_client):
-    pass
+    u1, u2 = "outfit-u1", "outfit-u2"
+    payload = {
+        "items": [
+            {"slot": "top", "source": "wya", "item_id": "g-1", "name": "Silk Blouse", "color": "ivory"},
+            {"slot": "necklace", "source": "velaris", "item_id": "v-1", "name": "Gold Pendant", "color": "gold"},
+        ]
+    }
+    put_res = isolated_client.put("/api/identity/outfit", headers=auth_headers(u1), json=payload)
+    assert put_res.status_code == 200, put_res.text
+    assert len(put_res.json()["items"]) == 2
+
+    u1_get = isolated_client.get("/api/identity/outfit", headers=auth_headers(u1))
+    assert u1_get.status_code == 200
+    assert sorted(i["slot"] for i in u1_get.json()["items"]) == ["necklace", "top"]
+
+    u2_get = isolated_client.get("/api/identity/outfit", headers=auth_headers(u2))
+    assert u2_get.status_code == 200
+    assert u2_get.json()["items"] == []
 
 
 def test_avatar_outfit_replace_and_delete_slots(isolated_client):
-    pass
+    u1 = "outfit-slot-u1"
+    isolated_client.put(
+        "/api/identity/outfit",
+        headers=auth_headers(u1),
+        json={"items": [
+            {"slot": "top", "source": "wya", "item_id": "t1", "name": "Tee"},
+            {"slot": "shoes", "source": "wya", "item_id": "s1", "name": "Boots"},
+        ]},
+    )
+    del_res = isolated_client.delete("/api/identity/outfit/top", headers=auth_headers(u1))
+    assert del_res.status_code == 200
+    get_res = isolated_client.get("/api/identity/outfit", headers=auth_headers(u1))
+    assert [i["slot"] for i in get_res.json()["items"]] == ["shoes"]
 
 
 def test_complete_look_persists_equipped_outfit(isolated_client):
-    pass
+    u1 = "outfit-look-u1"
+    res = isolated_client.post(
+        "/api/integrate/save-look",
+        headers=auth_headers(u1),
+        json={
+            "look_id": "look-outfit-1",
+            "name": "Evening Set",
+            "outfit": [{"slot": "dress", "source": "wya", "item_id": "d1", "name": "Velvet Dress"}],
+        },
+    )
+    assert res.status_code == 200
+    looks = isolated_client.get("/api/integrate/looks", headers=auth_headers(u1)).json()["looks"]
+    assert any(l["look_id"] == "look-outfit-1" and any(i.get("kind") == "avatar_outfit" for i in l["items"]) for l in looks)
 
 
 def test_avatar_outfit_rejects_invalid_payloads(isolated_client):
-    pass
+    u1 = "outfit-bad-u1"
+    dup = isolated_client.put(
+        "/api/identity/outfit",
+        headers=auth_headers(u1),
+        json={"items": [
+            {"slot": "top", "source": "wya", "item_id": "t1"},
+            {"slot": "top", "source": "wya", "item_id": "t2"},
+        ]},
+    )
+    assert dup.status_code == 422
+
+    bad_url = isolated_client.put(
+        "/api/identity/outfit",
+        headers=auth_headers(u1),
+        json={"items": [
+            {"slot": "top", "source": "wya", "item_id": "t1", "asset_url": "data:model/gltf-binary;base64,AAAA"},
+        ]},
+    )
+    assert bad_url.status_code == 422
 
 
 # ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
 import { createDistrict, type DistrictNavigation, type DistrictVenue } from '../lib/district'
+import { createCity } from '../lib/city'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
@@ -268,7 +269,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     ], live.current.rooms ?? [], live.current.portals ?? [], live.current.doorStates ?? {}, district.navigation)
     scene.add(district.group)
     live.current.onDistrictVenues?.(district.venues)
-    const worldColliders = [...(live.current.colliders ?? []), ...district.colliders]
+    const city = createCity(district.navigation.bounds.maxX)
+    scene.add(city.group)
+    scene.fog = new THREE.Fog(background.getHex(), 110, 300)
+    const worldColliders = [...(live.current.colliders ?? []), ...district.colliders, ...city.colliders]
     let wasRidingCruiser = false
 
     const beaconGroup = new THREE.Group()
@@ -557,6 +561,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
       const timeOfDay = elapsed / DAY_LENGTH_SECONDS
       env.update(timeOfDay, p.weather, dt, background, { season: p.season, wind: p.wind })
+      if (scene.fog) scene.fog.color.copy(background)
       const hour = Math.floor(hourOf(timeOfDay))
       if (hour !== lastHour) {
         lastHour = hour
@@ -774,6 +779,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         p.onBatteryChange(lastReportedBattery)
       }
 
+      city.update({ timeOfDay, weather: p.weather, season: p.season ?? 'spring', dt, elapsed, player: { x: player.position.x, z: player.position.z } })
       renderer.render(scene, camera)
     }
     renderer.setAnimationLoop(animate)
@@ -810,6 +816,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
       sceneRef.current = null
       env.dispose()
       district.dispose()
+      scene.remove(city.group)
+      city.dispose()
+      scene.fog = null
       disposeObject(beaconGroup)
       luna.dispose()
       avatar.dispose()

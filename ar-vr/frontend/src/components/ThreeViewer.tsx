@@ -38,6 +38,8 @@ export interface ThreeViewerProps {
   colliders?: WallCollider[]
   /** Walkable door openings derived from BATISSE geometry. */
   portals?: Portal[]
+  /** Persisted room-pair or room-id door availability used by NPC routing. */
+  doorStates?: Record<string, boolean>
   /** Rooms used to validate placement boundaries. */
   rooms?: SpatialRoom[]
   /** Active placement/edit mode. */
@@ -766,8 +768,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
   }, [epoch])
 
   useEffect(() => {
-    npcLayerRef.current?.updatePresences(props.npcs ?? [], props.colliders ?? [], props.rooms ?? [], props.portals ?? [])
-  }, [props.npcs, props.colliders, props.rooms, props.portals, epoch])
+    npcLayerRef.current?.updatePresences(props.npcs ?? [], props.colliders ?? [], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {})
+  }, [props.npcs, props.colliders, props.rooms, props.portals, props.doorStates, epoch])
 
   useEffect(() => {
     const scene = sceneRef.current

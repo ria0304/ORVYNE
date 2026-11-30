@@ -71,7 +71,7 @@ describe('createNpcLayer', () => {
     expect(Math.abs(spawn.z)).toBeGreaterThan(0.4)
   })
 
-  it('snaps to a new room instead of walking through walls', () => {
+  it('keeps its valid position and reports an unreachable room instead of teleporting', () => {
     const first: SpatialRoom = {
       room_id: 'first', polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]],
       center: { x: 0, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0,
@@ -83,9 +83,10 @@ describe('createNpcLayer', () => {
     const layer = createNpcLayer([presence('npc-travel', '#22c55e', [0, 0, 0], 'first')], [], [first])
     const npc = layer.group.getObjectByName('npc-npc-travel') as THREE.Group
     expect(npc.position.x).toBeCloseTo(0, 2)
-    layer.updatePresences([presence('npc-travel', '#22c55e', [10, 0, 0], 'second')], [], [second])
+    layer.updatePresences([presence('npc-travel', '#22c55e', [10, 0, 0], 'second')], [], [first, second])
     layer.update(0.1, 0)
-    expect(npc.position.x).toBeCloseTo(10, 2)
+    expect(npc.position.x).toBeCloseTo(0, 2)
+    expect(layer.navigationState('npc-travel')).toBe('unreachable')
   })
 
   it('plans a multi-waypoint path through a connecting doorway portal', async () => {
@@ -102,11 +103,49 @@ describe('createNpcLayer', () => {
       id: 'd1', sourceId: 'w1', floorId: 'ground', elevation: 0, kind: 'door',
       center: { x: 0, z: 0 }, tangent: { x: 0, z: 1 }, normal: { x: 1, z: 0 },
       width: 1, halfWidth: 0.5, thickness: 0.1, sill: 0, top: 2,
-      walkable: true, transitional: true, roomIds: ['a', 'b'], needsReview: false,
+      walkable: true, transitional: true, fromRoomId: 'a', toRoomId: 'b', roomIds: ['a', 'b'], needsReview: false,
     }
     const path = planDoorwayPath({ x: -2, z: 0 }, new THREE.Vector3(2, 0, 0), [roomA, roomB], [door])
     expect(path.length).toBeGreaterThan(1)
     expect(path.some(pt => Math.abs(pt.x) < 0.01 && Math.abs(pt.z) < 0.01)).toBe(true)
     expect(path[path.length - 1].x).toBeCloseTo(2, 2)
+  })
+
+  it('rejects missing endpoints, disconnected rooms, and closed portals', async () => {
+    const { planDoorwayPath } = await import('./npcs')
+    const a: SpatialRoom = { room_id: 'a', polygon: [[-3,-2],[0,-2],[0,2],[-3,2]], center: { x: -1.5, z: 0 }, width: 3, depth: 4, floorId: 'ground', elevation: 0 }
+    const b: SpatialRoom = { room_id: 'b', polygon: [[0,-2],[3,-2],[3,2],[0,2]], center: { x: 1.5, z: 0 }, width: 3, depth: 4, floorId: 'ground', elevation: 0 }
+    const door: Portal = { id: 'd', sourceId: 'd', floorId: 'ground', elevation: 0, kind: 'door', center: { x: 0, z: 0 }, tangent: { x: 0, z: 1 }, normal: { x: 1, z: 0 }, width: 1, halfWidth: 0.5, thickness: 0.1, sill: 0, top: 2, walkable: true, transitional: true, fromRoomId: 'a', toRoomId: 'b', roomIds: ['a', 'b'], needsReview: false }
+    const start = { x: -1, z: 0 }, goal = new THREE.Vector3(1, 0, 0)
+    expect(planDoorwayPath(start, goal, [a, b], [], 'a', 'b')).toEqual([])
+    expect(planDoorwayPath(start, goal, [a, b], [door], 'missing', 'b')).toEqual([])
+    expect(planDoorwayPath(start, goal, [a, b], [door], 'a', 'b', { 'a:b': false })).toEqual([])
+    expect(planDoorwayPath(start, goal, [a, b], [door], 'a', 'b').length).toBeGreaterThan(1)
+  })
+
+  it('walks through an open doorway and remains in place when the door is closed', () => {
+    const a: SpatialRoom = { room_id: 'a', polygon: [[-4,-2],[0,-2],[0,2],[-4,2]], center: { x: -2, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0 }
+    const b: SpatialRoom = { room_id: 'b', polygon: [[0,-2],[4,-2],[4,2],[0,2]], center: { x: 2, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0 }
+    const door: Portal = { id: 'door', sourceId: 'door', floorId: 'ground', elevation: 0, kind: 'door', center: { x: 0, z: 0 }, tangent: { x: 0, z: 1 }, normal: { x: 1, z: 0 }, width: 1, halfWidth: 0.5, thickness: 0.1, sill: 0, top: 2, walkable: true, transitional: true, fromRoomId: 'a', toRoomId: 'b', roomIds: ['a', 'b'], needsReview: false }
+    const layer = createNpcLayer([presence('walker', '#22c55e', [0, 0, 0], 'a')], [], [a, b], [door])
+    const npc = layer.group.getObjectByName('npc-walker') as THREE.Group
+    const destination = presence('walker', '#22c55e', [0, 0, 0], 'b')
+    layer.updatePresences([destination], [], [a, b], [door], { 'a:b': false })
+    for (let i = 0; i < 100; i++) layer.update(0.1, i / 10)
+    expect(npc.position.x).toBeCloseTo(-2, 1)
+    expect(layer.navigationState('walker')).toBe('unreachable')
+    expect(layer.currentRoomId('walker')).toBe('a')
+
+    layer.updatePresences([destination], [], [a, b], [door], { 'a:b': true })
+    let physicallyCrossed = false
+    for (let i = 0; i < 120; i++) {
+      const priorX = npc.position.x
+      layer.update(0.1, i / 10)
+      if (priorX < door.center.x && npc.position.x >= door.center.x) physicallyCrossed = true
+    }
+    expect(npc.position.x).toBeGreaterThan(1.8)
+    expect(physicallyCrossed).toBe(true)
+    expect(layer.currentRoomId('walker')).toBe('b')
+    expect(layer.navigationState('walker')).toBe('idle')
   })
 })

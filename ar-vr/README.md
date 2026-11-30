@@ -192,6 +192,15 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 | Identity | authenticated avatar profile and progress |
 | NPCs | hour-aware inhabitant list, presence preference, private conversation history and in-world picking; disabled NPCs are refused with HTTP `409` |
 
+### NPC navigation status (N36 work in progress)
+
+- **Room pathfinding:** deterministic graph search uses valid BATISSE room IDs and walkable portal endpoints, and returns no route for missing, disconnected or closed-door links.
+- **Physical doorway traversal:** NPCs walk through approach, portal-center and exit waypoints. Their internal room ownership advances after reaching the far side; a scheduled room change never teleports them.
+- **Collision-aware movement:** NPC steps are resolved against the supplied home wall colliders. A step that cannot make progress is exposed as `blocked`; a missing route is `unreachable` and leaves the NPC in place.
+- **Dynamic rerouting:** scheduled destination/presence updates replan against current room topology and persisted room-pair door states. This is deterministic and does not add autonomous agents or database state.
+- **District navigation:** not implemented. District venues currently have positions and simple perimeter colliders, but the generated district has no walkable navmesh/graph, validated venue entrances, or home-to-district portal. Venue coordinates alone are not treated as reachable.
+- **Known limitations:** furniture is not supplied to the NPC collision resolver, NPC-to-NPC avoidance is not implemented, and the district/home transition is not represented in the navigation graph. Saved door state controls route eligibility; the current doorway geometry itself is not animated or physically closed for NPCs. Multi-floor routes are rejected rather than inferred.
+
 Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 
 ## Persistence

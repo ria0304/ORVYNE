@@ -2354,6 +2354,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onDistrictVenues={setDistrictVenues}
             colliders={colliders}
             portals={portals}
+            doorStates={doorStates}
             rooms={rooms}
             placementMode={placementMode}
             placementRotation={placementRotation}

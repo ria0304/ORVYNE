@@ -32,6 +32,9 @@ export interface Portal {
   toRoomId?: string
   roomIds: string[]
   needsReview: boolean
+  /** Exterior room exit joined to the district graph by a real opening. */
+  externalNodeId?: string
+  externalSide?: -1 | 1
 }
 
 export interface WallHole {
@@ -285,9 +288,13 @@ export function deriveSpatialModel(geometry: any): SpatialModel | null {
         const candidate = roomIds.find(id => id !== negativeRoom!.room_id)
         positiveRoom = floorRooms.find(r => r.room_id === candidate)
       }
-      const fromRoomId = negativeRoom?.room_id
-      const toRoomId = positiveRoom?.room_id
-      const transitional = !!fromRoomId && !!toRoomId && fromRoomId !== toRoomId
+      const externalExit = String(opening.type ?? '') === 'exterior-exit' && wall.exterior === true
+      const internalRoom = negativeRoom ?? positiveRoom
+      const fromRoomId = externalExit ? internalRoom?.room_id : negativeRoom?.room_id
+      const toRoomId = externalExit ? undefined : positiveRoom?.room_id
+      const transitional = externalExit
+        ? !!internalRoom
+        : !!fromRoomId && !!toRoomId && fromRoomId !== toRoomId
       const portalTransitional = geometricallyWalkable && transitional
       if (portalTransitional) link(fromRoomId, toRoomId)
 
@@ -305,12 +312,14 @@ export function deriveSpatialModel(geometry: any): SpatialModel | null {
         thickness,
         sill,
         top,
-        walkable: geometricallyWalkable && !!fromRoomId && !!toRoomId,
+        walkable: geometricallyWalkable && (externalExit ? !!fromRoomId : !!fromRoomId && !!toRoomId),
         transitional: portalTransitional,
         fromRoomId,
         toRoomId,
-        roomIds,
+        roomIds: externalExit ? [...new Set([...roomIds, 'district:entry'])] : roomIds,
         needsReview: opening.needs_review === true,
+        externalNodeId: externalExit ? 'district:entry' : undefined,
+        externalSide: externalExit ? (negativeRoom ? 1 : -1) : undefined,
       })
     }
   }
@@ -334,7 +343,7 @@ export function detectPortalCrossing(
   lastCrossed: Map<string, number> = new Map(),
 ): PortalCrossing | null {
   for (const portal of portals) {
-    if (!portal.walkable || !portal.transitional || !portal.fromRoomId || !portal.toRoomId) continue
+    if (!portal.walkable || !portal.transitional || !portal.fromRoomId || (!portal.toRoomId && !portal.externalNodeId)) continue
     const dx = position.x - portal.center.x
     const dz = position.z - portal.center.z
     const lateral = dx * portal.tangent.x + dz * portal.tangent.z
@@ -350,7 +359,9 @@ export function detectPortalCrossing(
     lastCrossed.set(portal.id, now)
     return {
       portal,
-      enteredRoomId: signed > 0 ? portal.toRoomId! : portal.fromRoomId!,
+      enteredRoomId: portal.externalNodeId
+        ? (Math.sign(signed) === portal.externalSide ? portal.externalNodeId : portal.fromRoomId!)
+        : (signed > 0 ? portal.toRoomId! : portal.fromRoomId!),
     }
   }
   return null

@@ -32,7 +32,7 @@ import {
   avatarOutfitPieces, normalizeAvatarOutfit, velarisDesignToOutfitItem, wyaGarmentToOutfitItem,
   type AvatarOutfitItem, type AvatarOutfitSlot,
 } from '../lib/avatarOutfit'
-import type { NpcDialogueEntry, NpcPresence } from '../lib/npcs'
+import type { NpcDialogueEntry, NpcNavigationSnapshot, NpcPresence } from '../lib/npcs'
 import {
   buildCraftingStationPayloads, buildResourceNodePayloads, createRequestId, emptyCraftingState,
   nearestCraftingStation, nearestResourceNode, resourceLabel, RESOURCE_DEFINITIONS,
@@ -68,7 +68,7 @@ import { usePlayerControls } from '../hooks/usePlayerControls'
 import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
 import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
-import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue } from '../lib/district'
+import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
 
@@ -114,6 +114,7 @@ interface WorldNpc {
   offset: [number, number, number]
   enabled: boolean
   history?: NpcDialogueEntry[]
+  destination_id?: VenueId
 }
 
 const lookItem = (look: SavedLook, kind: string): SavedLookItem | null =>
@@ -310,6 +311,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [doorStates, setDoorStates] = useState<Record<string, boolean>>({})
   const [windowStates, setWindowStates] = useState<Record<string, boolean>>({})
   const [npcList, setNpcList] = useState<WorldNpc[]>([])
+  const [npcDestinations, setNpcDestinations] = useState<Record<string, VenueId>>({})
+  const [npcNavigation, setNpcNavigation] = useState<Record<string, NpcNavigationSnapshot>>({})
   const [npcDialogue, setNpcDialogue] = useState<string | null>(null)
   const [identityProgress, setIdentityProgress] = useState<IdentityProgress | null>(null)
   const [collections, setCollections] = useState<CollectionSummary[]>([])
@@ -588,7 +591,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [npcHour, worldStateLoaded])
 
   const npcPresences = useMemo<NpcPresence[]>(() => npcList.flatMap(npc => {
-    const room = rooms.find(candidate => candidate.room_id === npc.room_id)
+    // Schedules are authored with canonical room labels; match a real room when possible,
+    // and use the first validated room if this floor plan has no such label.
+    const room = rooms.find(candidate => candidate.room_id === npc.room_id) ?? rooms[0]
     if (!room) return []
     const offsetX = Number(npc.offset?.[0]) || 0
     const offsetY = Number(npc.offset?.[1]) || 0
@@ -604,8 +609,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       enabled: npc.enabled,
       history: npc.history ?? [],
       target: [offsetX, offsetY || room.elevation || 0, offsetZ] as [number, number, number],
+      destination_id: npcDestinations[npc.npc_id],
     }]
-  }), [npcList, rooms])
+  }), [npcList, rooms, npcDestinations])
+
+  const npcOverviewList = useMemo(() => npcList.map(npc => ({
+    ...npc,
+    destination_id: npcDestinations[npc.npc_id],
+    navigation: npcNavigation[npc.npc_id],
+  })), [npcList, npcDestinations, npcNavigation])
 
   const equippedGarment = useMemo(
     () => avatarOutfit.find(item => item.source === 'wya' && item.item_id === selectedGarmentId) ?? null,
@@ -1286,6 +1298,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [setActiveRoom, stateKey])
 
   const handlePortalCrossing = useCallback((roomId: string, portal: Portal) => {
+    if (roomId === 'district:entry') {
+      setActiveRoom(null)
+      savePosition()
+      return
+    }
     if (!setActiveRoom(roomId)) return
     const room = roomsRef.current.find(r => r.room_id === roomId)
     const name = room?.room_name || room?.room_function || `room ${roomId}`
@@ -2380,6 +2397,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onPickFurniture={pickFurniture}
             onPickResource={pickResource}
             onPickNpc={pickNpc}
+            onNpcNavigation={snapshots => setNpcNavigation(previous => {
+              const next: Record<string, NpcNavigationSnapshot> = {}
+              let changed = Object.keys(previous).length !== snapshots.length
+              for (const snapshot of snapshots) {
+                const old = previous[snapshot.npcId]
+                const same = old && old.state === snapshot.state && old.locationId === snapshot.locationId
+                  && old.destinationId === snapshot.destinationId
+                  && old.position.every((value, index) => Math.floor(value * 4) === Math.floor(snapshot.position[index] * 4))
+                next[snapshot.npcId] = same ? old : snapshot
+                if (!same) changed = true
+              }
+              return changed ? next : previous
+            })}
             resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
             avatar={avatarProps}
@@ -2503,7 +2533,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 wind={wind}
                 doorStates={doorStates}
                 windowStates={windowStates}
-                npcs={npcList}
+                npcs={npcOverviewList}
                 npcDialogue={npcDialogue}
                 identityProgress={identityProgress}
                 harmony={harmony}
@@ -2520,6 +2550,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onWindow={roomId => void toggleWindow(roomId)}
                 onNpcTalk={npcId => void talkToNpc(npcId)}
                 onNpcEnabled={(npcId, enabled) => void toggleNpc(npcId, enabled)}
+                onNpcDestination={(npcId, destinationId) => setNpcDestinations(previous => {
+                  const next = { ...previous }
+                  if (destinationId) next[npcId] = destinationId
+                  else delete next[npcId]
+                  return next
+                })}
                 blocked={hud.isBlocked}
                 onClose={hud.closePanel}
               />

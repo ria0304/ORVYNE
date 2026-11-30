@@ -90,6 +90,12 @@ flowchart LR
 - A corrected room is saved immediately when the persisted room disagrees with the coordinates.
 - Minimap, F3 coordinates, first/third-person camera and walk mode are available.
 
+### NPC navigation to district venues
+- Home room and portal links connect to a collision-checked outdoor district graph; a visible exterior doorway is added only when BATISSE provides a suitable ground-floor exterior wall.
+- WYA Flagship Boutique, VELARIS Atelier, TryOn Fitting Studio and Artisan Plaza each have split-wall entrances with approach, threshold and interior waypoints.
+- NPCs move through the waypoints using home, district, venue and furniture collision data. Routes that are missing, blocked or invalid remain blocked/unreachable rather than snapping to a destination.
+- The World overview can select a venue for the current session; hourly room schedules remain the default. Venue overrides and transient positions are not stored in the database.
+
 ### Persistent state
 - Player position, rotation and current room: `/api/navigation/state`.
 - Furniture placements: `/api/furniture/save`, `/api/furniture/restore` and `/api/furniture/delete`.

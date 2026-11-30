@@ -44,6 +44,40 @@ const ROOM_COLORS: Record<string, number> = {
 
 type PlanPoint = [number, number]
 
+export function geometryWithExteriorExit(geometry: any): any | null {
+  if (!geometry || geometry.units !== 'm' || !Array.isArray(geometry.floors)) return null
+  const copy = JSON.parse(JSON.stringify(geometry))
+  if (copy.floors.some((floor: any) => (floor.openings ?? []).some((o: any) => o.type === 'exterior-exit'))) return copy
+  const candidates: Array<{ floor: any; wall: any; length: number; offset: number; z: number }> = []
+  for (const floor of copy.floors) {
+    if (Math.abs(Number(floor.elevation) || 0) > 0.05) continue
+    for (const wall of floor.walls ?? []) {
+      if (wall.exterior !== true || !Array.isArray(wall.start) || !Array.isArray(wall.end)) continue
+      const dx = Number(wall.end[0]) - Number(wall.start[0]), dz = Number(wall.end[1]) - Number(wall.start[1])
+      const length = Math.hypot(dx, dz)
+      if (!Number.isFinite(length) || length < 1.8) continue
+      const z = (Number(wall.start[1]) + Number(wall.end[1])) / 2
+      const offset = length / 2
+      const clear = (floor.openings ?? []).every((opening: any) => {
+        if (String(opening.wall_id ?? '') !== String(wall.id)) return true
+        const center = Number(opening.offset)
+        return !Number.isFinite(center) || Math.abs(center - offset) > (Number(opening.width) || 0) / 2 + 0.8
+      })
+      if (clear) candidates.push({ floor, wall, length, offset, z })
+    }
+  }
+  candidates.sort((a, b) => b.z - a.z || b.length - a.length)
+  const candidate = candidates[0]
+  if (!candidate) return copy
+  candidate.floor.openings = candidate.floor.openings ?? []
+  candidate.floor.openings.push({
+    id: 'orvyne-exterior-exit', type: 'exterior-exit', wall_id: String(candidate.wall.id),
+    offset: candidate.offset, width: Math.min(1.5, candidate.length - 0.4), height: 2.2,
+    sill_height: 0, needs_review: false,
+  })
+  return copy
+}
+
 /**
  * Build a walkable home from BATISSE's validated geometry (FloorPlanGeometry).
  * Plan (x, y) maps to world (x, z); metres. Walls are split around doors and
@@ -56,8 +90,11 @@ export function createHomeFromGeometry(geometry: any): {
   colliders: WallCollider[]
   portals: Portal[]
   graph: Record<string, string[]>
+  exteriorExit: Portal | null
 } | null {
-  const spatial = deriveSpatialModel(geometry)
+  const prepared = geometryWithExteriorExit(geometry)
+  if (!prepared) return null
+  const spatial = deriveSpatialModel(prepared)
   if (!spatial || !spatial.rooms.length) return null
   const group = new THREE.Group()
   const wallMat = mat(0xd9d4cb)
@@ -67,7 +104,7 @@ export function createHomeFromGeometry(geometry: any): {
     if (portal.kind === 'window') windowRooms.set(portal.sourceId, portal.roomIds)
   }
 
-  for (const floor of geometry.floors) {
+  for (const floor of prepared.floors) {
     const y0 = Number(floor.elevation) || 0
     const wallH = Number(floor.wall_height) || 2.7
 
@@ -117,13 +154,30 @@ export function createHomeFromGeometry(geometry: any): {
           pane.rotation.y = ang
           group.add(pane)
         }
+        if (hole.kind === 'exterior-exit') {
+          const frameMat = mat(0x8b7355)
+          const frame = (width: number, height: number, offset: number, y: number) => {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, th * 1.4), frameMat)
+            const t = offset / len
+            mesh.position.set(sx + (ex - sx) * t, y0 + y, sy + (ey - sy) * t)
+            mesh.rotation.y = ang
+            mesh.castShadow = true
+            group.add(mesh)
+          }
+          frame(0.1, hole.top, hole.from + 0.05, hole.top / 2)
+          frame(0.1, hole.top, hole.to - 0.05, hole.top / 2)
+          frame(hole.to - hole.from, 0.1, (hole.from + hole.to) / 2, hole.top - 0.05)
+        }
         cursor = Math.max(cursor, hole.to)
       }
       piece(cursor, len, 0, h)
     }
   }
 
-  return { group, rooms: spatial.rooms, colliders: spatial.colliders, portals: spatial.portals, graph: spatial.graph }
+  return {
+    group, rooms: spatial.rooms, colliders: spatial.colliders, portals: spatial.portals, graph: spatial.graph,
+    exteriorExit: spatial.portals.find(portal => portal.externalNodeId === 'district:entry') ?? null,
+  }
 }
 
 export async function loadActualBatisseGLB(glbBase64: string): Promise<THREE.Group | null> {

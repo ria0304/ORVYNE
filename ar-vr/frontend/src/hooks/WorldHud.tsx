@@ -16,11 +16,11 @@ import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } fro
 import { nearestCraftingStation, nearestResourceNode, resourceLabel, type CraftingStation, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
-import { auraStarsCount, CRUISER_DOCK_POSITION, nearestVenue, type DistrictVenue } from '../lib/district'
+import { auraStarsCount, CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
 import { harmonyBadge, harmonyForRoom, type WorldHarmonyState } from '../lib/harmony'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
-import type { NpcDialogueEntry, NpcPresence } from '../lib/npcs'
+import type { NpcDialogueEntry, NpcNavigationSnapshot, NpcPresence } from '../lib/npcs'
 
 export type WorldSeason = 'spring' | 'summer' | 'autumn' | 'winter'
 
@@ -57,6 +57,8 @@ export interface NpcOverviewItem {
   activity: string
   enabled: boolean
   history?: NpcDialogueEntry[]
+  destination_id?: VenueId
+  navigation?: NpcNavigationSnapshot
 }
 
 const panel = {
@@ -539,7 +541,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
 }
 
 /** O: room functions, exploration progress and world simulation. */
-export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, harmony, commissions, onSelectTitle, onAcceptCommission, onClaimCommission, onDismissCommission, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onClose, blocked }: {
+export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, harmony, commissions, onSelectTitle, onAcceptCommission, onClaimCommission, onDismissCommission, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onNpcDestination, onClose, blocked }: {
   rooms: HudRoom[]
   currentRoomId?: string | null
   visitedRooms: readonly string[]
@@ -568,6 +570,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   onWindow: (roomId: string) => void
   onNpcTalk: (npcId: string) => void
   onNpcEnabled: (npcId: string, enabled: boolean) => void
+  onNpcDestination: (npcId: string, destinationId: VenueId | null) => void
   onClose: () => void
   blocked: boolean
 }) {
@@ -659,6 +662,19 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
             <button disabled={!npc.enabled || blocked}
               style={{ ...btn(false), cursor: npc.enabled && !blocked ? 'pointer' : 'not-allowed', opacity: npc.enabled && !blocked ? 1 : 0.5 }}
               onClick={() => onNpcTalk(npc.npc_id)} aria-label={`Talk to ${npc.name}`}>Talk</button>
+            <label style={{ color: '#94a3b8' }}>Destination
+              <select aria-label={`${npc.name} destination`} value={npc.destination_id ?? ''}
+                disabled={!npc.enabled} onChange={event => onNpcDestination(npc.npc_id, (event.target.value || null) as VenueId | null)}
+                style={{ marginLeft: 6, padding: '0.25rem', background: '#0f172a', color: '#e0e7ff', border: '1px solid #334155', borderRadius: 6 }}>
+                <option value="">Scheduled room</option>
+                {DISTRICT_VENUES.map(venue => <option key={venue.id} value={venue.id}>{venue.label}</option>)}
+              </select>
+            </label>
+            {npc.navigation && <span role="status" aria-label={`${npc.name} navigation`}
+              data-state={npc.navigation.state} data-location={npc.navigation.locationId}
+              data-position={npc.navigation.position.map(value => value.toFixed(1)).join(',')}>
+              {npc.navigation.state} · {npc.navigation.locationId} → {npc.navigation.destinationId}
+            </span>}
             {npc.history?.length ? (
               <span style={{ color: '#64748b', fontSize: '0.72rem', flexBasis: '100%' }}>
                 Last: {npc.history[npc.history.length - 1].reply}

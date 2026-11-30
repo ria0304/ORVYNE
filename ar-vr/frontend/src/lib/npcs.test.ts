@@ -148,4 +148,21 @@ describe('createNpcLayer', () => {
     expect(layer.currentRoomId('walker')).toBe('b')
     expect(layer.navigationState('walker')).toBe('idle')
   })
+
+  it('stays blocked by a solid obstacle and resumes when the collision topology changes', () => {
+    const room: SpatialRoom = { room_id: 'r', polygon: [[-3,-3],[3,-3],[3,3],[-3,3]], center: { x: 0, z: 0 }, width: 6, depth: 6, floorId: 'ground', elevation: 0 }
+    const wall = { ax: -1, az: 0, bx: 1, bz: 0, r: 0.1 }
+    const start = presence('obstacle-walker', '#22c55e', [0, 0, -1], 'r')
+    const goal = presence('obstacle-walker', '#22c55e', [0, 0, 1], 'r')
+    const layer = createNpcLayer([start], [wall], [room])
+    const npc = layer.group.getObjectByName('npc-obstacle-walker') as THREE.Group
+    layer.updatePresences([goal], [wall], [room], [])
+    for (let i = 0; i < 30; i++) layer.update(0.1, i / 10)
+    expect(layer.navigationState('obstacle-walker')).toBe('blocked')
+    expect(npc.position.z).toBeLessThan(0)
+    layer.updatePresences([goal], [], [room], [])
+    for (let i = 0; i < 40; i++) layer.update(0.1, i / 10)
+    expect(npc.position.z).toBeGreaterThan(0.8)
+    expect(layer.navigationState('obstacle-walker')).toBe('idle')
+  })
 })

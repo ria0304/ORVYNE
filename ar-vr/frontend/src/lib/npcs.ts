@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { resolveCollisions, type WallCollider } from './collision'
 import { pointInPolygon, roomAtPolygon, type Portal, type SpatialRoom } from './portal'
+import { planDistrictPath, type DistrictNavigation, type VenueId } from './district'
 
 export interface NpcDialogueEntry {
   reply: string
@@ -20,6 +21,7 @@ export interface NpcPresence {
   enabled: boolean
   target: [number, number, number]
   history?: NpcDialogueEntry[]
+  destination_id?: VenueId
 }
 
 export interface NpcSpawnContext {
@@ -27,9 +29,17 @@ export interface NpcSpawnContext {
   portals?: readonly Portal[]
   colliders?: readonly WallCollider[]
   doorStates?: Readonly<Record<string, boolean>>
+  district?: DistrictNavigation
 }
 
 export type NpcNavigationState = 'moving' | 'idle' | 'blocked' | 'unreachable'
+export interface NpcNavigationSnapshot {
+  npcId: string
+  state: NpcNavigationState
+  locationId: string
+  destinationId: string
+  position: [number, number, number]
+}
 
 export interface NpcLayer {
   group: THREE.Group
@@ -40,9 +50,11 @@ export interface NpcLayer {
     rooms?: readonly SpatialRoom[],
     portals?: readonly Portal[],
     doorStates?: Readonly<Record<string, boolean>>,
+    district?: DistrictNavigation,
   ): void
   navigationState(npcId: string): NpcNavigationState | null
   currentRoomId(npcId: string): string | null
+  snapshots(): NpcNavigationSnapshot[]
   dispose(): void
 }
 
@@ -58,12 +70,13 @@ interface NpcEntry {
   pendingRoomId?: string
   pendingExit?: { x: number; z: number }
   navigationState: NpcNavigationState
+  destinationId: string
 }
 
 const NPC_RADIUS = 0.25
 
 /** Plan a doorway-aware path across rooms using walkable portals. */
-export function planDoorwayPath(
+function planRoomDoorwayPath(
   start: { x: number; z: number },
   goal: THREE.Vector3,
   rooms: readonly SpatialRoom[],
@@ -136,6 +149,51 @@ export function planDoorwayPath(
   return path
 }
 
+export function planDoorwayPath(
+  start: { x: number; z: number },
+  goal: THREE.Vector3,
+  rooms: readonly SpatialRoom[],
+  portals: readonly Portal[],
+  startNodeId?: string,
+  goalNodeId?: string,
+  doorStates: Readonly<Record<string, boolean>> = {},
+  district?: DistrictNavigation,
+): THREE.Vector3[] {
+  const districtIds = new Set(district?.nodes.map(node => node.id) ?? [])
+  const externalExit = portals.find(portal => portal.walkable && portal.transitional
+    && portal.externalNodeId === district?.entryId && portal.fromRoomId && portal.externalSide
+    && doorStates[portal.fromRoomId] !== false
+    && doorStates[`${portal.fromRoomId}:${portal.externalNodeId}`] !== false)
+  const exitRoomId = externalExit?.fromRoomId
+  const exitInset = externalExit ? externalExit.thickness / 2 + NPC_RADIUS + 0.07 : 0
+  const pointOnSide = (side: -1 | 1) => new THREE.Vector3(
+    externalExit!.center.x + externalExit!.normal.x * side * exitInset,
+    externalExit!.elevation,
+    externalExit!.center.z + externalExit!.normal.z * side * exitInset,
+  )
+  if (goalNodeId && districtIds.has(goalNodeId)) {
+    if (startNodeId && districtIds.has(startNodeId)) return planDistrictPath(start, goalNodeId, district!)
+    if (!externalExit || !exitRoomId || !district) return []
+    const inside = pointOnSide(externalExit.externalSide === 1 ? -1 : 1)
+    const outside = pointOnSide(externalExit.externalSide!)
+    const homePath = planRoomDoorwayPath(start, inside, rooms, portals, startNodeId, exitRoomId, doorStates)
+    if (!homePath.length) return []
+    const districtPath = planDistrictPath(outside, goalNodeId, district)
+    if (!districtPath.length) return []
+    return [...homePath, new THREE.Vector3(externalExit.center.x, externalExit.elevation, externalExit.center.z), outside, ...districtPath.slice(1)]
+  }
+  if (startNodeId && districtIds.has(startNodeId)) {
+    if (!externalExit || !exitRoomId || !district) return []
+    const outside = pointOnSide(externalExit.externalSide!)
+    const inside = pointOnSide(externalExit.externalSide === 1 ? -1 : 1)
+    const districtPath = planDistrictPath(start, district.entryId, district)
+    const homePath = planRoomDoorwayPath(inside, goal, rooms, portals, exitRoomId, goalNodeId, doorStates)
+    if (!districtPath.length || !homePath.length) return []
+    return [...districtPath, new THREE.Vector3(externalExit.center.x, externalExit.elevation, externalExit.center.z), inside, ...homePath]
+  }
+  return planRoomDoorwayPath(start, goal, rooms, portals, startNodeId, goalNodeId, doorStates)
+}
+
 function disposeTree(group: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>()
   const materials = new Set<THREE.Material>()
@@ -195,6 +253,14 @@ export function resolveNpcSpawn(presence: NpcPresence, context: NpcSpawnContext 
   return target
 }
 
+function resolveNpcTarget(presence: NpcPresence, context: NpcSpawnContext): THREE.Vector3 {
+  if (presence.destination_id && context.district) {
+    const node = context.district.nodes.find(candidate => candidate.id === presence.destination_id)
+    if (node) return new THREE.Vector3(node.position.x, node.position.y, node.position.z)
+  }
+  return resolveNpcSpawn(presence, context)
+}
+
 function buildEntry(
   presence: NpcPresence,
   context: NpcSpawnContext,
@@ -203,10 +269,11 @@ function buildEntry(
   const outfitMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.75 })
   const skin = new THREE.MeshStandardMaterial({ color: 0xe7bb95, roughness: 0.9 })
   const badgeMaterial = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4 })
-  const target = resolveNpcSpawn(presence, context)
+  const spawn = resolveNpcSpawn({ ...presence, destination_id: undefined }, context)
+  const target = resolveNpcTarget(presence, context)
   const npc = new THREE.Group()
   npc.name = `npc-${presence.npc_id}`
-  npc.position.copy(target)
+  npc.position.copy(presence.destination_id ? spawn : target)
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.4, 4, 10), outfitMaterial)
   torso.position.y = 0.95
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), skin)
@@ -231,7 +298,18 @@ function buildEntry(
     object.castShadow = true
     object.receiveShadow = true
   })
-  return { presence, target, waypoints: [target.clone()], mesh: npc, phase: Math.random() * Math.PI * 2, outfitMaterial, badgeMaterial, currentRoomId: presence.room_id, navigationState: 'idle' }
+  const entry: NpcEntry = {
+    presence, target, waypoints: [target.clone()], mesh: npc, phase: Math.random() * Math.PI * 2,
+    outfitMaterial, badgeMaterial, currentRoomId: presence.room_id,
+    destinationId: presence.destination_id ?? presence.room_id, navigationState: 'idle',
+  }
+  if (presence.destination_id) {
+    const planned = planDoorwayPath(spawn, target, context.rooms ?? [], context.portals ?? [], presence.room_id,
+      presence.destination_id, context.doorStates, context.district)
+    entry.waypoints = planned
+    entry.navigationState = planned.length ? 'moving' : 'unreachable'
+  }
+  return entry
 }
 
 export function createNpcLayer(
@@ -239,11 +317,13 @@ export function createNpcLayer(
   colliders: readonly WallCollider[] = [],
   rooms: readonly SpatialRoom[] = [],
   portals: readonly Portal[] = [],
+  doorStates: Readonly<Record<string, boolean>> = {},
+  district?: DistrictNavigation,
 ): NpcLayer {
   const group = new THREE.Group()
   group.name = 'world-inhabitants'
   const entries = new Map<string, NpcEntry>()
-  let activeContext: NpcSpawnContext = { colliders, rooms, portals }
+  let activeContext: NpcSpawnContext = { colliders, rooms, portals, doorStates, district }
 
   const updatePresences = (
     next: readonly NpcPresence[],
@@ -251,25 +331,29 @@ export function createNpcLayer(
     nextRooms: readonly SpatialRoom[] = activeContext.rooms ?? [],
     nextPortals: readonly Portal[] = activeContext.portals ?? [],
     nextDoorStates: Readonly<Record<string, boolean>> = activeContext.doorStates ?? {},
+    nextDistrict: DistrictNavigation | undefined = activeContext.district,
   ) => {
     const previousContext = activeContext
     const topologyChanged = nextColliders !== previousContext.colliders || nextRooms !== previousContext.rooms
       || nextPortals !== previousContext.portals || nextDoorStates !== previousContext.doorStates
-    activeContext = { colliders: nextColliders, rooms: nextRooms, portals: nextPortals, doorStates: nextDoorStates }
+      || nextDistrict !== previousContext.district
+    activeContext = { colliders: nextColliders, rooms: nextRooms, portals: nextPortals, doorStates: nextDoorStates, district: nextDistrict }
     const seen = new Set<string>()
     for (const presence of next) {
       if (!presence.enabled) continue
       seen.add(presence.npc_id)
       const existing = entries.get(presence.npc_id)
       if (existing) {
-        const target = resolveNpcSpawn(presence, activeContext)
+        const target = resolveNpcTarget(presence, activeContext)
         const moved = existing.target.distanceTo(target) > 0.2
-        const destinationChanged = existing.presence.room_id !== presence.room_id
+        const destinationId = presence.destination_id ?? presence.room_id
+        const destinationChanged = existing.destinationId !== destinationId
         existing.presence = presence
         existing.target.copy(target)
-        if (moved || destinationChanged || topologyChanged || existing.navigationState === 'blocked' || existing.navigationState === 'unreachable') {
-          const planned = planDoorwayPath(existing.mesh.position, target, nextRooms, nextPortals, existing.currentRoomId, presence.room_id, nextDoorStates)
+        if (moved || destinationChanged || topologyChanged) {
+          const planned = planDoorwayPath(existing.mesh.position, target, nextRooms, nextPortals, existing.currentRoomId, destinationId, nextDoorStates, nextDistrict)
           existing.waypoints = planned
+          existing.destinationId = destinationId
           existing.pendingRoomId = undefined
           existing.pendingExit = undefined
           existing.navigationState = planned.length ? 'moving' : 'unreachable'
@@ -300,7 +384,7 @@ export function createNpcLayer(
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
       for (const entry of entries.values()) {
         if (!entry.waypoints.length && entry.navigationState === 'unreachable') continue
-        if (entry.navigationState === 'blocked' && !entry.waypoints.length) continue
+        if (entry.navigationState === 'blocked') continue
         const goal = entry.waypoints[0] ?? entry.target
         const dx = goal.x - entry.mesh.position.x
         const dz = goal.z - entry.mesh.position.z
@@ -333,7 +417,9 @@ export function createNpcLayer(
             const next = entry.waypoints[0]
             if (next) {
               const side = (next.x - portal.center.x) * portal.normal.x + (next.z - portal.center.z) * portal.normal.z
-              const room = side > 0 ? portal.toRoomId : portal.fromRoomId
+              const room = portal.externalNodeId
+                ? (Math.sign(side) === portal.externalSide ? portal.externalNodeId : portal.fromRoomId)
+                : (side > 0 ? portal.toRoomId : portal.fromRoomId)
               if (room && portal.roomIds.includes(room)) {
                 entry.pendingRoomId = room
                 entry.pendingExit = { x: next.x, z: next.z }
@@ -348,6 +434,7 @@ export function createNpcLayer(
           }
         } else {
           entry.navigationState = 'idle'
+          entry.currentRoomId = entry.destinationId
           entry.mesh.position.y = entry.target.y + Math.sin(elapsed * 1.6 + entry.phase) * 0.004
         }
       }
@@ -355,6 +442,13 @@ export function createNpcLayer(
     updatePresences,
     navigationState: npcId => entries.get(npcId)?.navigationState ?? null,
     currentRoomId: npcId => entries.get(npcId)?.currentRoomId ?? null,
+    snapshots: () => [...entries.values()].map(entry => ({
+      npcId: entry.presence.npc_id,
+      state: entry.navigationState,
+      locationId: entry.currentRoomId,
+      destinationId: entry.destinationId,
+      position: [entry.mesh.position.x, entry.mesh.position.y, entry.mesh.position.z],
+    })),
     dispose: () => {
       disposeTree(group)
       group.clear()

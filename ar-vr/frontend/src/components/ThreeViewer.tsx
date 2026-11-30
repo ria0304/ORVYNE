@@ -4,13 +4,13 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
-import { createDistrict, type DistrictVenue } from '../lib/district'
+import { createDistrict, type DistrictNavigation, type DistrictVenue } from '../lib/district'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
-import { createNpcLayer, type NpcLayer, type NpcPresence } from '../lib/npcs'
+import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
 import type { AvatarProps } from './AvatarCustomisation'
 import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
-import { createFurniture, disposeFurniture, restingY, type FurnitureItem } from '../lib/furniture'
+import { createFurniture, disposeFurniture, FURNITURE_SPECS, restingY, type FurnitureItem } from '../lib/furniture'
 import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } from '../lib/crafting'
 import { createLuna, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
@@ -84,12 +84,42 @@ export interface ThreeViewerProps {
   /** A resource node was pointed at in VR or clicked; null = clicked elsewhere. */
   onPickResource?: (nodeId: string | null) => void
   onPickNpc?: (npcId: string | null) => void
+  onNpcNavigation?: (snapshots: NpcNavigationSnapshot[]) => void
   ridingCruiser?: boolean
   waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
 }
 
 const DAY_LENGTH_SECONDS = 120
+
+function furnitureColliders(items: readonly FurnitureItem[]): WallCollider[] {
+  const out: WallCollider[] = []
+  for (const item of items) {
+    const spec = FURNITURE_SPECS[item.type]
+    if (!spec || spec.shape === 'plane' || item.type === 'rug' || item.type === 'painting') continue
+    const geometry = item.mesh.geometry
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    const box = geometry.boundingBox
+    if (!box) continue
+    if (spec.shape === 'sphere') {
+      const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2
+      out.push({ ax: item.mesh.position.x, az: item.mesh.position.z, bx: item.mesh.position.x, bz: item.mesh.position.z, r: radius })
+      continue
+    }
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2
+    const hx = (box.max.x - box.min.x) / 2, hz = (box.max.z - box.min.z) / 2
+    const c = Math.cos(item.mesh.rotation.y), s = Math.sin(item.mesh.rotation.y)
+    const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([x, z]) => ({
+      x: item.mesh.position.x + (cx + x) * c + (cz + z) * s,
+      z: item.mesh.position.z - (cx + x) * s + (cz + z) * c,
+    }))
+    for (let i = 0; i < corners.length; i++) {
+      const a = corners[i], b = corners[(i + 1) % corners.length]
+      out.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.08 })
+    }
+  }
+  return out
+}
 
 function frameModel(camera: THREE.PerspectiveCamera, model: THREE.Object3D) {
   const box = new THREE.Box3().setFromObject(model)
@@ -158,6 +188,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const sceneRef = useRef<THREE.Scene | null>(null)
   const jewelleryRef = useRef<THREE.Object3D | null>(null)
   const npcLayerRef = useRef<NpcLayer | null>(null)
+  const npcWorldContextRef = useRef<{ colliders: WallCollider[]; navigation?: DistrictNavigation }>({ colliders: [] })
   const avatarRef = useRef<{ setAppearance: (props: AvatarProps, outfit?: AvatarOutfitPiece[]) => void } | null>(null)
   const [epoch, setEpoch] = useState(0)
 
@@ -221,7 +252,14 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(env.group)
     scene.add(model)
 
-    const district = createDistrict(new THREE.Box3().setFromObject(model))
+    const homeColliders = live.current.colliders ?? []
+    const exteriorExit = live.current.portals?.find(portal => portal.externalNodeId === 'district:entry') ?? null
+    const district = createDistrict(new THREE.Box3().setFromObject(model), homeColliders, exteriorExit)
+    npcWorldContextRef.current = { colliders: district.navigationColliders, navigation: district.navigation }
+    npcLayerRef.current?.updatePresences(live.current.npcs ?? [], [
+      ...district.navigationColliders,
+      ...furnitureColliders(live.current.furniture ?? []),
+    ], live.current.rooms ?? [], live.current.portals ?? [], live.current.doorStates ?? {}, district.navigation)
     scene.add(district.group)
     live.current.onDistrictVenues?.(district.venues)
     const worldColliders = [...(live.current.colliders ?? []), ...district.colliders]
@@ -474,6 +512,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let elapsed = Number.isFinite(savedTime)
       ? Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
       : 0
+    let npcSnapshotElapsed = -1
     // If initialTimeOfDay is provided and differs from the hard-coded default (0.35),
     // synchronise elapsed so the world starts at the persisted hour.
     if (Number.isFinite(savedTime) && !syncedInitialHour) {
@@ -602,6 +641,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
       npcLayerRef.current?.update(dt, elapsed)
+      if (elapsed - npcSnapshotElapsed >= 0.25) {
+        npcSnapshotElapsed = elapsed
+        live.current.onNpcNavigation?.(npcLayerRef.current?.snapshots() ?? [])
+      }
       if (p.ridingCruiser) {
         district.cruiserMesh.position.set(player.position.x, 0, player.position.z)
         district.cruiserMesh.rotation.y = player.yaw + Math.PI
@@ -757,7 +800,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
     if (!scene) return
     npcLayerRef.current?.dispose()
     npcLayerRef.current = null
-    const layer = createNpcLayer(props.npcs ?? [], props.colliders ?? [], props.rooms ?? [], props.portals ?? [])
+    const context = npcWorldContextRef.current
+    const baseColliders = context.colliders.length ? context.colliders : props.colliders ?? []
+    const layer = createNpcLayer(props.npcs ?? [], [...baseColliders, ...furnitureColliders(props.furniture)], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {}, context.navigation)
     npcLayerRef.current = layer
     scene.add(layer.group)
     return () => {
@@ -768,8 +813,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
   }, [epoch])
 
   useEffect(() => {
-    npcLayerRef.current?.updatePresences(props.npcs ?? [], props.colliders ?? [], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {})
-  }, [props.npcs, props.colliders, props.rooms, props.portals, props.doorStates, epoch])
+    const context = npcWorldContextRef.current
+    const colliders = context.colliders.length ? context.colliders : props.colliders ?? []
+    npcLayerRef.current?.updatePresences(props.npcs ?? [], [...colliders, ...furnitureColliders(props.furniture)], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {}, context.navigation)
+  }, [props.npcs, props.colliders, props.rooms, props.portals, props.doorStates, props.furniture, epoch])
 
   useEffect(() => {
     const scene = sceneRef.current

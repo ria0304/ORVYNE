@@ -192,14 +192,14 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 | Identity | authenticated avatar profile and progress |
 | NPCs | hour-aware inhabitant list, presence preference, private conversation history and in-world picking; disabled NPCs are refused with HTTP `409` |
 
-### NPC navigation status (N36 work in progress)
+### Unified NPC home and district navigation (N36.1)
 
-- **Room pathfinding:** deterministic graph search uses valid BATISSE room IDs and walkable portal endpoints, and returns no route for missing, disconnected or closed-door links.
-- **Physical doorway traversal:** NPCs walk through approach, portal-center and exit waypoints. Their internal room ownership advances after reaching the far side; a scheduled room change never teleports them.
-- **Collision-aware movement:** NPC steps are resolved against the supplied home wall colliders. A step that cannot make progress is exposed as `blocked`; a missing route is `unreachable` and leaves the NPC in place.
-- **Dynamic rerouting:** scheduled destination/presence updates replan against current room topology and persisted room-pair door states. This is deterministic and does not add autonomous agents or database state.
-- **District navigation:** not implemented. District venues currently have positions and simple perimeter colliders, but the generated district has no walkable navmesh/graph, validated venue entrances, or home-to-district portal. Venue coordinates alone are not treated as reachable.
-- **Known limitations:** furniture is not supplied to the NPC collision resolver, NPC-to-NPC avoidance is not implemented, and the district/home transition is not represented in the navigation graph. Saved door state controls route eligibility; the current doorway geometry itself is not animated or physically closed for NPCs. Multi-floor routes are rejected rather than inferred.
+- **Unified graph:** BATISSE room IDs and portal edges are joined to a district grid graph using an explicit exterior portal. District edges are generated between clear, bounded nodes on the walkable plaza, with cost-based A* routing and obstacle/elevation checks.
+- **Home exit:** validated metre geometry gains a visible 1.5 m exterior doorway in a suitable ground-floor exterior wall. That opening is cut from the rendered wall and home collider segments; it connects to the outdoor graph at the doorway's exterior face. If no suitable wall exists, home-to-district routes remain unreachable.
+- **Venue entrances:** all four generated pavilions use split front-wall geometry and matching collision gaps. The graph contains separate outdoor approach, doorway-threshold and interior nodes; an entrance is reachable only when its edges and district path validate.
+- **Physical movement and collisions:** NPCs walk all room, exterior and district waypoints. Movement uses home walls, district obstacles, venue walls and furniture box/sphere collision approximations. Room ownership changes after crossing the portal exit waypoint. Blocked/unreachable routes do not snap to their destination.
+- **Destinations and state:** the World overview offers a session-local venue destination selector. Existing hourly room schedules remain the default; destination choices and per-frame positions are not persisted. Door/topology/collider changes trigger a new route plan. Dialogue and per-user conversation/presence persistence remain on the existing backend path.
+- **Known limitations:** no NPC-to-NPC avoidance; furniture can block a planned line and leave an NPC safely blocked until topology changes; the synthetic exterior doorway is always geometrically open (saved room door state controls whether NPCs may use it); district movement is ground-plane only; venue destinations and manual overrides are not persisted. This is deterministic scheduled navigation, not full autonomy.
 
 Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 

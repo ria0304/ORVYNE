@@ -311,3 +311,118 @@ def test_commissions_offline_fallback_and_idempotent_claim(isolated_client, monk
     assert sorted([r_a.json()["replayed"], r_b.json()["replayed"]]) == [False, True]
     assert r_a.json()["mastery"]["pillars"]["architect"]["xp"] == 25  # commission reward
     assert r_a.json()["mastery"]["pillars"]["artisan"]["xp"] == 5     # furniture_placed reward
+
+
+def test_harmony_atrium_planter_no_double_counting():
+    from app import harmony_service
+
+    res = harmony_service.evaluate_room_harmony("living", ["atrium planter"])
+    # function_fit=15, stations=10 (fallback non-empty), lighting=5 (has_atrium), decor=5 (1 distinct decor type)
+    assert res["breakdown"]["decor"] == 5
+    assert res["breakdown"]["lighting"] == 5
+    assert res["score"] == 35
+
+
+def test_contextual_commission_requires_weather_and_period(isolated_client, monkeypatch):
+    client = isolated_client
+    u1 = "ctx-comm-user"
+
+    class _Alive:
+        async def ping(self):
+            return True
+
+    for svc_name in ("get_wya_service", "get_tryon_service", "get_velaris_service"):
+        monkeypatch.setattr(main, svc_name, lambda: _Alive())
+
+    # Set rainy evening in world state before listing commissions
+    client.put("/api/world/state", headers=headers(u1), json={"weather": "rain", "time_of_day": 0.85})
+    res = client.get("/api/commissions", headers=headers(u1))
+    assert res.status_code == 200
+    rainy = next(c for c in res.json()["commissions"] if c["template_id"] == "luna-rainy-evening-look")
+    assert client.post(f"/api/commissions/{rainy['commission_id']}/accept", headers=headers(u1)).status_code == 200
+
+    # Switch weather to clear -> saving a look must NOT mark rainy-evening commission ready
+    client.put("/api/world/state", headers=headers(u1), json={"weather": "clear", "time_of_day": 0.85})
+    client.post("/api/integrate/save-look", headers=headers(u1), json={"look_id": "clear-look", "name": "Clear", "items": []})
+    after_clear = client.get("/api/commissions", headers=headers(u1)).json()["commissions"]
+    assert next(c for c in after_clear if c["commission_id"] == rainy["commission_id"])["status"] == "active"
+
+    # Switch back to rainy evening -> saving a look marks it ready
+    client.put("/api/world/state", headers=headers(u1), json={"weather": "rain", "time_of_day": 0.85})
+    client.post("/api/integrate/save-look", headers=headers(u1), json={"look_id": "rain-look", "name": "Rainy", "items": []})
+    after_rain = client.get("/api/commissions", headers=headers(u1)).json()["commissions"]
+    assert next(c for c in after_rain if c["commission_id"] == rainy["commission_id"])["status"] == "ready"
+
+
+def test_n26_database_upgrade_preserves_existing_data(tmp_path, monkeypatch):
+    import sqlite3
+
+    db_path = tmp_path / "legacy_n26.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE accounts (
+            id VARCHAR(64) PRIMARY KEY,
+            email VARCHAR(255) NOT NULL UNIQUE,
+            full_name VARCHAR(255) NOT NULL DEFAULT '',
+            password_hash VARCHAR(512) NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL,
+            last_login_at DATETIME
+        );
+        CREATE TABLE world_states (
+            id INTEGER PRIMARY KEY,
+            user_id VARCHAR(255) NOT NULL UNIQUE,
+            visited_rooms JSON NOT NULL DEFAULT '[]',
+            weather VARCHAR(16) NOT NULL DEFAULT 'clear',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+        );
+        CREATE TABLE crafting_progress (
+            id INTEGER PRIMARY KEY,
+            user_id VARCHAR(64) NOT NULL UNIQUE,
+            resources_collected INTEGER NOT NULL DEFAULT 0,
+            items_crafted INTEGER NOT NULL DEFAULT 0,
+            xp INTEGER NOT NULL DEFAULT 0,
+            level INTEGER NOT NULL DEFAULT 1,
+            recipes_discovered JSON NOT NULL DEFAULT '[]',
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP NOT NULL
+        );
+        INSERT INTO accounts (id, email, full_name, password_hash)
+            VALUES ('legacy-u1', 'legacy@example.com', 'Legacy User', 'hash');
+        INSERT INTO world_states (user_id, visited_rooms, weather)
+            VALUES ('legacy-u1', '["room-a"]', 'rain');
+        INSERT INTO crafting_progress (user_id, resources_collected, items_crafted, xp, level, recipes_discovered)
+            VALUES ('legacy-u1', 7, 2, 42, 2, '["woven-rug"]');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    engine = create_engine(f"sqlite:///{db_path}", future=True, connect_args={"check_same_thread": False})
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+
+    client = TestClient(app)
+    try:
+        hdrs = {"Authorization": f"Bearer {auth.create_access_token('legacy-u1')}"}
+        world = client.get("/api/world/state", headers=hdrs)
+        assert world.status_code == 200
+        assert world.json()["visited_rooms"] == ["room-a"]
+        assert world.json()["weather"] == "rain"
+
+        prog = client.get("/api/identity/progress", headers=hdrs)
+        assert prog.status_code == 200
+        assert prog.json()["counts"]["rooms_discovered"] == 1
+        assert prog.json()["mastery"]["global_level"] >= 1
+
+        harmony = client.get("/api/world/harmony", headers=hdrs)
+        assert harmony.status_code == 200
+
+        comm = client.get("/api/commissions", headers=hdrs)
+        assert comm.status_code == 200
+        assert len(comm.json()["commissions"]) == 3
+    finally:
+        client.close()
+        engine.dispose()

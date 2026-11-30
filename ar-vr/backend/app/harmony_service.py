@@ -97,7 +97,7 @@ def evaluate_room_harmony(
     lighting = (10 if lamp_count >= 1 else 0) + (5 if lamp_count >= 2 or has_atrium else 0)
 
     distinct_decor = len(types & DECOR_TYPES)
-    decor = min(25, distinct_decor * 5 + (5 if has_atrium else 0))
+    decor = min(25, distinct_decor * 5)
 
     suite = _suite_name(fn, types)
     signature_bonus = 20 if suite is not None else 0

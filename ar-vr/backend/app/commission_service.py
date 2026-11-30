@@ -47,7 +47,7 @@ def _templates_for_context(
                 "mode": "live_app",
                 "title": "Rainy-Evening Look",
                 "prompt": "It's raining this evening—style an outfit in WYA/TryOn and save a Complete Look.",
-                "requirements": {"event": "look_saved"},
+                "requirements": {"event": "look_saved", "weather": "rain", "period": ["evening", "night"]},
                 "rewards": {"pillar": "stylist", "xp": 30, "cosmetics": ["lamp-moonlight"]},
             })
         else:
@@ -77,7 +77,7 @@ def _templates_for_context(
         candidates.append({
             "template_id": "npc-velaris-atelier",
             "giver_kind": "npc",
-            "giver_id": "aria",
+            "giver_id": "mia",
             "mode": "live_app",
             "title": "Atelier Jewellery Request",
             "prompt": "Design a custom piece in VELARIS and generate its 3D mesh for your home.",
@@ -88,7 +88,7 @@ def _templates_for_context(
         candidates.append({
             "template_id": "npc-botanical-craft",
             "giver_kind": "npc",
-            "giver_id": "mira",
+            "giver_id": "lumi",
             "mode": "offline_safe",
             "title": "Botanical Workshop",
             "prompt": "Gather natural or household materials and finish crafting an item at a station.",
@@ -99,7 +99,7 @@ def _templates_for_context(
     candidates.append({
         "template_id": "npc-lookbook-capture",
         "giver_kind": "npc",
-        "giver_id": "aria",
+        "giver_id": "orin",
         "mode": "offline_safe",
         "title": "Home Lookbook Snapshot",
         "prompt": "Capture a favorite corner of your home in the Gallery (G) to remember this moment.",
@@ -210,6 +210,48 @@ def dismiss_commission(db: Session, user_id: str, commission_id: str) -> dict[st
     return {"success": True, "commission": _serialize(row)}
 
 
+def _matches_requirements(
+    db: Session,
+    user_id: str,
+    req: dict[str, Any],
+    event_kind: str,
+    detail: dict[str, Any],
+) -> bool:
+    if req.get("event") != event_kind:
+        return False
+
+    if req.get("furniture_type") and detail.get("furniture_type") != req["furniture_type"]:
+        return False
+    if req.get("room_id") and detail.get("room_id") != req["room_id"]:
+        return False
+
+    if req.get("weather") or req.get("period"):
+        world = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        current_weather = detail.get("weather") or (world.weather if world else "clear")
+        if req.get("weather") and current_weather != req["weather"]:
+            return False
+        if req.get("period"):
+            allowed = req["period"] if isinstance(req["period"], list) else [req["period"]]
+            current_period = _period_for_hour(float(world.time_of_day if world else 0.35))
+            if current_period not in allowed:
+                return False
+
+    if req.get("room_function"):
+        room_id = str(detail.get("room_id") or "")
+        meta = db.query(database.IntegrationMetadata).filter_by(user_id=user_id).first()
+        assignments = dict(meta.room_assignments or {}) if meta else {}
+        if assignments.get(room_id) != req["room_function"]:
+            return False
+
+    if req.get("min_harmony_tier") is not None:
+        room_id = str(detail.get("room_id") or "")
+        harmony = db.query(database.RoomHarmonyState).filter_by(user_id=user_id, room_id=room_id).first()
+        if harmony is None or int(harmony.tier or 0) < int(req["min_harmony_tier"]):
+            return False
+
+    return True
+
+
 def evaluate_commissions(
     db: Session,
     user_id: str,
@@ -225,7 +267,7 @@ def evaluate_commissions(
     newly_ready: list[dict[str, Any]] = []
     for row in active:
         req = dict(row.requirements or {})
-        if req.get("event") == event_kind:
+        if _matches_requirements(db, user_id, req, event_kind, detail):
             row.status = "ready"
             newly_ready.append(_serialize(row))
     if newly_ready:

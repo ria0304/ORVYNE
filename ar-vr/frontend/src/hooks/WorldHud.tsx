@@ -16,7 +16,7 @@ import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } fro
 import { nearestCraftingStation, nearestResourceNode, resourceLabel, type CraftingStation, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
-import { auraStarsCount, type DistrictVenue } from '../lib/district'
+import { auraStarsCount, CRUISER_DOCK_POSITION, nearestVenue, type DistrictVenue } from '../lib/district'
 import { harmonyBadge, harmonyForRoom, type WorldHarmonyState } from '../lib/harmony'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
@@ -299,12 +299,14 @@ interface InteractionPrompt {
   label: string
 }
 
-export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [], craftingStations = [] }: {
+export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [], craftingStations = [], venues = [], ridingCruiser = false }: {
   playerRef: MutableRefObject<PlayerState>
   furniture: FurnitureItem[]
   selectedFurnitureId: string | null
   resourceNodes?: ResourceNode[]
   craftingStations?: CraftingStation[]
+  venues?: readonly DistrictVenue[]
+  ridingCruiser?: boolean
 }) {
   const [prompt, setPrompt] = useState<InteractionPrompt | null>(null)
 
@@ -342,6 +344,22 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
           id: `furniture:${near.item.id}`,
           label: interactionLabelForFurniture(near.item, selectedFurnitureId),
           distance: near.distance,
+        })
+      }
+      const venue = nearestVenue(position, venues, 5.2)
+      if (venue) {
+        candidates.push({
+          id: `venue:${venue.venue.id}`,
+          label: `Visit ${venue.venue.label}`,
+          distance: venue.distance,
+        })
+      }
+      const cruiserDist = Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z)
+      if (!ridingCruiser && cruiserDist <= 3.5) {
+        candidates.push({
+          id: 'cruiser:dock',
+          label: 'Ride Personal Cruiser',
+          distance: cruiserDist,
         })
       }
       candidates.sort((a, b) => a.distance - b.distance)
@@ -801,7 +819,7 @@ export function GtaStatusHud({
         </div>
         <div style={{ marginTop: 2, color: '#cbd5e1', fontSize: '0.7rem' }}>
           {mastery ? `${mastery.active_title} · Lv ${mastery.global_level}` : 'ORVYNE World'}
-          {ridingCruiser ? ' · 🚗 Cruiser' : ''}
+          {ridingCruiser ? ' · 🚗 Cruiser (Shift boost · E park)' : ''}
         </div>
       </div>
       {activeMission && (

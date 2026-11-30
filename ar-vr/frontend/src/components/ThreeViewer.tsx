@@ -83,6 +83,7 @@ export interface ThreeViewerProps {
   onPickResource?: (nodeId: string | null) => void
   onPickNpc?: (npcId: string | null) => void
   ridingCruiser?: boolean
+  waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
 }
 
@@ -221,6 +222,23 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const district = createDistrict(new THREE.Box3().setFromObject(model))
     scene.add(district.group)
     live.current.onDistrictVenues?.(district.venues)
+    const worldColliders = [...(live.current.colliders ?? []), ...district.colliders]
+
+    const beaconGroup = new THREE.Group()
+    beaconGroup.visible = false
+    const beaconBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.45, 10, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
+    )
+    beaconBeam.position.y = 5
+    const beaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 0.9, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+    )
+    beaconRing.rotation.x = -Math.PI / 2
+    beaconRing.position.y = 0.04
+    beaconGroup.add(beaconBeam, beaconRing)
+    scene.add(beaconGroup)
 
     const lampPool = Array.from({ length: 4 }, () => {
       const light = new THREE.PointLight(0xffd28a, 0, 7, 1.5)
@@ -523,7 +541,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         luna.animateIdle(dt, elapsed)
       } else if (p.mode === 'walk') {
         if (!movementBlocked) {
-          stepPlayer(player, p.inputRef.current, dt, p.options, p.colliders, scratchMove)
+          stepPlayer(player, p.inputRef.current, dt, p.options, [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
           const portals = p.portals ?? []
           for (const portal of portals) {
             if (!portal.walkable || !portal.transitional) continue
@@ -585,6 +603,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
       if (p.ridingCruiser) {
         district.cruiserMesh.position.set(player.position.x, 0, player.position.z)
         district.cruiserMesh.rotation.y = player.yaw + Math.PI
+      }
+      if (p.waypoint) {
+        beaconGroup.visible = true
+        beaconGroup.position.set(p.waypoint.x, 0, p.waypoint.z)
+        beaconRing.scale.setScalar(1 + Math.sin(elapsed * 4) * 0.14)
+      } else {
+        beaconGroup.visible = false
       }
       if (diegeticGroup.current) {
         for (const child of diegeticGroup.current.children) {
@@ -712,6 +737,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       sceneRef.current = null
       env.dispose()
       district.dispose()
+      disposeObject(beaconGroup)
       luna.dispose()
       avatar.dispose()
       avatarRef.current = null

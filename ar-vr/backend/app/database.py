@@ -613,6 +613,20 @@ class Commission(Base):
     )
 
 
+class LunaMessage(Base):
+    """Persisted Luna conversation turns per ORVYNE user."""
+
+    __tablename__ = "luna_messages"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    role = Column(String(16), nullable=False)
+    text = Column(Text, nullable=False)
+    intent = Column(String(40), nullable=True)
+    source = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False

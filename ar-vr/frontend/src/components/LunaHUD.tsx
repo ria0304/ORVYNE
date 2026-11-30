@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { LunaState } from '../lib/luna'
 import type { Commission } from '../lib/commissions'
 
@@ -45,11 +46,37 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
   onCommand?: (command: string) => void
   activeCommission?: Commission | null
 }) {
+  const [listening, setListening] = useState(false)
   if (!luna) return null
+
+  const SpeechRecognitionCtor = typeof window !== 'undefined'
+    ? ((window as unknown as { SpeechRecognition?: any; webkitSpeechRecognition?: any }).SpeechRecognition
+      || (window as unknown as { webkitSpeechRecognition?: any }).webkitSpeechRecognition)
+    : null
 
   const send = (cmd: string) => {
     if (onCommand) onCommand(cmd)
     else window.dispatchEvent(new CustomEvent('luna-command', { detail: { text: cmd } }))
+  }
+
+  const startVoice = () => {
+    if (!SpeechRecognitionCtor || listening || busy) return
+    try {
+      const rec = new SpeechRecognitionCtor()
+      rec.lang = 'en-US'
+      rec.interimResults = false
+      rec.maxAlternatives = 1
+      setListening(true)
+      rec.onresult = (event: any) => {
+        const transcript = String(event?.results?.[0]?.[0]?.transcript ?? '').trim()
+        if (transcript) send(transcript)
+      }
+      rec.onerror = () => setListening(false)
+      rec.onend = () => setListening(false)
+      rec.start()
+    } catch {
+      setListening(false)
+    }
   }
   const expressionLabel = luna.currentExpression === 'thinking' ? 'Thinking'
     : luna.currentExpression === 'happy' ? 'Happy'
@@ -106,6 +133,17 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
             {cmd.charAt(0).toUpperCase() + cmd.slice(1)}
           </button>
         ))}
+        {SpeechRecognitionCtor && (
+          <button type="button" disabled={busy || listening} onClick={startVoice} aria-label="Luna voice command"
+            style={{
+              background: listening ? 'rgba(239, 68, 68, 0.35)' : 'rgba(16, 185, 129, 0.25)',
+              border: `1px solid ${listening ? '#ef4444' : '#10b981'}`,
+              color: '#e0e7ff', padding: '4px 10px', borderRadius: 6, cursor: busy ? 'wait' : 'pointer',
+              fontSize: '0.7rem',
+            }}>
+            {listening ? 'Listening…' : 'Voice'}
+          </button>
+        )}
       </div>
       {feedback && <p role="status" aria-label="Luna feedback" style={{
         margin: 0, maxWidth: '100%', fontSize: '0.7rem', color: '#cbd5e1',

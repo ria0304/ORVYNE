@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { resolveCollisions, type WallCollider } from './collision'
-import { pointInPolygon, type Portal, type SpatialRoom } from './portal'
+import { pointInPolygon, roomAtPolygon, type Portal, type SpatialRoom } from './portal'
 
 export interface NpcDialogueEntry {
   reply: string
@@ -43,6 +43,7 @@ export interface NpcLayer {
 interface NpcEntry {
   presence: NpcPresence
   target: THREE.Vector3
+  waypoints: THREE.Vector3[]
   mesh: THREE.Group
   phase: number
   outfitMaterial: THREE.MeshStandardMaterial
@@ -50,6 +51,59 @@ interface NpcEntry {
 }
 
 const NPC_RADIUS = 0.25
+
+/** Plan a doorway-aware path across rooms using walkable portals. */
+export function planDoorwayPath(
+  start: { x: number; z: number },
+  goal: THREE.Vector3,
+  rooms: readonly SpatialRoom[],
+  portals: readonly Portal[],
+): THREE.Vector3[] {
+  const startRoom = roomAtPolygon(rooms, start.x, start.z)
+  const goalRoom = roomAtPolygon(rooms, goal.x, goal.z)
+  if (!startRoom || !goalRoom || startRoom.room_id === goalRoom.room_id) {
+    return [goal.clone()]
+  }
+
+  const queue: Array<{ roomId: string; via: Portal[] }> = [{ roomId: startRoom.room_id, via: [] }]
+  const visited = new Set<string>([startRoom.room_id])
+  let portalChain: Portal[] | null = null
+
+  while (queue.length > 0) {
+    const current = queue.shift()!
+    if (current.roomId === goalRoom.room_id) {
+      portalChain = current.via
+      break
+    }
+    for (const portal of portals) {
+      if (!portal.walkable || !portal.transitional) continue
+      if (!portal.roomIds.includes(current.roomId)) continue
+      for (const neighbour of portal.roomIds) {
+        if (neighbour === current.roomId || visited.has(neighbour)) continue
+        visited.add(neighbour)
+        queue.push({ roomId: neighbour, via: [...current.via, portal] })
+      }
+    }
+  }
+
+  if (!portalChain || !portalChain.length) return [goal.clone()]
+
+  const path: THREE.Vector3[] = []
+  let prevX = start.x
+  let prevZ = start.z
+  for (const portal of portalChain) {
+    const nx = Number(portal.normal?.x) || 0
+    const nz = Number(portal.normal?.z) || 0
+    const sign = (prevX - portal.center.x) * nx + (prevZ - portal.center.z) * nz >= 0 ? 1 : -1
+    path.push(new THREE.Vector3(portal.center.x + nx * sign * 0.45, goal.y, portal.center.z + nz * sign * 0.45))
+    path.push(new THREE.Vector3(portal.center.x, goal.y, portal.center.z))
+    path.push(new THREE.Vector3(portal.center.x - nx * sign * 0.45, goal.y, portal.center.z - nz * sign * 0.45))
+    prevX = portal.center.x - nx * sign * 0.45
+    prevZ = portal.center.z - nz * sign * 0.45
+  }
+  path.push(goal.clone())
+  return path
+}
 
 function disposeTree(group: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>()
@@ -146,7 +200,7 @@ function buildEntry(
     object.castShadow = true
     object.receiveShadow = true
   })
-  return { presence, target, mesh: npc, phase: Math.random() * Math.PI * 2, outfitMaterial, badgeMaterial }
+  return { presence, target, waypoints: [target.clone()], mesh: npc, phase: Math.random() * Math.PI * 2, outfitMaterial, badgeMaterial }
 }
 
 export function createNpcLayer(
@@ -175,9 +229,16 @@ export function createNpcLayer(
       if (existing) {
         const target = resolveNpcSpawn(presence, activeContext)
         const roomChanged = existing.presence.room_id !== presence.room_id
+        const moved = existing.target.distanceTo(target) > 0.2
         existing.presence = presence
         existing.target.copy(target)
-        if (roomChanged) existing.mesh.position.copy(target)
+        if (roomChanged || moved) {
+          const planned = planDoorwayPath(existing.mesh.position, target, nextRooms, nextPortals)
+          existing.waypoints = planned
+          if (roomChanged && planned.length === 1) {
+            existing.mesh.position.copy(target)
+          }
+        }
         const color = new THREE.Color(presence.color || '#6fbf73')
         existing.outfitMaterial.color.copy(color)
         existing.badgeMaterial.color.copy(color)
@@ -203,21 +264,24 @@ export function createNpcLayer(
     update(dt, elapsed) {
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
       for (const entry of entries.values()) {
-        const dx = entry.target.x - entry.mesh.position.x
-        const dz = entry.target.z - entry.mesh.position.z
+        const goal = entry.waypoints[0] ?? entry.target
+        const dx = goal.x - entry.mesh.position.x
+        const dz = goal.z - entry.mesh.position.z
         const distance = Math.hypot(dx, dz)
-        if (distance > 0.05) {
-          const step = Math.min(distance, safeDt * 0.65)
+        if (distance > 0.12) {
+          const step = Math.min(distance, safeDt * 0.85)
           const candidate = new THREE.Vector3(
             entry.mesh.position.x + (dx / distance) * step,
-            entry.target.y,
+            goal.y,
             entry.mesh.position.z + (dz / distance) * step,
           )
           resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
           entry.mesh.position.x = candidate.x
           entry.mesh.position.z = candidate.z
           entry.mesh.rotation.y = Math.atan2(dx, dz)
-          entry.mesh.position.y = entry.target.y + Math.abs(Math.sin(elapsed * 6 + entry.phase)) * 0.035
+          entry.mesh.position.y = goal.y + Math.abs(Math.sin(elapsed * 6 + entry.phase)) * 0.035
+        } else if (entry.waypoints.length > 1) {
+          entry.waypoints.shift()
         } else {
           entry.mesh.position.x = entry.target.x
           entry.mesh.position.z = entry.target.z

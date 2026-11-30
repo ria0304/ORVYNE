@@ -239,3 +239,25 @@ def test_live_history_proxies_wya_conversation(isolated_client, monkeypatch):
     assert body["source"] == "wya-conversation-memory"
     assert body["conversation_history"] is True
     assert [message["text"] for message in body["messages"]] == ["hello", "Use the linen shirt"]
+
+
+def test_luna_persists_turns_in_gateway_memory(isolated_client, monkeypatch):
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
+    hdrs = auth_headers("luna-memory-user")
+
+    r = isolated_client.post("/api/luna/chat", headers=hdrs, json={"message": "help me choose an outfit"})
+    assert r.status_code == 200
+
+    hist = isolated_client.get("/api/luna/history", headers=hdrs)
+    assert hist.status_code == 200
+    body = hist.json()
+    assert body["conversation_history"] is True
+    assert len(body["messages"]) == 2
+    assert body["messages"][0]["role"] == "user"
+    assert body["messages"][0]["text"] == "help me choose an outfit"
+    assert body["messages"][1]["role"] == "assistant"
+
+    # Multi-user isolation
+    other = isolated_client.get("/api/luna/history", headers=auth_headers("luna-other-user"))
+    assert other.status_code == 200
+    assert other.json()["messages"] == []

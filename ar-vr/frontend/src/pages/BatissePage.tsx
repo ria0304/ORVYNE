@@ -66,6 +66,7 @@ import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
 import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
+import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
@@ -483,6 +484,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     if (progress) {
       const nextLevel = progress.mastery?.global_level ?? 1
       if (prevGlobalLevelRef.current !== null && nextLevel > prevGlobalLevelRef.current) {
+        playChime('levelup', lunaState.voiceMuted)
         toast(`Lifestyle Mastery Level Up! Now Lv ${nextLevel}`)
       }
       prevGlobalLevelRef.current = nextLevel
@@ -532,6 +534,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       })
       await refreshGamification()
       if (target) {
+        playChime('mission', lunaState.voiceMuted)
         setMissionPassed({ title: target.title, reward: formatCommissionReward(target.rewards) })
         window.setTimeout(() => setMissionPassed(null), 4500)
       }
@@ -1923,6 +1926,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (venueHit.venue.station) {
         hud.openStation(venueHit.venue.station)
       }
+      playChime('interact', lunaState.voiceMuted)
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
@@ -2346,6 +2350,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             options={ridingCruiser ? { ...defaultOptions, speedMultiplier: 2.4 } : defaultOptions}
             lookSensitivity={lookSensitivity}
             ridingCruiser={ridingCruiser}
+            waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
             colliders={colliders}
             portals={portals}
@@ -2394,7 +2399,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
-            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} />}
+            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} venues={districtVenues} ridingCruiser={ridingCruiser} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (
               <div role="group" aria-label="Furniture editing" style={{ position: 'absolute', bottom: 64, right: 12, display: 'flex', gap: 6, zIndex: 12 }}>
                 <button type="button" onClick={beginMoveSelected} style={chip(false)}>Move (B)</button>

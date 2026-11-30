@@ -87,4 +87,26 @@ describe('createNpcLayer', () => {
     layer.update(0.1, 0)
     expect(npc.position.x).toBeCloseTo(10, 2)
   })
+
+  it('plans a multi-waypoint path through a connecting doorway portal', async () => {
+    const { planDoorwayPath } = await import('./npcs')
+    const roomA: SpatialRoom = {
+      room_id: 'a', polygon: [[-4, -2], [0, -2], [0, 2], [-4, 2]],
+      center: { x: -2, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0,
+    }
+    const roomB: SpatialRoom = {
+      room_id: 'b', polygon: [[0, -2], [4, -2], [4, 2], [0, 2]],
+      center: { x: 2, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0,
+    }
+    const door: Portal = {
+      id: 'd1', sourceId: 'w1', floorId: 'ground', elevation: 0, kind: 'door',
+      center: { x: 0, z: 0 }, tangent: { x: 0, z: 1 }, normal: { x: 1, z: 0 },
+      width: 1, halfWidth: 0.5, thickness: 0.1, sill: 0, top: 2,
+      walkable: true, transitional: true, roomIds: ['a', 'b'], needsReview: false,
+    }
+    const path = planDoorwayPath({ x: -2, z: 0 }, new THREE.Vector3(2, 0, 0), [roomA, roomB], [door])
+    expect(path.length).toBeGreaterThan(1)
+    expect(path.some(pt => Math.abs(pt.x) < 0.01 && Math.abs(pt.z) < 0.01)).toBe(true)
+    expect(path[path.length - 1].x).toBeCloseTo(2, 2)
+  })
 })

@@ -1065,6 +1065,7 @@ def _luna_world_context(user_id: str) -> Dict[str, Any]:
         equipped = db.query(database.AvatarEquippedItems).filter_by(user_id=user_id).limit(12).all()
         jobs = db.query(database.CraftingJob).filter_by(user_id=user_id).order_by(database.CraftingJob.created_at.desc()).limit(6).all()
         activity = db.query(database.ActivityEvents).filter_by(user_id=user_id).order_by(database.ActivityEvents.created_at.desc()).limit(6).all()
+        recent_luna = db.query(database.LunaMessage).filter_by(user_id=user_id).order_by(database.LunaMessage.id.desc()).limit(8).all()
 
         slots = inventory.slots if inventory is not None and isinstance(inventory.slots, list) else []
         inventory_items = []
@@ -1092,6 +1093,7 @@ def _luna_world_context(user_id: str) -> Dict[str, Any]:
                 for row in jobs
             ],
             "recent_activity": [row.kind for row in activity],
+            "recent_messages": [{"role": row.role, "text": row.text} for row in reversed(recent_luna)],
         }
     finally:
         db.close()
@@ -1132,14 +1134,33 @@ async def luna_capabilities(auth_user_id: str = Depends(get_current_user)) -> Di
 
 @app.get("/api/luna/history", tags=["luna"], summary="Get the persisted Luna conversation")
 async def luna_history(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Return persisted Luna turns from the configured provider."""
+    """Return persisted Luna turns from the configured provider or gateway memory."""
     if config.LUNA_CHAT_MODE == "mock":
-        return {
-            "messages": [],
-            "mode": "mock",
-            "source": "mock-fixture",
-            "conversation_history": False,
-        }
+        db = database.get_db_session()
+        try:
+            rows = (
+                db.query(database.LunaMessage)
+                .filter_by(user_id=auth_user_id)
+                .order_by(database.LunaMessage.id.asc())
+                .limit(24)
+                .all()
+            )
+            return {
+                "messages": [
+                    {
+                        "role": r.role,
+                        "text": r.text,
+                        "intent": r.intent,
+                        "created_at": r.created_at.isoformat() if r.created_at else None,
+                    }
+                    for r in rows
+                ],
+                "mode": "mock",
+                "source": "mock-fixture",
+                "conversation_history": len(rows) > 0,
+            }
+        finally:
+            db.close()
 
     async def run(token: str):
         return await _get_wya_luna_history(token, client_ip_var.get())
@@ -1158,12 +1179,32 @@ async def luna_history(auth_user_id: str = Depends(get_current_user)) -> Dict[st
     }
 
 
+def _record_luna_turn(
+    user_id: str,
+    user_text: str,
+    assistant_text: str,
+    intent: str,
+    source: str,
+) -> None:
+    db = database.get_db_session()
+    try:
+        db.add(database.LunaMessage(user_id=user_id, role="user", text=user_text[:2000], intent=intent, source=source))
+        db.add(database.LunaMessage(user_id=user_id, role="assistant", text=assistant_text[:2000], intent=intent, source=source))
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        logger.warning("Failed to persist Luna turn: %s", exc)
+    finally:
+        db.close()
+
+
 @app.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
 async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Return a Luna turn from the configured provider with an explicit source label."""
     intent = luna_service.resolve_intent(body.message, body.intent)
     if config.LUNA_CHAT_MODE == "mock":
         reply = luna_service.mock_chat(body.message, body.intent, config.LUNA_MOCK_FIXTURE_PATH)
+        _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), intent, "mock-fixture")
         _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": intent})
         return reply
 
@@ -1179,8 +1220,10 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     data = await _wya_call(auth_user_id, run)
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
+    result = luna_service.live_chat_response(data, intent)
+    _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), intent, str(result.get("source") or "wya-luna-router"))
     _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": intent})
-    return luna_service.live_chat_response(data, intent)
+    return result
 
 
 # ── Luna state ───────────────────────────────────────────────────────────

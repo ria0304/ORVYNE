@@ -24,8 +24,6 @@ const INITIAL: LunaState = {
   speechText: '',
 }
 
-const speechSynthRef = useRef<SpeechSynthesis | null>(null)
-
 const backendPayload = (s: LunaState) => ({
   state: s.currentExpression,
   is_following: s.isFollowing,
@@ -47,6 +45,7 @@ const clampBattery = (value: number) => Math.max(0, Math.min(100, Math.round(val
  * a command succeeded when it did not.
  */
 export function useLunaController() {
+  const speechSynthRef = useRef<SpeechSynthesis | null>(null)
   const [lunaState, setLunaState] = useState<LunaState>(INITIAL)
   const [feedback, setFeedback] = useState('')
   const [busy, setBusy] = useState(false)

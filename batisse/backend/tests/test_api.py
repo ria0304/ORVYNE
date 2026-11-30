@@ -31,6 +31,14 @@ def upload(client, pid, name, data, ctype="application/octet-stream"):
 def test_health(client):
     r = client.get("/api/health")
     assert r.status_code == 200 and r.json()["status"] == "ok"
+    body = r.json()
+    assert body["ocr_binary_available"] == body["tesseract_available"]
+    assert isinstance(body["ocr_python_package_available"], bool)
+    if body["ocr_mode"] == "tesseract":
+        assert body["ocr_warning"] is None
+    else:
+        assert body["ocr_mode"] == "unavailable"
+        assert body["ocr_warning"]
 
 
 def test_project_crud_and_validation(client):

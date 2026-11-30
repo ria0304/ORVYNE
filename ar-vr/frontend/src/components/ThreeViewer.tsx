@@ -78,6 +78,7 @@ export interface ThreeViewerProps {
   resourceNodes?: ResourceNode[]
   /** A resource node was pointed at in VR or clicked; null = clicked elsewhere. */
   onPickResource?: (nodeId: string | null) => void
+  onPickNpc?: (npcId: string | null) => void
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -262,24 +263,33 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(rig)
     const raycaster = new THREE.Raycaster()
     const handlePick = (rc: THREE.Raycaster) => {
-      const roots = [model, group, resourceNodes, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
+      const roots = [model, group, resourceNodes, npcLayerRef.current?.group, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
       const pick = pickInteractive(rc, roots, [model])
       if (pick?.kind === 'wardrobe') {
         live.current.onPickWardrobe?.(pick.id)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(null)
       } else if (pick?.kind === 'furniture') {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(pick.id)
         live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(null)
       } else if (pick?.kind === 'resource') {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(pick.id)
+        live.current.onPickNpc?.(null)
+      } else if (pick?.kind === 'npc') {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(pick.id)
       } else {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(null)
       }
     }
     const controllerCleanups: Array<() => void> = []
@@ -641,7 +651,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     if (!scene) return
     npcLayerRef.current?.dispose()
     npcLayerRef.current = null
-    const layer = createNpcLayer(props.npcs ?? [], props.colliders ?? [])
+    const layer = createNpcLayer(props.npcs ?? [], props.colliders ?? [], props.rooms ?? [], props.portals ?? [])
     npcLayerRef.current = layer
     scene.add(layer.group)
     return () => {
@@ -652,8 +662,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
   }, [epoch])
 
   useEffect(() => {
-    npcLayerRef.current?.updatePresences(props.npcs ?? [], props.colliders ?? [])
-  }, [props.npcs, props.colliders, epoch])
+    npcLayerRef.current?.updatePresences(props.npcs ?? [], props.colliders ?? [], props.rooms ?? [], props.portals ?? [])
+  }, [props.npcs, props.colliders, props.rooms, props.portals, epoch])
 
   useEffect(() => {
     const scene = sceneRef.current

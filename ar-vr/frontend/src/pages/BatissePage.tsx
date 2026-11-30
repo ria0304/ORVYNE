@@ -32,7 +32,7 @@ import {
   avatarOutfitPieces, normalizeAvatarOutfit, velarisDesignToOutfitItem, wyaGarmentToOutfitItem,
   type AvatarOutfitItem, type AvatarOutfitSlot,
 } from '../lib/avatarOutfit'
-import type { NpcPresence } from '../lib/npcs'
+import type { NpcDialogueEntry, NpcPresence } from '../lib/npcs'
 import {
   buildCraftingStationPayloads, buildResourceNodePayloads, createRequestId, emptyCraftingState,
   nearestCraftingStation, nearestResourceNode, resourceLabel, RESOURCE_DEFINITIONS,
@@ -109,6 +109,7 @@ interface WorldNpc {
   dialogue: string
   offset: [number, number, number]
   enabled: boolean
+  history?: NpcDialogueEntry[]
 }
 
 interface IdentityProgress {
@@ -506,25 +507,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     return () => { active = false }
   }, [npcHour, worldStateLoaded])
 
-  const npcPresences = useMemo<NpcPresence[]>(() => {
-    if (!rooms.length) return []
-    return npcList.map(npc => {
-      const room = rooms.find(candidate => candidate.room_id === npc.room_id) ?? rooms[0]
-      const offsetX = Number(npc.offset?.[0]) || 0
-      const offsetZ = Number(npc.offset?.[2]) || 0
-      return {
-        npc_id: npc.npc_id,
-        name: npc.name,
-        role: npc.role,
-        color: npc.color,
-        room_id: room.room_id,
-        activity: npc.activity,
-        dialogue: npc.dialogue,
-        enabled: npc.enabled,
-        target: [room.center.x + offsetX, room.elevation ?? 0, room.center.z + offsetZ] as [number, number, number],
-      }
-    })
-  }, [npcList, rooms])
+  const npcPresences = useMemo<NpcPresence[]>(() => npcList.flatMap(npc => {
+    const room = rooms.find(candidate => candidate.room_id === npc.room_id)
+    if (!room) return []
+    const offsetX = Number(npc.offset?.[0]) || 0
+    const offsetY = Number(npc.offset?.[1]) || 0
+    const offsetZ = Number(npc.offset?.[2]) || 0
+    return [{
+      npc_id: npc.npc_id,
+      name: npc.name,
+      role: npc.role,
+      color: npc.color,
+      room_id: room.room_id,
+      activity: npc.activity,
+      dialogue: npc.dialogue,
+      enabled: npc.enabled,
+      history: npc.history ?? [],
+      target: [offsetX, offsetY || room.elevation || 0, offsetZ] as [number, number, number],
+    }]
+  }), [npcList, rooms])
 
   const equippedGarment = useMemo(
     () => avatarOutfit.find(item => item.source === 'wya' && item.item_id === selectedGarmentId) ?? null,
@@ -600,14 +601,33 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [toast])
 
   const talkToNpc = useCallback(async (npcId: string) => {
+    const npc = npcList.find(candidate => candidate.npc_id === npcId)
+    if (npc && !npc.enabled) {
+      setNpcDialogue(`${npc.name} is not present right now.`)
+      return
+    }
     try {
-      const result = await api<{ reply?: string }>(`/api/npcs/${encodeURIComponent(npcId)}/interact`, { method: 'POST' })
+      const result = await api<{ reply?: string }>(
+        `/api/npcs/${encodeURIComponent(npcId)}/interact?hour=${encodeURIComponent(String(npcHour))}`,
+        { method: 'POST' },
+      )
       setNpcDialogue(result?.reply ?? 'They have nothing to say right now.')
-      api<IdentityProgress>('/api/identity/progress').then(data => setIdentityProgress(data ?? null)).catch(() => undefined)
+      const [progress, npcs] = await Promise.all([
+        api<IdentityProgress>('/api/identity/progress').catch(() => null),
+        api<{ npcs?: WorldNpc[] }>(`/api/npcs?hour=${encodeURIComponent(String(npcHour))}`).catch(() => null),
+      ])
+      if (progress) setIdentityProgress(progress)
+      if (Array.isArray(npcs?.npcs)) setNpcList(npcs.npcs)
     } catch (e) {
       setNpcDialogue(`Conversation unavailable: ${errText(e)}`)
     }
-  }, [])
+  }, [npcHour, npcList])
+
+  const pickNpc = useCallback((npcId: string | null) => {
+    if (!npcId) return
+    if (hud.panel !== 'world') hud.togglePanel('world')
+    void talkToNpc(npcId)
+  }, [hud.panel, hud.togglePanel, talkToNpc])
 
   const toggleNpc = useCallback(async (npcId: string, enabled: boolean) => {
     setNpcList(previous => previous.map(npc => npc.npc_id === npcId ? { ...npc, enabled } : npc))
@@ -2152,6 +2172,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onPickWardrobe={selectGarment}
             onPickFurniture={pickFurniture}
             onPickResource={pickResource}
+            onPickNpc={pickNpc}
             resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
             avatar={avatarProps}

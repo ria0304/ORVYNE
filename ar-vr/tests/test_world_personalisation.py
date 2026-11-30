@@ -110,12 +110,40 @@ def test_npc_schedule_preferences_and_conversation_persist(isolated_client):
     assert blocked.json()["detail"] == "NPC is disabled"
     assert client.get("/api/identity/progress", headers=headers(user)).json()["counts"]["npc_conversations"] == 0
 
-    conversation = client.post("/api/npcs/orin/interact", headers=headers(user))
+    conversation = client.post("/api/npcs/orin/interact?hour=11", headers=headers(user))
     assert conversation.status_code == 200, conversation.text
-    assert conversation.json()["reply"]
+    assert conversation.json()["reply"].startswith("I found a wonderful book for you.")
+    assert conversation.json()["hour"] == 11
+    assert len(conversation.json()["history"]) == 1
+    listed = client.get("/api/npcs?hour=11", headers=headers(user)).json()
+    orin = next(npc for npc in listed["npcs"] if npc["npc_id"] == "orin")
+    assert orin["history"][0]["reply"] == conversation.json()["reply"]
+    assert orin["offset"] == [0.6, 0, -0.5]
     progress = client.get("/api/identity/progress", headers=headers(user)).json()
     assert progress["counts"]["npc_conversations"] == 1
     assert any(event["kind"] == "npc_conversation" for event in progress["activity"])
+
+
+def test_npc_state_and_history_are_private_per_user(isolated_client):
+    client = isolated_client
+    alice, bob = "npc-alice", "npc-bob"
+
+    assert client.put("/api/npcs/lumi", headers=headers(alice), json={"enabled": False}).status_code == 200
+    assert client.post("/api/npcs/lumi/interact?hour=6", headers=headers(alice)).status_code == 409
+    assert client.post("/api/npcs/orin/interact?hour=7", headers=headers(alice)).status_code == 200
+
+    assert client.get("/api/npcs?hour=6", headers=headers(bob)).json()["npcs"][0]["enabled"] is True
+    assert client.post("/api/npcs/lumi/interact?hour=6", headers=headers(bob)).status_code == 200
+
+    alice_orin = next(npc for npc in client.get("/api/npcs?hour=7", headers=headers(alice)).json()["npcs"] if npc["npc_id"] == "orin")
+    bob_orin = next(npc for npc in client.get("/api/npcs?hour=7", headers=headers(bob)).json()["npcs"] if npc["npc_id"] == "orin")
+    assert len(alice_orin["history"]) == 1
+    assert bob_orin["history"] == []
+    assert alice_orin["interaction_count"] == 1
+    assert bob_orin["interaction_count"] == 0
+
+    invalid = client.post("/api/npcs/orin/interact?hour=25", headers=headers(alice))
+    assert invalid.status_code == 422
 
 
 def test_wardrobe_representation_round_trip(isolated_client, monkeypatch):

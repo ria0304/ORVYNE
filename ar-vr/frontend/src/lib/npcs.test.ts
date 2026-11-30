@@ -1,13 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createNpcLayer, type NpcPresence } from './npcs'
+import { createNpcLayer, resolveNpcSpawn, type NpcPresence } from './npcs'
+import type { Portal, SpatialRoom } from './portal'
 
-const presence = (npcId: string, color: string, target: [number, number, number] = [0, 0, -2]): NpcPresence => ({
+const presence = (
+  npcId: string,
+  color: string,
+  target: [number, number, number] = [0, 0, -2],
+  roomId = 'hall',
+): NpcPresence => ({
   npc_id: npcId,
   name: npcId,
   role: 'guide',
   color,
-  room_id: 'hall',
+  room_id: roomId,
   activity: 'waiting',
   dialogue: 'Hello',
   enabled: true,
@@ -38,5 +44,47 @@ describe('createNpcLayer', () => {
     ])
     const npc = layer.group.getObjectByName('npc-npc-wall') as THREE.Group
     expect(npc.position.z).toBeCloseTo(0.35, 2)
+  })
+
+  it('keeps scheduled targets inside the matching room polygon', () => {
+    const room: SpatialRoom = {
+      room_id: 'garden', polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]],
+      center: { x: 10, z: 10 }, width: 4, depth: 4, floorId: 'ground', elevation: 0,
+    }
+    const spawn = resolveNpcSpawn(presence('npc-room', '#22c55e', [9, 0, 9], 'garden'), { rooms: [room] })
+    expect(spawn.x).toBeCloseTo(10, 2)
+    expect(spawn.z).toBeCloseTo(10, 2)
+  })
+
+  it('moves targets away from walkable door openings', () => {
+    const room: SpatialRoom = {
+      room_id: 'hall', polygon: [[-3, -3], [3, -3], [3, 3], [-3, 3]],
+      center: { x: 0, z: 0 }, width: 6, depth: 6, floorId: 'ground', elevation: 0,
+    }
+    const portal: Portal = {
+      id: 'door', sourceId: 'wall', floorId: 'ground', elevation: 0, kind: 'door',
+      center: { x: 0, z: 0 }, tangent: { x: 1, z: 0 }, normal: { x: 0, z: 1 },
+      width: 1, halfWidth: 0.5, thickness: 0.1, sill: 0, top: 2,
+      walkable: true, transitional: false, roomIds: ['hall'], needsReview: false,
+    }
+    const spawn = resolveNpcSpawn(presence('npc-door', '#22c55e', [0, 0, 0]), { rooms: [room], portals: [portal] })
+    expect(Math.abs(spawn.z)).toBeGreaterThan(0.4)
+  })
+
+  it('snaps to a new room instead of walking through walls', () => {
+    const first: SpatialRoom = {
+      room_id: 'first', polygon: [[-2, -2], [2, -2], [2, 2], [-2, 2]],
+      center: { x: 0, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0,
+    }
+    const second: SpatialRoom = {
+      room_id: 'second', polygon: [[8, -2], [12, -2], [12, 2], [8, 2]],
+      center: { x: 10, z: 0 }, width: 4, depth: 4, floorId: 'ground', elevation: 0,
+    }
+    const layer = createNpcLayer([presence('npc-travel', '#22c55e', [0, 0, 0], 'first')], [], [first])
+    const npc = layer.group.getObjectByName('npc-npc-travel') as THREE.Group
+    expect(npc.position.x).toBeCloseTo(0, 2)
+    layer.updatePresences([presence('npc-travel', '#22c55e', [10, 0, 0], 'second')], [], [second])
+    layer.update(0.1, 0)
+    expect(npc.position.x).toBeCloseTo(10, 2)
   })
 })

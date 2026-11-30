@@ -2,6 +2,9 @@ import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { BASE_URL, getToken } from './api'
 import type { WallCollider } from './collision'
+import { garmentKind, isHanging, type GarmentKind } from './garment'
+
+export { garmentKind, isHanging, type GarmentKind } from './garment'
 
 export interface GarmentRepresentation {
   item_id: string
@@ -31,23 +34,6 @@ export interface WardrobeItem {
   sustainability_score?: number
   representation?: GarmentRepresentation
 }
-
-export type GarmentKind = 'top' | 'outer' | 'dress' | 'bottom' | 'skirt' | 'shoes' | 'bag' | 'accessory'
-
-/** Where WYA categories end up: on a hanger (hanging kinds) or on the shelf. */
-export function garmentKind(category = ''): GarmentKind {
-  const c = category.toLowerCase()
-  if (/(shoe|sneaker|boot|heel|sandal|loafer|flat)/.test(c)) return 'shoes'
-  if (/(bag|purse|backpack|clutch|tote)/.test(c)) return 'bag'
-  if (/(necklace|ring|earring|watch|bracelet|jewel|accessor|scarf|belt|hat|cap)/.test(c)) return 'accessory'
-  if (/(dress|gown|jumpsuit|romper)/.test(c)) return 'dress'
-  if (/skirt/.test(c)) return 'skirt'
-  if (/(pant|jean|trouser|chino|short|legging|bottom|jogger)/.test(c)) return 'bottom'
-  if (/(jacket|coat|blazer|outer|cardigan|hoodie|parka)/.test(c)) return 'outer'
-  return 'top'
-}
-
-export const isHanging = (kind: GarmentKind) => kind === 'top' || kind === 'outer' || kind === 'dress' || kind === 'bottom' || kind === 'skirt'
 
 const COLOR_WORDS: Record<string, number> = {
   white: 0xf3f3f0, ivory: 0xf0ead6, cream: 0xefe4c8, beige: 0xd8c7a3, tan: 0xc8a27a, khaki: 0xb8a878, brown: 0x7b5230,

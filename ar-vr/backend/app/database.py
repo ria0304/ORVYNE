@@ -416,6 +416,7 @@ class NpcStates(Base):
     interaction_count = Column(Integer, nullable=False, default=0)
     last_interaction = Column(DateTime(timezone=True), nullable=True)
     last_dialogue = Column(String(500), nullable=True)
+    dialogue_history = Column(JSON, nullable=False, default=list)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_npc_state_user_npc", "user_id", "npc_id", unique=True),)
@@ -544,12 +545,17 @@ _ADDITIVE_COLUMNS = {
         "is_active": "BOOLEAN DEFAULT 1 NOT NULL",
         "token_version": "INTEGER DEFAULT 0 NOT NULL",
     },
+    "npc_states": {
+        "dialogue_history": "TEXT DEFAULT '[]' NOT NULL",
+    },
 }
 
 
 def _column_definition(table: str, name: str, definition: str) -> str:
     if table == "world_states" and name in ("door_states", "window_states") and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
+    if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '[]'::json NOT NULL"
     return definition
 
 

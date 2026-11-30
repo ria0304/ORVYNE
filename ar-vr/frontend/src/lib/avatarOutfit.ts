@@ -1,6 +1,6 @@
 import { api } from './api'
 import type { AvatarOutfitPiece } from './avatar'
-import { garmentKind } from './wardrobe3d'
+import { garmentKind } from './garment'
 import type { VelarisDesignSummary } from '../components/VelarisWorkspace'
 import type { WardrobeItem } from './wardrobe3d'
 

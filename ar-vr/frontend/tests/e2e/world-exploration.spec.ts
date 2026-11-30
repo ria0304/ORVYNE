@@ -77,4 +77,15 @@ test('world overview assigns rooms, tracks discovery and persists weather', asyn
   await expect(restored.getByRole('combobox', { name: 'World weather' })).toHaveValue('rain')
   await expect(restored.getByRole('combobox', { name: 'World season' })).toHaveValue('autumn')
   await expect(restored.getByRole('button', { name: /Open door for/ }).first()).toBeVisible()
+
+  await restored.getByRole('button', { name: 'Talk to Orin' }).click()
+  await expect(restored.getByRole('status', { name: 'Conversation reply' })).toContainText('There is always time for tea.')
+  await restored.getByLabel('Mia present').uncheck()
+  await expect(restored.getByRole('button', { name: 'Talk to Mia' })).toBeDisabled()
+  await restored.getByLabel('Mia present').check()
+
+  const npcs = await (await page.request.get(`${GATEWAY}/api/npcs?hour=8`, { headers: auth })).json()
+  const orin = npcs.npcs.find((npc: { npc_id: string }) => npc.npc_id === 'orin')
+  expect(orin.history.length).toBeGreaterThan(0)
+  expect(orin.offset).toEqual([-0.7, 0, 0.4])
 })

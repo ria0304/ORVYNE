@@ -1,5 +1,13 @@
 import * as THREE from 'three'
 import { resolveCollisions, type WallCollider } from './collision'
+import { pointInPolygon, type Portal, type SpatialRoom } from './portal'
+
+export interface NpcDialogueEntry {
+  reply: string
+  activity?: string
+  hour?: number
+  at?: string
+}
 
 export interface NpcPresence {
   npc_id: string
@@ -11,12 +19,24 @@ export interface NpcPresence {
   dialogue: string
   enabled: boolean
   target: [number, number, number]
+  history?: NpcDialogueEntry[]
+}
+
+export interface NpcSpawnContext {
+  rooms?: readonly SpatialRoom[]
+  portals?: readonly Portal[]
+  colliders?: readonly WallCollider[]
 }
 
 export interface NpcLayer {
   group: THREE.Group
   update(dt: number, elapsed: number): void
-  updatePresences(presences: readonly NpcPresence[], colliders?: readonly WallCollider[]): void
+  updatePresences(
+    presences: readonly NpcPresence[],
+    colliders?: readonly WallCollider[],
+    rooms?: readonly SpatialRoom[],
+    portals?: readonly Portal[],
+  ): void
   dispose(): void
 }
 
@@ -45,18 +65,60 @@ function disposeTree(group: THREE.Object3D) {
   materials.forEach(material => material.dispose())
 }
 
-function resolveTarget(presence: NpcPresence, colliders: readonly WallCollider[]) {
-  const target = new THREE.Vector3(...presence.target)
+export function resolveNpcSpawn(presence: NpcPresence, context: NpcSpawnContext = {}): THREE.Vector3 {
+  const rooms = context.rooms ?? []
+  const colliders = context.colliders ?? []
+  const portals = context.portals ?? []
+  const room = rooms.find(candidate => candidate.room_id === presence.room_id)
+  const offsetX = Number(presence.target?.[0])
+  const offsetY = Number(presence.target?.[1])
+  const offsetZ = Number(presence.target?.[2])
+  const x = (room?.center?.x ?? 0) + (Number.isFinite(offsetX) ? offsetX : 0)
+  const z = (room?.center?.z ?? 0) + (Number.isFinite(offsetZ) ? offsetZ : 0)
+  const y = Number.isFinite(offsetY) ? offsetY : room?.elevation ?? 0
+  const target = new THREE.Vector3(x, y, z)
+  if (room?.polygon?.length && !pointInPolygon(x, z, room.polygon)) {
+    target.x = room.center.x
+    target.z = room.center.z
+  }
   resolveCollisions(target, colliders, NPC_RADIUS)
+  for (const portal of portals) {
+    if (portal.walkable === false) continue
+    const tangentX = Number(portal.tangent?.x)
+    const tangentZ = Number(portal.tangent?.z)
+    const normalX = Number(portal.normal?.x)
+    const normalZ = Number(portal.normal?.z)
+    if (![tangentX, tangentZ, normalX, normalZ].every(Number.isFinite)) continue
+    const dx = target.x - portal.center.x
+    const dz = target.z - portal.center.z
+    const along = Math.abs(dx * tangentX + dz * tangentZ)
+    const across = Math.abs(dx * normalX + dz * normalZ)
+    if (along > (portal.halfWidth || 0) + NPC_RADIUS || across > 0.45) continue
+    for (const sign of [1, -1]) {
+      const candidate = target.clone()
+      candidate.x += normalX * sign * 0.6
+      candidate.z += normalZ * sign * 0.6
+      if (!room?.polygon?.length || pointInPolygon(candidate.x, candidate.z, room.polygon)) {
+        resolveCollisions(candidate, colliders, NPC_RADIUS)
+        if (!room?.polygon?.length || pointInPolygon(candidate.x, candidate.z, room.polygon)) {
+          target.copy(candidate)
+          break
+        }
+      }
+    }
+  }
   return target
 }
 
-function buildEntry(presence: NpcPresence, colliders: readonly WallCollider[]): NpcEntry {
+function buildEntry(
+  presence: NpcPresence,
+  context: NpcSpawnContext,
+): NpcEntry {
   const color = new THREE.Color(presence.color || '#6fbf73')
   const outfitMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.75 })
   const skin = new THREE.MeshStandardMaterial({ color: 0xe7bb95, roughness: 0.9 })
   const badgeMaterial = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4 })
-  const target = resolveTarget(presence, colliders)
+  const target = resolveNpcSpawn(presence, context)
   const npc = new THREE.Group()
   npc.name = `npc-${presence.npc_id}`
   npc.position.copy(target)
@@ -87,29 +149,42 @@ function buildEntry(presence: NpcPresence, colliders: readonly WallCollider[]): 
   return { presence, target, mesh: npc, phase: Math.random() * Math.PI * 2, outfitMaterial, badgeMaterial }
 }
 
-export function createNpcLayer(presences: readonly NpcPresence[], colliders: readonly WallCollider[] = []): NpcLayer {
+export function createNpcLayer(
+  presences: readonly NpcPresence[],
+  colliders: readonly WallCollider[] = [],
+  rooms: readonly SpatialRoom[] = [],
+  portals: readonly Portal[] = [],
+): NpcLayer {
   const group = new THREE.Group()
   group.name = 'world-inhabitants'
   const entries = new Map<string, NpcEntry>()
-  let activeColliders: readonly WallCollider[] = colliders
+  let activeContext: NpcSpawnContext = { colliders, rooms, portals }
 
-  const updatePresences = (next: readonly NpcPresence[], nextColliders: readonly WallCollider[] = activeColliders) => {
-    activeColliders = nextColliders
+  const updatePresences = (
+    next: readonly NpcPresence[],
+    nextColliders: readonly WallCollider[] = activeContext.colliders ?? [],
+    nextRooms: readonly SpatialRoom[] = activeContext.rooms ?? [],
+    nextPortals: readonly Portal[] = activeContext.portals ?? [],
+  ) => {
+    activeContext = { colliders: nextColliders, rooms: nextRooms, portals: nextPortals }
     const seen = new Set<string>()
     for (const presence of next) {
       if (!presence.enabled) continue
       seen.add(presence.npc_id)
       const existing = entries.get(presence.npc_id)
       if (existing) {
+        const target = resolveNpcSpawn(presence, activeContext)
+        const roomChanged = existing.presence.room_id !== presence.room_id
         existing.presence = presence
-        existing.target.copy(resolveTarget(presence, nextColliders))
+        existing.target.copy(target)
+        if (roomChanged) existing.mesh.position.copy(target)
         const color = new THREE.Color(presence.color || '#6fbf73')
         existing.outfitMaterial.color.copy(color)
         existing.badgeMaterial.color.copy(color)
         existing.badgeMaterial.emissive.copy(color)
         continue
       }
-      const entry = buildEntry(presence, nextColliders)
+      const entry = buildEntry(presence, activeContext)
       entries.set(presence.npc_id, entry)
       group.add(entry.mesh)
     }
@@ -121,7 +196,7 @@ export function createNpcLayer(presences: readonly NpcPresence[], colliders: rea
     }
   }
 
-  updatePresences(presences, colliders)
+  updatePresences(presences, colliders, rooms, portals)
 
   return {
     group,
@@ -138,7 +213,7 @@ export function createNpcLayer(presences: readonly NpcPresence[], colliders: rea
             entry.target.y,
             entry.mesh.position.z + (dz / distance) * step,
           )
-          resolveCollisions(candidate, activeColliders, NPC_RADIUS)
+          resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
           entry.mesh.position.x = candidate.x
           entry.mesh.position.z = candidate.z
           entry.mesh.rotation.y = Math.atan2(dx, dz)

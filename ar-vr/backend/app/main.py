@@ -2075,27 +2075,27 @@ NPC_CATALOG = [
     {
         "npc_id": "lumi", "name": "Lumi", "role": "gardener", "color": "#6fbf73",
         "schedule": [
-            {"hour": 6, "room_id": "garden", "activity": "watering the plants", "offset": [1.2, 0.8], "dialogue": "Good morning. The garden is waking up."},
-            {"hour": 12, "room_id": "courtyard", "activity": "resting in the shade", "offset": [-0.8, 0.7], "dialogue": "It is a lovely day for a walk outside."},
-            {"hour": 18, "room_id": "garden", "activity": "closing the greenhouse", "offset": [0.9, -0.7], "dialogue": "The flowers will sleep well tonight."},
-            {"hour": 22, "room_id": "hallway", "activity": "heading home", "offset": [0.4, 0.5], "dialogue": "I am heading in. See you tomorrow."},
+            {"hour": 6, "room_id": "garden", "activity": "watering the plants", "offset": [1.2, 0, 0.8], "dialogue": "Good morning. The garden is waking up."},
+            {"hour": 12, "room_id": "courtyard", "activity": "resting in the shade", "offset": [-0.8, 0, 0.7], "dialogue": "It is a lovely day for a walk outside."},
+            {"hour": 18, "room_id": "garden", "activity": "closing the greenhouse", "offset": [0.9, 0, -0.7], "dialogue": "The flowers will sleep well tonight."},
+            {"hour": 22, "room_id": "hallway", "activity": "heading home", "offset": [0.4, 0, 0.5], "dialogue": "I am heading in. See you tomorrow."},
         ],
     },
     {
         "npc_id": "orin", "name": "Orin", "role": "reader", "color": "#7aa2f7",
         "schedule": [
-            {"hour": 7, "room_id": "kitchen", "activity": "making tea", "offset": [-0.7, 0.4], "dialogue": "There is always time for tea."},
-            {"hour": 11, "room_id": "study", "activity": "reading by the window", "offset": [0.6, -0.5], "dialogue": "I found a wonderful book for you."},
-            {"hour": 16, "room_id": "living_room", "activity": "listening to music", "offset": [-0.9, 0.6], "dialogue": "This album suits the afternoon."},
-            {"hour": 21, "room_id": "study", "activity": "putting books away", "offset": [0.3, 0.8], "dialogue": "I will leave the light on for you."},
+            {"hour": 7, "room_id": "kitchen", "activity": "making tea", "offset": [-0.7, 0, 0.4], "dialogue": "There is always time for tea."},
+            {"hour": 11, "room_id": "study", "activity": "reading by the window", "offset": [0.6, 0, -0.5], "dialogue": "I found a wonderful book for you."},
+            {"hour": 16, "room_id": "living_room", "activity": "listening to music", "offset": [-0.9, 0, 0.6], "dialogue": "This album suits the afternoon."},
+            {"hour": 21, "room_id": "study", "activity": "putting books away", "offset": [0.3, 0, 0.8], "dialogue": "I will leave the light on for you."},
         ],
     },
     {
         "npc_id": "mia", "name": "Mia", "role": "maker", "color": "#e0a96d",
         "schedule": [
-            {"hour": 8, "room_id": "studio", "activity": "sketching designs", "offset": [0.8, 0.6], "dialogue": "Every design starts with a small sketch."},
-            {"hour": 14, "room_id": "wardrobe", "activity": "organising fabric samples", "offset": [-0.6, 0.5], "dialogue": "Your wardrobe has such interesting pieces."},
-            {"hour": 19, "room_id": "studio", "activity": "arranging the display case", "offset": [0.4, -0.6], "dialogue": "I saved a place for your newest creation."},
+            {"hour": 8, "room_id": "studio", "activity": "sketching designs", "offset": [0.8, 0, 0.6], "dialogue": "Every design starts with a small sketch."},
+            {"hour": 14, "room_id": "wardrobe", "activity": "organising fabric samples", "offset": [-0.6, 0, 0.5], "dialogue": "Your wardrobe has such interesting pieces."},
+            {"hour": 19, "room_id": "studio", "activity": "arranging the display case", "offset": [0.4, 0, -0.6], "dialogue": "I saved a place for your newest creation."},
         ],
     },
 ]
@@ -2124,6 +2124,18 @@ def _npc_schedule_entry(npc: Dict[str, Any], hour: float) -> Dict[str, Any]:
         if entry["hour"] <= hour:
             current = entry
     return current
+
+
+def _npc_history(row: Any) -> list[Dict[str, Any]]:
+    raw = getattr(row, "dialogue_history", None)
+    if isinstance(raw, list):
+        entries = raw
+    else:
+        try:
+            entries = json.loads(raw or "[]")
+        except (TypeError, ValueError):
+            entries = []
+    return [entry for entry in entries if isinstance(entry, dict)][-20:]
 
 
 @app.get("/api/identity/avatar", tags=["identity"], summary="Restore the signed-in user's avatar identity")
@@ -2294,6 +2306,7 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
                 "room_id": entry["room_id"], "activity": entry["activity"],
                 "dialogue": entry["dialogue"], "offset": entry["offset"],
                 "interaction_count": state.interaction_count if state else 0,
+                "history": _npc_history(state) if state else [],
                 "hour": current_hour,
             })
         return {"success": True, "hour": current_hour, "npcs": result}
@@ -2316,28 +2329,40 @@ def npc_set_enabled(npc_id: str, body: NpcEnabledBody, auth_user_id: str = Depen
 
 
 @app.post("/api/npcs/{npc_id}/interact", tags=["npcs"], summary="Talk to one world inhabitant")
-def npc_interact(npc_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def npc_interact(npc_id: str, hour: float | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     npc = next((item for item in NPC_CATALOG if item["npc_id"] == npc_id), None)
     if npc is None:
         raise HTTPException(status_code=404, detail="NPC not found")
+    if hour is not None and (not math.isfinite(hour) or hour < 0 or hour > 24):
+        raise HTTPException(status_code=422, detail="hour must be between 0 and 24")
     db = database.get_db_session()
     try:
         row = _npc_state_row(db, auth_user_id, npc_id)
         if not row.enabled:
             raise HTTPException(status_code=409, detail="NPC is disabled")
         world = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
-        hour = float(world.time_of_day if world else 0.35) * 24
-        entry = _npc_schedule_entry(npc, hour)
+        current_hour = float(world.time_of_day if world else 0.35) * 24 if hour is None else hour
+        current_hour = min(24.0, max(0.0, current_hour))
+        entry = _npc_schedule_entry(npc, current_hour)
         weather = world.weather if world else "clear"
         reply = f"{entry['dialogue']} It is {weather} where I am."
+        history = _npc_history(row)
+        history.append({
+            "reply": reply,
+            "activity": entry["activity"],
+            "hour": current_hour,
+            "at": datetime.now(timezone.utc).isoformat(),
+        })
         row.interaction_count += 1
         row.last_dialogue = reply[:500]
+        row.dialogue_history = history[-20:]
         row.last_interaction = datetime.now(timezone.utc)
         db.commit()
         _record_activity(auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db)
         return {
             "success": True, "npc_id": npc_id, "name": npc["name"], "reply": reply,
-            "activity": entry["activity"], "interaction_count": row.interaction_count,
+            "activity": entry["activity"], "hour": current_hour,
+            "interaction_count": row.interaction_count, "history": row.dialogue_history,
         }
     finally:
         db.close()

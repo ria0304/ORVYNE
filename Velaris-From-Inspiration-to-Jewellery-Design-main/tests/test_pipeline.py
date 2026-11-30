@@ -208,12 +208,24 @@ def test_board_all_types():
 # ── ML modules 1, 2, 4 (live checkpoints) ────────────────────────────────────
 def test_ml_health_flags():
     c = _client()
+    before = c.get("/api/health").json()
+    assert all(value in {"deferred", "ready", "unavailable"} for value in before["ml_status"].values())
+
+    image = _sample_b64()
+    assert c.post("/api/classify-type", json={"image": image}).status_code == 200
+    assert c.post("/api/classify-style", json={"image": image}).status_code == 200
+    assert c.post("/api/find-similar", json={"image": image, "top_k": 3}).status_code == 200
+    import glob
+    photo = sorted(glob.glob("ml_training/data/test/ring/*.jpg"))[0]
+    with open(photo, "rb") as handle:
+        import base64
+        ring = base64.b64encode(handle.read()).decode()
+    assert c.post("/api/detect-gemstones", json={"image": ring}).status_code == 200
+
     h = c.get("/api/health").json()
     assert h["type_classifier"] is True
     assert h["style_classifier"] is True
     assert h["similarity_search"] is True
-    # Module 3 hybrid: YOLO weights if trained, else OWL-ViT zero-shot —
-    # live either way on this machine.
     assert h["gemstone_detector"] is True
 
 

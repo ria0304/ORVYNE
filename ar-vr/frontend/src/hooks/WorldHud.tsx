@@ -576,7 +576,14 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
                 onChange={e => onNpcEnabled(npc.npc_id, e.target.checked)} />
               <span><strong>{npc.name}</strong> · {npc.role} · {npc.activity}</span>
             </label>
-            <button style={btn(false)} onClick={() => onNpcTalk(npc.npc_id)} aria-label={`Talk to ${npc.name}`}>Talk</button>
+            <button disabled={!npc.enabled}
+              style={{ ...btn(false), cursor: npc.enabled ? 'pointer' : 'not-allowed', opacity: npc.enabled ? 1 : 0.5 }}
+              onClick={() => onNpcTalk(npc.npc_id)} aria-label={`Talk to ${npc.name}`}>Talk</button>
+            {npc.history?.length ? (
+              <span style={{ color: '#64748b', fontSize: '0.72rem', flexBasis: '100%' }}>
+                Last: {npc.history[npc.history.length - 1].reply}
+              </span>
+            ) : null}
           </div>
         ))}
         {npcDialogue && <p role="status" aria-label="Conversation reply" style={{ marginTop: 8, color: '#cbd5e1', fontSize: '0.78rem' }}>{npcDialogue}</p>}

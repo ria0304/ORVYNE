@@ -86,6 +86,20 @@ app = FastAPI(
     version="2.0.0",
 )
 
+
+def _ml_status(router_available: bool, class_name: str) -> str:
+    if not router_available:
+        return "unavailable"
+    model_class = globals().get(class_name)
+    instance = getattr(model_class, "_instance", None) if model_class else None
+    if instance is None:
+        return "deferred"
+    return "ready" if getattr(instance, "available", False) else "unavailable"
+
+
+def _ml_available(router_available: bool, class_name: str) -> bool:
+    return _ml_status(router_available, class_name) == "ready"
+
 ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://localhost:3000").split(",")
@@ -130,44 +144,28 @@ else:
 # ─── Include Module 1 classify router if available ────────────────────────────
 if CLASSIFY_AVAILABLE:
     app.include_router(classify_router)
-    _classifier_ready = JewelryTypeClassifier.get().available
-    if _classifier_ready:
-        logger.info(" Type classifier (Module 1) router loaded — checkpoint found")
-    else:
-        logger.warning("  Type classifier (Module 1) router loaded, but no checkpoint found yet")
+    logger.info(" Type classifier (Module 1) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Type classifier router NOT loaded (torch/torchvision missing)")
 
 # ─── Include Module 2 style router if available ───────────────────────────────
 if STYLE_AVAILABLE:
     app.include_router(style_router)
-    _style_ready = JewelryStyleClassifier.get().available
-    print(
-        "✅ Style classifier (Module 2) router loaded"
-        + ("" if _style_ready else " — no checkpoint found yet")
-    )
+    logger.info(" Style classifier (Module 2) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Style classifier router NOT loaded (torch/torchvision missing)")
 
 # ─── Include Module 3 gemstone detector router if available ───────────────────
 if DETECT_AVAILABLE:
     app.include_router(detect_router)
-    _detector_ready = GemstoneDetector.get().available
-    print(
-        "✅ Gemstone detector (Module 3) router loaded"
-        + ("" if _detector_ready else " — no weights found yet")
-    )
+    logger.info(" Gemstone detector (Module 3) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Gemstone detector router NOT loaded (ultralytics missing)")
 
 # ─── Include Module 4 similarity search router if available ───────────────────
 if SIMILAR_AVAILABLE:
     app.include_router(similar_router)
-    _similarity_ready = SimilaritySearch.get().available
-    print(
-        "✅ Similarity search (Module 4) router loaded"
-        + ("" if _similarity_ready else " — no index found yet")
-    )
+    logger.info(" Similarity search (Module 4) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Similarity search router NOT loaded (transformers missing)")
 
@@ -185,15 +183,23 @@ app.router.lifespan_context = lifespan
 # ─── Health Check ──────────────────────────────────────────────────────────────
 @app.get("/api/health")
 async def health_check():
-    """Check if the API is running and all dependencies are available."""
+    """Check API readiness without initializing optional ML models."""
+    statuses = {
+        "type_classifier": _ml_status(CLASSIFY_AVAILABLE, "JewelryTypeClassifier"),
+        "style_classifier": _ml_status(STYLE_AVAILABLE, "JewelryStyleClassifier"),
+        "gemstone_detector": _ml_status(DETECT_AVAILABLE, "GemstoneDetector"),
+        "similarity_search": _ml_status(SIMILAR_AVAILABLE, "SimilaritySearch"),
+    }
+    available = {name: status == "ready" for name, status in statuses.items()}
     return {
         "status": "healthy",
         "version": "2.0.0",
         "sketch_processor": SKETCH_AVAILABLE,
-        "type_classifier": CLASSIFY_AVAILABLE and JewelryTypeClassifier.get().available,
-        "style_classifier": STYLE_AVAILABLE and JewelryStyleClassifier.get().available,
-        "gemstone_detector": DETECT_AVAILABLE and GemstoneDetector.get().available,
-        "similarity_search": SIMILAR_AVAILABLE and SimilaritySearch.get().available,
+        "type_classifier": available["type_classifier"],
+        "style_classifier": available["style_classifier"],
+        "gemstone_detector": available["gemstone_detector"],
+        "similarity_search": available["similarity_search"],
+        "ml_status": statuses,
         "services": {
             "design": True,
             "advisor": True,
@@ -201,12 +207,7 @@ async def health_check():
             "storage": True,
             "svg_generator": True,
             "pdf_generator": True,
-            # Report real availability (router loaded AND model/checkpoint present),
-            # not merely that the router imported.
-            "type_classifier": CLASSIFY_AVAILABLE and JewelryTypeClassifier.get().available,
-            "style_classifier": STYLE_AVAILABLE and JewelryStyleClassifier.get().available,
-            "gemstone_detector": DETECT_AVAILABLE and GemstoneDetector.get().available,
-            "similarity_search": SIMILAR_AVAILABLE and SimilaritySearch.get().available,
+            **available,
         }
     }
 

@@ -8,10 +8,11 @@ const rayForward = () => {
   return raycaster
 }
 
-const tagged = (kind: 'wardrobe' | 'furniture' | 'jewellery', id: string | null, z: number) => {
+const tagged = (kind: 'wardrobe' | 'furniture' | 'jewellery' | 'npc', id: string | null, z: number) => {
   const group = new THREE.Group()
   if (kind === 'wardrobe') group.userData.wardrobeItemId = id
   if (kind === 'furniture') group.userData.furnitureId = id
+  if (kind === 'npc') group.userData.npcId = id
   if (kind === 'jewellery') group.userData.jewellery = true
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 0.2), new THREE.MeshBasicMaterial())
   mesh.position.z = z
@@ -32,6 +33,11 @@ describe('pickInteractive', () => {
     const wardrobe = tagged('wardrobe', 'wya-tee', -2)
     const pick = pickInteractive(rayForward(), [wall, furniture, wardrobe])
     expect(pick).toMatchObject({ kind: 'furniture', id: 'furn-1' })
+  })
+
+  it('picks a world inhabitant by its tag', () => {
+    const root = tagged('npc', 'lumi', -1)
+    expect(pickInteractive(rayForward(), [root])).toMatchObject({ kind: 'npc', id: 'lumi' })
   })
 
   it('does not pick tagged objects hidden behind occluders', () => {

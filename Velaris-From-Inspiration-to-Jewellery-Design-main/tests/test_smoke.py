@@ -22,6 +22,10 @@ def test_health():
     body = r.json()
     assert body["status"] == "healthy"
     assert body["version"] == "2.0.0"
+    assert set(body["ml_status"]) == {
+        "type_classifier", "style_classifier", "gemstone_detector", "similarity_search"
+    }
+    assert all(value in {"deferred", "ready", "unavailable"} for value in body["ml_status"].values())
 
 
 def test_save_list_delete_design():

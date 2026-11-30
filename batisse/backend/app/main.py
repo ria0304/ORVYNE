@@ -29,12 +29,28 @@ def create_app() -> FastAPI:
     @app.get("/api/health", tags=["meta"])
     def health():
         from .processing.detect import DetectorParams  # noqa: F401
+        import importlib.util
         import shutil
 
+        binary_available = shutil.which("tesseract") is not None
+        package_available = importlib.util.find_spec("pytesseract") is not None
+        if binary_available and package_available:
+            ocr_mode = "tesseract"
+            ocr_warning = None
+        elif not package_available:
+            ocr_mode = "unavailable"
+            ocr_warning = "pytesseract is not installed; text and dimensions are inferred without OCR."
+        else:
+            ocr_mode = "unavailable"
+            ocr_warning = "The Tesseract binary is not installed; text and dimensions are inferred without OCR."
         return {
             "status": "ok",
             "version": "0.1.0",
-            "tesseract_available": shutil.which("tesseract") is not None,
+            "tesseract_available": binary_available,
+            "ocr_python_package_available": package_available,
+            "ocr_binary_available": binary_available,
+            "ocr_mode": ocr_mode,
+            "ocr_warning": ocr_warning,
         }
 
     for r in (projects.router, uploads.router, processing.router, geometry.router, furniture.router):

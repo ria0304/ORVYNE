@@ -157,7 +157,7 @@ def test_logout_drops_stored_wya_session():
         with patch("app.services.wya_service.WYAService.get_wardrobe", new_callable=AsyncMock, return_value=[{"id": 1}]):
             assert client.post("/api/wardrobe/browse", headers=_auth(tok)).status_code == 200
             assert client.post("/api/auth/logout", headers=_auth(tok)).json()["success"] is True
-            assert client.post("/api/wardrobe/browse", headers=_auth(tok)).status_code == 424
+            assert client.post("/api/wardrobe/browse", headers=_auth(tok)).status_code == 401
 
 
 def test_expired_wya_session_is_424_not_a_silent_failure():

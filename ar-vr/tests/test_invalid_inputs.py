@@ -19,12 +19,14 @@ from fastapi.testclient import TestClient
 
 from app import config
 from app.main import app
+from auth_support import ensure_account
 
 # ── Token helpers ────────────────────────────────────────────────────────────
 
 SECRET = config.INTEGRATION_JWT_SECRET
 
 def make_token(sub: str, exp_offset: int = 3600) -> str:
+    ensure_account(sub)
     return jwt.encode({"sub": sub, "exp": int(time.time()) + exp_offset}, SECRET, algorithm="HS256")
 
 client_a = TestClient(app, headers={"Authorization": f"Bearer {make_token('user-a')}"})

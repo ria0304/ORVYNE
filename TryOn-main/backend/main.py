@@ -9,11 +9,17 @@ included anywhere. Restored here; the strap-analysis endpoints from that
 merge are preserved as routers/strap_analysis.py and included alongside
 the original routers rather than being dropped.
 """
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from config import CORS_ORIGINS, STORAGE_DIR
+from config import (
+    CORS_ORIGINS,
+    CUTOUTS_DIR,
+    TRYON_RESULTS_DIR,
+    UPLOADS_DIR,
+    WARPED_DIR,
+)
 from database.database import init_db
 from routers import garments, meta, outfits, strap_analysis, tryon, uploads, users
 
@@ -30,9 +36,29 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Resource-Policy": "same-origin",
+    }.items():
+        response.headers.setdefault(name, value)
+    if request.url.path.startswith("/api"):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+    return response
 
 
 @app.on_event("startup")
@@ -40,10 +66,10 @@ def on_startup():
     init_db()
 
 
-# Serves everything written under backend/storage/ (uploads/, cutouts/,
-# warped/, tryon_results/) at /static/<subdir>/<filename>, matching the
-# URLs routers/uploads.py and routers/tryon.py hand back to the client.
-app.mount("/static", StaticFiles(directory=str(STORAGE_DIR)), name="static")
+app.mount("/static/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
+app.mount("/static/cutouts", StaticFiles(directory=str(CUTOUTS_DIR)), name="cutouts")
+app.mount("/static/warped", StaticFiles(directory=str(WARPED_DIR)), name="warped")
+app.mount("/static/tryon_results", StaticFiles(directory=str(TRYON_RESULTS_DIR)), name="tryon_results")
 
 app.include_router(users.router)
 app.include_router(garments.router)
@@ -56,7 +82,7 @@ app.include_router(strap_analysis.router)
 
 @app.get("/api/health")
 def health():
-    return {"status": "healthy", "backend": "python_fastapi"}
+    return {"status": "ok"}
 
 
 if __name__ == "__main__":

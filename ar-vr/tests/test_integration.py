@@ -22,10 +22,12 @@ import time as _time
 import jwt as _jwt
 
 from app import config as _config
+from auth_support import ensure_account
 
 
 def _make_token(sub: str, ttl: int = 3600) -> str:
     """Create a fresh JWT at test time (hardcoded tokens expire and break the suite)."""
+    ensure_account(sub)
     return _jwt.encode({"sub": sub, "exp": int(_time.time()) + ttl}, _config.INTEGRATION_JWT_SECRET, algorithm="HS256")
 
 

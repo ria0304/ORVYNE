@@ -25,6 +25,15 @@ def test_health_check(client):
     assert resp.json() == {"status": "ok"}
 
 
+def test_api_responses_carry_security_headers(client):
+    resp = client.get("/api/health")
+    assert resp.status_code == 200
+    assert resp.headers["X-Content-Type-Options"] == "nosniff"
+    assert resp.headers["X-Frame-Options"] == "DENY"
+    assert resp.headers["Referrer-Policy"] == "no-referrer"
+    assert "frame-ancestors 'none'" in resp.headers["Content-Security-Policy"]
+
+
 def test_garments_endpoint_requires_auth(client):
     resp = client.get("/api/garments")
     assert resp.status_code == 401

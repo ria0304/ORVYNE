@@ -9,6 +9,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import auth, config, database
 from app.main import app
+from auth_support import ensure_account
 
 
 @pytest.fixture
@@ -30,6 +31,7 @@ def isolated_client(tmp_path, monkeypatch):
 
 
 def auth_headers(user_id: str = "luna-chat-user") -> dict[str, str]:
+    ensure_account(user_id)
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 

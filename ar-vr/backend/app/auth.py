@@ -41,6 +41,8 @@ from .services.wya_service import get_wya_service
 logger = logging.getLogger(__name__)
 
 TOKEN_TTL_SECONDS = int(os.getenv("ORVYNE_TOKEN_TTL_SECONDS", str(12 * 3600)))
+TOKEN_ISSUER = os.getenv("ORVYNE_TOKEN_ISSUER", "orvyne")
+TOKEN_AUDIENCE = os.getenv("ORVYNE_TOKEN_AUDIENCE", "orvyne-gateway")
 WYA_TOKEN_FALLBACK_TTL_SECONDS = int(os.getenv("WYA_TOKEN_FALLBACK_TTL_SECONDS", str(3600)))
 WYA_TOKEN_SKEW_SECONDS = 30
 _PBKDF2_ITERATIONS = 260_000
@@ -76,32 +78,62 @@ _DUMMY_HASH = hash_password("orvyne-timing-equaliser")
 
 # ── Tokens ────────────────────────────────────────────────────────────────────
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, token_version: int = 0) -> str:
     now = int(time.time())
     return jwt.encode(
-        {"sub": user_id, "iat": now, "exp": now + TOKEN_TTL_SECONDS},
+        {
+            "sub": user_id,
+            "iat": now,
+            "exp": now + TOKEN_TTL_SECONDS,
+            "iss": TOKEN_ISSUER,
+            "aud": TOKEN_AUDIENCE,
+            "tv": int(token_version),
+        },
         config.INTEGRATION_JWT_SECRET,
         algorithm="HS256",
     )
 
 
+def _credentials_error() -> HTTPException:
+    return HTTPException(status_code=401, detail="Invalid or missing credentials")
+
+
 def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
-    """Validate the ORVYNE JWT and return the user id (`sub`)."""
+    """Validate the ORVYNE JWT and resolve it to a real, active account."""
     try:
         payload = jwt.decode(
             token,
             config.INTEGRATION_JWT_SECRET,
             algorithms=["HS256"],
-            options={"require": ["exp", "sub"]},
+            options={"require": ["exp", "sub"], "verify_aud": False},
         )
-        user_id: Optional[str] = payload.get("sub")
-        if not isinstance(user_id, str) or not user_id.strip():
-            raise jwt.PyJWTError("Token has an invalid sub claim")
-        return user_id
     except jwt.ExpiredSignatureError:
         raise HTTPException(status_code=401, detail="Token expired")
-    except jwt.PyJWTError as e:
-        raise HTTPException(status_code=401, detail=f"Invalid token: {str(e)}")
+    except jwt.PyJWTError:
+        raise _credentials_error()
+
+    user_id = payload.get("sub")
+    if not isinstance(user_id, str) or not user_id.strip():
+        raise _credentials_error()
+    if "iss" in payload and payload.get("iss") != TOKEN_ISSUER:
+        raise _credentials_error()
+    audience = payload.get("aud")
+    if audience is not None:
+        audiences = {audience} if isinstance(audience, str) else set(audience or [])
+        if TOKEN_AUDIENCE not in audiences:
+            raise _credentials_error()
+    token_version = payload.get("tv", 0)
+    if isinstance(token_version, bool) or not isinstance(token_version, int) or token_version < 0:
+        raise _credentials_error()
+
+    db = database.get_db_session()
+    try:
+        acct = db.query(database.Account).filter_by(id=user_id).first()
+        if acct is None or not acct.is_active or int(acct.token_version or 0) != token_version:
+            raise _credentials_error()
+    finally:
+        db.close()
+    return user_id
 
 
 # ── Downstream links ──────────────────────────────────────────────────────────
@@ -291,7 +323,7 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
             "wya": await link_wya(db, acct.id, email, body.password, acct.full_name),
             "tryon": await link_tryon(db, acct.id),
         }
-        return {"access_token": create_access_token(acct.id), "token_type": "bearer",
+        return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
                 "user": _public_user(acct), "services": linked}
     finally:
         db.close()
@@ -318,7 +350,7 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
         }
         if linked["wya"] == "rate_limited":
             raise HTTPException(status_code=429, detail="WYA sign-in is rate limited; try again shortly")
-        return {"access_token": create_access_token(acct.id), "token_type": "bearer",
+        return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
                 "user": _public_user(acct), "services": linked}
     finally:
         db.close()
@@ -336,7 +368,15 @@ def me(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
         db.close()
 
 
-@router.post("/logout", summary="Sign out: drops the stored downstream sessions")
+@router.post("/logout", summary="Sign out: revokes all ORVYNE sessions and downstream tokens")
 def logout(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     clear_wya_token(user_id)
+    db = database.get_db_session()
+    try:
+        acct = db.query(database.Account).filter_by(id=user_id).first()
+        if acct is not None:
+            acct.token_version = int(acct.token_version or 0) + 1
+            db.commit()
+    finally:
+        db.close()
     return {"success": True}

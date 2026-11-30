@@ -220,6 +220,24 @@ async def validation_exception_handler(_: Request, exc: RequestValidationError) 
 
 # ── Request Logging Middleware ────────────────────────────────────────────────
 
+def _apply_security_headers(request: Request, response: JSONResponse) -> None:
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+    if request.url.path.startswith("/api"):
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+        )
+    if config.SECURITY_HSTS_ENABLED and request.url.scheme == "https":
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+
+
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     client_ip_var.set(client_key(request))
@@ -228,10 +246,22 @@ async def log_requests(request: Request, call_next):
         ch.isalnum() or ch in "-_" for ch in supplied_id
     ) else uuid.uuid4().hex
     request.state.request_id = request_id
+    content_length = request.headers.get("content-length", "")
+    if (
+        content_length.isdigit()
+        and len(content_length) <= 20
+        and int(content_length) > config.MAX_REQUEST_BYTES
+    ):
+        response = JSONResponse(status_code=413, content={"detail": "Request body too large"})
+        response.headers["X-Request-Id"] = request_id
+        _apply_security_headers(request, response)
+        return response
+
     start = time.perf_counter()
     response = await call_next(request)
     duration_ms = (time.perf_counter() - start) * 1000
     response.headers.setdefault("X-Request-Id", request_id)
+    _apply_security_headers(request, response)
     logger.info(
         "[%s] %s %s → %s (%.1fms)",
         request_id,

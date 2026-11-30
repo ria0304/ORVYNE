@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_DAYS = 30
+TOKEN_ISSUER = os.getenv("WYA_TOKEN_ISSUER", "wya")
+TOKEN_AUDIENCE = os.getenv("WYA_TOKEN_AUDIENCE", "wya-clients")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login", auto_error=False)
 
@@ -103,12 +105,21 @@ def verify_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode(), hashed.encode())
 
 
+_DUMMY_HASH = hash_password("wya-timing-equaliser")
+
+
 # ── Token creation ────────────────────────────────────────────────────────────
 
-def create_access_token(user_id: str) -> str:
+def create_access_token(user_id: str, token_version: int = 0) -> str:
     expire = datetime.now(timezone.utc) + timedelta(days=TOKEN_EXPIRE_DAYS)
     return jwt.encode(
-        {"sub": user_id, "exp": expire},
+        {
+            "sub": user_id,
+            "exp": expire,
+            "iss": TOKEN_ISSUER,
+            "aud": TOKEN_AUDIENCE,
+            "tv": int(token_version),
+        },
         get_jwt_secret(),
         algorithm=ALGORITHM,
     )
@@ -127,9 +138,24 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> UserProfile:
         raise credentials_error
 
     try:
-        payload = jwt.decode(token, get_jwt_secret(), algorithms=[ALGORITHM])
-        user_id: str = payload.get("sub")
-        if not user_id:
+        payload = jwt.decode(
+            token,
+            get_jwt_secret(),
+            algorithms=[ALGORITHM],
+            options={"require": ["exp", "sub"], "verify_aud": False},
+        )
+        user_id = payload.get("sub")
+        if not isinstance(user_id, str) or not user_id.strip():
+            raise credentials_error
+        if "iss" in payload and payload.get("iss") != TOKEN_ISSUER:
+            raise credentials_error
+        audience = payload.get("aud")
+        if audience is not None:
+            audiences = {audience} if isinstance(audience, str) else set(audience or [])
+            if TOKEN_AUDIENCE not in audiences:
+                raise credentials_error
+        token_version = payload.get("tv", 0)
+        if isinstance(token_version, bool) or not isinstance(token_version, int) or token_version < 0:
             raise credentials_error
     except InvalidTokenError as exc:
         logger.warning("JWT decode failed: %s", exc)
@@ -144,9 +170,9 @@ async def get_current_user(token: str = Depends(oauth2_scheme)) -> UserProfile:
         conn.close()
 
     if not row:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User account not found",
-        )
+        raise credentials_error
+    row_data = dict(row)
+    if int(row_data.get("token_version") or 0) != token_version:
+        raise credentials_error
 
-    return UserProfile(**dict(row))
+    return UserProfile(**row_data)

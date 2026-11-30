@@ -370,11 +370,16 @@ def map_garment_to_body(
 
 class LandmarkDetector:
     def __init__(self):
-        self.mp_pose = mp.solutions.pose
-        self.pose = self.mp_pose.Pose(static_image_mode=True, min_detection_confidence=0.5)
+        solutions = getattr(mp, "solutions", None)
+        self.mp_pose = getattr(solutions, "pose", None)
+        self.pose = None
+        if self.mp_pose is not None:
+            self.pose = self.mp_pose.Pose(static_image_mode=True, min_detection_confidence=0.5)
 
     def detect_body_landmarks(self, image: np.ndarray) -> Dict[str, Tuple[int, int]]:
-        """Detect body landmarks using MediaPipe BlazePose."""
+        """Detect body landmarks using MediaPipe BlazePose when available."""
+        if self.pose is None:
+            return {}
         results = self.pose.process(cv2.cvtColor(image, cv2.COLOR_BGR2RGB))
         if not results.pose_landmarks:
             return {}

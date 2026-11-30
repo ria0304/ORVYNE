@@ -30,6 +30,9 @@ CORS_ORIGINS = [
 
 # --- Uploads ---
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_BYTES", 15 * 1024 * 1024))  # 15MB
+MAX_IMAGE_DIMENSION = int(os.environ.get("MAX_IMAGE_DIMENSION", 8000))
+MAX_IMAGE_PIXELS = int(os.environ.get("MAX_IMAGE_PIXELS", 40_000_000))
+MIN_IMAGE_DIMENSION = int(os.environ.get("MIN_IMAGE_DIMENSION", 16))
 ALLOWED_UPLOAD_CONTENT_TYPES = {"image/png", "image/jpeg", "image/jpg", "image/webp"}
 
 # --- Server ---

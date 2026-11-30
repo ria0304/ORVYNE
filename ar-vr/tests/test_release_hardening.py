@@ -4,12 +4,14 @@ import base64
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import auth, config, database, main
+from app import auth, config, database, main, rate_limiter
 from app.main import app
+from auth_support import ensure_account
 
 
 @pytest.fixture
@@ -33,6 +35,7 @@ def isolated_client(tmp_path, monkeypatch):
 
 
 def headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 
@@ -107,3 +110,48 @@ def test_missing_wya_expiry_receives_bounded_ttl(monkeypatch):
     assert auth._wya_token_valid(Link())
     Link.token_expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
     assert not auth._wya_token_valid(Link())
+
+
+def test_api_responses_carry_security_headers(isolated_client):
+    response = isolated_client.get("/api/health")
+    assert response.status_code == 200
+    expected = {
+        "x-content-type-options": "nosniff",
+        "x-frame-options": "DENY",
+        "referrer-policy": "no-referrer",
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-resource-policy": "same-origin",
+    }
+    for header, value in expected.items():
+        assert response.headers[header] == value
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+
+
+def test_oversized_request_is_rejected_before_handling(isolated_client, monkeypatch):
+    monkeypatch.setattr(config, "MAX_REQUEST_BYTES", 32, raising=True)
+    response = isolated_client.post(
+        "/api/auth/login",
+        json={"email": "a" * 100 + "@example.test", "password": "WrongPassword1"},
+    )
+    assert response.status_code == 413
+    assert response.json()["detail"] == "Request body too large"
+    assert response.headers["X-Request-Id"]
+
+
+def _proxy_request(forwarded: str) -> Request:
+    return Request(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/",
+            "client": ("127.0.0.1", 12345),
+            "headers": [(b"x-forwarded-for", forwarded.encode())],
+        }
+    )
+
+
+def test_client_key_trusts_only_valid_forwarded_addresses(monkeypatch):
+    monkeypatch.setattr(rate_limiter, "_TRUSTED_PROXIES", {"127.0.0.1"}, raising=True)
+    assert rate_limiter.client_key(_proxy_request("198.51.100.7, 10.0.0.1")) == "198.51.100.7"
+    assert rate_limiter.client_key(_proxy_request("not-an-ip")) == "127.0.0.1"
+    assert rate_limiter.client_key(_proxy_request("")) == "127.0.0.1"

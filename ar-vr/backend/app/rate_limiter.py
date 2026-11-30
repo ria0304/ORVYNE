@@ -1,3 +1,4 @@
+import ipaddress
 import os
 
 from fastapi import FastAPI, Request
@@ -11,13 +12,31 @@ _TRUSTED_PROXIES = {
 }
 
 
+def _is_trusted_proxy(peer: str) -> bool:
+    for trusted in _TRUSTED_PROXIES:
+        if peer == trusted:
+            return True
+        try:
+            if ipaddress.ip_address(peer) in ipaddress.ip_network(trusted, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def client_key(request: Request) -> str:
     peer = request.client.host if request.client else get_remote_address(request)
-    if peer in _TRUSTED_PROXIES:
-        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
-        if forwarded:
-            return forwarded[:128]
-    return peer
+    if not peer or not _is_trusted_proxy(peer):
+        return peer
+
+    forwarded = request.headers.get("x-forwarded-for", "").split(",", 1)[0].strip()[:128]
+    if not forwarded:
+        return peer
+    try:
+        ipaddress.ip_address(forwarded)
+    except ValueError:
+        return peer
+    return forwarded
 
 
 limiter = Limiter(

@@ -8,6 +8,7 @@ from collections import defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import crafting, database
@@ -421,22 +422,28 @@ def full_state(db: Session, user_id: str) -> dict[str, Any]:
     }
 
 
+def _collection_replay_payload(db: Session, user_id: str, replay: database.ResourceCollectionLog) -> dict[str, Any]:
+    progression = progression_payload(db, user_id)
+    replayed_node = db.query(database.ResourceNodeState).filter_by(
+        user_id=user_id, node_id=replay.node_id
+    ).first()
+    return {
+        "success": True,
+        "replayed": True,
+        "resource_id": replay.resource_id,
+        "quantity": int(replay.quantity),
+        "progression": progression,
+        "inventory": inventory_payload(db, user_id),
+        "node": node_payload(replayed_node) if replayed_node is not None else None,
+    }
+
+
 def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
     enforce_rate_limit(user_id)
     with user_lock(user_id):
         replay = db.query(database.ResourceCollectionLog).filter_by(user_id=user_id, request_id=payload.request_id).first()
         if replay is not None:
-            progression = progression_payload(db, user_id)
-            replayed_node = db.query(database.ResourceNodeState).filter_by(user_id=user_id, node_id=replay.node_id).first()
-            return {
-                "success": True,
-                "replayed": True,
-                "resource_id": replay.resource_id,
-                "quantity": int(replay.quantity),
-                "progression": progression,
-                "inventory": inventory_payload(db, user_id),
-                "node": node_payload(replayed_node) if replayed_node is not None else None,
-            }
+            return _collection_replay_payload(db, user_id, replay)
 
         node = db.query(database.ResourceNodeState).filter_by(user_id=user_id, node_id=payload.node_id).first()
         if node is None:
@@ -478,7 +485,16 @@ def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         progress.level = crafting.level_for_xp(int(progress.xp))
         progression = _refresh_unlocks(progress)
         _save_inventory(db, user_id, slots, storage)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            replay = db.query(database.ResourceCollectionLog).filter_by(
+                user_id=user_id, request_id=payload.request_id
+            ).first()
+            if replay is not None:
+                return _collection_replay_payload(db, user_id, replay)
+            raise CraftingError(409, "Collection request conflicted with another write")
         return {
             "success": True,
             "replayed": False,
@@ -534,7 +550,18 @@ def start_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         )
         db.add(job)
         _save_inventory(db, user_id, working_slots, working_storage)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            existing = db.query(database.CraftingJob).filter(
+                database.CraftingJob.user_id == user_id,
+                (database.CraftingJob.request_id == payload.request_id)
+                | (database.CraftingJob.job_id == job_id),
+            ).first()
+            if existing is not None:
+                return {"success": True, "replayed": True, "job": job_payload(existing)}
+            raise CraftingError(409, "Craft request conflicted with another write")
         return {"success": True, "replayed": False, "job": job_payload(job)}
 
 
@@ -596,7 +623,22 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         progress.level = crafting.level_for_xp(int(progress.xp))
         progression = _refresh_unlocks(progress)
         _save_inventory(db, user_id, working_slots, working_storage)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            finished = db.query(database.CraftingJob).filter_by(
+                user_id=user_id, job_id=payload.job_id
+            ).first()
+            if finished is not None and finished.completion_request_id == payload.request_id:
+                return {
+                    "success": True,
+                    "replayed": True,
+                    "job": job_payload(finished),
+                    "progression": progression_payload(db, user_id),
+                    "inventory": inventory_payload(db, user_id),
+                }
+            raise CraftingError(409, "Craft completion conflicted with another write")
         return {
             "success": True,
             "replayed": False,

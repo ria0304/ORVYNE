@@ -11,7 +11,9 @@ in each project's own database. This module only stores coordination metadata.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Generator
 
@@ -32,6 +34,7 @@ engine = create_engine(
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+logger = logging.getLogger(__name__)
 
 Base = declarative_base()
 
@@ -315,6 +318,8 @@ class Account(Base):
     password_hash = Column(String(512), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    token_version = Column(Integer, nullable=False, default=0, server_default=text("0"))
 
 
 class DownstreamLink(Base):
@@ -517,41 +522,81 @@ class CraftingJob(Base):
     __table_args__ = (
         Index("ux_crafting_job_user_job", "user_id", "job_id", unique=True),
         Index("ux_crafting_job_user_request", "user_id", "request_id", unique=True),
+        Index("ux_crafting_job_user_completion_request", "user_id", "completion_request_id", unique=True),
     )
 
 
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False
+_schema_lock = threading.Lock()
 
 
-_ADDITIVE_WORLD_COLUMNS = {
-    "time_of_day": "FLOAT DEFAULT 0.35 NOT NULL",
-    "season": "VARCHAR(16) DEFAULT 'spring' NOT NULL",
-    "wind": "FLOAT DEFAULT 0.25 NOT NULL",
-    "door_states": "TEXT DEFAULT '{}' NOT NULL",
-    "window_states": "TEXT DEFAULT '{}' NOT NULL",
+_ADDITIVE_COLUMNS = {
+    "world_states": {
+        "time_of_day": "FLOAT DEFAULT 0.35 NOT NULL",
+        "season": "VARCHAR(16) DEFAULT 'spring' NOT NULL",
+        "wind": "FLOAT DEFAULT 0.25 NOT NULL",
+        "door_states": "TEXT DEFAULT '{}' NOT NULL",
+        "window_states": "TEXT DEFAULT '{}' NOT NULL",
+    },
+    "accounts": {
+        "is_active": "BOOLEAN DEFAULT 1 NOT NULL",
+        "token_version": "INTEGER DEFAULT 0 NOT NULL",
+    },
 }
 
 
+def _column_definition(table: str, name: str, definition: str) -> str:
+    if table == "world_states" and name in ("door_states", "window_states") and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '{}'::json NOT NULL"
+    return definition
+
+
 def _apply_additive_migrations() -> None:
-    existing = {column["name"] for column in inspect(engine).get_columns("world_states")}
-    for name, definition in _ADDITIVE_WORLD_COLUMNS.items():
-        if name in existing:
+    inspector = inspect(engine)
+    for table, columns in _ADDITIVE_COLUMNS.items():
+        if not inspector.has_table(table):
             continue
-        dialect = engine.dialect.name
-        if name in ("door_states", "window_states") and dialect != "sqlite":
-            definition = "JSON DEFAULT '{}'::json NOT NULL"
-        with engine.begin() as connection:
-            connection.execute(text(f"ALTER TABLE world_states ADD COLUMN {name} {definition}"))
+        existing = {column["name"] for column in inspector.get_columns(table)}
+        for name, definition in columns.items():
+            if name in existing:
+                continue
+            resolved = _column_definition(table, name, definition)
+            with engine.begin() as connection:
+                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {resolved}"))
+            inspector = inspect(engine)
+            existing.add(name)
+
+
+def _ensure_unique_indexes() -> None:
+    inspector = inspect(engine)
+    for table in Base.metadata.sorted_tables:
+        if not inspector.has_table(table.name):
+            continue
+        for index in table.indexes:
+            if not index.unique:
+                continue
+            try:
+                index.create(bind=engine, checkfirst=True)
+            except Exception as exc:
+                logger.warning(
+                    "Could not create unique index %s; existing duplicate rows were preserved: %s",
+                    index.name,
+                    type(exc).__name__,
+                )
 
 
 def init_db() -> None:
     """Initialize the database — create tables and add missing columns safely."""
     global _schema_ready
-    Base.metadata.create_all(bind=engine)
-    _apply_additive_migrations()
-    _schema_ready = True
+    with _schema_lock:
+        if _schema_ready:
+            return
+        Base.metadata.create_all(bind=engine)
+        _apply_additive_migrations()
+        _ensure_unique_indexes()
+        _schema_ready = True
 
 
 def get_db_session() -> Session:

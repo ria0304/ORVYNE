@@ -1,14 +1,22 @@
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from datetime import datetime
 import uuid
 import logging
 from database import get_db
-from auth_utils import hash_password, verify_password, create_access_token, public_user
+from auth_utils import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    public_user,
+    get_current_user,
+    _DUMMY_HASH,
+)
 from schemas import UserRegister, UserLogin
 from rate_limiter import limiter
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = logging.getLogger("uvicorn.error")
+
 
 @router.post("/register")
 @limiter.limit("3/minute")
@@ -23,22 +31,40 @@ async def register(request: Request, response: Response, data: UserRegister):
             (user_id, data.email, data.full_name, data.birthday or '', data.gender or 'Female', data.location or 'Global', hashed, now)
         )
         conn.commit()
-        token = create_access_token(user_id)
         user_row = conn.execute("SELECT * FROM users WHERE user_id = ?", (user_id,)).fetchone()
+        token = create_access_token(user_id, int(dict(user_row).get("token_version") or 0))
         return {"access_token": token, "user": public_user(user_row)}
     except Exception as e:
-        logger.error(f"Registration error: {e}")
+        logger.error("Registration failed for %s: %s", data.email, type(e).__name__)
         raise HTTPException(status_code=400, detail="Registration failed.")
     finally:
         conn.close()
+
 
 @router.post("/login")
 @limiter.limit("5/minute")
 async def login(request: Request, response: Response, credentials: UserLogin):
     conn = get_db()
-    user = conn.execute("SELECT * FROM users WHERE email = ?", (credentials.email,)).fetchone()
-    conn.close()
-    if not user or not verify_password(credentials.password, user['hashed_password']):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
-    token = create_access_token(user['user_id'])
-    return {"access_token": token, "user": public_user(user)}
+    try:
+        user = conn.execute("SELECT * FROM users WHERE email = ?", (credentials.email,)).fetchone()
+        ok = verify_password(credentials.password, user["hashed_password"] if user else _DUMMY_HASH)
+        if not user or not ok:
+            raise HTTPException(status_code=401, detail="Invalid credentials")
+        token = create_access_token(user["user_id"], int(dict(user).get("token_version") or 0))
+        return {"access_token": token, "user": public_user(user)}
+    finally:
+        conn.close()
+
+
+@router.post("/logout")
+async def logout(user=Depends(get_current_user)):
+    conn = get_db()
+    try:
+        conn.execute(
+            "UPDATE users SET token_version = COALESCE(token_version, 0) + 1 WHERE user_id = ?",
+            (user.user_id,),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    return {"success": True}

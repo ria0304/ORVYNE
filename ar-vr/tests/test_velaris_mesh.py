@@ -10,11 +10,13 @@ from fastapi.testclient import TestClient
 
 from app import config
 from app.main import app
+from auth_support import ensure_account
 
 TYPES = ["ring", "necklace", "pendant", "earrings", "bracelet"]
 
 
 def _client(user="mesh-user"):
+    ensure_account(user)
     token = jwt.encode({"sub": user, "exp": int(time.time()) + 600},
                        config.INTEGRATION_JWT_SECRET, algorithm="HS256")
     return TestClient(app, headers={"Authorization": f"Bearer {token}"})

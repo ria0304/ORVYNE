@@ -9,7 +9,16 @@ from PIL import Image, ImageOps
 from auth import get_current_user
 from classification import classify_garment_detail, resolve_category_with_geometry
 from color_detection import detect_dominant_color
-from config import ALLOWED_UPLOAD_CONTENT_TYPES, CUTOUTS_DIR, MAX_UPLOAD_BYTES, UPLOADS_DIR, WARPED_DIR
+from config import (
+    ALLOWED_UPLOAD_CONTENT_TYPES,
+    CUTOUTS_DIR,
+    MAX_IMAGE_DIMENSION,
+    MAX_IMAGE_PIXELS,
+    MAX_UPLOAD_BYTES,
+    MIN_IMAGE_DIMENSION,
+    UPLOADS_DIR,
+    WARPED_DIR,
+)
 from fabric_classification import classify_garment_fabric
 from database import models
 from database.schemas import UploadResult
@@ -25,6 +34,13 @@ _EXT_BY_CONTENT_TYPE = {
     "image/jpeg": ".jpg",
     "image/jpg": ".jpg",
     "image/webp": ".webp",
+}
+
+_FORMATS_BY_CONTENT_TYPE = {
+    "image/png": {"PNG"},
+    "image/jpeg": {"JPEG"},
+    "image/jpg": {"JPEG"},
+    "image/webp": {"WEBP"},
 }
 
 def _crop_to_content(image: Image.Image) -> Image.Image:
@@ -74,22 +90,49 @@ async def upload_garment(
     skip_background_removal: bool = Query(default=False),
     user: models.User = Depends(get_current_user),
 ):
-    if file.content_type not in ALLOWED_UPLOAD_CONTENT_TYPES:
-        raise HTTPException(status_code=400, detail=f"Unsupported content type: {file.content_type}")
+    content_type = (file.content_type or "").split(";", 1)[0].strip().lower()
+    if content_type not in ALLOWED_UPLOAD_CONTENT_TYPES:
+        raise HTTPException(status_code=400, detail="Unsupported content type")
 
-    raw = await file.read()
+    raw = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:
         limit_mb = MAX_UPLOAD_BYTES / (1024 * 1024)
         raise HTTPException(status_code=400, detail=f"File exceeds {limit_mb:.0f}MB limit")
 
-    ext = _EXT_BY_CONTENT_TYPE.get(file.content_type, ".png")
+    try:
+        with Image.open(io.BytesIO(raw)) as probe:
+            image_format = probe.format
+            probe.verify()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
+
+    if image_format not in _FORMATS_BY_CONTENT_TYPE[content_type]:
+        raise HTTPException(status_code=400, detail="Image format does not match content type")
+
+    try:
+        with Image.open(io.BytesIO(raw)) as opened:
+            image = ImageOps.exif_transpose(opened)
+            image.load()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Uploaded file is not a valid image")
+
+    width, height = image.size
+    if (
+        width < MIN_IMAGE_DIMENSION
+        or height < MIN_IMAGE_DIMENSION
+        or width > MAX_IMAGE_DIMENSION
+        or height > MAX_IMAGE_DIMENSION
+        or width * height > MAX_IMAGE_PIXELS
+    ):
+        raise HTTPException(status_code=400, detail="Image dimensions exceed upload limits")
+
+    ext = _EXT_BY_CONTENT_TYPE[content_type]
     stem = secrets.token_hex(16)
     filename = f"{stem}{ext}"
 
     upload_path: Path = UPLOADS_DIR / filename
     upload_path.write_bytes(raw)
 
-    width = height = None
     suggested_category = "accessories"
     suggestion_confidence = 0.2
     suggested_color_hex = None
@@ -101,11 +144,6 @@ async def upload_garment(
     canonical_asset = None
 
     try:
-        image = Image.open(io.BytesIO(raw))
-        # Handle orientation from EXIF
-        image = ImageOps.exif_transpose(image)
-        width, height = image.size
-
         classification_source = raw
         aspect_ratio = None
         top_label = None
@@ -247,7 +285,7 @@ async def upload_garment(
         warped_url=warped_url,
         canonical_asset=canonical_asset,
         filename=filename,
-        content_type=file.content_type,
+        content_type=content_type,
         width=width,
         height=height,
         suggested_category=suggested_category,

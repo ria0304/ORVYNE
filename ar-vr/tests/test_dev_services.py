@@ -85,7 +85,16 @@ def test_default_services_have_stable_ports_and_boundaries():
     assert {spec.port for spec in specs.values()} == {8001, 9001, 5173, 9002, 9003, 9004}
     assert {name for name, spec in specs.items() if spec.required} == {"gateway", "batisse", "frontend"}
     assert {name for name, spec in specs.items() if not spec.required} == {"wya", "tryon", "velaris"}
-    assert all(spec.health_path == "/api/health" for name, spec in specs.items() if name != "frontend")
+    assert all(
+        specs[name].health_path == expected
+        for name, expected in {
+            "gateway": "/api/health",
+            "batisse": "/api/health",
+            "wya": "/health",
+            "tryon": "/api/health",
+            "velaris": "/api/health",
+        }.items()
+    )
 
 
 def test_validate_accepts_documented_environment():

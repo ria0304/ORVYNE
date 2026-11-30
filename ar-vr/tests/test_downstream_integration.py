@@ -12,9 +12,11 @@ from app import config
 from app.main import app, downstream_error
 from app.services.tryon_service import TryOnService
 from app.services.wya_service import WYAService
+from auth_support import ensure_account
 
 
 def _client(user="n12-user"):
+    ensure_account(user)
     token = jwt.encode({"sub": user, "exp": int(time.time()) + 600}, config.INTEGRATION_JWT_SECRET, algorithm="HS256")
     return TestClient(app, headers={"Authorization": f"Bearer {token}"})
 

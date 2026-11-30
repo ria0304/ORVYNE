@@ -4,7 +4,10 @@ test_auth.py
 Tests for POST /api/auth/register and POST /api/auth/login
 """
 
+import jwt
 import pytest
+
+import auth_utils
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -166,41 +169,89 @@ def test_style_dna_is_not_accessible_to_another_user(client, auth_headers, secon
     assert owner.json()["summary"] == "Second user private style"
 
 
+def test_login_wrong_password(client, registered_user):
+    """Wrong password must return 401."""
+    res = client.post("/api/auth/login", json={
+        "email": "ria@wya.com",
+        "password": "WrongPassword!"
+    })
+    assert res.status_code == 401
+    assert "Invalid credentials" in res.json()["detail"]
 
-    def test_login_wrong_password(self, client, registered_user):
-        """Wrong password must return 401."""
-        res = client.post("/api/auth/login", json={
-            "email": "ria@wya.com",
-            "password": "WrongPassword!"
-        })
-        assert res.status_code == 401
-        assert "Invalid credentials" in res.json()["detail"]
 
-    def test_login_nonexistent_user(self, client):
-        """Logging in with an email that was never registered → 401."""
-        res = client.post("/api/auth/login", json={
-            "email": "ghost@wya.com",
-            "password": "NoSuchUser1!"
-        })
-        assert res.status_code == 401
+def test_login_nonexistent_user(client):
+    """Logging in with an email that was never registered → 401."""
+    res = client.post("/api/auth/login", json={
+        "email": "ghost@wya.com",
+        "password": "NoSuchUser1!"
+    })
+    assert res.status_code == 401
 
-    def test_login_missing_email_returns_422(self, client):
-        res = client.post("/api/auth/login", json={"password": "Pass1234!"})
-        assert res.status_code == 422
 
-    def test_login_missing_password_returns_422(self, client):
-        res = client.post("/api/auth/login", json={"email": "ria@wya.com"})
-        assert res.status_code == 422
+def test_login_missing_email_returns_422(client):
+    res = client.post("/api/auth/login", json={"password": "Pass1234!"})
+    assert res.status_code == 422
 
-    def test_login_token_differs_from_registration_token(self, client, registered_user):
-        """
-        Login may return a freshly issued token — it doesn't have to match
-        the one from registration, but it must be a valid non-empty JWT.
-        """
-        res = client.post("/api/auth/login", json={
-            "email": "ria@wya.com",
-            "password": "Test1234!"
-        })
-        token = res.json()["access_token"]
-        assert isinstance(token, str)
-        assert len(token) > 20
+
+def test_login_missing_password_returns_422(client):
+    res = client.post("/api/auth/login", json={"email": "ria@wya.com"})
+    assert res.status_code == 422
+
+
+def test_login_token_differs_from_registration_token(client, registered_user):
+    """Login returns a valid non-empty JWT."""
+    res = client.post("/api/auth/login", json={
+        "email": "ria@wya.com",
+        "password": "Test1234!"
+    })
+    token = res.json()["access_token"]
+    assert isinstance(token, str)
+    assert len(token) > 20
+
+
+def test_email_is_normalised_for_register_and_login(client):
+    created = client.post("/api/auth/register", json={
+        "email": "MiXeD@Example.COM ",
+        "password": "Secure123!",
+        "full_name": "Normalised User",
+    })
+    assert created.status_code == 200
+    assert created.json()["user"]["email"] == "mixed@example.com"
+
+    logged_in = client.post("/api/auth/login", json={
+        "email": " mixed@example.com ",
+        "password": "Secure123!",
+    })
+    assert logged_in.status_code == 200
+
+
+def test_token_without_expiry_is_rejected(client):
+    created = client.post("/api/auth/register", json={
+        "email": "no-exp@example.com",
+        "password": "Secure123!",
+        "full_name": "No Expiry",
+    })
+    user_id = created.json()["user"]["user_id"]
+    token = jwt.encode({"sub": user_id}, auth_utils.get_jwt_secret(), algorithm="HS256")
+    response = client.get("/api/user/profile", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
+
+
+def test_logout_revokes_direct_wya_token(client):
+    created = client.post("/api/auth/register", json={
+        "email": "logout@example.com",
+        "password": "Secure123!",
+        "full_name": "Logout User",
+    })
+    token = created.json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert client.get("/api/user/profile", headers=headers).status_code == 200
+    assert client.post("/api/auth/logout", headers=headers).status_code == 200
+    assert client.get("/api/user/profile", headers=headers).status_code == 401
+
+    relogin = client.post("/api/auth/login", json={
+        "email": "logout@example.com",
+        "password": "Secure123!",
+    })
+    assert relogin.status_code == 200
+    assert client.get("/api/user/profile", headers={"Authorization": f"Bearer {relogin.json()['access_token']}"}).status_code == 200

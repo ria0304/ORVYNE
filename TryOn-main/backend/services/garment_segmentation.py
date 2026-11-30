@@ -340,7 +340,7 @@ def _pose_exclusion_mask(rgb: np.ndarray) -> Tuple[np.ndarray, bool]:
     """
     h, w = rgb.shape[:2]
     empty = np.zeros((h, w), dtype=np.uint8)
-    if mp is None:
+    if mp is None or getattr(mp, "solutions", None) is None:
         return empty, False
 
     pose = mp.solutions.pose.Pose(static_image_mode=True, min_detection_confidence=0.5)

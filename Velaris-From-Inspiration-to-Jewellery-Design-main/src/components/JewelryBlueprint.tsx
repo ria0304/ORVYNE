@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import DOMPurify from 'dompurify';
-import type { DesignPackage, SVGGenerationRequest, MotifData } from '../types';
+import type { DesignPackage, SVGGenerationRequest } from '../types';
 import { ShieldCheck, RefreshCw, Sparkles, AlertCircle } from 'lucide-react';
 
 interface BlueprintProps {
@@ -62,11 +62,6 @@ function BlueprintSkeleton({ progress }: { progress: number }) {
       ))}
     </svg>
   );
-}
-
-// ── Helper to check if motif is animal type ──────────────────────────────────
-function isAnimalMotif(motif: MotifData | undefined | null): boolean {
-  return motif?.type === 'animal';
 }
 
 // ── Main component ─────────────────────────────────────────────────────────────

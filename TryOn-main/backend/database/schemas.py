@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Dict, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 def to_camel(snake: str) -> str:
@@ -118,9 +118,9 @@ class UploadResult(CamelModel):
 # bundled stand-in photo picked by avatar, not anything the user uploads.
 
 class TryOnRequest(CamelModel):
-    avatar: str = "feminine"
-    garment_image_url: str
-    category: str = "top"
+    avatar: str = Field(default="feminine", min_length=1, max_length=64)
+    garment_image_url: str = Field(min_length=1, max_length=1024)
+    category: str = Field(default="top", min_length=1, max_length=64)
 
 
 class TryOnResult(CamelModel):

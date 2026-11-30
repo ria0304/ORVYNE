@@ -7,9 +7,11 @@ logger = logging.getLogger(__name__)
 
 def get_db():
     DB_PATH = os.getenv('DB_PATH', '/app/data/wya.db')
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+    os.makedirs(os.path.dirname(os.path.abspath(DB_PATH)), exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=30, check_same_thread=False)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=30000")
+    conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 def init_db():
@@ -44,6 +46,13 @@ def init_db():
             cursor.execute("ALTER TABLE users ADD COLUMN email_notifications INTEGER DEFAULT 1")
         except Exception as e:
             logger.error(f"Failed to add email_notifications column: {e}")
+
+    if 'token_version' not in columns:
+        logger.info("Migrating database: Adding 'token_version' column to users table.")
+        try:
+            cursor.execute("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 0")
+        except Exception as e:
+            logger.error(f"Failed to add token_version column: {e}")
     
     # ── Style DNA Table (Current Active DNA) ──────────────────────────────────
     cursor.execute('''CREATE TABLE IF NOT EXISTS style_dna (

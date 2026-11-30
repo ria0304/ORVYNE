@@ -20,6 +20,8 @@ load_dotenv()
 APP_NAME = os.getenv("APP_NAME", "ar-vr-integration")
 APP_VERSION = os.getenv("APP_VERSION", "0.1.0")
 DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+SECURITY_HSTS_ENABLED = os.getenv("SECURITY_HSTS_ENABLED", "false").lower() == "true"
+MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(64 * 1024 * 1024)))
 
 # ─── Service URLs (existing projects) ────────────────────────────────────────
 

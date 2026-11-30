@@ -60,3 +60,66 @@ def test_upload_over_size_limit_is_rejected(client, user_headers):
         headers=user_headers,
     )
     assert resp.status_code == 400
+
+
+def test_upload_rejects_mismatched_image_bytes_without_writing(client, user_headers):
+    from config import UPLOADS_DIR
+
+    before = set(UPLOADS_DIR.iterdir())
+    resp = client.post(
+        "/api/uploads/garment?skip_background_removal=true",
+        files={"file": ("garment.png", b"not an image", "image/png")},
+        headers=user_headers,
+    )
+    assert resp.status_code == 400
+    assert set(UPLOADS_DIR.iterdir()) == before
+
+
+def test_upload_rejects_images_over_dimension_limit(client, user_headers, sample_png_bytes, monkeypatch):
+    import routers.uploads as uploads
+
+    monkeypatch.setattr(uploads, "MAX_IMAGE_DIMENSION", 32)
+    resp = client.post(
+        "/api/uploads/garment?skip_background_removal=true",
+        files={"file": ("garment.png", sample_png_bytes, "image/png")},
+        headers=user_headers,
+    )
+    assert resp.status_code == 400
+
+
+def test_static_root_storage_files_are_not_served(client):
+    from config import STORAGE_DIR
+
+    secret = STORAGE_DIR / "secret-test.txt"
+    secret.write_text("not public")
+    try:
+        assert client.get("/static/secret-test.txt").status_code == 404
+    finally:
+        secret.unlink(missing_ok=True)
+
+
+def test_tryon_rejects_external_garment_url(client, user_headers):
+    resp = client.post(
+        "/api/tryon",
+        json={"garmentImageUrl": "https://example.test/static/uploads/garment.png"},
+        headers=user_headers,
+    )
+    assert resp.status_code == 400
+
+
+def test_tryon_rejects_traversal_garment_url(client, user_headers):
+    resp = client.post(
+        "/api/tryon",
+        json={"garmentImageUrl": "/static/uploads/../../tryon.db"},
+        headers=user_headers,
+    )
+    assert resp.status_code == 400
+
+
+def test_tryon_rejects_blank_garment_url(client, user_headers):
+    resp = client.post(
+        "/api/tryon",
+        json={"garmentImageUrl": ""},
+        headers=user_headers,
+    )
+    assert resp.status_code == 422 or resp.status_code == 400

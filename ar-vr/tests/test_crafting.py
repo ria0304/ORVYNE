@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app import auth, config, crafting_service, database, main
 from app.main import app
+from auth_support import ensure_account
 
 
 @pytest.fixture
@@ -34,6 +35,7 @@ def isolated_client(tmp_path, monkeypatch):
 
 
 def headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 
@@ -229,6 +231,59 @@ def test_concurrent_duplicate_collection_applies_once(isolated_client):
     assert state["progression"]["resources_collected"] == 2
     assert state["inventory"]["slots"][0]["quantity"] == 2
     assert sum(1 for node in state["nodes"] if node["generation"] == 1) == 1
+
+
+def test_concurrent_duplicate_craft_start_applies_once(isolated_client):
+    client = isolated_client
+    user = "concurrent-crafter"
+    place_player(client, user)
+    seed_progression(client, user, "concurrent-crafter")
+    sync_stations(
+        client,
+        user,
+        [
+            {
+                "station_id": "concurrent-workbench",
+                "station": "workbench",
+                "room_id": "kitchen",
+                "position_x": 0,
+                "position_y": 0,
+                "position_z": 0,
+            }
+        ],
+    )
+    saved = client.put(
+        "/api/inventory/state",
+        headers=headers(user),
+        json={
+            "slots": [
+                {"id": "resource-wood", "quantity": 6, "source": "gathered"},
+                {"id": "resource-fabric", "quantity": 5, "source": "gathered"},
+            ],
+            "storage": [],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+
+    body = {
+        "recipe_id": "woven-rug",
+        "station_id": "concurrent-workbench",
+        "request_id": "concurrent-craft",
+    }
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        responses = list(
+            pool.map(
+                lambda _: client.post("/api/crafting/craft", headers=headers(user), json=body),
+                range(2),
+            )
+        )
+
+    assert all(response.status_code == 200 for response in responses), [response.text for response in responses]
+    assert responses[0].json()["job"]["job_id"] == responses[1].json()["job"]["job_id"]
+    state = client.get("/api/crafting/state", headers=headers(user)).json()
+    assert len(state["jobs"]) == 1
+    slots = {entry["id"]: entry["quantity"] for entry in state["inventory"]["slots"] if entry}
+    assert slots == {"resource-wood": 4, "resource-fabric": 2}
 
 
 def test_crafting_consumes_inputs_completes_refunds_and_is_idempotent(isolated_client):

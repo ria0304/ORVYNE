@@ -1,6 +1,8 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
 from typing import Any, Optional
 import httpx
 import os
@@ -11,20 +13,51 @@ app = FastAPI(title="Luna API", version="1.0.0", root_path="/luna-api")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=os.getenv("ALLOWED_ORIGINS", "*").split(","),
+    allow_origins=[origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if origin.strip()],
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
 )
 
-WYA_API_URL = os.getenv("WYA_API_URL", "http://localhost:8000")
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    for name, value in {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cross-Origin-Opener-Policy": "same-origin",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+    }.items():
+        response.headers.setdefault(name, value)
+    return response
+
+
+WYA_API_URL = os.getenv("WYA_API_URL", "http://localhost:8000").rstrip("/")
+if not WYA_API_URL.endswith("/api"):
+    WYA_API_URL += "/api"
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
+    errors = []
+    for error in exc.errors():
+        errors.append({
+            "loc": error.get("loc", []),
+            "msg": error.get("msg", ""),
+            "type": error.get("type", ""),
+        })
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 # ---------- Models ----------
 
 class ChatRequest(BaseModel):
-    message: str
-    token: str
+    message: str = Field(min_length=1, max_length=2000)
+    token: Optional[str] = None
 
 class ChatResponse(BaseModel):
     reply: str
@@ -67,6 +100,31 @@ async def call_wya(method: str, path: str, token: str, **kwargs) -> Any:
             raise HTTPException(status_code=503, detail="WYA backend unreachable")
 
 
+def _request_token(request: Request, body_token: Optional[str]) -> str:
+    header = request.headers.get("authorization", "")
+    token = None
+    if header.lower().startswith("bearer "):
+        token = header[7:].strip()
+    if not token:
+        token = body_token
+    if not token or token in ("null", "undefined"):
+        raise HTTPException(status_code=401, detail="Invalid or missing credentials")
+    return token
+
+
+async def authenticate(token: str) -> str:
+    try:
+        profile = await call_wya("GET", "/user/profile", token)
+    except HTTPException as exc:
+        if exc.status_code in (401, 403):
+            raise HTTPException(status_code=401, detail="Invalid or missing credentials") from None
+        raise
+    user_id = profile.get("user_id") if isinstance(profile, dict) else None
+    if not user_id:
+        raise HTTPException(status_code=401, detail="Invalid or missing credentials")
+    return str(user_id)
+
+
 # ---------- Routes ----------
 
 @app.get("/health")
@@ -92,27 +150,27 @@ async def login(body: LoginRequest):
 
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(body: ChatRequest):
-    if not body.token or body.token in ("null", "undefined"):
-        raise HTTPException(status_code=401, detail="Invalid or missing credentials")
+async def chat(request: Request, body: ChatRequest):
+    token = _request_token(request, body.token)
+    await authenticate(token)
 
     intent = classify_intent(body.message)
 
     if intent == "outfit_suggestion":
-        data = await call_wya("POST", "/outfits/generate", body.token, json={"prompt": body.message})
+        data = await call_wya("POST", "/outfits/generate", token, json={"prompt": body.message})
         reply = format_outfits(data)
 
     elif intent == "wardrobe_search":
         query = extract_search_query(body.message)
-        data = await call_wya("GET", "/wardrobe/search", body.token, params={"q": query})
+        data = await call_wya("GET", "/wardrobe/search", token, params={"q": query})
         reply = format_wardrobe(data)
 
     elif intent == "gap_analysis":
-        data = await call_wya("GET", "/wardrobe/gaps", body.token)
+        data = await call_wya("GET", "/wardrobe/gaps", token)
         reply = format_gaps(data)
 
     elif intent == "style_explanation":
-        data = await call_wya("GET", "/style/profile", body.token)
+        data = await call_wya("GET", "/style/profile", token)
         reply = format_style(data)
 
     else:
@@ -121,7 +179,7 @@ async def chat(body: ChatRequest):
             data = None
             reply = instant
         else:
-            data = await call_wya("GET", "/wardrobe", body.token)
+            data = await call_wya("GET", "/wardrobe", token)
             items = data if isinstance(data, list) else data.get("items", [])
             reply = await get_llm_reply(body.message, items)
 

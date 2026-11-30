@@ -7,6 +7,8 @@ the mannequin's avatar setting (to pick which bundled stand-in photo to
 dress) and the garment image that's already equipped in the outfit builder.
 """
 import io
+import re
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from PIL import Image
@@ -18,6 +20,8 @@ from database.schemas import TryOnRequest, TryOnResult, TryOnStatus
 from services.tryon_service import TryOnNotReadyError, generate_tryon, pipeline_status
 
 router = APIRouter(prefix="/api/tryon", tags=["tryon"])
+
+_SAFE_FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*(?:\.[A-Za-z0-9]+)?$")
 
 # Mirrors the mannequin's own top/dress → upper-body garment convention.
 _CATEGORY_TO_CLOTH_TYPE = {
@@ -69,12 +73,29 @@ async def _load_local_or_remote(url: str) -> bytes:
         "/static/uploads/": UPLOADS_DIR,
         "/static/warped/": WARPED_DIR,
     }
+    parsed = urlsplit(url)
+    if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+        raise HTTPException(status_code=400, detail="Unrecognized garment image URL")
+
     for prefix, directory in static_map.items():
-        if prefix in url:
-            filename = url.split(prefix, 1)[1]
-            path = directory / filename
-            if not path.exists():
-                raise HTTPException(status_code=404, detail="Garment image not found")
-            return path.read_bytes()
+        if not parsed.path.startswith(prefix):
+            continue
+        filename = parsed.path[len(prefix):]
+        if (
+            not filename
+            or "/" in filename
+            or "\\" in filename
+            or ".." in filename
+            or "%" in filename
+            or not _SAFE_FILENAME.fullmatch(filename)
+        ):
+            raise HTTPException(status_code=400, detail="Unrecognized garment image URL")
+        root = directory.resolve()
+        path = (root / filename).resolve()
+        if root not in path.parents:
+            raise HTTPException(status_code=400, detail="Unrecognized garment image URL")
+        if not path.is_file():
+            raise HTTPException(status_code=404, detail="Garment image not found")
+        return path.read_bytes()
 
     raise HTTPException(status_code=400, detail="Unrecognized garment image URL")

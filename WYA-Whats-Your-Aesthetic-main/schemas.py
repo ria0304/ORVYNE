@@ -1,24 +1,42 @@
 # schemas.py
 # Pydantic models for request body validation.
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any
 
 
 # ====================== AUTH ======================
 
 class UserRegister(BaseModel):
-    email: str
-    password: str
-    full_name: str
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str = Field(min_length=1, max_length=255)
     birthday: Optional[str] = None
     gender: Optional[str] = "Female"
     location: Optional[str] = "Global"
 
+    @field_validator("email")
+    @classmethod
+    def normalise_email(cls, value: str) -> str:
+        email = value.strip().lower()
+        if email.count("@") != 1 or not email.split("@", 1)[0] or "." not in email.split("@", 1)[1]:
+            raise ValueError("A valid email address is required")
+        return email
+
+    @field_validator("full_name")
+    @classmethod
+    def normalise_name(cls, value: str) -> str:
+        return value.strip()
+
 
 class UserLogin(BaseModel):
-    email: str
-    password: str
+    email: str = Field(min_length=3, max_length=255)
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalise_email(cls, value: str) -> str:
+        return value.strip().lower()
 
 
 # ====================== WARDROBE ======================

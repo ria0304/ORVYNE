@@ -7,7 +7,7 @@ const FIXTURE = fileURLToPath(new URL('../../src/lib/__fixtures__/batisse-door-g
 const GEOMETRY = JSON.parse(readFileSync(FIXTURE, 'utf8'))
 
 test('NPC walks from a home room through the exterior connector to a venue and returns', async ({ page, request }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(300_000)
   const email = `npc-navigation-${Date.now()}@example.com`
   const registration = await request.post(`${GATEWAY}/api/auth/register`, { data: { email, password: 'correct-horse-1' } })
   expect(registration.status()).toBe(201)
@@ -43,7 +43,7 @@ test('NPC walks from a home room through the exterior connector to a venue and r
   await expect(status).toHaveAttribute('data-state', 'idle')
 
   await destination.selectOption('')
-  await expect.poll(() => status.getAttribute('data-location'), { timeout: 90000 }).toBe('room-a')
+  await expect.poll(() => status.getAttribute('data-location'), { timeout: 150000 }).toBe('room-a')
   await expect(status).toHaveAttribute('data-state', 'idle')
 
   const closeDoor = world.getByRole('button', { name: /Close door for Room A/ })

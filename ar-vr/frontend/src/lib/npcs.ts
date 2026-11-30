@@ -75,6 +75,16 @@ interface NpcEntry {
 
 const NPC_RADIUS = 0.25
 
+function sameColliders(a: readonly WallCollider[] | undefined, b: readonly WallCollider[] | undefined) {
+  if (a === b) return true
+  if (!a || !b || a.length !== b.length) return false
+  for (let i = 0; i < a.length; i++) {
+    const left = a[i], right = b[i]
+    if (left.ax !== right.ax || left.az !== right.az || left.bx !== right.bx || left.bz !== right.bz || left.r !== right.r) return false
+  }
+  return true
+}
+
 /** Plan a doorway-aware path across rooms using walkable portals. */
 function planRoomDoorwayPath(
   start: { x: number; z: number },
@@ -334,7 +344,7 @@ export function createNpcLayer(
     nextDistrict: DistrictNavigation | undefined = activeContext.district,
   ) => {
     const previousContext = activeContext
-    const topologyChanged = nextColliders !== previousContext.colliders || nextRooms !== previousContext.rooms
+    const topologyChanged = !sameColliders(nextColliders, previousContext.colliders) || nextRooms !== previousContext.rooms
       || nextPortals !== previousContext.portals || nextDoorStates !== previousContext.doorStates
       || nextDistrict !== previousContext.district
     activeContext = { colliders: nextColliders, rooms: nextRooms, portals: nextPortals, doorStates: nextDoorStates, district: nextDistrict }

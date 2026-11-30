@@ -201,6 +201,8 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 - **Destinations and state:** the World overview offers a session-local venue destination selector. Existing hourly room schedules remain the default; destination choices and per-frame positions are not persisted. Door/topology/collider changes trigger a new route plan. Dialogue and per-user conversation/presence persistence remain on the existing backend path.
 - **Known limitations:** no NPC-to-NPC avoidance; furniture can block a planned line and leave an NPC safely blocked until topology changes; the synthetic exterior doorway is always geometrically open (saved room door state controls whether NPCs may use it); district movement is ground-plane only; venue destinations and manual overrides are not persisted. This is deterministic scheduled navigation, not full autonomy.
 
+N36.1 verification in this checkout: `npm run typecheck` passed; `npm test` passed (24 files, 113 tests); `npm run build` passed with the existing large-chunk warning; Chrome Playwright `tests/e2e/npc-navigation.spec.ts --workers=1 --retries=0` passed (1 test, 2.9 minutes), visibly exercising home exit, WYA entry, return home and closed-door blocking. The exact backend pytest command did not complete: the account-validation `TestClient` request stalled in the installed httpx2/Starlette test-client bridge (async portal remained idle); this is an environment/test-client stall, not a passing result. The full Playwright suite was not run in this continuation.
+
 Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 
 ## Persistence

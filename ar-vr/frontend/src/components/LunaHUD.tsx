@@ -1,4 +1,5 @@
 import type { LunaState } from '../lib/luna'
+import type { Commission } from '../lib/commissions'
 
 const Indicator = ({
   label, color, value, icon,
@@ -37,11 +38,12 @@ const BatteryBar = ({ level }: { level: number }) => {
   )
 }
 
-export function LunaHUD({ luna, feedback, busy = false, onCommand }: {
+export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission }: {
   luna: LunaState | null
   feedback?: string
   busy?: boolean
   onCommand?: (command: string) => void
+  activeCommission?: Commission | null
 }) {
   if (!luna) return null
 
@@ -109,6 +111,15 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand }: {
         margin: 0, maxWidth: '100%', fontSize: '0.7rem', color: '#cbd5e1',
         background: 'rgba(15,23,42,0.9)', border: '1px solid #334155', borderRadius: 8, padding: '4px 8px',
       }}>{feedback}</p>}
+      {activeCommission && (
+        <div role="status" aria-label="Luna commission" style={{
+          fontSize: '0.68rem', color: activeCommission.status === 'ready' ? '#a7f3d0' : '#cbd5e1',
+          background: 'rgba(15,23,42,0.9)', border: `1px solid ${activeCommission.status === 'ready' ? '#34d399' : '#3b82f6'}`,
+          borderRadius: 8, padding: '4px 8px',
+        }}>
+          <strong>{activeCommission.title}</strong> · {activeCommission.status === 'ready' ? 'Ready to claim in World (O)' : activeCommission.prompt}
+        </div>
+      )}
     </div>
   )
 }

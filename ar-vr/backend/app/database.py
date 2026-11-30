@@ -527,6 +527,87 @@ class CraftingJob(Base):
     )
 
 
+class MasteryProgress(Base):
+    """Unified five-pillar Lifestyle Mastery state for one ORVYNE user."""
+
+    __tablename__ = "mastery_progress"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    global_xp = Column(Integer, nullable=False, default=0)
+    global_level = Column(Integer, nullable=False, default=1)
+    active_title = Column(String(64), nullable=False, default="Newcomer")
+    unlocked_titles = Column(JSON, nullable=False, default=list)
+    unlocked_blueprints = Column(JSON, nullable=False, default=list)
+    unlocked_cosmetics = Column(JSON, nullable=False, default=list)
+    pillar_xp = Column(JSON, nullable=False, default=dict)
+    pillar_levels = Column(JSON, nullable=False, default=dict)
+    milestones_claimed = Column(JSON, nullable=False, default=list)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ProgressionEvent(Base):
+    """Idempotent XP ledger preventing duplicate progression awards."""
+
+    __tablename__ = "progression_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    dedupe_key = Column(String(160), nullable=False)
+    pillar = Column(String(32), nullable=False)
+    xp_awarded = Column(Integer, nullable=False, default=0)
+    source_kind = Column(String(64), nullable=False)
+    detail = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_progression_event_user_dedupe", "user_id", "dedupe_key", unique=True),)
+
+
+class RoomHarmonyState(Base):
+    """Server-computed Room Harmony score and tier per user and room."""
+
+    __tablename__ = "room_harmony_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    room_id = Column(String(120), nullable=False)
+    room_function = Column(String(64), nullable=False, default="other")
+    score = Column(Integer, nullable=False, default=0)
+    tier = Column(Integer, nullable=False, default=0)
+    breakdown = Column(JSON, nullable=False, default=dict)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_room_harmony_user_room", "user_id", "room_id", unique=True),)
+
+
+class Commission(Base):
+    """Optional contextual Luna and NPC commissions per ORVYNE user."""
+
+    __tablename__ = "commissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    commission_id = Column(String(120), nullable=False)
+    giver_kind = Column(String(16), nullable=False)
+    giver_id = Column(String(80), nullable=False)
+    template_id = Column(String(80), nullable=False)
+    title = Column(String(120), nullable=False)
+    prompt = Column(String(400), nullable=False)
+    requirements = Column(JSON, nullable=False, default=dict)
+    rewards = Column(JSON, nullable=False, default=dict)
+    status = Column(String(24), nullable=False, default="offered")
+    mode = Column(String(24), nullable=False, default="offline_safe")
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    claimed_at = Column(DateTime(timezone=True), nullable=True)
+    claim_request_id = Column(String(120), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_commission_user_id", "user_id", "commission_id", unique=True),
+        Index("ux_commission_user_claim_req", "user_id", "claim_request_id", unique=True),
+    )
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False

@@ -15,15 +15,35 @@ import type { PlayerState } from '../lib/player'
 import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } from '../lib/roomFunctions'
 import { nearestCraftingStation, nearestResourceNode, resourceLabel, type CraftingStation, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
+import { formatCommissionReward, type Commission } from '../lib/commissions'
+import { harmonyBadge, harmonyForRoom, type WorldHarmonyState } from '../lib/harmony'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
 import type { NpcDialogueEntry, NpcPresence } from '../lib/npcs'
 
 export type WorldSeason = 'spring' | 'summer' | 'autumn' | 'winter'
 
+export interface MasteryPillar {
+  xp: number
+  level: number
+  next_level_xp: number
+}
+
+export interface MasteryState {
+  global_xp: number
+  global_level: number
+  next_level_xp: number
+  active_title: string
+  unlocked_titles: string[]
+  unlocked_cosmetics: string[]
+  unlocked_blueprints: string[]
+  pillars: Record<string, MasteryPillar>
+}
+
 export interface IdentityProgress {
   counts: Record<string, number>
   achievements: Array<{ id: string; label: string; unlocked: boolean }>
+  mastery?: MasteryState
   activity: Array<{ kind: string; detail: Record<string, unknown>; created_at: string | null }>
 }
 
@@ -475,7 +495,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
 }
 
 /** O: room functions, exploration progress and world simulation. */
-export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onClose, blocked }: {
+export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, harmony, commissions, onSelectTitle, onAcceptCommission, onClaimCommission, onDismissCommission, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onClose, blocked }: {
   rooms: HudRoom[]
   currentRoomId?: string | null
   visitedRooms: readonly string[]
@@ -490,6 +510,12 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   npcs: readonly NpcOverviewItem[]
   npcDialogue: string | null
   identityProgress: IdentityProgress | null
+  harmony?: WorldHarmonyState | null
+  commissions?: readonly Commission[]
+  onSelectTitle?: (title: string) => void
+  onAcceptCommission?: (commissionId: string) => void
+  onClaimCommission?: (commissionId: string) => void
+  onDismissCommission?: (commissionId: string) => void
   onAssignFunction: (roomId: string, fn: string | null) => void
   onWeather: (weather: Weather) => void
   onSeason: (season: WorldSeason) => void
@@ -614,30 +640,97 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
                 </span>
               ))}
             </div>
+            {identityProgress.mastery && (
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#0b1220', border: '1px solid #1e293b' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ fontSize: '0.82rem' }}>
+                    Lifestyle Mastery · Lv {identityProgress.mastery.global_level} ({identityProgress.mastery.global_xp} XP)
+                  </strong>
+                  {onSelectTitle && identityProgress.mastery.unlocked_titles.length > 0 && (
+                    <select aria-label="Active mastery title" value={identityProgress.mastery.active_title}
+                      onChange={e => onSelectTitle(e.target.value)}
+                      style={{ padding: '0.25rem 0.5rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff', fontSize: '0.74rem' }}>
+                      {identityProgress.mastery.unlocked_titles.map(title => (
+                        <option key={title} value={title}>{title}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 6, marginTop: 8 }}>
+                  {Object.entries(identityProgress.mastery.pillars).map(([pillar, stats]) => (
+                    <div key={pillar} style={{ padding: '0.35rem 0.5rem', borderRadius: 6, background: '#0f172a', border: '1px solid #1e293b', fontSize: '0.72rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span style={{ textTransform: 'capitalize' }}>{pillar}</span>
+                        <span>Lv {stats.level}</span>
+                      </div>
+                      <div style={{ color: '#94a3b8', fontSize: '0.68rem' }}>{stats.xp}/{stats.next_level_xp} XP</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </>
         )}
       </section>
+      {commissions && commissions.length > 0 && (
+        <section aria-label="Commissions" style={{ marginTop: 12 }}>
+          <strong>Luna & Inhabitant Commissions</strong>
+          <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
+            {commissions.map(item => (
+              <div key={item.commission_id} style={{ padding: 8, borderRadius: 8, background: '#0b1220', border: '1px solid #1e293b', fontSize: '0.76rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                  <span><strong>{item.title}</strong> · {item.giver_id}</span>
+                  <span style={{ color: item.status === 'ready' ? '#34d399' : '#94a3b8' }}>{item.status}</span>
+                </div>
+                <div style={{ color: '#cbd5e1', marginTop: 4 }}>{item.prompt}</div>
+                <div style={{ color: '#94a3b8', fontSize: '0.7rem', marginTop: 4 }}>{formatCommissionReward(item.rewards)}</div>
+                <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
+                  {item.status === 'offered' && onAcceptCommission && (
+                    <button style={btn(true)} onClick={() => onAcceptCommission(item.commission_id)}>Accept</button>
+                  )}
+                  {item.status === 'ready' && onClaimCommission && (
+                    <button style={btn(true)} onClick={() => onClaimCommission(item.commission_id)}>Claim reward</button>
+                  )}
+                  {(item.status === 'offered' || item.status === 'active') && onDismissCommission && (
+                    <button style={btn(false)} onClick={() => onDismissCommission(item.commission_id)}>Dismiss</button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <section aria-label="Room functions" style={{ marginTop: 12 }}>
         <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>
           Saved functions replace the geometry-derived room label and guide generated furniture.
+          {harmony ? ` Home Harmony avg: ${harmony.home_harmony_avg}/100.` : ''}
         </div>
         <div style={{ display: 'grid', gap: 6 }}>
-          {rooms.map((room, i) => (
-            <div key={room.room_id} role="group" aria-label={`Room function for ${roomLabel(room, i)}`}
-              style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid #1e293b' }}>
-              <span>
-                {functionIcon(room.room_function)} {roomLabel(room, i)}
-                {isRoomDiscovered(visitedRooms, room.room_id, currentRoomId) ? '' : ' · undiscovered'}
-              </span>
-              <select aria-label={`Room function for ${roomLabel(room, i)}`} value={normalizeFunction(assignments[room.room_id] ?? room.room_function)}
-                onChange={e => onAssignFunction(room.room_id, e.target.value || null)}
-                style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
-                <option value="">Unassigned</option>
-                {ROOM_FUNCTIONS.map(option => <option key={option.id} value={option.id}>{option.icon} {option.label}</option>)}
-              </select>
-              <button style={btn(false)} onClick={() => onAssignFunction(room.room_id, null)}>Clear</button>
-            </div>
-          ))}
+          {rooms.map((room, i) => {
+            const roomHarmony = harmonyForRoom(harmony, room.room_id)
+            const badge = roomHarmony ? harmonyBadge(roomHarmony.tier) : null
+            return (
+              <div key={room.room_id} role="group" aria-label={`Room function for ${roomLabel(room, i)}`}
+                style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid #1e293b' }}>
+                <span>
+                  {functionIcon(room.room_function)} {roomLabel(room, i)}
+                  {isRoomDiscovered(visitedRooms, room.room_id, currentRoomId) ? '' : ' · undiscovered'}
+                  {badge && roomHarmony && (
+                    <span style={{ marginLeft: 8, padding: '0.1rem 0.4rem', borderRadius: 999, fontSize: '0.68rem', border: `1px solid ${badge.color}`, color: badge.color }}>
+                      {badge.label} ({roomHarmony.score})
+                    </span>
+                  )}
+                </span>
+                <select aria-label={`Room function for ${roomLabel(room, i)}`} value={normalizeFunction(assignments[room.room_id] ?? room.room_function)}
+                  onChange={e => onAssignFunction(room.room_id, e.target.value || null)}
+                  style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+                  <option value="">Unassigned</option>
+                  {ROOM_FUNCTIONS.map(option => <option key={option.id} value={option.id}>{option.icon} {option.label}</option>)}
+                </select>
+                <button style={btn(false)} onClick={() => onAssignFunction(room.room_id, null)}>Clear</button>
+              </div>
+            )
+          })}
           {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home from a floor plan to assign rooms.</p>}
         </div>
       </section>

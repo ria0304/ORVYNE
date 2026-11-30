@@ -397,7 +397,40 @@ CollectionFurnitureType = Literal[
     "sofa", "coffee table", "bed", "nightstand", "counter", "vanity", "wardrobe",
     "fitting-room", "lamp", "plant", "rug", "table", "painting", "display case",
     "workbench", "decorative workshop",
+    "outfit mannequin", "atelier pedestal", "atrium planter", "framed memory", "luna dock",
 ]
+
+
+class TitleUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(min_length=1, max_length=64)
+
+
+class HarmonyRoomInput(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    room_id: str = Field(min_length=1, max_length=120)
+    room_function: Optional[str] = Field(default=None, max_length=64)
+
+
+class HarmonyRecomputeBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    rooms: list[HarmonyRoomInput] = Field(default_factory=list, max_length=100)
+
+
+class CommissionClaimBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    request_id: str = Field(min_length=8, max_length=120)
+
+    @field_validator("request_id")
+    @classmethod
+    def _valid_request_id(cls, value: str) -> str:
+        if not value.replace("-", "").replace("_", "").isalnum():
+            raise ValueError("request_id must contain only letters, numbers, hyphens and underscores")
+        return value
 
 
 class ResourceNodeSyncItem(BaseModel):

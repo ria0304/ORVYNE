@@ -11,7 +11,7 @@ from typing import Any, Iterable
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import crafting, database
+from . import crafting, database, progression_service
 
 MAX_WORLD_INTERACTION_DISTANCE = 4.0
 MAX_COLLECTION_REQUESTS_PER_MINUTE = 60
@@ -94,9 +94,32 @@ def get_or_create_progress(db: Session, user_id: str) -> database.CraftingProgre
     return row
 
 
-def _refresh_unlocks(row: database.CraftingProgress) -> dict[str, Any]:
+def _cross_app_counts(db: Session, user_id: str) -> dict[str, Any]:
+    saved_looks = db.query(database.OutfitSaves).filter_by(user_id=user_id).count()
+    captures = db.query(database.Captures).filter_by(user_id=user_id).count()
+    velaris_meshes = (
+        db.query(database.ProgressionEvent)
+        .filter_by(user_id=user_id, source_kind="velaris_mesh_generated")
+        .count()
+    )
+    mastery = db.query(database.MasteryProgress).filter_by(user_id=user_id).first()
+    blueprints = list(mastery.unlocked_blueprints or []) if mastery else []
+    return {
+        "saved_looks": saved_looks,
+        "captures": captures,
+        "velaris_meshes": velaris_meshes,
+        "mastery_blueprints": blueprints,
+    }
+
+
+def _refresh_unlocks(row: database.CraftingProgress, db: Session | None = None) -> dict[str, Any]:
     progression = _progression_dict(row)
     discovered = set(progression["recipes_discovered"])
+    if db is not None:
+        extra = _cross_app_counts(db, row.user_id)
+        discovered.update(str(item) for item in extra.pop("mastery_blueprints", []))
+        progression.update(extra)
+    progression["recipes_discovered"] = sorted(discovered)
     discovered.update(crafting.unlocked_recipe_ids(progression))
     row.recipes_discovered = sorted(discovered)
     progression["recipes_discovered"] = row.recipes_discovered
@@ -105,7 +128,7 @@ def _refresh_unlocks(row: database.CraftingProgress) -> dict[str, Any]:
 
 def progression_payload(db: Session, user_id: str) -> dict[str, Any]:
     row = get_or_create_progress(db, user_id)
-    progression = _refresh_unlocks(row)
+    progression = _refresh_unlocks(row, db=db)
     db.commit()
     return progression
 
@@ -483,7 +506,15 @@ def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         progress.resources_collected = int(progress.resources_collected or 0) + added
         progress.xp = int(progress.xp or 0) + added
         progress.level = crafting.level_for_xp(int(progress.xp))
-        progression = _refresh_unlocks(progress)
+        progression = _refresh_unlocks(progress, db=db)
+        progression_service.emit_world_event(
+            db,
+            user_id,
+            "resource_collected",
+            detail={"resource_id": definition.id, "quantity": added},
+            dedupe_key=f"resource_collected:{payload.request_id}",
+            xp_override=added,
+        )
         _save_inventory(db, user_id, slots, storage)
         try:
             db.commit()
@@ -518,7 +549,7 @@ def start_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         if recipe is None:
             raise CraftingError(422, "Unknown recipe")
         progress = get_or_create_progress(db, user_id)
-        progression = _refresh_unlocks(progress)
+        progression = _refresh_unlocks(progress, db=db)
         if not crafting.is_unlocked(recipe, progression):
             raise CraftingError(409, "Recipe is still locked")
         active_jobs = db.query(database.CraftingJob).filter_by(user_id=user_id, status="running").count()
@@ -621,7 +652,15 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
         progress.items_crafted = int(progress.items_crafted or 0) + 1
         progress.xp = int(progress.xp or 0) + reward
         progress.level = crafting.level_for_xp(int(progress.xp))
-        progression = _refresh_unlocks(progress)
+        progression = _refresh_unlocks(progress, db=db)
+        progression_service.emit_world_event(
+            db,
+            user_id,
+            "item_crafted",
+            detail={"recipe_id": job.recipe_id, "item_id": item_id},
+            dedupe_key=f"item_crafted:{job.job_id}",
+            xp_override=reward,
+        )
         _save_inventory(db, user_id, working_slots, working_storage)
         try:
             db.commit()

@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
+import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { createNpcLayer, type NpcLayer, type NpcPresence } from '../lib/npcs'
 import type { AvatarProps } from './AvatarCustomisation'
@@ -211,6 +213,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const env = createEnvironment()
     scene.add(env.group)
     scene.add(model)
+
+    const lampPool = Array.from({ length: 4 }, () => {
+      const light = new THREE.PointLight(0xffd28a, 0, 7, 1.5)
+      light.visible = false
+      scene.add(light)
+      return light
+    })
 
     const group = new THREE.Group()
     furnitureGroup.current = group
@@ -590,7 +599,46 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
 
       luna.setExpression(p.lunaState?.currentExpression ?? p.lunaExpression)
-      if (p.lunaFollowing) luna.follow(player, dt, elapsed)
+      const dock = p.furniture.find(item => item.type === 'luna dock')
+      if (p.lunaFollowing) {
+        luna.follow(player, dt, elapsed)
+      } else if (dock) {
+        const dx = dock.mesh.position.x - luna.mesh.position.x
+        const dz = dock.mesh.position.z - luna.mesh.position.z
+        const dist = Math.hypot(dx, dz)
+        if (dist > 0.15) {
+          const step = Math.min(dist, dt * 1.4)
+          luna.mesh.position.x += (dx / dist) * step
+          luna.mesh.position.z += (dz / dist) * step
+        } else {
+          luna.setBattery(Math.min(100, luna.getBattery() + dt * 2))
+        }
+      }
+
+      // Warm interior lamp glow based on time of day & weather
+      const period = worldPeriod(timeOfDay)
+      const warmth = period === 'night' || period === 'evening' || p.weather === 'rain' ? 1.15 : 0.25
+      const lampTintHex: Record<string, number> = {
+        amber: 0xffc278,
+        rose: 0xf9a8d4,
+        cool: 0x93c5fd,
+        emerald: 0x6ee7b7,
+      }
+      const lamps = p.furniture.filter(item => item.type === 'lamp')
+      for (let i = 0; i < lampPool.length; i++) {
+        const light = lampPool[i]
+        const lamp = lamps[i]
+        if (!lamp) {
+          light.visible = false
+          continue
+        }
+        const tintKey = String(lamp.worldState?.tint ?? 'amber')
+        const tint = lampTintHex[tintKey] ?? 0xffc278
+        light.color.setHex(tint)
+        light.position.set(lamp.mesh.position.x, lamp.mesh.position.y + 0.75, lamp.mesh.position.z)
+        light.intensity = warmth
+        light.visible = true
+      }
       const speechText = p.lunaState?.speechText ?? ''
       const speechActive = p.lunaState?.speechActive ?? false
       if ((speechText && speechText !== lastSpeechText) || (speechActive && !lastSpeechActive)) luna.doReaction()
@@ -773,10 +821,59 @@ export function ThreeViewer(props: ThreeViewerProps) {
   useEffect(() => {
     for (const f of furniture) {
       const m = f.mesh.material as THREE.MeshStandardMaterial
-      m.emissive.setHex(f.id === selectedFurnitureId ? 0x3b82f6 : 0x000000)
-      m.emissiveIntensity = f.id === selectedFurnitureId ? 0.6 : 0
+      if (f.id === selectedFurnitureId) {
+        m.emissive.setHex(0x3b82f6)
+        m.emissiveIntensity = 0.6
+      } else if (f.type === 'lamp') {
+        m.emissive.setHex(0xffb74d)
+        m.emissiveIntensity = 0.35
+      } else {
+        m.emissive.setHex(0x000000)
+        m.emissiveIntensity = 0
+      }
     }
   }, [furniture, selectedFurnitureId])
+
+  // Load saved gallery capture textures onto framed memory furniture.
+  useEffect(() => {
+    const frames = furniture.filter(
+      item => item.type === 'framed memory' && typeof item.worldState?.capture_id === 'string' && item.worldState.capture_id,
+    )
+    if (!frames.length) return
+    let alive = true
+    const textures: THREE.Texture[] = []
+    const urls: string[] = []
+
+    void Promise.all(frames.map(async frame => {
+      const captureId = String(frame.worldState?.capture_id ?? '')
+      try {
+        const blob = await apiBlob(`/api/captures/${encodeURIComponent(captureId)}/image`)
+        if (!alive) return
+        const url = URL.createObjectURL(blob)
+        urls.push(url)
+        const texture = await new Promise<THREE.Texture>((resolve, reject) => {
+          new THREE.TextureLoader().load(url, resolve, undefined, reject)
+        })
+        if (!alive) {
+          texture.dispose()
+          return
+        }
+        textures.push(texture)
+        const mat = frame.mesh.material as THREE.MeshStandardMaterial
+        mat.map = texture
+        mat.color.setHex(0xffffff)
+        mat.needsUpdate = true
+      } catch {
+        return
+      }
+    }))
+
+    return () => {
+      alive = false
+      textures.forEach(tex => tex.dispose())
+      urls.forEach(url => URL.revokeObjectURL(url))
+    }
+  }, [furniture, epoch])
 
   return (
     <div style={{ position: 'relative' }}>

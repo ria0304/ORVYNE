@@ -65,7 +65,9 @@ import {
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
-import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationPrompt, WorldOverview } from '../hooks/WorldHud'
+import { CoordsOverlay, InventoryPanel, Minimap, LunaPrompt, PauseMenu, StationPrompt, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
+import type { Commission } from '../lib/commissions'
+import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -110,12 +112,6 @@ interface WorldNpc {
   offset: [number, number, number]
   enabled: boolean
   history?: NpcDialogueEntry[]
-}
-
-interface IdentityProgress {
-  counts: Record<string, number>
-  achievements: Array<{ id: string; label: string; unlocked: boolean }>
-  activity: Array<{ kind: string; detail: Record<string, unknown>; created_at: string | null }>
 }
 
 const lookItem = (look: SavedLook, kind: string): SavedLookItem | null =>
@@ -468,10 +464,66 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       })
       .catch(() => setVisitedRooms([]))
       .finally(() => setWorldStateLoaded(true))
-    api<IdentityProgress>('/api/identity/progress')
-      .then(data => setIdentityProgress(data ?? null))
-      .catch(() => setIdentityProgress(null))
   }, [])
+  const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
+  const [commissions, setCommissions] = useState<Commission[]>([])
+
+  const refreshGamification = useCallback(async () => {
+    const [progress, nextHarmony, nextCommissions] = await Promise.all([
+      api<IdentityProgress>('/api/identity/progress').catch(() => null),
+      api<WorldHarmonyState>('/api/world/harmony').catch(() => null),
+      api<{ commissions?: Commission[] }>('/api/commissions').catch(() => null),
+    ])
+    if (progress) setIdentityProgress(progress)
+    if (nextHarmony) setHarmony(nextHarmony)
+    if (Array.isArray(nextCommissions?.commissions)) setCommissions(nextCommissions.commissions)
+  }, [])
+
+  useEffect(() => {
+    void refreshGamification()
+  }, [refreshGamification])
+
+  const selectTitle = useCallback(async (title: string) => {
+    try {
+      await api('/api/identity/title', { method: 'PUT', body: JSON.stringify({ title }) })
+      await refreshGamification()
+      toast(`Title equipped: ${title}`)
+    } catch (e) {
+      toast(`Could not set title: ${errText(e)}`)
+    }
+  }, [refreshGamification, toast])
+
+  const acceptCommission = useCallback(async (commissionId: string) => {
+    try {
+      await api(`/api/commissions/${encodeURIComponent(commissionId)}/accept`, { method: 'POST' })
+      await refreshGamification()
+      toast('Commission accepted')
+    } catch (e) {
+      toast(`Could not accept commission: ${errText(e)}`)
+    }
+  }, [refreshGamification, toast])
+
+  const claimCommission = useCallback(async (commissionId: string) => {
+    try {
+      await api(`/api/commissions/${encodeURIComponent(commissionId)}/claim`, {
+        method: 'POST',
+        body: JSON.stringify({ request_id: createRequestId('claim') }),
+      })
+      await refreshGamification()
+      toast('Commission reward claimed!')
+    } catch (e) {
+      toast(`Could not claim reward: ${errText(e)}`)
+    }
+  }, [refreshGamification, toast])
+
+  const dismissCommission = useCallback(async (commissionId: string) => {
+    try {
+      await api(`/api/commissions/${encodeURIComponent(commissionId)}/dismiss`, { method: 'POST' })
+      await refreshGamification()
+    } catch (e) {
+      toast(`Could not dismiss commission: ${errText(e)}`)
+    }
+  }, [refreshGamification, toast])
 
   useEffect(() => {
     roomAssignmentsRef.current = roomAssignments
@@ -986,9 +1038,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           position_y: item.mesh.position.y,
           position_z: item.mesh.position.z,
           rotation_y: item.mesh.rotation.y,
-          world_state: { placed_by_user: true },
+          world_state: { placed_by_user: true, ...(item.worldState ?? {}) },
         }),
       })
+      void refreshGamification()
       return true
     } catch (e) {
       toast(`Furniture could not be saved: ${errText(e)}`)
@@ -1010,6 +1063,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         if (![pos.x, pos.y, pos.z].every((n: unknown) => typeof n === 'number' && Number.isFinite(n))) continue
         const item = createFurniture(type, [pos.x, pos.y, pos.z], String(saved.room_id ?? 'free'), id)
         item.mesh.rotation.y = Number.isFinite(saved.rotation_y) ? saved.rotation_y : 0
+        if (saved?.world_state && typeof saved.world_state === 'object') {
+          item.worldState = saved.world_state
+        }
         seen.add(id)
         out.push(item)
       }
@@ -1626,6 +1682,51 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }
 
   const interactWithFurniture = (item: FurnitureItem) => {
+    if (item.type === 'framed memory') {
+      const list = captures
+      if (!list.length) {
+        toast('Save a Gallery capture (G) first, then bind it to this frame')
+        return
+      }
+      const currentId = String(item.worldState?.capture_id ?? '')
+      const idx = list.findIndex(c => c.capture_id === currentId)
+      const next = list[(idx + 1) % list.length]
+      item.worldState = { ...(item.worldState ?? {}), capture_id: next.capture_id }
+      furnitureRef.current = [...furnitureRef.current]
+      setFurniture(furnitureRef.current)
+      void saveFurnitureItem(item)
+      toast(`Framed memory: ${next.name}`)
+      return
+    }
+    if (item.type === 'outfit mannequin') {
+      const list = savedLooks ?? []
+      if (!list.length) {
+        toast('Save a Complete Look first, then display it on this mannequin')
+        return
+      }
+      const currentId = String(item.worldState?.look_id ?? '')
+      const idx = list.findIndex(l => l.look_id === currentId)
+      const next = list[(idx + 1) % list.length]
+      item.worldState = { ...(item.worldState ?? {}), look_id: next.look_id }
+      void saveFurnitureItem(item)
+      toast(`Mannequin displaying: ${next.name}`)
+      return
+    }
+    if (item.type === 'atelier pedestal') {
+      if (!velarisDesign) {
+        toast('Generate a VELARIS design at a Display Case first')
+        return
+      }
+      item.worldState = { ...(item.worldState ?? {}), design_params: velarisDesignParams(velarisDesign) }
+      void saveFurnitureItem(item)
+      toast(`Atelier pedestal showcasing: ${velarisDesign.name ?? velarisDesign.jewelry_type}`)
+      return
+    }
+    if (item.type === 'luna dock') {
+      if (lunaState?.isFollowing) void toggleFollowing()
+      toast('Luna is heading to her charging dock')
+      return
+    }
     if (item.id.startsWith('user-')) {
       setSelectedFurnitureId(prev => (prev === item.id ? null : item.id))
       const wasSelected = selectedFurnitureId === item.id
@@ -2270,6 +2371,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 npcs={npcList}
                 npcDialogue={npcDialogue}
                 identityProgress={identityProgress}
+                harmony={harmony}
+                commissions={commissions}
+                onSelectTitle={title => void selectTitle(title)}
+                onAcceptCommission={id => void acceptCommission(id)}
+                onClaimCommission={id => void claimCommission(id)}
+                onDismissCommission={id => void dismissCommission(id)}
                 onAssignFunction={(id, fn) => void assignRoomFunction(id, fn)}
                 onWeather={changeWeather}
                 onSeason={changeSeason}
@@ -2406,7 +2513,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
       />
-            {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && <LunaHUD luna={lunaState} feedback={lunaFeedback} busy={lunaBusy} onCommand={cmd => void executeCommand(cmd)} />}
+            {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
+              <LunaHUD
+                luna={lunaState}
+                feedback={lunaFeedback}
+                busy={lunaBusy}
+                onCommand={cmd => void executeCommand(cmd)}
+                activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
+              />
+            )}
 
       {error && <p style={{ color: '#f87171' }}>{error}</p>}
       {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}

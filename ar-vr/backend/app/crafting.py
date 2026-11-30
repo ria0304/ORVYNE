@@ -121,6 +121,66 @@ RECIPES: dict[str, RecipeDefinition] = {
             {"min_items_crafted": 2, "min_level": 3},
             "Create a low-poly display case for treasured pieces.",
         ),
+        RecipeDefinition(
+            "outfit-mannequin",
+            "Outfit mannequin",
+            "decorative workshop",
+            {"resource-fabric": 3, "resource-wood": 2},
+            "outfit mannequin",
+            "Outfit mannequin",
+            1,
+            18,
+            {"min_saved_looks": 1},
+            "Craft a mannequin to display one of your saved complete looks.",
+        ),
+        RecipeDefinition(
+            "atelier-pedestal",
+            "Atelier pedestal",
+            "workbench",
+            {"resource-crystal": 2, "resource-wire": 2},
+            "atelier pedestal",
+            "Atelier pedestal",
+            1,
+            20,
+            {"min_velaris_meshes": 1},
+            "Build an illuminated pedestal to showcase VELARIS 3D jewellery.",
+        ),
+        RecipeDefinition(
+            "atrium-planter",
+            "Scented atrium planter",
+            "decorative workshop",
+            {"resource-clay": 3, "resource-herb": 3},
+            "atrium planter",
+            "Scented atrium planter",
+            1,
+            14,
+            {"min_resources_collected": 6},
+            "Shape a fragrant botanical planter that boosts Room Harmony.",
+        ),
+        RecipeDefinition(
+            "framed-memory",
+            "Framed memory",
+            "decorative workshop",
+            {"resource-wood": 2},
+            "framed memory",
+            "Framed memory",
+            1,
+            10,
+            {"min_captures": 1},
+            "Craft a wall frame to display one of your Gallery captures.",
+        ),
+        RecipeDefinition(
+            "luna-dock",
+            "Luna charging dock",
+            "workbench",
+            {"resource-wire": 2, "resource-stone": 2},
+            "luna dock",
+            "Luna dock",
+            1,
+            15,
+            {"min_level": 2},
+            "Assemble a cozy resting and charging perch for Luna.",
+        ),
     )
 }
 
@@ -141,6 +201,11 @@ ITEM_CATALOG: dict[str, ItemDefinition] = {
     "lamp": ItemDefinition("lamp", "Studio lamp", "\U0001f4a1", "lighting", True, "crafted"),
     "workbench": ItemDefinition("workbench", "Workbench", "\U0001f6e0\ufe0f", "furniture", True, "crafted"),
     "display case": ItemDefinition("display case", "Display case", "\U0001f48e", "furniture", True, "crafted"),
+    "outfit mannequin": ItemDefinition("outfit mannequin", "Outfit mannequin", "\U0001f457", "decoration", True, "crafted"),
+    "atelier pedestal": ItemDefinition("atelier pedestal", "Atelier pedestal", "\U0001f48d", "decoration", True, "crafted"),
+    "atrium planter": ItemDefinition("atrium planter", "Scented atrium planter", "\U0001f33f", "plants", True, "crafted"),
+    "framed memory": ItemDefinition("framed memory", "Framed memory", "\U0001f5bc\ufe0f", "decoration", True, "crafted"),
+    "luna dock": ItemDefinition("luna dock", "Luna dock", "\U0001f50b", "furniture", True, "crafted"),
 }
 
 
@@ -175,6 +240,9 @@ def level_for_xp(xp: int) -> int:
 
 
 def is_unlocked(recipe: RecipeDefinition, progression: dict[str, Any]) -> bool:
+    discovered = set(progression.get("recipes_discovered") or [])
+    if recipe.id in discovered:
+        return True
     for key, required in recipe.unlock.items():
         actual_key = key.removeprefix("min_")
         if int(progression.get(actual_key, 0)) < int(required):

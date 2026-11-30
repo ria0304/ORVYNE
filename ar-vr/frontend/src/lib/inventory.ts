@@ -37,6 +37,8 @@ const FURNITURE_CATEGORY: Partial<Record<FurnitureType, InventoryCategory>> = {
   counter: 'furniture', vanity: 'furniture', wardrobe: 'furniture', 'fitting-room': 'furniture',
   table: 'furniture', 'display case': 'furniture', lamp: 'lighting', plant: 'plants',
   rug: 'decoration', painting: 'decoration',
+  'outfit mannequin': 'decoration', 'atelier pedestal': 'decoration',
+  'atrium planter': 'plants', 'framed memory': 'decoration', 'luna dock': 'furniture',
 }
 
 const EXTRA_CATALOG: Record<string, CatalogEntry> = {

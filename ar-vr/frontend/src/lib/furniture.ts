@@ -4,6 +4,7 @@ export type FurnitureType =
   | 'sofa' | 'coffee table' | 'bed' | 'nightstand' | 'counter' | 'vanity' | 'wardrobe'
   | 'fitting-room' | 'lamp' | 'plant' | 'rug' | 'table' | 'painting' | 'display case'
   | 'workbench' | 'decorative workshop'
+  | 'outfit mannequin' | 'atelier pedestal' | 'atrium planter' | 'framed memory' | 'luna dock'
 
 export interface FurnitureItem {
   id: string
@@ -11,6 +12,7 @@ export interface FurnitureItem {
   mesh: THREE.Mesh
   roomId: string
   rotatable: boolean
+  worldState?: Record<string, unknown>
 }
 
 export type StationKind = 'wardrobe' | 'fitting-room' | 'display case' | 'workbench' | 'decorative workshop'
@@ -66,6 +68,11 @@ export const FURNITURE_SPECS: Record<FurnitureType, Spec> = {
   'display case': { shape: 'box', size: [2, 1, 1], color: 0xd4af37 },
   workbench: { shape: 'box', size: [2.5, 0.9, 1.2], color: 0x8b5a2b, rotatable: true },
   'decorative workshop': { shape: 'box', size: [2.2, 1.1, 1.4], color: 0x6d7f65, rotatable: true },
+  'outfit mannequin': { shape: 'box', size: [0.7, 1.8, 0.7], color: 0xc084fc, rotatable: true },
+  'atelier pedestal': { shape: 'box', size: [0.8, 1.1, 0.8], color: 0xfbbf24, rotatable: true },
+  'atrium planter': { shape: 'sphere', radius: 0.45, color: 0x16a34a },
+  'framed memory': { shape: 'plane', size: [1.2, 0.9], color: 0x1e293b, rotatable: true },
+  'luna dock': { shape: 'box', size: [0.9, 0.25, 0.9], color: 0x38bdf8, rotatable: true },
 }
 
 /** Emoji used by the hotbar. */
@@ -73,6 +80,7 @@ export const FURNITURE_ICONS: Record<FurnitureType, string> = {
   sofa: '🛋️', 'coffee table': '☕', bed: '🛏️', nightstand: '🗄️', counter: '🍳', vanity: '🪞',
   wardrobe: '👗', 'fitting-room': '🚪', lamp: '💡', plant: '🪴', rug: '🟥', table: '🪑',
   painting: '🖼️', 'display case': '💎', workbench: '🛠️', 'decorative workshop': '🧰',
+  'outfit mannequin': '👗', 'atelier pedestal': '💍', 'atrium planter': '🌿', 'framed memory': '🖼️', 'luna dock': '🔋',
 }
 
 let nextId = 0
@@ -167,6 +175,10 @@ export function nearestStation(
 }
 
 export function interactionLabelForFurniture(item: FurnitureItem, selectedId: string | null): string {
+  if (item.type === 'framed memory') return 'Bind gallery capture'
+  if (item.type === 'outfit mannequin') return 'Bind saved look'
+  if (item.type === 'atelier pedestal') return 'Display VELARIS design'
+  if (item.type === 'luna dock') return 'Dock Luna here'
   if (item.id.startsWith('user-') || item.type === 'lamp' || item.type === 'table') {
     return selectedId === item.id ? `Deselect ${item.type}` : `Select ${item.type}`
   }

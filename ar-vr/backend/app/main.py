@@ -36,13 +36,17 @@ from sqlalchemy import func, text
 from . import config
 from . import database  # noqa: F401
 from . import crafting_service
+from . import commission_service
+from . import harmony_service
 from . import luna_service
+from . import progression_service
 from .rate_limiter import client_key, init_rate_limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
     AvatarOutfitBody,
     AvatarOutfitResponse,
     AvatarProfileBody,
+    CommissionClaimBody,
     CompleteLookEnvelope,
     CompleteLookItem,
     CompleteLookListResponse,
@@ -51,6 +55,7 @@ from .schemas import (
     DesignCollectionPayload,
     DesignCollectionSaveBody,
     FurnitureSaveBody,
+    HarmonyRecomputeBody,
     IntegrationHealth,
     InventoryStateBody,
     LunaExpression,
@@ -60,6 +65,7 @@ from .schemas import (
     CraftingStationSyncBody,
     ResourceCollectBody,
     ResourceSyncBody,
+    TitleUpdateBody,
     WorldStateBody,
     LunaStateUpdate,
     reject_glb_data_uri,
@@ -744,7 +750,9 @@ class OutfitScoreBody(BaseModel):
 @app.post("/api/wardrobe/outfit-score", tags=["wardrobe"], summary="Score an outfit with WYA")
 async def wardrobe_outfit_score(body: OutfitScoreBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     payload = body.model_dump(exclude_none=True)
-    return {"source": "wya", "score": await _wya_call(auth_user_id, lambda t: get_wya_service().score_outfit(t, payload))}
+    result = await _wya_call(auth_user_id, lambda t: get_wya_service().score_outfit(t, payload))
+    _record_activity(auth_user_id, "outfit_scored", {"source": "wya"})
+    return {"source": "wya", "score": result}
 
 
 class FabricScanBody(BaseModel):
@@ -754,6 +762,7 @@ class FabricScanBody(BaseModel):
 @app.post("/api/wardrobe/fabric-scan", tags=["wardrobe"], summary="Classify a garment photo with WYA (fabric, colour, category)")
 async def wardrobe_fabric_scan(body: FabricScanBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().scan_fabric(t, body.image))
+    _record_activity(auth_user_id, "fabric_scanned", {"source": "wya"})
     return {"source": "wya", "classification": result}
 
 
@@ -967,6 +976,7 @@ async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_curren
             result = await svc.generate_tryon(body.garment_image_url, body.avatar, body.category, tryon_id)
     except Exception as e:
         raise downstream_error("TryOn", e)
+    _record_activity(auth_user_id, "tryon_generated", {"category": body.category})
     return {"source": "tryon", "pipeline": "image-based", **result}
 
 
@@ -986,6 +996,7 @@ async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_c
         design = await get_velaris_service().generate_design(req)
         if not isinstance(design, dict) or not design:
             raise HTTPException(status_code=502, detail="VELARIS returned an invalid design response")
+        _record_activity(auth_user_id, "velaris_design_generated", {"source": "velaris"})
         return design
     except HTTPException:
         raise
@@ -1031,6 +1042,7 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
     if "error" in result:
         # Never report a failed generation as HTTP 200.
         raise HTTPException(status_code=result.get("status_code", 502), detail=result["error"])
+    _record_activity(auth_user_id, "velaris_mesh_generated", {"jewelry_type": str(req.get("jewelry_type") or "")[:40]})
     return result
 
 
@@ -1150,7 +1162,9 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     """Return a Luna turn from the configured provider with an explicit source label."""
     intent = luna_service.resolve_intent(body.message, body.intent)
     if config.LUNA_CHAT_MODE == "mock":
-        return luna_service.mock_chat(body.message, body.intent, config.LUNA_MOCK_FIXTURE_PATH)
+        reply = luna_service.mock_chat(body.message, body.intent, config.LUNA_MOCK_FIXTURE_PATH)
+        _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": intent})
+        return reply
 
     payload = {
         "message": body.message,
@@ -1164,6 +1178,7 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     data = await _wya_call(auth_user_id, run)
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
+    _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": intent})
     return luna_service.live_chat_response(data, intent)
 
 
@@ -1320,6 +1335,50 @@ async def luna_set_state(
 
 # ── Furniture persistence ─────────────────────────────────────────────────────
 
+def _validate_furniture_world_state(
+    db: Any,
+    user_id: str,
+    furniture_type: str,
+    world_state: Dict[str, Any],
+) -> Dict[str, Any]:
+    state = dict(world_state or {})
+    try:
+        reject_glb_data_uri(state, "world_state")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    ftype = furniture_type.strip().lower()
+    if ftype == "framed memory" and state.get("capture_id"):
+        cid = str(state["capture_id"]).strip()
+        cap = db.query(database.Captures).filter_by(user_id=user_id, capture_id=cid).first()
+        if cap is None:
+            raise HTTPException(status_code=404, detail="Capture not found for framed memory")
+        state["capture_id"] = cid
+    elif ftype == "outfit mannequin" and state.get("look_id"):
+        lid = str(state["look_id"]).strip()
+        saves = db.query(database.OutfitSaves).filter_by(user_id=user_id).all()
+        if not any(_parse_complete_look_saved(s)["look_id"] == lid for s in saves):
+            raise HTTPException(status_code=404, detail="Saved look not found for mannequin")
+        state["look_id"] = lid
+    elif ftype == "atelier pedestal" and state.get("design_params") is not None:
+        if not isinstance(state["design_params"], dict):
+            raise HTTPException(status_code=422, detail="design_params must be an object")
+        CompleteLookItem.model_validate(state["design_params"])
+    elif ftype == "lamp" and state.get("tint"):
+        tint = str(state["tint"]).strip().lower()
+        tint_cosmetic = {
+            "amber": "lamp-warm-amber",
+            "rose": "lamp-rose-quartz",
+            "cool": "lamp-moonlight",
+            "emerald": "lamp-emerald-grove",
+        }.get(tint)
+        if tint_cosmetic is not None:
+            mastery = progression_service.get_or_create_mastery(db, user_id)
+            if tint_cosmetic not in (mastery.unlocked_cosmetics or []):
+                raise HTTPException(status_code=403, detail=f"Lamp tint '{tint}' is not unlocked yet")
+        state["tint"] = tint
+    return state
+
+
 @app.post(
     "/api/furniture/save",
     tags=["furniture"],
@@ -1333,6 +1392,9 @@ def furniture_save(
     db = database.get_db_session()
     try:
         fid = furniture.furniture_id or f"furn-{int(time.time() * 1000)}"
+        validated_state = _validate_furniture_world_state(
+            db, auth_user_id, furniture.furniture_type, furniture.world_state
+        )
         save = db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id, furniture_id=fid).first()
         created = save is None
         if created:
@@ -1344,11 +1406,34 @@ def furniture_save(
         save.position_y = furniture.position_y
         save.position_z = furniture.position_z
         save.rotation_y = furniture.rotation_y
-        save.world_state = furniture.world_state
+        save.world_state = validated_state
         db.commit()
         if created:
             _record_activity(auth_user_id, "furniture_placed", {"furniture_type": furniture.furniture_type}, db=db)
-        return {"success": True, "furniture_id": save.furniture_id}
+        if validated_state.get("capture_id"):
+            progression_service.emit_world_event(
+                db, auth_user_id, "memory_framed",
+                detail={"furniture_id": fid, "capture_id": validated_state["capture_id"]},
+                dedupe_key=f"memory_framed:{fid}",
+            )
+        if validated_state.get("look_id"):
+            progression_service.emit_world_event(
+                db, auth_user_id, "mannequin_bound",
+                detail={"furniture_id": fid, "look_id": validated_state["look_id"]},
+                dedupe_key=f"mannequin_bound:{fid}",
+            )
+        if validated_state.get("design_params"):
+            progression_service.emit_world_event(
+                db, auth_user_id, "jewellery_displayed",
+                detail={"furniture_id": fid},
+                dedupe_key=f"jewellery_displayed:{fid}",
+            )
+        harmony = harmony_service.recompute_room(db, auth_user_id, furniture.room_id)
+        db.commit()
+        return {"success": True, "furniture_id": save.furniture_id, "harmony": harmony}
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save furniture: {str(e)[:100]}")
@@ -1410,9 +1495,13 @@ def furniture_delete(
             user_id=auth_user_id, furniture_id=fid
         ).first()
         deleted = save is not None
+        room_id = save.room_id if save is not None else None
         if deleted:
             db.delete(save)
             db.commit()
+            if room_id:
+                harmony_service.recompute_room(db, auth_user_id, room_id)
+                db.commit()
         return {"success": True, "furniture_id": fid, "deleted": deleted}
     except Exception as e:
         db.rollback()
@@ -1657,6 +1746,7 @@ def _record_activity(
     kind: str,
     detail: Dict[str, Any] | None = None,
     db: Any = None,
+    dedupe_key: str | None = None,
 ) -> None:
     owns_session = db is None
     session = db or database.get_db_session()
@@ -1667,6 +1757,13 @@ def _record_activity(
             kind=kind,
             detail=detail or {},
         ))
+        progression_service.emit_world_event(
+            session,
+            user_id,
+            kind,
+            detail=detail or {},
+            dedupe_key=dedupe_key,
+        )
         session.commit()
     except Exception as e:
         session.rollback()
@@ -1737,7 +1834,13 @@ def world_state_put(
         db.commit()
         for room in visited:
             if room not in previous_rooms:
-                _record_activity(auth_user_id, "room_discovered", {"room_id": room}, db=db)
+                _record_activity(
+                    auth_user_id,
+                    "room_discovered",
+                    {"room_id": room},
+                    db=db,
+                    dedupe_key=f"room_discovered:{room}",
+                )
         return {
             "success": True, "visited_rooms": visited, "weather": weather,
             "time_of_day": float(row.time_of_day), "season": row.season, "wind": float(row.wind),
@@ -1907,6 +2010,7 @@ def collection_restore(
             db.add(integration)
         integration.room_assignments = assignments
 
+        harmony_service.recompute_all_rooms(db, auth_user_id)
         db.commit()
         return {
             "success": True,
@@ -2284,15 +2388,107 @@ def identity_progress(auth_user_id: str = Depends(get_current_user)) -> Dict[str
         ]
         events = db.query(database.ActivityEvents).filter_by(user_id=auth_user_id) \
             .order_by(database.ActivityEvents.created_at.desc()).limit(40).all()
+        mastery = progression_service.mastery_payload(db, auth_user_id)
+        db.commit()
         return {
             "success": True,
             "counts": counts,
             "achievements": achievements,
+            "mastery": mastery,
             "activity": [
                 {"kind": event.kind, "detail": event.detail or {}, "created_at": event.created_at.isoformat() if event.created_at else None}
                 for event in events
             ],
         }
+    finally:
+        db.close()
+
+
+@app.put("/api/identity/title", tags=["identity"], summary="Equip an unlocked Lifestyle Mastery title")
+def identity_set_title(body: TitleUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return progression_service.set_active_title(db, auth_user_id, body.title.strip())
+    except ValueError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    finally:
+        db.close()
+
+
+@app.get("/api/world/harmony", tags=["world"], summary="Room Harmony scores and tiers for the signed-in user")
+def world_harmony_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return harmony_service.harmony_summary(db, auth_user_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/world/harmony/recompute", tags=["world"], summary="Recompute Room Harmony scores from current furnishings")
+def world_harmony_recompute(
+    body: HarmonyRecomputeBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rooms = [item.model_dump() for item in body.rooms]
+        return harmony_service.recompute_all_rooms(db, auth_user_id, rooms)
+    finally:
+        db.close()
+
+
+@app.get("/api/commissions", tags=["commissions"], summary="Contextual Luna and NPC commissions")
+async def commissions_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    ready = {"wya": False, "tryon": False, "velaris": False}
+    for key, fn in (
+        ("wya", lambda: get_wya_service().ping()),
+        ("tryon", lambda: get_tryon_service().ping()),
+        ("velaris", lambda: get_velaris_service().ping()),
+    ):
+        try:
+            ready[key] = bool(await fn())
+        except Exception:
+            ready[key] = False
+    db = database.get_db_session()
+    try:
+        return commission_service.list_commissions(db, auth_user_id, ready)
+    finally:
+        db.close()
+
+
+@app.post("/api/commissions/{commission_id}/accept", tags=["commissions"], summary="Accept an offered commission")
+def commissions_accept(commission_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return commission_service.accept_commission(db, auth_user_id, commission_id)
+    except commission_service.CommissionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    finally:
+        db.close()
+
+
+@app.post("/api/commissions/{commission_id}/dismiss", tags=["commissions"], summary="Dismiss a commission without penalty")
+def commissions_dismiss(commission_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return commission_service.dismiss_commission(db, auth_user_id, commission_id)
+    except commission_service.CommissionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    finally:
+        db.close()
+
+
+@app.post("/api/commissions/{commission_id}/claim", tags=["commissions"], summary="Claim a completed commission reward")
+def commissions_claim(
+    commission_id: str,
+    body: CommissionClaimBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return commission_service.claim_commission(db, auth_user_id, commission_id, body.request_id)
+    except commission_service.CommissionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
     finally:
         db.close()
 
@@ -2409,12 +2605,19 @@ def assign_room_function(
         assignments = dict(meta.room_assignments or {})
         assignments[room_id] = function
         meta.room_assignments = assignments
+        progression_service.emit_world_event(
+            db, auth_user_id, "room_function_assigned",
+            detail={"room_id": room_id, "function": function},
+            dedupe_key=f"room_function_assigned:{room_id}",
+        )
+        harmony = harmony_service.recompute_room(db, auth_user_id, room_id, function)
         db.commit()
 
         return {
             "success": True,
             "room_id": room_id,
             "assigned_function": function,
+            "harmony": harmony,
             "note": "Room function assignment recorded. Original geometry unchanged.",
         }
     except Exception as e:
@@ -2589,7 +2792,14 @@ def save_complete_look(
         )
         db.add(save)
         db.commit()
-        _record_activity(auth_user_id, "look_saved", {"look_id": look_id}, db=db)
+        has_jewellery = any(isinstance(entry, dict) and entry.get("kind") == "velaris_design" for entry in items)
+        _record_activity(
+            auth_user_id,
+            "look_saved",
+            {"look_id": look_id, "has_jewellery": has_jewellery},
+            db=db,
+            dedupe_key=f"look_saved:{look_id}",
+        )
         return {
             "success": True,
             "look_id": look_id,

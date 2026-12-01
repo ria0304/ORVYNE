@@ -300,6 +300,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [perspective, setPerspective] = useState<'first' | 'third'>('first')
   const [weather, setWeather] = useState<Weather>('clear')
   const [worldHour, setWorldHour] = useState(0.35)
+  const [selectedColor, setSelectedColor] = useState<string>('')
   const [visitedRooms, setVisitedRooms] = useState<string[]>([])
   const [roomAssignments, setRoomAssignments] = useState<RoomAssignments>({})
   const roomAssignmentsRef = useRef<RoomAssignments>({})
@@ -308,6 +309,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [worldNote, setWorldNote] = useState<string | null>(null)
   const [season, setSeason] = useState<WorldSeason>('spring')
   const [wind, setWind] = useState(0.25)
+  const [mannequin, setMannequin] = useState<THREE.Group | null>(null)
   const [doorStates, setDoorStates] = useState<Record<string, boolean>>({})
   const [windowStates, setWindowStates] = useState<Record<string, boolean>>({})
   const [npcList, setNpcList] = useState<WorldNpc[]>([])
@@ -2372,6 +2374,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             lookSensitivity={lookSensitivity}
             ridingCruiser={ridingCruiser}
             vehicleSpeedRef={vehicleSpeedRef}
+            mannequin={mannequin}
             waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
             colliders={colliders}

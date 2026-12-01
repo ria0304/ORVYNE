@@ -1559,9 +1559,14 @@ async def luna_outfit_upload(
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     db = database.get_db_session()
+    wya_token = None
+    try:
+        wya_token = get_wya_token(auth_user_id)
+    except Exception:
+        wya_token = None
     try:
         result = await luna_tools.execute_tool(
-            "outfit_upload", auth_user_id, db, body.args, wya_token=None, confirm_token=body.confirm_token
+            "outfit_upload", auth_user_id, db, body.args, wya_token=wya_token, confirm_token=body.confirm_token
         )
         return result.model_dump()
     finally:

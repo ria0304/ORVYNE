@@ -78,6 +78,9 @@ export interface ThreeViewerProps {
   avatar?: AvatarProps
   /** Garments currently represented on the avatar. */
   avatarOutfit?: AvatarOutfitPiece[]
+
+  /** Optional central 3D mannequin displayed in the wardrobe scene. */
+  mannequin?: THREE.Group | null
   /** Scheduled world inhabitants and their current targets. */
   npcs?: NpcPresence[]
   /** Persisted resource nodes available for collection. */

@@ -356,7 +356,7 @@ async def _tool_outfit_upload(
             # Try to classify the garment using WYA's fabric/colour/classification
             # If the service doesn't support image classification, it will return
             # an error that we gracefully fall back from.
-            classification = await svc.classify_garment(image_data, image_type)
+            classification = await svc.scan_fabric(image_data)
             garment_metadata = {
                 "category": classification.get("category", category or "top"),
                 "colour": classification.get("colour", colour),
@@ -382,22 +382,36 @@ async def _tool_outfit_upload(
         try:
             from .services.wya_service import get_wya_service
             svc = get_wya_service()
-            saved_garment = await svc.save_garment(
-                user_id, image_data, image_type,
-                final_category, final_colour, final_fabric,
-                final_pattern, final_material,
+            # Use WYA's add_wardrobe_item endpoint: POST /api/wardrobe with form data
+            # Fields: name (required), category (required), color, fabric, image_url, price, brand, sustainability_score
+            form_data = {
+                'name': final_category or 'Garment',
+                'category': final_category or 'top',
+                'color': final_colour or '',
+                'fabric': final_fabric or '',
+                'image_url': image_data if image_type == 'url' else '',
+                'price': 0.0,
+                'brand': 'Luna Upload',
+                'sustainability_score': 0,
+            }
+            # Build multipart form data with the image file
+            files = {'image': (final_category or 'garment.jpg', image_data, 'image/' + image_type)}
+            data = {k: (None, v) for k, v in form_data.items()}
+            resp = await svc.client.post(f"{svc.base_url}/api/wardrobe", data=data, files=files)
+            resp.raise_for_status()
+            saved_garment = resp.json()
+        except Exception as e:
+            # If WYA service fails, return an error - do not persist to local memory
+            return ToolResult(
+                ok=False,
+                tool="outfit_upload",
+                error=f"WYA wardrobe save failed: {str(e)[:120]}",
             )
-        except Exception:
-            # If WYA service fails, we still create a garment representation
-            # in the local database so the outfit can be displayed
-            pass
 
     # Create a garment representation in the local database
     from .luna_memory import create_memory, MemoryCreateRequest
     memo_category = final_category or "top"
     memo_content = json.dumps({
-        "image_data": image_data,
-        "image_type": image_type,
         "category": final_category,
         "colour": final_colour,
         "fabric": final_fabric,

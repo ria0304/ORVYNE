@@ -193,13 +193,13 @@ function attachGarmentModel(
   url: string | null | undefined,
   target: THREE.Group,
   height: number,
-  itemId: string,
+  item: WardrobeItem,
   isDisposed: () => boolean,
   fabric?: string | null,
 ): void {
   if (!url) {
-    // Fallback: create procedural garment geometry
-    const kind = garmentKind(itemId ? `category-${itemId}` : '') || 'top'
+    // Fallback: create procedural garment geometry using the item's actual category
+    const kind = garmentKind(item.category) || 'top'
     const colorNum = fabric ? undefined : 0x9aa3b2
     const cloth = new THREE.MeshStandardMaterial({ roughness: fabricRoughness(fabric), color: colorNum, side: THREE.DoubleSide })
     ;(cloth as any).sheen = fabricSheen(fabric)
@@ -241,7 +241,7 @@ function attachGarmentModel(
         })
       }
       target.clear()
-      gltf.scene.traverse(object => (object.userData.wardrobeItemId = itemId))
+      gltf.scene.traverse(object => (object.userData.wardrobeItemId = item.item_id))
       target.add(gltf.scene)
     },
     undefined,
@@ -371,7 +371,7 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
     node.add(hanger(metal, kind === 'dress' || kind === 'top' || kind === 'outer' ? 0.42 : 0.34))
     display.add(garmentBody(kind as GarmentKind, cloth, fabric))
     node.add(display)
-    attachGarmentModel(item.representation?.model_url, display, 0.82, item.item_id, () => disposed, fabric)
+    attachGarmentModel(item.representation?.model_url, display, 0.82, item, () => disposed, fabric)
     const x = useInstancing ? hangingPositions[i] : x0 + i * step
     node.position.set(x, RAIL_Y, DEPTH / 2)
     node.rotation.y = Math.PI / 2 - 0.22
@@ -403,7 +403,7 @@ export function buildWardrobeUnit(items: WardrobeItem[], maxWidth = 3.2): Wardro
     display.add(node)
     const holder = new THREE.Group()
     holder.add(display)
-    attachGarmentModel(item.representation?.model_url, display, 0.24, item.item_id, () => disposed, fabric)
+    attachGarmentModel(item.representation?.model_url, display, 0.24, item, () => disposed, fabric)
     const x = useInstancing ? shelfPositions[i] : sx0 + i * sStep
     holder.position.set(x, SHELF_Y + 0.015, DEPTH / 2)
     holder.traverse(o => (o.userData.wardrobeItemId = item.item_id))

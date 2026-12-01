@@ -14,7 +14,7 @@ from app.main import app
 from auth_support import ensure_account
 from app.luna_tools import (
     execute_tool, list_tools, get_tool, consume_confirmation,
-    _PENDING_CONFIRMATIONS, ToolPermission,
+    ToolPermission,
 )
 from app.luna_memory import get_memory, list_memory, MemoryCreateRequest
 from app import luna_memory

@@ -682,6 +682,29 @@ class LunaProactiveSuggestion(Base):
     )
 
 
+class LunaProactiveState(Base):
+    """Authoritative cooldown/dismissal state, one row per (user, category).
+
+    Delivery claims this row with a single conditional UPDATE (or a unique
+    INSERT for the first delivery), so concurrent requests on any worker can
+    never both deliver the same category inside its cooldown window.
+    ``luna_proactive_suggestions`` remains the delivery history.
+    """
+
+    __tablename__ = "luna_proactive_state"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False)
+    category = Column(String(40), nullable=False)
+    last_delivered_epoch = Column(Float, nullable=False, default=0.0)
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_luna_proactive_state_user_category", "user_id", "category", unique=True),
+    )
+
+
 class LunaConfirmation(Base):
     """Persistent, one-time confirmation tokens for Luna tool actions.
 
@@ -705,7 +728,8 @@ class LunaConfirmation(Base):
     consumed_by = Column(String(64), nullable=True)
 
     __table_args__ = (
-        Index("ux_luna_confirmation_user_tool", "user_id", "tool"),
+        Index("ix_luna_confirmation_user_tool", "user_id", "tool"),
+        Index("ix_luna_confirmation_expires_at", "expires_at"),
     )
 
 
@@ -719,7 +743,7 @@ class LunaProactiveConfig(Base):
     __tablename__ = "luna_proactive_config"
 
     id = Column(Integer, primary_key=True, index=True)
-    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    user_id = Column(String(64), nullable=False)
     enabled = Column(Boolean, nullable=False, default=True)
     quiet_mode = Column(Boolean, nullable=False, default=False)
     per_category = Column(JSON, nullable=False, default=dict)
@@ -805,6 +829,38 @@ def _ensure_unique_indexes() -> None:
                 )
 
 
+def _ensure_luna_confirmation_indexes() -> None:
+    """Add the non-unique expiry index to confirmation tables created earlier."""
+    inspector = inspect(engine)
+    if not inspector.has_table("luna_confirmations"):
+        return
+    table = Base.metadata.tables["luna_confirmations"]
+    for index in table.indexes:
+        if index.name == "ix_luna_confirmation_expires_at":
+            index.create(bind=engine, checkfirst=True)
+
+
+def backfill_luna_proactive_state() -> None:
+    """Seed ``luna_proactive_state`` from legacy delivery history (idempotent).
+
+    Databases created before the state table existed keep their cooldowns and
+    dismissals: the latest delivered epoch and any dismissal per (user,
+    category) are copied for pairs that have no state row yet.
+    """
+    inspector = inspect(engine)
+    if not (inspector.has_table("luna_proactive_state") and inspector.has_table("luna_proactive_suggestions")):
+        return
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO luna_proactive_state (user_id, category, last_delivered_epoch, dismissed_at) "
+            "SELECT s.user_id, s.category, COALESCE(MAX(s.delivered_epoch), 0), MAX(s.dismissed_at) "
+            "FROM luna_proactive_suggestions s "
+            "WHERE NOT EXISTS (SELECT 1 FROM luna_proactive_state t "
+            "WHERE t.user_id = s.user_id AND t.category = s.category) "
+            "GROUP BY s.user_id, s.category"
+        ))
+
+
 def init_db() -> None:
     """Initialize the database — create tables and add missing columns safely."""
     global _schema_ready
@@ -814,6 +870,8 @@ def init_db() -> None:
         Base.metadata.create_all(bind=engine)
         _apply_additive_migrations()
         _ensure_unique_indexes()
+        _ensure_luna_confirmation_indexes()
+        backfill_luna_proactive_state()
         _schema_ready = True
 
 

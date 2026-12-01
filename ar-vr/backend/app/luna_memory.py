@@ -1,0 +1,309 @@
+"""Luna personal memory engine.
+
+User-scoped, categorized memory (short_term / long_term / episodic) that
+persists across sessions. Memories are explicit, user-owned and subject to
+inspection, correction and deletion. Never stores secrets; never leaks across
+accounts.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy.orm import Session
+
+from . import database
+
+MEMORY_CATEGORIES = ("short_term", "long_term", "episodic")
+CONFIDENCE_LEVELS = ("low", "medium", "high")
+MAX_MEMORY_CONTENT_CHARS = 2000
+MAX_MEMORY_SOURCE_CHARS = 120
+DEFAULT_RETENTION_DAYS = 365
+
+
+class MemoryCategory(str, Enum):
+    SHORT_TERM = "short_term"
+    LONG_TERM = "long_term"
+    EPISODIC = "episodic"
+
+
+class MemoryConfidence(str, Enum):
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
+class MemoryCreateRequest(BaseModel):
+    category: MemoryCategory = MemoryCategory.LONG_TERM
+    content: str = Field(min_length=1, max_length=MAX_MEMORY_CONTENT_CHARS)
+    source: Optional[str] = Field(default=None, max_length=MAX_MEMORY_SOURCE_CHARS)
+    confidence: MemoryConfidence = MemoryConfidence.MEDIUM
+    importance: int = Field(default=5, ge=1, le=10)
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    approved: bool = False
+
+    @field_validator("content")
+    @classmethod
+    def _no_secrets(cls, value: str) -> str:
+        lowered = value.lower()
+        for token in ("sk-", "secret", "password", "api_key", "token", "authorization", "bearer "):
+            if token in lowered:
+                raise ValueError("memory content must not contain secrets or credentials")
+        return value
+
+
+class MemoryUpdateRequest(BaseModel):
+    content: Optional[str] = Field(default=None, max_length=MAX_MEMORY_CONTENT_CHARS)
+    category: Optional[MemoryCategory] = None
+    confidence: Optional[MemoryConfidence] = None
+    importance: Optional[int] = Field(default=None, ge=1, le=10)
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    approved: Optional[bool] = None
+
+
+class MemoryResponse(BaseModel):
+    memory_id: str
+    user_id: str
+    category: str
+    content: str
+    source: Optional[str]
+    confidence: str
+    importance: int
+    expires_at: Optional[str]
+    approved: bool
+    updated_at: str
+    created_at: str
+
+
+class MemoryListResponse(BaseModel):
+    memories: list[MemoryResponse]
+    total: int
+
+
+class MemoryOptOut(BaseModel):
+    memory_enabled: bool
+
+
+@dataclass
+class MemoryOptOutState:
+    user_id: str
+    memory_enabled: bool
+    updated_at: Optional[str]
+
+
+def _new_memory_id() -> str:
+    return f"mem_{uuid.uuid4().hex[:16]}"
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _now_dt() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _is_expired(row: database.LunaMemory) -> bool:
+    if row.expires_at is None:
+        return False
+    try:
+        return row.expires_at < _now_dt()
+    except Exception:
+        return False
+
+
+def create_memory(
+    db: Session,
+    user_id: str,
+    request: MemoryCreateRequest,
+) -> MemoryResponse:
+    """Create a new memory for the authenticated user. User-scoped only."""
+    memory_id = _new_memory_id()
+    expires_at = None
+    if request.expires_in_days is not None:
+        expires_at = datetime.fromtimestamp(
+            __import__("time").time() + request.expires_in_days * 86400, tz=timezone.utc
+        )
+    row = database.LunaMemory(
+        memory_id=memory_id,
+        user_id=user_id,
+        category=request.category,
+        content=request.content,
+        source=request.source,
+        confidence=request.confidence,
+        importance=request.importance,
+        expires_at=expires_at,
+        approved=request.approved,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return _row_to_response(row)
+
+
+def get_memory(db: Session, user_id: str, memory_id: str) -> Optional[MemoryResponse]:
+    """Fetch one memory if it belongs to the user and is not expired."""
+    row = (
+        db.query(database.LunaMemory)
+        .filter_by(user_id=user_id, memory_id=memory_id)
+        .first()
+    )
+    if row is None:
+        return None
+    if _is_expired(row):
+        return None
+    return _row_to_response(row)
+
+
+def list_memory(
+    db: Session,
+    user_id: str,
+    category: Optional[str] = None,
+    approved_only: bool = False,
+    include_expired: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+) -> MemoryListResponse:
+    """List memories for the authenticated user, newest first."""
+    query = db.query(database.LunaMemory).filter_by(user_id=user_id)
+    if category:
+        query = query.filter_by(category=category)
+    if approved_only:
+        query = query.filter_by(approved=True)
+    rows = query.order_by(database.LunaMemory.updated_at.desc()).offset(offset).limit(limit).all()
+    memories = []
+    for row in rows:
+        if not include_expired and _is_expired(row):
+            continue
+        memories.append(_row_to_response(row))
+    return MemoryListResponse(memories=memories, total=len(memories))
+
+
+def update_memory(
+    db: Session,
+    user_id: str,
+    memory_id: str,
+    request: MemoryUpdateRequest,
+) -> Optional[MemoryResponse]:
+    """Correct/update a memory owned by the user. Never lets one user touch another's."""
+    row = (
+        db.query(database.LunaMemory)
+        .filter_by(user_id=user_id, memory_id=memory_id)
+        .first()
+    )
+    if row is None:
+        return None
+    if request.content is not None:
+        row.content = request.content
+    if request.category is not None:
+        row.category = request.category
+    if request.confidence is not None:
+        row.confidence = request.confidence
+    if request.importance is not None:
+        row.importance = request.importance
+    if request.expires_in_days is not None:
+        row.expires_at = (
+            datetime.fromtimestamp(__import__("time").time() + request.expires_in_days * 86400, tz=timezone.utc)
+            if request.expires_in_days is not None
+            else None
+        )
+    if request.approved is not None:
+        row.approved = request.approved
+    db.commit()
+    db.refresh(row)
+    return _row_to_response(row)
+
+
+def delete_memory(db: Session, user_id: str, memory_id: str) -> bool:
+    """Delete one memory owned by the user."""
+    row = (
+        db.query(database.LunaMemory)
+        .filter_by(user_id=user_id, memory_id=memory_id)
+        .first()
+    )
+    if row is None:
+        return False
+    db.delete(row)
+    db.commit()
+    return True
+
+
+def _row_to_response(row: database.LunaMemory) -> MemoryResponse:
+    return MemoryResponse(
+        memory_id=row.memory_id,
+        user_id=row.user_id,
+        category=row.category,
+        content=row.content,
+        source=row.source,
+        confidence=row.confidence,
+        importance=row.importance,
+        expires_at=row.expires_at.isoformat() if row.expires_at else None,
+        approved=row.approved,
+        updated_at=row.updated_at.isoformat() if row.updated_at else None,
+        created_at=row.created_at.isoformat() if row.created_at else None,
+    )
+
+
+# ── Opt-out / retention ──────────────────────────────────────────────────────
+
+_MEMORY_ENABLED_KEY = "luna_memory_enabled"
+
+
+def get_memory_opt_out(db: Session, user_id: str) -> MemoryOptOutState:
+    """Read the memory opt-out flag stored as a short_term preference-like row."""
+    row = (
+        db.query(database.LunaMemory)
+        .filter_by(user_id=user_id, memory_id=_MEMORY_ENABLED_KEY)
+        .first()
+    )
+    enabled = True
+    updated_at = None
+    if row is not None:
+        enabled = bool(row.approved)  # reuse approved column as the enabled flag
+        updated_at = row.updated_at
+    return MemoryOptOutState(
+        user_id=user_id,
+        memory_enabled=enabled,
+        updated_at=updated_at.isoformat() if updated_at else None,
+    )
+
+
+def set_memory_opt_out(db: Session, user_id: str, memory_enabled: bool) -> MemoryOptOutState:
+    """Enable or disable personal memory for the user."""
+    memory_id = _MEMORY_ENABLED_KEY
+    row = (
+        db.query(database.LunaMemory)
+        .filter_by(user_id=user_id, memory_id=memory_id)
+        .first()
+    )
+    if row is None:
+        row = database.LunaMemory(
+            memory_id=memory_id,
+            user_id=user_id,
+            category="short_term",
+            content="memory opt-out flag",
+            source="system",
+            confidence="high",
+            importance=1,
+            approved=memory_enabled,
+        )
+        db.add(row)
+    else:
+        row.approved = memory_enabled
+    db.commit()
+    db.refresh(row)
+    return MemoryOptOutState(
+        user_id=user_id,
+        memory_enabled=bool(row.approved),
+        updated_at=row.updated_at.isoformat() if row.updated_at else None,
+    )
+
+
+def is_memory_enabled(db: Session, user_id: str) -> bool:
+    """Whether personal memory is enabled for the user (defaults on)."""
+    return get_memory_opt_out(db, user_id).memory_enabled

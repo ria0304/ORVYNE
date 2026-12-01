@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
-import { askLuna, getLunaCapabilities, getLunaHistory, lunaSourceLabel, type LunaCapabilities } from '../lib/lunaChat'
+import {
+  askLuna, getLunaCapabilities, getLunaHistory, lunaSourceLabel, type LunaCapabilities,
+  type LunaMemory, listLunaMemory, createLunaMemory, deleteLunaMemory,
+  getLunaMemoryOptOut, setLunaMemoryOptOut, type LunaMemoryOptOut,
+  getLunaProactive, dismissLunaProactive, type LunaProactiveSuggestion,
+  type LunaChatResponse,
+} from '../lib/lunaChat'
 import { Card, buttonStyle } from '../components/ui'
 import { AvatarCustomisation, type AvatarColors, type AvatarProps, type AvatarType } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
@@ -156,7 +162,14 @@ export function LunaPage({ toast }: { toast: Notify }) {
   const [intent, setIntent] = useState('outfit-help')
   const [capabilities, setCapabilities] = useState<LunaCapabilities | null>(null)
   const [turns, setTurns] = useState<LunaTurn[]>([])
+  const [lastContext, setLastContext] = useState<unknown>(null)
+  const [lastIntent, setLastIntent] = useState<NonNullable<LunaChatResponse['intent_detail']> | null>(null)
+  const [lastMemory, setLastMemory] = useState<NonNullable<LunaChatResponse['memory']> | null>(null)
   const [busy, setBusy] = useState(false)
+  const [memoryBusy, setMemoryBusy] = useState(false)
+  const [memories, setMemories] = useState<LunaMemory[]>([])
+  const [memoryOptOut, setMemoryOptOut] = useState<LunaMemoryOptOut | null>(null)
+  const [suggestions, setSuggestions] = useState<LunaProactiveSuggestion[]>([])
   const turnId = useRef(0)
 
   useEffect(() => {
@@ -183,6 +196,25 @@ export function LunaPage({ toast }: { toast: Notify }) {
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    Promise.all([
+      getLunaMemoryOptOut().catch(() => null),
+      getLunaProactive().catch(() => null),
+    ]).then(([optOut, proactive]) => {
+      if (!active) return
+      if (optOut) setMemoryOptOut(optOut)
+      if (proactive) setSuggestions(proactive.suggestions ?? [])
+    }).catch(() => {})
+    return () => { active = false }
+  }, [])
+
+  const refreshMemories = () => {
+    listLunaMemory({ limit: 20 })
+      .then(data => { if (data.memories) setMemories(data.memories) })
+      .catch(() => {})
+  }
+
   const ask = () => {
     const message = input.trim()
     if (!message || busy) return
@@ -197,6 +229,9 @@ export function LunaPage({ toast }: { toast: Notify }) {
         if (hasValue(data.outfits)) structured.outfits = data.outfits
         if (hasValue(data.gap_analysis)) structured.gap_analysis = data.gap_analysis
         const details = Object.keys(structured).length ? JSON.stringify(structured, null, 2) : undefined
+        setLastContext(data.context ?? null)
+        setLastIntent(data.intent_detail ?? null)
+        setLastMemory(data.memory ?? null)
         setTurns(previous => [...previous, {
           id: ++turnId.current,
           role: 'luna',
@@ -204,6 +239,7 @@ export function LunaPage({ toast }: { toast: Notify }) {
           source: lunaSourceLabel(data.mode, data.source),
           details,
         }])
+        void refreshMemories()
       })
       .catch((e: unknown) => {
         fail(toast, 'Luna chat failed')(e)
@@ -217,7 +253,54 @@ export function LunaPage({ toast }: { toast: Notify }) {
       .finally(() => setBusy(false))
   }
 
+  const addMemory = () => {
+    const content = window.prompt('What would you like Luna to remember?')
+    if (!content || memoryBusy) return
+    setMemoryBusy(true)
+    createLunaMemory({ category: 'long_term', content, source: 'user', approved: true })
+      .then(() => { refreshMemories(); toast('Memory saved') })
+      .catch(fail(toast, 'Could not save memory'))
+      .finally(() => setMemoryBusy(false))
+  }
+
+  const removeMemory = (memory_id: string) => {
+    if (!window.confirm('Remove this memory?')) return
+    deleteLunaMemory(memory_id)
+      .then(() => { refreshMemories(); toast('Memory removed') })
+      .catch(fail(toast, 'Could not remove memory'))
+  }
+
+  const toggleOptOut = () => {
+    if (!memoryOptOut) return
+    setMemoryBusy(true)
+    setLunaMemoryOptOut(!memoryOptOut.memory_enabled)
+      .then(updated => { setMemoryOptOut(updated); toast(updated.memory_enabled ? 'Memory enabled' : 'Memory disabled') })
+      .catch(fail(toast, 'Could not update memory setting'))
+      .finally(() => setMemoryBusy(false))
+  }
+
+  const dismissSuggestion = (category: string) => {
+    dismissLunaProactive(category)
+      .then(() => setSuggestions(prev => prev.filter(s => s.category !== category)))
+      .catch(() => {})
+  }
+
   const sourceLabel = capabilities ? lunaSourceLabel(capabilities.mode, capabilities.source) : 'Checking Luna source…'
+
+  const memoryList = memories.map(m => (
+    <article key={m.memory_id} style={{
+      display: 'flex', alignItems: 'center', gap: 8, background: '#0b1220',
+      borderRadius: 8, padding: '6px 10px', marginBottom: 6, fontSize: '0.75rem', color: '#e0e7ff',
+    }}>
+      <span style={{ color: '#94a3b8', fontSize: '0.65rem', textTransform: 'uppercase' }}>{m.category}</span>
+      <span style={{ flex: 1 }}>{m.content}</span>
+      {m.approved ? <span style={{ color: '#22c55e', fontSize: '0.65rem' }}>approved</span> : null}
+      <button type="button" onClick={() => removeMemory(m.memory_id)} style={{
+        background: 'transparent', border: '1px solid #334155', color: '#94a3b8',
+        borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: '0.65rem',
+      }}>Remove</button>
+    </article>
+  ))
 
   return (
     <Card title="luna-stylist — AI Fashion Chatbot" color="#ec4899" description="Chat with Luna for style advice and outfit suggestions.">
@@ -244,6 +327,32 @@ export function LunaPage({ toast }: { toast: Notify }) {
           {busy ? 'Thinking…' : 'Ask Luna →'}
         </button>
       </div>
+      {lastIntent && (
+        <div role="status" aria-label="Luna intent" style={{
+          background: '#0b1220', border: '1px solid #334155', borderRadius: 8, padding: '6px 10px',
+          marginBottom: '0.75rem', fontSize: '0.7rem', color: '#94a3b8',
+        }}>
+          <strong>Intent:</strong> {lastIntent.resolved} &middot;
+          <strong>detected:</strong> {lastIntent.detected} &middot;
+          <strong>confidence:</strong> {(lastIntent.confidence * 100).toFixed(0)}%{lastIntent.should_clarify
+            ? ` — ${lastIntent.clarification}` : ''}
+        </div>
+      )}
+      {lastContext != null && (
+        <details style={{
+          background: '#0b1220', border: '1px solid #334155', borderRadius: 8, padding: '6px 10px',
+          marginBottom: '0.75rem', fontSize: '0.7rem', color: '#94a3b8',
+        }}>
+          <summary style={{ color: '#e0e7ff', cursor: 'pointer' }}>Context snapshot (authenticated)</summary>
+          <pre style={{ marginTop: '0.5rem', whiteSpace: 'pre-wrap', fontSize: '0.65rem' }}>{JSON.stringify(lastContext, null, 2).slice(0, 3000)}</pre>
+        </details>
+      )}
+      {lastMemory && lastMemory.enabled && lastMemory.memories && lastMemory.memories.length > 0 && (
+        <div style={{ marginBottom: '0.75rem', fontSize: '0.7rem', color: '#94a3b8' }}>
+          <strong>Relevant memory:</strong>{' '}
+          {lastMemory.memories.slice(0, 3).map((m: unknown, i: number) => <span key={i}>{String((m as { content?: unknown }).content)}${i < 2 ? '; ' : ''}</span>)}
+        </div>
+      )}
       <div role="log" aria-label="Luna conversation">
         {turns.map(turn => (
           <article key={turn.id} style={{ marginTop: '0.75rem', color: turn.role === 'error' ? '#fca5a5' : '#e0e7ff' }}>
@@ -253,6 +362,55 @@ export function LunaPage({ toast }: { toast: Notify }) {
           </article>
         ))}
       </div>
+
+      <section style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #334155' }}>
+        <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: '#e0e7ff' }}>Personal memory</h3>
+        {memoryOptOut == null ? <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Loading memory setting…</p> : (
+          <>
+            <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.5rem' }}>
+              Personal memory is {memoryOptOut.memory_enabled ? 'enabled' : 'disabled'}.
+            </p>
+            <button type="button" onClick={toggleOptOut} disabled={memoryBusy}
+              style={{ background: memoryOptOut.memory_enabled ? '#ef4444' : '#22c55e', border: 'none',
+                color: '#fff', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: '0.7rem' }}>
+              {memoryBusy ? 'Updating…' : (memoryOptOut.memory_enabled ? 'Disable memory' : 'Enable memory')}
+            </button>
+            &nbsp;
+            <button type="button" onClick={addMemory} disabled={memoryBusy}
+              style={buttonStyle('#3b82f6')}>Add memory →</button>
+            {memories.length > 0 && (
+              <div style={{ marginTop: '0.5rem' }}>{memoryList}</div>
+            )}
+            {memories.length === 0 && memoryOptOut.memory_enabled && (
+              <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>No memories yet. Add one above.</p>
+            )}
+          </>
+        )}
+      </section>
+
+      <section style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #334155' }}>
+        <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: '#e0e7ff' }}>Proactive suggestions</h3>
+        {suggestions.length === 0 ? (
+          <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>No proactive suggestions right now.</p>
+        ) : (
+          suggestions.map(s => (
+            <article key={`${s.category}-${s.title}`} style={{
+              display: 'flex', alignItems: 'start', gap: 8, background: '#0b1220',
+              borderRadius: 8, padding: '8px 10px', marginBottom: 6, fontSize: '0.75rem', color: '#e0e7ff',
+            }}>
+              <div style={{ flex: 1 }}>
+                <strong style={{ color: '#f59e0b' }}>{s.category}</strong> &middot;
+                <strong>{s.title}</strong>
+                <p style={{ margin: '0.25rem 0', color: '#cbd5e1' }}>{s.body}</p>
+              </div>
+              <button type="button" onClick={() => dismissSuggestion(s.category)} style={{
+                background: 'transparent', border: '1px solid #334155', color: '#94a3b8',
+                borderRadius: 4, padding: '4px 8px', cursor: 'pointer', fontSize: '0.65rem',
+              }}>Dismiss</button>
+            </article>
+          ))
+        )}
+      </section>
     </Card>
   )
 }

@@ -122,6 +122,65 @@ class LunaStateUpdate(BaseModel):
     speech_text: Optional[str] = Field(default=None, max_length=500)
 
 
+# ── Luna context / memory / proactive / tool schemas ───────────────────
+
+class LunaChatBody(BaseModel):
+    """Request body for a Luna chat turn."""
+    message: str = Field(min_length=1, max_length=2000)
+    intent: str | None = None
+    want_context: bool = Field(default=False)
+
+
+class MemoryCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    category: str = Field(default="long_term")
+    content: str = Field(min_length=1, max_length=2000)
+    source: Optional[str] = Field(default=None, max_length=120)
+    confidence: str = Field(default="medium")
+    importance: int = Field(default=5, ge=1, le=10)
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    approved: bool = False
+
+
+class MemoryUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    content: Optional[str] = Field(default=None, max_length=2000)
+    category: Optional[str] = None
+    confidence: Optional[str] = None
+    importance: Optional[int] = Field(default=None, ge=1, le=10)
+    expires_in_days: Optional[int] = Field(default=None, ge=1, le=3650)
+    approved: Optional[bool] = None
+
+
+class MemoryOptOutBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    memory_enabled: bool
+
+
+class ProactiveConfigBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    enabled: Optional[bool] = None
+    quiet_mode: Optional[bool] = None
+    categories: Optional[dict[str, bool]] = None
+
+
+class ToolExecuteBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    args: dict[str, Any] = Field(default_factory=dict)
+    confirm_token: Optional[str] = None
+
+
+class ToolConfirmBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    confirm_token: str
+
+
 class FurnitureSaveBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

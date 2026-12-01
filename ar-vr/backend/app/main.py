@@ -25,7 +25,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile
+from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -39,6 +39,11 @@ from . import crafting_service
 from . import commission_service
 from . import harmony_service
 from . import luna_service
+from . import luna_context
+from . import luna_memory
+from . import luna_intent
+from . import luna_tools
+from . import luna_proactive as luna_proactive_mod
 from . import progression_service
 from .rate_limiter import client_key, init_rate_limiter
 from .schemas import (
@@ -58,7 +63,13 @@ from .schemas import (
     HarmonyRecomputeBody,
     IntegrationHealth,
     InventoryStateBody,
+    LunaChatBody,
     LunaExpression,
+    LunaStateUpdate,
+    MemoryCreateBody,
+    MemoryUpdateBody,
+    MemoryOptOutBody,
+    ProactiveConfigBody,
     RoomFunctionAssignmentBody,
     CraftActionBody,
     CraftStartBody,
@@ -68,7 +79,7 @@ from .schemas import (
     TitleUpdateBody,
     VenueVisitBody,
     WorldStateBody,
-    LunaStateUpdate,
+    ToolExecuteBody,
     reject_glb_data_uri,
 )
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
@@ -1049,13 +1060,14 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
 
 # ── Luna — AI fashion stylist chatbot ──────────────────────────────────────────
 
-class LunaChatBody(BaseModel):
-    """Request body for a Luna chat turn."""
-    message: str = Field(min_length=1, max_length=2000)
-    intent: str | None = None
-
 
 def _luna_world_context(user_id: str) -> Dict[str, Any]:
+    """Legacy world context snapshot (WYA-facing shape).
+
+    Kept for backward compatibility with existing tests and the WYA Luna
+    router's allowed context keys. Returns room, weather, time/season,
+    inventory, equipped items, crafting and recent activity for the user.
+    """
     db = database.get_db_session()
     try:
         player = db.query(database.PlayerState).filter_by(user_id=user_id).first()
@@ -1097,6 +1109,97 @@ def _luna_world_context(user_id: str) -> Dict[str, Any]:
         }
     finally:
         db.close()
+
+
+async def _build_chat_payload(auth_user_id: str, message: str, requested_intent: Optional[str]) -> Dict[str, Any]:
+    db = database.get_db_session()
+    wya_token = None
+    try:
+        wya_token = get_wya_token(auth_user_id)
+    except Exception:
+        wya_token = None
+
+    # ── Context snapshot (only domains relevant to the current turn) ──
+    include_domains = ["user", "world", "activity", "home", "core"]
+    if requested_intent in (None, "outfit_recommendation", "wardrobe_search", "general_conversation"):
+        include_domains.append("wardrobe")
+    if requested_intent in (None, "jewellery_design_assistance"):
+        include_domains.append("jewellery")
+    if requested_intent in (None, "tryon_assistance"):
+        include_domains.append("tryon")
+
+    try:
+        ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token, include=include_domains)
+    except Exception:
+        ctx = luna_context.LunaContext()
+    finally:
+        db.close()
+
+    # ── Intent detection (message + context + memories + capabilities) ──
+    ctx_dict = ctx.to_dict()
+    world_value = (ctx_dict.get("world") or {}).get("value") if (ctx_dict.get("world") or {}).get("status") == "available" else {}
+    activity_value = (ctx_dict.get("activity") or {}).get("value") if (ctx_dict.get("activity") or {}).get("status") == "available" else {}
+    home_value = (ctx_dict.get("home") or {}).get("value") if (ctx_dict.get("home") or {}).get("status") == "available" else {}
+    wardrobe_value = (ctx_dict.get("wardrobe") or {}).get("value") if (ctx_dict.get("wardrobe") or {}).get("status") == "available" else {}
+    tryon_value = (ctx_dict.get("tryon") or {}).get("value") if (ctx_dict.get("tryon") or {}).get("status") == "available" else {}
+    jewellery_value = (ctx_dict.get("jewellery") or {}).get("value") if (ctx_dict.get("jewellery") or {}).get("status") == "available" else {}
+    core_value = (ctx_dict.get("core") or {}).get("value") if (ctx_dict.get("core") or {}).get("status") == "available" else {}
+    memory_value = (ctx_dict.get("memory") or {}).get("value") if (ctx_dict.get("memory") or {}).get("status") == "available" else {}
+
+    ictx = luna_intent.IntentContext(
+        message=message,
+        world=world_value if isinstance(world_value, dict) else {},
+        activity=activity_value if isinstance(activity_value, dict) else {},
+        home=home_value if isinstance(home_value, dict) else {},
+        wardrobe=wardrobe_value if isinstance(wardrobe_value, dict) else {},
+        tryon=tryon_value if isinstance(tryon_value, dict) else {},
+        jewellery=jewellery_value if isinstance(jewellery_value, dict) else {},
+        core=core_value if isinstance(core_value, dict) else {},
+        memory=memory_value if isinstance(memory_value, dict) else {},
+        available_capabilities=[t.name for t in luna_tools.list_tools()],
+    )
+    intent_result = luna_intent.detect_intent(ictx)
+    # Provider-facing intent keeps the original supported set (outfit-help,
+    # gap-analysis, conversation) so WYA and existing fixtures keep working.
+    # The detailed detection is exposed as metadata for the frontend.
+    provider_intent = luna_service.resolve_intent(message, requested_intent)
+    resolved_intent = provider_intent if provider_intent in luna_service.LUNA_INTENTS else "conversation"
+
+    # ── Relevant memories (short_term + long_term + episodic) ──
+    memories = []
+    memory_status = "unavailable"
+    memory_enabled = False
+    try:
+        mem_db = database.get_db_session()
+        try:
+            memory_enabled = luna_memory.is_memory_enabled(mem_db, auth_user_id)
+            if memory_enabled:
+                listed = luna_memory.list_memory(mem_db, auth_user_id, limit=8)
+                memories = [m.model_dump() for m in listed.memories]
+                memory_status = "available"
+        finally:
+            mem_db.close()
+    except Exception:
+        memories = []
+        memory_status = "unavailable"
+
+    return {
+        "context": ctx_dict,
+        "intent": {
+            "resolved": resolved_intent,
+            "detected": intent_result.intent,
+            "confidence": intent_result.confidence,
+            "signals": intent_result.signals,
+            "should_clarify": intent_result.should_clarify,
+            "clarification": intent_result.clarification,
+        },
+        "memory": {
+            "enabled": memory_enabled,
+            "status": memory_status,
+            "memories": memories,
+        },
+        "tools": [t.model_dump() for t in luna_tools.list_tools()],
+    }
 
 
 async def _post_wya_luna_chat(token: str, payload: Dict[str, Any], forwarded_for: str | None) -> Dict[str, Any]:
@@ -1200,30 +1303,275 @@ def _record_luna_turn(
 
 @app.post("/api/luna/chat", tags=["luna"], summary="Chat with Luna AI stylist")
 async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Return a Luna turn from the configured provider with an explicit source label."""
-    intent = luna_service.resolve_intent(body.message, body.intent)
-    if config.LUNA_CHAT_MODE == "mock":
-        reply = luna_service.mock_chat(body.message, body.intent, config.LUNA_MOCK_FIXTURE_PATH)
-        _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), intent, "mock-fixture")
-        _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": intent})
-        return reply
+    """Return a Luna turn from the configured provider with an explicit source label.
 
-    payload = {
+    The turn is grounded in an authenticated context snapshot, detected intent
+    and relevant personal memory. Provider failures are reported honestly; no
+    silent fallback to fixtures.
+    """
+    payload = await _build_chat_payload(auth_user_id, body.message, body.intent)
+    resolved_intent = payload["intent"]["resolved"]
+
+    if config.LUNA_CHAT_MODE == "mock":
+        reply = luna_service.mock_chat(body.message, resolved_intent, config.LUNA_MOCK_FIXTURE_PATH)
+        _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), resolved_intent, "mock-fixture")
+        _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent})
+        return {
+            **reply,
+            "intent": resolved_intent,
+            "intent_detail": payload["intent"],
+            "context": payload["context"],
+            "memory": payload["memory"],
+        }
+
+    wya_payload = {
         "message": body.message,
-        "intent": intent,
+        "intent": resolved_intent,
         "context": _luna_world_context(auth_user_id),
+        "history": [{"role": m["role"], "content": m["content"]} for m in payload["memory"]["memories"]],
     }
 
     async def run(token: str):
-        return await _post_wya_luna_chat(token, payload, client_ip_var.get())
+        return await _post_wya_luna_chat(token, wya_payload, client_ip_var.get())
 
     data = await _wya_call(auth_user_id, run)
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
-    result = luna_service.live_chat_response(data, intent)
-    _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), intent, str(result.get("source") or "wya-luna-router"))
-    _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": intent})
-    return result
+    result = luna_service.live_chat_response(data, resolved_intent)
+    _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), resolved_intent, str(result.get("source") or "wya-luna-router"))
+    _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent})
+    return {
+        **result,
+        "intent": resolved_intent,
+        "intent_detail": payload["intent"],
+        "context": payload["context"],
+        "memory": payload["memory"],
+    }
+
+
+# ── Luna personal memory ───────────────────────────────────────────────
+
+@app.get("/api/luna/memory", tags=["luna"], summary="List the authenticated user's Luna memories")
+async def luna_list_memory(
+    category: Optional[str] = None,
+    approved_only: bool = False,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        listed = luna_memory.list_memory(db, auth_user_id, category=category, approved_only=approved_only, limit=limit, offset=offset)
+        return listed.model_dump()
+    finally:
+        db.close()
+
+
+@app.post("/api/luna/memory", tags=["luna"], summary="Create a Luna personal memory")
+async def luna_create_memory(
+    body: MemoryCreateBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        from .luna_memory import MemoryCreateRequest
+        req = MemoryCreateRequest(
+            category=body.category,
+            content=body.content,
+            source=body.source,
+            confidence=body.confidence,
+            importance=body.importance,
+            expires_in_days=body.expires_in_days,
+            approved=body.approved,
+        )
+        row = luna_memory.create_memory(db, auth_user_id, req)
+        return row.model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    finally:
+        db.close()
+
+
+@app.get("/api/luna/memory/opt-out", tags=["luna"], summary="Get Luna memory opt-out state")
+async def luna_memory_opt_out_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        state = luna_memory.get_memory_opt_out(db, auth_user_id)
+        return {"user_id": state.user_id, "memory_enabled": state.memory_enabled, "updated_at": state.updated_at}
+    finally:
+        db.close()
+
+
+@app.put("/api/luna/memory/opt-out", tags=["luna"], summary="Set Luna memory opt-out state")
+async def luna_memory_opt_out_set(
+    body: MemoryOptOutBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        state = luna_memory.set_memory_opt_out(db, auth_user_id, body.memory_enabled)
+        return {"user_id": state.user_id, "memory_enabled": state.memory_enabled, "updated_at": state.updated_at}
+    finally:
+        db.close()
+
+
+@app.get("/api/luna/memory/{memory_id}", tags=["luna"], summary="Get a single Luna memory")
+async def luna_get_memory(memory_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = luna_memory.get_memory(db, auth_user_id, memory_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return row.model_dump()
+    finally:
+        db.close()
+
+
+@app.put("/api/luna/memory/{memory_id}", tags=["luna"], summary="Update (correct) a Luna memory")
+async def luna_update_memory(
+    memory_id: str,
+    body: MemoryUpdateBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        from .luna_memory import MemoryUpdateRequest
+        req = MemoryUpdateRequest(
+            content=body.content,
+            category=body.category,
+            confidence=body.confidence,
+            importance=body.importance,
+            expires_in_days=body.expires_in_days,
+            approved=body.approved,
+        )
+        row = luna_memory.update_memory(db, auth_user_id, memory_id, req)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return row.model_dump()
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    finally:
+        db.close()
+
+
+@app.delete("/api/luna/memory/{memory_id}", tags=["luna"], summary="Delete a Luna memory")
+async def luna_delete_memory(memory_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        deleted = luna_memory.delete_memory(db, auth_user_id, memory_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Memory not found")
+        return {"deleted": True}
+    finally:
+        db.close()
+
+
+# ── Luna proactive suggestions ─────────────────────────────────────────
+
+@app.get("/api/luna/proactive", tags=["luna"], summary="Get eligible proactive suggestions for the user")
+async def luna_proactive(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        wya_token = None
+        try:
+            wya_token = get_wya_token(auth_user_id)
+        except Exception:
+            wya_token = None
+        ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token)
+        config = luna_proactive_mod.build_proactive_config()
+        engine = luna_proactive_mod.ProactiveEngine(auth_user_id, db, config=config)
+        suggestions = engine.eligible(ctx)
+        delivered = []
+        for suggestion in suggestions:
+            sid = engine.deliver(suggestion)
+            if sid is not None:
+                delivered.append({
+                    "category": suggestion.category,
+                    "title": suggestion.title,
+                    "body": suggestion.body,
+                    "relevance": suggestion.relevance,
+                    "action": suggestion.action,
+                    "action_args": suggestion.action_args,
+                })
+        return {"suggestions": delivered, "quiet_mode": config.quiet_mode, "enabled": config.enabled}
+    finally:
+        db.close()
+
+
+@app.post("/api/luna/proactive/dismiss/{category}", tags=["luna"], summary="Dismiss a proactive suggestion category")
+async def luna_proactive_dismiss(
+    category: str,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    if category not in luna_proactive_mod.SUGGESTION_CATEGORIES:
+        raise HTTPException(status_code=422, detail="Unknown suggestion category")
+    db = database.get_db_session()
+    try:
+        engine = luna_proactive_mod.ProactiveEngine(auth_user_id, db)
+        engine.dismiss(category)
+        return {"dismissed": True, "category": category}
+    finally:
+        db.close()
+
+
+@app.get("/api/luna/proactive/config", tags=["luna"], summary="Get proactive suggestion configuration")
+async def luna_proactive_config_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    # Persisted per-user config is not yet stored; return defaults with enabled state.
+    db = database.get_db_session()
+    try:
+        state = luna_memory.get_memory_opt_out(db, auth_user_id)
+        return {
+            "enabled": True,
+            "quiet_mode": False,
+            "categories": {c: True for c in luna_proactive_mod.SUGGESTION_CATEGORIES},
+            "memory_enabled": state.memory_enabled,
+        }
+    finally:
+        db.close()
+
+
+@app.put("/api/luna/proactive/config", tags=["luna"], summary="Set proactive suggestion configuration")
+async def luna_proactive_config_set(
+    body: ProactiveConfigBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    # Configuration is applied per-request; persistence honoured via opt-out only.
+    config = luna_proactive_mod.build_proactive_config(
+        enabled=body.enabled if body.enabled is not None else True,
+        quiet_mode=body.quiet_mode if body.quiet_mode is not None else False,
+        categories=body.categories,
+    )
+    return {
+        "enabled": config.enabled,
+        "quiet_mode": config.quiet_mode,
+        "categories": config.per_category,
+    }
+
+
+# ── Luna controlled tools ──────────────────────────────────────────────
+
+@app.get("/api/luna/tools", tags=["luna"], summary="List available Luna tool actions")
+async def luna_list_tools(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return {"tools": [t.model_dump() for t in luna_tools.list_tools()]}
+
+
+@app.post("/api/luna/tools/{name}/execute", tags=["luna"], summary="Execute a Luna tool action")
+async def luna_execute_tool(
+    name: str,
+    body: ToolExecuteBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        wya_token = None
+        try:
+            wya_token = get_wya_token(auth_user_id)
+        except Exception:
+            wya_token = None
+        result = await luna_tools.execute_tool(name, auth_user_id, db, body.args, wya_token=wya_token, confirm_token=body.confirm_token)
+        return result.model_dump()
+    finally:
+        db.close()
 
 
 # ── Luna state ───────────────────────────────────────────────────────────

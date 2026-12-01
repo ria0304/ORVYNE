@@ -138,10 +138,23 @@ flowchart LR
 - A user can delete one of their saved looks without affecting another user's look.
 - Raw `data:model/…` GLB payloads are rejected; restored meshes are regenerated through `/api/velaris/mesh` and failures are reported honestly.
 
-### Luna companion
+### Context-aware Luna companion
 - Luna appears as an in-world companion with expression, following, battery and command state.
-- Chat is proxied through `/api/luna/chat` to WYA's Luna router.
-- The frontend includes HUD controls and command handling.
+- Chat is proxied through `/api/luna/chat` to WYA's Luna router and is now grounded in an authenticated,
+  versioned context snapshot (home, wardrobe, world, activity, inventory, crafting, NPC, jewellery, TryOn,
+  personal memory) rather than client-supplied descriptions.
+- `GET /api/luna/capabilities` reports the configured mode, provider, supported intents and lack of
+  conversation history; every chat reply carries `mode`, `source`, `intent`, `intent_detail` (detected intent
+  and confidence), `context` and `memory`, with fixture/live mode clearly labelled.
+- Personal memory: `GET`/`POST`/`GET`/`PUT`/`DELETE /api/luna/memory{/{id}}` and `GET`/`PUT
+  /api/luna/memory/opt-out` let the user inspect, correct, delete and opt out of categorized short-term,
+  long-term and episodic memories, scoped to the authenticated account.
+- Proactive suggestions: `GET /api/luna/proactive` and `POST /api/luna/proactive/dismiss/{category}` deliver
+  event-driven, cooldown-bounded, dismissible suggestions; `GET`/`PUT /api/luna/proactive/config` controls
+  them.
+- Controlled tools: `GET /api/luna/tools` lists read-only and confirmation-required actions (wardrobe, home,
+  world, inventory, NPC, jewellery, TryOn, memory, looks); `POST /api/luna/tools/{name}/execute` runs them
+  with ownership checks, and state-changing actions require an explicit confirmation token.
 - Luna reports the current home zone and battery through persisted state; no pathfinding is claimed.
 
 ### Persistent identity and progression
@@ -311,7 +324,7 @@ The gateway's Luna chat route uses WYA's Luna router; the separate Luna server i
 | WYA | `GET /api/wardrobe`, `POST /api/wardrobe/browse`, recommendations, score, fabric scan, `GET /api/wardrobe/3d`, `POST /api/wardrobe/3d/sync`, `GET /api/wardrobe/3d/{item_id}/model` |
 | TryOn | `POST /api/tryon/generate`, `GET /api/tryon/status` |
 | VELARIS | `POST /api/jewellery/generate-design`, `GET /api/jewellery/designs`, `POST /api/velaris/mesh` |
-| Luna | `POST /api/luna/chat`, state get/set/follow/expression routes |
+| Luna | `POST /api/luna/chat`, state get/set/follow/expression routes, `GET`/`POST`/`PUT`/`DELETE /api/luna/memory{/{id}}`, `GET`/`PUT /api/luna/memory/opt-out`, `GET`/`POST` `/api/luna/proactive`, `POST /api/luna/proactive/dismiss/{category}`, `GET`/`PUT /api/luna/proactive/config`, `GET` `/api/luna/tools`, `POST /api/luna/tools/{name}/execute` |
 | World | `GET`/`PUT /api/world/state`, `POST /api/room/interact/{room_id}/{action}`, `POST /api/room/door/open/{from_room}/{to_room}`, `POST /api/room/window/toggle/{room_id}` |
 | Identity | `GET`/`PUT /api/identity/avatar`, `GET /api/identity/progress` |
 | Inhabitants | `GET /api/npcs`, `PUT /api/npcs/{npc_id}`, `POST /api/npcs/{npc_id}/interact` |
@@ -608,8 +621,33 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Remaining tasks in N29: none.
 - Next milestone: continue explicit live verification and production-readiness review; do not declare core complete until every live integration and production gate is explicitly verified.
 
----
+### N30 — Context-aware Luna companion: IMPLEMENTED
 
+- Implementation: Luna chat is grounded in a versioned, typed context snapshot aggregated from the
+  authenticated user's gateway state (home, world, activity, inventory, crafting, NPC, equipped items) plus
+  WYA wardrobe, style preferences and (when linked) jewellery/TryOn data. Unavailable, empty and stale data
+  are distinguished and never fabricated. A personal memory engine (short_term / long_term / episodic) is
+  user-scoped, inspectable, correctable and deletable, with opt-out and secret redaction. Intent detection
+  combines message, context, memories and capabilities into a structured result with confidence, with
+  clarification on low confidence. A controlled tool registry exposes read-only and confirmation-required
+  actions through existing APIs. An event-driven proactive suggestion engine uses cooldowns, de-duplication,
+  quiet mode and per-category controls.
+- Files changed: `ar-vr/backend/app/luna_context.py`, `ar-vr/backend/app/luna_memory.py`,
+  `ar-vr/backend/app/luna_intent.py`, `ar-vr/backend/app/luna_tools.py`, `ar-vr/backend/app/luna_proactive.py`,
+  `ar-vr/backend/app/database.py`, `ar-vr/backend/app/schemas.py`, `ar-vr/backend/app/main.py`,
+  `ar-vr/frontend/src/lib/lunaChat.ts`, `ar-vr/frontend/src/pages/SimplePages.tsx`,
+  `ar-vr/tests/conftest.py`, `ar-vr/tests/test_luna_context.py`, `ar-vr/tests/test_luna_memory.py`,
+  `ar-vr/tests/test_luna_intent.py`, `ar-vr/tests/test_luna_tools.py`, `ar-vr/tests/test_luna_proactive.py`,
+  root `README.md`, `ar-vr/README.md`.
+- Tests executed: full backend pytest `296 passed, 8 skipped`; frontend typecheck passed; frontend unit tests
+  `160 passed`; frontend production build passed; targeted Playwright Luna chat `2 passed`.
+- Known limitations: live WYA/TryOn/VELARIS generation and OpenRouter remain unverified while those services
+  are unavailable; standalone OpenRouter Luna provider wiring remains outside the gateway path; proactive
+  configuration is not yet persisted across restarts beyond the memory opt-out flag; no headset or measured
+  frame-time benchmark was captured.
+
+
+---
 ## Roadmap
 
 1. Development continues as one integrated product; recorded N.4–N26 sections are history, not permission to pause at a milestone boundary.

@@ -627,6 +627,60 @@ class LunaMessage(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class LunaMemory(Base):
+    """Personal memory for Luna, scoped to one ORVYNE user.
+
+    Categories: short_term, long_term, episodic. Each memory is user-owned,
+    versioned, and subject to inspection, correction and deletion by the owner.
+    """
+
+    __tablename__ = "luna_memory"
+
+    id = Column(Integer, primary_key=True, index=True)
+    memory_id = Column(String(80), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    category = Column(String(32), nullable=False)  # short_term | long_term | episodic
+    content = Column(Text, nullable=False)
+    source = Column(String(64), nullable=True)
+    confidence = Column(String(16), nullable=False, default="medium")  # low | medium | high
+    importance = Column(Integer, nullable=False, default=5)  # 1-10
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    approved = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_luna_memory_user_memory", "user_id", "memory_id", unique=True),
+        Index("ux_luna_memory_user_category", "user_id", "category"),
+    )
+
+
+class LunaProactiveSuggestion(Base):
+    """Event-driven proactive suggestion state per user.
+
+    Tracks cooldowns, dismissals and delivery so suggestions are not repeated
+    intrusively.
+    """
+
+    __tablename__ = "luna_proactive_suggestions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    suggestion_id = Column(String(80), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    category = Column(String(40), nullable=False)  # unfinished_design, completed_craft, venue_entry, saved_outfit, unfinished_objective
+    title = Column(String(160), nullable=False)
+    body = Column(Text, nullable=False)
+    delivered_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    dismissed_at = Column(DateTime(timezone=True), nullable=True)
+    cooldown_until = Column(DateTime(timezone=True), nullable=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+
+    __table_args__ = (
+        Index("ux_luna_proactive_user_suggestion", "user_id", "suggestion_id", unique=True),
+        Index("ux_luna_proactive_user_category", "user_id", "category"),
+    )
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False

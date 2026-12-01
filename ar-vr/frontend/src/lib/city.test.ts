@@ -193,3 +193,41 @@ describe('ambient car colliders', () => {
     city.dispose()
   })
 })
+
+describe('ambient pedestrian reactions in the city', () => {
+  const frame = (city: ReturnType<typeof createCity>, step: number, extra: Record<string, unknown> = {}) =>
+    city.update({ timeOfDay: 0.5, weather: 'clear', season: 'spring', dt: 0.1, elapsed: step * 0.1, ...extra })
+
+  it('greets a player who stands beside a walker, then moves on after the cooldown', () => {
+    const city = createCity(LIMIT)
+    frame(city, 0)
+    const target = city.inspectWalkers()[0]
+    const player = { x: target.x, z: target.z + 1.2 }
+    for (let step = 1; step <= 30; step++) frame(city, step, { player })
+    const greeting = city.inspectWalkers().filter(w => w.mood === 'greeting')
+    expect(greeting.length).toBeGreaterThan(0)
+    expect(greeting.every(w => w.speedScale < 0.2)).toBe(true)
+    for (let step = 31; step <= 400; step++) frame(city, step, { player: { x: 999, z: 999 } })
+    expect(city.inspectWalkers().every(w => w.mood === 'walking')).toBe(true)
+    city.dispose()
+  })
+
+  it('leaves everyone walking when no player is supplied', () => {
+    const city = createCity(LIMIT)
+    for (let step = 0; step < 100; step++) frame(city, step)
+    expect(city.inspectWalkers().every(w => w.mood === 'walking')).toBe(true)
+    city.dispose()
+  })
+
+  it('sends half the crowd indoors at night and brings them back by day', () => {
+    const city = createCity(LIMIT)
+    city.update({ timeOfDay: 0, weather: 'clear', season: 'spring', dt: 0.1, elapsed: 0 })
+    const night = city.inspectWalkers().filter(w => w.visible).length
+    city.update({ timeOfDay: 0.5, weather: 'clear', season: 'spring', dt: 0.1, elapsed: 0.1 })
+    const day = city.inspectWalkers().filter(w => w.visible).length
+    expect(day).toBe(city.stats.pedestrians)
+    expect(night).toBeLessThan(day)
+    expect(night).toBeGreaterThanOrEqual(Math.floor(day / 2))
+    city.dispose()
+  })
+})

@@ -8,7 +8,6 @@ import pytest
 
 from app import database
 from app.rate_limiter import limiter
-import app.luna_proactive as _luna_proactive
 
 
 @pytest.fixture
@@ -40,7 +39,3 @@ def reset_gateway_rate_limits():
     yield
     limiter._storage.reset()
 
-
-@pytest.fixture(autouse=True)
-def reset_luna_proactive_cooldowns():
-    yield

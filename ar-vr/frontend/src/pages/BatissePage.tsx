@@ -65,7 +65,7 @@ import {
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePlayerControls } from '../hooks/usePlayerControls'
-import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
+import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, VehicleSpeedometer, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
 import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
@@ -474,6 +474,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
   const [ridingCruiser, setRidingCruiser] = useState(false)
+  const vehicleSpeedRef = useRef(0)
   const [missionPassed, setMissionPassed] = useState<{ title: string; reward: string } | null>(null)
   const prevGlobalLevelRef = useRef<number | null>(null)
   const prevHarmonyAvgRef = useRef<number | null>(null)
@@ -2370,6 +2371,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             options={defaultOptions}
             lookSensitivity={lookSensitivity}
             ridingCruiser={ridingCruiser}
+            vehicleSpeedRef={vehicleSpeedRef}
             waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
             colliders={colliders}
@@ -2433,6 +2435,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
+            {ridingCruiser && !hud.isBlocked && <VehicleSpeedometer speedRef={vehicleSpeedRef} />}
             {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} venues={districtVenues} ridingCruiser={ridingCruiser} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (
               <div role="group" aria-label="Furniture editing" style={{ position: 'absolute', bottom: 64, right: 12, display: 'flex', gap: 6, zIndex: 12 }}>

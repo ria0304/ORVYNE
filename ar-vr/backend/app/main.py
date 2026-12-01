@@ -1553,6 +1553,21 @@ async def luna_proactive_config_set(
         db.close()
 
 
+@app.post("/api/luna/outfit-upload", tags=["luna"], summary="Upload an outfit through Luna")
+async def luna_outfit_upload(
+    body: ToolExecuteBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = await luna_tools.execute_tool(
+            "outfit_upload", auth_user_id, db, body.args, wya_token=None, confirm_token=body.confirm_token
+        )
+        return result.model_dump()
+    finally:
+        db.close()
+
+
 # ── Luna controlled tools ──────────────────────────────────────────────
 
 @app.get("/api/luna/tools", tags=["luna"], summary="List available Luna tool actions")

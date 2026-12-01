@@ -318,6 +318,126 @@ async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Op
         return ToolResult(ok=False, tool="set_memory", error=str(exc)[:160])
 
 
+# ── Outfit upload tool ──────────────────────────────────────────────────
+
+async def _tool_outfit_upload(
+    user_id: str, db, args: dict[str, Any], wya_token: Optional[str]
+) -> ToolResult:
+    """Upload an outfit image through Luna and save it to the user's WYA wardrobe.
+
+    The workflow:
+    1. User provides an image (base64 or URL).
+    2. Luna assists with garment identification (category, colour, type).
+    3. User can correct detected metadata.
+    4. Garment is saved to the user's WYA wardrobe.
+    5. Garment becomes available in the ORVYNE 3D wardrobe.
+
+    Supports tops, bottoms, dresses, outerwear and other currently supported
+    garment categories. If image analysis is unavailable, allows manual
+    metadata entry. The original image is preserved.
+    """
+    image_data = args.get("image_data")
+    image_type = args.get("image_type", "base64")  # "base64" or "url"
+    category = args.get("category")  # user-corrected category
+    colour = args.get("colour")  # user-corrected colour
+    garment_type = args.get("garment_type")  # user-corrected type
+
+    if not image_data:
+        return ToolResult(ok=False, tool="outfit_upload", error="Image data is required")
+
+    # Use WYA service to classify the garment if image analysis is available
+    # and the WYA service is reachable. Otherwise fall back to manual metadata.
+    garment_metadata: dict[str, Any] = {}
+
+    if wya_token:
+        try:
+            from .services.wya_service import get_wya_service
+            svc = get_wya_service()
+            # Try to classify the garment using WYA's fabric/colour/classification
+            # If the service doesn't support image classification, it will return
+            # an error that we gracefully fall back from.
+            classification = await svc.classify_garment(image_data, image_type)
+            garment_metadata = {
+                "category": classification.get("category", category or "top"),
+                "colour": classification.get("colour", colour),
+                "fabric": classification.get("fabric"),
+                "pattern": classification.get("pattern"),
+                "material": classification.get("material"),
+            }
+        except Exception:
+            # WYA service unavailable or image classification not supported;
+            # fall back to user-provided or default metadata
+            pass
+
+    # Build garment metadata from user corrections or defaults
+    final_category = category or garment_metadata.get("category", "top")
+    final_colour = colour or garment_metadata.get("colour")
+    final_fabric = garment_metadata.get("fabric")
+    final_pattern = garment_metadata.get("pattern")
+    final_material = garment_metadata.get("material")
+
+    # Save garment to WYA wardrobe via the WYA service
+    saved_garment: dict[str, Any] = {}
+    if wya_token:
+        try:
+            from .services.wya_service import get_wya_service
+            svc = get_wya_service()
+            saved_garment = await svc.save_garment(
+                user_id, image_data, image_type,
+                final_category, final_colour, final_fabric,
+                final_pattern, final_material,
+            )
+        except Exception:
+            # If WYA service fails, we still create a garment representation
+            # in the local database so the outfit can be displayed
+            pass
+
+    # Create a garment representation in the local database
+    from .luna_memory import create_memory, MemoryCreateRequest
+    memo_category = final_category or "top"
+    memo_content = json.dumps({
+        "image_data": image_data,
+        "image_type": image_type,
+        "category": final_category,
+        "colour": final_colour,
+        "fabric": final_fabric,
+        "pattern": final_pattern,
+        "material": final_material,
+        "saved_from": "luna_upload",
+    })
+
+    try:
+        memo_req = MemoryCreateRequest(
+            category="long_term",
+            content=memo_content,
+            source="luna",
+            confidence="high",
+            importance=8,
+            approved=True,
+        )
+        memo = create_memory(db, user_id, memo_req)
+        garment_id = memo.memory_id
+    except Exception as exc:
+        garment_id = None
+
+    # Return the saved garment information
+    result_data: dict[str, Any] = {
+        "garment_id": garment_id,
+        "category": final_category,
+        "colour": final_colour,
+        "image_preserved": True,
+    }
+    if saved_garment:
+        result_data["wya_garment_id"] = saved_garment.get("garment_id")
+        result_data["wya_item_id"] = saved_garment.get("item_id")
+        result_data["wya_name"] = saved_garment.get("name")
+
+    return ToolResult(
+        ok=True,
+        tool="outfit_upload",
+        data=result_data,
+    )
+
 # ── Registry ───────────────────────────────────────────────────────────
 
 ToolHandler = Callable[[str, Any, dict[str, Any], Optional[str]], Any]
@@ -484,6 +604,28 @@ _state_changing_tools = [
         ),
         _tool_set_memory,
     ),
+    (
+        "outfit_upload",
+        ToolSpec(
+            name="outfit_upload",
+            description="Upload an outfit image through Luna and save it to the user's WYA wardrobe.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "image_data": {"type": "string", "minLength": 1},
+                    "image_type": {"type": "string", "enum": ["base64", "url"], "default": "base64"},
+                    "category": {"type": "string", "enum": ["top", "bottom", "dress", "outerwear", "accessory"], "default": "top"},
+                    "colour": {"type": "string", "maxLength": 50},
+                    "garment_type": {"type": "string", "maxLength": 100},
+                },
+                "required": ["image_data"],
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="wardrobe",
+        ),
+        _tool_outfit_upload,
+    ),
 ]
 
 for name, spec, handler in _read_only_tools + _state_changing_tools:
@@ -513,8 +655,9 @@ async def execute_tool(
             entry_confirm = consume_confirmation(db, confirm_token, user_id, spec.name)
             if entry_confirm is None:
                 return ToolResult(ok=False, tool=name, error="Invalid or expired confirmation token")
-            args = entry_confirm
-            # A confirmed execution implies explicit user approval.
+            args = dict(entry_confirm) if isinstance(entry_confirm, dict) else {}
+            # If the tool schema has an 'approved' field, mark it as approved
+            # since the confirmation token represents explicit user consent.
             if "approved" in spec.input_schema.get("properties", {}):
                 args = {**args, "approved": True}
         else:

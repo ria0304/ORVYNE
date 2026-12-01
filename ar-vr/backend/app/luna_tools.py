@@ -11,17 +11,24 @@ call existing backend services and APIs only.
 
 from __future__ import annotations
 
+import hashlib
 import time
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Optional
 
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy.orm import Session
 
 from . import database
 from .luna_memory import list_memory as memory_list
 from .luna_context import build_luna_context
+
+
+_PENDING_CONFIRMATIONS: dict[str, dict[str, Any]] = {}
+"""Legacy in-memory store for confirmation tokens (DB-backed in production)."""
 
 
 class ToolPermission(str, Enum):
@@ -50,41 +57,68 @@ class ToolSpec(BaseModel):
     category: str  # wardrobe | home | world | inventory | crafting | jewellery | tryon | npc | memory | action
 
 
-# ── Pending confirmations (in-memory; bounded) ──────────────────────────
+# ── Persistent confirmation records ───────────────────────────────────────
 
-_PENDING_CONFIRMATIONS: dict[str, dict[str, Any]] = {}
-MAX_PENDING_CONFIRMATIONS = 200
+# Confirmation tokens are single-use, user-scoped, tool-bound and time-limited.
+# The plaintext token is returned to the client; only its SHA-256 hash is
+# stored server-side so a database read never reveals a reusable token.
 CONFIRMATION_TTL_SECONDS = 600
 
 
-def _register_confirmation(user_id: str, tool: str, payload: dict[str, Any], prompt: str) -> str:
+def _hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _register_confirmation(db: Session, user_id: str, tool: str, payload: dict[str, Any], prompt: str) -> str:
+    """Create a persistent confirmation record and return the plaintext token."""
     token = f"cfm_{uuid.uuid4().hex[:16]}"
-    if len(_PENDING_CONFIRMATIONS) >= MAX_PENDING_CONFIRMATIONS:
-        # Drop the oldest entry to keep memory bounded.
-        oldest = min(_PENDING_CONFIRMATIONS, key=lambda k: _PENDING_CONFIRMATIONS[k]["created_at"])
-        _PENDING_CONFIRMATIONS.pop(oldest, None)
-    _PENDING_CONFIRMATIONS[token] = {
-        "user_id": user_id,
-        "tool": tool,
-        "payload": payload,
-        "prompt": prompt,
-        "created_at": time.time(),
-    }
+    expires_at = datetime.now(timezone.utc) + __import__("datetime").timedelta(seconds=CONFIRMATION_TTL_SECONDS)
+    row = database.LunaConfirmation(
+        confirmation_id=token,
+        user_id=user_id,
+        tool=tool,
+        token_hash=_hash_token(token),
+        payload=payload,
+        prompt=prompt,
+        expires_at=expires_at,
+    )
+    db.add(row)
+    db.commit()
     return token
 
 
-def consume_confirmation(token: str, user_id: str) -> Optional[dict[str, Any]]:
-    """Consume a confirmation token if it belongs to the user and is not expired."""
-    entry = _PENDING_CONFIRMATIONS.get(token)
-    if entry is None:
+def consume_confirmation(db: Session, token: str, user_id: str, tool: Optional[str] = None) -> Optional[dict[str, Any]]:
+    """Consume a confirmation token if it is valid, unexpired, unused and owned.
+
+    Returns the staged payload on success, or None if the token is invalid,
+    expired, already consumed, or does not belong to the user/tool. The record
+    is marked consumed so it can never be replayed.
+    """
+    token_hash = _hash_token(token)
+    row = (
+        db.query(database.LunaConfirmation)
+        .filter_by(token_hash=token_hash)
+        .first()
+    )
+    if row is None:
         return None
-    if entry["user_id"] != user_id:
+    if row.user_id != user_id:
         return None
-    if time.time() - entry["created_at"] > CONFIRMATION_TTL_SECONDS:
-        _PENDING_CONFIRMATIONS.pop(token, None)
+    if tool is not None and row.tool != tool:
         return None
-    _PENDING_CONFIRMATIONS.pop(token, None)
-    return entry
+    if row.consumed_at is not None:
+        return None
+    now = datetime.now(timezone.utc)
+    if row.expires_at is not None:
+        expires = row.expires_at
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if expires < now:
+            return None
+    row.consumed_at = now
+    row.consumed_by = user_id
+    db.commit()
+    return dict(row.payload or {})
 
 
 # ── Tool implementations ───────────────────────────────────────────────
@@ -257,7 +291,7 @@ async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Op
     if not req.approved:
         # Require explicit user approval before persisting a preference as fact.
         token = _register_confirmation(
-            user_id, "set_memory", args,
+            db, user_id, "set_memory", args,
             "Save this as a remembered preference? Luna will not remember it unless you confirm.",
         )
         return ToolResult(
@@ -467,15 +501,15 @@ async def execute_tool(
 
     if spec.permission == ToolPermission.CONFIRMATION_REQUIRED:
         if confirm_token:
-            entry_confirm = consume_confirmation(confirm_token, user_id)
+            entry_confirm = consume_confirmation(db, confirm_token, user_id, spec.name)
             if entry_confirm is None:
                 return ToolResult(ok=False, tool=name, error="Invalid or expired confirmation token")
-            args = entry_confirm["payload"]
+            args = entry_confirm
             # A confirmed execution implies explicit user approval.
             if "approved" in spec.input_schema.get("properties", {}):
                 args = {**args, "approved": True}
         else:
-            token = _register_confirmation(user_id, name, args, spec.description)
+            token = _register_confirmation(db, user_id, name, args, spec.description)
             return ToolResult(
                 ok=True,
                 tool=name,

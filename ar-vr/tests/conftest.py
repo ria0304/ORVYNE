@@ -43,6 +43,4 @@ def reset_gateway_rate_limits():
 
 @pytest.fixture(autouse=True)
 def reset_luna_proactive_cooldowns():
-    _luna_proactive._LAST_DELIVERY.clear()
     yield
-    _luna_proactive._LAST_DELIVERY.clear()

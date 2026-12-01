@@ -671,6 +671,7 @@ class LunaProactiveSuggestion(Base):
     title = Column(String(160), nullable=False)
     body = Column(Text, nullable=False)
     delivered_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    delivered_epoch = Column(Float, nullable=False)
     dismissed_at = Column(DateTime(timezone=True), nullable=True)
     cooldown_until = Column(DateTime(timezone=True), nullable=True)
     enabled = Column(Boolean, nullable=False, default=True)
@@ -678,6 +679,54 @@ class LunaProactiveSuggestion(Base):
     __table_args__ = (
         Index("ux_luna_proactive_user_suggestion", "user_id", "suggestion_id", unique=True),
         Index("ux_luna_proactive_user_category", "user_id", "category"),
+    )
+
+
+class LunaConfirmation(Base):
+    """Persistent, one-time confirmation tokens for Luna tool actions.
+
+    Replaces the in-memory pending-confirmation store so confirmations survive
+    backend restarts and multiple workers. Token hashes are stored (never
+    plaintext), and each token is bound to a user, tool, payload and expiry.
+    """
+
+    __tablename__ = "luna_confirmations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    confirmation_id = Column(String(80), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    tool = Column(String(80), nullable=False)
+    token_hash = Column(String(128), nullable=False, unique=True, index=True)
+    payload = Column(JSON, nullable=False)  # staged tool args
+    prompt = Column(String(400), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    expires_at = Column(DateTime(timezone=True), nullable=False)
+    consumed_at = Column(DateTime(timezone=True), nullable=True)
+    consumed_by = Column(String(64), nullable=True)
+
+    __table_args__ = (
+        Index("ux_luna_confirmation_user_tool", "user_id", "tool"),
+    )
+
+
+class LunaProactiveConfig(Base):
+    """Per-user proactive suggestion configuration.
+
+    Persisted so enabled/quiet_mode/per-category preferences survive restarts
+    and are consistent across workers.
+    """
+
+    __tablename__ = "luna_proactive_config"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    enabled = Column(Boolean, nullable=False, default=True)
+    quiet_mode = Column(Boolean, nullable=False, default=False)
+    per_category = Column(JSON, nullable=False, default=dict)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_luna_proactive_config_user", "user_id", unique=True),
     )
 
 
@@ -705,6 +754,9 @@ _ADDITIVE_COLUMNS = {
     "commissions": {
         "steps": "TEXT DEFAULT '[]' NOT NULL",
         "current_step": "INTEGER DEFAULT 0 NOT NULL",
+    },
+    "luna_proactive_suggestions": {
+        "delivered_epoch": "FLOAT DEFAULT 0 NOT NULL",
     },
 }
 

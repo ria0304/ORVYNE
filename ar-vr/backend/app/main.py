@@ -1478,7 +1478,7 @@ async def luna_proactive(auth_user_id: str = Depends(get_current_user)) -> Dict[
         except Exception:
             wya_token = None
         ctx = await luna_context.build_luna_context(auth_user_id, db, wya_token=wya_token)
-        config = luna_proactive_mod.build_proactive_config()
+        config = luna_proactive_mod.get_proactive_config(db, auth_user_id)
         engine = luna_proactive_mod.ProactiveEngine(auth_user_id, db, config=config)
         suggestions = engine.eligible(ctx)
         delivered = []
@@ -1516,14 +1516,14 @@ async def luna_proactive_dismiss(
 
 @app.get("/api/luna/proactive/config", tags=["luna"], summary="Get proactive suggestion configuration")
 async def luna_proactive_config_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    # Persisted per-user config is not yet stored; return defaults with enabled state.
     db = database.get_db_session()
     try:
         state = luna_memory.get_memory_opt_out(db, auth_user_id)
+        config = luna_proactive_mod.get_proactive_config(db, auth_user_id)
         return {
-            "enabled": True,
-            "quiet_mode": False,
-            "categories": {c: True for c in luna_proactive_mod.SUGGESTION_CATEGORIES},
+            "enabled": config.enabled,
+            "quiet_mode": config.quiet_mode,
+            "categories": config.per_category,
             "memory_enabled": state.memory_enabled,
         }
     finally:
@@ -1535,17 +1535,22 @@ async def luna_proactive_config_set(
     body: ProactiveConfigBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    # Configuration is applied per-request; persistence honoured via opt-out only.
-    config = luna_proactive_mod.build_proactive_config(
-        enabled=body.enabled if body.enabled is not None else True,
-        quiet_mode=body.quiet_mode if body.quiet_mode is not None else False,
-        categories=body.categories,
-    )
-    return {
-        "enabled": config.enabled,
-        "quiet_mode": config.quiet_mode,
-        "categories": config.per_category,
-    }
+    db = database.get_db_session()
+    try:
+        config = luna_proactive_mod.set_proactive_config(
+            db,
+            auth_user_id,
+            enabled=body.enabled,
+            quiet_mode=body.quiet_mode,
+            categories=body.categories,
+        )
+        return {
+            "enabled": config.enabled,
+            "quiet_mode": config.quiet_mode,
+            "categories": config.per_category,
+        }
+    finally:
+        db.close()
 
 
 # ── Luna controlled tools ──────────────────────────────────────────────

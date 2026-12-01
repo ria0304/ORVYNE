@@ -13,8 +13,8 @@ natural-language generation adds value.
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from sqlalchemy.orm import Session
@@ -43,10 +43,7 @@ COOLDOWN_SECONDS = {
 
 RELEVANCE_THRESHOLD = 0.5
 
-# In-memory delivery timestamps keyed by (user_id, category). Used for
-# cooldowns because SQLite TIMESTAMP round-trips are timezone-sensitive.
-_LAST_DELIVERY: dict[tuple[str, str], float] = {}
-_MAX_LAST_DELIVERY = 500
+_MAX_CONFIG_CACHE = 500
 
 
 @dataclass
@@ -70,11 +67,88 @@ def _category_enabled(config: ProactiveConfig, category: str) -> bool:
     return config.enabled and not config.quiet_mode and config.per_category.get(category, True)
 
 
-def _recently_delivered(user_id: str, category: str, cooldown: float) -> bool:
-    epoch = _LAST_DELIVERY.get((user_id, category))
-    if epoch is None:
+# ── Persistent configuration ──────────────────────────────────────────────
+
+_CONFIG_CACHE: dict[str, ProactiveConfig] = {}
+
+
+def get_proactive_config(db: Session, user_id: str) -> ProactiveConfig:
+    """Load the user's persisted proactive configuration, with defaults."""
+    if user_id in _CONFIG_CACHE:
+        return _CONFIG_CACHE[user_id]
+    row = (
+        db.query(database.LunaProactiveConfig)
+        .filter_by(user_id=user_id)
+        .first()
+    )
+    if row is None:
+        config = ProactiveConfig()
+    else:
+        per_category = {c: True for c in SUGGESTION_CATEGORIES}
+        if isinstance(row.per_category, dict):
+            per_category.update(row.per_category)
+        config = ProactiveConfig(
+            enabled=bool(row.enabled),
+            quiet_mode=bool(row.quiet_mode),
+            per_category=per_category,
+        )
+    if len(_CONFIG_CACHE) >= _MAX_CONFIG_CACHE:
+        _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
+    _CONFIG_CACHE[user_id] = config
+    return config
+
+
+def set_proactive_config(db: Session, user_id: str, enabled: Optional[bool] = None,
+                         quiet_mode: Optional[bool] = None,
+                         categories: Optional[dict[str, bool]] = None) -> ProactiveConfig:
+    """Update the user's persisted proactive configuration."""
+    row = (
+        db.query(database.LunaProactiveConfig)
+        .filter_by(user_id=user_id)
+        .first()
+    )
+    if row is None:
+        row = database.LunaProactiveConfig(
+            user_id=user_id,
+            enabled=True,
+            quiet_mode=False,
+            per_category={c: True for c in SUGGESTION_CATEGORIES},
+        )
+        db.add(row)
+    if enabled is not None:
+        row.enabled = bool(enabled)
+    if quiet_mode is not None:
+        row.quiet_mode = bool(quiet_mode)
+    if categories is not None:
+        merged = {c: True for c in SUGGESTION_CATEGORIES}
+        if isinstance(row.per_category, dict):
+            merged.update(row.per_category)
+        merged.update(categories)
+        row.per_category = merged
+    db.commit()
+    db.refresh(row)
+    config = ProactiveConfig(
+        enabled=bool(row.enabled),
+        quiet_mode=bool(row.quiet_mode),
+        per_category={c: True for c in SUGGESTION_CATEGORIES} | (row.per_category or {}),
+    )
+    _CONFIG_CACHE[user_id] = config
+    return config
+
+
+# ── Persistent cooldown state ─────────────────────────────────────────────
+
+def _recently_delivered(db: Session, user_id: str, category: str, cooldown: float) -> bool:
+    """Check cooldown against the persisted delivered_epoch per (user, category)."""
+    row = (
+        db.query(database.LunaProactiveSuggestion)
+        .filter_by(user_id=user_id, category=category)
+        .order_by(database.LunaProactiveSuggestion.delivered_at.desc())
+        .first()
+    )
+    if row is None or not row.delivered_epoch:
         return False
-    return (time.time() - epoch) < cooldown
+    return (time.time() - float(row.delivered_epoch)) < cooldown
 
 
 def _dismissed(db: Session, user_id: str, category: str) -> bool:
@@ -103,13 +177,10 @@ def _record_suggestion(db: Session, user_id: str, category: str, title: str, bod
         title=title,
         body=body,
         enabled=True,
+        delivered_epoch=time.time(),
     )
     db.add(row)
     db.commit()
-    # Track delivery epoch in memory for cooldown enforcement.
-    if len(_LAST_DELIVERY) >= _MAX_LAST_DELIVERY:
-        _LAST_DELIVERY.pop(next(iter(_LAST_DELIVERY)))
-    _LAST_DELIVERY[(user_id, category)] = time.time()
 
 
 def _dismiss_category(db: Session, user_id: str, category: str) -> None:
@@ -140,7 +211,7 @@ class ProactiveEngine:
     def __init__(self, user_id: str, db: Session, config: Optional[ProactiveConfig] = None):
         self.user_id = user_id
         self.db = db
-        self.config = config or ProactiveConfig()
+        self.config = config or get_proactive_config(db, user_id)
 
     def eligible(self, context) -> list[Suggestion]:
         """Return eligible suggestions for the current context snapshot."""
@@ -154,7 +225,7 @@ class ProactiveEngine:
             jewellery = getattr(context, "jewellery", None)
             value = jewellery.value if jewellery else None
             designs = (value or {}).get("saved_designs", []) if isinstance(value, dict) else []
-            if designs and not _recently_delivered(self.user_id, "unfinished_design", COOLDOWN_SECONDS["unfinished_design"]):
+            if designs and not _recently_delivered(self.db, self.user_id, "unfinished_design", COOLDOWN_SECONDS["unfinished_design"]):
                 out.append(Suggestion(
                     category="unfinished_design",
                     title="Continue a jewellery design",
@@ -169,7 +240,7 @@ class ProactiveEngine:
             value = activity.value if activity else None
             crafting = (value or {}).get("crafting", []) if isinstance(value, dict) else []
             ready = [c for c in crafting if c.get("status") == "ready"]
-            if ready and not _recently_delivered(self.user_id, "completed_craft", COOLDOWN_SECONDS["completed_craft"]):
+            if ready and not _recently_delivered(self.db, self.user_id, "completed_craft", COOLDOWN_SECONDS["completed_craft"]):
                 out.append(Suggestion(
                     category="completed_craft",
                     title="A crafting job is ready",
@@ -184,7 +255,7 @@ class ProactiveEngine:
             value = activity.value if activity else None
             crafting = (value or {}).get("crafting", []) if isinstance(value, dict) else []
             running = [c for c in crafting if c.get("status") == "running"]
-            if running and not _recently_delivered(self.user_id, "unfinished_objective", COOLDOWN_SECONDS["unfinished_objective"]):
+            if running and not _recently_delivered(self.db, self.user_id, "unfinished_objective", COOLDOWN_SECONDS["unfinished_objective"]):
                 out.append(Suggestion(
                     category="unfinished_objective",
                     title="Resume a crafting job",
@@ -198,7 +269,7 @@ class ProactiveEngine:
             wardrobe = getattr(context, "wardrobe", None)
             value = wardrobe.value if wardrobe else None
             outfits = (value or {}).get("saved_outfits", []) if isinstance(value, dict) else []
-            if outfits and not _recently_delivered(self.user_id, "saved_outfit", COOLDOWN_SECONDS["saved_outfit"]):
+            if outfits and not _recently_delivered(self.db, self.user_id, "saved_outfit", COOLDOWN_SECONDS["saved_outfit"]):
                 out.append(Suggestion(
                     category="saved_outfit",
                     title="A saved outfit may suit the occasion",
@@ -218,7 +289,7 @@ class ProactiveEngine:
         if not _category_enabled(self.config, category):
             return None
         cooldown = COOLDOWN_SECONDS.get(category, 900)
-        if _recently_delivered(self.user_id, category, cooldown):
+        if _recently_delivered(self.db, self.user_id, category, cooldown):
             return None
         if _dismissed(self.db, self.user_id, category):
             return None

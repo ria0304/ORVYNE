@@ -12,6 +12,7 @@ import {
 } from '../lib/inventory'
 import { roomAtPolygon, type SpatialRoom } from '../lib/portal'
 import type { PlayerState } from '../lib/player'
+import { describeVehicleSpeed } from '../lib/vehicleHud'
 import { functionIcon, functionLabel, ROOM_FUNCTIONS, type RoomAssignments } from '../lib/roomFunctions'
 import { nearestCraftingStation, nearestResourceNode, resourceLabel, type CraftingStation, type ResourceNode } from '../lib/crafting'
 import { formatWorldHour, simulationForRoom, weatherIcon } from '../lib/worldSimulation'
@@ -794,6 +795,48 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
           {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home from a floor plan to assign rooms.</p>}
         </div>
       </section>
+    </div>
+  )
+}
+
+/** Cruiser speedometer. Reads speedRef each animation frame and writes the DOM directly, so it never re-renders React per frame. */
+export function VehicleSpeedometer({ speedRef }: { speedRef: MutableRefObject<number> }) {
+  const kmhRef = useRef<HTMLSpanElement>(null)
+  const gearRef = useRef<HTMLSpanElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    let raf = 0
+    const tick = () => {
+      const r = describeVehicleSpeed(speedRef.current)
+      if (kmhRef.current) kmhRef.current.textContent = String(r.kmh)
+      if (gearRef.current) { gearRef.current.textContent = r.boost ? `${r.gear} · BOOST` : r.gear }
+      if (barRef.current) {
+        barRef.current.style.width = `${Math.round(r.fraction * 100)}%`
+        barRef.current.style.background = r.boost ? '#f97316' : r.gear === 'R' ? '#94a3b8' : '#38bdf8'
+      }
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [speedRef])
+  return (
+    <div
+      role="status"
+      aria-label="Cruiser speed"
+      style={{
+        position: 'absolute', bottom: 64, right: 16, zIndex: 10, minWidth: 128, padding: '0.5rem 0.8rem',
+        background: 'rgba(15, 23, 42, 0.82)', border: '1px solid #38bdf8', borderRadius: 10, color: '#e0e7ff',
+        fontVariantNumeric: 'tabular-nums', pointerEvents: 'none',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6 }}>
+        <span ref={kmhRef} style={{ fontSize: '1.9rem', fontWeight: 700, lineHeight: 1 }}>0</span>
+        <span style={{ fontSize: '0.7rem', opacity: 0.7 }}>km/h</span>
+        <span ref={gearRef} style={{ marginLeft: 'auto', fontSize: '0.75rem', fontWeight: 600 }}>N</span>
+      </div>
+      <div style={{ height: 4, marginTop: 6, background: 'rgba(148, 163, 184, 0.25)', borderRadius: 2, overflow: 'hidden' }}>
+        <div ref={barRef} style={{ height: '100%', width: '0%', background: '#38bdf8' }} />
+      </div>
     </div>
   )
 }

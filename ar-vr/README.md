@@ -204,6 +204,16 @@ The root [`README.md`](../README.md) is the canonical endpoint table. Main gatew
 
 N36.2 verification in this checkout: `npm run typecheck` passed; `npm test` passed (24 files, 117 tests); `npm run build` passed with the existing large-chunk warning; focused Chrome Playwright `tests/e2e/npc-navigation.spec.ts --workers=1 --retries=0` passed (1 test, 2.8 minutes), observing home exit, WYA entry, physical return and closed-door blocking. Deterministic unit tests also walked to and back from all four venues, routed around a furniture obstacle, and checked three-NPC spawn spacing and head-on passing. `timeout 40s env PYTHONPATH=backend python3 -m pytest -q` did not complete or produce test output before the timeout; a prior faulthandler trace located the stalled request in the installed Starlette/httpx2 `TestClient` bridge. This is not a backend pass. The full Playwright suite was not run.
 
+### Procedural city, ambient life and cruiser HUD
+
+- **City (`frontend/src/lib/city.ts`):** a deterministic city surrounds the district, built outside its bounds. `planCity(limit, seed)` is pure data (roads, blocks, building lots, park, landmark, lamps, trees, crossings, ambient loops); `createCity` renders it with one merged building mesh plus instanced roads, sidewalks, markings, lamps, trees and traffic signals. Buildings have capsule colliders. For a default home the city is about 229 buildings, about 240 draw calls and about 106k triangles (measured from the scene graph, not from a GPU).
+- **Walking and driving range:** `PlayerOptions.worldLimit` replaces the fixed 45 m walk limit with the city extent. `stepVehicle` treats explicit `bounds` as the limit (default remains `WORLD_LIMIT`). VR locomotion and sandbox building keep the 45 m limit.
+- **Ambient traffic:** 20 cars drive fixed two-way ring-road lanes with car-following headway and a yield to the player on foot. Each car has a capsule collider (mutated in place each frame), so the cruiser and the walking player collide with them. They are not simulated drivers; a car approaching from behind does not brake for a fast cruiser.
+- **Ambient pedestrians (`ambientBehaviour.ts`):** 17 background walkers on sidewalk loops. A pure state machine makes them notice the player (head turn, slow down), greet (stop, face, wave, with a cooldown), hurry in rain and thin out after dark. They are not the persistent scheduled NPCs in `npcs.ts`, which still stay inside the district.
+- **Traffic signals** cycle visually and do not control cars. **City buildings are not enterable.**
+- **Cruiser HUD (`vehicleHud.ts`, `VehicleSpeedometer`):** km/h, gear (R/N/D), a gauge bar and a boost flag. `ThreeViewer` writes the signed speed to `vehicleSpeedRef`; the HUD reads it per animation frame and writes the DOM directly, so there are no per-frame React renders.
+- **Verification in this checkout:** `tsc --noEmit` clean; `vitest run src` 27 files, 160 tests passing; `vite build` passed; backend `pytest` 240 passed, 8 skipped. **Not run:** the Playwright suite, any browser or GPU render, frame-rate measurement, WebXR, and the live WYA/TryOn/VELARIS services. Visual appearance, driving feel and the speedometer layout are untested.
+
 Room door and window changes persist in `world_states`; geometry-derived portals still control walkable crossings.
 
 ## Persistence

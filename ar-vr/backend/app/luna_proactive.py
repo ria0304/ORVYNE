@@ -12,11 +12,14 @@ natural-language generation adds value.
 
 from __future__ import annotations
 
+import secrets
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database
@@ -43,8 +46,6 @@ COOLDOWN_SECONDS = {
 
 RELEVANCE_THRESHOLD = 0.5
 
-_MAX_CONFIG_CACHE = 500
-
 
 @dataclass
 class ProactiveConfig:
@@ -68,45 +69,38 @@ def _category_enabled(config: ProactiveConfig, category: str) -> bool:
 
 
 # ── Persistent configuration ──────────────────────────────────────────────
+#
+# Configuration is always read from (and written to) the database. There is no
+# process-local cache: with several workers a cache would serve stale settings
+# after another worker updated them.
 
-_CONFIG_CACHE: dict[str, ProactiveConfig] = {}
+def _config_from_row(row: Optional[database.LunaProactiveConfig]) -> ProactiveConfig:
+    per_category = {c: True for c in SUGGESTION_CATEGORIES}
+    if row is None:
+        return ProactiveConfig(per_category=per_category)
+    if isinstance(row.per_category, dict):
+        per_category.update(row.per_category)
+    return ProactiveConfig(
+        enabled=bool(row.enabled),
+        quiet_mode=bool(row.quiet_mode),
+        per_category=per_category,
+    )
 
 
 def get_proactive_config(db: Session, user_id: str) -> ProactiveConfig:
     """Load the user's persisted proactive configuration, with defaults."""
-    if user_id in _CONFIG_CACHE:
-        return _CONFIG_CACHE[user_id]
-    row = (
-        db.query(database.LunaProactiveConfig)
-        .filter_by(user_id=user_id)
-        .first()
-    )
-    if row is None:
-        config = ProactiveConfig()
-    else:
-        per_category = {c: True for c in SUGGESTION_CATEGORIES}
-        if isinstance(row.per_category, dict):
-            per_category.update(row.per_category)
-        config = ProactiveConfig(
-            enabled=bool(row.enabled),
-            quiet_mode=bool(row.quiet_mode),
-            per_category=per_category,
-        )
-    if len(_CONFIG_CACHE) >= _MAX_CONFIG_CACHE:
-        _CONFIG_CACHE.pop(next(iter(_CONFIG_CACHE)))
-    _CONFIG_CACHE[user_id] = config
-    return config
+    # Drop any stale identity-map state so a long-lived session sees updates
+    # committed by other workers.
+    db.expire_all()
+    row = db.query(database.LunaProactiveConfig).filter_by(user_id=user_id).first()
+    return _config_from_row(row)
 
 
 def set_proactive_config(db: Session, user_id: str, enabled: Optional[bool] = None,
                          quiet_mode: Optional[bool] = None,
                          categories: Optional[dict[str, bool]] = None) -> ProactiveConfig:
     """Update the user's persisted proactive configuration."""
-    row = (
-        db.query(database.LunaProactiveConfig)
-        .filter_by(user_id=user_id)
-        .first()
-    )
+    row = db.query(database.LunaProactiveConfig).filter_by(user_id=user_id).first()
     if row is None:
         row = database.LunaProactiveConfig(
             user_id=user_id,
@@ -114,7 +108,12 @@ def set_proactive_config(db: Session, user_id: str, enabled: Optional[bool] = No
             quiet_mode=False,
             per_category={c: True for c in SUGGESTION_CATEGORIES},
         )
-        db.add(row)
+        try:
+            with db.begin_nested():
+                db.add(row)
+        except IntegrityError:
+            # Another worker created the row first; update that one instead.
+            row = db.query(database.LunaProactiveConfig).filter_by(user_id=user_id).one()
     if enabled is not None:
         row.enabled = bool(enabled)
     if quiet_mode is not None:
@@ -127,81 +126,110 @@ def set_proactive_config(db: Session, user_id: str, enabled: Optional[bool] = No
         row.per_category = merged
     db.commit()
     db.refresh(row)
-    config = ProactiveConfig(
-        enabled=bool(row.enabled),
-        quiet_mode=bool(row.quiet_mode),
-        per_category={c: True for c in SUGGESTION_CATEGORIES} | (row.per_category or {}),
-    )
-    _CONFIG_CACHE[user_id] = config
-    return config
+    return _config_from_row(row)
 
 
-# ── Persistent cooldown state ─────────────────────────────────────────────
+# ── Persistent cooldown / dismissal state ─────────────────────────────────
+#
+# luna_proactive_state holds one row per (user, category). Delivery claims it
+# with a single conditional UPDATE (or a unique INSERT the first time), so the
+# database arbitrates concurrent requests.
 
-def _recently_delivered(db: Session, user_id: str, category: str, cooldown: float) -> bool:
-    """Check cooldown against the persisted delivered_epoch per (user, category)."""
-    row = (
-        db.query(database.LunaProactiveSuggestion)
+def _state_row(db: Session, user_id: str, category: str) -> Optional[database.LunaProactiveState]:
+    return (
+        db.query(database.LunaProactiveState)
         .filter_by(user_id=user_id, category=category)
-        .order_by(database.LunaProactiveSuggestion.delivered_at.desc())
         .first()
     )
-    if row is None or not row.delivered_epoch:
+
+
+def _recently_delivered(db: Session, user_id: str, category: str, cooldown: float) -> bool:
+    """True while (user, category) is inside its cooldown window."""
+    db.expire_all()
+    row = _state_row(db, user_id, category)
+    if row is None or not row.last_delivered_epoch:
         return False
-    return (time.time() - float(row.delivered_epoch)) < cooldown
+    return (time.time() - float(row.last_delivered_epoch)) < cooldown
 
 
 def _dismissed(db: Session, user_id: str, category: str) -> bool:
-    row = (
-        db.query(database.LunaProactiveSuggestion)
-        .filter_by(user_id=user_id, category=category)
-        .order_by(database.LunaProactiveSuggestion.delivered_at.desc())
-        .first()
-    )
+    db.expire_all()
+    row = _state_row(db, user_id, category)
     return row is not None and row.dismissed_at is not None
 
 
-def _record_suggestion(db: Session, user_id: str, category: str, title: str, body: str) -> None:
-    suggestion_id = f"sugg_{category}_{int(time.time())}"
-    existing = (
-        db.query(database.LunaProactiveSuggestion)
-        .filter_by(user_id=user_id, suggestion_id=suggestion_id)
-        .first()
-    )
-    if existing:
-        return
-    row = database.LunaProactiveSuggestion(
+def _claim_delivery(db: Session, user_id: str, category: str, cooldown: float) -> bool:
+    """Atomically claim the right to deliver ``category`` to ``user_id`` now.
+
+    Succeeds for exactly one caller per cooldown window, and never for a
+    dismissed category. Returns False if another request already holds it.
+    """
+    State = database.LunaProactiveState
+    now = time.time()
+    claimed = db.execute(
+        update(State)
+        .where(
+            State.user_id == user_id,
+            State.category == category,
+            State.dismissed_at.is_(None),
+            State.last_delivered_epoch <= now - cooldown,
+        )
+        .values(last_delivered_epoch=now)
+    ).rowcount
+    if claimed == 1:
+        db.commit()
+        return True
+    if _state_row(db, user_id, category) is not None:
+        db.rollback()
+        return False  # inside cooldown, or dismissed
+    try:
+        with db.begin_nested():
+            db.add(State(user_id=user_id, category=category, last_delivered_epoch=now))
+        db.commit()
+        return True
+    except IntegrityError:
+        db.rollback()
+        return False  # lost the first-delivery race
+
+
+def _record_suggestion(db: Session, user_id: str, category: str, title: str, body: str) -> str:
+    """Append to the delivery history (the cooldown itself lives in the state row)."""
+    suggestion_id = f"sugg_{category}_{int(time.time())}_{secrets.token_hex(4)}"
+    db.add(database.LunaProactiveSuggestion(
         suggestion_id=suggestion_id,
         user_id=user_id,
         category=category,
-        title=title,
+        title=title[:160],
         body=body,
         enabled=True,
         delivered_epoch=time.time(),
-    )
-    db.add(row)
+    ))
     db.commit()
+    return suggestion_id
 
 
 def _dismiss_category(db: Session, user_id: str, category: str) -> None:
-    row = (
-        db.query(database.LunaProactiveSuggestion)
-        .filter_by(user_id=user_id, category=category)
-        .order_by(database.LunaProactiveSuggestion.delivered_at.desc())
-        .first()
-    )
-    if row is None:
-        row = database.LunaProactiveSuggestion(
-            suggestion_id=f"dismissed_{category}_{int(time.time())}",
-            user_id=user_id,
-            category=category,
-            title="dismissed",
-            body="dismissed",
-            enabled=False,
-        )
-        db.add(row)
-    else:
-        row.dismissed_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    """Dismiss a category until the user re-enables it. Idempotent."""
+    State = database.LunaProactiveState
+    now = datetime.now(timezone.utc)
+    updated = db.execute(
+        update(State)
+        .where(State.user_id == user_id, State.category == category)
+        .values(dismissed_at=now)
+    ).rowcount
+    if updated == 0:
+        try:
+            with db.begin_nested():
+                db.add(State(user_id=user_id, category=category, last_delivered_epoch=0.0, dismissed_at=now))
+        except IntegrityError:
+            db.execute(
+                update(State)
+                .where(State.user_id == user_id, State.category == category)
+                .values(dismissed_at=now)
+            )
+    db.query(database.LunaProactiveSuggestion).filter_by(
+        user_id=user_id, category=category, dismissed_at=None
+    ).update({"dismissed_at": now}, synchronize_session=False)
     db.commit()
 
 
@@ -284,14 +312,16 @@ class ProactiveEngine:
         return out
 
     def deliver(self, suggestion: Suggestion) -> Optional[str]:
-        """Persist a delivered suggestion and return its id (or None if suppressed)."""
+        """Persist a delivered suggestion; return its category, or None if suppressed.
+
+        The cooldown/dismissal check and the claim are one atomic database
+        operation, so concurrent requests cannot deliver the same suggestion.
+        """
         category = suggestion.category
         if not _category_enabled(self.config, category):
             return None
         cooldown = COOLDOWN_SECONDS.get(category, 900)
-        if _recently_delivered(self.db, self.user_id, category, cooldown):
-            return None
-        if _dismissed(self.db, self.user_id, category):
+        if not _claim_delivery(self.db, self.user_id, category, cooldown):
             return None
         _record_suggestion(self.db, self.user_id, category, suggestion.title, suggestion.body)
         return suggestion.category

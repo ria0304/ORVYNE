@@ -12,23 +12,19 @@ call existing backend services and APIs only.
 from __future__ import annotations
 
 import hashlib
-import time
-import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+import secrets
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Any, Callable, Optional
 
 from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from . import database
 from .luna_memory import list_memory as memory_list
 from .luna_context import build_luna_context
-
-
-_PENDING_CONFIRMATIONS: dict[str, dict[str, Any]] = {}
-"""Legacy in-memory store for confirmation tokens (DB-backed in production)."""
 
 
 class ToolPermission(str, Enum):
@@ -46,7 +42,7 @@ class ToolResult(BaseModel):
     confirmation_token: Optional[str] = None
     confirmation_prompt: Optional[str] = None
     audited_by: Optional[str] = None
-    executed_at: str = Field(default_factory=lambda: __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat())
+    executed_at: str = Field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
 class ToolSpec(BaseModel):
@@ -60,64 +56,78 @@ class ToolSpec(BaseModel):
 # ── Persistent confirmation records ───────────────────────────────────────
 
 # Confirmation tokens are single-use, user-scoped, tool-bound and time-limited.
-# The plaintext token is returned to the client; only its SHA-256 hash is
-# stored server-side so a database read never reveals a reusable token.
+# The plaintext token (256 bits from ``secrets.token_urlsafe``) is returned to
+# the client once; only its SHA-256 hash is stored server-side, so a database
+# read never reveals a usable token. ``confirmation_id`` is a separate,
+# non-secret identifier and is never derived from the token.
 CONFIRMATION_TTL_SECONDS = 600
+CONFIRMATION_TOKEN_BYTES = 32
+CONFIRMATION_TOKEN_PREFIX = "cfm_"
 
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def _new_confirmation_token() -> str:
+    return CONFIRMATION_TOKEN_PREFIX + secrets.token_urlsafe(CONFIRMATION_TOKEN_BYTES)
+
+
 def _register_confirmation(db: Session, user_id: str, tool: str, payload: dict[str, Any], prompt: str) -> str:
     """Create a persistent confirmation record and return the plaintext token."""
-    token = f"cfm_{uuid.uuid4().hex[:16]}"
-    expires_at = datetime.now(timezone.utc) + __import__("datetime").timedelta(seconds=CONFIRMATION_TTL_SECONDS)
-    row = database.LunaConfirmation(
-        confirmation_id=token,
+    token = _new_confirmation_token()
+    now = datetime.now(timezone.utc)
+    # Opportunistically drop long-expired records so the table stays small.
+    db.query(database.LunaConfirmation).filter(
+        database.LunaConfirmation.expires_at < now - timedelta(days=1)
+    ).delete(synchronize_session=False)
+    db.add(database.LunaConfirmation(
+        confirmation_id=f"cid_{secrets.token_hex(8)}",
         user_id=user_id,
         tool=tool,
         token_hash=_hash_token(token),
         payload=payload,
-        prompt=prompt,
-        expires_at=expires_at,
-    )
-    db.add(row)
+        prompt=prompt[:400],
+        expires_at=now + timedelta(seconds=CONFIRMATION_TTL_SECONDS),
+    ))
     db.commit()
     return token
 
 
 def consume_confirmation(db: Session, token: str, user_id: str, tool: Optional[str] = None) -> Optional[dict[str, Any]]:
-    """Consume a confirmation token if it is valid, unexpired, unused and owned.
+    """Atomically consume a confirmation token.
 
-    Returns the staged payload on success, or None if the token is invalid,
-    expired, already consumed, or does not belong to the user/tool. The record
-    is marked consumed so it can never be replayed.
+    Returns the staged payload only if this call is the one that flipped the
+    record from unconsumed to consumed. Validity (hash match, owner, tool,
+    unconsumed, unexpired) and consumption happen in a single conditional
+    UPDATE, so two simultaneous requests can never both succeed on any worker
+    or database. Wrong-user, wrong-tool, expired, replayed and unknown tokens
+    all return None and leave the record untouched.
     """
+    if not isinstance(token, str) or not token:
+        return None
+    LC = database.LunaConfirmation
     token_hash = _hash_token(token)
-    row = (
-        db.query(database.LunaConfirmation)
-        .filter_by(token_hash=token_hash)
-        .first()
-    )
-    if row is None:
-        return None
-    if row.user_id != user_id:
-        return None
-    if tool is not None and row.tool != tool:
-        return None
-    if row.consumed_at is not None:
-        return None
     now = datetime.now(timezone.utc)
-    if row.expires_at is not None:
-        expires = row.expires_at
-        if expires.tzinfo is None:
-            expires = expires.replace(tzinfo=timezone.utc)
-        if expires < now:
-            return None
-    row.consumed_at = now
-    row.consumed_by = user_id
-    db.commit()
+    conditions = [
+        LC.token_hash == token_hash,
+        LC.user_id == user_id,
+        LC.consumed_at.is_(None),
+        LC.expires_at > now,
+    ]
+    if tool is not None:
+        conditions.append(LC.tool == tool)
+    try:
+        claimed = db.execute(
+            update(LC).where(*conditions).values(consumed_at=now, consumed_by=user_id)
+        ).rowcount
+        db.commit()
+    except Exception:
+        db.rollback()
+        return None
+    if claimed != 1:
+        return None
+    row = db.query(LC).filter(LC.token_hash == token_hash).one()
     return dict(row.payload or {})
 
 
@@ -201,7 +211,6 @@ async def _tool_get_npc(user_id: str, db, args: dict[str, Any], wya_token: Optio
     npc_id = args.get("npc_id")
     if not npc_id or not isinstance(npc_id, str):
         return ToolResult(ok=False, tool="get_npc", error="npc_id is required")
-    db.query(database.NpcStates).filter_by(user_id=user_id, npc_id=npc_id).first()
     row = db.query(database.NpcStates).filter_by(user_id=user_id, npc_id=npc_id).first()
     if row is None:
         return ToolResult(ok=True, tool="get_npc", data={"npc_id": npc_id, "found": False})

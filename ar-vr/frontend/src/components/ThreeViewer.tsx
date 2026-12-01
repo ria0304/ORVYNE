@@ -87,6 +87,8 @@ export interface ThreeViewerProps {
   onPickNpc?: (npcId: string | null) => void
   onNpcNavigation?: (snapshots: NpcNavigationSnapshot[]) => void
   ridingCruiser?: boolean
+  /** Written every frame with the cruiser's signed speed (m/s); 0 when not driving. Lets a HUD read it without re-rendering. */
+  vehicleSpeedRef?: MutableRefObject<number>
   waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
 }
@@ -616,6 +618,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {
           if (p.ridingCruiser) stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
+          if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = p.ridingCruiser ? vehicleStateRef.current.speed : 0
           else stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1 }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
           const portals = p.portals ?? []
           for (const portal of portals) {

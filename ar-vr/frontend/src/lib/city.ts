@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { WallCollider } from './collision'
 import type { Season, Weather } from './environment'
+import { createWalkerState, stepWalkerBehaviour, walkerVisible, wrapAngle, type WalkerBehaviourState, type WalkerMood } from './ambientBehaviour'
 
 /**
  * ORVYNE city: a procedural urban surround built outside the district bounds.
@@ -334,12 +335,18 @@ export interface City {
   /** One capsule per ambient car, mutated in place every update so spread copies stay current. */
   carColliders: WallCollider[]
   stats: CityStats
+  /** Read-only view of ambient pedestrians for tests and HUD hints. */
+  inspectWalkers(): WalkerSnapshot[]
   update(frame: CityUpdate): void
   dispose(): void
 }
 
 interface Car { mesh: THREE.Group; loopIndex: number; s: number; speed: number; length: number; collider: WallCollider }
-interface Walker { mesh: THREE.Group; legs: [THREE.Object3D, THREE.Object3D]; loop: CityLoop; s: number; speed: number; phase: number }
+interface Walker {
+  mesh: THREE.Group; legs: [THREE.Object3D, THREE.Object3D]; arms: [THREE.Object3D, THREE.Object3D]; head: THREE.Object3D
+  loop: CityLoop; s: number; speed: number; phase: number; gait: number; index: number; state: WalkerBehaviourState
+}
+export interface WalkerSnapshot { mood: WalkerMood; x: number; z: number; visible: boolean; speedScale: number }
 
 export function createCity(limit: number, seed = 20260101): City {
   const plan = planCity(limit, seed)
@@ -534,6 +541,8 @@ export function createCity(limit: number, seed = 20260101): City {
   const torsoGeo = new THREE.CylinderGeometry(0.22, 0.26, 0.7, 8)
   const headGeoP = new THREE.SphereGeometry(0.17, 10, 10)
   const legGeo = new THREE.BoxGeometry(0.14, 0.75, 0.16)
+  const armGeo = new THREE.BoxGeometry(0.1, 0.55, 0.1)
+  const noseGeo = new THREE.BoxGeometry(0.06, 0.06, 0.08)
   const walkers: Walker[] = []
   plan.walkLoops.forEach(({ loop, walkers: count }) => {
     for (let n = 0; n < count; n++) {
@@ -542,15 +551,26 @@ export function createCity(limit: number, seed = 20260101): City {
       const shirt = new THREE.MeshStandardMaterial({ color: clothes[Math.floor(rng() * clothes.length)], roughness: 0.8 })
       const trousers = new THREE.MeshStandardMaterial({ color: [0x1f2937, 0x334155, 0x3f3f46, 0x1e3a8a][Math.floor(rng() * 4)], roughness: 0.85 })
       const torso = new THREE.Mesh(torsoGeo, shirt); torso.position.y = 1.1
-      const head = new THREE.Mesh(headGeoP, new THREE.MeshStandardMaterial({ color: skin[Math.floor(rng() * skin.length)], roughness: 0.7 })); head.position.y = 1.65
+      const skinMat = new THREE.MeshStandardMaterial({ color: skin[Math.floor(rng() * skin.length)], roughness: 0.7 })
+      const head = new THREE.Group(); head.position.y = 1.65
+      const nose = new THREE.Mesh(noseGeo, skinMat); nose.position.set(0, -0.02, 0.18)
+      head.add(new THREE.Mesh(headGeoP, skinMat), nose)
+      const armL = new THREE.Group(), armR = new THREE.Group()
+      armL.position.set(-0.3, 1.4, 0); armR.position.set(0.3, 1.4, 0)
+      const alm = new THREE.Mesh(armGeo, shirt); alm.position.y = -0.27
+      const arm2 = new THREE.Mesh(armGeo, shirt); arm2.position.y = -0.27
+      armL.add(alm); armR.add(arm2)
       const legL = new THREE.Group(), legR = new THREE.Group()
       legL.position.set(-0.11, 0.75, 0); legR.position.set(0.11, 0.75, 0)
       const lm = new THREE.Mesh(legGeo, trousers); lm.position.y = -0.375
       const rm = new THREE.Mesh(legGeo, trousers); rm.position.y = -0.375
       legL.add(lm); legR.add(rm)
-      mesh.add(torso, head, legL, legR)
+      mesh.add(torso, head, legL, legR, armL, armR)
       group.add(mesh)
-      walkers.push({ mesh, legs: [legL, legR], loop, s: (loop.length / count) * n + rng() * 4, speed: 1.1 + rng() * 0.5, phase: rng() * 6.28 })
+      walkers.push({
+        mesh, legs: [legL, legR], arms: [armL, armR], head, loop, s: (loop.length / count) * n + rng() * 4,
+        speed: 1.1 + rng() * 0.5, phase: rng() * 6.28, gait: 0, index: walkers.length, state: createWalkerState(),
+      })
     }
   })
 
@@ -603,14 +623,30 @@ export function createCity(limit: number, seed = 20260101): City {
     }
 
     for (const w of walkers) {
-      w.s = (w.s + w.speed * f.dt) % w.loop.length
+      const visible = walkerVisible(w.index, daylight)
+      w.mesh.visible = visible
+      const here = sampleLoop(w.loop, w.s)
+      let distance: number | null = null
+      let bearing = 0
+      if (f.player && visible) {
+        const dx = f.player.x - here.x, dz = f.player.z - here.z
+        distance = Math.hypot(dx, dz)
+        bearing = wrapAngle(Math.atan2(dx, dz) - here.yaw)
+      }
+      const st = stepWalkerBehaviour(w.state, { dt: f.dt, distance, bearing, weather: f.weather })
+      w.s = (w.s + w.speed * st.speedScale * f.dt) % w.loop.length
+      w.gait += f.dt * 5.5 * w.speed * st.speedScale
       const pos = sampleLoop(w.loop, w.s)
-      w.mesh.position.set(pos.x, 0.015, pos.z)
-      w.mesh.rotation.y = pos.yaw
-      const swing = Math.sin(f.elapsed * 5.5 * w.speed + w.phase) * 0.55
+      const stride = Math.min(1, st.speedScale)
+      const swing = Math.sin(w.gait + w.phase) * 0.55 * stride
+      w.mesh.position.set(pos.x, 0.015 + Math.abs(Math.sin(w.gait + w.phase)) * 0.025 * stride, pos.z)
+      w.mesh.rotation.y = pos.yaw + st.bodyYaw
+      w.head.rotation.y = st.headYaw - st.bodyYaw
       w.legs[0].rotation.x = swing
       w.legs[1].rotation.x = -swing
-      w.mesh.position.y = 0.015 + Math.abs(Math.sin(f.elapsed * 5.5 * w.speed + w.phase)) * 0.025
+      w.arms[0].rotation.x = -swing * 0.8
+      w.arms[1].rotation.x = swing * 0.8 * (1 - st.wave)
+      w.arms[1].rotation.z = st.wave * (2.5 + Math.sin(f.elapsed * 10) * 0.3)
     }
   }
 
@@ -629,6 +665,7 @@ export function createCity(limit: number, seed = 20260101): City {
 
   return {
     group, plan, colliders: cityColliders(plan), carColliders, update, dispose,
+    inspectWalkers: () => walkers.map(w => ({ mood: w.state.mood, x: w.mesh.position.x, z: w.mesh.position.z, visible: w.mesh.visible, speedScale: w.state.speedScale })),
     stats: { buildings: plan.lots.length, cars: cars.length, pedestrians: walkers.length, lamps: plan.lamps.length, trees: plan.trees.length, crossings: plan.crossings.length },
   }
 }

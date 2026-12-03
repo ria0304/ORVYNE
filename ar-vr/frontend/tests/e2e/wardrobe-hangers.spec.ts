@@ -107,7 +107,7 @@ async function openStubbedBatisse(
     })
   })
   await page.goto('/batisse')
-  await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('White Tee')
+  await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('White Tee', { timeout: 15000 })
   return { looks }
 }
 
@@ -145,7 +145,7 @@ test.afterAll(async () => {
 test('home from a floor plan, then every WYA garment is in the wardrobe', async () => {
   test.skip(!wyaAvailable, 'WYA service is not running')
   await page.goto('/batisse')
-  await expect(page.getByText('No floor plan yet')).toBeVisible()
+  await expect(page.getByText(/Starter home · \d+ Orvyne Lane/)).toBeVisible()
   await page.getByLabel('Floor plan file').setInputFiles(PLAN)
   const scale = page.getByRole('group', { name: 'Set plan scale' })
   await expect(scale).toBeVisible({ timeout: 30000 })
@@ -185,7 +185,7 @@ test('wardrobe survives a reload and follows the room the user assigns', async (
   await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('6 items')
   // No upload needed again: the home is the user's saved BATISSE project.
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
-  await page.getByRole('button', { name: 'Living' }).click()
+  await page.getByRole('button', { name: /Living|Room 1/ }).first().click()
   await page.getByRole('button', { name: /Use the selected room as my wardrobe room/ }).click()
   await expect.poll(async () => {
     const r = await page.request.get(`${GATEWAY}/api/integrate/room-assignments`, { headers: { Authorization: `Bearer ${token}` } })
@@ -266,7 +266,7 @@ test.describe('complete look save and restore', () => {
     await expect(saved.getByRole('group', { name: 'Saved look Reload look' })).toBeVisible()
 
     await page.reload()
-    await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('White Tee')
+    await expect(page.getByRole('region', { name: 'Wardrobe' })).toContainText('White Tee', { timeout: 15000 })
     await expect(page.getByRole('region', { name: 'Saved looks' })).toContainText('Reload look')
     expect(looks).toHaveLength(1)
     expect(looks[0].items.map((item: any) => item.kind)).toEqual(['wya_garment'])

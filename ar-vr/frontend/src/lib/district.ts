@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { WallCollider } from './collision'
 import type { StationKind } from './furniture'
 import type { Portal } from './portal'
+import { createResidentialLane, type ResidentialLane } from './residential'
 
 export type VenueId = 'wya-boutique' | 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza'
 
@@ -280,7 +281,12 @@ export function planDistrictPath(
   return path
 }
 
-export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: readonly WallCollider[] = [], externalExit?: Portal | null): {
+export function createDistrict(
+  homeBounds?: THREE.Box3 | null,
+  homeColliders: readonly WallCollider[] = [],
+  externalExit?: Portal | null,
+  assignment?: { lot_index: number; lot_count: number; address: string },
+): {
   group: THREE.Group
   venues: NavigableDistrictVenue[]
   colliders: WallCollider[]
@@ -288,6 +294,7 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
   navigation: DistrictNavigation
   cruiserMesh: THREE.Group
   cruiserCollider: WallCollider
+  residential: ResidentialLane
   dispose: () => void
 } {
   const group = new THREE.Group()
@@ -424,6 +431,17 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
   dockRing.position.set(CRUISER_DOCK_POSITION.x, 0.09, CRUISER_DOCK_POSITION.z)
   group.add(dockRing)
 
+  // A real residential street beyond the public plaza. Houses are individual
+  // exteriors; the signed-in user's own home interior is the generated home.
+  const residential = createResidentialLane({
+    minClear,
+    limit,
+    assignedLot: assignment?.lot_index,
+    lotCount: assignment?.lot_count ?? 12,
+  })
+  group.add(residential.group)
+  colliders.push(...residential.colliders)
+
   const navigationColliders = [...homeColliders, ...colliders]
   const navigation = districtGraph(minClear, venues, navigationColliders, homeBounds, externalExit)
   const routeMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.82 })
@@ -453,9 +471,10 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
     })
     geos.forEach(g => g.dispose())
     mats.forEach(m => m.dispose())
+    residential.textures.forEach(texture => texture.dispose())
   }
 
-  return { group, venues, colliders, navigation, navigationColliders, cruiserMesh, cruiserCollider, dispose }
+  return { group, venues, colliders, navigation, navigationColliders, cruiserMesh, cruiserCollider, residential, dispose }
 }
 
 export function nearestVenue(

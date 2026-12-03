@@ -44,11 +44,12 @@ test('Journey B: first/third person toggle and walk mode', async ({ page, reques
   await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
 })
 
-test('Journey C: a new user has an empty home, not a fake one', async ({ page, request }) => {
+test('Journey C: a new user is provisioned a deterministic starter home', async ({ page, request }) => {
   const { token } = await createAccount(request)
   await openSignedIn(page, token, '/batisse')
-  await expect(page.getByText('No floor plan yet')).toBeVisible()
-  await expect(page.getByText(/placeholder · 0 rooms/)).toBeVisible()
+  await expect(page.getByText(/Starter home · \d+ Orvyne Lane/)).toBeVisible()
+  await expect(page.getByText(/geometry derived · 3 rooms/)).toBeVisible()
+  await expect(page.getByText('No floor plan yet: upload one')).toHaveCount(0)
 })
 
 test('Journey D: wardrobe page; with WYA down the failure is shown', async ({ page, request }) => {

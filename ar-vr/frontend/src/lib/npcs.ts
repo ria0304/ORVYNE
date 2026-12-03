@@ -448,7 +448,7 @@ export function createNpcLayer(
     }
     if (!tooClose(origin)) return
     const room = activeContext.rooms?.find(candidate => candidate.room_id === entry.presence.room_id)
-    for (const radius of [0.65, 0.95, 1.25]) for (let index = 0; index < 16; index++) {
+    for (const radius of [0.75, 1.0, 1.3]) for (let index = 0; index < 16; index++) {
       const angle = (index / 16) * Math.PI * 2
       const candidate = new THREE.Vector3(origin.x + Math.cos(angle) * radius, origin.y, origin.z + Math.sin(angle) * radius)
       resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
@@ -534,7 +534,9 @@ export function createNpcLayer(
         const dz = goal.z - entry.mesh.position.z
         const distance = Math.hypot(dx, dz)
         if (distance > 0.12) {
-          const step = Math.min(distance, safeDt * 1.6)
+          // Inhabitants walk at a believable human pace; the dt clamp keeps
+          // long frames from producing a visible teleport.
+          const step = Math.min(distance, safeDt * 0.9)
           const forwardX = dx / distance, forwardZ = dz / distance
           let conflictingNpcId = ''
           const conflicts = (point: THREE.Vector3) => {
@@ -561,8 +563,10 @@ export function createNpcLayer(
               }
               const participantSide = entry.presence.npc_id.localeCompare(conflictingNpcId) < 0 ? 1 : -1
               const lateral = sidestep * participantSide
-              directionX = forwardX * 0.25 + -referenceZ * lateral * 0.9682458
-              directionZ = forwardZ * 0.25 + referenceX * lateral * 0.9682458
+              // Step fully sideways while avoiding: blending forward motion into a
+              // small step can keep the two capsules inside the conflict radius.
+              directionX = -referenceZ * lateral
+              directionZ = referenceX * lateral
             }
             const candidate = new THREE.Vector3(
               entry.mesh.position.x + directionX * step,
@@ -570,7 +574,10 @@ export function createNpcLayer(
               entry.mesh.position.z + directionZ * step,
             )
             resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
-            if (conflicts(candidate) || Math.hypot(goal.x - candidate.x, goal.z - candidate.z) >= distance - 0.002) return null
+            if (conflicts(candidate)) return null
+            const progress = Math.hypot(goal.x - candidate.x, goal.z - candidate.z)
+            // A sidestep may briefly fail to close distance, but must not walk away.
+            if (sidestep ? progress > distance + step * 0.5 : progress >= distance - 0.002) return null
             return candidate
           }
           let candidate = makeCandidate(0)

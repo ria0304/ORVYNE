@@ -94,6 +94,8 @@ export interface ThreeViewerProps {
   vehicleSpeedRef?: MutableRefObject<number>
   waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
+  /** Persistent residential lot assignment for the signed-in user. */
+  homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -263,7 +265,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
     const homeColliders = live.current.colliders ?? []
     const exteriorExit = live.current.portals?.find(portal => portal.externalNodeId === 'district:entry') ?? null
-    const district = createDistrict(new THREE.Box3().setFromObject(model), homeColliders, exteriorExit)
+    const district = createDistrict(
+      new THREE.Box3().setFromObject(model), homeColliders, exteriorExit,
+      live.current.homeAssignment ?? undefined,
+    )
     npcWorldContextRef.current = { colliders: district.navigationColliders, navigation: district.navigation }
     vehicleCollidersRef.current = [
       ...district.navigationColliders.filter(collider => collider.kind !== 'vehicle'),

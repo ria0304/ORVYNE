@@ -1440,6 +1440,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [loadHome])
 
   useEffect(() => {
+    let active = true
+    api<HomeAssignment>('/api/home/assignment')
+      .then(assignment => { if (active) setHomeAssignment(assignment) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
     furnitureRef.current = furniture
   }, [furniture])
 
@@ -2415,6 +2423,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             mannequin={mannequin}
             waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
+            homeAssignment={homeAssignment}
             colliders={colliders}
             portals={portals}
             doorStates={doorStates}

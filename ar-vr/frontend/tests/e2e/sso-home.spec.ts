@@ -89,8 +89,8 @@ test('an expired auth restore clears the session and returns to login', async ()
 })
 
 test('floor plan upload -> scale -> 3D home built from BATISSE geometry', async () => {
-  await page.getByRole('link', { name: 'BATISSE' }).click()
-  await expect(page.getByText('No floor plan yet')).toBeVisible()
+  await page.getByRole('link', { name: 'World' }).click()
+  await expect(page.getByText(/Starter home · \d+ Orvyne Lane/)).toBeVisible()
 
   await page.getByLabel('Floor plan file').setInputFiles(PLAN)
 

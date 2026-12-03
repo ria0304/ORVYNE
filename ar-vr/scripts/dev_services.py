@@ -571,15 +571,18 @@ class ServiceManager:
     def wait_for_ready(self, spec: ServiceSpec, timeout: float) -> tuple[dict[str, Any], bool]:
         deadline = time.monotonic() + timeout
         url = f"http://{HOST}:{spec.port}{spec.health_path}"
-        probe = probe_http(url, timeout=min(1.0, timeout))
+        probe = probe_http(url, timeout=min(1.0, timeout), spec=spec)
         while time.monotonic() < deadline:
             owner = probe_port_owner(self, spec)
             if owner is None or not process_exists(owner):
+                probe["healthy"] = health_is_ready(spec, probe)
                 return probe, False
-            if probe["reachable"] and probe["status"] is not None and probe["status"] < 500:
+            probe["healthy"] = health_is_ready(spec, probe)
+            if probe["healthy"]:
                 return probe, True
             time.sleep(0.25)
-            probe = probe_http(url, timeout=min(1.0, max(0.1, deadline - time.monotonic())))
+            probe = probe_http(url, timeout=min(1.0, max(0.1, deadline - time.monotonic())), spec=spec)
+        probe["healthy"] = health_is_ready(spec, probe)
         record = self.load_records().get(spec.name, {})
         return probe, self.same_process(record)
 

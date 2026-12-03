@@ -534,7 +534,7 @@ export function createNpcLayer(
         const dz = goal.z - entry.mesh.position.z
         const distance = Math.hypot(dx, dz)
         if (distance > 0.12) {
-          const step = Math.min(distance, safeDt * 0.85)
+          const step = Math.min(distance, safeDt * 1.6)
           const forwardX = dx / distance, forwardZ = dz / distance
           let conflictingNpcId = ''
           const conflicts = (point: THREE.Vector3) => {
@@ -613,6 +613,13 @@ export function createNpcLayer(
             entry.currentRoomId = entry.pendingRoomId
             entry.pendingRoomId = undefined
             entry.pendingExit = undefined
+          }
+          if (activeContext.district && entry.currentRoomId && activeContext.district.nodes.some(node => node.id === entry.currentRoomId)) {
+            const near = activeContext.district.nodes
+              .filter(node => node.kind !== 'junction')
+              .map(node => ({ id: node.id, d: Math.hypot(node.position.x - entry.mesh.position.x, node.position.z - entry.mesh.position.z) }))
+              .sort((a, b) => a.d - b.d)[0]
+            if (near && near.d < 1.2) entry.currentRoomId = near.id
           }
         } else {
           entry.navigationState = 'idle'

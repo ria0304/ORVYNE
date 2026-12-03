@@ -620,9 +620,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
         wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {
-          if (p.ridingCruiser) stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
-          if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = p.ridingCruiser ? vehicleStateRef.current.speed : 0
-          else stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1 }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+          if (p.ridingCruiser) {
+            stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
+            if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = vehicleStateRef.current.speed
+          } else {
+            stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1 }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+            if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = 0
+          }
           const portals = p.portals ?? []
           for (const portal of portals) {
             if (!portal.walkable || !portal.transitional) continue

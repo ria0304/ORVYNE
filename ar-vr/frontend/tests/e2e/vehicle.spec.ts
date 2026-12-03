@@ -22,7 +22,9 @@ test('player enters the parked cruiser, drives with steering and exits safely', 
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/batisse')
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  await expect(page.locator('canvas').first()).toBeVisible()
   await page.getByRole('button', { name: 'Walk inside' }).click()
+  await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
   await page.keyboard.press('F3')
   const coordinates = page.getByRole('status', { name: 'Coordinates' })
   const position = async () => {

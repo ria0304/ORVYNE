@@ -383,6 +383,7 @@ class AvatarProfiles(Base):
     avatar_type = Column(String(32), nullable=False, default="human")
     primary_color = Column(String(16), nullable=False, default="#6c5ce7")
     secondary_color = Column(String(16), nullable=False, default="#a29bfe")
+    full_body_image = Column(Text, nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
@@ -774,6 +775,9 @@ _ADDITIVE_COLUMNS = {
     },
     "npc_states": {
         "dialogue_history": "TEXT DEFAULT '[]' NOT NULL",
+    },
+    "avatar_profiles": {
+        "full_body_image": "TEXT",
     },
     "commissions": {
         "steps": "TEXT DEFAULT '[]' NOT NULL",

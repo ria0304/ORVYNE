@@ -96,6 +96,8 @@ function Shell() {
       avatar_type?: string
       primary_color?: string
       secondary_color?: string
+      full_body_image?: string | null
+      has_full_body_image?: boolean
     }>('/api/identity/avatar')
       .then(profile => {
         if (!active || !profile?.saved) return
@@ -109,7 +111,11 @@ function Shell() {
         }
         setAvatarType(type)
         setAvatarColors(colors)
-        setAvatarProps({ type, ...colors })
+        setAvatarProps({
+          type,
+          ...colors,
+          fullBodyImage: profile.full_body_image ?? undefined,
+        })
       })
       .catch(() => undefined)
       .finally(() => { if (active) setAvatarReady(true) })
@@ -131,7 +137,7 @@ function Shell() {
       }).catch(() => undefined)
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [avatarReady, avatarProps, user?.email])
+  }, [avatarReady, avatarProps.type, avatarProps.primary, avatarProps.secondary, user?.email])
 
   useEffect(() => {
     const ctrl = new AbortController()

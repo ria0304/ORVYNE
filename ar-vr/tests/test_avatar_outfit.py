@@ -109,6 +109,32 @@ def test_avatar_outfit_rejects_invalid_payloads(isolated_client):
     assert bad_url.status_code == 422
 
 
+def test_avatar_profile_accepts_full_body_image(isolated_client):
+    u1 = "avatar-photo-u1"
+    headers = auth_headers(u1)
+    payload = {
+        "display_name": "Photo User",
+        "avatar_type": "human",
+        "primary_color": "#6c5ce7",
+        "secondary_color": "#a29bfe",
+        "full_body_image": "data:image/png;base64,AAAA",
+    }
+    put_res = isolated_client.put("/api/identity/avatar", headers=headers, json=payload)
+    assert put_res.status_code == 200, put_res.text
+    body = put_res.json()
+    assert body["has_full_body_image"] is True
+    assert body["full_body_image"].startswith("data:image/png;base64,")
+
+    get_res = isolated_client.get("/api/identity/avatar", headers=headers)
+    assert get_res.status_code == 200
+    got = get_res.json()
+    assert got["has_full_body_image"] is True
+    assert got["full_body_image"].startswith("data:image/png;base64,")
+
+    bad = isolated_client.put("/api/identity/avatar", headers=headers, json={**payload, "full_body_image": "javascript:alert(1)"})
+    assert bad.status_code == 422
+
+
 # ---------------------------------------------------------------------------
 # New test for garment model URL safety
 # ---------------------------------------------------------------------------

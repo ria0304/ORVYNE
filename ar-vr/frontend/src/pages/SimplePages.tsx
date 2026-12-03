@@ -121,6 +121,7 @@ export function TryOnPage({ toast, avatarType, setAvatarType, avatarColors, setA
         avatarColors={avatarColors}
         setAvatarColors={setAvatarColors}
         setAvatarProps={setAvatarProps}
+        fullBodyImage={_avatarProps.fullBodyImage}
       />
     </>
   )

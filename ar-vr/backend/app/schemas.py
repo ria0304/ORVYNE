@@ -220,6 +220,7 @@ class AvatarProfileBody(BaseModel):
     avatar_type: Literal["human", "elf", "cat", "dog"] = "human"
     primary_color: str = Field(default="#6c5ce7", max_length=16)
     secondary_color: str = Field(default="#a29bfe", max_length=16)
+    full_body_image: Optional[str] = Field(default=None, max_length=12_000_000)
 
     @model_validator(mode="after")
     def valid_colors(self):
@@ -228,6 +229,20 @@ class AvatarProfileBody(BaseModel):
                 raise ValueError("avatar colours must be #RRGGBB")
             int(value[1:], 16)
         return self
+
+    @field_validator("full_body_image")
+    @classmethod
+    def _validate_full_body_image(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        v = value.strip()
+        if not v:
+            return None
+        if not v.startswith("data:image/"):
+            raise ValueError("full_body_image must be a data image URL")
+        if ";base64," not in v[:64].lower():
+            raise ValueError("full_body_image must be base64 encoded")
+        return v
 
 
 class RoomFunctionAssignmentBody(BaseModel):

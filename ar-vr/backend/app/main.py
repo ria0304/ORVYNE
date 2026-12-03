@@ -2676,10 +2676,15 @@ def avatar_profile_get(auth_user_id: str = Depends(get_current_user)) -> Dict[st
     try:
         row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
         if row is None:
-            return {"saved": False, "display_name": "", "avatar_type": "human", "primary_color": "#6c5ce7", "secondary_color": "#a29bfe"}
+            return {
+                "saved": False, "display_name": "", "avatar_type": "human",
+                "primary_color": "#6c5ce7", "secondary_color": "#a29bfe",
+                "full_body_image": None, "has_full_body_image": False,
+            }
         return {
             "saved": True, "display_name": row.display_name, "avatar_type": row.avatar_type,
             "primary_color": row.primary_color, "secondary_color": row.secondary_color,
+            "full_body_image": row.full_body_image, "has_full_body_image": bool(row.full_body_image),
         }
     finally:
         db.close()
@@ -2697,12 +2702,18 @@ def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_
         row.avatar_type = body.avatar_type
         row.primary_color = body.primary_color.lower()
         row.secondary_color = body.secondary_color.lower()
+        if body.full_body_image is not None:
+            row.full_body_image = body.full_body_image.strip() or None
         db.commit()
         _record_activity(auth_user_id, "avatar_customised", {"avatar_type": row.avatar_type}, db=db)
         return {
             "success": True, "display_name": row.display_name, "avatar_type": row.avatar_type,
             "primary_color": row.primary_color, "secondary_color": row.secondary_color,
+            "full_body_image": row.full_body_image, "has_full_body_image": bool(row.full_body_image),
         }
+    except HTTPException:
+        db.rollback()
+        raise
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save avatar: {str(e)[:100]}")

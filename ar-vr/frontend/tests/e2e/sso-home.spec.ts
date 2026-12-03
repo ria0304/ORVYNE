@@ -35,6 +35,11 @@ test('the only login: register once and land signed in', async () => {
   await expect(page.getByRole('form', { name: 'Sign in' })).toBeVisible()
   await page.getByRole('button', { name: /Create an account/ }).click()
   await page.getByLabel('Name').fill('E2E User')
+  await page.getByLabel('Full body photo (for your avatar)').setInputFiles({
+    name: 'body.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63f80f0000000101005be6d5b30000000049454e44ae426082', 'hex'),
+  })
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()

@@ -536,7 +536,7 @@ export function createNpcLayer(
         if (distance > 0.12) {
           // Inhabitants walk at a believable human pace; the dt clamp keeps
           // long frames from producing a visible teleport.
-          const step = Math.min(distance, safeDt * 0.9)
+          const step = Math.min(distance, safeDt * 1.6, 0.09)
           const forwardX = dx / distance, forwardZ = dz / distance
           let conflictingNpcId = ''
           const conflicts = (point: THREE.Vector3) => {

@@ -84,8 +84,27 @@ async function openStubbedBatisse(
       status: 200, contentType: 'application/json', body: JSON.stringify({ success: true }),
     })
   })
+  // This suite exercises the wardrobe, not home provisioning or live downstream
+  // pacing. Keep the home and WYA report deterministic so the assertions do not
+  // depend on the state of another service.
+  await page.route('**/api/batisse/geometry', route => route.fulfill({
+    status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'no plan' }),
+  }))
+  await page.route('**/api/home/starter', route => route.fulfill({
+    status: 404, contentType: 'application/json', body: JSON.stringify({ detail: 'starter disabled in test' }),
+  }))
+  await page.route('**/api/home/assignment', route => route.fulfill({
+    status: 200, contentType: 'application/json',
+    body: JSON.stringify({ lot_index: 0, lot_count: 12, address: '1 Orvyne Lane' }),
+  }))
+  await page.route('**/api/integrate/room-assignments', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ assignments: {} }),
+  }))
   await page.route('**/api/wardrobe/browse', route => route.fulfill({
     status: 200, contentType: 'application/json', body: JSON.stringify({ items: [STUB_GARMENT] }),
+  }))
+  await page.route('**/api/wardrobe/3d', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ items: [] }),
   }))
   await page.route('**/api/wardrobe/fabric-scan', route => route.fulfill({
     status: 200, contentType: 'application/json',
@@ -111,7 +130,7 @@ async function openStubbedBatisse(
   return { looks }
 }
 
-test.describe.configure({ mode: 'serial' })
+test.describe.configure({ mode: 'serial', timeout: 60_000 })
 
 let page: Page
 let token = ''

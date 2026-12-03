@@ -567,7 +567,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const portalLastCrossed = new Map<string, number>()
     const animate = () => {
   if (props.paused || props.uiOpen) return
-  const dt = Math.min(clock.getDelta(), 0.1)
+  const rawDt = clock.getDelta()
+  const dt = Math.min(rawDt, 0.1)
   elapsed += dt
       const p = live.current
       if (typeof p.lunaBattery === 'number' && Number.isFinite(p.lunaBattery) && Math.abs(p.lunaBattery - lastReportedBattery) > 1) {
@@ -689,7 +690,19 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const avatarMoving = p.mode === 'walk' && !movementBlocked && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
-      npcLayerRef.current?.update(dt, elapsed)
+      // NPC navigation is time-based. Headless/low-frame-rate clients would
+      // otherwise move inhabitants far slower than real time, so advance them
+      // in <=0.1s substeps up to a sane wall-clock budget.
+      if (npcLayerRef.current) {
+        let remaining = Math.min(rawDt, 0.5)
+        let offset = 0
+        while (remaining > 1e-4) {
+          const chunk = Math.min(remaining, 0.1)
+          npcLayerRef.current.update(chunk, elapsed - dt + offset + chunk)
+          remaining -= chunk
+          offset += chunk
+        }
+      }
       if (elapsed - npcSnapshotElapsed >= 0.25) {
         npcSnapshotElapsed = elapsed
         live.current.onNpcNavigation?.(npcLayerRef.current?.snapshots() ?? [])

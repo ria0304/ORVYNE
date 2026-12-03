@@ -35,6 +35,8 @@ from sqlalchemy import func, text
 
 from . import config
 from . import database  # noqa: F401
+from . import avatar_generation
+from . import home_generation
 from . import crafting_service
 from . import commission_service
 from . import harmony_service
@@ -48,6 +50,7 @@ from . import progression_service
 from .rate_limiter import client_key, init_rate_limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
+    AvatarGenerateBody,
     AvatarOutfitBody,
     AvatarOutfitResponse,
     AvatarProfileBody,
@@ -2680,11 +2683,18 @@ def avatar_profile_get(auth_user_id: str = Depends(get_current_user)) -> Dict[st
                 "saved": False, "display_name": "", "avatar_type": "human",
                 "primary_color": "#6c5ce7", "secondary_color": "#a29bfe",
                 "full_body_image": None, "has_full_body_image": False,
+                "model_spec": None, "generation_status": "none",
+                "model_format": avatar_generation.MODEL_FORMAT, "generated_at": None,
             }
+        spec = avatar_generation.normalize_spec(row.model_spec)
         return {
             "saved": True, "display_name": row.display_name, "avatar_type": row.avatar_type,
             "primary_color": row.primary_color, "secondary_color": row.secondary_color,
             "full_body_image": row.full_body_image, "has_full_body_image": bool(row.full_body_image),
+            "model_spec": spec,
+            "generation_status": row.generation_status or ("ready" if spec else "none"),
+            "model_format": row.model_format or avatar_generation.MODEL_FORMAT,
+            "generated_at": row.generated_at.isoformat() if getattr(row, "generated_at", None) else None,
         }
     finally:
         db.close()
@@ -2731,11 +2741,21 @@ def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_
         if body.full_body_image is not None:
             row.full_body_image = _validate_full_body_image_data_url(body.full_body_image)
         db.commit()
+        if body.full_body_image:
+            try:
+                _generate_and_store_avatar(db, auth_user_id, row.full_body_image)
+            except Exception:
+                # Identity still saves; generation status is reported honestly.
+                row.generation_status = "failed"
+                db.commit()
         _record_activity(auth_user_id, "avatar_customised", {"avatar_type": row.avatar_type}, db=db)
+        spec = avatar_generation.normalize_spec(row.model_spec)
         return {
             "success": True, "display_name": row.display_name, "avatar_type": row.avatar_type,
             "primary_color": row.primary_color, "secondary_color": row.secondary_color,
             "full_body_image": row.full_body_image, "has_full_body_image": bool(row.full_body_image),
+            "model_spec": spec, "generation_status": row.generation_status or "none",
+            "model_format": row.model_format or avatar_generation.MODEL_FORMAT,
         }
     except HTTPException:
         db.rollback()
@@ -2743,6 +2763,154 @@ def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save avatar: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+def _generate_and_store_avatar(db, user_id: str, image_data_url: str) -> Dict[str, Any]:
+    """Generate a photo-derived parametric spec and persist it for one user."""
+    spec = avatar_generation.generate_avatar_spec(image_data_url, seed=user_id)
+    row = db.query(database.AvatarProfiles).filter_by(user_id=user_id).first()
+    if row is None:
+        row = database.AvatarProfiles(user_id=user_id)
+        db.add(row)
+    row.model_spec = json.dumps(spec, sort_keys=True)
+    row.generation_status = avatar_generation.GENERATION_STATUS
+    row.model_format = avatar_generation.MODEL_FORMAT
+    row.generated_at = datetime.now(timezone.utc)
+    palette = spec.get("palette") if isinstance(spec.get("palette"), dict) else {}
+    if isinstance(palette.get("top"), str) and palette["top"].startswith("#"):
+        row.primary_color = palette["top"]
+    if isinstance(palette.get("accent"), str) and palette["accent"].startswith("#"):
+        row.secondary_color = palette["accent"]
+    db.commit()
+    _record_activity(user_id, "avatar_generated", {
+        "method": spec.get("method"), "model_format": spec.get("model_format"),
+    }, db=db)
+    return spec
+
+
+@app.post("/api/avatar/generate", tags=["identity"], summary="Generate a 3D humanoid avatar from the user's photograph")
+def avatar_generate(body: AvatarGenerateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Analyse a photograph into a versioned 3D model spec.
+
+    Honest scope: this derives colours and proportions and builds a genuine
+    stylised humanoid mesh. It is not photogrammetry or a biometric
+    reconstruction; the response carries explicit limitations.
+    """
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        image = body.full_body_image or (row.full_body_image if row is not None else None)
+        if not image:
+            raise HTTPException(status_code=422, detail="Upload a full-body photograph before generating an avatar")
+        validated = _validate_full_body_image_data_url(image)
+        if validated is None:
+            raise HTTPException(status_code=422, detail="Upload a valid photograph before generating an avatar")
+        if row is None:
+            row = database.AvatarProfiles(user_id=auth_user_id)
+            db.add(row)
+        if body.full_body_image:
+            row.full_body_image = validated
+            db.commit()
+        spec = _generate_and_store_avatar(db, auth_user_id, validated)
+        return {
+            "success": True,
+            "generation_status": avatar_generation.GENERATION_STATUS,
+            "model_format": avatar_generation.MODEL_FORMAT,
+            "model_spec": spec,
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Avatar generation failed: {str(exc)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/avatar/model", tags=["identity"], summary="The signed-in user's generated 3D avatar model spec")
+def avatar_model_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            return {"saved": False, "generation_status": "none", "model_spec": None,
+                    "model_format": avatar_generation.MODEL_FORMAT}
+        spec = avatar_generation.normalize_spec(row.model_spec)
+        return {
+            "saved": True,
+            "generation_status": row.generation_status or ("ready" if spec else "none"),
+            "model_spec": spec,
+            "model_format": row.model_format or avatar_generation.MODEL_FORMAT,
+            "generated_at": row.generated_at.isoformat() if getattr(row, "generated_at", None) else None,
+            "has_full_body_image": bool(row.full_body_image),
+        }
+    finally:
+        db.close()
+
+
+def _house_assignment_payload(row) -> Dict[str, Any]:
+    lot = home_generation.assign_lot(row.user_id)
+    return {
+        "user_id": row.user_id,
+        "lot_index": row.lot_index,
+        "street": row.street,
+        "address": row.address,
+        "house_seed": row.house_seed,
+        "source": row.source,
+        "lot_count": lot["lot_count"],
+        "neighbours": lot["neighbours"],
+        "detail": row.detail or {},
+    }
+
+
+def _ensure_house_assignment(db, user_id: str) -> Dict[str, Any]:
+    row = db.query(database.HouseAssignments).filter_by(user_id=user_id).first()
+    if row is None:
+        lot = home_generation.assign_lot(user_id)
+        row = database.HouseAssignments(
+            user_id=user_id,
+            lot_index=lot["lot_index"],
+            street=lot["street"],
+            address=lot["address"],
+            house_seed=lot["house_seed"],
+            source="starter",
+            detail={"lot_count": lot["lot_count"]},
+        )
+        db.add(row)
+        db.commit()
+    return _house_assignment_payload(row)
+
+
+@app.get("/api/home/assignment", tags=["home"], summary="The signed-in user's persistent residential lot")
+def home_assignment_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return _ensure_house_assignment(db, auth_user_id)
+    finally:
+        db.close()
+
+
+@app.get("/api/home/starter", tags=["home"], summary="Deterministic starter home when no BATISSE floor plan exists")
+def home_starter_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return a persistent, walkable starter home and the user's lot.
+
+    This is explicitly a fallback: upload a floor plan through BATISSE to
+    replace it with a floor-plan-derived home.
+    """
+    db = database.get_db_session()
+    try:
+        assignment = _ensure_house_assignment(db, auth_user_id)
+        geometry = home_generation.starter_geometry(auth_user_id)
+        return {
+            "ready_for_3d": True,
+            "source": "starter-fallback",
+            "caveat": geometry["caveat"],
+            "geometry": geometry,
+            "assignment": assignment,
+        }
     finally:
         db.close()
 

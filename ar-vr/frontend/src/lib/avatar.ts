@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
+import type { AvatarModelSpec } from './avatarModel'
 
 export interface AvatarOutfitPiece {
   kind: GarmentKind
@@ -51,49 +52,123 @@ function disposeContents(group: THREE.Group) {
 function createLimb(material: THREE.Material, radius: number, length: number, x: number, y: number) {
   const pivot = new THREE.Group()
   pivot.position.set(x, y, 0)
-  pivot.add(mesh(new THREE.CapsuleGeometry(radius, length, 4, 8), material, 0, -length / 2 - radius, 0))
+  pivot.add(mesh(new THREE.CapsuleGeometry(radius, length, 6, 10), material, 0, -length / 2 - radius, 0))
   return pivot
 }
 
+const hexToNumber = (value: string | undefined, fallback: number): number => {
+  if (!value) return fallback
+  const parsed = Number.parseInt(value.replace('#', ''), 16)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+/**
+ * Build a genuine rigged stylised-humanoid mesh.
+ *
+ * When a photo-derived model spec is present, colour, hair and body
+ * proportions come from that spec. The result is geometry (head, hair, eyes,
+ * torso, articulated arms/hands and legs/feet), not a photograph on a plane.
+ * Unseen sides are plausible procedural geometry, not a biometric scan.
+ */
 export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit: AvatarOutfitPiece[] = []): AvatarPresence {
   const meshRoot = new THREE.Group()
   meshRoot.name = 'player-avatar'
   const body = new THREE.Group()
   const accessories = new THREE.Group()
+  const faceGroup = new THREE.Group()
+  const hairGroup = new THREE.Group()
   const outfitGroup = new THREE.Group()
-  body.add(accessories, outfitGroup)
+  body.add(accessories, faceGroup, hairGroup, outfitGroup)
   meshRoot.add(body)
 
-  const skin = new THREE.MeshStandardMaterial({ color: 0xe8b899, roughness: 0.85 })
+  const spec = initial.modelSpec ?? null
+  const skin = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.skin, 0xe8b899), roughness: 0.85 })
   const primary = new THREE.MeshStandardMaterial({ color: initial.primary, roughness: 0.7 })
   const secondary = new THREE.MeshStandardMaterial({ color: initial.secondary, roughness: 0.65 })
-  const dark = new THREE.MeshStandardMaterial({ color: 0x23283a, roughness: 0.85 })
+  const dark = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.palette.bottom, 0x23283a), roughness: 0.85 })
+  const hairMat = new THREE.MeshStandardMaterial({ color: hexToNumber(spec?.hair.color, 0x2f2620), roughness: 0.9 })
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x12151d, roughness: 0.35, metalness: 0.05 })
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.8 })
 
-  const torso = mesh(new THREE.CapsuleGeometry(0.19, 0.42, 4, 12), primary, 0, 0.95, 0)
+  const torso = mesh(new THREE.CapsuleGeometry(0.19, 0.42, 6, 14), primary, 0, 0.95, 0)
   torso.name = 'avatar-torso'
-  const head = mesh(new THREE.SphereGeometry(0.17, 16, 12), skin, 0, 1.48, 0)
+  const head = mesh(new THREE.SphereGeometry(0.17, 20, 16), skin, 0, 1.48, 0)
   head.name = 'avatar-head'
   body.add(torso, head)
+
   const arms = [-1, 1].map((side, index) => {
     const arm = createLimb(skin, 0.055, 0.42, side * 0.27, 1.25)
     arm.name = index === 0 ? 'avatar-arm-left' : 'avatar-arm-right'
+    arm.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), skin, 0, -0.5, 0))
     body.add(arm)
     return arm
   })
   const legs = [-1, 1].map((side, index) => {
     const leg = createLimb(dark, 0.075, 0.48, side * 0.1, 0.7)
     leg.name = index === 0 ? 'avatar-leg-left' : 'avatar-leg-right'
+    const foot = mesh(new THREE.BoxGeometry(0.14, 0.08, 0.25), shoeMat, 0, -0.55, 0.05)
+    leg.add(foot)
     body.add(leg)
     return leg
   })
 
   let phase = 0
 
+  const buildFace = () => {
+    disposeContents(faceGroup)
+    const eyeGeometry = new THREE.SphereGeometry(0.024, 8, 8)
+    for (const side of [-1, 1]) {
+      const eye = mesh(eyeGeometry.clone(), eyeMat.clone(), side * 0.058, 1.505, 0.148)
+      eye.name = side < 0 ? 'avatar-eye-left' : 'avatar-eye-right'
+      faceGroup.add(eye)
+    }
+    const nose = mesh(new THREE.ConeGeometry(0.026, 0.06, 6), skin.clone(), 0, 1.468, 0.172)
+    nose.rotation.x = Math.PI / 2
+    faceGroup.add(nose)
+  }
+
+  const buildHair = () => {
+    disposeContents(hairGroup)
+    const style = spec?.hair.style ?? 'short'
+    const capGeometry = new THREE.SphereGeometry(0.181, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)
+    const cap = mesh(capGeometry, hairMat.clone(), 0, 1.492, -0.006)
+    cap.name = 'avatar-hair'
+    hairGroup.add(cap)
+    if (style === 'medium' || style === 'long') {
+      for (const side of [-1, 1]) {
+        const length = style === 'long' ? 0.42 : 0.24
+        const panel = mesh(new THREE.CapsuleGeometry(0.055, length, 4, 8), hairMat.clone(), side * 0.155, 1.33 - length / 2, -0.04)
+        hairGroup.add(panel)
+      }
+    }
+    if (style === 'long') {
+      const back = mesh(new THREE.CapsuleGeometry(0.11, 0.45, 4, 10), hairMat.clone(), 0, 1.24, -0.12)
+      hairGroup.add(back)
+    }
+  }
+
   const setAppearance = (props: AvatarProps, outfit: AvatarOutfitPiece[] = initialOutfit) => {
-    skin.color.setHex(0xe8b899)
+    const nextSpec: AvatarModelSpec | null = props.modelSpec ?? null
+    skin.color.setHex(hexToNumber(nextSpec?.palette.skin, 0xe8b899))
     primary.color.setHex(props.primary)
     secondary.color.setHex(props.secondary)
-    dark.color.setHex(0x23283a)
+    dark.color.setHex(hexToNumber(nextSpec?.palette.bottom, 0x23283a))
+    hairMat.color.setHex(hexToNumber(nextSpec?.hair.color, 0x2f2620))
+
+    const height = nextSpec ? nextSpec.body.height_m / 1.72 : 1
+    const build = nextSpec ? nextSpec.body.build : 1
+    const shoulder = nextSpec ? nextSpec.body.shoulder_width : 1
+    const headScale = nextSpec ? nextSpec.body.head_scale : 1
+    const legScale = nextSpec ? nextSpec.body.leg_length : 1
+    body.scale.set(shoulder, height, build)
+    head.scale.setScalar(headScale)
+    for (const [index, arm] of arms.entries()) {
+      arm.position.x = (index === 0 ? -1 : 1) * 0.27 * shoulder
+    }
+    for (const [index, leg] of legs.entries()) {
+      leg.position.x = (index === 0 ? -1 : 1) * 0.1 * build
+      leg.scale.y = legScale
+    }
 
     disposeContents(accessories)
     const accessoryMaterial = new THREE.MeshStandardMaterial({ color: props.secondary, roughness: 0.65 })
@@ -114,26 +189,29 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     }
     accessoryMaterial.dispose()
 
+    buildFace()
+    buildHair()
+
     disposeContents(outfitGroup)
     for (const piece of outfit.slice(0, 4)) {
       const kind = piece.kind || garmentKind(String(piece.name ?? ''))
       const material = new THREE.MeshStandardMaterial({ color: colorFromName(piece.color), roughness: 0.88 })
       if (kind === 'shoes') {
-        for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.14, 0.09, 0.24), material.clone(), side * 0.1, 0.06, 0.04))
+        for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
       } else if (kind === 'bottom' || kind === 'skirt') {
         outfitGroup.add(mesh(
-          kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.3, 0.36, 14) : new THREE.BoxGeometry(0.36, 0.38, 0.22),
+          kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
           material.clone(),
           0,
           0.55,
           0,
         ))
       } else if (kind === 'bag') {
-        outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.3, 0.92, 0))
+        outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
       } else if (kind === 'accessory') {
         outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
       } else {
-        outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 4, 14), material.clone(), 0, 0.96, 0))
+        outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
         if (kind === 'outer' || kind === 'dress') {
           for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
         }
@@ -155,6 +233,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     legs[1].rotation.x = onGround ? swing : -0.2
     body.position.y = motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
     body.rotation.z = moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0
+    hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
   }
 
   setAppearance(initial, initialOutfit)
@@ -164,7 +243,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     animate,
     dispose: () => {
       const geometries = new Set<THREE.BufferGeometry>()
-      const materials = new Set<THREE.Material>([skin, primary, secondary, dark])
+      const materials = new Set<THREE.Material>([skin, primary, secondary, dark, hairMat, eyeMat, shoeMat])
       meshRoot.traverse(object => {
         const item = object as THREE.Mesh
         if (item.geometry) geometries.add(item.geometry)

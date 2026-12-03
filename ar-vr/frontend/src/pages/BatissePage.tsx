@@ -72,6 +72,17 @@ import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenu
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
 
+export interface HomeAssignment {
+  user_id: string
+  lot_index: number
+  street: string
+  address: string
+  house_seed: number
+  source: string
+  lot_count: number
+  neighbours: Array<{ lot_index: number; address: string }>
+}
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const newFurnitureId = () => {
@@ -265,7 +276,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [currentRoom, setCurrentRoom] = useState<string | null>(null)
-  const [homeConfig, setHomeConfig] = useState<'none' | 'loading' | 'generated' | 'empty' | 'error'>('none')
+  const [homeConfig, setHomeConfig] = useState<'none' | 'loading' | 'generated' | 'starter' | 'empty' | 'error'>('none')
+  const [homeAssignment, setHomeAssignment] = useState<HomeAssignment | null>(null)
   const [furniture, setFurniture] = useState<FurnitureItem[]>([])
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
@@ -1373,7 +1385,32 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } catch (e) {
       if (stale()) return
       if (e instanceof ApiError && e.status === 404) {
-        // Signed in, but no floor plan uploaded yet: not an error.
+        // Signed in with no floor plan yet: use the persistent starter home so
+        // the user can enter the world immediately. Clearly labelled as a fallback.
+        try {
+          const starter = await api<{ ready_for_3d?: boolean; geometry?: any; assignment?: HomeAssignment }>('/api/home/starter')
+          if (stale()) return
+          if (starter?.assignment) setHomeAssignment(starter.assignment)
+          const built = starter?.ready_for_3d ? createHomeFromGeometry(starter.geometry) : null
+          if (built) {
+            installHome(built.group, SceneType.GEOMETRY_DERIVED, built.rooms, built.colliders, built.portals)
+            setHomeConfig('starter')
+            await restorePosition()
+            const saved = await restoreFurniture()
+            if (stale()) { disposeFurniture(saved); return }
+            if (saved.length) {
+              setFurniture(prev => {
+                const ids = new Set(prev.map(f => f.id))
+                const merged = [...prev, ...saved.filter(f => !ids.has(f.id))]
+                furnitureRef.current = merged
+                return merged
+              })
+            }
+            return
+          }
+        } catch {
+          /* fall through to the honest empty state */
+        }
         setHomeConfig('empty')
         installHome(createPlaceholderScene(), SceneType.PLACEHOLDER, [])
         return
@@ -2311,7 +2348,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         <span role="status" aria-label="Furniture count">{userFurnitureCount} placed by you</span>
         {homeConfig !== 'none' && (
           <span style={{ marginLeft: '1rem', color: '#64748b' }}>
-            {homeConfig === 'generated' ? 'Home generated from your floor plan' : homeConfig === 'empty' ? 'No floor plan yet: upload one' : homeConfig === 'error' ? 'Home error' : 'Home loading'}
+            {homeConfig === 'generated' ? 'Home generated from your floor plan' : homeConfig === 'starter' ? `Starter home · ${homeAssignment?.address ?? 'Orvyne Lane'} (upload a floor plan to personalise)` : homeConfig === 'empty' ? 'No floor plan yet: upload one' : homeConfig === 'error' ? 'Home error' : 'Home loading'}
           </span>
         )}
       </small>

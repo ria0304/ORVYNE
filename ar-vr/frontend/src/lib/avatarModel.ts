@@ -1,0 +1,95 @@
+import { api } from './api'
+
+export interface AvatarModelSpec {
+  schema: string
+  method: string
+  model_format: string
+  generated_from?: string
+  body: {
+    height_m: number
+    build: number
+    shoulder_width: number
+    head_scale: number
+    leg_length: number
+  }
+  palette: { skin: string; hair: string; top: string; bottom: string; accent: string }
+  hair: { style: 'short' | 'medium' | 'long'; color: string }
+  outfit: { top: string; bottom: string }
+  source?: { width?: number; height?: number; subject_box?: number[]; aspect?: number }
+  limitations: string[]
+  fingerprint?: string
+  fallback_reason?: string
+}
+
+const HEX = /^#[0-9a-fA-F]{6}$/
+const num = (value: unknown, fallback: number, low: number, high: number): number => {
+  const parsed = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(parsed) ? Math.max(low, Math.min(high, parsed)) : fallback
+}
+const color = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : fallback
+
+export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (row.schema !== 'orvyne.avatar/1') return null
+  const palette = (row.palette ?? {}) as Record<string, unknown>
+  const body = (row.body ?? {}) as Record<string, unknown>
+  const hair = (row.hair ?? {}) as Record<string, unknown>
+  const outfit = (row.outfit ?? {}) as Record<string, unknown>
+  const style = hair.style === 'short' || hair.style === 'long' ? hair.style : 'medium'
+  return {
+    schema: 'orvyne.avatar/1',
+    method: typeof row.method === 'string' ? row.method : 'photo-derived-parametric-v1',
+    model_format: typeof row.model_format === 'string' ? row.model_format : 'parametric-v1',
+    generated_from: typeof row.generated_from === 'string' ? row.generated_from : undefined,
+    body: {
+      height_m: num(body.height_m, 1.72, 1.4, 2.1),
+      build: num(body.build, 1, 0.8, 1.25),
+      shoulder_width: num(body.shoulder_width, 1, 0.8, 1.25),
+      head_scale: num(body.head_scale, 1, 0.85, 1.2),
+      leg_length: num(body.leg_length, 1, 0.85, 1.2),
+    },
+    palette: {
+      skin: color(palette.skin, '#e8b899'),
+      hair: color(palette.hair, '#3c302a'),
+      top: color(palette.top, '#6c5ce7'),
+      bottom: color(palette.bottom, '#23283a'),
+      accent: color(palette.accent, '#a29bfe'),
+    },
+    hair: { style, color: color(hair.color, color(palette.hair, '#3c302a')) },
+    outfit: {
+      top: color(outfit.top, color(palette.top, '#6c5ce7')),
+      bottom: color(outfit.bottom, color(palette.bottom, '#23283a')),
+    },
+    source: row.source && typeof row.source === 'object' ? row.source as AvatarModelSpec['source'] : undefined,
+    limitations: Array.isArray(row.limitations) ? row.limitations.filter((x): x is string => typeof x === 'string') : [],
+    fingerprint: typeof row.fingerprint === 'string' ? row.fingerprint : undefined,
+    fallback_reason: typeof row.fallback_reason === 'string' ? row.fallback_reason : undefined,
+  }
+}
+
+export interface AvatarGenerationResponse {
+  success: boolean
+  generation_status: string
+  model_format: string
+  model_spec: AvatarModelSpec | null
+}
+
+export async function generateAvatar(photoDataUrl?: string): Promise<AvatarGenerationResponse> {
+  const result = await api<{ success?: boolean; generation_status?: string; model_format?: string; model_spec?: unknown }>(
+    '/api/avatar/generate',
+    { method: 'POST', body: JSON.stringify(photoDataUrl ? { full_body_image: photoDataUrl } : {}) },
+  )
+  return {
+    success: !!result?.success,
+    generation_status: String(result?.generation_status ?? 'unknown'),
+    model_format: String(result?.model_format ?? 'parametric-v1'),
+    model_spec: normalizeAvatarModel(result?.model_spec),
+  }
+}
+
+export async function loadAvatarModel(): Promise<AvatarModelSpec | null> {
+  const result = await api<{ model_spec?: unknown }>('/api/avatar/model')
+  return normalizeAvatarModel(result?.model_spec)
+}

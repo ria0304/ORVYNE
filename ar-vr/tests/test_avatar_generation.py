@@ -1,0 +1,141 @@
+from __future__ import annotations
+
+import base64
+import io
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, config, database
+from app.main import app
+from auth_support import ensure_account
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'avatar_generation.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    monkeypatch.setattr(config, "GARMENTS_DIR", str(tmp_path / "garments"), raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def auth_headers(user_id: str):
+    ensure_account(user_id)
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def photo_data_url() -> str:
+    from PIL import Image
+
+    image = Image.new("RGB", (140, 320), (236, 240, 245))
+    pixels = image.load()
+    # Skin-toned head, dark hair and a coloured torso/legs silhouette.
+    for y in range(20, 80):
+        for x in range(52, 88):
+            pixels[x, y] = (221, 172, 138)
+    for y in range(18, 40):
+        for x in range(50, 90):
+            pixels[x, y] = (48, 36, 30)
+    for y in range(80, 190):
+        for x in range(38, 102):
+            pixels[x, y] = (54, 92, 160)
+    for y in range(190, 285):
+        for x in range(48, 92):
+            pixels[x, y] = (64, 64, 78)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+
+
+def test_avatar_generation_requires_authentication(isolated_client):
+    assert isolated_client.post("/api/avatar/generate", json={}).status_code == 401
+
+
+def test_generated_avatar_spec_is_persisted_and_user_scoped(isolated_client):
+    headers = auth_headers("avatar-gen-u1")
+    res = isolated_client.post(
+        "/api/avatar/generate",
+        headers=headers,
+        json={"full_body_image": photo_data_url()},
+    )
+    assert res.status_code == 200, res.text
+    body = res.json()
+    spec = body["model_spec"]
+    assert body["generation_status"] == "ready"
+    assert spec["schema"] == "orvyne.avatar/1"
+    assert spec["method"] in {"photo-derived-parametric-v1", "deterministic-fallback"}
+    assert spec["body"]["height_m"] > 1.5
+    for key in ("skin", "hair", "top", "bottom", "accent"):
+        assert spec["palette"][key].startswith("#") and len(spec["palette"][key]) == 7
+    assert isinstance(spec["limitations"], list) and spec["limitations"]
+
+    got = isolated_client.get("/api/avatar/model", headers=headers)
+    assert got.status_code == 200
+    assert got.json()["model_spec"]["fingerprint"] == spec["fingerprint"]
+
+    identity = isolated_client.get("/api/identity/avatar", headers=headers).json()
+    assert identity["generation_status"] == "ready"
+    assert identity["model_spec"]["fingerprint"] == spec["fingerprint"]
+
+    other = isolated_client.get("/api/avatar/model", headers=auth_headers("avatar-gen-u2"))
+    assert other.status_code == 200
+    assert other.json()["model_spec"] is None
+    assert other.json()["generation_status"] == "none"
+
+
+def test_identity_put_generates_a_spec_automatically(isolated_client):
+    headers = auth_headers("avatar-gen-u3")
+    res = isolated_client.put(
+        "/api/identity/avatar",
+        headers=headers,
+        json={
+            "display_name": "Ada", "avatar_type": "human",
+            "primary_color": "#6c5ce7", "secondary_color": "#a29bfe",
+            "full_body_image": photo_data_url(),
+        },
+    )
+    assert res.status_code == 200, res.text
+    assert res.json()["generation_status"] == "ready"
+    assert res.json()["model_spec"]["schema"] == "orvyne.avatar/1"
+
+
+def test_avatar_generation_rejects_missing_photo(isolated_client):
+    res = isolated_client.post("/api/avatar/generate", headers=auth_headers("avatar-gen-u4"), json={})
+    assert res.status_code == 422
+
+
+def test_starter_home_is_deterministic_and_persistent(isolated_client):
+    headers = auth_headers("home-assign-u1")
+    first = isolated_client.get("/api/home/starter", headers=headers)
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["ready_for_3d"] is True
+    assert body["source"] == "starter-fallback"
+    geometry = body["geometry"]
+    assert geometry["units"] == "m"
+    assert len(geometry["floors"][0]["rooms"]) >= 3
+    assert any(w["exterior"] for w in geometry["floors"][0]["walls"])
+    assert body["assignment"]["address"].endswith("Orvyne Lane")
+    assert 0 <= body["assignment"]["lot_index"] < body["assignment"]["lot_count"]
+
+    second = isolated_client.get("/api/home/starter", headers=headers).json()
+    assert second["assignment"] == body["assignment"]
+    assert second["geometry"] == geometry
+
+    other = isolated_client.get("/api/home/starter", headers=auth_headers("home-assign-u2")).json()
+    assert other["assignment"]["address"].endswith("Orvyne Lane")
+    # Both accounts must still resolve to their own row (not a shared global house).
+    assert other["geometry"]["source"] == "starter-fallback"

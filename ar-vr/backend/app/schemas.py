@@ -245,6 +245,32 @@ class AvatarProfileBody(BaseModel):
         return v
 
 
+class AvatarGenerateBody(BaseModel):
+    """Optional new photograph for avatar generation.
+
+    When omitted, the last securely stored photograph for the signed-in user is
+    used. The image is never accepted as a public URL.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    full_body_image: Optional[str] = Field(default=None, max_length=12_000_000)
+
+    @field_validator("full_body_image")
+    @classmethod
+    def _validate_image(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        v = value.strip()
+        if not v:
+            return None
+        if not v.startswith("data:image/"):
+            raise ValueError("full_body_image must be a data image URL")
+        if ";base64," not in v[:64].lower():
+            raise ValueError("full_body_image must be base64 encoded")
+        return v
+
+
 class RoomFunctionAssignmentBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

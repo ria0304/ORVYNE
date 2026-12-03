@@ -13,5 +13,6 @@ python-multipart
 trimesh
 numpy
 scipy
+Pillow
 # test
 pytest

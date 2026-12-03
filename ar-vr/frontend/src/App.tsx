@@ -6,6 +6,7 @@ import { LoginPage } from './pages/LoginPage'
 import { useToast } from './hooks/useToast'
 import type { AvatarColors, AvatarProps, AvatarType } from './components/AvatarCustomisation'
 import {
+  avatarOutfitPieces,
   clearAvatarOutfitSlot,
   loadAvatarOutfit,
   saveAvatarOutfit,
@@ -14,13 +15,15 @@ import {
   type AvatarOutfitSlot,
 } from './lib/avatarOutfit'
 import { LunaPage, TryOnPage, VelarisPage, WyaPage } from './pages/SimplePages'
+import { normalizeAvatarModel } from './lib/avatarModel'
 
 // three.js is heavy; load it only when the BATISSE route is opened.
 const BatissePage = lazy(() => import('./pages/BatissePage').then(m => ({ default: m.BatissePage })))
+const AvatarStudio = lazy(() => import('./pages/AvatarStudio').then(m => ({ default: m.AvatarStudio })))
 
 const navItems = [
-  { to: '/', label: 'Home' },
-  { to: '/batisse', label: 'BATISSE' },
+  { to: '/', label: 'World' },
+  { to: '/avatar', label: 'Avatar' },
   { to: '/wardrobe', label: 'WYA' },
   { to: '/tryon', label: 'TryOn' },
   { to: '/jewellery', label: 'VELARIS' },
@@ -98,23 +101,34 @@ function Shell() {
       secondary_color?: string
       full_body_image?: string | null
       has_full_body_image?: boolean
+      model_spec?: unknown
+      generation_status?: string
     }>('/api/identity/avatar')
       .then(profile => {
         if (!active || !profile?.saved) return
         const type = (['human', 'elf', 'cat', 'dog'] as const).includes(profile.avatar_type as AvatarType)
           ? profile.avatar_type as AvatarType : 'human'
-        const primary = Number.parseInt(String(profile.primary_color ?? '').replace('#', ''), 16)
-        const secondary = Number.parseInt(String(profile.secondary_color ?? '').replace('#', ''), 16)
-        const colors: AvatarColors = {
-          primary: Number.isFinite(primary) ? primary : 0x6c5ce7,
-          secondary: Number.isFinite(secondary) ? secondary : 0xa29bfe,
+        const modelSpec = normalizeAvatarModel(profile.model_spec)
+        const hexColor = (value: string | undefined, fallback: number) => {
+          const parsed = Number.parseInt(String(value ?? '').replace('#', ''), 16)
+          return Number.isFinite(parsed) ? parsed : fallback
         }
+        const colors: AvatarColors = modelSpec
+          ? {
+            primary: hexColor(modelSpec.palette.top, 0x6c5ce7),
+            secondary: hexColor(modelSpec.palette.accent, 0xa29bfe),
+          }
+          : {
+            primary: hexColor(profile.primary_color, 0x6c5ce7),
+            secondary: hexColor(profile.secondary_color, 0xa29bfe),
+          }
         setAvatarType(type)
         setAvatarColors(colors)
         setAvatarProps({
           type,
           ...colors,
           fullBodyImage: profile.full_body_image ?? undefined,
+          modelSpec,
         })
       })
       .catch(() => undefined)
@@ -203,10 +217,14 @@ function Shell() {
             <Route
               path="/"
               element={
-                <>
-                  <h2 style={{ textAlign: 'center', margin: '2rem 0 0.5rem' }}>ORVYNE</h2>
-                  <p style={{ textAlign: 'center', color: '#94a3b8' }}>Select a project from the navigation above.</p>
-                </>
+                <BatissePage
+                  toast={toast}
+                  avatarProps={avatarProps}
+                  avatarOutfit={avatarOutfit}
+                  onEquipOutfit={item => void equipOutfitItem(item)}
+                  onClearOutfitSlot={slot => void clearOutfitSlot(slot)}
+                  onRestoreOutfit={items => void applyOutfit(items)}
+                />
               }
             />
             <Route
@@ -219,6 +237,21 @@ function Shell() {
                   onEquipOutfit={item => void equipOutfitItem(item)}
                   onClearOutfitSlot={slot => void clearOutfitSlot(slot)}
                   onRestoreOutfit={items => void applyOutfit(items)}
+                />
+              }
+            />
+            <Route
+              path="/avatar"
+              element={
+                <AvatarStudio
+                  toast={toast}
+                  avatarType={avatarType}
+                  setAvatarType={setAvatarType}
+                  avatarColors={avatarColors}
+                  setAvatarColors={setAvatarColors}
+                  avatarProps={avatarProps}
+                  setAvatarProps={setAvatarProps}
+                  avatarOutfit={avatarOutfitPieces(avatarOutfit)}
                 />
               }
             />

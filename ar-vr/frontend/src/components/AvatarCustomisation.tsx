@@ -1,9 +1,16 @@
 import type { ChangeEvent, Dispatch, SetStateAction } from 'react'
 import { Card } from './ui'
+import type { AvatarModelSpec } from '../lib/avatarModel'
 
 export type AvatarType = 'human' | 'elf' | 'cat' | 'dog'
 export interface AvatarColors { primary: number; secondary: number }
-export interface AvatarProps { type: AvatarType; primary: number; secondary: number; fullBodyImage?: string }
+export interface AvatarProps {
+  type: AvatarType
+  primary: number
+  secondary: number
+  fullBodyImage?: string
+  modelSpec?: AvatarModelSpec | null
+}
 
 const hex = (n: number) => '#' + n.toString(16).padStart(6, '0')
 const ICONS: Record<AvatarType, string> = { human: '👤', elf: '🧝', cat: '🐱', dog: '🐶' }

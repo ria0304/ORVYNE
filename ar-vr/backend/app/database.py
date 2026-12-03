@@ -384,6 +384,32 @@ class AvatarProfiles(Base):
     primary_color = Column(String(16), nullable=False, default="#6c5ce7")
     secondary_color = Column(String(16), nullable=False, default="#a29bfe")
     full_body_image = Column(Text, nullable=True)
+    model_spec = Column(Text, nullable=True)
+    generation_status = Column(String(32), nullable=False, default="none")
+    model_format = Column(String(32), nullable=False, default="parametric-v1")
+    generated_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class HouseAssignments(BaseModelMixin, Base):
+    """A persistent residential lot and house identity for one ORVYNE account.
+
+    The lot is deterministic from the account id (so it survives restarts even
+    if the row is recreated) and the row is the authoritative record once it
+    exists. Other users' private interiors never use this table.
+    """
+
+    __tablename__ = "house_assignments"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    lot_index = Column(Integer, nullable=False)
+    street = Column(String(80), nullable=False, default="Orvyne Lane")
+    address = Column(String(80), nullable=False, default="1 Orvyne Lane")
+    house_seed = Column(Integer, nullable=False, default=1)
+    source = Column(String(32), nullable=False, default="starter")
+    detail = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
@@ -778,6 +804,10 @@ _ADDITIVE_COLUMNS = {
     },
     "avatar_profiles": {
         "full_body_image": "TEXT",
+        "model_spec": "TEXT",
+        "generation_status": "VARCHAR(32) DEFAULT 'none' NOT NULL",
+        "model_format": "VARCHAR(32) DEFAULT 'parametric-v1' NOT NULL",
+        "generated_at": "TIMESTAMP",
     },
     "commissions": {
         "steps": "TEXT DEFAULT '[]' NOT NULL",

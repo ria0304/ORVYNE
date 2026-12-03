@@ -1955,7 +1955,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
-    if (Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z) <= 3.5) {
+    const cruiserDistance = Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z)
+    if (cruiserDistance <= 4.2) {
       setRidingCruiser(true)
       toast('Entered cruiser')
       return
@@ -2499,7 +2500,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               if (ridingCruiser) {
                 setRidingCruiser(false)
                 toast('Exited cruiser')
-              } else if (Math.hypot(CRUISER_DOCK_POSITION.x - playerRef.current.position.x, CRUISER_DOCK_POSITION.z - playerRef.current.position.z) <= 3.5) {
+              } else if (Math.hypot(CRUISER_DOCK_POSITION.x - playerRef.current.position.x, CRUISER_DOCK_POSITION.z - playerRef.current.position.z) <= 4.2) {
                 setRidingCruiser(true)
                 toast('Entered cruiser')
               } else toast('Approach the parked cruiser to enter')

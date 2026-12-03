@@ -47,7 +47,7 @@ test('player enters the parked cruiser, drives with steering and exits safely', 
   await walkToward({ x: 3, z: 5.5 }, 12)
   await walkToward({ x: 11, z: 12 }, 24)
   const parkedPosition = await position()
-  expect(Math.hypot(parkedPosition.x - 11, parkedPosition.z - 12)).toBeLessThanOrEqual(3.5)
+  expect(Math.hypot(parkedPosition.x - 11, parkedPosition.z - 12)).toBeLessThanOrEqual(4.2)
   await page.keyboard.press('KeyE')
   await expect(page.getByText(/Cruiser \(W accelerate/)).toBeVisible()
 

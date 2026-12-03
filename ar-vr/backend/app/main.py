@@ -2690,6 +2690,32 @@ def avatar_profile_get(auth_user_id: str = Depends(get_current_user)) -> Dict[st
         db.close()
 
 
+def _validate_full_body_image_data_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    v = value.strip()
+    if not v:
+        return None
+    if not v.startswith("data:image/") or ";base64," not in v[:64].lower():
+        raise HTTPException(status_code=422, detail="full_body_image must be a base64 data image URL")
+    header, b64 = v.split(",", 1)
+    mime = header[5:].split(";", 1)[0].lower().strip()
+    if mime not in {"image/png", "image/jpeg", "image/webp"}:
+        raise HTTPException(status_code=422, detail="full_body_image must be PNG, JPEG or WEBP")
+    try:
+        raw = base64.b64decode(b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=422, detail="full_body_image has invalid base64 data")
+    if len(raw) < 64 or len(raw) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=422, detail="full_body_image must be between 64 bytes and 5 MB")
+    png = raw.startswith(b"\x89PNG\r\n\x1a\n")
+    jpeg = raw.startswith(b"\xff\xd8\xff")
+    webp = raw.startswith(b"RIFF") and raw[8:12] == b"WEBP"
+    if not (png or jpeg or webp):
+        raise HTTPException(status_code=422, detail="full_body_image must be a valid PNG, JPEG or WEBP")
+    return v
+
+
 @app.put("/api/identity/avatar", tags=["identity"], summary="Save the signed-in user's avatar identity")
 def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -2703,7 +2729,7 @@ def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_
         row.primary_color = body.primary_color.lower()
         row.secondary_color = body.secondary_color.lower()
         if body.full_body_image is not None:
-            row.full_body_image = body.full_body_image.strip() or None
+            row.full_body_image = _validate_full_body_image_data_url(body.full_body_image)
         db.commit()
         _record_activity(auth_user_id, "avatar_customised", {"avatar_type": row.avatar_type}, db=db)
         return {

@@ -42,6 +42,7 @@ const pointSegmentDistance = (px: number, pz: number, c: WallCollider) => {
 }
 
 function clearSegment(a: { x: number; z: number }, b: { x: number; z: number }, colliders: readonly WallCollider[]) {
+  const samePoint = Math.hypot(a.x - b.x, a.z - b.z) <= 1e-6
   const orient = (p: { x: number; z: number }, q: { x: number; z: number }, r: { x: number; z: number }) =>
     (q.x - p.x) * (r.z - p.z) - (q.z - p.z) * (r.x - p.x)
   const intersects = (p1: { x: number; z: number }, p2: { x: number; z: number }, q1: { x: number; z: number }, q2: { x: number; z: number }) => {
@@ -55,6 +56,7 @@ function clearSegment(a: { x: number; z: number }, b: { x: number; z: number }, 
   }
   return colliders.every(c => {
     const threshold = c.r + NPC_RADIUS + 0.025
+    if (samePoint) return pointSegmentDistance(a.x, a.z, c) >= threshold
     if (intersects(a, b, { x: c.ax, z: c.az }, { x: c.bx, z: c.bz })) return false
     const separation = Math.min(
       pointSegmentDistance(a.x, a.z, c), pointSegmentDistance(b.x, b.z, c),
@@ -411,6 +413,16 @@ export function createDistrict(homeBounds?: THREE.Box3 | null, homeColliders: re
   group.add(cruiserMesh)
   const cruiserCollider: WallCollider = { ax: CRUISER_DOCK_POSITION.x, az: CRUISER_DOCK_POSITION.z, bx: CRUISER_DOCK_POSITION.x, bz: CRUISER_DOCK_POSITION.z, r: 0.8, kind: 'vehicle' }
   colliders.push(cruiserCollider)
+
+  // A visible interaction pad gives the player a physically grounded dock target.
+  const dockPad = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.08, 24), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8, metalness: 0.2 }))
+  dockPad.position.set(CRUISER_DOCK_POSITION.x, 0.04, CRUISER_DOCK_POSITION.z)
+  dockPad.receiveShadow = true
+  group.add(dockPad)
+  const dockRing = new THREE.Mesh(new THREE.RingGeometry(2.0, 2.35, 32), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55, side: THREE.DoubleSide }))
+  dockRing.rotation.x = -Math.PI / 2
+  dockRing.position.set(CRUISER_DOCK_POSITION.x, 0.09, CRUISER_DOCK_POSITION.z)
+  group.add(dockRing)
 
   const navigationColliders = [...homeColliders, ...colliders]
   const navigation = districtGraph(minClear, venues, navigationColliders, homeBounds, externalExit)

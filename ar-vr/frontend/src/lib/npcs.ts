@@ -109,8 +109,10 @@ function segmentsIntersect(a: THREE.Vector3, b: THREE.Vector3, c: WallCollider) 
 }
 
 function segmentClear(a: THREE.Vector3, b: THREE.Vector3, colliders: readonly WallCollider[]) {
+  const samePoint = a.distanceTo(b) <= 1e-6
   return colliders.every(collider => {
     const min = NPC_RADIUS + collider.r + 0.025
+    if (samePoint) return pointSegmentDistance(a.x, a.z, collider) >= min
     if (segmentsIntersect(a, b, collider)) return false
     return Math.min(
       pointSegmentDistance(a.x, a.z, collider), pointSegmentDistance(b.x, b.z, collider),
@@ -281,9 +283,14 @@ export function planDoorwayPath(
     const outside = pointOnSide(externalExit.externalSide!)
     const homePath = planRoomDoorwayPath(start, inside, rooms, portals, startNodeId, exitRoomId, doorStates)
     if (!homePath.length) return []
-    const districtPath = planDistrictPath(outside, goalNodeId, district)
-    if (!districtPath.length) return []
-    return [...homePath, new THREE.Vector3(externalExit.center.x, externalExit.elevation, externalExit.center.z), outside, ...districtPath.slice(1)]
+    let districtPath = planDistrictPath(outside, goalNodeId, district)
+  if (!districtPath.length) districtPath = planDistrictPath({ x: externalExit.center.x, z: externalExit.center.z }, goalNodeId, district)
+  if (!districtPath.length) return []
+  const districtStart = districtPath[0]
+  const outsidePoint = new THREE.Vector3(outside.x, districtStart?.y ?? outside.y, outside.z)
+  const exitPoint = new THREE.Vector3(externalExit.center.x, outsidePoint.y, externalExit.center.z)
+  const trimmedDistrict = districtPath.filter((point, index) => index > 0 || point.distanceTo(outsidePoint) > 0.05)
+  return [...homePath, exitPoint, outsidePoint, ...trimmedDistrict]
   }
   if (startNodeId && districtIds.has(startNodeId)) {
     if (!externalExit || !exitRoomId || !district) return []
@@ -292,7 +299,10 @@ export function planDoorwayPath(
     const districtPath = planDistrictPath(start, district.entryId, district)
     const homePath = planRoomDoorwayPath(inside, goal, rooms, portals, exitRoomId, goalNodeId, doorStates)
     if (!districtPath.length || !homePath.length) return []
-    return [...districtPath, new THREE.Vector3(externalExit.center.x, externalExit.elevation, externalExit.center.z), inside, ...homePath]
+    const exitPoint = new THREE.Vector3(externalExit.center.x, externalExit.elevation, externalExit.center.z)
+    const insidePoint = new THREE.Vector3(inside.x, exitPoint.y, inside.z)
+    const trimmedHome = homePath.filter((point, index) => index > 0 || point.distanceTo(insidePoint) > 0.05)
+    return [...districtPath, exitPoint, insidePoint, ...trimmedHome]
   }
   return planRoomDoorwayPath(start, goal, rooms, portals, startNodeId, goalNodeId, doorStates)
 }

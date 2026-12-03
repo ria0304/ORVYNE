@@ -112,12 +112,13 @@ def test_avatar_outfit_rejects_invalid_payloads(isolated_client):
 def test_avatar_profile_accepts_full_body_image(isolated_client):
     u1 = "avatar-photo-u1"
     headers = auth_headers(u1)
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII="
     payload = {
         "display_name": "Photo User",
         "avatar_type": "human",
         "primary_color": "#6c5ce7",
         "secondary_color": "#a29bfe",
-        "full_body_image": "data:image/png;base64,AAAA",
+        "full_body_image": f"data:image/png;base64,{png}",
     }
     put_res = isolated_client.put("/api/identity/avatar", headers=headers, json=payload)
     assert put_res.status_code == 200, put_res.text
@@ -133,6 +134,8 @@ def test_avatar_profile_accepts_full_body_image(isolated_client):
 
     bad = isolated_client.put("/api/identity/avatar", headers=headers, json={**payload, "full_body_image": "javascript:alert(1)"})
     assert bad.status_code == 422
+    bad2 = isolated_client.put("/api/identity/avatar", headers=headers, json={**payload, "full_body_image": "data:image/png;base64,AAAA"})
+    assert bad2.status_code == 422
 
 
 # ---------------------------------------------------------------------------

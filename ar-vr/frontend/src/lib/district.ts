@@ -4,7 +4,8 @@ import type { StationKind } from './furniture'
 import type { Portal } from './portal'
 import { createResidentialLane, type ResidentialLane } from './residential'
 
-export type VenueId = 'wya-boutique' | 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza'
+export type MallVenueId = 'mall-tryon' | 'mall-wya' | 'mall-velaris'
+export type VenueId = 'wya-boutique' | 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId
 
 export interface DistrictVenue {
   id: VenueId
@@ -13,6 +14,8 @@ export interface DistrictVenue {
   position: { x: number; z: number }
   color: number
   accent: number
+  /** Floor height of a venue inside a multi-storey building. Omitted for street-level venues. */
+  y?: number
 }
 export interface NavigableDistrictVenue extends DistrictVenue {
   entrance: { x: number; y: number; z: number }
@@ -478,12 +481,14 @@ export function createDistrict(
 }
 
 export function nearestVenue(
-  position: { x: number; z: number },
+  position: { x: number; z: number; y?: number },
   venues: readonly DistrictVenue[],
   maxDistance = 5.0,
 ): { venue: DistrictVenue; distance: number } | null {
   let best: { venue: DistrictVenue; distance: number } | null = null
   for (const venue of venues) {
+    // Venues on another floor of the same building are not reachable from here.
+    if (venue.y !== undefined && position.y !== undefined && Math.abs(position.y - venue.y) > 2.4) continue
     const d = Math.hypot(venue.position.x - position.x, venue.position.z - position.z)
     if (d <= maxDistance && (!best || d < best.distance)) best = { venue, distance: d }
   }

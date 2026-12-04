@@ -17,6 +17,10 @@ import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } fro
 import { createLuna, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
+import { createRealism, type Realism } from '../lib/realism'
+import { createCarModel, type CarModel } from '../lib/vehicleModel'
+import { chaseCameraPose, shakeAmplitude, speedFov, BASE_FOV } from '../lib/drive'
+import { createEngineAudio, type EngineAudio } from '../lib/engineAudio'
 import { applyLook, cameraPose, createVehicleState, dampVector, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_RADIUS, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
 import { pickInteractive } from '../lib/picking'
 import { disposeObject } from '../lib/scene'
@@ -287,8 +291,16 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const mall = createMall(city.plan.mall)
     scene.add(mall.group)
     live.current.onDistrictVenues?.([...district.venues, ...mall.venues])
-    scene.fog = new THREE.Fog(background.getHex(), 110, 300)
+    scene.fog = new THREE.Fog(background.getHex(), 70, 420)
     cityCollidersRef.current = [...city.colliders, ...city.carColliders, ...mall.colliders]
+    // Swap the placeholder e-cruiser box for a full car model (same group, so docking and collisions are unchanged).
+    district.cruiserMesh.children.slice().forEach(child => {
+      district.cruiserMesh.remove(child)
+      ;(child as THREE.Mesh).geometry?.dispose()
+    })
+    const carModel: CarModel = createCarModel()
+    district.cruiserMesh.add(carModel.group)
+    let engineAudio: EngineAudio | null = null
     // The cruiser may not drive through the Galleria entrance.
     const mallCarBarrier: WallCollider = { ax: mall.footprint.minX + 17.5, az: mall.footprint.minZ, bx: mall.footprint.maxX - 17.5, bz: mall.footprint.minZ, r: 0.6 }
     vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
@@ -353,6 +365,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
     const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000)
     const center = frameModel(camera, model)
+    const sunLight = env.group.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true && c.castShadow) ?? null
+    const ambientLight = env.group.children.find((c): c is THREE.AmbientLight => (c as THREE.AmbientLight).isAmbientLight === true) ?? null
+    const realism: Realism = createRealism({ renderer, scene, camera, width, height, sun: sunLight, ambient: ambientLight })
     const orbitPose = { position: camera.position.clone(), target: center.clone() }
 
     live.current.onCaptureReady?.(() => {
@@ -506,6 +521,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       width = mount.clientWidth || width
       height = mount.clientHeight || height
       renderer.setSize(width, height)
+      realism.resize(width, height)
       camera.aspect = width / height
 
       camera.updateProjectionMatrix()
@@ -587,7 +603,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
       const timeOfDay = elapsed / DAY_LENGTH_SECONDS
       env.update(timeOfDay, p.weather, dt, background, { season: p.season, wind: p.wind })
-      if (scene.fog) scene.fog.color.copy(background)
       const hour = Math.floor(hourOf(timeOfDay))
       if (hour !== lastHour) {
         lastHour = hour
@@ -633,6 +648,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
           player.position.copy(exitPosition)
           vehicleStateRef.current.speed = 0
         }
+        if (!!p.ridingCruiser !== wasRidingCruiser) {
+          syncSmoothPose()
+          if (p.ridingCruiser) engineAudio = createEngineAudio()
+          else { engineAudio?.stop(); engineAudio = null }
+        }
         wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {
           if (p.ridingCruiser) {
@@ -652,8 +672,22 @@ export function ThreeViewer(props: ThreeViewerProps) {
           const crossing = detectPortalCrossing(player.position, portals, portalSides, Date.now(), portalLastCrossed)
           if (crossing) p.onPortalCrossing?.(crossing.enteredRoomId, crossing.portal)
         }
-        const pose = cameraPose(player, p.perspective, scratchPose)
-        if (transitionRemaining > 0) {
+        const chasing = !!p.ridingCruiser && p.perspective === 'third'
+        const pose = chasing
+          ? chaseCameraPose(player.position, player.yaw, vehicleStateRef.current.speed, scratchPose)
+          : cameraPose(player, p.perspective, scratchPose)
+        if (chasing && transitionRemaining <= 0) {
+          dampVector(smoothPosition, pose.position, 7, dt)
+          dampVector(smoothTarget, pose.target, 12, dt)
+          camera.position.copy(smoothPosition)
+          const shake = shakeAmplitude(vehicleStateRef.current.speed)
+          if (shake > 0) camera.position.set(
+            camera.position.x + Math.sin(elapsed * 61) * shake,
+            camera.position.y + Math.sin(elapsed * 47) * shake,
+            camera.position.z,
+          )
+          camera.lookAt(smoothTarget)
+        } else if (transitionRemaining > 0) {
           dampVector(smoothPosition, pose.position, 14, dt)
           dampVector(smoothTarget, pose.target, 14, dt)
           transitionRemaining = Math.max(0, transitionRemaining - dt)
@@ -836,13 +870,35 @@ export function ThreeViewer(props: ThreeViewerProps) {
           live.current.onMallPresence?.({ inside, floor })
         }
       }
-      renderer.render(scene, camera)
+      if (p.mode === 'walk' && !renderer.xr.isPresenting) {
+        const targetFov = p.ridingCruiser ? speedFov(vehicleStateRef.current.speed, 32) : BASE_FOV
+        if (Math.abs(camera.fov - targetFov) > 0.05) {
+          camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5)
+          camera.updateProjectionMatrix()
+        }
+      }
+      const driveInput = p.inputRef.current
+      const carSpeed = p.ridingCruiser ? vehicleStateRef.current.speed : 0
+      carModel.update({
+        speed: carSpeed,
+        steer: p.ridingCruiser ? Number(driveInput.left) - Number(driveInput.right) : 0,
+        braking: !!p.ridingCruiser && ((driveInput.backward && carSpeed > 0.5) || (driveInput.crouch && Math.abs(carSpeed) > 1)),
+        night: p.ridingCruiser ? 1 - realism.daylight : 0,
+        dt,
+      })
+      engineAudio?.update(carSpeed, !!p.ridingCruiser && driveInput.forward)
+      realism.update({ timeOfDay, weather: p.weather, dt, focus: { x: player.position.x, z: player.position.z }, speed: carSpeed })
+      if (scene.fog) scene.fog.color.copy(realism.horizon)
+      realism.render(rawDt)
     }
     renderer.setAnimationLoop(animate)
     setEpoch(e => e + 1)
 
     return () => {
       renderer.setAnimationLoop(null)
+      engineAudio?.stop()
+      realism.dispose()
+      carModel.dispose()
       vehicleCollidersRef.current = []
       cityCollidersRef.current = []
       renderer.xr.getSession()?.end().catch(() => undefined)

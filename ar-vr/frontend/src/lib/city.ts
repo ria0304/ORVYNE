@@ -35,7 +35,7 @@ export interface CityLot {
   kind: CityLotKind
   tier?: { w: number; d: number; h: number }
 }
-export interface CityBlock { id: string; x0: number; x1: number; z0: number; z1: number; kind: 'built' | 'park' | 'landmark' }
+export interface CityBlock { id: string; x0: number; x1: number; z0: number; z1: number; kind: 'built' | 'park' | 'landmark' | 'mall' }
 export interface CityMarking { x: number; z: number; yaw: number }
 export interface CityCrossing { x: number; z: number; yaw: number }
 export interface CityPoint { x: number; z: number }
@@ -55,6 +55,8 @@ export interface CityPlan {
   carLoops: Array<{ loop: CityLoop; cars: number; speed: number }>
   walkLoops: Array<{ loop: CityLoop; walkers: number }>
   landmark: { x: number; z: number; h: number }
+  /** Centre and open lot of the reserved shopping-mall block, directly south of the district. */
+  mall: { x: number; z: number; w: number; d: number; frontZ: number }
 }
 
 function mulberry32(seed: number) {
@@ -129,6 +131,8 @@ export function planCity(limit: number, seed = 20260101): CityPlan {
   const innerIndex = CITY_RINGS // block interval index spanning the district
   const parkIndex = { i: innerIndex + 1, j: innerIndex + 1 }
   const landmarkIndex = { i: innerIndex, j: 0 }
+  const mallIndex = { i: innerIndex, j: innerIndex + 1 }
+  let mall: CityPlan['mall'] = { x: 0, z: 0, w: 0, d: 0, frontZ: 0 }
 
   const blocks: CityBlock[] = []
   const lots: CityLot[] = []
@@ -141,9 +145,15 @@ export function planCity(limit: number, seed = 20260101): CityPlan {
       const z0 = lines[j] + half, z1 = lines[j + 1] - half
       const isPark = i === parkIndex.i && j === parkIndex.j
       const isLandmark = i === landmarkIndex.i && j === landmarkIndex.j
+      const isMall = i === mallIndex.i && j === mallIndex.j
       const id = `block-${i}-${j}`
-      blocks.push({ id, x0, x1, z0, z1, kind: isPark ? 'park' : isLandmark ? 'landmark' : 'built' })
+      blocks.push({ id, x0, x1, z0, z1, kind: isPark ? 'park' : isLandmark ? 'landmark' : isMall ? 'mall' : 'built' })
       if (isPark) continue
+      if (isMall) {
+        // The mall block is reserved: no generic lots. The Galleria brings its own geometry and colliders.
+        mall = { x: (x0 + x1) / 2, z: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0, frontZ: z0 }
+        continue
+      }
       if (isLandmark) {
         const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2
         const h = 96
@@ -243,7 +253,7 @@ export function planCity(limit: number, seed = 20260101): CityPlan {
     { loop: roundedRectLoop('walk-1', inner + CITY_PITCH - 6.2, 3, true), walkers: 9 },
   )
 
-  return { limit, inner, extent, lines, blocks, lots, dashes, crossings, lamps, trees, intersections, carLoops, walkLoops, landmark }
+  return { limit, inner, extent, lines, blocks, lots, dashes, crossings, lamps, trees, intersections, carLoops, walkLoops, landmark, mall }
 }
 
 /** Building footprints as single capsule colliders so the player cannot walk through facades. */

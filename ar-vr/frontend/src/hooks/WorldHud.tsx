@@ -542,7 +542,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
 }
 
 /** O: room functions, exploration progress and world simulation. */
-export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, harmony, commissions, onSelectTitle, onAcceptCommission, onClaimCommission, onDismissCommission, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onNpcDestination, onClose, blocked }: {
+export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments, weather, hour, nextRoomId, season, wind, doorStates, windowStates, npcs, npcDialogue, identityProgress, harmony, commissions, onSelectTitle, onAcceptCommission, onClaimCommission, onDismissCommission, onAssignFunction, onWeather, onSeason, onWind, onDoor, onWindow, onNpcTalk, onNpcEnabled, onNpcDestination, onClose }: {
   rooms: HudRoom[]
   currentRoomId?: string | null
   visitedRooms: readonly string[]
@@ -573,7 +573,6 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   onNpcEnabled: (npcId: string, enabled: boolean) => void
   onNpcDestination: (npcId: string, destinationId: VenueId | null) => void
   onClose: () => void
-  blocked: boolean
 }) {
   const btn = (active: boolean) => ({
     padding: '0.4rem 0.7rem', borderRadius: 8, border: `1px solid ${active ? '#3b82f6' : '#334155'}`,
@@ -660,8 +659,8 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
                 onChange={e => onNpcEnabled(npc.npc_id, e.target.checked)} />
               <span><strong>{npc.name}</strong> · {npc.role} · {npc.activity}</span>
             </label>
-            <button disabled={!npc.enabled || blocked}
-              style={{ ...btn(false), cursor: npc.enabled && !blocked ? 'pointer' : 'not-allowed', opacity: npc.enabled && !blocked ? 1 : 0.5 }}
+            <button disabled={!npc.enabled}
+              style={{ ...btn(false), cursor: npc.enabled ? 'pointer' : 'not-allowed', opacity: npc.enabled ? 1 : 0.5 }}
               onClick={() => onNpcTalk(npc.npc_id)} aria-label={`Talk to ${npc.name}`}>Talk</button>
             <label style={{ color: '#94a3b8' }}>Destination
               <select aria-label={`${npc.name} destination`} value={npc.destination_id ?? ''}

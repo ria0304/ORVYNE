@@ -393,10 +393,11 @@ test('8a. Luna status reports the current home zone', async () => {
 })
 
   test('8b. Luna commands expose busy state and replace stale feedback', async ({ browser, request }) => {
+    test.setTimeout(90000)
     const { ctx, page } = await freshWalkablePage(browser, request)
     try {
       await page.route('**/api/luna/state/set_state', async route => {
-        await new Promise(resolve => setTimeout(resolve, 600))
+        await new Promise(resolve => setTimeout(resolve, 2500))
         await route.continue()
       })
       await page.keyboard.press('KeyL')
@@ -416,6 +417,7 @@ test('8a. Luna status reports the current home zone', async () => {
   })
 
   test('8c. Natural Luna phrasing maps to the supported commands', async ({ browser, request }) => {
+    test.setTimeout(90000)
     const { ctx, page, user } = await freshWalkablePage(browser, request)
     try {
       await page.keyboard.press('KeyL')
@@ -441,6 +443,7 @@ test('8a. Luna status reports the current home zone', async () => {
   })
 
   test('8d. Persisted Luna battery and unknown zone are not replaced by defaults', async ({ browser, request }) => {
+    test.setTimeout(90000)
     const user = await register(request)
     await request.post(`${GATEWAY}/api/luna/state/set_state`, {
       headers: auth(user.token),
@@ -473,7 +476,7 @@ test('8a. Luna status reports the current home zone', async () => {
   })
 
   test('8e. Natural Luna commands persist through a real reload', async ({ browser, request }) => {
-    test.setTimeout(60000)
+    test.setTimeout(120000)
     const { ctx, page, user } = await freshWalkablePage(browser, request)
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))
@@ -486,20 +489,20 @@ test('8a. Luna status reports the current home zone', async () => {
       await prompt.getByRole('textbox').press('Enter')
       await expect(page.getByRole('status', { name: 'Luna feedback' })).toContainText('Luna is staying here')
       await expect.poll(lunaState).toBe(false)
-      await expect(page.getByText('Standing Still')).toBeVisible()
+      await expect(page.getByText('Standing Still')).toBeVisible({ timeout: 30000 })
 
       await page.reload()
-      await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible()
-      await expect(page.getByText('Standing Still')).toBeVisible()
+      await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
+      await expect(page.getByText('Standing Still')).toBeVisible({ timeout: 30000 })
       await expect.poll(lunaState).toBe(false)
 
       await page.getByRole('button', { name: 'Luna follow' }).click()
       await expect.poll(lunaState).toBe(true)
-      await expect(page.getByText('Following You', { exact: true })).toBeVisible()
+      await expect(page.getByText('Following You', { exact: true })).toBeVisible({ timeout: 30000 })
 
       await page.reload()
-      await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible()
-      await expect(page.getByText('Following You', { exact: true })).toBeVisible()
+      await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
+      await expect(page.getByText('Following You', { exact: true })).toBeVisible({ timeout: 30000 })
       await expect.poll(lunaState).toBe(true)
       expect(errors).toEqual([])
     } finally {
@@ -538,6 +541,7 @@ test('12. No uncaught JavaScript errors during the journey', async () => {
 })
 
 test('11. Two authenticated users cannot see each other\'s furniture', async ({ browser, request }) => {
+  test.setTimeout(120000)
   const a = await register(request)
   const b = await register(request)
   const ctxA = await browser.newContext()

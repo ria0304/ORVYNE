@@ -2079,6 +2079,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } finally {
       furnitureBusyRef.current = false
     }
+    toast(`Selected ${item.type} — press R to rotate`)
   }
 
   const commitPlacement = async () => {
@@ -2620,7 +2621,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   else delete next[npcId]
                   return next
                 })}
-                blocked={hud.isBlocked}
                 onClose={hud.closePanel}
               />
             )}

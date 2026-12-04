@@ -577,7 +577,8 @@ export function createNpcLayer(
             if (conflicts(candidate)) return null
             const progress = Math.hypot(goal.x - candidate.x, goal.z - candidate.z)
             // A sidestep may briefly fail to close distance, but must not walk away.
-            if (sidestep ? progress > distance + step * 0.5 : progress >= distance - 0.002) return null
+            const minProgress = Math.min(0.002, step * 0.5)
+            if (sidestep ? progress > distance + step * 0.5 : progress >= distance - minProgress) return null
             return candidate
           }
           let candidate = makeCandidate(0)

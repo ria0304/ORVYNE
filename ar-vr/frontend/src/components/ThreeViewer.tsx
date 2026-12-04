@@ -540,6 +540,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       ? Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
       : 0
     let npcSnapshotElapsed = -1
+    let npcElapsed = 0
     // If initialTimeOfDay is provided and differs from the hard-coded default (0.35),
     // synchronise elapsed so the world starts at the persisted hour.
     if (Number.isFinite(savedTime) && !syncedInitialHour) {
@@ -690,21 +691,24 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const avatarMoving = p.mode === 'walk' && !movementBlocked && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
-      // NPC navigation is time-based. Headless/low-frame-rate clients would
-      // otherwise move inhabitants far slower than real time, so advance them
-      // in <=0.1s substeps up to a sane wall-clock budget.
+      // NPC navigation is time-based. Headless/software-rendered clients can
+      // drop to a fraction of a frame per second, so advance inhabitants in
+      // small fixed substeps that cover the real elapsed time rather than the
+      // renderer's clamped simulation delta.
+      const npcDelta = Math.min(Math.max(rawDt, 0), 10)
+      npcElapsed += npcDelta
       if (npcLayerRef.current) {
-        let remaining = Math.min(rawDt, 0.5)
+        let remaining = npcDelta
         let offset = 0
         while (remaining > 1e-4) {
-          const chunk = Math.min(remaining, 0.1)
-          npcLayerRef.current.update(chunk, elapsed - dt + offset + chunk)
+          const chunk = Math.min(remaining, 1 / 60)
+          npcLayerRef.current.update(chunk, npcElapsed - remaining + offset + chunk)
           remaining -= chunk
           offset += chunk
         }
       }
-      if (elapsed - npcSnapshotElapsed >= 0.25) {
-        npcSnapshotElapsed = elapsed
+      if (npcElapsed - npcSnapshotElapsed >= 0.25) {
+        npcSnapshotElapsed = npcElapsed
         live.current.onNpcNavigation?.(npcLayerRef.current?.snapshots() ?? [])
       }
       if (p.ridingCruiser) {

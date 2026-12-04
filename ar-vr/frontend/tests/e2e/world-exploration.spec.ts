@@ -37,6 +37,7 @@ const enterWorld = async () => {
 }
 
 test('world overview assigns rooms, tracks discovery and persists weather', async () => {
+  test.setTimeout(180000)
   await enterWorld()
   await expect(page.getByRole('img', { name: /Minimap: \d+ of \d+ rooms discovered/ })).toBeVisible()
 

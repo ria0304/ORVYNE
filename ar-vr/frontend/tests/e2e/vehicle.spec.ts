@@ -27,6 +27,7 @@ test('player enters the parked cruiser, drives with steering and exits safely', 
   await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
   await page.keyboard.press('F3')
   const coordinates = page.getByRole('status', { name: 'Coordinates' })
+  await expect(coordinates).toContainText('XYZ')
   const position = async () => {
     const match = (await coordinates.innerText()).match(/XYZ\s+(-?[\d.]+)\s+\/\s+[-\d.]+\s+\/\s+(-?[\d.]+)/)
     expect(match, 'player coordinate status').not.toBeNull()

@@ -505,6 +505,8 @@ export function LunaPage({ toast }: { toast: Notify }) {
           ))
         )}
       </section>
-    </Card>
+        </section>
+      </div>
+    </div>
   )
 }

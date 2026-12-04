@@ -533,11 +533,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     // Server-side progression event, deduplicated per user by the gateway.
     void api('/api/commissions/venue-visit', { method: 'POST', body: JSON.stringify({ venue_id: 'mall-galleria' }) }).catch(() => undefined)
   }, [recordJourney])
-    if (!presence.inside) return
-    recordJourney({ type: 'mall-entered' })
-    // Server-side progression event, deduplicated per user by the gateway.
-    void api('/api/commissions/venue-visit', { method: 'POST', body: JSON.stringify({ venue_id: 'mall-galleria' }) }).catch(() => undefined)
-  }, [recordJourney])
   const vehicleSpeedRef = useRef(0)
   const [missionPassed, setMissionPassed] = useState<{ title: string; reward: string } | null>(null)
   const prevGlobalLevelRef = useRef<number | null>(null)

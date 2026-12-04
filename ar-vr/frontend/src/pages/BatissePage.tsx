@@ -319,6 +319,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [homeDrawerOpen, setHomeDrawerOpen] = useState(true)
   const homeDrawerRef = useRef<HTMLElement | null>(null)
   const homeDrawerToggleRef = useRef<HTMLButtonElement | null>(null)
+  const drawerStateBeforeWalkRef = useRef<boolean | null>(null)
   const [visitedRooms, setVisitedRooms] = useState<string[]>([])
   const [roomAssignments, setRoomAssignments] = useState<RoomAssignments>({})
   const roomAssignmentsRef = useRef<RoomAssignments>({})
@@ -517,7 +518,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       homeDrawerToggleRef.current?.focus()
     }
   }, [homeDrawerOpen])
+  useEffect(() => {
+    const prev = homeDrawerOpen
+    if (mode === 'walk') drawerStateBeforeWalkRef.current = prev
+    else if (drawerStateBeforeWalkRef.current !== null) {
+      const shouldRestore = drawerStateBeforeWalkRef.current || homeConfig === 'empty' || homeConfig === 'error'
+      setHomeDrawerOpen(shouldRestore)
+      drawerStateBeforeWalkRef.current = null
+    }
+  }, [mode, homeDrawerOpen, homeConfig])
   const handleMallPresence = useCallback((presence: { inside: boolean; floor: number }) => {
+    if (!presence.inside) return
+    recordJourney({ type: 'mall-entered' })
+    // Server-side progression event, deduplicated per user by the gateway.
+    void api('/api/commissions/venue-visit', { method: 'POST', body: JSON.stringify({ venue_id: 'mall-galleria' }) }).catch(() => undefined)
+  }, [recordJourney])
     if (!presence.inside) return
     recordJourney({ type: 'mall-entered' })
     // Server-side progression event, deduplicated per user by the gateway.
@@ -2406,7 +2421,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           className="ory-drawer-toggle"
           aria-expanded={homeDrawerOpen}
           aria-controls="home-studio-drawer"
-          onClick={() => setHomeDrawerOpen(open => !open)}
+          onClick={() => setHomeDrawerOpen(open => {
+            const next = !open
+            if (mode === 'walk') drawerStateBeforeWalkRef.current = next
+            return next
+          })
         >
           {homeDrawerOpen ? 'Hide home studio' : 'Home studio'}
         </button>
@@ -2812,7 +2831,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             type="button"
             className="ory-drawer-close"
             aria-label="Close home studio"
-            onClick={() => setHomeDrawerOpen(false)}
+            onClick={() => {
+            if (mode === 'walk') drawerStateBeforeWalkRef.current = homeDrawerOpen
+            setHomeDrawerOpen(false)
+          }}
           >
             ×
           </button>

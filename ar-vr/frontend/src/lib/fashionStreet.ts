@@ -1,5 +1,8 @@
 import * as THREE from 'three'
 import type { CityBlock, CityLot, CityPlan } from './city'
+import type { DistrictVenue } from './district'
+import type { WallCollider } from './collision'
+import { buildStreetShop, isShopFront, SHOP_DEPTH } from './streetShops'
 
 /**
  * Fashion-street dressing for the city: neon boutique signs, awnings, lit shop windows with mannequins and rooftop
@@ -7,7 +10,7 @@ import type { CityBlock, CityLot, CityPlan } from './city'
  */
 
 export type FrontFace = 'east' | 'west' | 'north' | 'south'
-export interface Frontage { lot: CityLot; face: FrontFace; /** Face centre on the street side. */ x: number; z: number; width: number; yaw: number }
+export interface Frontage { lot: CityLot; face: FrontFace; /** Face centre on the street side. */ x: number; z: number; width: number; yaw: number; /** Free pavement between the building face and the road edge, metres. */ gap: number }
 
 export const BRANDS = ['ATELIER', 'NOIR', 'VELOUR', 'MAISON 47', 'DRIP LAB', 'SILK ROAD', 'UNION', 'HALO', 'ÉCLAT', 'STUDIO 9', 'KINETIC', 'LUNE']
 export const CAMPAIGNS = ['NEW SEASON', 'STREET / COUTURE', 'WEAR YOUR WORLD', 'AFTER DARK', 'LIMITED DROP', 'RUNWAY LIVE']
@@ -16,6 +19,7 @@ const AWNING = [0x111827, 0x7f1d1d, 0x1e3a5f, 0x3f3f46, 0x14532d, 0x581c87]
 const OUTFIT = [0xe11d48, 0x2563eb, 0x111827, 0xf5f5f4, 0xf59e0b, 0x7c3aed, 0x10b981]
 
 const SIDEWALK_REACH = 6
+const SHOP_HEIGHT_SIGN = 4.3
 const MIN_FACE = 6
 
 /** Which lots touch a street, and which way they face. Pure so it can be tested without a renderer. */
@@ -41,7 +45,7 @@ export function planFrontages(plan: Pick<CityPlan, 'lots' | 'blocks'>, max = 60)
     const z = face === 'north' ? lot.cz - lot.d / 2 : face === 'south' ? lot.cz + lot.d / 2 : lot.cz
     // Plane normal +Z rotated by yaw must point away from the building.
     const yaw = face === 'south' ? 0 : face === 'north' ? Math.PI : face === 'east' ? Math.PI / 2 : -Math.PI / 2
-    out.push({ lot, face, x, z, width, yaw })
+    out.push({ lot, face, x, z, width, yaw, gap })
     if (out.length >= max) break
   }
   return out
@@ -96,6 +100,9 @@ function billboardTexture(text: string, a: number, b: number) {
 export interface FashionStreet {
   group: THREE.Group
   frontages: Frontage[]
+  /** Walk-in boutiques: each opens the wardrobe or fitting-room station when the player presses E inside. */
+  venues: DistrictVenue[]
+  colliders: WallCollider[]
   /** Neon and shop windows glow after dusk. */
   update(daylight: number, elapsed: number): void
   dispose(): void
@@ -105,6 +112,10 @@ export function createFashionStreet(plan: Pick<CityPlan, 'lots' | 'blocks'>, rng
   const group = new THREE.Group()
   group.name = 'fashion-street'
   const frontages = planFrontages(plan)
+  const venues: DistrictVenue[] = []
+  const colliders: WallCollider[] = []
+  const shopStations: DistrictVenue['station'][] = ['wardrobe', 'wardrobe', 'fitting-room']
+  let shopCount = 0
   const disposables: Array<{ dispose(): void }> = []
   const glowing: Array<{ mat: THREE.MeshStandardMaterial; base: number; flicker: boolean; phase: number }> = []
 
@@ -124,6 +135,27 @@ export function createFashionStreet(plan: Pick<CityPlan, 'lots' | 'blocks'>, rng
     const w = Math.min(f.width - 1, 14)
     const brand = BRANDS[(i * 5 + Math.floor(rng() * 3)) % BRANDS.length]
     const neon = NEON[i % NEON.length]
+    const shop = isShopFront(f) && shopCount < 14
+    if (shop) {
+      const built = buildStreetShop(f, shopCount, brand, neon, rng, shopStations[shopCount % shopStations.length])
+      shopCount++
+      group.add(built.group)
+      venues.push(built.venue)
+      colliders.push(...built.colliders)
+      disposables.push(built)
+      const stex = neonSignTexture(brand, neon)
+      if (stex) disposables.push(stex)
+      const smat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: stex ?? null, emissive: stex ? 0xffffff : neon, emissiveMap: stex ?? null, emissiveIntensity: 0, roughness: 0.4 })
+      disposables.push(smat)
+      const sw = Math.min(w * 0.6, 5)
+      const board = new THREE.Mesh(glassGeo, smat)
+      board.scale.set(sw, sw / 4, 1)
+      board.position.set(0, SHOP_HEIGHT_SIGN, SHOP_DEPTH + 0.1)
+      holder.add(board)
+      glowing.push({ mat: smat, base: 1.6, flicker: i % 4 === 0, phase: rng() * 10 })
+      group.add(holder)
+      return
+    }
 
     // Shop window: warm-lit glass with mannequins behind it.
     const windowMat = new THREE.MeshStandardMaterial({ color: 0x1b1712, emissive: 0xffd9a0, emissiveIntensity: 0, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.9 })
@@ -199,6 +231,8 @@ export function createFashionStreet(plan: Pick<CityPlan, 'lots' | 'blocks'>, rng
   return {
     group,
     frontages,
+    venues,
+    colliders,
     update(daylight, elapsed) {
       const dusk = Math.min(1, Math.max(0, 1 - daylight * 1.4))
       for (const g of glowing) {

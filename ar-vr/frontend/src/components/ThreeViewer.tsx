@@ -5,7 +5,8 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
 import { createDistrict, type DistrictNavigation, type DistrictVenue } from '../lib/district'
-import { createCity } from '../lib/city'
+import { createCity, daylightAt } from '../lib/city'
+import { createMall } from '../lib/mall'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
@@ -94,6 +95,8 @@ export interface ThreeViewerProps {
   vehicleSpeedRef?: MutableRefObject<number>
   waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
+  /** Fires when the walking player enters, leaves or changes floor inside the Orvyne Galleria. */
+  onMallPresence?: (presence: { inside: boolean; floor: number }) => void
   /** Persistent residential lot assignment for the signed-in user. */
   homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
 }
@@ -279,12 +282,17 @@ export function ThreeViewer(props: ThreeViewerProps) {
       ...furnitureColliders(live.current.furniture ?? []),
     ], live.current.rooms ?? [], live.current.portals ?? [], live.current.doorStates ?? {}, district.navigation)
     scene.add(district.group)
-    live.current.onDistrictVenues?.(district.venues)
     const city = createCity(district.navigation.bounds.maxX)
     scene.add(city.group)
+    const mall = createMall(city.plan.mall)
+    scene.add(mall.group)
+    live.current.onDistrictVenues?.([...district.venues, ...mall.venues])
     scene.fog = new THREE.Fog(background.getHex(), 110, 300)
-    cityCollidersRef.current = [...city.colliders, ...city.carColliders]
-    vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current]
+    cityCollidersRef.current = [...city.colliders, ...city.carColliders, ...mall.colliders]
+    // The cruiser may not drive through the Galleria entrance.
+    const mallCarBarrier: WallCollider = { ax: mall.footprint.minX + 17.5, az: mall.footprint.minZ, bx: mall.footprint.maxX - 17.5, bz: mall.footprint.minZ, r: 0.6 }
+    vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
+    let lastMallPresence = ''
     const cityReach = city.plan.extent + 4
     const cityBounds = { minX: -cityReach, maxX: cityReach, minZ: -cityReach, maxZ: cityReach }
     const walkOptions: PlayerOptions = { canJump: true, canSprint: true, canCrouch: true }
@@ -631,7 +639,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
             stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
             if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = vehicleStateRef.current.speed
           } else {
-            stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1 }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+            stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1, groundHeight: mall.groundHeight }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
             if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = 0
           }
           const portals = p.portals ?? []
@@ -818,6 +826,16 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
 
       city.update({ timeOfDay, weather: p.weather, season: p.season ?? 'spring', dt, elapsed, player: { x: player.position.x, z: player.position.z } })
+      mall.update({ elapsed, daylight: daylightAt(timeOfDay) })
+      if (p.mode === 'walk' && !renderer.xr.isPresenting) {
+        const inside = !p.ridingCruiser && mall.contains(player.position.x, player.position.z)
+        const floor = inside ? mall.floorAt(player.position.y) : 0
+        const key = `${inside}:${floor}`
+        if (key !== lastMallPresence) {
+          lastMallPresence = key
+          live.current.onMallPresence?.({ inside, floor })
+        }
+      }
       renderer.render(scene, camera)
     }
     renderer.setAnimationLoop(animate)
@@ -857,6 +875,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
       district.dispose()
       scene.remove(city.group)
       city.dispose()
+      scene.remove(mall.group)
+      mall.dispose()
       scene.fog = null
       disposeObject(beaconGroup)
       luna.dispose()

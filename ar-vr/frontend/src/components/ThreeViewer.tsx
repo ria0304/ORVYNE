@@ -290,7 +290,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(city.group)
     const mall = createMall(city.plan.mall)
     scene.add(mall.group)
-    live.current.onDistrictVenues?.([...district.venues, ...mall.venues])
+    live.current.onDistrictVenues?.([...district.venues, ...mall.venues, ...city.venues])
     scene.fog = new THREE.Fog(background.getHex(), 70, 420)
     cityCollidersRef.current = [...city.colliders, ...city.carColliders, ...mall.colliders]
     // Swap the placeholder e-cruiser box for a full car model (same group, so docking and collisions are unchanged).

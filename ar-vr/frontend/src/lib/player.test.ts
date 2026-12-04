@@ -219,3 +219,52 @@ describe("stepPlayer groundHeight", () => {
     expect(p.position.y).toBeGreaterThan(2)
   })
 })
+
+describe('car handling', () => {
+  const drive = (input: Partial<ReturnType<typeof emptyInput>>, frames: number, dt = 1 / 60, vehicle = createVehicleState(), player = createPlayer()) => {
+    for (let i = 0; i < frames; i++) stepVehicle(player, vehicle, { ...emptyInput(), ...input }, dt, [], new THREE.Vector3(), { minX: -2000, maxX: 2000, minZ: -2000, maxZ: 2000 })
+    return { vehicle, player }
+  }
+
+  it('launches hard then tapers toward top speed', () => {
+    const early = drive({ forward: true }, 60).vehicle.speed
+    const later = drive({ forward: true }, 60 * 8).vehicle.speed
+    expect(early).toBeGreaterThan(5)
+    expect(later).toBeGreaterThan(early)
+    expect(later).toBeLessThanOrEqual(VEHICLE_MAX_SPEED)
+    const gainEarly = early / 1
+    const gainLate = (later - early) / 7
+    expect(gainEarly).toBeGreaterThan(gainLate)
+  })
+
+  it('steers less per second at high speed than at low speed', () => {
+    const low = drive({ forward: true, left: true }, 40)
+    const lowYaw = Math.abs(low.player.yaw) / (40 / 60)
+    const fast = createVehicleState(); fast.speed = 22
+    const hi = drive({ forward: true, left: true }, 40, 1 / 60, fast)
+    const hiYaw = Math.abs(hi.player.yaw) / (40 / 60)
+    expect(hiYaw).toBeLessThan(lowYaw)
+  })
+
+  it('handbrake sheds speed faster than coasting and tightens the turn', () => {
+    const a = createVehicleState(); a.speed = 20
+    const b = createVehicleState(); b.speed = 20
+    const coast = drive({}, 30, 1 / 60, a)
+    const brake = drive({ crouch: true }, 30, 1 / 60, b)
+    expect(brake.vehicle.speed).toBeLessThan(coast.vehicle.speed)
+    const c = createVehicleState(); c.speed = 12
+    const d = createVehicleState(); d.speed = 12
+    const normalTurn = drive({ left: true }, 20, 1 / 60, c)
+    const driftTurn = drive({ left: true, crouch: true }, 20, 1 / 60, d)
+    expect(Math.abs(driftTurn.player.yaw)).toBeGreaterThan(Math.abs(normalTurn.player.yaw))
+  })
+
+  it('cannot tunnel through a thin wall at boost speed even on a long frame', () => {
+    const vehicle = createVehicleState(); vehicle.speed = VEHICLE_BOOST_SPEED
+    const player = createPlayer(new THREE.Vector3(0, 0, 10)) // heading -Z (yaw 0)
+    const wall = { ax: -6, az: 0, bx: 6, bz: 0, r: 0.1 }
+    for (let i = 0; i < 20; i++) stepVehicle(player, vehicle, { ...emptyInput(), forward: true, sprint: true }, 0.1, [wall], new THREE.Vector3(), { minX: -500, maxX: 500, minZ: -500, maxZ: 500 })
+    expect(player.position.z).toBeGreaterThan(0)
+    expect(vehicle.speed).toBe(0)
+  })
+})

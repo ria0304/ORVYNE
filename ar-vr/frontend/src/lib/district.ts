@@ -5,7 +5,8 @@ import type { Portal } from './portal'
 import { createResidentialLane, type ResidentialLane } from './residential'
 
 export type MallVenueId = 'mall-tryon' | 'mall-wya' | 'mall-velaris'
-export type VenueId = 'wya-boutique' | 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId
+export type StreetShopVenueId = `street-shop-${number}`
+export type VenueId = 'wya-boutique' | 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId | StreetShopVenueId
 
 export interface DistrictVenue {
   id: VenueId

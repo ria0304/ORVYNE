@@ -46,9 +46,9 @@ export const CROUCH_SPEED = 2
 export const JUMP_SPEED = 5
 export const GRAVITY = 9.8
 export const WORLD_LIMIT = 45
-export const VEHICLE_RADIUS = 0.82
-export const VEHICLE_MAX_SPEED = 12
-export const VEHICLE_BOOST_SPEED = 16
+export const VEHICLE_RADIUS = 1.1
+export const VEHICLE_MAX_SPEED = 24
+export const VEHICLE_BOOST_SPEED = 32
 const RAMP_SNAP = 0.45
 const MAX_PITCH = Math.PI / 2 - 0.05
 
@@ -140,7 +140,13 @@ export function stepPlayer(
   return p
 }
 
-/** Advance the existing cruiser with bounded acceleration, reverse, steering and shared wall collision. */
+/** Longest distance one collision step may cover; faster vehicles are advanced in several sub-steps. */
+const VEHICLE_MAX_STEP = 0.35
+
+/**
+ * Advance the player's car. Large frame times and high speeds are split into sub-steps so a fast car can never skip
+ * through a wall or another vehicle between two collision checks.
+ */
 export function stepVehicle(
   player: PlayerState,
   vehicle: VehicleState,
@@ -151,25 +157,59 @@ export function stepVehicle(
   bounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
 ): VehicleState {
   dt = Math.min(Math.max(dt, 0), 0.1)
+  const reach = Math.abs(vehicle.speed) * dt
+  const steps = Math.max(1, Math.min(8, Math.ceil(reach / VEHICLE_MAX_STEP)))
+  const sub = dt / steps
+  for (let i = 0; i < steps; i++) {
+    stepVehicleOnce(player, vehicle, input, sub, colliders, scratchPosition, bounds)
+    if (vehicle.speed === 0) break
+  }
+  return vehicle
+}
+
+/**
+ * One integration step with a power curve (strong launch, tapering near top speed), engine braking, speed-sensitive
+ * steering and a handbrake (crouch key) that sheds speed and tightens the turn for drifts.
+ */
+function stepVehicleOnce(
+  player: PlayerState,
+  vehicle: VehicleState,
+  input: InputState,
+  dt: number,
+  colliders: readonly WallCollider[],
+  scratchPosition: THREE.Vector3,
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
+): VehicleState {
   const forward = input.forward && !input.backward
   const reverse = input.backward && !input.forward
+  const top = input.sprint ? VEHICLE_BOOST_SPEED : VEHICLE_MAX_SPEED
+  const handbrake = input.crouch && Math.abs(vehicle.speed) > 1
   if (forward) {
-    vehicle.speed = vehicle.speed < 0
-      ? Math.min(0, vehicle.speed + 9 * dt)
-      : Math.min(input.sprint ? VEHICLE_BOOST_SPEED : VEHICLE_MAX_SPEED, vehicle.speed + 5.5 * dt)
+    if (vehicle.speed < 0) vehicle.speed = Math.min(0, vehicle.speed + 16 * dt)
+    else {
+      const headroom = Math.max(0, 1 - vehicle.speed / top)
+      vehicle.speed = Math.min(top, vehicle.speed + (2.2 + 7.5 * headroom) * dt)
+      if (vehicle.speed > top) vehicle.speed = Math.max(top, vehicle.speed - 6 * dt)
+    }
   } else if (reverse) {
     vehicle.speed = vehicle.speed > 0
-      ? Math.max(0, vehicle.speed - 10 * dt)
-      : Math.max(-3.5, vehicle.speed - 3.5 * dt)
+      ? Math.max(0, vehicle.speed - 18 * dt)
+      : Math.max(-6, vehicle.speed - 4.5 * dt)
   } else {
-    const drag = 2.8 * dt
+    const drag = (1.4 + Math.abs(vehicle.speed) * 0.09) * dt
     vehicle.speed = Math.sign(vehicle.speed) * Math.max(0, Math.abs(vehicle.speed) - drag)
   }
+  if (!forward && vehicle.speed > top) vehicle.speed = Math.max(top, vehicle.speed - 6 * dt)
+  if (handbrake) vehicle.speed = Math.sign(vehicle.speed) * Math.max(0, Math.abs(vehicle.speed) - 20 * dt)
 
   const steering = Number(input.left) - Number(input.right)
   if (steering && Math.abs(vehicle.speed) > 0.15) {
-    const speedFactor = Math.min(1, Math.abs(vehicle.speed) / 2.5)
-    player.yaw += steering * 0.7 * speedFactor * Math.sign(vehicle.speed) * dt
+    const abs = Math.abs(vehicle.speed)
+    const launch = Math.min(1, abs / 2.5)
+    // Full lock at low speed, progressively less at highway speed so the car stays stable.
+    const lock = 0.95 / (1 + abs * 0.09)
+    const turn = steering * lock * launch * (handbrake ? 1.9 : 1) * Math.sign(vehicle.speed) * dt
+    player.yaw += turn
   }
   player.sprinting = input.sprint && forward
   player.crouching = false

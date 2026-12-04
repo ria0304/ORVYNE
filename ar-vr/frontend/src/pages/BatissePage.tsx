@@ -2421,11 +2421,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           className="ory-drawer-toggle"
           aria-expanded={homeDrawerOpen}
           aria-controls="home-studio-drawer"
-          onClick={() => setHomeDrawerOpen(open => {
-            const next = !open
-            if (mode === 'walk') drawerStateBeforeWalkRef.current = next
-            return next
-          })
+          onClick={() => setHomeDrawerOpen(open => !open)}
         >
           {homeDrawerOpen ? 'Hide home studio' : 'Home studio'}
         </button>

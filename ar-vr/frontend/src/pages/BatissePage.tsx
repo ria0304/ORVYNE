@@ -47,6 +47,9 @@ import { CreationsPanel } from '../components/CreationsPanel'
 import { GalleryPanel } from '../components/GalleryPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
+import { JourneyBar } from '../components/JourneyBar'
+import { useAuth } from '../lib/auth'
+import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
 import { StationWorkspace } from '../components/StationWorkspace'
@@ -347,6 +350,18 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   } = useLunaController()
 
   const hud = useHUD()
+  const { user: journeyUser } = useAuth()
+  const journeyUserId = journeyUser?.id ?? ''
+  const [journey, setJourney] = useState(emptyJourney)
+  useEffect(() => { setJourney(loadJourney(journeyUserId)) }, [journeyUserId])
+  const recordJourney = useCallback((event: JourneyEvent) => {
+    setJourney(prev => {
+      const next = applyJourneyEvent(prev, event)
+      if (next !== prev) saveJourney(journeyUserId, next)
+      return next
+    })
+  }, [journeyUserId])
+  useEffect(() => { if (hud.activeStation) recordJourney({ type: 'station-opened', station: hud.activeStation }) }, [hud.activeStation, recordJourney])
   const playerRef = useRef(createPlayer())
   const captureViewerRef = useRef<(() => string | null) | null>(null)
   const modelRef = useRef<THREE.Object3D | null>(null)
@@ -488,6 +503,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
   const [ridingCruiser, setRidingCruiser] = useState(false)
+  useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
+  useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
+  const handleMallPresence = useCallback((presence: { inside: boolean; floor: number }) => {
+    if (!presence.inside) return
+    recordJourney({ type: 'mall-entered' })
+    // Server-side progression event, deduplicated per user by the gateway.
+    void api('/api/commissions/venue-visit', { method: 'POST', body: JSON.stringify({ venue_id: 'mall-galleria' }) }).catch(() => undefined)
+  }, [recordJourney])
   const vehicleSpeedRef = useRef(0)
   const [missionPassed, setMissionPassed] = useState<{ title: string; reward: string } | null>(null)
   const prevGlobalLevelRef = useRef<number | null>(null)
@@ -719,6 +742,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         { method: 'POST' },
       )
       setNpcDialogue(result?.reply ?? 'They have nothing to say right now.')
+      recordJourney({ type: 'npc-talked' })
       const [progress, npcs] = await Promise.all([
         api<IdentityProgress>('/api/identity/progress').catch(() => null),
         api<{ npcs?: WorldNpc[] }>(`/api/npcs?hour=${encodeURIComponent(String(npcHour))}`).catch(() => null),
@@ -728,7 +752,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } catch (e) {
       setNpcDialogue(`Conversation unavailable: ${errText(e)}`)
     }
-  }, [npcHour, npcList])
+  }, [npcHour, npcList, recordJourney])
 
   const pickNpc = useCallback((npcId: string | null) => {
     if (!npcId) return
@@ -1993,6 +2017,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         method: 'POST',
         body: JSON.stringify({ venue_id: venueHit.venue.id }),
       }).then(() => refreshGamification()).catch(() => undefined)
+      recordJourney({ type: 'venue-visited', venueId: venueHit.venue.id })
       if (venueHit.venue.station) {
         hud.openStation(venueHit.venue.station)
       }
@@ -2424,6 +2449,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             mannequin={mannequin}
             waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
+            onMallPresence={handleMallPresence}
             homeAssignment={homeAssignment}
             colliders={colliders}
             portals={portals}
@@ -2486,6 +2512,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         {mode === 'walk' && (
           <>
             <PerspectiveIndicator perspective={perspective} />
+            <JourneyBar state={journey} />
             {ridingCruiser && !hud.isBlocked && <VehicleSpeedometer speedRef={vehicleSpeedRef} />}
             {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} venues={districtVenues} ridingCruiser={ridingCruiser} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (

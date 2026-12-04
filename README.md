@@ -15,7 +15,7 @@
 
 ORVYNE is a personalised virtual-world platform: a digital version of your own home that holds a wardrobe, a fitting room, a jewellery boutique and an AI stylist. Five independent projects do the work; `ar-vr/` is the gateway and frontend that connect them.
 
-> **Current state.** ORVYNE is being advanced as one integrated product, not as milestone-gated stages. The home is persistent and walkable, furniture and room functions survive reloads, room openings, simulated hour, season and wind are stored per signed-in user, and the world overview exposes exploration/creativity progress. WYA garments have cached in-world GLB representations with honest fidelity labels; a persistent low-poly avatar appears in third person; scheduled inhabitants follow hourly routines and remember conversations; saved galleries, complete looks and personal spaces remain scoped to the ORVYNE account. Wardrobe, fitting-room and jewellery-display furniture expose contextual `E` stations with dedicated WYA, TryOn and VELARIS workspaces. Luna reports the current home zone and battery with honest busy/error feedback, modal panels trap keyboard focus, and health checks distinguish gateway health from downstream readiness. WYA, TryOn, VELARIS and Luna are integrated through authenticated gateway routes, but live generation still depends on those downstream services being reachable.
+> **Current state.** IN PROGRESS
 
 ---
 
@@ -70,117 +70,8 @@ flowchart LR
 - **3D home:** BATISSE validated geometry is converted into walls, colliders, room polygons, walkable openings and an in-world furniture layer.
 - **Downstream projects:** independent FastAPI/React applications with their own storage.
 
----
 
-## What works now
 
-### Unified authentication
-- `POST /api/auth/register` creates the only ORVYNE account and links WYA/TryOn where possible.
-- `POST /api/auth/login` signs in and refreshes missing downstream links.
-- `GET /api/auth/me` reports user identity and link status.
-- `POST /api/auth/logout` drops stored downstream sessions.
-- The frontend stores the ORVYNE token and restores the session on reload.
-- `401` responses sign the user out.
-
-### BATISSE 3D home and walkable navigation
-- Floor plan upload, scale confirmation and validated geometry generation.
-- Room polygons and walls come from BATISSE; `needs_review` geometry is not silently trusted.
-- Wall collision blocks movement; walkable openings connect rooms with a short cooldown.
-- Room is derived from restored XYZ coordinates, not blindly copied from stale saved metadata.
-- A corrected room is saved immediately when the persisted room disagrees with the coordinates.
-- Minimap, F3 coordinates, first/third-person camera and walk mode are available.
-
-### NPC navigation to district venues
-- Home room and portal links connect to a collision-checked outdoor district graph; a visible exterior doorway is added only when BATISSE provides a suitable ground-floor exterior wall.
-- WYA Flagship Boutique, VELARIS Atelier, TryOn Fitting Studio and Artisan Plaza each have split-wall entrances with approach, threshold and interior waypoints.
-- NPCs move through the waypoints using home, district, venue and furniture collision data. Routes that are missing, blocked or invalid remain blocked/unreachable rather than snapping to a destination.
-- The World overview can select a venue for the current session; hourly room schedules remain the default. Venue overrides and transient positions are not stored in the database.
-- N36.2 verification: frontend typecheck passed; unit tests `117 passed` (24 files); production build passed with the existing large-chunk warning; dedicated Chrome NPC navigation journey passed (1 test, 2.8 minutes). Backend pytest timed out after 40 seconds without test output; the stalled Starlette/httpx2 TestClient bridge was identified in an earlier trace. The complete Playwright suite was not run in this continuation.
-
-### Orvyne Galleria (multi-floor mall) and the journey
-- A three-storey walkable mall sits in the reserved city block directly south of the district (entrance faces the district). It has a glazed atrium with skylight, a fountain, animated escalators, railings and 18 shops across three floors.
-- Floors are real walkable surfaces: `PlayerOptions.groundHeight` lets the player stand on slabs and walk ramps; colliders can carry `yMin`/`yMax` so railings and escalator skirts only apply on the right floor. Walk the east escalator up to Level 1 and the west escalator to Level 2; walk the same ramps back down.
-- Three shops are wired to real stations on their own floor: **TryOn Fitting Rooms** (ground, `fitting-room`), **WYA Style Floor** (Level 1, `wardrobe`) and **VELARIS Boutique** (Level 2, `display case`). The `E` prompt only appears on the matching floor. The other 15 shops are scenery and their signs say "Display only"; there is no stock, pricing or checkout.
-- The cruiser cannot drive into the mall. Entering the mall records a deduplicated server-side `venue_visited` event (`mall-galleria`).
-- **Journey bar** (walk mode): Home → Style → Shop → Discover → Drive → Belong. Each stage completes only from a real action (walking at home, opening a wardrobe/fitting-room station, entering the mall, visiting VELARIS, riding the cruiser, talking to a neighbour). Completion is stored in this browser per ORVYNE user id (`localStorage`), not in the database, so it is not synced across devices.
-- Key files: `src/lib/mall.ts`, `src/lib/journey.ts`, `src/components/JourneyBar.tsx`; tests in `mall.test.ts`, `journey.test.ts`, `player.test.ts`; browser journey in `tests/e2e/mall.spec.ts` (not run in this environment).
-
-### Persistent state
-- Player position, rotation and current room: `/api/navigation/state`.
-- Furniture placements: `/api/furniture/save`, `/api/furniture/restore` and `/api/furniture/delete`.
-- Room functions: `/api/integrate/room-assignments`, assign and delete routes.
-- Complete look lifecycle: `POST /api/integrate/save-look`, `GET /api/integrate/looks` and `DELETE /api/integrate/looks/{look_id}`.
-- Luna state: get/set/follow/expression routes plus reported home zone and battery.
-- All state is scoped to the signed-in ORVYNE user.
-
-### WYA 3D wardrobe
-- The user's WYA garments are loaded through the gateway.
-- Garments hang on hangers or sit on shelves in a generated wardrobe unit.
-- The wardrobe room can be chosen explicitly with “Use the selected room as my wardrobe room”.
-- Selecting a garment shows garment details, WYA fabric classification and TryOn results.
-- The wardrobe survives reload and follows the saved room assignment.
-
-### TryOn
-- Wardrobe garment images can be sent to the gateway's TryOn route.
-- Results are image-based previews, shown in the wardrobe panel.
-- The gateway maps downstream failures to honest HTTP errors instead of fake success.
-
-### VELARIS jewellery
-- Design generation and trends are proxied through `/api/jewellery/*`.
-- `/api/velaris/mesh` generates a parametric GLB for ring, necklace, pendant, earrings or bracelet.
-- Generated jewellery can be displayed in the 3D home.
-
-### Integrated stations
-- `wardrobe`, `fitting-room` and `display case` furniture expose a contextual `E` prompt within a 3 m interaction range.
-- The prompt is hidden while an inventory, dialog or pause panel blocks movement and when walk mode is exited.
-- Wardrobe stations open a dedicated workspace that browses WYA garments, shows loading/empty/error states, retries failed requests and preserves the selected garment after close/reopen.
-- Fitting-room stations open a dedicated workspace that requires an explicit garment with a photo, generates image-based TryOn previews, reports expired URLs honestly and preserves the selection after close/reopen.
-- Display-case stations open a dedicated VELARIS workspace with trends, design generation, mesh generation and 3D viewer display; malformed or missing mesh responses are reported honestly.
-- While a station workspace is open, world movement and interaction prompts stay blocked; non-station furniture keeps its existing selection/rotation behaviour.
-
-### Complete look save and restore
-- The signed-in user can save a garment alone or combine it with a WYA fabric classification, a TryOn preview and VELARIS design parameters.
-- Looks are stored as versioned envelopes through the authenticated gateway; user identity comes from the ORVYNE JWT, not from a query string or request body.
-- Saved looks are listed per user with `look_id`, `name`, `garment_type`, `items`, `rating`, `created_at` and `version`.
-- Restoring a look reselects the garment, reapplies scan/preview metadata and regenerates the jewellery mesh from saved design parameters.
-- A user can delete one of their saved looks without affecting another user's look.
-- Raw `data:model/…` GLB payloads are rejected; restored meshes are regenerated through `/api/velaris/mesh` and failures are reported honestly.
-
-### Context-aware Luna companion
-- Luna appears as an in-world companion with expression, following, battery and command state.
-- Chat is proxied through `/api/luna/chat` to WYA's Luna router and is now grounded in an authenticated,
-  versioned context snapshot (home, wardrobe, world, activity, inventory, crafting, NPC, jewellery, TryOn,
-  personal memory) rather than client-supplied descriptions.
-- `GET /api/luna/capabilities` reports the configured mode, provider, supported intents and lack of
-  conversation history; every chat reply carries `mode`, `source`, `intent`, `intent_detail` (detected intent
-  and confidence), `context` and `memory`, with fixture/live mode clearly labelled.
-- Personal memory: `GET`/`POST`/`GET`/`PUT`/`DELETE /api/luna/memory{/{id}}` and `GET`/`PUT
-  /api/luna/memory/opt-out` let the user inspect, correct, delete and opt out of categorized short-term,
-  long-term and episodic memories, scoped to the authenticated account.
-- Proactive suggestions: `GET /api/luna/proactive` and `POST /api/luna/proactive/dismiss/{category}` deliver
-  event-driven, cooldown-bounded, dismissible suggestions; `GET`/`PUT /api/luna/proactive/config` controls
-  them.
-- Controlled tools: `GET /api/luna/tools` lists read-only and confirmation-required actions (wardrobe, home,
-  world, inventory, NPC, jewellery, TryOn, memory, looks); `POST /api/luna/tools/{name}/execute` runs them
-  with ownership checks, and state-changing actions require an explicit confirmation token.
-- Luna reports the current home zone and battery through persisted state; no pathfinding is claimed.
-
-### Persistent identity and progression
-- `GET`/`PUT /api/identity/avatar` store avatar type and primary/secondary colours for the signed-in user.
-- `GET /api/identity/progress` reports private counts, achievements and a recent activity history.
-- The avatar is drawn as a low-poly human/elf/cat/dog figure in third-person walk mode and can wear the currently selected WYA garment representation.
-
-### World simulation and openings
-- `GET`/`PUT /api/world/state` persist discovered rooms, weather, simulated time of day, season, wind, door states and window states.
-- The `O` world overview controls weather, season and wind and shows exploration progress.
-- `POST /api/room/interact/{room_id}/{action}`, `POST /api/room/door/open/{from_room}/{to_room}` and `POST /api/room/window/toggle/{room_id}` persist room opening changes.
-- Hour, weather, openings and NPCs are restored from the authenticated user's world state.
-
-### 3D garment representations and inhabitants
-- `GET /api/wardrobe/3d` reports persistent in-world representation metadata for genuine WYA garments.
-- `POST /api/wardrobe/3d/sync` regenerates procedural GLBs from WYA items and marks stale items honestly; `GET /api/wardrobe/3d/{item_id}/model` streams cached GLBs.
-- Fidelity is explicit: procedural geometry is never presented as a physically accurate source garment.
-- `GET`/`PUT /api/npcs` and `POST /api/npcs/{npc_id}/interact` provide scheduled inhabitants, presence preferences and remembered conversations.
 
 ---
 
@@ -201,17 +92,6 @@ ORVYNE/
 └── luna-stylist-main/      # standalone Luna Stylist project
 ```
 
-Key implementation files:
-- `ar-vr/frontend/src/lib/portal.ts` — room polygons, portals, crossing detection.
-- `ar-vr/frontend/src/lib/scene.ts` — converts BATISSE geometry into scene data.
-- `ar-vr/frontend/src/pages/BatissePage.tsx` — home, walk mode, persistence, station routing and generation calls.
-- `ar-vr/frontend/src/components/ThreeViewer.tsx` — renderer, runtime crossing detection and GLB mesh display.
-- `ar-vr/frontend/src/components/StationWorkspace.tsx` — shared station shell.
-- `ar-vr/frontend/src/components/WardrobeWorkspace.tsx` — WYA wardrobe station workspace.
-- `ar-vr/frontend/src/components/TryOnWorkspace.tsx` — TryOn fitting-room station workspace.
-- `ar-vr/frontend/src/components/VelarisWorkspace.tsx` — VELARIS display-case station workspace.
-- `ar-vr/backend/app/main.py` — gateway routes.
-- `ar-vr/backend/app/auth.py` — unified account and downstream linking.
 
 ---
 

@@ -317,6 +317,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [worldHour, setWorldHour] = useState(0.35)
   const [selectedColor, setSelectedColor] = useState<string>('')
   const [homeDrawerOpen, setHomeDrawerOpen] = useState(true)
+  const homeDrawerRef = useRef<HTMLElement | null>(null)
+  const homeDrawerToggleRef = useRef<HTMLButtonElement | null>(null)
   const [visitedRooms, setVisitedRooms] = useState<string[]>([])
   const [roomAssignments, setRoomAssignments] = useState<RoomAssignments>({})
   const roomAssignmentsRef = useRef<RoomAssignments>({})
@@ -506,6 +508,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [ridingCruiser, setRidingCruiser] = useState(false)
   useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
   useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
+  useEffect(() => { if (mode === 'walk') setHomeDrawerOpen(false) }, [mode])
+  useEffect(() => {
+    if (homeConfig === 'empty' || homeConfig === 'error') setHomeDrawerOpen(true)
+  }, [homeConfig])
+  useEffect(() => {
+    if (!homeDrawerOpen && homeDrawerRef.current?.contains(document.activeElement)) {
+      homeDrawerToggleRef.current?.focus()
+    }
+  }, [homeDrawerOpen])
   const handleMallPresence = useCallback((presence: { inside: boolean; floor: number }) => {
     if (!presence.inside) return
     recordJourney({ type: 'mall-entered' })
@@ -2390,9 +2401,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           )}
         </div>
         <button
+          ref={homeDrawerToggleRef}
           type="button"
           className="ory-drawer-toggle"
           aria-expanded={homeDrawerOpen}
+          aria-controls="home-studio-drawer"
           onClick={() => setHomeDrawerOpen(open => !open)}
         >
           {homeDrawerOpen ? 'Hide home studio' : 'Home studio'}
@@ -2781,9 +2794,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </div>
 
       <aside
+        ref={homeDrawerRef}
+        id="home-studio-drawer"
         className="ory-home-drawer"
         data-open={homeDrawerOpen}
         aria-label="Home studio"
+        aria-hidden={!homeDrawerOpen}
+        inert={!homeDrawerOpen}
       >
         <div className="ory-home-drawer-head">
           <div>

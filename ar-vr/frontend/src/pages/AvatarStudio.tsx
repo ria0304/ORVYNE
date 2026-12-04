@@ -137,7 +137,7 @@ export function AvatarStudio({
   ] : []
 
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 1fr) minmax(300px, 1.2fr)', gap: '1rem' }}>
+    <div className="ory-split">
       <Card title="Avatar Studio" color="#8b5cf6" description="Upload a photograph, generate a genuine 3D humanoid, then confirm it for the whole world.">
         <label htmlFor="avatar-studio-photo" style={{ display: 'block', marginBottom: '0.4rem' }}>Full-body photograph</label>
         <input

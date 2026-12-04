@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { BrowserRouter, NavLink, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api, BASE_URL } from './lib/api'
 import { AuthProvider, useAuth } from './lib/auth'
 import { LoginPage } from './pages/LoginPage'
@@ -22,12 +22,12 @@ const BatissePage = lazy(() => import('./pages/BatissePage').then(m => ({ defaul
 const AvatarStudio = lazy(() => import('./pages/AvatarStudio').then(m => ({ default: m.AvatarStudio })))
 
 const navItems = [
-  { to: '/', label: 'World' },
-  { to: '/avatar', label: 'Avatar' },
-  { to: '/wardrobe', label: 'WYA' },
-  { to: '/tryon', label: 'TryOn' },
-  { to: '/jewellery', label: 'VELARIS' },
-  { to: '/luna', label: 'Luna' },
+  { to: '/', label: 'World', icon: '◈' },
+  { to: '/avatar', label: 'Avatar', icon: '☉' },
+  { to: '/wardrobe', label: 'WYA', icon: '⌘' },
+  { to: '/tryon', label: 'TryOn', icon: '✦' },
+  { to: '/jewellery', label: 'VELARIS', icon: '◇' },
+  { to: '/luna', label: 'Luna', icon: '❋' },
 ]
 
 export default function App() {
@@ -41,15 +41,82 @@ export default function App() {
 /** Shows the single ORVYNE login until the user is signed in. */
 function Gate() {
   const { user, checking, restoreError, retryRestore, logout } = useAuth()
-  if (checking) return <p style={{ color: '#94a3b8', padding: '2rem', background: '#0a0e17', minHeight: '100vh', margin: 0 }}>Restoring your session…</p>
+  if (checking) return (
+    <div className="ory-app" style={{ display: 'grid', placeItems: 'center' }}>
+      <p className="ory-eyebrow" style={{ padding: '2rem' }}>Entering ORVYNE…</p>
+    </div>
+  )
   if (restoreError) return (
-    <div style={{ color: '#e2e8f0', padding: '2rem', background: '#0a0e17', minHeight: '100vh' }}>
-      <p role="alert" aria-label="Session restore" style={{ color: '#fecaca' }}>{restoreError}</p>
-      <button type="button" aria-label="Retry session restore" onClick={retryRestore} style={{ marginRight: 8 }}>Retry</button>
-      <button type="button" aria-label="Use another account" onClick={() => void logout()}>Use another account</button>
+    <div className="ory-app" style={{ display: 'grid', placeItems: 'center', padding: '2rem' }}>
+      <div className="ory-card" style={{ maxWidth: 460 }}>
+        <p role="alert" aria-label="Session restore" style={{ color: 'var(--ory-danger)' }}>{restoreError}</p>
+        <div className="ory-studio-actions">
+          <button className="ory-btn" type="button" aria-label="Retry session restore" onClick={retryRestore}>Retry</button>
+          <button className="ory-btn ory-btn--ghost" type="button" aria-label="Use another account" onClick={() => void logout()}>Use another account</button>
+        </div>
+      </div>
     </div>
   )
   return user ? <Shell /> : <LoginPage />
+}
+
+/** Persistent chrome: ambient backdrop, floating dock, account cluster, routed content. */
+function ShellChrome({
+  user,
+  services,
+  logout,
+  children,
+}: {
+  user: { email?: string } | null
+  services: { wya?: string; tryon?: string }
+  logout: () => Promise<void> | void
+  children: React.ReactNode
+}) {
+  const location = useLocation()
+  const isWorld = location.pathname === '/' || location.pathname === '/batisse'
+  return (
+    <div className="ory-app">
+      <nav className="ory-dock" aria-label="ORVYNE world navigation">
+        <NavLink to="/" className="ory-dock-brand" aria-label="ORVYNE home">
+          <span className="ory-dock-crest" aria-hidden>O</span>
+          <span className="ory-dock-word" aria-hidden>Orvyne</span>
+        </NavLink>
+        <div className="ory-dock-list">
+          {navItems.map(item => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/'}
+              className={({ isActive }) => `ory-dock-link${isActive ? ' active' : ''}`}
+              title={item.label}
+            >
+              <span className="ory-dock-icon" aria-hidden>{item.icon}</span>
+              <span>{item.label}</span>
+            </NavLink>
+          ))}
+        </div>
+        <div className="ory-dock-foot">
+          <span className="ory-dock-services" title="Linked downstream accounts">
+            <span className={services.wya === 'linked' ? 'on' : 'off'}>WYA {services.wya === 'linked' ? '✓' : '✗'}</span>
+            <span className={services.tryon === 'linked' ? 'on' : 'off'}>TryOn {services.tryon === 'linked' ? '✓' : '✗'}</span>
+          </span>
+        </div>
+      </nav>
+
+      <div className="ory-account">
+        <span className="ory-account-email" title={user?.email}>{user?.email}</span>
+        <button className="ory-signout" onClick={() => void logout()}>Sign out</button>
+      </div>
+
+      <main className={`ory-main${isWorld ? ' is-world' : ''}`}>
+        <div className="ory-main-inner">
+          <div className="ory-route-enter" key={location.pathname}>
+            {children}
+          </div>
+        </div>
+      </main>
+    </div>
+  )
 }
 
 function Shell() {
@@ -167,52 +234,8 @@ function Shell() {
 
   return (
     <BrowserRouter>
-      <div style={{ minHeight: '100vh', fontFamily: 'system-ui, -apple-system, sans-serif', background: '#0a0e17', color: '#e0e7ff' }}>
-        <nav
-          style={{
-            background: 'linear-gradient(180deg, #0f172a, #1e293b)',
-            padding: '1rem 1.5rem',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '1rem',
-            flexWrap: 'wrap',
-          }}
-        >
-          <div>
-            <h2 style={{ margin: 0, fontSize: '1.5rem', letterSpacing: 0.5 }}>ORVYNE</h2>
-            <p style={{ margin: 0, opacity: 0.8, fontSize: '0.85rem' }}>Personal Virtual Home & Lifestyle Universe</p>
-          </div>
-          <div style={{ marginLeft: 'auto', display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-            {navItems.map(item => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                style={({ isActive }) => ({
-                  color: isActive ? '#fff' : '#94a3b8',
-                  background: isActive ? 'rgba(100,140,180,0.25)' : 'transparent',
-                  textDecoration: 'none',
-                  fontWeight: 500,
-                  padding: '0.5rem 1rem',
-                  borderRadius: 6,
-                })}
-              >
-                {item.label}
-              </NavLink>
-            ))}
-            <span title="Linked downstream accounts" style={{ color: '#64748b', fontSize: '0.8rem' }}>
-              WYA {services.wya === 'linked' ? '✓' : '✗'} · TryOn {services.tryon === 'linked' ? '✓' : '✗'}
-            </span>
-            <span style={{ color: '#94a3b8', fontSize: '0.85rem' }}>{user?.email}</span>
-            <button onClick={() => void logout()} style={{ background: 'none', border: '1px solid #475569', color: '#cbd5e1', borderRadius: 6, padding: '0.35rem 0.8rem', cursor: 'pointer' }}>
-              Sign out
-            </button>
-          </div>
-        </nav>
-
-        <main style={{ maxWidth: 1200, margin: '2rem auto', padding: '0 1rem' }}>
-          <Suspense fallback={<p style={{ color: '#64748b' }}>Loading…</p>}>
+      <ShellChrome user={user} services={services} logout={logout}>
+        <Suspense fallback={<p className="ory-eyebrow" style={{ padding: '2rem' }}>Preparing your world…</p>}>
           <Routes>
             <Route
               path="/"
@@ -273,22 +296,14 @@ function Shell() {
             <Route path="/jewellery" element={<VelarisPage toast={toast} />} />
             <Route path="/luna" element={<LunaPage toast={toast} />} />
           </Routes>
-          </Suspense>
-        </main>
+        </Suspense>
+      </ShellChrome>
 
-        {message && (
-          <div
-            role="status"
-            style={{
-              position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
-              background: '#1e293b', border: '1px solid #334155', padding: '0.75rem 1.25rem',
-              borderRadius: 8, zIndex: 100, maxWidth: '90vw',
-            }}
-          >
-            {message}
-          </div>
-        )}
-      </div>
+      {message && (
+        <div className="ory-toast" role="status">
+          {message}
+        </div>
+      )}
     </BrowserRouter>
   )
 }

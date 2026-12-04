@@ -31,6 +31,8 @@ export interface ThreeViewerProps {
   model: THREE.Object3D | null
   /** Optional VELARIS glTF (URL or data URI) shown on a pedestal in the scene. */
   meshUrl?: string
+  /** Fill the parent element instead of using the compact viewer height. */
+  fill?: boolean
   furniture: FurnitureItem[]
   selectedFurnitureId: string | null
   mode: 'orbit' | 'walk'
@@ -1213,8 +1215,19 @@ export function ThreeViewer(props: ThreeViewerProps) {
   }, [furniture, epoch])
 
   return (
-    <div style={{ position: 'relative' }}>
-      <div ref={mountRef} style={{ width: '100%', height: 'clamp(320px, 60vh, 480px)', borderRadius: 8, overflow: 'hidden' }} />
+    <div
+      className={props.fill ? 'ory-viewer-fill' : undefined}
+      style={{ position: 'relative', height: props.fill ? '100%' : undefined }}
+    >
+      <div
+        ref={mountRef}
+        style={{
+          width: '100%',
+          height: props.fill ? '100%' : 'clamp(320px, 60vh, 480px)',
+          borderRadius: props.fill ? 0 : 8,
+          overflow: 'hidden',
+        }}
+      />
       {webglError && (
         <div role="alert" aria-label="3D preview status" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, borderRadius: 8, background: 'rgba(15,23,42,0.94)', border: '1px solid #f87171', color: '#fecaca', textAlign: 'center' }}>
           {webglError}
@@ -1262,7 +1275,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
           disabled={vrStatus === 'starting'}
           aria-busy={vrStatus === 'starting'}
           aria-label="Enter VR"
-          style={{ position: 'absolute', right: 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: vrStatus === 'starting' ? 'wait' : 'pointer', opacity: vrStatus === 'starting' ? 0.7 : 1 }}
+          className={props.fill ? 'ory-vr-fab' : undefined}
+          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: vrStatus === 'starting' ? 'wait' : 'pointer', opacity: vrStatus === 'starting' ? 0.7 : 1 }}
         >
           {vrStatus === 'starting' ? 'Starting VR…' : 'Enter VR'}
         </button>
@@ -1271,7 +1285,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
         <button
           onClick={() => void rendererRef.current?.xr.getSession()?.end().catch(() => undefined)}
           aria-label="Exit VR"
-          style={{ position: 'absolute', right: 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+          className={props.fill ? 'ory-vr-fab' : undefined}
+          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
         >
           Exit VR
         </button>

@@ -42,7 +42,7 @@ import {
   createHomeFromGeometry, createPlaceholderScene, disposeObject,
   SceneType, spawnFor,
 } from '../lib/scene'
-import { Card, buttonStyle } from '../components/ui'
+
 import { CreationsPanel } from '../components/CreationsPanel'
 import { GalleryPanel } from '../components/GalleryPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
@@ -316,6 +316,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [weather, setWeather] = useState<Weather>('clear')
   const [worldHour, setWorldHour] = useState(0.35)
   const [selectedColor, setSelectedColor] = useState<string>('')
+  const [homeDrawerOpen, setHomeDrawerOpen] = useState(true)
   const [visitedRooms, setVisitedRooms] = useState<string[]>([])
   const [roomAssignments, setRoomAssignments] = useState<RoomAssignments>({})
   const roomAssignmentsRef = useRef<RoomAssignments>({})
@@ -2369,26 +2370,36 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [rooms, portals])
   const nextRoomId = nextRoomToExplore(roomGraph, currentRoom ?? null, visitedRooms)
   const lookSensitivity = 0.0022 * hud.settings.sensitivity
-  const small = { color: '#94a3b8', fontSize: '0.8rem' } as const
+  const small = { color: '#a49f96', fontSize: '0.8rem' } as const
   const chip = (active: boolean) => ({
-    padding: '0.35rem 0.8rem', borderRadius: 6, border: '1px solid #3b82f6',
-    background: active ? 'rgba(59,130,246,0.5)' : 'rgba(59,130,246,0.15)', color: '#e0e7ff', cursor: 'pointer',
+    padding: '0.4rem 0.9rem', borderRadius: 999, border: '1px solid rgba(244,239,230,0.16)',
+    background: active ? 'rgba(201,169,110,0.26)' : 'rgba(244,239,230,0.06)',
+    color: '#f4efe6', cursor: 'pointer', backdropFilter: 'blur(10px)',
   })
 
   return (
-    <Card title="BATISSE — Floor Plan & 3D Home" color="#3b82f6" description="Upload a floor plan and explore your 3D dollhouse.">
-      <small style={small}>
-        Scene: {sceneType.replace('_', ' ')} · {rooms.length} rooms ·{' '}
-        <span role="status" aria-label="Furniture count">{userFurnitureCount} placed by you</span>
-        {homeConfig !== 'none' && (
-          <span style={{ marginLeft: '1rem', color: '#64748b' }}>
-            {homeConfig === 'generated' ? 'Home generated from your floor plan' : homeConfig === 'starter' ? `Starter home · ${homeAssignment?.address ?? 'Orvyne Lane'} (upload a floor plan to personalise)` : homeConfig === 'empty' ? 'No floor plan yet: upload one' : homeConfig === 'error' ? 'Home error' : 'Home loading'}
-          </span>
-        )}
-      </small>
+    <div className="ory-world" data-mode={mode}>
+      <div className="ory-world-stage">
+        <div className="ory-world-status" role="group" aria-label="World status">
+          Scene: {sceneType.replace('_', ' ')} · {rooms.length} rooms ·{' '}
+          <span role="status" aria-label="Furniture count">{userFurnitureCount} placed by you</span>
+          {homeConfig !== 'none' && (
+            <span style={{ marginLeft: '1rem', color: '#8f8a80' }}>
+              {homeConfig === 'generated' ? 'Home generated from your floor plan' : homeConfig === 'starter' ? `Starter home · ${homeAssignment?.address ?? 'Orvyne Lane'} (upload a floor plan to personalise)` : homeConfig === 'empty' ? 'No floor plan yet: upload one' : homeConfig === 'error' ? 'Home error' : 'Home loading'}
+            </span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="ory-drawer-toggle"
+          aria-expanded={homeDrawerOpen}
+          onClick={() => setHomeDrawerOpen(open => !open)}
+        >
+          {homeDrawerOpen ? 'Hide home studio' : 'Home studio'}
+        </button>
 
       {needsScale && (
-        <div role="group" aria-label="Set plan scale" style={{ margin: '0.5rem 0', padding: '0.75rem', border: '1px solid #3b82f6', borderRadius: 8 }}>
+        <div className="ory-world-prompt" role="group" aria-label="Set plan scale">
           <label htmlFor="scale-length" style={{ display: 'block', marginBottom: 6 }}>
             How long is the longest wall in your plan, in metres?
           </label>
@@ -2400,7 +2411,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', margin: '0.75rem 0' }}>
+      <div className="ory-world-toolbar">
         <button style={chip(mode === 'walk')} onClick={() => { hud.closeStation(); setMode(m => (m === 'walk' ? 'orbit' : 'walk')) }}>
           {mode === 'walk' ? 'Exit walk mode' : 'Walk inside'}
         </button>
@@ -2429,13 +2440,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         {meshUrl && <button style={chip(false)} onClick={() => { setMeshUrl(undefined); setJewelleryDesign(null) }}>Clear jewellery</button>}
       </div>
 
-      <div style={{ position: 'relative', margin: '1rem 0' }}>
+      <div className="ory-world-canvas">
         {loading && !model ? (
-          <p style={{ color: '#64748b' }}>Loading…</p>
+          <p style={{ color: '#8f8a80' }}>Loading…</p>
         ) : (
           <ThreeViewer
             model={model}
             meshUrl={meshUrl}
+            fill
             furniture={furniture}
             selectedFurnitureId={selectedFurnitureId}
             mode={mode}
@@ -2760,12 +2772,35 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         )}
       </div>
       {mode === 'walk' && (
-        <p style={small}>
+        <p className="ory-world-help">
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·
           B build/edit preview · R rotate · F confirm or quick place · Delete remove selected · 1–9 hotbar · I inventory · M minimap · L Luna · O world · P creations ·
           F3 coordinates · V/F5 perspective · Escape cancel or pause
         </p>
       )}
+      </div>
+
+      <aside
+        className="ory-home-drawer"
+        data-open={homeDrawerOpen}
+        aria-label="Home studio"
+      >
+        <div className="ory-home-drawer-head">
+          <div>
+            <p className="ory-eyebrow">Your residence</p>
+            <h2>Home studio</h2>
+            <p>Floor plan, wardrobe, looks and rooms.</p>
+          </div>
+          <button
+            type="button"
+            className="ory-drawer-close"
+            aria-label="Close home studio"
+            onClick={() => setHomeDrawerOpen(false)}
+          >
+            ×
+          </button>
+        </div>
+        <div className="ory-home-drawer-body">
 
       <LunaCompanion
         expression={lunaState.currentExpression}
@@ -2911,9 +2946,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           e.target.value = ''
         }}
       />
-      <button onClick={upload} disabled={uploading || loading} style={buttonStyle('#64a8d6')}>
+      <button onClick={upload} disabled={uploading || loading} className="ory-btn ory-btn--block" style={{ marginTop: 'var(--ory-space-4)' }}>
         {uploading ? 'Working…' : 'Upload Floor Plan →'}
       </button>
-    </Card>
+        </div>
+      </aside>
+    </div>
   )
 }

@@ -1,11 +1,7 @@
-import { useState, type CSSProperties, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import { api } from '../lib/api'
 import { useAuth } from '../lib/auth'
-
-const field: CSSProperties = {
-  width: '100%', boxSizing: 'border-box', padding: '0.75rem', borderRadius: 8,
-  border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff', fontSize: '1rem',
-}
+import { Field } from '../components/ui'
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -15,6 +11,12 @@ function readFileAsDataUrl(file: File): Promise<string> {
     reader.readAsDataURL(file)
   })
 }
+
+const FEATURES = [
+  { title: 'Your home', detail: 'A floor plan becomes a walkable world.' },
+  { title: 'Your avatar', detail: 'One identity across every experience.' },
+  { title: 'Luna', detail: 'A companion who lives inside the world.' },
+]
 
 /** The one ORVYNE login. WYA and TryOn accounts are linked behind the scenes. */
 export function LoginPage() {
@@ -74,45 +76,118 @@ export function LoginPage() {
     }
   }
 
+  const switchMode = () => {
+    setMode(mode === 'login' ? 'register' : 'login')
+    setError(null)
+    setFullBodyImage(null)
+    setImagePreview(null)
+  }
+
   return (
-    <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: '#0a0e17', color: '#e0e7ff', fontFamily: 'system-ui, sans-serif', padding: '1rem' }}>
-      <form onSubmit={submit} aria-label={mode === 'login' ? 'Sign in' : 'Create account'}
-        style={{ width: 'min(460px, 100%)', background: 'rgba(15,23,42,0.85)', borderRadius: 14, padding: '2rem', boxShadow: '0 12px 40px rgba(0,0,0,0.5)' }}>
-        <h1 style={{ margin: 0, letterSpacing: 1 }}>ORVYNE</h1>
-        <p style={{ color: '#94a3b8', marginTop: 4 }}>One sign-in for your home, wardrobe, try-on, jewellery and Luna.</p>
+    <div className="ory-login">
+      <section className="ory-login-art" aria-label="About ORVYNE">
+        <div className="ory-login-orb" aria-hidden />
+        <div className="ory-login-brand">
+          <p className="ory-eyebrow">A persistent virtual life</p>
+          <div className="ory-login-wordmark">ORVY<span>NE</span></div>
+          <p className="ory-login-tagline">
+            Your home, your avatar, your companion and your own corner of a living
+            neighbourhood — connected in one immersive world.
+          </p>
+        </div>
+        <ul className="ory-login-features" aria-label="What awaits you">
+          {FEATURES.map(feature => (
+            <li className="ory-login-feature" key={feature.title}>
+              <strong>{feature.title}</strong>
+              <span>{feature.detail}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
 
-        {mode === 'register' && (
-          <>
-            <label htmlFor="full-name" style={{ display: 'block', margin: '1rem 0 0.3rem' }}>Name</label>
-            <input id="full-name" style={field} value={fullName} onChange={e => setFullName(e.target.value)} autoComplete="name" required />
-            <label htmlFor="full-body-photo" style={{ display: 'block', margin: '1rem 0 0.3rem' }}>Full body photo (for your avatar)</label>
-            <input id="full-body-photo" type="file" accept="image/*" style={field} onChange={onImageChange} required />
-            <small style={{ color: '#64748b' }}>Upload a clear full-body photo so we can create your avatar.</small>
-            {imagePreview && (
-              <div style={{ marginTop: '0.75rem' }}>
-                <img src={imagePreview} alt="Full body preview" style={{ maxWidth: '100%', maxHeight: 240, borderRadius: 8, border: '1px solid #334155' }} />
-              </div>
-            )}
-          </>
-        )}
-        <label htmlFor="email" style={{ display: 'block', margin: '1rem 0 0.3rem' }}>Email</label>
-        <input id="email" type="email" style={field} value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required />
-        <label htmlFor="password" style={{ display: 'block', margin: '1rem 0 0.3rem' }}>Password</label>
-        <input id="password" type="password" style={field} value={password} onChange={e => setPassword(e.target.value)}
-          autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'register' ? 8 : 1} required />
-        {mode === 'register' && <small style={{ color: '#64748b' }}>At least 8 characters.</small>}
+      <section className="ory-login-panel">
+        <form
+          onSubmit={submit}
+          aria-label={mode === 'login' ? 'Sign in' : 'Create account'}
+          className="ory-login-card"
+        >
+          <p className="ory-eyebrow">One ORVYNE identity</p>
+          <h1>{mode === 'login' ? 'Welcome home' : 'Begin your world'}</h1>
+          <p>One sign-in for your home, wardrobe, try-on, jewellery and Luna.</p>
 
-        {error && <p role="alert" style={{ color: '#fca5a5', margin: '1rem 0 0' }}>{error}</p>}
+          {mode === 'register' && (
+            <>
+              <Field label="Name" htmlFor="full-name">
+                <input
+                  id="full-name"
+                  className="ory-input"
+                  value={fullName}
+                  onChange={e => setFullName(e.target.value)}
+                  autoComplete="name"
+                  required
+                />
+              </Field>
+              <Field
+                label="Full body photo (for your avatar)"
+                htmlFor="full-body-photo"
+                hint="Upload a clear full-body photo so we can create your avatar."
+              >
+                <input
+                  id="full-body-photo"
+                  type="file"
+                  accept="image/*"
+                  className="ory-file"
+                  onChange={onImageChange}
+                  required
+                />
+              </Field>
+              {imagePreview && (
+                <div className="ory-photo-frame">
+                  <img src={imagePreview} alt="Full body preview" />
+                </div>
+              )}
+            </>
+          )}
 
-        <button type="submit" disabled={busy}
-          style={{ width: '100%', marginTop: '1.25rem', padding: '0.85rem', borderRadius: 8, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.3)', color: '#fff', fontWeight: 600, cursor: busy ? 'wait' : 'pointer' }}>
-          {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
-        </button>
-        <button type="button" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(null); setFullBodyImage(null); setImagePreview(null) }}
-          style={{ width: '100%', marginTop: '0.75rem', background: 'none', border: 'none', color: '#93c5fd', cursor: 'pointer' }}>
-          {mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}
-        </button>
-      </form>
+          <Field label="Email" htmlFor="email">
+            <input
+              id="email"
+              type="email"
+              className="ory-input"
+              value={email}
+              onChange={e => setEmail(e.target.value)}
+              autoComplete="email"
+              required
+            />
+          </Field>
+
+          <Field
+            label="Password"
+            htmlFor="password"
+            hint={mode === 'register' ? 'At least 8 characters.' : undefined}
+          >
+            <input
+              id="password"
+              type="password"
+              className="ory-input"
+              value={password}
+              onChange={e => setPassword(e.target.value)}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              minLength={mode === 'register' ? 8 : 1}
+              required
+            />
+          </Field>
+
+          {error && <p role="alert" style={{ color: 'var(--ory-danger)', marginTop: 'var(--ory-space-3)' }}>{error}</p>}
+
+          <button type="submit" disabled={busy} className="ory-btn ory-btn--block" style={{ marginTop: 'var(--ory-space-5)' }}>
+            {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : 'Create account'}
+          </button>
+          <button type="button" onClick={switchMode} className="ory-login-switch">
+            {mode === 'login' ? 'New here? Create an account' : 'Already have an account? Sign in'}
+          </button>
+        </form>
+      </section>
     </div>
   )
 }

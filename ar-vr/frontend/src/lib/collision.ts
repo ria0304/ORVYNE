@@ -10,6 +10,12 @@ export interface WallCollider {
   /** Optional source label for dynamic navigation around movable obstacles. */
   kind?: 'furniture' | 'vehicle'
   furnitureId?: string
+  /**
+   * Optional vertical gate for multi-storey structures. The collider only applies while the mover's feet are at
+   * or above `yMin` and below `yMax`. Omitted bounds mean unbounded, so ordinary colliders are unaffected.
+   */
+  yMin?: number
+  yMax?: number
 }
 
 export const PLAYER_RADIUS = 0.3
@@ -24,6 +30,8 @@ export function resolveCollisions(pos: THREE.Vector3, colliders: readonly WallCo
   for (let pass = 0; pass < 3; pass++) {
     let moved = false
     for (const c of colliders) {
+      if (c.yMin !== undefined && pos.y < c.yMin) continue
+      if (c.yMax !== undefined && pos.y >= c.yMax) continue
       const dx = c.bx - c.ax, dz = c.bz - c.az
       const lenSq = dx * dx + dz * dz
       const t = lenSq > 0 ? Math.max(0, Math.min(1, ((pos.x - c.ax) * dx + (pos.z - c.az) * dz) / lenSq)) : 0

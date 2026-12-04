@@ -42,24 +42,51 @@ export function WyaPage({ toast }: { toast: Notify }) {
   }
 
   return (
-    <Card title="WYA — Wardrobe Intelligence" color="var(--ory-wya)" description="Your own WYA wardrobe and AI outfit recommendations.">
-      <button style={buttonStyle('var(--ory-success)')} onClick={browse} disabled={busy}>Browse Wardrobe →</button>
-      <button style={buttonStyle('var(--ory-success)')} onClick={recommend} disabled={busy}>Get Outfit Recommendations →</button>
-      {items && (items.length === 0
-        ? <p style={{ color: 'var(--ory-muted)' }}>Your WYA wardrobe is empty.</p>
-        : (
-          <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10, marginTop: '1rem' }}>
-            {items.map((it, i) => (
-              <li key={it.id ?? i} style={{ background: 'var(--ory-panel)', borderRadius: 8, padding: 10 }}>
-                {it.image_url && <img src={it.image_url} alt={it.name ?? 'garment'} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 6 }} />}
-                <strong>{it.name ?? 'Item'}</strong>
-                <div style={{ color: 'var(--ory-muted)', fontSize: '0.8rem' }}>{[it.category, it.color].filter(Boolean).join(' · ')}</div>
-              </li>
+    <div className="ory-editorial" data-domain="wya">
+      <header className="ory-editorial-masthead">
+        <div>
+          <span className="ory-editorial-kicker">WYA · Wardrobe intelligence</span>
+          <h1>Your wardrobe, dressed for the world.</h1>
+          <p className="ory-editorial-lede">Browse the garments you already own in WYA, then turn them into recommendations and hanger-ready 3D pieces for your home.</p>
+        </div>
+        <div className="ory-editorial-meta">
+          <strong>WYA linked</strong>
+          <span>Wardrobe · Outfit intelligence</span>
+          <span>Personal style memory</span>
+        </div>
+      </header>
+      <div className="ory-editorial-grid">
+        <section className="ory-editorial-panel">
+          <h2>Wardrobe index</h2>
+          <p>Every piece stays in your WYA account. ORVYNE only reads it when you ask.</p>
+          <div className="ory-editorial-actions">
+            <button className="ory-btn" onClick={browse} disabled={busy}>Browse Wardrobe →</button>
+            <button className="ory-btn" onClick={recommend} disabled={busy}>Get Outfit Recommendations →</button>
+          </div>
+          {items && (items.length === 0
+            ? <p>Your WYA wardrobe is empty.</p>
+            : (
+              <ul className="ory-editorial-products">
+                {items.map((it, i) => (
+                  <li key={it.id ?? i} className="ory-editorial-product">
+                    {it.image_url && <img src={it.image_url} alt={it.name ?? 'garment'} />}
+                    <div className="ory-editorial-product-body">
+                      <strong>{it.name ?? 'Item'}</strong>
+                      <span>{[it.category, it.color].filter(Boolean).join(' · ')}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             ))}
-          </ul>
-        ))}
-      {recs != null && <pre style={pre} aria-label="Outfit recommendations">{JSON.stringify(recs, null, 2)}</pre>}
-    </Card>
+        </section>
+        <section className="ory-editorial-panel">
+          <h2>The edit</h2>
+          {recs != null
+            ? <pre className="ory-editorial-output" aria-label="Outfit recommendations">{JSON.stringify(recs, null, 2)}</pre>
+            : <p className="ory-editorial-note">Ask WYA for a fresh edit built around the pieces you already own.</p>}
+        </section>
+      </div>
+    </div>
   )
 }
 
@@ -93,37 +120,64 @@ export function TryOnPage({ toast, avatarType, setAvatarType, avatarColors, setA
       .finally(() => setBusy(false))
   }
 
-  const input = { width: '100%', boxSizing: 'border-box', padding: '0.6rem', borderRadius: 8, border: '1px solid var(--ory-tryon)', background: 'var(--ory-panel)', color: 'var(--ory-text)', marginTop: 8 } as const
-
   return (
-    <>
-      <Card title="TryOn — Virtual Fitting Room" color="var(--ory-tryon)" description="Image-based preview: the garment is dressed onto TryOn's stand-in body (not a 3D cloth simulation).">
-        <button style={buttonStyle('var(--ory-tryon)')} onClick={() => void loadWardrobe()}>Pick from my WYA wardrobe →</button>
-        {garments.length > 0 && (
-          <select aria-label="Garment" style={input} value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)}>
-            <option value="">Choose a garment…</option>
-            {garments.map((g, i) => <option key={g.id ?? i} value={g.image_url}>{g.name ?? 'Item'}</option>)}
-          </select>
+    <div className="ory-editorial" data-domain="tryon">
+      <header className="ory-editorial-masthead">
+        <div>
+          <span className="ory-editorial-kicker">TryOn · Virtual fitting room</span>
+          <h1>See the piece before it joins your world.</h1>
+          <p className="ory-editorial-lede">Image-based previews dress the garment onto TryOn’s stand-in body. It is a visual fitting aid, not a 3D cloth simulation.</p>
+        </div>
+        <div className="ory-editorial-meta">
+          <strong>TryOn preview</strong>
+          <span>Garment from WYA</span>
+          <span>Stand-in body, not biometrics</span>
+        </div>
+      </header>
+      <div className="ory-editorial-grid">
+        <section className="ory-editorial-panel">
+          <h2>Fitting room</h2>
+          <p>Choose a garment from your WYA wardrobe or paste an image URL.</p>
+          <div className="ory-editorial-actions">
+            <button className="ory-btn" onClick={() => void loadWardrobe()}>Pick from my WYA wardrobe →</button>
+          </div>
+          <div className="ory-editorial-form">
+            {garments.length > 0 && (
+              <select aria-label="Garment" className="ory-editorial-input" value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)}>
+                <option value="">Choose a garment…</option>
+                {garments.map((g, i) => <option key={g.id ?? i} value={g.image_url}>{g.name ?? 'Item'}</option>)}
+              </select>
+            )}
+            <input aria-label="Garment image URL" className="ory-editorial-input" placeholder="…or paste a garment image URL" value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)} />
+            <select aria-label="Category" className="ory-editorial-input" value={category} onChange={e => setCategory(e.target.value)}>
+              <option value="top">Top</option><option value="dress">Dress</option><option value="jacket">Jacket</option><option value="bottom">Bottom</option>
+            </select>
+            <select aria-label="Stand-in body" className="ory-editorial-input" value={stand} onChange={e => setStand(e.target.value)}>
+              <option value="feminine">Feminine</option><option value="masculine">Masculine</option>
+            </select>
+            <div className="ory-editorial-actions">
+              <button className="ory-btn" onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate Try-On →'}</button>
+            </div>
+          </div>
+        </section>
+        <section className="ory-editorial-panel">
+          <AvatarCustomisation
+            avatarType={avatarType}
+            setAvatarType={setAvatarType}
+            avatarColors={avatarColors}
+            setAvatarColors={setAvatarColors}
+            setAvatarProps={setAvatarProps}
+            fullBodyImage={_avatarProps.fullBodyImage}
+          />
+        </section>
+        {resultUrl && (
+          <section className="ory-editorial-panel ory-editorial-panel--wide">
+            <h2>Preview</h2>
+            <img src={resultUrl} alt="Generated try-on result" style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--ory-radius-md)', marginTop: 'var(--ory-space-4)' }} />
+          </section>
         )}
-        <input aria-label="Garment image URL" style={input} placeholder="…or paste a garment image URL" value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)} />
-        <select aria-label="Category" style={input} value={category} onChange={e => setCategory(e.target.value)}>
-          <option value="top">Top</option><option value="dress">Dress</option><option value="jacket">Jacket</option><option value="bottom">Bottom</option>
-        </select>
-        <select aria-label="Stand-in body" style={input} value={stand} onChange={e => setStand(e.target.value)}>
-          <option value="feminine">Feminine</option><option value="masculine">Masculine</option>
-        </select>
-        <button style={buttonStyle('var(--ory-tryon)')} onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate Try-On →'}</button>
-        {resultUrl && <img src={resultUrl} alt="Generated try-on result" style={{ width: '100%', maxWidth: 420, borderRadius: 10, marginTop: '1rem' }} />}
-      </Card>
-      <AvatarCustomisation
-        avatarType={avatarType}
-        setAvatarType={setAvatarType}
-        avatarColors={avatarColors}
-        setAvatarColors={setAvatarColors}
-        setAvatarProps={setAvatarProps}
-        fullBodyImage={_avatarProps.fullBodyImage}
-      />
-    </>
+      </div>
+    </div>
   )
 }
 
@@ -139,20 +193,45 @@ export function VelarisPage({ toast }: { toast: Notify }) {
       .finally(() => setBusy(false))
   }
   return (
-    <Card title="VELARIS — Jewellery Boutique" color="var(--ory-velaris)" description="AI-generated jewellery designs and trends.">
-      <button style={buttonStyle('var(--ory-velaris)')} disabled={busy} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
-        {busy ? 'Working…' : 'Design Trends →'}
-      </button>
-      <button
-        style={buttonStyle('var(--ory-velaris)')}
-        disabled={busy}
-        onClick={() => void run('Design generation failed', () =>
-          api('/api/jewellery/generate-design', { method: 'POST', body: JSON.stringify({ gemstone: 'diamond', metal: 'gold', occasion: 'gift' }) }))}
-      >
-        Generate Design →
-      </button>
-      {result != null && <pre role="status" style={pre} aria-label="VELARIS result">{JSON.stringify(result, null, 2).slice(0, 4000)}</pre>}
-    </Card>
+    <div className="ory-editorial" data-domain="velaris">
+      <header className="ory-editorial-masthead">
+        <div>
+          <span className="ory-editorial-kicker">VELARIS · Jewellery atelier</span>
+          <h1>Jewellery, commissioned in light.</h1>
+          <p className="ory-editorial-lede">Explore current jewellery trends and generate design directions. Meshes can be placed in your home, but preview fidelity depends on the model.</p>
+        </div>
+        <div className="ory-editorial-meta">
+          <strong>VELARIS boutique</strong>
+          <span>Trends · Design generation</span>
+          <span>3D display in-world</span>
+        </div>
+      </header>
+      <div className="ory-editorial-grid">
+        <section className="ory-editorial-panel">
+          <h2>Atelier tools</h2>
+          <p>Pull trend direction or sketch a design prompt for diamond, gold, and gifting.</p>
+          <div className="ory-editorial-actions">
+            <button className="ory-btn" disabled={busy} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
+              {busy ? 'Working…' : 'Design Trends →'}
+            </button>
+            <button
+              className="ory-btn"
+              disabled={busy}
+              onClick={() => void run('Design generation failed', () =>
+                api('/api/jewellery/generate-design', { method: 'POST', body: JSON.stringify({ gemstone: 'diamond', metal: 'gold', occasion: 'gift' }) }))}
+            >
+              Generate Design →
+            </button>
+          </div>
+        </section>
+        <section className="ory-editorial-panel">
+          <h2>Response</h2>
+          {result != null
+            ? <pre role="status" className="ory-editorial-output" aria-label="VELARIS result">{JSON.stringify(result, null, 2).slice(0, 4000)}</pre>
+            : <p className="ory-editorial-note">Run an atelier action to see trends or a generated design.</p>}
+        </section>
+      </div>
+    </div>
   )
 }
 
@@ -304,30 +383,44 @@ export function LunaPage({ toast }: { toast: Notify }) {
   ))
 
   return (
-    <Card title="luna-stylist — AI Fashion Chatbot" color="var(--ory-luna)" description="Chat with Luna for style advice and outfit suggestions.">
-      <p role="status" style={{ color: 'var(--ory-luna)', marginBottom: '0.75rem' }}>Source: {sourceLabel}</p>
-      <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
-        <input
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && !busy && ask()}
-          aria-label="Message for Luna"
-          style={{ flex: 1, padding: '0.7rem', borderRadius: 8, border: '1px solid var(--ory-luna)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
-        />
-        <select
-          aria-label="Luna intent"
-          value={intent}
-          onChange={e => setIntent(e.target.value)}
-          style={{ borderRadius: 8, border: '1px solid var(--ory-luna)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
-        >
-          {(capabilities?.intents ?? ['outfit-help', 'gap-analysis']).map(value => (
-            <option key={value} value={value}>{value}</option>
-          ))}
-        </select>
-        <button style={buttonStyle('var(--ory-luna)')} onClick={ask} disabled={busy}>
-          {busy ? 'Thinking…' : 'Ask Luna →'}
-        </button>
-      </div>
+    <div className="ory-editorial" data-domain="luna">
+      <header className="ory-editorial-masthead">
+        <div>
+          <span className="ory-editorial-kicker">luna-stylist · AI fashion companion</span>
+          <h1>A stylist who remembers.</h1>
+          <p className="ory-editorial-lede">Chat with Luna for style advice, outfit ideas and honest gap analysis. Personal memory is opt-in and always under your control.</p>
+        </div>
+        <div className="ory-editorial-meta">
+          <strong>Luna</strong>
+          <p role="status">Source: {sourceLabel}</p>
+          <span>Conversation · Memory · Proactive care</span>
+        </div>
+      </header>
+      <div className="ory-editorial-grid">
+        <section className="ory-editorial-panel ory-editorial-panel--wide">
+          <h2>Conversation</h2>
+          <div className="ory-editorial-inline">
+            <input
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              onKeyDown={e => e.key === 'Enter' && !busy && ask()}
+              aria-label="Message for Luna"
+              className="ory-editorial-input"
+            />
+            <select
+              aria-label="Luna intent"
+              value={intent}
+              onChange={e => setIntent(e.target.value)}
+              className="ory-editorial-input"
+            >
+              {(capabilities?.intents ?? ['outfit-help', 'gap-analysis']).map(value => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+            <button className="ory-btn" onClick={ask} disabled={busy}>
+              {busy ? 'Thinking…' : 'Ask Luna →'}
+            </button>
+          </div>
       {lastIntent && (
         <div role="status" aria-label="Luna intent" style={{
           background: 'var(--ory-panel)', border: '1px solid var(--ory-line-strong)', borderRadius: 8, padding: '6px 10px',

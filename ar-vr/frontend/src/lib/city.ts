@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import type { WallCollider } from './collision'
+import { applySurface } from './surfaces'
+import { createFashionStreet } from './fashionStreet'
 import type { Season, Weather } from './environment'
 import { createWalkerState, stepWalkerBehaviour, walkerVisible, wrapAngle, type WalkerBehaviourState, type WalkerMood } from './ambientBehaviour'
 
@@ -367,7 +369,7 @@ export function createCity(limit: number, seed = 20260101): City {
   const tmp = new THREE.Object3D()
 
   // Roads
-  const roadMat = new THREE.MeshStandardMaterial({ color: 0x151a24, roughness: 0.92 })
+  const roadMat = applySurface(new THREE.MeshStandardMaterial({ color: 0x2a2f38, roughness: 0.88 }), 'asphalt')
   const roadGeo = new THREE.BoxGeometry(1, 0.02, 1)
   const roads = new THREE.InstancedMesh(roadGeo, roadMat, plan.lines.length * 2)
   let ri = 0
@@ -380,8 +382,8 @@ export function createCity(limit: number, seed = 20260101): City {
   group.add(roads)
 
   // Sidewalk slabs and park lawn
-  const walkMat = new THREE.MeshStandardMaterial({ color: 0x3a4455, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
-  const lawnMat = new THREE.MeshStandardMaterial({ color: 0x2f6b3f, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 })
+  const walkMat = applySurface(new THREE.MeshStandardMaterial({ color: 0x8b93a1, roughness: 0.86, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'concrete')
+  const lawnMat = applySurface(new THREE.MeshStandardMaterial({ color: 0x3f7d3a, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }), 'grass')
   const slabGeo = new THREE.BoxGeometry(1, 0.03, 1)
   const builtBlocks = plan.blocks.filter(b => b.kind !== 'park')
   const parkBlocks = plan.blocks.filter(b => b.kind === 'park')
@@ -443,6 +445,8 @@ export function createCity(limit: number, seed = 20260101): City {
   buildings.name = 'city-buildings'
   buildings.frustumCulled = false
   group.add(buildings)
+  const fashion = createFashionStreet(plan, rng)
+  group.add(fashion.group)
   parts.forEach(p => p.dispose())
 
   // Landmark crown and beacon
@@ -505,8 +509,8 @@ export function createCity(limit: number, seed = 20260101): City {
   group.add(sigPoles, sigHousings, ...sigLamps.flat())
 
   // Ambient cars
-  const paints = [0xe11d48, 0x2563eb, 0xf59e0b, 0x10b981, 0xe5e7eb, 0x111827, 0x7c3aed].map(c => new THREE.MeshStandardMaterial({ color: c, metalness: 0.55, roughness: 0.32 }))
-  const glassMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, metalness: 0.8, roughness: 0.1 })
+  const paints = [0xe11d48, 0x2563eb, 0xf59e0b, 0x10b981, 0xe5e7eb, 0x111827, 0x7c3aed].map(c => new THREE.MeshPhysicalMaterial({ color: c, metalness: 0.65, roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.06, envMapIntensity: 1.2 }))
+  const glassMat = new THREE.MeshPhysicalMaterial({ color: 0x0b1220, metalness: 0.3, roughness: 0.05, clearcoat: 1, envMapIntensity: 1.6 })
   const tyreMat = new THREE.MeshStandardMaterial({ color: 0x0f1115, roughness: 0.9 })
   const headMat = new THREE.MeshStandardMaterial({ color: 0xfff7d6, emissive: 0xfff2b0, emissiveIntensity: 0.1 })
   const tailMat = new THREE.MeshStandardMaterial({ color: 0xff3b3b, emissive: 0xff1a1a, emissiveIntensity: 0.1 })
@@ -587,6 +591,7 @@ export function createCity(limit: number, seed = 20260101): City {
 
   const update = (f: CityUpdate) => {
     const daylight = daylightAt(f.timeOfDay)
+    fashion.update(daylight, f.elapsed)
     const night = 1 - daylight
     const dusk = f.weather === 'rain' ? Math.max(night, 0.55) : night
     facadeMat.emissiveIntensity = 0.15 + dusk * 0.95

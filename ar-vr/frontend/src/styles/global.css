@@ -200,7 +200,7 @@ a {
 }
 
 .ory-route-enter {
-  animation: ory-fade-up var(--ory-dur-slow) var(--ory-ease-out) both;
+  animation: ory-fade-up var(--ory-dur-slow) var(--ory-ease-out) backwards;
 }
 
 .ory-dock {
@@ -953,6 +953,19 @@ textarea.ory-input:focus {
   box-shadow: var(--ory-shadow-md);
 }
 
+.ory-world[data-drawer='true'] .ory-world-toolbar {
+  left: calc(var(--ory-dock-w) + (100% - var(--ory-dock-w) - var(--ory-drawer-w)) / 2);
+  width: min(calc(100% - var(--ory-dock-w) - var(--ory-drawer-w) - 32px), 980px);
+}
+.ory-world[data-drawer='true'] .ory-world-status {
+  left: calc(var(--ory-dock-w) + (100% - var(--ory-dock-w) - var(--ory-drawer-w)) / 2);
+  width: min(calc(100% - var(--ory-dock-w) - var(--ory-drawer-w) - 32px), 760px);
+}
+.ory-world[data-drawer='true'] .ory-world-help {
+  left: calc(var(--ory-dock-w) + (100% - var(--ory-dock-w) - var(--ory-drawer-w)) / 2);
+  max-width: min(calc(100% - var(--ory-dock-w) - var(--ory-drawer-w) - 32px), 860px);
+}
+
 .ory-world-status {
   position: absolute;
   z-index: 24;
@@ -1032,7 +1045,7 @@ textarea.ory-input:focus {
 
 .ory-home-drawer {
   position: fixed;
-  z-index: 40;
+  z-index: 80;
   top: 0;
   right: 0;
   bottom: 0;
@@ -1696,7 +1709,7 @@ textarea.ory-input:focus {
 
 @keyframes ory-fade-up {
   from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
+  to { opacity: 1; transform: none; }
 }
 @keyframes ory-fade-in {
   from { opacity: 0; }
@@ -1803,16 +1816,24 @@ textarea.ory-input:focus {
     align-items: start;
   }
 
-  .ory-world-toolbar {
+  .ory-world-toolbar,
+  .ory-world[data-drawer='true'] .ory-world-toolbar {
     top: 62px;
+    left: 50%;
     width: calc(100% - 20px);
     border-radius: var(--ory-radius-md);
   }
-  .ory-world-status {
+  .ory-world-status,
+  .ory-world[data-drawer='true'] .ory-world-status {
     top: 8px;
+    left: 50%;
     width: calc(100% - 20px);
     border-radius: var(--ory-radius-md);
     font-size: 0.68rem;
+  }
+  .ory-world[data-drawer='true'] .ory-world-help {
+    left: 50%;
+    max-width: calc(100% - 24px);
   }
   .ory-world-prompt {
     top: 116px;
@@ -1888,3 +1909,4 @@ textarea.ory-input:focus {
     scroll-behavior: auto !important;
   }
 }
+

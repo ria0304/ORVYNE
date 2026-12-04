@@ -63,8 +63,8 @@ export interface NpcOverviewItem {
 }
 
 const panel = {
-  background: 'rgba(15, 23, 42, 0.9)', border: '1px solid #3b82f6', borderRadius: 10, color: '#e0e7ff',
-  boxShadow: '0 8px 30px rgba(0,0,0,0.5)', zIndex: 20,
+  background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', borderRadius: 10, color: 'var(--ory-text)',
+  boxShadow: 'var(--ory-shadow-lg)', zIndex: 20,
 } as const
 
 /** The room the player is standing in, by BATISSE polygon with a bounding-box fallback. */
@@ -158,7 +158,7 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
     off.height = MAP_SIZE
     const ctx = off.getContext('2d')
     if (!ctx) return
-    ctx.fillStyle = '#0b1220'
+    ctx.fillStyle = 'var(--ory-panel)'
     ctx.fillRect(0, 0, MAP_SIZE, MAP_SIZE)
     ctx.lineJoin = 'round'
     rooms.forEach((r, i) => {
@@ -170,13 +170,13 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
       ctx.strokeStyle = discovered ? 'rgba(148, 163, 184, 0.45)' : 'rgba(100, 116, 139, 0.22)'
       ctx.lineWidth = 1
       ctx.stroke()
-      ctx.fillStyle = discovered ? '#94a3b8' : '#475569'
+      ctx.fillStyle = discovered ? 'var(--ory-muted)' : '#6b665d'
       ctx.font = '9px system-ui, sans-serif'
       ctx.textAlign = 'center'
       ctx.fillText(discovered ? roomLabel(r, i) : '?', layout.tx((b.minX + b.maxX) / 2), layout.tz((b.minZ + b.maxZ) / 2))
     })
     ctx.lineCap = 'round'
-    ctx.strokeStyle = '#94a3b8'
+    ctx.strokeStyle = 'var(--ory-muted)'
     for (const c of colliders) {
       if (c.r < 0.06) continue
       ctx.lineWidth = Math.max(2, c.r * 2 * layout.scale)
@@ -218,26 +218,26 @@ export function Minimap({ colliders, rooms, playerRef, currentRoomId, visitedRoo
         const wz = Math.max(5, Math.min(MAP_SIZE - 5, layout.tz(waypoint.z)))
         ctx.save()
         ctx.setLineDash([4, 3])
-        ctx.strokeStyle = '#fbbf24'
+        ctx.strokeStyle = '#d8b98a'
         ctx.lineWidth = 1.5
         ctx.beginPath()
         ctx.moveTo(px, pz)
         ctx.lineTo(wx, wz)
         ctx.stroke()
         ctx.restore()
-        ctx.fillStyle = '#fbbf24'
+        ctx.fillStyle = '#d8b98a'
         ctx.beginPath()
         ctx.arc(wx, wz, 4 + Math.sin(now / 250) * 1.2, 0, Math.PI * 2)
         ctx.fill()
       }
       const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw) // yaw 0 looks down -Z
-      ctx.strokeStyle = '#f87171'
+      ctx.strokeStyle = '#b86f6f'
       ctx.lineWidth = 2
       ctx.beginPath()
       ctx.moveTo(px, pz)
       ctx.lineTo(Math.max(0, Math.min(MAP_SIZE, px + fx * 12)), Math.max(0, Math.min(MAP_SIZE, pz + fz * 12)))
       ctx.stroke()
-      ctx.fillStyle = '#ef4444'
+      ctx.fillStyle = '#c75c5c'
       ctx.beginPath()
       ctx.arc(px, pz, 4, 0, Math.PI * 2)
       ctx.fill()
@@ -412,9 +412,9 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
   const [category, setCategory] = useState<InventoryCategory | 'all'>('all')
   const [selectedStorageSlot, setSelectedStorageSlot] = useState(0)
   const btn = (active: boolean) => ({
-    padding: '0.5rem', borderRadius: 8, border: `1px solid ${active ? '#3b82f6' : '#334155'}`,
-    background: active ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.05)',
-    color: '#e0e7ff', cursor: 'pointer',
+    padding: '0.5rem', borderRadius: 8, border: `1px solid ${active ? 'var(--ory-gold)' : 'var(--ory-line-strong)'}`,
+    background: active ? 'rgba(216, 185, 138, 0.28)' : 'rgba(255,255,255,0.05)',
+    color: 'var(--ory-text)', cursor: 'pointer',
   } as const)
   const entries = useMemo(
     () => catalogItems().filter(entry => matchesInventoryFilter({
@@ -445,24 +445,24 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
       style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(780px, 94%)', maxHeight: '88vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <strong>Inventory</strong>
-        <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }} aria-label="Close inventory">✕</button>
+        <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--ory-muted)', cursor: 'pointer' }} aria-label="Close inventory">✕</button>
       </div>
-      <p role="status" aria-label="Selected item" style={{ color: '#94a3b8', fontSize: '0.8rem', margin: '4px 0 10px' }}>
+      <p role="status" aria-label="Selected item" style={{ color: 'var(--ory-muted)', fontSize: '0.8rem', margin: '4px 0 10px' }}>
         Selected: {selected?.id ?? 'empty'} · slot {selectedSlot + 1}
         {selected ? ` · ${selected.label} ×${selected.quantity} · ${selected.category}${selected.source ? ` · from ${selected.source}` : ''}` : ''}
         {saveStatus ? ` · ${saveStatus}` : ''}
       </p>
       {selected && Object.keys(selected.metadata).length > 0 && (
-        <p style={{ color: '#64748b', fontSize: '0.7rem', margin: '-4px 0 8px' }}>
+        <p style={{ color: 'var(--ory-dim)', fontSize: '0.7rem', margin: '-4px 0 8px' }}>
           {Object.entries(selected.metadata).slice(0, 3).map(([key, value]) => `${key}: ${value}`).join(' · ')}
         </p>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 0.85fr) minmax(360px, 1.15fr)', gap: 12 }}>
         <section aria-label="Item catalogue">
           <input aria-label="Search items" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search items"
-            style={{ width: '100%', boxSizing: 'border-box', padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }} />
+            style={{ width: '100%', boxSizing: 'border-box', padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }} />
           <select aria-label="Item category" value={category} onChange={e => setCategory(e.target.value as InventoryCategory | 'all')}
-            style={{ width: '100%', marginTop: 6, padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+            style={{ width: '100%', marginTop: 6, padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}>
             <option value="all">All categories</option>
             {INVENTORY_CATEGORIES.map(value => <option key={value} value={value}>{value}</option>)}
           </select>
@@ -472,14 +472,14 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
                 aria-pressed={selected?.id === entry.id} style={btn(selected?.id === entry.id)}>
                 <div style={{ fontSize: '1.3rem' }}>{entry.icon}</div>
                 <div style={{ fontSize: '0.68rem' }}>{entry.label}</div>
-                <div style={{ fontSize: '0.6rem', color: '#64748b' }}>{entry.category}</div>
+                <div style={{ fontSize: '0.6rem', color: 'var(--ory-dim)' }}>{entry.category}</div>
               </button>
             ))}
-            {entries.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem', gridColumn: '1 / -1' }}>No items match this filter.</p>}
+            {entries.length === 0 && <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', gridColumn: '1 / -1' }}>No items match this filter.</p>}
           </div>
         </section>
         <section aria-label="Owned items">
-          <div style={{ color: '#94a3b8', fontSize: '0.72rem', marginBottom: 4 }}>
+          <div style={{ color: 'var(--ory-muted)', fontSize: '0.72rem', marginBottom: 4 }}>
             Hotbar (arrows move slots, Delete clears, 1–9 select; placing consumes one):
           </div>
           <div role="region" aria-label="Hotbar slots" style={{ display: 'grid', gridTemplateColumns: 'repeat(9, 1fr)', gap: 4 }}>
@@ -503,7 +503,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
               </button>
             ))}
           </div>
-          <div style={{ color: '#94a3b8', fontSize: '0.72rem', margin: '10px 0 4px' }}>
+          <div style={{ color: 'var(--ory-muted)', fontSize: '0.72rem', margin: '10px 0 4px' }}>
             Storage ({storage.filter(Boolean).length}/{STORAGE_SIZE}):
           </div>
           <div role="region" aria-label="Storage slots" style={{ display: 'grid', gridTemplateColumns: 'repeat(8, 1fr)', gap: 4 }}>
@@ -534,7 +534,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
             <button onClick={onBuild} style={btn(false)} disabled={!selected?.placeable}>Build preview (B)</button>
             <button onClick={() => onClearSlot(selectedSlot)} style={btn(false)} disabled={!selected}>Clear slot</button>
           </div>
-          {!selected && <p style={{ color: '#64748b', fontSize: '0.72rem', marginTop: 8 }}>Select a catalogue item to add it to the current slot.</p>}
+          {!selected && <p style={{ color: 'var(--ory-dim)', fontSize: '0.72rem', marginTop: 8 }}>Select a catalogue item to add it to the current slot.</p>}
         </section>
       </div>
     </div>
@@ -575,9 +575,9 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
   onClose: () => void
 }) {
   const btn = (active: boolean) => ({
-    padding: '0.4rem 0.7rem', borderRadius: 8, border: `1px solid ${active ? '#3b82f6' : '#334155'}`,
-    background: active ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.05)',
-    color: '#e0e7ff', cursor: 'pointer',
+    padding: '0.4rem 0.7rem', borderRadius: 8, border: `1px solid ${active ? 'var(--ory-gold)' : 'var(--ory-line-strong)'}`,
+    background: active ? 'rgba(216, 185, 138, 0.28)' : 'rgba(255,255,255,0.05)',
+    color: 'var(--ory-text)', cursor: 'pointer',
   } as const)
   const progress = explorationProgress(rooms.map(room => room.room_id), visitedRooms)
   const current = rooms.find(room => room.room_id === currentRoomId) ?? null
@@ -590,36 +590,36 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
       style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(720px, 94%)', maxHeight: '88vh', overflow: 'auto' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <strong>World overview</strong>
-        <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }} aria-label="Close world overview">✕</button>
+        <button onClick={onClose} style={{ background: 'none', border: 'none', color: 'var(--ory-muted)', cursor: 'pointer' }} aria-label="Close world overview">✕</button>
       </div>
       <section aria-label="Exploration progress" style={{ marginTop: 10 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: '#94a3b8' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--ory-muted)' }}>
           <span>Rooms discovered: {progress.visited}/{progress.total}</span>
           <span>{progress.percent}%</span>
         </div>
         <div role="progressbar" aria-label="Rooms discovered" aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100}
           style={{ height: 8, borderRadius: 4, marginTop: 4, background: 'rgba(255,255,255,0.08)', overflow: 'hidden' }}>
-          <div style={{ height: '100%', width: `${progress.percent}%`, background: '#3b82f6' }} />
+          <div style={{ height: '100%', width: `${progress.percent}%`, background: 'var(--ory-gold)' }} />
         </div>
-        <p role="status" aria-label="Next room" style={{ color: '#94a3b8', fontSize: '0.75rem', margin: '8px 0 0' }}>
+        <p role="status" aria-label="Next room" style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', margin: '8px 0 0' }}>
           {next ? `Suggested next: ${next.room_name || functionLabel(next.room_function) || next.room_id}` : 'Every reachable room has been discovered.'}
         </p>
       </section>
-      <section aria-label="World simulation" style={{ marginTop: 12, padding: 10, background: '#0b1220', borderRadius: 8 }}>
+      <section aria-label="World simulation" style={{ marginTop: 12, padding: 10, background: 'var(--ory-panel)', borderRadius: 8 }}>
         <strong>{summary.icon} {current ? current.room_name || functionLabel(current.room_function) : 'Outside'} · {formatWorldHour(hour)}</strong>
-        <div style={{ color: '#94a3b8', fontSize: '0.78rem', marginTop: 4 }}>
+        <div style={{ color: 'var(--ory-muted)', fontSize: '0.78rem', marginTop: 4 }}>
           {summary.label} · {summary.activity} · {weatherIcon(weather)} {weather}
         </div>
         <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: '0.78rem' }}>
           Weather
           <select aria-label="World weather" value={weather} onChange={e => onWeather(e.target.value as Weather)}
-            style={{ padding: '0.3rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+            style={{ padding: '0.3rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}>
             <option value="clear">Clear</option>
             <option value="cloudy">Cloudy</option>
             <option value="rain">Rain</option>
           </select>
           <select aria-label="World season" value={season} onChange={e => onSeason(e.target.value as WorldSeason)}
-            style={{ padding: '0.3rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+            style={{ padding: '0.3rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}>
             <option value="spring">Spring</option>
             <option value="summer">Summer</option>
             <option value="autumn">Autumn</option>
@@ -632,11 +632,11 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
         </label>
       </section>
       <section aria-label="Room openings" style={{ marginTop: 12 }}>
-        <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>Doors and windows persist with your world.</div>
-        {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home to manage its openings.</p>}
+        <div style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', marginBottom: 6 }}>Doors and windows persist with your world.</div>
+        {rooms.length === 0 && <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>Build a home to manage its openings.</p>}
         {rooms.slice(0, 8).map(room => (
           <div key={room.room_id} role="group" aria-label={`Openings for ${roomLabel(room, rooms.indexOf(room))}`}
-            style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '0.3rem 0', borderBottom: '1px solid #1e293b', fontSize: '0.78rem' }}>
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', padding: '0.3rem 0', borderBottom: '1px solid var(--ory-line)', fontSize: '0.78rem' }}>
             <span style={{ minWidth: 140 }}>{roomLabel(room, rooms.indexOf(room))}{room.room_id === currentRoomId ? ' · here' : ''}</span>
             <button style={btn(doorStates[room.room_id] === false)} onClick={() => onDoor(room.room_id, doorStates[room.room_id] === false)}
               aria-label={`${doorStates[room.room_id] === false ? 'Open' : 'Close'} door for ${roomLabel(room, rooms.indexOf(room))}`}>
@@ -650,10 +650,10 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
         ))}
       </section>
       <section aria-label="World inhabitants" style={{ marginTop: 12 }}>
-        <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>Inhabitants follow hourly schedules and remember conversations.</div>
+        <div style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', marginBottom: 6 }}>Inhabitants follow hourly schedules and remember conversations.</div>
         {npcs.map(npc => (
           <div key={npc.npc_id} role="group" aria-label={`Inhabitant ${npc.name}`}
-            style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid #1e293b', fontSize: '0.78rem' }}>
+            style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid var(--ory-line)', fontSize: '0.78rem' }}>
             <label style={{ display: 'flex', gap: 5, alignItems: 'center' }}>
               <input type="checkbox" aria-label={`${npc.name} present`} checked={npc.enabled}
                 onChange={e => onNpcEnabled(npc.npc_id, e.target.checked)} />
@@ -662,10 +662,10 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
             <button disabled={!npc.enabled}
               style={{ ...btn(false), cursor: npc.enabled ? 'pointer' : 'not-allowed', opacity: npc.enabled ? 1 : 0.5 }}
               onClick={() => onNpcTalk(npc.npc_id)} aria-label={`Talk to ${npc.name}`}>Talk</button>
-            <label style={{ color: '#94a3b8' }}>Destination
+            <label style={{ color: 'var(--ory-muted)' }}>Destination
               <select aria-label={`${npc.name} destination`} value={npc.destination_id ?? ''}
                 disabled={!npc.enabled} onChange={event => onNpcDestination(npc.npc_id, (event.target.value || null) as VenueId | null)}
-                style={{ marginLeft: 6, padding: '0.25rem', background: '#0f172a', color: '#e0e7ff', border: '1px solid #334155', borderRadius: 6 }}>
+                style={{ marginLeft: 6, padding: '0.25rem', background: 'var(--ory-panel)', color: 'var(--ory-text)', border: '1px solid var(--ory-line-strong)', borderRadius: 6 }}>
                 <option value="">Scheduled room</option>
                 {DISTRICT_VENUES.map(venue => <option key={venue.id} value={venue.id}>{venue.label}</option>)}
               </select>
@@ -676,32 +676,32 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
               {npc.navigation.state} · {npc.navigation.locationId} → {npc.navigation.destinationId}
             </span>}
             {npc.history?.length ? (
-              <span style={{ color: '#64748b', fontSize: '0.72rem', flexBasis: '100%' }}>
+              <span style={{ color: 'var(--ory-dim)', fontSize: '0.72rem', flexBasis: '100%' }}>
                 Last: {npc.history[npc.history.length - 1].reply}
               </span>
             ) : null}
           </div>
         ))}
-        {npcDialogue && <p role="status" aria-label="Conversation reply" style={{ marginTop: 8, color: '#cbd5e1', fontSize: '0.78rem' }}>{npcDialogue}</p>}
+        {npcDialogue && <p role="status" aria-label="Conversation reply" style={{ marginTop: 8, color: 'var(--ory-text)', fontSize: '0.78rem' }}>{npcDialogue}</p>}
       </section>
       <section aria-label="Creativity progress" style={{ marginTop: 12 }}>
         <strong>Creativity progress</strong>
-        {!identityProgress && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Progress could not be loaded.</p>}
+        {!identityProgress && <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>Progress could not be loaded.</p>}
         {identityProgress && (
           <>
-            <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginTop: 4 }}>
+            <div style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', marginTop: 4 }}>
               {Object.entries(identityProgress.counts).map(([key, value]) => `${key.replaceAll('_', ' ')}: ${value}`).join(' · ')}
             </div>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
               {identityProgress.achievements.map(achievement => (
                 <span key={achievement.id} aria-label={`Achievement ${achievement.label}`}
-                  style={{ padding: '0.2rem 0.5rem', borderRadius: 999, fontSize: '0.7rem', border: `1px solid ${achievement.unlocked ? '#34d399' : '#334155'}`, color: achievement.unlocked ? '#a7f3d0' : '#64748b' }}>
+                  style={{ padding: '0.2rem 0.5rem', borderRadius: 999, fontSize: '0.7rem', border: `1px solid ${achievement.unlocked ? 'var(--ory-success)' : 'var(--ory-line-strong)'}`, color: achievement.unlocked ? 'var(--ory-success)' : 'var(--ory-dim)' }}>
                   {achievement.unlocked ? '✓ ' : ''}{achievement.label}
                 </span>
               ))}
             </div>
             {identityProgress.mastery && (
-              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: '#0b1220', border: '1px solid #1e293b' }}>
+              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'var(--ory-panel)', border: '1px solid var(--ory-line)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                   <strong style={{ fontSize: '0.82rem' }}>
                     Lifestyle Mastery · Lv {identityProgress.mastery.global_level} ({identityProgress.mastery.global_xp} XP)
@@ -709,7 +709,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
                   {onSelectTitle && identityProgress.mastery.unlocked_titles.length > 0 && (
                     <select aria-label="Active mastery title" value={identityProgress.mastery.active_title}
                       onChange={e => onSelectTitle(e.target.value)}
-                      style={{ padding: '0.25rem 0.5rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff', fontSize: '0.74rem' }}>
+                      style={{ padding: '0.25rem 0.5rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)', fontSize: '0.74rem' }}>
                       {identityProgress.mastery.unlocked_titles.map(title => (
                         <option key={title} value={title}>{title}</option>
                       ))}
@@ -718,12 +718,12 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 6, marginTop: 8 }}>
                   {Object.entries(identityProgress.mastery.pillars).map(([pillar, stats]) => (
-                    <div key={pillar} style={{ padding: '0.35rem 0.5rem', borderRadius: 6, background: '#0f172a', border: '1px solid #1e293b', fontSize: '0.72rem' }}>
+                    <div key={pillar} style={{ padding: '0.35rem 0.5rem', borderRadius: 6, background: 'var(--ory-panel)', border: '1px solid var(--ory-line)', fontSize: '0.72rem' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span style={{ textTransform: 'capitalize' }}>{pillar}</span>
                         <span>Lv {stats.level}</span>
                       </div>
-                      <div style={{ color: '#94a3b8', fontSize: '0.68rem' }}>{stats.xp}/{stats.next_level_xp} XP</div>
+                      <div style={{ color: 'var(--ory-muted)', fontSize: '0.68rem' }}>{stats.xp}/{stats.next_level_xp} XP</div>
                     </div>
                   ))}
                 </div>
@@ -737,13 +737,13 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
           <strong>Luna & Inhabitant Commissions</strong>
           <div style={{ display: 'grid', gap: 6, marginTop: 6 }}>
             {commissions.map(item => (
-              <div key={item.commission_id} style={{ padding: 8, borderRadius: 8, background: '#0b1220', border: '1px solid #1e293b', fontSize: '0.76rem' }}>
+              <div key={item.commission_id} style={{ padding: 8, borderRadius: 8, background: 'var(--ory-panel)', border: '1px solid var(--ory-line)', fontSize: '0.76rem' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
                   <span><strong>{item.title}</strong> · {item.giver_id}</span>
-                  <span style={{ color: item.status === 'ready' ? '#34d399' : '#94a3b8' }}>{item.status}</span>
+                  <span style={{ color: item.status === 'ready' ? 'var(--ory-success)' : 'var(--ory-muted)' }}>{item.status}</span>
                 </div>
-                <div style={{ color: '#cbd5e1', marginTop: 4 }}>{item.prompt}</div>
-                <div style={{ color: '#94a3b8', fontSize: '0.7rem', marginTop: 4 }}>{formatCommissionReward(item.rewards)}</div>
+                <div style={{ color: 'var(--ory-text)', marginTop: 4 }}>{item.prompt}</div>
+                <div style={{ color: 'var(--ory-muted)', fontSize: '0.7rem', marginTop: 4 }}>{formatCommissionReward(item.rewards)}</div>
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                   {item.status === 'offered' && onAcceptCommission && (
                     <button style={btn(true)} onClick={() => onAcceptCommission(item.commission_id)}>Accept</button>
@@ -761,7 +761,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
         </section>
       )}
       <section aria-label="Room functions" style={{ marginTop: 12 }}>
-        <div style={{ color: '#94a3b8', fontSize: '0.75rem', marginBottom: 6 }}>
+        <div style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', marginBottom: 6 }}>
           Saved functions replace the geometry-derived room label and guide generated furniture.
           {harmony ? ` Home Harmony avg: ${harmony.home_harmony_avg}/100.` : ''}
         </div>
@@ -771,7 +771,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
             const badge = roomHarmony ? harmonyBadge(roomHarmony.tier) : null
             return (
               <div key={room.room_id} role="group" aria-label={`Room function for ${roomLabel(room, i)}`}
-                style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid #1e293b' }}>
+                style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 8, alignItems: 'center', padding: '0.35rem 0', borderBottom: '1px solid var(--ory-line)' }}>
                 <span>
                   {functionIcon(room.room_function)} {roomLabel(room, i)}
                   {isRoomDiscovered(visitedRooms, room.room_id, currentRoomId) ? '' : ' · undiscovered'}
@@ -783,7 +783,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
                 </span>
                 <select aria-label={`Room function for ${roomLabel(room, i)}`} value={normalizeFunction(assignments[room.room_id] ?? room.room_function)}
                   onChange={e => onAssignFunction(room.room_id, e.target.value || null)}
-                  style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid #334155', background: '#0f172a', color: '#e0e7ff' }}>
+                  style={{ padding: '0.3rem 0.5rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}>
                   <option value="">Unassigned</option>
                   {ROOM_FUNCTIONS.map(option => <option key={option.id} value={option.id}>{option.icon} {option.label}</option>)}
                 </select>
@@ -791,7 +791,7 @@ export function WorldOverview({ rooms, currentRoomId, visitedRooms, assignments,
               </div>
             )
           })}
-          {rooms.length === 0 && <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>Build a home from a floor plan to assign rooms.</p>}
+          {rooms.length === 0 && <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>Build a home from a floor plan to assign rooms.</p>}
         </div>
       </section>
     </div>
@@ -811,7 +811,7 @@ export function VehicleSpeedometer({ speedRef }: { speedRef: MutableRefObject<nu
       if (gearRef.current) { gearRef.current.textContent = r.boost ? `${r.gear} · BOOST` : r.gear }
       if (barRef.current) {
         barRef.current.style.width = `${Math.round(r.fraction * 100)}%`
-        barRef.current.style.background = r.boost ? '#f97316' : r.gear === 'R' ? '#94a3b8' : '#38bdf8'
+        barRef.current.style.background = r.boost ? 'var(--ory-gold-bright)' : r.gear === 'R' ? 'var(--ory-muted)' : 'var(--ory-gold)'
       }
       raf = requestAnimationFrame(tick)
     }
@@ -824,7 +824,7 @@ export function VehicleSpeedometer({ speedRef }: { speedRef: MutableRefObject<nu
       aria-label="Cruiser speed"
       style={{
         position: 'absolute', bottom: 64, right: 16, zIndex: 10, minWidth: 128, padding: '0.5rem 0.8rem',
-        background: 'rgba(15, 23, 42, 0.82)', border: '1px solid #38bdf8', borderRadius: 10, color: '#e0e7ff',
+        background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', borderRadius: 10, color: 'var(--ory-text)',
         fontVariantNumeric: 'tabular-nums', pointerEvents: 'none',
       }}
     >
@@ -834,7 +834,7 @@ export function VehicleSpeedometer({ speedRef }: { speedRef: MutableRefObject<nu
         <span ref={gearRef} style={{ marginLeft: 'auto', fontSize: '0.75rem', fontWeight: 600 }}>N</span>
       </div>
       <div style={{ height: 4, marginTop: 6, background: 'rgba(148, 163, 184, 0.25)', borderRadius: 2, overflow: 'hidden' }}>
-        <div ref={barRef} style={{ height: '100%', width: '0%', background: '#38bdf8' }} />
+        <div ref={barRef} style={{ height: '100%', width: '0%', background: 'var(--ory-gold)' }} />
       </div>
     </div>
   )
@@ -866,31 +866,31 @@ export function GtaStatusHud({
       display: 'flex', flexDirection: 'column', gap: 4, maxWidth: 280,
     }}>
       <div style={{
-        background: 'rgba(15, 23, 42, 0.88)', border: '1px solid #334155', borderRadius: 8,
-        padding: '6px 10px', color: '#e0e7ff', fontSize: '0.74rem',
+        background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', borderRadius: 8,
+        padding: '6px 10px', color: 'var(--ory-text)', fontSize: '0.74rem',
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-          <span aria-label={`Aura stars: ${stars} of 5`} style={{ color: '#fbbf24', letterSpacing: 2 }}>
+          <span aria-label={`Aura stars: ${stars} of 5`} style={{ color: 'var(--ory-gold)', letterSpacing: 2 }}>
             {'★'.repeat(stars)}{'☆'.repeat(5 - stars)}
           </span>
           <span>{formatWorldHour(hour)} · {weatherIcon(weather)}</span>
         </div>
-        <div style={{ marginTop: 2, color: '#cbd5e1', fontSize: '0.7rem' }}>
+        <div style={{ marginTop: 2, color: 'var(--ory-text)', fontSize: '0.7rem' }}>
           {mastery ? `${mastery.active_title} · Lv ${mastery.global_level}` : 'ORVYNE World'}
           {ridingCruiser ? ' · 🚗 Cruiser (W accelerate · S brake/reverse · A/D steer · Shift boost · E exit)' : ''}
         </div>
       </div>
       {activeMission && (
         <div style={{
-          background: 'rgba(15, 23, 42, 0.9)',
-          border: `1px solid ${activeMission.status === 'ready' ? '#34d399' : '#fbbf24'}`,
-          borderRadius: 8, padding: '6px 10px', color: '#f8fafc', fontSize: '0.72rem',
+          background: 'var(--ory-glass-strong)',
+          border: `1px solid ${activeMission.status === 'ready' ? 'var(--ory-success)' : 'var(--ory-gold)'}`,
+          borderRadius: 8, padding: '6px 10px', color: 'var(--ory-ivory)', fontSize: '0.72rem',
         }}>
-          <div style={{ fontWeight: 700, color: activeMission.status === 'ready' ? '#34d399' : '#fbbf24' }}>
+          <div style={{ fontWeight: 700, color: activeMission.status === 'ready' ? 'var(--ory-success)' : 'var(--ory-gold)' }}>
             {activeMission.status === 'ready' ? 'MISSION READY (O to Claim)' : activeMission.title}
           </div>
           {activeMission.status !== 'ready' && stepLabel && (
-            <div style={{ color: '#cbd5e1', marginTop: 2 }}>{stepLabel}</div>
+            <div style={{ color: 'var(--ory-text)', marginTop: 2 }}>{stepLabel}</div>
           )}
         </div>
       )}
@@ -915,15 +915,15 @@ export function ActionWheel({
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(ref)
   const btnStyle = {
-    padding: '0.5rem 0.75rem', borderRadius: 8, border: '1px solid #334155',
-    background: 'rgba(30, 41, 59, 0.9)', color: '#e0e7ff', cursor: 'pointer', fontSize: '0.78rem', textAlign: 'left',
+    padding: '0.5rem 0.75rem', borderRadius: 8, border: '1px solid var(--ory-line-strong)',
+    background: 'var(--ory-panel)', color: 'var(--ory-text)', cursor: 'pointer', fontSize: '0.78rem', textAlign: 'left',
   } as const
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label="Lifestyle Action Wheel" tabIndex={-1}
       style={{ ...panel, position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', padding: '1rem', width: 'min(420px, 92%)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
         <strong>Quick Action Wheel (Q)</strong>
-        <button onClick={onClose} aria-label="Close action wheel" style={{ background: 'none', border: 'none', color: '#94a3b8', cursor: 'pointer' }}>✕</button>
+        <button onClick={onClose} aria-label="Close action wheel" style={{ background: 'none', border: 'none', color: 'var(--ory-muted)', cursor: 'pointer' }}>✕</button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <button style={btnStyle} onClick={() => { onToggleCruiser(); onClose() }}>{ridingCruiser ? '🚶 Exit Cruiser' : '🚗 Enter Cruiser'}</button>
@@ -934,7 +934,7 @@ export function ActionWheel({
       </div>
       {looks.length > 0 && (
         <div style={{ marginTop: 10 }}>
-          <div style={{ fontSize: '0.72rem', color: '#94a3b8', marginBottom: 4 }}>Quick-Equip Saved Looks</div>
+          <div style={{ fontSize: '0.72rem', color: 'var(--ory-muted)', marginBottom: 4 }}>Quick-Equip Saved Looks</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {looks.slice(0, 4).map(look => (
               <button key={look.look_id} style={{ ...btnStyle, padding: '0.35rem 0.6rem', fontSize: '0.72rem' }}
@@ -954,12 +954,12 @@ export function MissionPassedBanner({ banner }: { banner: { title: string; rewar
   return (
     <div role="status" aria-live="polite" aria-label="Mission Passed" style={{
       position: 'absolute', top: 64, left: '50%', transform: 'translateX(-50%)', zIndex: 35,
-      padding: '0.75rem 1.4rem', borderRadius: 10, background: 'rgba(15, 23, 42, 0.94)',
-      border: '2px solid #fbbf24', boxShadow: '0 10px 30px rgba(0,0,0,0.6)', textAlign: 'center', pointerEvents: 'none',
+      padding: '0.75rem 1.4rem', borderRadius: 10, background: 'var(--ory-glass-strong)',
+      border: '2px solid var(--ory-gold)', boxShadow: 'var(--ory-shadow-lg)', textAlign: 'center', pointerEvents: 'none',
     }}>
-      <div style={{ color: '#fbbf24', fontWeight: 800, fontSize: '1rem', letterSpacing: 1 }}>MISSION PASSED!</div>
-      <div style={{ color: '#f8fafc', fontSize: '0.84rem', marginTop: 2 }}>{banner.title}</div>
-      <div style={{ color: '#34d399', fontSize: '0.75rem', marginTop: 2 }}>{banner.reward}</div>
+      <div style={{ color: 'var(--ory-gold)', fontWeight: 800, fontSize: '1rem', letterSpacing: 1 }}>MISSION PASSED!</div>
+      <div style={{ color: 'var(--ory-ivory)', fontSize: '0.84rem', marginTop: 2 }}>{banner.title}</div>
+      <div style={{ color: 'var(--ory-success)', fontSize: '0.75rem', marginTop: 2 }}>{banner.reward}</div>
     </div>
   )
 }
@@ -979,7 +979,7 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
   onExitWalk: () => void
 }) {
   const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0' } as const
-  const btn = { padding: '0.5rem 1rem', borderRadius: 8, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.3)', color: '#fff', cursor: 'pointer' } as const
+  const btn = { padding: '0.5rem 1rem', borderRadius: 8, border: '1px solid var(--ory-line-strong)', background: 'rgba(216,185,138,0.28)', color: 'var(--ory-ivory)', cursor: 'pointer' } as const
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(ref)
   return (
@@ -993,7 +993,7 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
           <input type="range" min={0.3} max={3} step={0.1} value={settings.sensitivity} aria-label="Mouse sensitivity"
             onChange={e => onChange({ ...settings, sensitivity: Number(e.target.value) })} />
         </label>
-        <p style={{ color: '#94a3b8', fontSize: '0.75rem' }}>
+        <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>
           WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · O world · P creations · G gallery · F3 coordinates · F5 perspective · Esc pause
         </p>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -1020,13 +1020,13 @@ export function LunaPrompt({ onSend, onClose, feedback, busy = false }: {
   return (
     <form ref={dialogRef} role="dialog" aria-modal="true" aria-busy={busy} aria-label="Talk to Luna" tabIndex={-1} style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
       onSubmit={e => { e.preventDefault(); if (!busy && text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
-      <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: '#94a3b8' }}>Luna: try follow, stay, come closer, status, help…</label>
+      <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: 'var(--ory-muted)' }}>Luna: try follow, stay, come closer, status, help…</label>
       <input id="luna-command" ref={inputRef} value={text} disabled={busy} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
-        style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff' }} />
+        style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }} />
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
         {(['follow', 'stay', 'status', 'help'] as const).map(cmd => (
           <button key={cmd} type="button" disabled={busy} onClick={() => onSend(cmd)}
-            style={{ padding: '0.25rem 0.6rem', borderRadius: 6, border: '1px solid #334155', background: 'rgba(255,255,255,0.05)', color: '#e0e7ff', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1, fontSize: '0.7rem' }}>
+            style={{ padding: '0.25rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'rgba(255,255,255,0.05)', color: 'var(--ory-text)', cursor: busy ? 'wait' : 'pointer', opacity: busy ? 0.6 : 1, fontSize: '0.7rem' }}>
             {cmd}
           </button>
         ))}

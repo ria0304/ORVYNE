@@ -19,14 +19,14 @@ export interface TryOnWorkspaceProps {
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
-const messageStyle: CSSProperties = { margin: 0, color: '#cbd5e1' }
-const hintStyle: CSSProperties = { margin: 0, color: '#94a3b8', fontSize: '0.8rem' }
+const messageStyle: CSSProperties = { margin: 0, color: 'var(--ory-text)' }
+const hintStyle: CSSProperties = { margin: 0, color: 'var(--ory-muted)', fontSize: '0.8rem' }
 const errorStyle: CSSProperties = {
   padding: '0.6rem',
   border: '1px solid rgba(248, 113, 113, 0.6)',
   borderRadius: 8,
   background: 'rgba(127, 29, 29, 0.2)',
-  color: '#fecaca',
+  color: 'var(--ory-danger)',
 }
 const retryStyle: CSSProperties = {
   marginTop: 8,
@@ -34,7 +34,7 @@ const retryStyle: CSSProperties = {
   border: '1px solid rgba(248, 113, 113, 0.7)',
   borderRadius: 8,
   background: 'rgba(127, 29, 29, 0.35)',
-  color: '#fee2e2',
+  color: 'var(--ory-danger)',
   cursor: 'pointer',
 }
 const listStyle: CSSProperties = { display: 'grid', gap: 6, margin: 0, padding: 0, listStyle: 'none' }
@@ -46,10 +46,10 @@ const itemStyle = (selected: boolean): CSSProperties => ({
   width: '100%',
   padding: '0.55rem 0.65rem',
   textAlign: 'left',
-  border: `1px solid ${selected ? '#f59e0b' : 'rgba(148, 163, 184, 0.35)'}`,
+  border: `1px solid ${selected ? 'var(--ory-tryon)' : 'rgba(148, 163, 184, 0.35)'}`,
   borderRadius: 8,
   background: selected ? 'rgba(245, 158, 11, 0.16)' : 'rgba(255, 255, 255, 0.04)',
-  color: '#e5e7eb',
+  color: 'var(--ory-text)',
   cursor: 'pointer',
 })
 const detailStyle: CSSProperties = {
@@ -63,7 +63,7 @@ const generateStyle = (enabled: boolean): CSSProperties => ({
   border: '1px solid rgba(245, 158, 11, 0.8)',
   borderRadius: 8,
   background: enabled ? 'rgba(245, 158, 11, 0.25)' : 'rgba(148, 163, 184, 0.12)',
-  color: enabled ? '#fde68a' : '#94a3b8',
+  color: enabled ? 'var(--ory-tryon)' : 'var(--ory-muted)',
   cursor: enabled ? 'pointer' : 'not-allowed',
 })
 const previewStyle: CSSProperties = {

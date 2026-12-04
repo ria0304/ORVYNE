@@ -15,7 +15,7 @@ import type { Dispatch, SetStateAction } from 'react'
 const fail = (toast: Notify, label: string) => (e: unknown) =>
   toast(`${label}${e instanceof Error && e.message ? ` (${e.message})` : ''}`)
 
-const pre = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.8rem', background: '#0b1220', padding: '0.75rem', borderRadius: 8, marginTop: '1rem', maxHeight: 320, overflow: 'auto' } as const
+const pre = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.8rem', background: 'var(--ory-panel)', padding: '0.75rem', borderRadius: 8, marginTop: '1rem', maxHeight: 320, overflow: 'auto' } as const
 
 type WardrobeItem = { id?: string | number; name?: string; category?: string; color?: string; image_url?: string }
 
@@ -42,18 +42,18 @@ export function WyaPage({ toast }: { toast: Notify }) {
   }
 
   return (
-    <Card title="WYA — Wardrobe Intelligence" color="#10b981" description="Your own WYA wardrobe and AI outfit recommendations.">
-      <button style={buttonStyle('#22c55e')} onClick={browse} disabled={busy}>Browse Wardrobe →</button>
-      <button style={buttonStyle('#22c55e')} onClick={recommend} disabled={busy}>Get Outfit Recommendations →</button>
+    <Card title="WYA — Wardrobe Intelligence" color="var(--ory-wya)" description="Your own WYA wardrobe and AI outfit recommendations.">
+      <button style={buttonStyle('var(--ory-success)')} onClick={browse} disabled={busy}>Browse Wardrobe →</button>
+      <button style={buttonStyle('var(--ory-success)')} onClick={recommend} disabled={busy}>Get Outfit Recommendations →</button>
       {items && (items.length === 0
-        ? <p style={{ color: '#94a3b8' }}>Your WYA wardrobe is empty.</p>
+        ? <p style={{ color: 'var(--ory-muted)' }}>Your WYA wardrobe is empty.</p>
         : (
           <ul style={{ listStyle: 'none', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 10, marginTop: '1rem' }}>
             {items.map((it, i) => (
-              <li key={it.id ?? i} style={{ background: '#0b1220', borderRadius: 8, padding: 10 }}>
+              <li key={it.id ?? i} style={{ background: 'var(--ory-panel)', borderRadius: 8, padding: 10 }}>
                 {it.image_url && <img src={it.image_url} alt={it.name ?? 'garment'} style={{ width: '100%', height: 110, objectFit: 'cover', borderRadius: 6 }} />}
                 <strong>{it.name ?? 'Item'}</strong>
-                <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>{[it.category, it.color].filter(Boolean).join(' · ')}</div>
+                <div style={{ color: 'var(--ory-muted)', fontSize: '0.8rem' }}>{[it.category, it.color].filter(Boolean).join(' · ')}</div>
               </li>
             ))}
           </ul>
@@ -93,12 +93,12 @@ export function TryOnPage({ toast, avatarType, setAvatarType, avatarColors, setA
       .finally(() => setBusy(false))
   }
 
-  const input = { width: '100%', boxSizing: 'border-box', padding: '0.6rem', borderRadius: 8, border: '1px solid #f59e0b', background: '#0f172a', color: '#e0e7ff', marginTop: 8 } as const
+  const input = { width: '100%', boxSizing: 'border-box', padding: '0.6rem', borderRadius: 8, border: '1px solid var(--ory-tryon)', background: 'var(--ory-panel)', color: 'var(--ory-text)', marginTop: 8 } as const
 
   return (
     <>
-      <Card title="TryOn — Virtual Fitting Room" color="#f59e0b" description="Image-based preview: the garment is dressed onto TryOn's stand-in body (not a 3D cloth simulation).">
-        <button style={buttonStyle('#f59e0b')} onClick={() => void loadWardrobe()}>Pick from my WYA wardrobe →</button>
+      <Card title="TryOn — Virtual Fitting Room" color="var(--ory-tryon)" description="Image-based preview: the garment is dressed onto TryOn's stand-in body (not a 3D cloth simulation).">
+        <button style={buttonStyle('var(--ory-tryon)')} onClick={() => void loadWardrobe()}>Pick from my WYA wardrobe →</button>
         {garments.length > 0 && (
           <select aria-label="Garment" style={input} value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)}>
             <option value="">Choose a garment…</option>
@@ -112,7 +112,7 @@ export function TryOnPage({ toast, avatarType, setAvatarType, avatarColors, setA
         <select aria-label="Stand-in body" style={input} value={stand} onChange={e => setStand(e.target.value)}>
           <option value="feminine">Feminine</option><option value="masculine">Masculine</option>
         </select>
-        <button style={buttonStyle('#f59e0b')} onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate Try-On →'}</button>
+        <button style={buttonStyle('var(--ory-tryon)')} onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate Try-On →'}</button>
         {resultUrl && <img src={resultUrl} alt="Generated try-on result" style={{ width: '100%', maxWidth: 420, borderRadius: 10, marginTop: '1rem' }} />}
       </Card>
       <AvatarCustomisation
@@ -139,12 +139,12 @@ export function VelarisPage({ toast }: { toast: Notify }) {
       .finally(() => setBusy(false))
   }
   return (
-    <Card title="VELARIS — Jewellery Boutique" color="#8b5cf6" description="AI-generated jewellery designs and trends.">
-      <button style={buttonStyle('#a855f7')} disabled={busy} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
+    <Card title="VELARIS — Jewellery Boutique" color="var(--ory-velaris)" description="AI-generated jewellery designs and trends.">
+      <button style={buttonStyle('var(--ory-velaris)')} disabled={busy} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
         {busy ? 'Working…' : 'Design Trends →'}
       </button>
       <button
-        style={buttonStyle('#a855f7')}
+        style={buttonStyle('var(--ory-velaris)')}
         disabled={busy}
         onClick={() => void run('Design generation failed', () =>
           api('/api/jewellery/generate-design', { method: 'POST', body: JSON.stringify({ gemstone: 'diamond', metal: 'gold', occasion: 'gift' }) }))}
@@ -290,48 +290,48 @@ export function LunaPage({ toast }: { toast: Notify }) {
 
   const memoryList = memories.map(m => (
     <article key={m.memory_id} style={{
-      display: 'flex', alignItems: 'center', gap: 8, background: '#0b1220',
-      borderRadius: 8, padding: '6px 10px', marginBottom: 6, fontSize: '0.75rem', color: '#e0e7ff',
+      display: 'flex', alignItems: 'center', gap: 8, background: 'var(--ory-panel)',
+      borderRadius: 8, padding: '6px 10px', marginBottom: 6, fontSize: '0.75rem', color: 'var(--ory-text)',
     }}>
-      <span style={{ color: '#94a3b8', fontSize: '0.65rem', textTransform: 'uppercase' }}>{m.category}</span>
+      <span style={{ color: 'var(--ory-muted)', fontSize: '0.65rem', textTransform: 'uppercase' }}>{m.category}</span>
       <span style={{ flex: 1 }}>{m.content}</span>
-      {m.approved ? <span style={{ color: '#22c55e', fontSize: '0.65rem' }}>approved</span> : null}
+      {m.approved ? <span style={{ color: 'var(--ory-success)', fontSize: '0.65rem' }}>approved</span> : null}
       <button type="button" onClick={() => removeMemory(m.memory_id)} style={{
-        background: 'transparent', border: '1px solid #334155', color: '#94a3b8',
+        background: 'transparent', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-muted)',
         borderRadius: 4, padding: '2px 8px', cursor: 'pointer', fontSize: '0.65rem',
       }}>Remove</button>
     </article>
   ))
 
   return (
-    <Card title="luna-stylist — AI Fashion Chatbot" color="#ec4899" description="Chat with Luna for style advice and outfit suggestions.">
-      <p role="status" style={{ color: '#f9a8d4', marginBottom: '0.75rem' }}>Source: {sourceLabel}</p>
+    <Card title="luna-stylist — AI Fashion Chatbot" color="var(--ory-luna)" description="Chat with Luna for style advice and outfit suggestions.">
+      <p role="status" style={{ color: 'var(--ory-luna)', marginBottom: '0.75rem' }}>Source: {sourceLabel}</p>
       <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '0.75rem' }}>
         <input
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && !busy && ask()}
           aria-label="Message for Luna"
-          style={{ flex: 1, padding: '0.7rem', borderRadius: 8, border: '1px solid #ec4899', background: '#0f172a', color: '#e0e7ff' }}
+          style={{ flex: 1, padding: '0.7rem', borderRadius: 8, border: '1px solid var(--ory-luna)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
         />
         <select
           aria-label="Luna intent"
           value={intent}
           onChange={e => setIntent(e.target.value)}
-          style={{ borderRadius: 8, border: '1px solid #ec4899', background: '#0f172a', color: '#e0e7ff' }}
+          style={{ borderRadius: 8, border: '1px solid var(--ory-luna)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
         >
           {(capabilities?.intents ?? ['outfit-help', 'gap-analysis']).map(value => (
             <option key={value} value={value}>{value}</option>
           ))}
         </select>
-        <button style={buttonStyle('#ec4899')} onClick={ask} disabled={busy}>
+        <button style={buttonStyle('var(--ory-luna)')} onClick={ask} disabled={busy}>
           {busy ? 'Thinking…' : 'Ask Luna →'}
         </button>
       </div>
       {lastIntent && (
         <div role="status" aria-label="Luna intent" style={{
-          background: '#0b1220', border: '1px solid #334155', borderRadius: 8, padding: '6px 10px',
-          marginBottom: '0.75rem', fontSize: '0.7rem', color: '#94a3b8',
+          background: 'var(--ory-panel)', border: '1px solid var(--ory-line-strong)', borderRadius: 8, padding: '6px 10px',
+          marginBottom: '0.75rem', fontSize: '0.7rem', color: 'var(--ory-muted)',
         }}>
           <strong>Intent:</strong> {lastIntent.resolved} &middot;
           <strong>detected:</strong> {lastIntent.detected} &middot;
@@ -341,22 +341,22 @@ export function LunaPage({ toast }: { toast: Notify }) {
       )}
       {lastContext != null && (
         <details style={{
-          background: '#0b1220', border: '1px solid #334155', borderRadius: 8, padding: '6px 10px',
-          marginBottom: '0.75rem', fontSize: '0.7rem', color: '#94a3b8',
+          background: 'var(--ory-panel)', border: '1px solid var(--ory-line-strong)', borderRadius: 8, padding: '6px 10px',
+          marginBottom: '0.75rem', fontSize: '0.7rem', color: 'var(--ory-muted)',
         }}>
-          <summary style={{ color: '#e0e7ff', cursor: 'pointer' }}>Context snapshot (authenticated)</summary>
+          <summary style={{ color: 'var(--ory-text)', cursor: 'pointer' }}>Context snapshot (authenticated)</summary>
           <pre style={{ marginTop: '0.5rem', whiteSpace: 'pre-wrap', fontSize: '0.65rem' }}>{JSON.stringify(lastContext, null, 2).slice(0, 3000)}</pre>
         </details>
       )}
       {lastMemory && lastMemory.enabled && lastMemory.memories && lastMemory.memories.length > 0 && (
-        <div style={{ marginBottom: '0.75rem', fontSize: '0.7rem', color: '#94a3b8' }}>
+        <div style={{ marginBottom: '0.75rem', fontSize: '0.7rem', color: 'var(--ory-muted)' }}>
           <strong>Relevant memory:</strong>{' '}
           {lastMemory.memories.slice(0, 3).map((m: unknown, i: number) => <span key={i}>{String((m as { content?: unknown }).content)}${i < 2 ? '; ' : ''}</span>)}
         </div>
       )}
       <div role="log" aria-label="Luna conversation">
         {turns.map(turn => (
-          <article key={turn.id} style={{ marginTop: '0.75rem', color: turn.role === 'error' ? '#fca5a5' : '#e0e7ff' }}>
+          <article key={turn.id} style={{ marginTop: '0.75rem', color: turn.role === 'error' ? 'var(--ory-danger)' : 'var(--ory-text)' }}>
             <strong>{turn.role === 'user' ? 'You' : turn.role === 'error' ? 'Error' : `Luna · ${turn.source ?? 'Unknown source'}`}</strong>
             <p style={{ margin: '0.25rem 0', whiteSpace: 'pre-wrap' }}>{turn.text}</p>
             {turn.details && <pre style={pre}>{turn.details}</pre>}
@@ -364,48 +364,48 @@ export function LunaPage({ toast }: { toast: Notify }) {
         ))}
       </div>
 
-      <section style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #334155' }}>
-        <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: '#e0e7ff' }}>Personal memory</h3>
-        {memoryOptOut == null ? <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>Loading memory setting…</p> : (
+      <section style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--ory-line-strong)' }}>
+        <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: 'var(--ory-text)' }}>Personal memory</h3>
+        {memoryOptOut == null ? <p style={{ fontSize: '0.7rem', color: 'var(--ory-muted)' }}>Loading memory setting…</p> : (
           <>
-            <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginBottom: '0.5rem' }}>
+            <p style={{ fontSize: '0.75rem', color: 'var(--ory-muted)', marginBottom: '0.5rem' }}>
               Personal memory is {memoryOptOut.memory_enabled ? 'enabled' : 'disabled'}.
             </p>
             <button type="button" onClick={toggleOptOut} disabled={memoryBusy}
-              style={{ background: memoryOptOut.memory_enabled ? '#ef4444' : '#22c55e', border: 'none',
+              style={{ background: memoryOptOut.memory_enabled ? 'var(--ory-danger)' : 'var(--ory-success)', border: 'none',
                 color: '#fff', borderRadius: 6, padding: '4px 10px', cursor: 'pointer', fontSize: '0.7rem' }}>
               {memoryBusy ? 'Updating…' : (memoryOptOut.memory_enabled ? 'Disable memory' : 'Enable memory')}
             </button>
             &nbsp;
             <button type="button" onClick={addMemory} disabled={memoryBusy}
-              style={buttonStyle('#3b82f6')}>Add memory →</button>
+              style={buttonStyle('var(--ory-gold)')}>Add memory →</button>
             {memories.length > 0 && (
               <div style={{ marginTop: '0.5rem' }}>{memoryList}</div>
             )}
             {memories.length === 0 && memoryOptOut.memory_enabled && (
-              <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>No memories yet. Add one above.</p>
+              <p style={{ fontSize: '0.7rem', color: 'var(--ory-muted)' }}>No memories yet. Add one above.</p>
             )}
           </>
         )}
       </section>
 
-      <section style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid #334155' }}>
-        <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: '#e0e7ff' }}>Proactive suggestions</h3>
+      <section style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--ory-line-strong)' }}>
+        <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.85rem', color: 'var(--ory-text)' }}>Proactive suggestions</h3>
         {suggestions.length === 0 ? (
-          <p style={{ fontSize: '0.7rem', color: '#94a3b8' }}>No proactive suggestions right now.</p>
+          <p style={{ fontSize: '0.7rem', color: 'var(--ory-muted)' }}>No proactive suggestions right now.</p>
         ) : (
           suggestions.map(s => (
             <article key={`${s.category}-${s.title}`} style={{
-              display: 'flex', alignItems: 'start', gap: 8, background: '#0b1220',
-              borderRadius: 8, padding: '8px 10px', marginBottom: 6, fontSize: '0.75rem', color: '#e0e7ff',
+              display: 'flex', alignItems: 'start', gap: 8, background: 'var(--ory-panel)',
+              borderRadius: 8, padding: '8px 10px', marginBottom: 6, fontSize: '0.75rem', color: 'var(--ory-text)',
             }}>
               <div style={{ flex: 1 }}>
-                <strong style={{ color: '#f59e0b' }}>{s.category}</strong> &middot;
+                <strong style={{ color: 'var(--ory-tryon)' }}>{s.category}</strong> &middot;
                 <strong>{s.title}</strong>
-                <p style={{ margin: '0.25rem 0', color: '#cbd5e1' }}>{s.body}</p>
+                <p style={{ margin: '0.25rem 0', color: 'var(--ory-text)' }}>{s.body}</p>
               </div>
               <button type="button" onClick={() => dismissSuggestion(s.category)} style={{
-                background: 'transparent', border: '1px solid #334155', color: '#94a3b8',
+                background: 'transparent', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-muted)',
                 borderRadius: 4, padding: '4px 8px', cursor: 'pointer', fontSize: '0.65rem',
               }}>Dismiss</button>
             </article>

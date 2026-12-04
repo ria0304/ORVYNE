@@ -138,44 +138,44 @@ export function AvatarStudio({
 
   return (
     <div className="ory-split">
-      <Card title="Avatar Studio" color="#8b5cf6" description="Upload a photograph, generate a genuine 3D humanoid, then confirm it for the whole world.">
+      <Card title="Avatar Studio" color="var(--ory-velaris)" description="Upload a photograph, generate a genuine 3D humanoid, then confirm it for the whole world.">
         <label htmlFor="avatar-studio-photo" style={{ display: 'block', marginBottom: '0.4rem' }}>Full-body photograph</label>
         <input
           id="avatar-studio-photo"
           type="file"
           accept="image/png,image/jpeg,image/webp"
           onChange={onPhoto}
-          style={{ width: '100%', color: '#94a3b8', marginBottom: '0.75rem' }}
+          style={{ width: '100%', color: 'var(--ory-muted)', marginBottom: '0.75rem' }}
         />
-        {photo && <img src={photo} alt="Uploaded avatar reference" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 10, border: '1px solid #334155' }} />}
-        {error && <p role="alert" style={{ color: '#fca5a5' }}>{error}</p>}
+        {photo && <img src={photo} alt="Uploaded avatar reference" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 10, border: '1px solid var(--ory-line-strong)' }} />}
+        {error && <p role="alert" style={{ color: 'var(--ory-danger)' }}>{error}</p>}
         <div style={{ display: 'flex', gap: 8, marginTop: '0.85rem', flexWrap: 'wrap' }}>
-          <button style={buttonStyle('#8b5cf6')} onClick={() => void generate()} disabled={status === 'generating' || !photo}>
+          <button style={buttonStyle('var(--ory-velaris)')} onClick={() => void generate()} disabled={status === 'generating' || !photo}>
             {status === 'generating' ? 'Generating 3D mesh…' : spec ? 'Regenerate avatar' : 'Generate 3D avatar'}
           </button>
-          <button style={buttonStyle('#334155')} onClick={() => void saveReference()} disabled={!photo}>Store photo privately</button>
+          <button style={buttonStyle('var(--ory-line-strong)')} onClick={() => void saveReference()} disabled={!photo}>Store photo privately</button>
         </div>
         {status === 'generating' && (
-          <p role="status" style={{ color: '#c4b5fd' }}>
+          <p role="status" style={{ color: 'var(--ory-velaris)' }}>
             Analysing silhouette, skin, hair and clothing colours, then building a rigged humanoid mesh…
           </p>
         )}
         {spec && (
           <div style={{ marginTop: '1rem' }}>
-            <p style={{ margin: '0 0 0.4rem', color: '#cbd5e1' }}>
+            <p style={{ margin: '0 0 0.4rem', color: 'var(--ory-text)' }}>
               Method: <strong>{spec.method}</strong> · format <strong>{spec.model_format}</strong>
               {spec.fingerprint ? ` · ${spec.fingerprint}` : ''}
             </p>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {swatches.map(([label, value]) => (
-                <span key={label} title={value} style={{ width: 54, textAlign: 'center', fontSize: '0.7rem', color: '#94a3b8' }}>
-                  <span style={{ display: 'block', height: 28, borderRadius: 6, background: value, border: '1px solid #475569' }} />
+                <span key={label} title={value} style={{ width: 54, textAlign: 'center', fontSize: '0.7rem', color: 'var(--ory-muted)' }}>
+                  <span style={{ display: 'block', height: 28, borderRadius: 6, background: value, border: '1px solid var(--ory-dim)' }} />
                   {label}
                 </span>
               ))}
             </div>
             {spec.limitations.length > 0 && (
-              <details style={{ marginTop: '0.75rem', color: '#94a3b8', fontSize: '0.82rem' }}>
+              <details style={{ marginTop: '0.75rem', color: 'var(--ory-muted)', fontSize: '0.82rem' }}>
                 <summary style={{ cursor: 'pointer' }}>Honest limitations</summary>
                 <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
                   {spec.limitations.map(item => <li key={item}>{item}</li>)}
@@ -185,9 +185,9 @@ export function AvatarStudio({
           </div>
         )}
       </Card>
-      <Card title="Your 3D avatar" color="#22c55e" description="This is the same mesh used in your home, the street, WYA, TryOn and the jewellery boutique.">
+      <Card title="Your 3D avatar" color="var(--ory-success)" description="This is the same mesh used in your home, the street, WYA, TryOn and the jewellery boutique.">
         <AvatarPreview avatarProps={avatarProps} avatarOutfit={avatarOutfit} height={360} />
-        <p style={{ color: '#64748b', fontSize: '0.8rem', marginBottom: 0 }}>
+        <p style={{ color: 'var(--ory-dim)', fontSize: '0.8rem', marginBottom: 0 }}>
           {spec
             ? 'Photo-derived parametric mesh. Unseen sides are plausible geometry, not a biometric reconstruction.'
             : 'Generate from a photograph to replace the default stylised humanoid.'}

@@ -1229,42 +1229,42 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }}
       />
       {webglError && (
-        <div role="alert" aria-label="3D preview status" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, borderRadius: 8, background: 'rgba(15,23,42,0.94)', border: '1px solid #f87171', color: '#fecaca', textAlign: 'center' }}>
+        <div role="alert" aria-label="3D preview status" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-danger)', color: 'var(--ory-danger)', textAlign: 'center' }}>
           {webglError}
         </div>
       )}
       {meshStatus === 'loading' && (
-        <div role="status" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.88)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.8rem', pointerEvents: 'none' }}>
+        <div role="status" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', color: 'var(--ory-text)', fontSize: '0.8rem', pointerEvents: 'none' }}>
           Loading 3D jewellery…
         </div>
       )}
       {meshStatus === 'error' && (
-        <div role="alert" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(69,10,10,0.9)', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.8rem', pointerEvents: 'none' }}>
+        <div role="alert" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(226,144,143,0.14)', border: '1px solid var(--ory-danger)', color: 'var(--ory-danger)', fontSize: '0.8rem', pointerEvents: 'none' }}>
           3D jewellery preview unavailable
         </div>
       )}
       {props.placementMode && (
-        <div role="status" aria-label="Building preview" style={{ position: 'absolute', top: 12, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.88)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.75rem', pointerEvents: 'none' }}>
+        <div role="status" aria-label="Building preview" style={{ position: 'absolute', top: 12, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
           {props.placementMode.kind === 'move' ? 'Moving' : 'Placing'} {props.placementMode.type} · R rotate · F confirm · Esc cancel
         </div>
       )}
       {props.mode === 'walk' && !props.paused && !props.uiOpen && !inVR && !pointerLocked && (
-        <div role="status" aria-label="Look controls" style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 999, background: 'rgba(15,23,42,0.85)', border: '1px solid #334155', color: '#cbd5e1', fontSize: '0.75rem', pointerEvents: 'none' }}>
+        <div role="status" aria-label="Look controls" style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 999, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
           Click to look around · Esc releases the cursor
         </div>
       )}
       {props.mode === 'walk' && props.perspective === 'first' && pointerLocked && !props.paused && !props.uiOpen && !inVR && (
-        <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '50%', width: 8, height: 8, transform: 'translate(-50%, -50%)', borderRadius: '50%', border: '1px solid #e0e7ff', boxShadow: '0 0 0 1px rgba(15,23,42,0.9), 0 0 8px rgba(96,165,250,0.8)', pointerEvents: 'none' }} />
+        <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '50%', width: 8, height: 8, transform: 'translate(-50%, -50%)', borderRadius: '50%', border: '1px solid var(--ory-text)', boxShadow: '0 0 0 1px var(--ory-glass-strong), 0 0 8px rgba(216,185,138,0.8)', pointerEvents: 'none' }} />
       )}
       {vrSupported && (
-        <div role="status" aria-label="VR status" aria-live="polite" style={{ position: 'absolute', top: 12, right: 12, padding: '0.3rem 0.7rem', borderRadius: 8, background: 'rgba(15,23,42,0.85)', border: '1px solid #334155', color: '#cbd5e1', fontSize: '0.72rem', pointerEvents: 'none' }}>
+        <div role="status" aria-label="VR status" aria-live="polite" style={{ position: 'absolute', top: 12, right: 12, padding: '0.3rem 0.7rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-text)', fontSize: '0.72rem', pointerEvents: 'none' }}>
           VR {inVR ? 'active' : 'not active'}
         </div>
       )}
       {vrStatus === 'error' && (
-        <div role="alert" aria-label="VR error" style={{ position: 'absolute', right: 12, bottom: 56, maxWidth: 320, padding: '0.5rem 0.7rem', borderRadius: 8, background: 'rgba(69,10,10,0.92)', border: '1px solid #f87171', color: '#fecaca', fontSize: '0.75rem' }}>
+        <div role="alert" aria-label="VR error" style={{ position: 'absolute', right: 12, bottom: 56, maxWidth: 320, padding: '0.5rem 0.7rem', borderRadius: 8, background: 'rgba(226,144,143,0.14)', border: '1px solid var(--ory-danger)', color: 'var(--ory-danger)', fontSize: '0.75rem' }}>
           {vrError}
-          <button type="button" onClick={() => void enterVR()} aria-label="Retry VR" style={{ marginLeft: 8, padding: '0.2rem 0.5rem', borderRadius: 6, border: '1px solid #f87171', background: 'rgba(127,29,29,0.8)', color: '#fff', cursor: 'pointer' }}>
+          <button type="button" onClick={() => void enterVR()} aria-label="Retry VR" style={{ marginLeft: 8, padding: '0.2rem 0.5rem', borderRadius: 6, border: '1px solid var(--ory-danger)', background: 'rgba(226,144,143,0.18)', color: 'var(--ory-ivory)', cursor: 'pointer' }}>
             Retry
           </button>
         </div>
@@ -1276,7 +1276,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
           aria-busy={vrStatus === 'starting'}
           aria-label="Enter VR"
           className={props.fill ? 'ory-vr-fab' : undefined}
-          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: vrStatus === 'starting' ? 'wait' : 'pointer', opacity: vrStatus === 'starting' ? 0.7 : 1 }}
+          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid var(--ory-gold)', background: 'rgba(216,185,138,0.22)', color: 'var(--ory-ivory)', fontWeight: 600, cursor: vrStatus === 'starting' ? 'wait' : 'pointer', opacity: vrStatus === 'starting' ? 0.7 : 1 }}
         >
           {vrStatus === 'starting' ? 'Starting VR…' : 'Enter VR'}
         </button>
@@ -1286,7 +1286,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
           onClick={() => void rendererRef.current?.xr.getSession()?.end().catch(() => undefined)}
           aria-label="Exit VR"
           className={props.fill ? 'ory-vr-fab' : undefined}
-          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid #a78bfa', background: 'rgba(76,29,149,0.85)', color: '#fff', fontWeight: 600, cursor: 'pointer' }}
+          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid var(--ory-gold)', background: 'rgba(216,185,138,0.22)', color: 'var(--ory-ivory)', fontWeight: 600, cursor: 'pointer' }}
         >
           Exit VR
         </button>

@@ -15,13 +15,13 @@ export interface WardrobeWorkspaceProps {
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
-const messageStyle: CSSProperties = { margin: 0, color: '#cbd5e1' }
+const messageStyle: CSSProperties = { margin: 0, color: 'var(--ory-text)' }
 const errorStyle: CSSProperties = {
   padding: '0.6rem',
   border: '1px solid rgba(248, 113, 113, 0.6)',
   borderRadius: 8,
   background: 'rgba(127, 29, 29, 0.2)',
-  color: '#fecaca',
+  color: 'var(--ory-danger)',
 }
 const retryStyle: CSSProperties = {
   marginTop: 8,
@@ -29,7 +29,7 @@ const retryStyle: CSSProperties = {
   border: '1px solid rgba(248, 113, 113, 0.7)',
   borderRadius: 8,
   background: 'rgba(127, 29, 29, 0.35)',
-  color: '#fee2e2',
+  color: 'var(--ory-danger)',
   cursor: 'pointer',
 }
 const listStyle: CSSProperties = { display: 'grid', gap: 6, margin: 0, padding: 0, listStyle: 'none' }
@@ -41,13 +41,13 @@ const itemStyle = (selected: boolean): CSSProperties => ({
   width: '100%',
   padding: '0.55rem 0.65rem',
   textAlign: 'left',
-  border: `1px solid ${selected ? '#60a5fa' : 'rgba(148, 163, 184, 0.35)'}`,
+  border: `1px solid ${selected ? 'var(--ory-gold)' : 'rgba(148, 163, 184, 0.35)'}`,
   borderRadius: 8,
-  background: selected ? 'rgba(59, 130, 246, 0.18)' : 'rgba(255, 255, 255, 0.04)',
-  color: '#e5e7eb',
+  background: selected ? 'rgba(216, 185, 138, 0.18)' : 'rgba(255, 255, 255, 0.04)',
+  color: 'var(--ory-text)',
   cursor: 'pointer',
 })
-const metaStyle: CSSProperties = { color: '#94a3b8', fontSize: '0.8rem' }
+const metaStyle: CSSProperties = { color: 'var(--ory-muted)', fontSize: '0.8rem' }
 const detailStyle: CSSProperties = {
   marginTop: 4,
   padding: '0.6rem',
@@ -60,7 +60,7 @@ const actionStyle = (enabled: boolean): CSSProperties => ({
   border: `1px solid ${enabled ? 'rgba(96, 165, 250, 0.8)' : 'rgba(148, 163, 184, 0.35)'}`,
   borderRadius: 8,
   background: enabled ? 'rgba(59, 130, 246, 0.25)' : 'rgba(148, 163, 184, 0.12)',
-  color: enabled ? '#bfdbfe' : '#94a3b8',
+  color: enabled ? 'var(--ory-wya)' : 'var(--ory-muted)',
   cursor: enabled ? 'pointer' : 'not-allowed',
 })
 
@@ -96,7 +96,7 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
 
       {!loading && !error && !!items?.length && (
         <>
-          <p style={{ ...messageStyle, color: '#94a3b8' }}>
+          <p style={{ ...messageStyle, color: 'var(--ory-muted)' }}>
             {items.length} garment{items.length === 1 ? '' : 's'} from WYA · select one to show it in the wardrobe
           </p>
           <div role="list" aria-label="WYA garments" style={listStyle}>

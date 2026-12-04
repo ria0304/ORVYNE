@@ -61,14 +61,14 @@ export interface VelarisWorkspaceProps {
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
 const gridStyle: CSSProperties = { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }
-const messageStyle: CSSProperties = { margin: 0, color: '#cbd5e1' }
-const hintStyle: CSSProperties = { margin: 0, color: '#94a3b8', fontSize: '0.8rem' }
+const messageStyle: CSSProperties = { margin: 0, color: 'var(--ory-text)' }
+const hintStyle: CSSProperties = { margin: 0, color: 'var(--ory-muted)', fontSize: '0.8rem' }
 const errorStyle: CSSProperties = {
   padding: '0.6rem',
   border: '1px solid rgba(248, 113, 113, 0.6)',
   borderRadius: 8,
   background: 'rgba(127, 29, 29, 0.2)',
-  color: '#fecaca',
+  color: 'var(--ory-danger)',
 }
 const retryStyle: CSSProperties = {
   marginTop: 8,
@@ -76,7 +76,7 @@ const retryStyle: CSSProperties = {
   border: '1px solid rgba(248, 113, 113, 0.7)',
   borderRadius: 8,
   background: 'rgba(127, 29, 29, 0.35)',
-  color: '#fee2e2',
+  color: 'var(--ory-danger)',
   cursor: 'pointer',
 }
 const panelStyle: CSSProperties = {
@@ -90,17 +90,17 @@ const actionStyle = (enabled: boolean): CSSProperties => ({
   border: `1px solid ${enabled ? 'rgba(192, 132, 252, 0.8)' : 'rgba(148, 163, 184, 0.35)'}`,
   borderRadius: 8,
   background: enabled ? 'rgba(168, 85, 247, 0.25)' : 'rgba(148, 163, 184, 0.12)',
-  color: enabled ? '#e9d5ff' : '#94a3b8',
+  color: enabled ? 'var(--ory-velaris)' : 'var(--ory-muted)',
   cursor: enabled ? 'pointer' : 'not-allowed',
 })
-const labelStyle: CSSProperties = { display: 'grid', gap: 4, fontSize: '0.8rem', color: '#c4b5fd' }
+const labelStyle: CSSProperties = { display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }
 const inputStyle: CSSProperties = {
   width: '100%',
   padding: '0.35rem 0.5rem',
   border: '1px solid rgba(148, 163, 184, 0.45)',
   borderRadius: 6,
-  background: '#0f172a',
-  color: '#e5e7eb',
+  background: 'var(--ory-panel)',
+  color: 'var(--ory-text)',
 }
 const listStyle: CSSProperties = { display: 'grid', gap: 4, margin: 0, padding: 0, listStyle: 'none' }
 
@@ -210,7 +210,7 @@ export function VelarisWorkspace({
       )}
       {!trendsLoading && !trendsError && !!trends?.length && (
         <div style={panelStyle}>
-          <p style={{ ...hintStyle, color: '#c4b5fd' }}>Current VELARIS trends</p>
+          <p style={{ ...hintStyle, color: 'var(--ory-velaris)' }}>Current VELARIS trends</p>
           <ul aria-label="VELARIS design trends" style={listStyle}>
             {trends.map(trend => <li key={trend} style={messageStyle}>{trend}</li>)}
           </ul>

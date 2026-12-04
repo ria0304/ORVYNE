@@ -1416,10 +1416,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           const starter = await api<{ ready_for_3d?: boolean; geometry?: any; assignment?: HomeAssignment }>('/api/home/starter')
           if (stale()) return
           if (starter?.assignment) setHomeAssignment(starter.assignment)
+          if (starter?.ready_for_3d) setHomeConfig('starter')
           const built = starter?.ready_for_3d ? createHomeFromGeometry(starter.geometry) : null
           if (built) {
             installHome(built.group, SceneType.GEOMETRY_DERIVED, built.rooms, built.colliders, built.portals)
-            setHomeConfig('starter')
             await restorePosition()
             const saved = await restoreFurniture()
             if (stale()) { disposeFurniture(saved); return }
@@ -2370,21 +2370,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [rooms, portals])
   const nextRoomId = nextRoomToExplore(roomGraph, currentRoom ?? null, visitedRooms)
   const lookSensitivity = 0.0022 * hud.settings.sensitivity
-  const small = { color: '#a49f96', fontSize: '0.8rem' } as const
+  const small = { color: 'var(--ory-muted)', fontSize: '0.8rem' } as const
   const chip = (active: boolean) => ({
     padding: '0.4rem 0.9rem', borderRadius: 999, border: '1px solid rgba(244,239,230,0.16)',
     background: active ? 'rgba(201,169,110,0.26)' : 'rgba(244,239,230,0.06)',
-    color: '#f4efe6', cursor: 'pointer', backdropFilter: 'blur(10px)',
+    color: 'var(--ory-ivory)', cursor: 'pointer', backdropFilter: 'blur(10px)',
   })
 
   return (
-    <div className="ory-world" data-mode={mode}>
+    <div className="ory-world" data-mode={mode} data-drawer={homeDrawerOpen}>
       <div className="ory-world-stage">
         <div className="ory-world-status" role="group" aria-label="World status">
           Scene: {sceneType.replace('_', ' ')} · {rooms.length} rooms ·{' '}
           <span role="status" aria-label="Furniture count">{userFurnitureCount} placed by you</span>
           {homeConfig !== 'none' && (
-            <span style={{ marginLeft: '1rem', color: '#8f8a80' }}>
+            <span style={{ marginLeft: '1rem', color: 'var(--ory-dim)' }}>
               {homeConfig === 'generated' ? 'Home generated from your floor plan' : homeConfig === 'starter' ? `Starter home · ${homeAssignment?.address ?? 'Orvyne Lane'} (upload a floor plan to personalise)` : homeConfig === 'empty' ? 'No floor plan yet: upload one' : homeConfig === 'error' ? 'Home error' : 'Home loading'}
             </span>
           )}
@@ -2404,8 +2404,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             How long is the longest wall in your plan, in metres?
           </label>
           <input id="scale-length" inputMode="decimal" value={scaleLength} onChange={e => setScaleLength(e.target.value)}
-            style={{ padding: '0.5rem', borderRadius: 6, border: '1px solid #3b82f6', background: '#0f172a', color: '#e0e7ff', marginRight: 8 }} />
-          <button style={{ padding: '0.5rem 1rem', borderRadius: 6, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.3)', color: '#fff', cursor: 'pointer' }} onClick={applyScale}>
+            style={{ padding: '0.5rem', borderRadius: 6, border: '1px solid var(--ory-gold)', background: 'var(--ory-panel)', color: 'var(--ory-text)', marginRight: 8 }} />
+          <button style={{ padding: '0.5rem 1rem', borderRadius: 6, border: '1px solid var(--ory-gold)', background: 'rgba(216,185,138,0.28)', color: 'var(--ory-ivory)', cursor: 'pointer' }} onClick={applyScale}>
             Set scale
           </button>
         </div>
@@ -2431,7 +2431,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           value={weather}
           onChange={e => changeWeather(e.target.value as Weather)}
           aria-label="Weather"
-          style={{ padding: '0.35rem', background: '#0f172a', color: '#e0e7ff', border: '1px solid #3b82f6', borderRadius: 6 }}
+          style={{ padding: '0.35rem', background: 'var(--ory-panel)', color: 'var(--ory-text)', border: '1px solid var(--ory-gold)', borderRadius: 6 }}
         >
           <option value="clear">Clear</option>
           <option value="cloudy">Cloudy</option>
@@ -2442,7 +2442,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
       <div className="ory-world-canvas">
         {loading && !model ? (
-          <p style={{ color: '#8f8a80' }}>Loading…</p>
+          <p style={{ color: 'var(--ory-dim)' }}>Loading…</p>
         ) : (
           <ThreeViewer
             model={model}
@@ -2512,12 +2512,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           />
         )}
         {placementMode && placementStatus && (
-          <div role="status" aria-label="Placement status" style={{ position: 'absolute', top: 48, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.9)', border: '1px solid #3b82f6', color: '#e0e7ff', fontSize: '0.75rem', pointerEvents: 'none' }}>
+          <div role="status" aria-label="Placement status" style={{ position: 'absolute', top: 48, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
             {placementStatus}
           </div>
         )}
         {craftingMessage && (
-          <div role="status" aria-label="Crafting status" style={{ position: 'absolute', top: 48, right: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(15,23,42,0.9)', border: '1px solid #22c55e', color: '#dcfce7', fontSize: '0.75rem', pointerEvents: 'none' }}>
+          <div role="status" aria-label="Crafting status" style={{ position: 'absolute', top: 48, right: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-success)', color: 'var(--ory-success)', fontSize: '0.75rem', pointerEvents: 'none' }}>
             {craftingMessage}
           </div>
         )}
@@ -2820,23 +2820,23 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               />
             )}
 
-      {error && <p style={{ color: '#f87171' }}>{error}</p>}
-      {furnitureNote && <p style={{ color: '#fbbf24' }} role="note">{furnitureNote}</p>}
-      {worldNote && <p style={{ color: '#fbbf24' }} role="note">{worldNote}</p>}
-      {wardrobeNote && <p style={{ color: '#fbbf24' }} role="note">{wardrobeNote}</p>}
+      {error && <p style={{ color: 'var(--ory-danger)' }}>{error}</p>}
+      {furnitureNote && <p style={{ color: 'var(--ory-warn)' }} role="note">{furnitureNote}</p>}
+      {worldNote && <p style={{ color: 'var(--ory-warn)' }} role="note">{worldNote}</p>}
+      {wardrobeNote && <p style={{ color: 'var(--ory-warn)' }} role="note">{wardrobeNote}</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginTop: 6 }}>
         <button style={chip(false)} onClick={() => void syncWardrobe3d()} aria-label="Sync WYA garments into 3D wardrobe">
           Sync 3D wardrobe (WYA)
         </button>
-        {representationNote && <small style={{ color: '#94a3b8' }}>{representationNote}</small>}
+        {representationNote && <small style={{ color: 'var(--ory-muted)' }}>{representationNote}</small>}
       </div>
       {wardrobeItems && (
-        <section aria-label="Wardrobe" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid #475569', borderRadius: 8 }}>
+        <section aria-label="Wardrobe" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid var(--ory-dim)', borderRadius: 8 }}>
           <strong>
             Wardrobe: {wardrobeItems.length} items ({wardrobeItems.filter(i => isHanging(garmentKind(i.category))).length} hanging,{' '}
             {wardrobeItems.filter(i => !isHanging(garmentKind(i.category))).length} on the shelf)
           </strong>
-          {wardrobeItems.length === 0 && <p style={{ color: '#94a3b8' }}>Your WYA wardrobe is empty. Add garments in WYA and they will hang here.</p>}
+          {wardrobeItems.length === 0 && <p style={{ color: 'var(--ory-muted)' }}>Your WYA wardrobe is empty. Add garments in WYA and they will hang here.</p>}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
             {wardrobeItems.map(it => (
               <button key={it.item_id} onClick={() => selectGarment(selectedGarmentId === it.item_id ? null : it.item_id)}
@@ -2846,14 +2846,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             ))}
           </div>
           {selectedGarment && (
-            <div role="region" aria-label="Selected garment" style={{ marginTop: 10, padding: 10, background: '#0b1220', borderRadius: 8 }}>
+            <div role="region" aria-label="Selected garment" style={{ marginTop: 10, padding: 10, background: 'var(--ory-panel)', borderRadius: 8 }}>
               <strong>{selectedGarment.name ?? 'Item'}</strong>
-              <div style={{ color: '#94a3b8', fontSize: '0.85rem' }}>
+              <div style={{ color: 'var(--ory-muted)', fontSize: '0.85rem' }}>
                 {[selectedGarment.category, selectedGarment.color, selectedGarment.fabric, selectedGarment.brand].filter(Boolean).join(' · ')}
                 {typeof selectedGarment.wear_count === 'number' ? ` · worn ${selectedGarment.wear_count}×` : ''}
               </div>
               {selectedGarment.representation && (
-                <div style={{ color: '#93c5fd', fontSize: '0.8rem', marginTop: 4 }}>
+                <div style={{ color: 'var(--ory-info)', fontSize: '0.8rem', marginTop: 4 }}>
                   3D: {selectedGarment.representation.fidelity_label}
                   {selectedGarment.representation.model_url ? ' · GLB available' : ' · procedural approximation'}
                   {selectedGarment.representation.physically_accurate_fit ? '' : ' · fit is approximate'}
@@ -2874,7 +2874,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           )}
         </section>
       )}
-      <section aria-label="Saved looks" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid #475569', borderRadius: 8 }}>
+      <section aria-label="Saved looks" style={{ margin: '0.75rem 0', padding: '0.75rem', border: '1px solid var(--ory-dim)', borderRadius: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <strong>Saved looks</strong>
           <button aria-label="Refresh saved looks" style={chip(false)} onClick={() => void loadSavedLooks()}>Refresh</button>
@@ -2886,7 +2886,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             disabled={!selectedGarment}
             onChange={e => setLookName(e.target.value)}
             placeholder={selectedGarment ? `${selectedGarment.name ?? 'WYA'} look` : 'Select a garment first'}
-            style={{ padding: '0.35rem 0.6rem', borderRadius: 6, border: '1px solid #475569', background: '#0f172a', color: '#e0e7ff' }}
+            style={{ padding: '0.35rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-dim)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
           />
           <button
             style={{ ...chip(!!selectedGarment), opacity: selectedGarment ? 1 : 0.5, cursor: selectedGarment ? 'pointer' : 'not-allowed' }}
@@ -2898,21 +2898,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         </div>
         {!selectedGarment && <small style={{ ...small, display: 'block', marginTop: 6 }}>Select a garment to save a look.</small>}
         {savedLooksLoading && <p role="status" aria-label="Saved looks status" style={small}>Loading saved looks…</p>}
-        {savedLooksNote && <p role="note" style={{ color: '#fbbf24' }}>{savedLooksNote}</p>}
+        {savedLooksNote && <p role="note" style={{ color: 'var(--ory-warn)' }}>{savedLooksNote}</p>}
         {!savedLooksLoading && savedLooks && savedLooks.length === 0 && (
-          <p style={{ color: '#94a3b8' }}>No saved looks yet. Save the current garment, scan, preview and jewellery as one look.</p>
+          <p style={{ color: 'var(--ory-muted)' }}>No saved looks yet. Save the current garment, scan, preview and jewellery as one look.</p>
         )}
         {savedLooks?.map(look => (
           <div
             key={`${look.look_id}-${look.created_at}`}
             role="group"
             aria-label={`Saved look ${look.name}`}
-            style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', marginTop: 8, padding: 8, background: '#0b1220', borderRadius: 8 }}
+            style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', marginTop: 8, padding: 8, background: 'var(--ory-panel)', borderRadius: 8 }}
           >
             <div>
               <strong>{look.name}</strong>
               <div style={small}>{savedLookSummary(look)}</div>
-              <div style={{ ...small, color: '#64748b' }}>{look.created_at}</div>
+              <div style={{ ...small, color: 'var(--ory-dim)' }}>{look.created_at}</div>
             </div>
             <div style={{ display: 'flex', gap: 6 }}>
               <button style={chip(false)} onClick={() => void restoreSavedLook(look)}>Restore</button>

@@ -14,10 +14,10 @@ export interface CraftingWorkspaceProps {
 }
 
 const row: CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }
-const card: CSSProperties = { border: '1px solid #334155', borderRadius: 10, padding: '0.65rem', marginBottom: '0.6rem', background: 'rgba(255,255,255,0.035)' }
-const button: CSSProperties = { padding: '0.4rem 0.7rem', borderRadius: 8, border: '1px solid #3b82f6', background: 'rgba(59,130,246,0.25)', color: '#e0e7ff', cursor: 'pointer' }
-const disabled: CSSProperties = { ...button, borderColor: '#475569', background: 'rgba(100,116,139,0.2)', cursor: 'not-allowed' }
-const muted: CSSProperties = { color: '#94a3b8', fontSize: '0.82rem' }
+const card: CSSProperties = { border: '1px solid var(--ory-line-strong)', borderRadius: 10, padding: '0.65rem', marginBottom: '0.6rem', background: 'rgba(255,255,255,0.035)' }
+const button: CSSProperties = { padding: '0.4rem 0.7rem', borderRadius: 8, border: '1px solid var(--ory-gold)', background: 'rgba(216,185,138,0.18)', color: 'var(--ory-text)', cursor: 'pointer' }
+const disabled: CSSProperties = { ...button, borderColor: 'var(--ory-dim)', background: 'rgba(100,116,139,0.2)', cursor: 'not-allowed' }
+const muted: CSSProperties = { color: 'var(--ory-muted)', fontSize: '0.82rem' }
 
 function inventoryCounts(state: CraftingState): Map<string, number> {
   const counts = new Map<string, number>()
@@ -108,7 +108,7 @@ export function CraftingWorkspace({ station, stationId, state, message, onStart,
                 {recipe.inputs.map(input => {
                   const item = createInventoryItem(input.item_id)
                   const held = counts.get(input.item_id) ?? 0
-                  return <span key={input.item_id} style={{ marginRight: 10, color: held < input.quantity ? '#fca5a5' : undefined }}>
+                  return <span key={input.item_id} style={{ marginRight: 10, color: held < input.quantity ? 'var(--ory-danger)' : undefined }}>
                     {item.icon} {item.label} {held}/{input.quantity}
                   </span>
                 })}

@@ -92,7 +92,7 @@ export function AvatarPreview({
       ref={hostRef}
       role="img"
       aria-label="Live 3D avatar preview"
-      style={{ height, width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid #334155' }}
+      style={{ height, width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--ory-line-strong)' }}
     />
   )
 }

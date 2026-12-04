@@ -57,17 +57,17 @@ export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, s
     }
   }
 
-  const label = { display: 'block', marginBottom: '0.5rem', color: '#e0e7ff' } as const
+  const label = { display: 'block', marginBottom: '0.5rem', color: 'var(--ory-text)' } as const
   const colorInput = { width: '100%', height: '3rem', padding: 0, border: 'none', cursor: 'pointer', marginBottom: '1rem' } as const
 
   return (
-    <Card title="Avatar Customisation" color="#6c5ce7" description="Customize your avatar appearance">
+    <Card title="Avatar Customisation" color="var(--ory-velaris)" description="Customize your avatar appearance">
       <label style={label} htmlFor="avatar-type">Avatar Type</label>
       <select
         id="avatar-type"
         value={avatarType}
         onChange={onType}
-        style={{ width: '100%', padding: '0.5rem', background: '#0f172a', border: '1px solid #3b3d4e', borderRadius: 6, color: '#e0e7ff', marginBottom: '1rem' }}
+        style={{ width: '100%', padding: '0.5rem', background: 'var(--ory-panel)', border: '1px solid var(--ory-line-strong)', borderRadius: 6, color: 'var(--ory-text)', marginBottom: '1rem' }}
       >
         <option value="human">Human</option>
         <option value="elf">Elf</option>
@@ -81,10 +81,10 @@ export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, s
       <input id="avatar-secondary" type="color" name="secondary" value={hex(avatarColors.secondary)} onChange={onColor} style={colorInput} />
 
       <label style={label} htmlFor="avatar-full-body">Full body photo</label>
-      <input id="avatar-full-body" type="file" accept="image/*" onChange={onPhoto} style={{ width: '100%', marginBottom: '0.75rem', color: '#94a3b8' }} />
+      <input id="avatar-full-body" type="file" accept="image/*" onChange={onPhoto} style={{ width: '100%', marginBottom: '0.75rem', color: 'var(--ory-muted)' }} />
 
       {fullBodyImage ? (
-        <img src={fullBodyImage} alt="Full body avatar reference" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 8, border: '1px solid #334155', marginBottom: '0.75rem' }} />
+        <img src={fullBodyImage} alt="Full body avatar reference" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--ory-line-strong)', marginBottom: '0.75rem' }} />
       ) : (
         <div
           style={{

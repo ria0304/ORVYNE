@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { WallCollider } from './collision'
 import { applySurface } from './surfaces'
 import { createFashionStreet } from './fashionStreet'
+import type { DistrictVenue } from './district'
 import type { Season, Weather } from './environment'
 import { createWalkerState, stepWalkerBehaviour, walkerVisible, wrapAngle, type WalkerBehaviourState, type WalkerMood } from './ambientBehaviour'
 
@@ -344,6 +345,8 @@ export interface City {
   group: THREE.Group
   plan: CityPlan
   colliders: WallCollider[]
+  /** Walk-in street boutiques (wardrobe / fitting-room stations). */
+  venues: DistrictVenue[]
   /** One capsule per ambient car, mutated in place every update so spread copies stay current. */
   carColliders: WallCollider[]
   stats: CityStats
@@ -359,6 +362,65 @@ interface Walker {
   loop: CityLoop; s: number; speed: number; phase: number; gait: number; index: number; state: WalkerBehaviourState
 }
 export interface WalkerSnapshot { mood: WalkerMood; x: number; z: number; visible: boolean; speedScale: number }
+
+
+const STREET_SNEAKERS = [0xf5f5f4, 0xef4444, 0x22d3ee, 0xfacc15, 0x111827, 0xa3e635]
+const STREET_ACCENTS = [0xff2d95, 0x22d3ee, 0xfacc15, 0xa3e635, 0xf97316]
+const STREET_BOTTOMS = [0x111827, 0xf5f5f4, 0x4b5320, 0x1e3a8a, 0x7c6a58, 0x0f0f0f]
+const STREET_TOPS = [0x111827, 0xf5f5f4, 0x6b7280, 0x7f1d1d, 0x1e3a5f, 0x365314, 0xe7d3b5, 0xc026d3]
+const streetGeo = {
+  hood: new THREE.SphereGeometry(0.2, 10, 8),
+  capTop: new THREE.CylinderGeometry(0.18, 0.19, 0.09, 12),
+  capBrim: new THREE.BoxGeometry(0.2, 0.02, 0.14),
+  bag: new THREE.BoxGeometry(0.28, 0.32, 0.14),
+  strap: new THREE.BoxGeometry(0.04, 0.7, 0.04),
+  shoe: new THREE.BoxGeometry(0.16, 0.1, 0.26),
+  stripe: new THREE.BoxGeometry(0.15, 0.04, 0.17),
+}
+
+/**
+ * Gives each ambient pedestrian a streetwear look: hoodie or cropped jacket, caps, sneakers in loud colours, cargo or
+ * wide-leg tones, crossbody bags and contrast stripes. Everything shares geometry so the extra cost is small.
+ */
+function dressStreetwear(
+  mesh: THREE.Group, head: THREE.Object3D, legL: THREE.Object3D, legR: THREE.Object3D,
+  top: THREE.MeshStandardMaterial, bottom: THREE.MeshStandardMaterial, _salt: number, rng: () => number,
+) {
+  top.color.setHex(STREET_TOPS[Math.floor(rng() * STREET_TOPS.length)])
+  bottom.color.setHex(STREET_BOTTOMS[Math.floor(rng() * STREET_BOTTOMS.length)])
+  const accent = new THREE.MeshStandardMaterial({ color: STREET_ACCENTS[Math.floor(rng() * STREET_ACCENTS.length)], roughness: 0.6 })
+  const sneaker = new THREE.MeshStandardMaterial({ color: STREET_SNEAKERS[Math.floor(rng() * STREET_SNEAKERS.length)], roughness: 0.5 })
+  for (const leg of [legL, legR]) {
+    const shoe = new THREE.Mesh(streetGeo.shoe, sneaker)
+    shoe.position.set(0, -0.78, 0.04)
+    leg.add(shoe)
+  }
+  const style = rng()
+  if (style < 0.4) {
+    // Hoodie with the hood bunched at the neck.
+    const hood = new THREE.Mesh(streetGeo.hood, top)
+    hood.position.set(0, 1.42, -0.06); hood.scale.set(1.1, 0.7, 0.9)
+    mesh.add(hood)
+  } else if (style < 0.75) {
+    // Cap.
+    const cap = new THREE.Mesh(streetGeo.capTop, accent); cap.position.set(0, 0.14, 0)
+    const brim = new THREE.Mesh(streetGeo.capBrim, accent); brim.position.set(0, 0.11, 0.17)
+    head.add(cap, brim)
+  } else {
+    // Contrast jacket stripe across the chest.
+    const stripe = new THREE.Mesh(streetGeo.stripe, accent)
+    stripe.position.set(0, 1.28, 0.1)
+    stripe.scale.set(2.2, 1, 1)
+    mesh.add(stripe)
+  }
+  if (rng() < 0.55) {
+    const bag = new THREE.Mesh(streetGeo.bag, rng() < 0.5 ? accent : bottom)
+    bag.position.set(0.2, 0.92, 0.12)
+    const strap = new THREE.Mesh(streetGeo.strap, bottom)
+    strap.position.set(0, 1.12, 0.12); strap.rotation.z = 0.5
+    mesh.add(bag, strap)
+  }
+}
 
 export function createCity(limit: number, seed = 20260101): City {
   const plan = planCity(limit, seed)
@@ -580,6 +642,7 @@ export function createCity(limit: number, seed = 20260101): City {
       const rm = new THREE.Mesh(legGeo, trousers); rm.position.y = -0.375
       legL.add(lm); legR.add(rm)
       mesh.add(torso, head, legL, legR, armL, armR)
+      dressStreetwear(mesh, head, legL, legR, shirt, trousers, n + mesh.id, rng)
       group.add(mesh)
       walkers.push({
         mesh, legs: [legL, legR], arms: [armL, armR], head, loop, s: (loop.length / count) * n + rng() * 4,
@@ -679,7 +742,7 @@ export function createCity(limit: number, seed = 20260101): City {
   }
 
   return {
-    group, plan, colliders: cityColliders(plan), carColliders, update, dispose,
+    group, plan, colliders: [...cityColliders(plan), ...fashion.colliders], venues: fashion.venues, carColliders, update, dispose,
     inspectWalkers: () => walkers.map(w => ({ mood: w.state.mood, x: w.mesh.position.x, z: w.mesh.position.z, visible: w.mesh.visible, speedScale: w.state.speedScale })),
     stats: { buildings: plan.lots.length, cars: cars.length, pedestrians: walkers.length, lamps: plan.lamps.length, trees: plan.trees.length, crossings: plan.crossings.length },
   }

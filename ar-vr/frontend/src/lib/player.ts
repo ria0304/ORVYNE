@@ -18,6 +18,11 @@ export interface PlayerOptions {
   speedMultiplier?: number
   /** Half-extent of the walkable square. Defaults to WORLD_LIMIT; the city world raises it. */
   worldLimit?: number
+  /**
+   * Walkable surface height at (x, z) for a mover whose feet are at `currentY`. Used for multi-floor buildings and
+   * ramps. Omitted means a flat world at y = 0.
+   */
+  groundHeight?: (x: number, z: number, currentY: number) => number
 }
 
 export interface PlayerState {
@@ -44,6 +49,7 @@ export const WORLD_LIMIT = 45
 export const VEHICLE_RADIUS = 0.82
 export const VEHICLE_MAX_SPEED = 12
 export const VEHICLE_BOOST_SPEED = 16
+const RAMP_SNAP = 0.45
 const MAX_PITCH = Math.PI / 2 - 0.05
 
 export interface VehicleState { speed: number }
@@ -117,12 +123,19 @@ export function stepPlayer(
     p.velocityY = JUMP_SPEED
     p.onGround = false
   }
+  const floorY = options.groundHeight ? options.groundHeight(p.position.x, p.position.z, p.position.y) : 0
+  // Stay glued to a descending ramp instead of hopping off it frame by frame.
+  if (p.onGround && p.velocityY <= 0 && p.position.y > floorY && p.position.y - floorY <= RAMP_SNAP) {
+    p.position.y = floorY
+  }
   p.velocityY -= GRAVITY * dt
   p.position.y += p.velocityY * dt
-  if (p.position.y <= 0) {
-    p.position.y = 0
+  if (p.position.y <= floorY) {
+    p.position.y = floorY
     p.velocityY = 0
     p.onGround = true
+  } else if (p.velocityY !== 0 || p.position.y > floorY + 1e-4) {
+    p.onGround = false
   }
   return p
 }

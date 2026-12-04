@@ -200,3 +200,22 @@ describe('city-scale world limits', () => {
     expect(vehicle.speed).toBe(0)
   })
 })
+
+describe("stepPlayer groundHeight", () => {
+  it('defaults to a flat world', () => {
+    const p = createPlayer()
+    stepPlayer(p, emptyInput(), 1 / 60)
+    expect(p.position.y).toBe(0)
+    expect(p.onGround).toBe(true)
+  })
+  it('stands on a raised surface and can still jump from it', () => {
+    const p = createPlayer()
+    p.position.set(0, 2, 0)
+    const o = { canJump: true, canSprint: false, canCrouch: false, groundHeight: () => 2 }
+    for (let i = 0; i < 10; i++) stepPlayer(p, emptyInput(), 1 / 60, o)
+    expect(p.position.y).toBe(2)
+    expect(p.onGround).toBe(true)
+    stepPlayer(p, { ...emptyInput(), jump: true }, 1 / 60, o)
+    expect(p.position.y).toBeGreaterThan(2)
+  })
+})

@@ -122,7 +122,7 @@ describe('createCity ambient simulation', () => {
     expect(city.stats.buildings).toBe(city.plan.lots.length)
     expect(city.stats.cars).toBeGreaterThan(10)
     expect(city.stats.pedestrians).toBeGreaterThan(10)
-    expect(city.colliders).toHaveLength(city.plan.lots.length)
+    expect(city.colliders).toHaveLength(city.plan.lots.length + city.venues.length * 5) // lots plus street-shop walls
     city.dispose()
   })
 

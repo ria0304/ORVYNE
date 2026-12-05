@@ -26,6 +26,10 @@ const BASE_COLOR = 0x4a3d67
 const JOINT_COLOR = 0x5d5185
 const EYE_COLOR = 0x00ffcc
 
+/** Visual scale of Luna's model (the raw model is about 1.2 m tall) and her hover height above the ground she follows over. */
+export const LUNA_SCALE = 0.45
+export const LUNA_HOVER = 0.5
+
 export function createLuna() {
   const material = new THREE.MeshStandardMaterial({
     color: BASE_COLOR,
@@ -97,6 +101,8 @@ export function createLuna() {
   const mesh = new THREE.Group()
   mesh.name = 'luna'
   mesh.position.y = 0.5
+  // Luna is a tiny companion robot: about half a metre tall, hovering near the player's waist.
+  mesh.scale.setScalar(LUNA_SCALE)
   mesh.add(
     headOuter, leftEye, leftEyeReflector, rightEye, rightEyeReflector, headRing,
     chest, chettpod, leftArm, rightArm, leftLeg, rightLeg, leftFoot, rightFoot,
@@ -177,9 +183,9 @@ export function createLuna() {
   }
 
   function follow(player: PlayerState, dt: number, time: number) {
-    followSide.set(0.9, 0, 0.5).applyAxisAngle(followUp, player.yaw)
+    followSide.set(0.75, 0, 0.55).applyAxisAngle(followUp, player.yaw)
     followTarget.copy(player.position).add(followSide)
-    followTarget.y += 1.7 + Math.sin(time * 2) * 0.08 + Math.cos(time * 1.5) * 0.05
+    followTarget.y += LUNA_HOVER + Math.sin(time * 2) * 0.05 + Math.cos(time * 1.5) * 0.03
     playerPositionTarget.copy(followTarget)
     mesh.position.lerp(followTarget, 1 - Math.exp(-3 * dt))
     followDirection.copy(player.position).sub(mesh.position).normalize()

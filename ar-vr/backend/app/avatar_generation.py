@@ -1,0 +1,288 @@
+"""Photo-derived parametric avatar generation.
+
+Honest scope
+------------
+This module does not perform photogrammetry or a learned single-image human
+reconstruction. It analyses the uploaded photograph (silhouette bounds, skin,
+hair and clothing colour regions) and produces a deterministic *model spec*
+that the frontend uses to build a genuine rigged 3D humanoid mesh. The mesh is
+geometry -- not a photograph on a plane -- but unseen sides of the person are
+plausible procedural geometry, not a biometric reconstruction.
+
+The spec is versioned so the renderer can evolve without corrupting stored
+avatars. Generation is deterministic for the same image and user.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import hashlib
+import io
+import json
+import math
+from typing import Any, Dict, Iterable, Optional, Tuple
+
+SPEC_SCHEMA = "orvyne.avatar/1"
+METHOD = "photo-derived-parametric-v1"
+MODEL_FORMAT = "parametric-v1"
+GENERATION_STATUS = "ready"
+
+LIMITATIONS = [
+    "Single-image generation cannot observe the back or sides of the person; missing geometry is plausible, not measured.",
+    "Colours and proportions are derived from the photograph and lighting; they are not calibrated colour science.",
+    "This is a stylised 3D humanoid mesh, not a photogrammetric or biometric reconstruction.",
+    "Add more photographs or body measurements to refine proportions in a future revision.",
+]
+
+_HEX = "#%02x%02x%02x"
+
+
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def decode_data_url(value: str) -> Tuple[bytes, str]:
+    """Decode a validated base64 image data URL into bytes and mime type."""
+    header, b64 = value.split(",", 1)
+    mime = header[5:].split(";", 1)[0].lower().strip()
+    raw = base64.b64decode(b64, validate=True)
+    return raw, mime
+
+
+def _fallback_palette(seed: str) -> Dict[str, str]:
+    digest = hashlib.sha256(seed.encode("utf-8")).digest()
+    hue = digest[0] / 255
+    skin = _hsv_hex((0.07 + hue * 0.03) % 1.0, 0.32 + digest[1] / 255 * 0.16, 0.72 + digest[2] / 255 * 0.16)
+    hair = _hsv_hex((hue + 0.55) % 1.0, 0.45, 0.18 + digest[3] / 255 * 0.22)
+    top = _hsv_hex((hue + 0.33) % 1.0, 0.42, 0.55 + digest[4] / 255 * 0.2)
+    bottom = _hsv_hex((hue + 0.66) % 1.0, 0.35, 0.3 + digest[5] / 255 * 0.2)
+    accent = _hsv_hex((hue + 0.12) % 1.0, 0.6, 0.7)
+    return {"skin": skin, "hair": hair, "top": top, "bottom": bottom, "accent": accent}
+
+
+def _hsv_hex(h: float, s: float, v: float) -> str:
+    import colorsys
+    r, g, b = colorsys.hsv_to_rgb(h % 1.0, _clamp(s, 0, 1), _clamp(v, 0, 1))
+    return _HEX % (round(r * 255), round(g * 255), round(b * 255))
+
+
+def _is_skin(r: int, g: int, b: int) -> bool:
+    """A deliberately conservative RGB skin heuristic (works across tones)."""
+    if r < 45 or g < 25 or b < 15:
+        return False
+    mx, mn = max(r, g, b), min(r, g, b)
+    if mx - mn < 12:
+        return False
+    r_ratio = r / (g + 1e-6)
+    g_ratio = g / (b + 1e-6)
+    return 0.9 <= r_ratio <= 2.3 and 0.7 <= g_ratio <= 1.8 and r >= g >= b * 0.75
+
+
+def _median_rgb(pixels: Iterable[Tuple[int, int, int]]) -> Optional[Tuple[int, int, int]]:
+    rows = list(pixels)
+    if not rows:
+        return None
+    channels = [[p[i] for p in rows] for i in range(3)]
+    channels = [sorted(c) for c in channels]
+    mid = len(rows) // 2
+    return tuple(c[mid] for c in channels)  # type: ignore[return-value]
+
+
+def _average_rgb(pixels: Iterable[Tuple[int, int, int]]) -> Optional[Tuple[int, int, int]]:
+    rows = list(pixels)
+    if not rows:
+        return None
+    n = len(rows)
+    return (sum(p[0] for p in rows) // n, sum(p[1] for p in rows) // n, sum(p[2] for p in rows) // n)
+
+
+def _distance(a: Tuple[int, int, int], b: Tuple[int, int, int]) -> float:
+    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+
+
+def _collect_region(pixels: list[Tuple[int, int, int]], predicate) -> list[Tuple[int, int, int]]:
+    return [p for p in pixels if predicate(p)]
+
+
+def _analyse_with_pillow(raw: bytes, seed: str) -> Dict[str, Any]:
+    from PIL import Image  # local import so a missing Pillow degrades honestly
+
+    image = Image.open(io.BytesIO(raw))
+    image.load()
+    image = image.convert("RGB")
+    width, height = image.size
+    if width < 8 or height < 8:
+        raise ValueError("image is too small to analyse")
+    # Normalise to a small working image for speed and stable sampling.
+    work = image.copy()
+    work.thumbnail((220, 220))
+    w, h = work.size
+    pixels = list(work.getdata())
+
+    def at(x: int, y: int) -> Tuple[int, int, int]:
+        return pixels[max(0, min(h - 1, y)) * w + max(0, min(w - 1, x))]
+
+    # Estimate background from the four corners; treat far pixels as subject.
+    corners = [at(0, 0), at(w - 1, 0), at(0, h - 1), at(w - 1, h - 1)]
+    bg = tuple(sum(c[i] for c in corners) // 4 for i in range(3))
+    mask: list[bool] = []
+    for y in range(h):
+        for x in range(w):
+            mask.append(_distance(at(x, y), bg) > 42)
+    coverage = sum(mask) / len(mask)
+    if coverage < 0.04 or coverage > 0.97:
+        # Flat or very busy background: fall back to a centred-body crop.
+        x0, x1 = int(w * 0.28), int(w * 0.72)
+        y0, y1 = int(h * 0.02), int(h * 0.98)
+    else:
+        xs = [i % w for i, on in enumerate(mask) if on]
+        ys = [i // w for i, on in enumerate(mask) if on]
+        x0, x1 = min(xs), max(xs) + 1
+        y0, y1 = min(ys), max(ys) + 1
+    x0 = max(0, min(w - 2, x0))
+    x1 = max(x0 + 2, min(w, x1))
+    y0 = max(0, min(h - 2, y0))
+    y1 = max(y0 + 2, min(h, y1))
+    bw, bh = x1 - x0, y1 - y0
+
+    def region(fx0: float, fx1: float, fy0: float, fy1: float) -> list[Tuple[int, int, int]]:
+        rx0 = x0 + int(bw * fx0)
+        rx1 = x0 + max(int(bw * fx0) + 1, int(bw * fx1))
+        ry0 = y0 + int(bh * fy0)
+        ry1 = y0 + max(int(bh * fy0) + 1, int(bh * fy1))
+        out = []
+        step = max(1, min(bw, bh) // 48)
+        for yy in range(ry0, min(y1, ry1), step):
+            for xx in range(rx0, min(x1, rx1), step):
+                out.append(at(xx, yy))
+        return out
+
+    face_pixels = region(0.32, 0.68, 0.04, 0.24)
+    hair_pixels = region(0.22, 0.78, 0.0, 0.11)
+    torso_pixels = region(0.18, 0.82, 0.30, 0.56)
+    leg_pixels = region(0.22, 0.78, 0.60, 0.88)
+    shoe_pixels = region(0.18, 0.82, 0.90, 1.0)
+
+    skin_px = _collect_region(face_pixels, lambda p: _is_skin(*p))
+    skin = _median_rgb(skin_px) or _average_rgb(face_pixels) or (224, 184, 153)
+    hair_px = _collect_region(hair_pixels, lambda p: not _is_skin(*p) and _distance(p, bg) > 36)
+    hair = _median_rgb(hair_px) or _average_rgb(hair_pixels) or (60, 48, 42)
+    top_px = _collect_region(torso_pixels, lambda p: not _is_skin(*p) and _distance(p, bg) > 36)
+    top = _median_rgb(top_px) or _average_rgb(torso_pixels) or (90, 100, 130)
+    leg_px = _collect_region(leg_pixels, lambda p: _distance(p, bg) > 36)
+    bottom = _median_rgb(leg_px) or _average_rgb(leg_pixels) or (52, 58, 74)
+    shoe_px = _collect_region(shoe_pixels, lambda p: _distance(p, bg) > 36)
+    accent = _median_rgb(shoe_px) or (34, 36, 44)
+
+    aspect = bw / max(1, bh)
+    build = _clamp(1.75 * aspect, 0.82, 1.22)
+    shoulder = _clamp(0.82 + aspect * 0.55, 0.82, 1.18)
+    head_scale = _clamp(1.08 - aspect * 0.18, 0.92, 1.08)
+    leg_length = _clamp(1.12 - aspect * 0.22, 0.9, 1.12)
+
+    # Hair length is estimated from how far non-skin hair-coloured pixels reach
+    # down the head region. It is a styling hint, not a segmentation.
+    long_hair = region(0.18, 0.82, 0.11, 0.30)
+    hair_like = _collect_region(long_hair, lambda p: not _is_skin(*p) and _distance(p, bg) > 36
+                                and _distance(p, hair) < 90)
+    hair_ratio = len(hair_like) / max(1, len(long_hair))
+    style = "long" if hair_ratio > 0.55 else "medium" if hair_ratio > 0.28 else "short"
+
+    return {
+        "source": {
+            "width": width,
+            "height": height,
+            "subject_box": [x0 / w, y0 / h, bw / w, bh / h],
+            "aspect": round(aspect, 4),
+        },
+        "palette": {
+            "skin": _HEX % skin,
+            "hair": _HEX % hair,
+            "top": _HEX % top,
+            "bottom": _HEX % bottom,
+            "accent": _HEX % accent,
+        },
+        "proportions": {
+            "height_m": 1.72,
+            "build": round(build, 4),
+            "shoulder_width": round(shoulder, 4),
+            "head_scale": round(head_scale, 4),
+            "leg_length": round(leg_length, 4),
+        },
+        "hair": {"style": style, "color": _HEX % hair},
+        "outfit": {"top": _HEX % top, "bottom": _HEX % bottom},
+    }
+
+
+def _fallback_spec(reason: str, seed: str) -> Dict[str, Any]:
+    palette = _fallback_palette(seed)
+    return {
+        "source": {"width": 0, "height": 0, "subject_box": [0.25, 0.02, 0.5, 0.96], "aspect": 0.42},
+        "palette": palette,
+        "proportions": {
+            "height_m": 1.72, "build": 1.0, "shoulder_width": 1.0,
+            "head_scale": 1.0, "leg_length": 1.0,
+        },
+        "hair": {"style": "medium", "color": palette["hair"]},
+        "outfit": {"top": palette["top"], "bottom": palette["bottom"]},
+        "fallback_reason": reason,
+    }
+
+
+def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
+    """Analyse a data-URL photograph and return a versioned avatar model spec."""
+    try:
+        raw, _mime = decode_data_url(image_data_url)
+    except (ValueError, binascii.Error) as exc:
+        raise ValueError(f"invalid image data: {exc}") from exc
+    if not seed:
+        seed = hashlib.sha256(raw).hexdigest()
+    try:
+        body = _analyse_with_pillow(raw, seed)
+        method = METHOD
+    except ImportError:
+        body = _fallback_spec("Pillow is not installed; deterministic palette used", seed)
+        method = "deterministic-fallback"
+    except Exception as exc:  # corrupt image or unsupported mode
+        body = _fallback_spec(f"image analysis failed: {type(exc).__name__}", seed)
+        method = "deterministic-fallback"
+
+    spec: Dict[str, Any] = {
+        "schema": SPEC_SCHEMA,
+        "method": method,
+        "generated_from": "photograph",
+        "model_format": MODEL_FORMAT,
+        "body": {
+            "height_m": body["proportions"]["height_m"],
+            "build": body["proportions"]["build"],
+            "shoulder_width": body["proportions"]["shoulder_width"],
+            "head_scale": body["proportions"]["head_scale"],
+            "leg_length": body["proportions"]["leg_length"],
+        },
+        "palette": body["palette"],
+        "hair": body["hair"],
+        "outfit": body["outfit"],
+        "source": body["source"],
+        "limitations": list(LIMITATIONS),
+    }
+    if "fallback_reason" in body:
+        spec["fallback_reason"] = body["fallback_reason"]
+    spec["fingerprint"] = hashlib.sha256(
+        (json.dumps(spec, sort_keys=True) + seed).encode("utf-8")
+    ).hexdigest()[:24]
+    return spec
+
+
+def normalize_spec(value: Any) -> Optional[Dict[str, Any]]:
+    """Parse a stored spec defensively; return None when it is unusable."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except (TypeError, ValueError):
+            return None
+    if not isinstance(value, dict) or value.get("schema") != SPEC_SCHEMA:
+        return None
+    if not isinstance(value.get("palette"), dict):
+        return None
+    return value

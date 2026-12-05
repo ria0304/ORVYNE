@@ -1,0 +1,148 @@
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import { createPlayer, emptyInput, stepPlayer, type PlayerOptions } from './player'
+import { resolveCollisions } from './collision'
+import { MALL_DEPTH, MALL_FLOOR_HEIGHT, MALL_STORES, MALL_WIDTH, createMall, mallLocalColliders, mallSurfaceHeight } from './mall'
+import { nearestVenue } from './district'
+import { planCity } from './city'
+
+const FH = MALL_FLOOR_HEIGHT
+const opts = (extra: Partial<PlayerOptions> = {}): PlayerOptions => ({ canJump: true, canSprint: false, canCrouch: false, worldLimit: 500, ...extra })
+
+function walk(start: THREE.Vector3, yaw: number, seconds: number, forward = true, extra: Partial<PlayerOptions> = {}) {
+  const p = createPlayer()
+  p.position.copy(start)
+  p.yaw = yaw
+  const input = { ...emptyInput(), forward }
+  const colliders = mallLocalColliders()
+  const o = opts({ groundHeight: mallSurfaceHeight, ...extra })
+  for (let i = 0; i < seconds * 60; i++) stepPlayer(p, input, 1 / 60, o, colliders)
+  return p
+}
+
+describe('mall surfaces', () => {
+  it('is flat ground outside the footprint', () => {
+    expect(mallSurfaceHeight(MALL_WIDTH, 0, 0)).toBe(0)
+    expect(mallSurfaceHeight(0, MALL_DEPTH, 20)).toBe(0)
+  })
+  it('exposes three floors and an open atrium void', () => {
+    expect(mallSurfaceHeight(-18, 0, FH)).toBeCloseTo(FH)
+    expect(mallSurfaceHeight(-18, 0, FH * 2)).toBeCloseTo(FH * 2)
+    expect(mallSurfaceHeight(-18, 0, 0)).toBe(0)
+    expect(mallSurfaceHeight(0, 0, FH)).toBe(0)
+    expect(mallSurfaceHeight(0, 0, FH * 2)).toBe(0)
+  })
+  it('does not teleport a ground-floor player onto an upper slab', () => {
+    expect(mallSurfaceHeight(-18, 0, 0)).toBe(0)
+    expect(mallSurfaceHeight(-18, 0, 1.2)).toBe(0)
+  })
+})
+
+describe('escalators and floors', () => {
+  it('carries a player from the ground floor to level 1 by walking the east ramp', () => {
+    // yaw = PI makes "forward" move toward +z.
+    const p = walk(new THREE.Vector3(9, 0, -13), Math.PI, 5)
+    expect(p.position.y).toBeCloseTo(FH, 1)
+    expect(p.position.z).toBeGreaterThan(-2)
+  })
+  it('walks back down the same ramp without hopping', () => {
+    const p = walk(new THREE.Vector3(9, FH, -1), 0, 5)
+    expect(p.position.y).toBeCloseTo(0, 1)
+  })
+  it('reaches level 2 from level 1 by the west ramp', () => {
+    const p = walk(new THREE.Vector3(-9, FH, 13), 0, 5)
+    expect(p.position.y).toBeCloseTo(FH * 2, 1)
+  })
+  it('keeps a level-1 walker out of the atrium void with railings', () => {
+    const p = walk(new THREE.Vector3(0, FH, -9), Math.PI, 4)
+    expect(p.position.y).toBeCloseTo(FH, 2)
+    expect(p.position.z).toBeLessThan(-6)
+  })
+  it('lets a ground-floor walker cross the atrium', () => {
+    const p = walk(new THREE.Vector3(3.5, 0, -9), Math.PI, 3.2)
+    expect(p.position.z).toBeGreaterThan(-6)
+    expect(p.position.y).toBe(0)
+  })
+  it('blocks the ground under the escalators', () => {
+    const p = walk(new THREE.Vector3(5, 0, -6), 0, 0.01)
+    // walk east into the skirt from the atrium side
+    const q = createPlayer()
+    q.position.set(5, 0, -6)
+    q.yaw = -Math.PI / 2
+    const input = { ...emptyInput(), forward: true }
+    for (let i = 0; i < 240; i++) stepPlayer(q, input, 1 / 60, opts({ groundHeight: mallSurfaceHeight }), mallLocalColliders())
+    expect(p.position.y).toBe(0)
+    expect(q.position.x).toBeLessThan(7.2)
+    expect(q.position.y).toBe(0)
+  })
+})
+
+describe('openings', () => {
+  it('has a clear 9 m entrance on the front wall', () => {
+    const pos = new THREE.Vector3(0, 0, -MALL_DEPTH / 2)
+    resolveCollisions(pos, mallLocalColliders())
+    expect(Math.abs(pos.x)).toBeLessThan(1e-6)
+    expect(Math.abs(pos.z + MALL_DEPTH / 2)).toBeLessThan(1e-6)
+  })
+  it('blocks the front wall beside the entrance', () => {
+    const pos = new THREE.Vector3(10, 0, -MALL_DEPTH / 2)
+    resolveCollisions(pos, mallLocalColliders())
+    expect(Math.abs(pos.z + MALL_DEPTH / 2)).toBeGreaterThan(0.3)
+  })
+  it('lets a walker into every shop door on every floor', () => {
+    for (const s of MALL_STORES) {
+      const midZ = -15 + s.row * 10 + 5
+      const x = s.side === 'east' ? 12.5 : -12.5
+      const pos = new THREE.Vector3(x, 0, midZ)
+      resolveCollisions(pos, mallLocalColliders())
+      expect(Math.abs(pos.x - x), s.id).toBeLessThan(1e-6)
+    }
+  })
+})
+
+describe('mall placement and stations', () => {
+  const plan = planCity(36)
+  it('reserves the block south of the district with no generic lots', () => {
+    expect(plan.blocks.find(b => b.kind === 'mall')).toBeTruthy()
+    const b = plan.blocks.find(x => x.kind === 'mall')!
+    expect(plan.lots.some(l => l.cx > b.x0 && l.cx < b.x1 && l.cz > b.z0 && l.cz < b.z1)).toBe(false)
+    expect(plan.mall.w).toBeGreaterThan(MALL_WIDTH)
+    expect(plan.mall.d).toBeGreaterThan(MALL_DEPTH)
+  })
+  it('keeps the whole building inside its block', () => {
+    const mall = createMall(plan.mall)
+    const b = plan.blocks.find(x => x.kind === 'mall')!
+    expect(mall.footprint.minX).toBeGreaterThan(b.x0)
+    expect(mall.footprint.maxX).toBeLessThan(b.x1)
+    expect(mall.footprint.minZ).toBeGreaterThan(b.z0)
+    expect(mall.footprint.maxZ).toBeLessThan(b.z1)
+    mall.dispose()
+  })
+  it('wires exactly the TryOn, WYA and VELARIS shops to stations, one per floor', () => {
+    const mall = createMall(plan.mall)
+    expect(mall.venues.map(v => [v.id, v.station, v.floor]).sort()).toEqual([
+      ['mall-tryon', 'fitting-room', 0], ['mall-velaris', 'display case', 2], ['mall-wya', 'wardrobe', 1],
+    ])
+    mall.dispose()
+  })
+  it('only offers a station shop on the floor the player is standing on', () => {
+    const mall = createMall(plan.mall)
+    const wya = mall.venues.find(v => v.id === 'mall-wya')!
+    const here = { x: wya.position.x, z: wya.position.z }
+    expect(nearestVenue({ ...here, y: 0 }, mall.venues, 5.2)).toBeNull()
+    expect(nearestVenue({ ...here, y: FH }, mall.venues, 5.2)?.venue.id).toBe('mall-wya')
+    expect(nearestVenue({ ...here, y: FH * 2 }, mall.venues, 5.2)).toBeNull()
+    mall.dispose()
+  })
+  it('labels non-station shops as display only', () => {
+    expect(MALL_STORES.filter(s => s.kind === 'scenery').every(s => s.station === null && s.tagline === 'Display only')).toBe(true)
+  })
+  it('translates local colliders and heights to world space', () => {
+    const mall = createMall(plan.mall)
+    const wx = mall.centre.x - 18, wz = mall.centre.z
+    expect(mall.groundHeight(wx, wz, FH)).toBeCloseTo(FH)
+    expect(mall.contains(wx, wz)).toBe(true)
+    expect(mall.contains(mall.centre.x + 40, mall.centre.z)).toBe(false)
+    mall.dispose()
+  })
+})

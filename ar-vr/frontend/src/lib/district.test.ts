@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import { auraStarsCount, createDistrict, districtSegmentIsClear, DISTRICT_VENUES, nearestVenue, planDistrictPath } from './district'
+
+describe('district & GTA HUD helpers', () => {
+  it('finds the nearest district venue within range', () => {
+    const hit = nearestVenue({ x: 0.5, z: -22.5 }, DISTRICT_VENUES, 5)
+    expect(hit?.venue.id).toBe('velaris-atelier')
+    expect(nearestVenue({ x: 0, z: 0 }, DISTRICT_VENUES, 5)).toBeNull()
+  })
+
+  it('computes 1 to 5 Aura stars from harmony, outfit, and level', () => {
+    expect(auraStarsCount({ homeHarmonyAvg: 0, equippedCount: 0, globalLevel: 1 })).toBe(1)
+    expect(auraStarsCount({ homeHarmonyAvg: 65, equippedCount: 2, globalLevel: 3 })).toBe(5)
+  })
+
+  it('builds validated outdoor routes to four real, split-wall venue entrances', () => {
+    const district = createDistrict()
+    try {
+      expect(district.navigation.reachableVenues).toEqual(DISTRICT_VENUES.map(venue => venue.id))
+      const entry = district.navigation.nodes.find(node => node.id === district.navigation.entryId)!
+      for (const venue of district.venues) {
+        const approach = district.navigation.nodes.find(node => node.id === `venue:${venue.id}:approach`)!
+        const threshold = district.navigation.nodes.find(node => node.id === `venue:${venue.id}:threshold`)!
+        const interior = district.navigation.nodes.find(node => node.id === venue.id)!
+        const route = planDistrictPath(entry.position, venue.id, district.navigation)
+        expect(route.length).toBeGreaterThan(3)
+        expect(route[route.length - 1].x).toBeCloseTo(interior.position.x)
+        expect(route[route.length - 1].z).toBeCloseTo(interior.position.z)
+        expect(districtSegmentIsClear(approach.position, threshold.position, district.navigationColliders)).toBe(true)
+        expect(districtSegmentIsClear(threshold.position, interior.position, district.navigationColliders)).toBe(true)
+      }
+      for (const edge of district.navigation.edges) {
+        const from = district.navigation.nodes.find(node => node.id === edge.from)!
+        const to = district.navigation.nodes.find(node => node.id === edge.to)!
+        const points = [from.position, ...edge.waypoints, to.position]
+        expect(points.every(point => Math.abs(point.y) < 0.001)).toBe(true)
+        for (let i = 1; i < points.length; i++) expect(districtSegmentIsClear(points[i - 1], points[i], district.navigationColliders)).toBe(true)
+      }
+      expect(planDistrictPath({ x: 999, z: 999 }, 'wya-boutique', district.navigation)).toEqual([])
+      expect(planDistrictPath(entry.position, 'missing-venue', district.navigation)).toEqual([])
+      const target = district.navigation.nodes.find(node => node.id === 'wya-boutique')!
+      const blockedGraph = {
+        ...district.navigation,
+        nodes: [entry, target],
+        reachableVenues: ['wya-boutique' as 'wya-boutique'],
+        edges: [{ id: 'invalid-through-wall', from: entry.id, to: target.id, cost: 1, waypoints: [target.position] }],
+        obstacles: [...district.navigation.obstacles, {
+          ax: (entry.position.x + target.position.x) / 2, az: (entry.position.z + target.position.z) / 2,
+          bx: (entry.position.x + target.position.x) / 2, bz: (entry.position.z + target.position.z) / 2, r: 1,
+        }],
+      }
+      expect(planDistrictPath(entry.position, target.id, blockedGraph)).toEqual([])
+    } finally {
+      district.dispose()
+    }
+  })
+})

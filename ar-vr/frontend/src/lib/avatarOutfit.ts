@@ -1,0 +1,150 @@
+import { api } from './api'
+import type { AvatarOutfitPiece } from './avatar'
+import { garmentKind } from './garment'
+import type { VelarisDesignSummary } from '../components/VelarisWorkspace'
+import type { WardrobeItem } from './wardrobe3d'
+
+export const AVATAR_OUTFIT_SLOTS = [
+  'top', 'outer', 'dress', 'bottom', 'shoes', 'bag',
+  'necklace', 'ring', 'earrings', 'bracelet',
+] as const
+
+export type AvatarOutfitSlot = typeof AVATAR_OUTFIT_SLOTS[number]
+export type AvatarOutfitSource = 'wya' | 'tryon' | 'velaris' | 'crafted' | 'custom'
+
+export interface AvatarOutfitItem {
+  slot: AvatarOutfitSlot
+  source: AvatarOutfitSource
+  item_id: string
+  name: string
+  category: string
+  color?: string
+  preview_url?: string
+  asset_url?: string
+  metadata: Record<string, unknown>
+}
+
+const JEWELLERY_SLOTS: readonly AvatarOutfitSlot[] = ['necklace', 'ring', 'earrings', 'bracelet']
+
+const isSlot = (value: unknown): value is AvatarOutfitSlot =>
+  typeof value === 'string' && (AVATAR_OUTFIT_SLOTS as readonly string[]).includes(value)
+
+const isSource = (value: unknown): value is AvatarOutfitSource =>
+  value === 'wya' || value === 'tryon' || value === 'velaris' || value === 'crafted' || value === 'custom'
+
+const text = (value: unknown, fallback = ''): string => typeof value === 'string' ? value : fallback
+
+const optionalText = (value: unknown): string | undefined => typeof value === 'string' && value ? value : undefined
+
+function normalizeItem(value: unknown): AvatarOutfitItem | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  if (!isSlot(row.slot) || typeof row.item_id !== 'string' || !row.item_id) return null
+  return {
+    slot: row.slot,
+    source: isSource(row.source) ? row.source : 'custom',
+    item_id: row.item_id,
+    name: text(row.name),
+    category: text(row.category),
+    color: optionalText(row.color),
+    preview_url: optionalText(row.preview_url),
+    asset_url: optionalText(row.asset_url),
+    metadata: row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+      ? row.metadata as Record<string, unknown> : {},
+  }
+}
+
+export function normalizeAvatarOutfit(value: unknown): AvatarOutfitItem[] {
+  if (!value || typeof value !== 'object') return []
+  const rows = (value as Record<string, unknown>).items
+  if (!Array.isArray(rows)) return []
+  const seen = new Set<string>()
+  return rows.map(normalizeItem).filter((item): item is AvatarOutfitItem => {
+    if (!item || seen.has(item.slot)) return false
+    seen.add(item.slot)
+    return true
+  })
+}
+
+export async function loadAvatarOutfit(): Promise<AvatarOutfitItem[]> {
+  const result = await api<{ items?: unknown[] }>('/api/identity/outfit')
+  return normalizeAvatarOutfit(result)
+}
+
+export async function saveAvatarOutfit(items: AvatarOutfitItem[]): Promise<AvatarOutfitItem[]> {
+  const result = await api<{ items?: unknown[] }>('/api/identity/outfit', {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
+  })
+  return normalizeAvatarOutfit(result)
+}
+
+export async function clearAvatarOutfitSlot(slot: AvatarOutfitSlot): Promise<void> {
+  await api(`/api/identity/outfit/${encodeURIComponent(slot)}`, { method: 'DELETE' })
+}
+
+export function upsertAvatarOutfitItem(items: AvatarOutfitItem[], item: AvatarOutfitItem): AvatarOutfitItem[] {
+  return [...items.filter(existing => existing.slot !== item.slot), item]
+}
+
+export function wyaGarmentToOutfitItem(item: WardrobeItem): AvatarOutfitItem {
+  const kind = garmentKind(item.category)
+  const slot: AvatarOutfitSlot = kind === 'skirt' ? 'bottom'
+    : kind === 'accessory' ? 'necklace'
+      : kind === 'top' || kind === 'outer' || kind === 'dress' || kind === 'bottom' || kind === 'shoes' || kind === 'bag'
+        ? kind : 'top'
+  return {
+    slot,
+    source: 'wya',
+    item_id: item.item_id,
+    name: item.name ?? item.item_id,
+    category: item.category ?? kind,
+    color: item.color,
+    preview_url: item.image_url,
+    asset_url: item.representation?.model_url ?? undefined,
+    metadata: {
+      kind,
+      fabric: item.fabric ?? null,
+      brand: item.brand ?? null,
+      fidelity: item.representation?.fidelity ?? null,
+    },
+  }
+}
+
+export function velarisDesignToOutfitItem(design: VelarisDesignSummary): AvatarOutfitItem {
+  const requested = typeof design.jewelry_type === 'string' ? design.jewelry_type.toLowerCase() : ''
+  const slot: AvatarOutfitSlot = requested === 'ring' || requested === 'earrings' || requested === 'bracelet'
+    ? requested
+    : 'necklace'
+  const itemId = design.id || `velaris-${slot}-${design.gemstone ?? 'stone'}-${design.metal ?? 'metal'}`
+  return {
+    slot,
+    source: 'velaris',
+    item_id: itemId,
+    name: design.name ?? `${slot[0].toUpperCase()}${slot.slice(1)} design`,
+    category: requested || slot,
+    color: design.metal,
+    metadata: {
+      gemstone: design.gemstone ?? null,
+      metal: design.metal ?? null,
+      carat: design.carat ?? null,
+      shape: design.shape ?? null,
+      mesh_generated: true,
+    },
+  }
+}
+
+export function avatarOutfitPieces(items: AvatarOutfitItem[]): AvatarOutfitPiece[] {
+  return items.map(item => {
+    if (JEWELLERY_SLOTS.includes(item.slot)) {
+      return { kind: 'accessory', color: item.color, name: item.name }
+    }
+    const kind = item.slot === 'bottom' ? 'bottom'
+      : item.slot === 'shoes' ? 'shoes'
+        : item.slot === 'bag' ? 'bag'
+          : item.slot === 'outer' ? 'outer'
+            : item.slot === 'dress' ? 'dress'
+              : 'top'
+    return { kind, color: item.color, name: item.name }
+  })
+}

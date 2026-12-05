@@ -1,0 +1,1296 @@
+import { useEffect, useRef, useState, type MutableRefObject } from 'react'
+import * as THREE from 'three'
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { apiBlob } from '../lib/api'
+import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
+import { createDistrict, type DistrictNavigation, type DistrictVenue } from '../lib/district'
+import { createCity, daylightAt } from '../lib/city'
+import { createMall } from '../lib/mall'
+import { worldPeriod } from '../lib/worldSimulation'
+import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
+import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
+import type { AvatarProps } from './AvatarCustomisation'
+import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
+import { createFurniture, disposeFurniture, FURNITURE_SPECS, restingY, type FurnitureItem } from '../lib/furniture'
+import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } from '../lib/crafting'
+import { createLuna, type LunaState } from '../lib/luna'
+import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
+import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
+import { createRealism, type Realism } from '../lib/realism'
+import { createCarModel, type CarModel } from '../lib/vehicleModel'
+import { chaseCameraPose, shakeAmplitude, speedFov, BASE_FOV } from '../lib/drive'
+import { createEngineAudio, type EngineAudio } from '../lib/engineAudio'
+import { applyLook, cameraPose, createVehicleState, dampVector, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_RADIUS, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
+import { pickInteractive } from '../lib/picking'
+import { disposeObject } from '../lib/scene'
+
+export const VIEWER_HEIGHT = 480
+
+export interface ThreeViewerProps {
+  model: THREE.Object3D | null
+  /** Optional VELARIS glTF (URL or data URI) shown on a pedestal in the scene. */
+  meshUrl?: string
+  /** Fill the parent element instead of using the compact viewer height. */
+  fill?: boolean
+  furniture: FurnitureItem[]
+  selectedFurnitureId: string | null
+  mode: 'orbit' | 'walk'
+  perspective: 'first' | 'third'
+  playerRef: MutableRefObject<PlayerState>
+  inputRef: MutableRefObject<InputState>
+  options: PlayerOptions
+  /** Absolute radians per pixel for mouse look. */
+  lookSensitivity?: number
+  /** Solid wall pieces the player cannot walk through. */
+  colliders?: WallCollider[]
+  /** Walkable door openings derived from BATISSE geometry. */
+  portals?: Portal[]
+  /** Persisted room-pair or room-id door availability used by NPC routing. */
+  doorStates?: Record<string, boolean>
+  /** Rooms used to validate placement boundaries. */
+  rooms?: SpatialRoom[]
+  /** Active placement/edit mode. */
+  placementMode?: PlacementMode | null
+  /** Yaw applied to the placement preview. */
+  placementRotation?: number
+  /** Reports the current snapped preview candidate. */
+  onPlacementCandidate?: (candidate: PlacementCandidate) => void
+  /** Fires once when the player physically crosses a portal. */
+  onPortalCrossing?: (roomId: string, portal: Portal) => void
+  weather: Weather
+  initialTimeOfDay?: number
+  season?: Season
+  wind?: number
+  lunaExpression: LunaExpression
+  lunaFollowing: boolean
+  /** Current battery level (0-100). */
+  lunaBattery?: number
+  /** Current Luna state, owned by the controller. */
+  lunaState?: LunaState
+  /** True while a modal or pause menu blocks input. */
+  paused?: boolean
+  uiOpen?: boolean
+  /** Called with the robot's measured battery level, so the HUD follows the real robot. */
+  onBatteryChange?: (level: number) => void
+  /** Fires whenever the in-world hour changes. */
+  onHourChange?: (hour: number) => void
+  /** A wardrobe item (userData.wardrobeItemId) was clicked, or pointed at in VR; null = clicked elsewhere. */
+  onPickWardrobe?: (itemId: string | null) => void
+  /** A furniture item (userData.furnitureId) was pointed at in VR or clicked; null = clicked elsewhere. */
+  onPickFurniture?: (itemId: string | null) => void
+  /** Receives a synchronous PNG capture function once the renderer exists. */
+  onCaptureReady?: (capture: (() => string | null) | null) => void
+  /** Persistent avatar identity shown in third person. */
+  avatar?: AvatarProps
+  /** Garments currently represented on the avatar. */
+  avatarOutfit?: AvatarOutfitPiece[]
+
+  /** Optional central 3D mannequin displayed in the wardrobe scene. */
+  mannequin?: THREE.Group | null
+  /** Scheduled world inhabitants and their current targets. */
+  npcs?: NpcPresence[]
+  /** Persisted resource nodes available for collection. */
+  resourceNodes?: ResourceNode[]
+  /** A resource node was pointed at in VR or clicked; null = clicked elsewhere. */
+  onPickResource?: (nodeId: string | null) => void
+  onPickNpc?: (npcId: string | null) => void
+  onNpcNavigation?: (snapshots: NpcNavigationSnapshot[]) => void
+  ridingCruiser?: boolean
+  /** Written every frame with the cruiser's signed speed (m/s); 0 when not driving. Lets a HUD read it without re-rendering. */
+  vehicleSpeedRef?: MutableRefObject<number>
+  waypoint?: { x: number; z: number; label: string } | null
+  onDistrictVenues?: (venues: DistrictVenue[]) => void
+  /** Fires when the walking player enters, leaves or changes floor inside the Orvyne Galleria. */
+  onMallPresence?: (presence: { inside: boolean; floor: number }) => void
+  /** Persistent residential lot assignment for the signed-in user. */
+  homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
+}
+
+const DAY_LENGTH_SECONDS = 120
+
+function furnitureColliders(items: readonly FurnitureItem[]): WallCollider[] {
+  const out: WallCollider[] = []
+  for (const item of items) {
+    const spec = FURNITURE_SPECS[item.type]
+    if (!spec || spec.shape === 'plane' || item.type === 'rug' || item.type === 'painting') continue
+    const geometry = item.mesh.geometry
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    const box = geometry.boundingBox
+    if (!box) continue
+    if (spec.shape === 'sphere') {
+      const radius = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2
+      out.push({ ax: item.mesh.position.x, az: item.mesh.position.z, bx: item.mesh.position.x, bz: item.mesh.position.z, r: radius, kind: 'furniture', furnitureId: item.id })
+      continue
+    }
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2
+    const hx = (box.max.x - box.min.x) / 2, hz = (box.max.z - box.min.z) / 2
+    const c = Math.cos(item.mesh.rotation.y), s = Math.sin(item.mesh.rotation.y)
+    const corners = [[-hx, -hz], [hx, -hz], [hx, hz], [-hx, hz]].map(([x, z]) => ({
+      x: item.mesh.position.x + (cx + x) * c + (cz + z) * s,
+      z: item.mesh.position.z - (cx + x) * s + (cz + z) * c,
+    }))
+    for (let i = 0; i < corners.length; i++) {
+      const a = corners[i], b = corners[(i + 1) % corners.length]
+      out.push({ ax: a.x, az: a.z, bx: b.x, bz: b.z, r: 0.08, kind: 'furniture', furnitureId: item.id })
+    }
+  }
+  return out
+}
+
+function frameModel(camera: THREE.PerspectiveCamera, model: THREE.Object3D) {
+  const box = new THREE.Box3().setFromObject(model)
+  const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3())
+  const size = box.isEmpty() ? new THREE.Vector3(4, 4, 4) : box.getSize(new THREE.Vector3())
+  const dist = Math.max(size.x, size.z, 4) * 0.95 + size.y
+  camera.position.set(center.x + dist, center.y + dist * 0.8, center.z + dist)
+  camera.lookAt(center)
+  return center
+}
+
+export function ThreeViewer(props: ThreeViewerProps) {
+  const { model, meshUrl, furniture, selectedFurnitureId } = props
+  const [vrSupported, setVrSupported] = useState(false)
+  const [inVR, setInVR] = useState(false)
+  const [vrStatus, setVrStatus] = useState<'idle' | 'starting' | 'error' | 'active'>('idle')
+  const [vrError, setVrError] = useState('')
+  const [pointerLocked, setPointerLocked] = useState(false)
+  const [meshStatus, setMeshStatus] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [webglError, setWebglError] = useState('')
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
+  const [syncedInitialHour, setSyncedInitialHour] = useState(false)
+
+  // WebXR: offer VR only where a headset session is really available.
+  useEffect(() => {
+    const xr = (navigator as any).xr
+    if (!xr?.isSessionSupported) return
+    let alive = true
+    xr.isSessionSupported('immersive-vr')
+      .then((ok: boolean) => { if (alive) setVrSupported(!!ok) })
+      .catch(() => {
+        if (!alive) return
+        setVrError('WebXR support could not be checked on this device.')
+        setVrStatus('error')
+      })
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const enterVR = async () => {
+    const renderer = rendererRef.current
+    const xr = (navigator as any).xr
+    if (!renderer || !xr) return
+    let session: XRSession | null = null
+    setVrStatus('starting')
+    setVrError('')
+    try {
+      session = await xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] })
+      await renderer.xr.setSession(session)
+    } catch (e) {
+      try { await session?.end?.() } catch { void 0 }
+      setVrError(`VR could not start: ${e instanceof Error ? e.message : String(e)}`)
+      setVrStatus('error')
+    }
+  }
+  const mountRef = useRef<HTMLDivElement>(null)
+  const live = useRef(props)
+  const furnitureGroup = useRef<THREE.Group | null>(null)
+  const diegeticGroup = useRef<THREE.Group | null>(null)
+  const resourceGroup = useRef<THREE.Group | null>(null)
+  const resourceKeyRef = useRef('')
+  const previewGroup = useRef<THREE.Group | null>(null)
+  const previewMesh = useRef<THREE.Mesh | null>(null)
+  const previewKey = useRef('')
+  const sceneRef = useRef<THREE.Scene | null>(null)
+  const jewelleryRef = useRef<THREE.Object3D | null>(null)
+  const npcLayerRef = useRef<NpcLayer | null>(null)
+  const npcWorldContextRef = useRef<{ colliders: WallCollider[]; navigation?: DistrictNavigation }>({ colliders: [] })
+  const vehicleCollidersRef = useRef<WallCollider[]>([])
+  const cityCollidersRef = useRef<WallCollider[]>([])
+  const vehicleStateRef = useRef(createVehicleState())
+  const avatarRef = useRef<{ setAppearance: (props: AvatarProps, outfit?: AvatarOutfitPiece[]) => void } | null>(null)
+  const [epoch, setEpoch] = useState(0)
+
+  useEffect(() => {
+    live.current = props
+  })
+
+  const disposeJewellery = () => {
+    const current = jewelleryRef.current
+    if (!current) return
+    current.removeFromParent()
+    disposeObject(current)
+    jewelleryRef.current = null
+  }
+
+  useEffect(() => {
+    if ((props.paused || props.uiOpen) && document.pointerLockElement) document.exitPointerLock()
+  }, [props.paused, props.uiOpen])
+
+  useEffect(() => {
+    const update = () => {
+      const element = document.pointerLockElement as Node | null
+      setPointerLocked(!!element && !!mountRef.current?.contains(element))
+    }
+    document.addEventListener('pointerlockchange', update)
+    update()
+    return () => document.removeEventListener('pointerlockchange', update)
+  }, [])
+
+  // Scene lifecycle: rebuilt only when the model changes.
+  useEffect(() => {
+    const mount = mountRef.current
+    if (!mount || !model) return
+    let width = mount.clientWidth || 600
+    let height = mount.clientHeight || VIEWER_HEIGHT
+    let renderer: THREE.WebGLRenderer
+    let canvas: HTMLCanvasElement
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true })
+      renderer.shadowMap.enabled = true
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap
+      renderer.setSize(width, height)
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      canvas = renderer.domElement
+      mount.appendChild(canvas)
+      rendererRef.current = renderer
+      setWebglError('')
+    } catch (error) {
+      console.error('WebGL could not start:', error)
+      setWebglError('3D preview is unavailable because WebGL could not start in this browser.')
+      live.current.onCaptureReady?.(null)
+      return
+    }
+
+    const scene = new THREE.Scene()
+    sceneRef.current = scene
+    const background = new THREE.Color(0x0a0e17)
+    scene.background = background
+
+    const env = createEnvironment()
+    scene.add(env.group)
+    scene.add(model)
+
+    const homeColliders = live.current.colliders ?? []
+    const exteriorExit = live.current.portals?.find(portal => portal.externalNodeId === 'district:entry') ?? null
+    const district = createDistrict(
+      new THREE.Box3().setFromObject(model), homeColliders, exteriorExit,
+      live.current.homeAssignment ?? undefined,
+    )
+    npcWorldContextRef.current = { colliders: district.navigationColliders, navigation: district.navigation }
+    vehicleCollidersRef.current = [
+      ...district.navigationColliders.filter(collider => collider.kind !== 'vehicle'),
+      ...furnitureColliders(live.current.furniture ?? []),
+    ]
+    npcLayerRef.current?.updatePresences(live.current.npcs ?? [], [
+      ...district.navigationColliders,
+      ...furnitureColliders(live.current.furniture ?? []),
+    ], live.current.rooms ?? [], live.current.portals ?? [], live.current.doorStates ?? {}, district.navigation)
+    scene.add(district.group)
+    const city = createCity(district.navigation.bounds.maxX)
+    scene.add(city.group)
+    const mall = createMall(city.plan.mall)
+    scene.add(mall.group)
+    live.current.onDistrictVenues?.([...district.venues, ...mall.venues, ...city.venues])
+    scene.fog = new THREE.Fog(background.getHex(), 70, 420)
+    cityCollidersRef.current = [...city.colliders, ...city.carColliders, ...mall.colliders]
+    // Swap the placeholder e-cruiser box for a full car model (same group, so docking and collisions are unchanged).
+    district.cruiserMesh.children.slice().forEach(child => {
+      district.cruiserMesh.remove(child)
+      ;(child as THREE.Mesh).geometry?.dispose()
+    })
+    const carModel: CarModel = createCarModel()
+    district.cruiserMesh.add(carModel.group)
+    let engineAudio: EngineAudio | null = null
+    // The cruiser may not drive through the Galleria entrance.
+    const mallCarBarrier: WallCollider = { ax: mall.footprint.minX + 17.5, az: mall.footprint.minZ, bx: mall.footprint.maxX - 17.5, bz: mall.footprint.minZ, r: 0.6 }
+    vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
+    let lastMallPresence = ''
+    const cityReach = city.plan.extent + 4
+    const cityBounds = { minX: -cityReach, maxX: cityReach, minZ: -cityReach, maxZ: cityReach }
+    const walkOptions: PlayerOptions = { canJump: true, canSprint: true, canCrouch: true }
+    const worldColliders = [...(live.current.colliders ?? []), ...district.colliders, ...cityCollidersRef.current]
+    let wasRidingCruiser = false
+
+    const beaconGroup = new THREE.Group()
+    beaconGroup.visible = false
+    const beaconBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.45, 10, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }),
+    )
+    beaconBeam.position.y = 5
+    const beaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.65, 0.9, 24),
+      new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+    )
+    beaconRing.rotation.x = -Math.PI / 2
+    beaconRing.position.y = 0.04
+    beaconGroup.add(beaconBeam, beaconRing)
+    scene.add(beaconGroup)
+
+    const lampPool = Array.from({ length: 4 }, () => {
+      const light = new THREE.PointLight(0xffd28a, 0, 7, 1.5)
+      light.visible = false
+      scene.add(light)
+      return light
+    })
+
+    const group = new THREE.Group()
+    furnitureGroup.current = group
+    scene.add(group)
+
+    const diegetic = new THREE.Group()
+    diegeticGroup.current = diegetic
+    scene.add(diegetic)
+
+    const resourceNodes = new THREE.Group()
+    resourceGroup.current = resourceNodes
+    scene.add(resourceNodes)
+
+    const preview = new THREE.Group()
+    previewGroup.current = preview
+    scene.add(preview)
+
+    const luna = createLuna()
+    if (typeof live.current.lunaBattery === 'number' && Number.isFinite(live.current.lunaBattery)) {
+      luna.setBattery(live.current.lunaBattery)
+    }
+    scene.add(luna.mesh)
+
+    const avatar = createAvatar(live.current.avatar, live.current.avatarOutfit)
+    avatarRef.current = avatar
+    avatar.mesh.visible = false
+    scene.add(avatar.mesh)
+
+    let walkTimer = 0
+
+    const camera = new THREE.PerspectiveCamera(60, width / height, 0.1, 1000)
+    const center = frameModel(camera, model)
+    const sunLight = env.group.children.find((c): c is THREE.DirectionalLight => (c as THREE.DirectionalLight).isDirectionalLight === true && c.castShadow) ?? null
+    const ambientLight = env.group.children.find((c): c is THREE.AmbientLight => (c as THREE.AmbientLight).isAmbientLight === true) ?? null
+    const realism: Realism = createRealism({ renderer, scene, camera, width, height, sun: sunLight, ambient: ambientLight })
+    const orbitPose = { position: camera.position.clone(), target: center.clone() }
+
+    live.current.onCaptureReady?.(() => {
+      try {
+        renderer.render(scene, camera)
+        return canvas.toDataURL('image/png')
+      } catch {
+        return null
+      }
+    })
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      setWebglError('3D graphics context was lost. Reload the page or check graphics settings.')
+    }
+    const onContextRestored = () => setWebglError('')
+    canvas.addEventListener('webglcontextlost', onContextLost)
+    canvas.addEventListener('webglcontextrestored', onContextRestored)
+
+    // ── WebXR: the camera rides on a rig we move; controllers point and pick ──
+    renderer.xr.enabled = true
+    renderer.xr.setReferenceSpaceType('local-floor')
+    const rig = new THREE.Group()
+    scene.add(rig)
+    const raycaster = new THREE.Raycaster()
+    const handlePick = (rc: THREE.Raycaster) => {
+      const roots = [model, group, resourceNodes, npcLayerRef.current?.group, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
+      const pick = pickInteractive(rc, roots, [model])
+      if (pick?.kind === 'wardrobe') {
+        live.current.onPickWardrobe?.(pick.id)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(null)
+      } else if (pick?.kind === 'furniture') {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(pick.id)
+        live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(null)
+      } else if (pick?.kind === 'resource') {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(pick.id)
+        live.current.onPickNpc?.(null)
+      } else if (pick?.kind === 'npc') {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(pick.id)
+      } else {
+        live.current.onPickWardrobe?.(null)
+        live.current.onPickFurniture?.(null)
+        live.current.onPickResource?.(null)
+        live.current.onPickNpc?.(null)
+      }
+    }
+    const controllerCleanups: Array<() => void> = []
+    const controllers = [0, 1].map(i => {
+      const c = renderer.xr.getController(i)
+      const ray = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]),
+        new THREE.LineBasicMaterial({ color: 0x60a5fa }),
+      )
+      ray.scale.z = 3
+      c.add(ray)
+      const onSelectStart = () => {
+        const m = new THREE.Matrix4().extractRotation(c.matrixWorld)
+        raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld)
+        raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m)
+        handlePick(raycaster)
+      }
+      c.addEventListener('selectstart', onSelectStart)
+      rig.add(c)
+      controllerCleanups.push(() => {
+        c.removeEventListener('selectstart', onSelectStart)
+        ray.geometry.dispose()
+        const material = ray.material
+        if (Array.isArray(material)) material.forEach(item => item.dispose())
+        else material.dispose()
+      })
+      return c
+    })
+    const scratchPose = { position: new THREE.Vector3(), target: new THREE.Vector3() }
+    const scratchMove = new THREE.Vector3()
+    const scratchForward = new THREE.Vector3()
+    const scratchXrDelta = new THREE.Vector3()
+    const scratchXrFeet = new THREE.Vector3()
+    const onXrStart = () => {
+      const p = live.current.playerRef.current
+      scene.remove(camera)
+      rig.add(camera)
+      camera.position.set(0, 0, 0)
+      camera.rotation.set(0, 0, 0)
+      rig.position.set(p.position.x, p.position.y, p.position.z)
+      rig.rotation.set(0, p.yaw, 0)
+      setInVR(true)
+      setVrStatus('active')
+      setVrError('')
+    }
+    const onXrEnd = () => {
+      rig.remove(camera)
+      scene.add(camera)
+      const pose = cameraPose(live.current.playerRef.current, live.current.perspective, scratchPose)
+      orbitPose.position.copy(pose.position)
+      orbitPose.target.copy(pose.target)
+      camera.position.copy(pose.position)
+      camera.lookAt(pose.target)
+      transitionRemaining = 0
+      setInVR(false)
+      setVrStatus('idle')
+    }
+    renderer.xr.addEventListener('sessionstart', onXrStart)
+    renderer.xr.addEventListener('sessionend', onXrEnd)
+    let snapReady = true
+    const xrLocomotion = (dt: number) => {
+      const session = renderer.xr.getSession()
+      if (!session) return
+      const p = live.current.playerRef.current
+      const forward = scratchForward.set(0, 0, 0)
+      camera.getWorldDirection(forward)
+      forward.y = 0
+      if (forward.lengthSq() < 1e-6) return
+      forward.normalize()
+      const yaw = Math.atan2(forward.x, -forward.z)
+      for (const src of session.inputSources) {
+        const axes = src.gamepad?.axes
+        if (!axes) continue
+        const rawX = axes[2] ?? axes[0] ?? 0
+        const x = Number.isFinite(rawX) ? Math.max(-1, Math.min(1, rawX)) : 0
+        if (src.handedness === 'left') {
+          const delta = xrMoveDelta(axes, yaw, dt, scratchXrDelta)
+          if (delta.lengthSq() > 0) {
+            const next = rig.position.clone().add(delta)
+            resolveCollisions(next, live.current.colliders ?? [], PLAYER_RADIUS)
+            rig.position.set(next.x, rig.position.y, next.z)
+          }
+        } else if (src.handedness === 'right') {
+          const turn = snapTurnStep(x, snapReady)
+          rig.rotation.y += turn.delta
+          snapReady = turn.ready
+        }
+      }
+      const feet = xrFeetFromRig(rig.position, camera.position, rig.rotation.y, scratchXrFeet)
+      p.position.copy(feet)
+      p.yaw = rig.rotation.y
+    }
+
+    const controls = new OrbitControls(camera, canvas)
+    controls.target.copy(center)
+    controls.update()
+
+    const onResize = () => {
+      width = mount.clientWidth || width
+      height = mount.clientHeight || height
+      renderer.setSize(width, height)
+      realism.resize(width, height)
+      camera.aspect = width / height
+
+      camera.updateProjectionMatrix()
+    }
+    const resizeObserver = new ResizeObserver(onResize)
+    resizeObserver.observe(mount)
+
+    const onClickPick = (e: MouseEvent) => {
+      if (!live.current.onPickWardrobe || renderer.xr.isPresenting) return
+      const rect = canvas.getBoundingClientRect()
+      const ndc = document.pointerLockElement === canvas
+        ? new THREE.Vector2(0, 0)
+        : new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1)
+      raycaster.setFromCamera(ndc, camera)
+      handlePick(raycaster)
+    }
+    canvas.addEventListener('click', onClickPick)
+    const onClick = () => {
+      const view = live.current
+      if (view.mode === 'walk' && !view.paused && !view.uiOpen && document.pointerLockElement !== canvas) {
+        try {
+          void (canvas.requestPointerLock() as unknown as Promise<void> | undefined)?.catch?.(() => {})
+        } catch {
+          /* pointer lock unavailable */
+        }
+      }
+    }
+    const onMouseMove = (e: MouseEvent) => {
+      const view = live.current
+      if (view.mode === 'walk' && !view.paused && !view.uiOpen && document.pointerLockElement === canvas) {
+        applyLook(view.playerRef.current, e.movementX, e.movementY, view.lookSensitivity ?? 0.0022)
+      }
+    }
+    canvas.addEventListener('click', onClick)
+    document.addEventListener('mousemove', onMouseMove)
+
+    const clock = new THREE.Clock()
+    const savedTime = Number(live.current.initialTimeOfDay)
+    let elapsed = Number.isFinite(savedTime)
+      ? Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
+      : 0
+    let npcSnapshotElapsed = -1
+    let npcElapsed = 0
+    // If initialTimeOfDay is provided and differs from the hard-coded default (0.35),
+    // synchronise elapsed so the world starts at the persisted hour.
+    if (Number.isFinite(savedTime) && !syncedInitialHour) {
+      elapsed = Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
+      setSyncedInitialHour(true)
+    }
+    let lastHour = -1
+    let lastBatteryReport = 0
+    let lastReportedBattery = Math.round(luna.getBattery())
+    let lastSpeechText = ''
+    let lastSpeechActive = false
+    let lastMode: 'orbit' | 'walk' = live.current.mode
+    let lastPerspective: 'first' | 'third' = live.current.perspective
+    let transitionRemaining = 0
+    const smoothPosition = camera.position.clone()
+    const smoothTarget = controls.target.clone()
+    const syncSmoothPose = () => {
+      const forward = scratchForward.set(0, 0, 0)
+      camera.getWorldDirection(forward)
+      smoothPosition.copy(camera.position)
+      smoothTarget.copy(camera.position).add(forward)
+      transitionRemaining = 0.3
+    }
+    const portalSides = new Map<string, number>()
+    const portalLastCrossed = new Map<string, number>()
+    const animate = () => {
+  if (props.paused || props.uiOpen) return
+  const rawDt = clock.getDelta()
+  const dt = Math.min(rawDt, 0.1)
+  elapsed += dt
+      const p = live.current
+      if (typeof p.lunaBattery === 'number' && Number.isFinite(p.lunaBattery) && Math.abs(p.lunaBattery - lastReportedBattery) > 1) {
+        luna.setBattery(p.lunaBattery)
+        lastReportedBattery = Math.round(p.lunaBattery)
+      }
+
+      const timeOfDay = elapsed / DAY_LENGTH_SECONDS
+      env.update(timeOfDay, p.weather, dt, background, { season: p.season, wind: p.wind })
+      const hour = Math.floor(hourOf(timeOfDay))
+      if (hour !== lastHour) {
+        lastHour = hour
+        p.onHourChange?.(hour)
+      }
+
+      if (p.mode !== lastMode) {
+        if (p.mode === 'walk') {
+          orbitPose.position.copy(camera.position)
+          orbitPose.target.copy(controls.target)
+          syncSmoothPose()
+        } else {
+          camera.position.copy(orbitPose.position)
+          controls.target.copy(orbitPose.target)
+          transitionRemaining = 0
+          if (document.pointerLockElement === canvas) document.exitPointerLock()
+        }
+        lastMode = p.mode
+      }
+      if (p.perspective !== lastPerspective) {
+        if (p.mode === 'walk') syncSmoothPose()
+        lastPerspective = p.perspective
+      }
+      controls.enabled = p.mode === 'orbit'
+
+      const player = p.playerRef.current
+      const movementBlocked = !!p.paused || !!p.uiOpen
+      if (renderer.xr.isPresenting) {
+        if (!movementBlocked) xrLocomotion(dt)
+        luna.animateIdle(dt, elapsed)
+      } else if (p.mode === 'walk') {
+        if (p.ridingCruiser && !wasRidingCruiser) {
+          player.position.set(district.cruiserMesh.position.x, 0, district.cruiserMesh.position.z)
+          player.yaw = district.cruiserMesh.rotation.y
+          vehicleStateRef.current.speed = 0
+        } else if (!p.ridingCruiser && wasRidingCruiser) {
+          const exitPosition = player.position.clone().add(new THREE.Vector3(
+            Math.cos(player.yaw) * (VEHICLE_RADIUS + PLAYER_RADIUS + 0.15),
+            0,
+            Math.sin(player.yaw) * (VEHICLE_RADIUS + PLAYER_RADIUS + 0.15),
+          ))
+          resolveCollisions(exitPosition, worldColliders, PLAYER_RADIUS)
+          player.position.copy(exitPosition)
+          vehicleStateRef.current.speed = 0
+        }
+        if (!!p.ridingCruiser !== wasRidingCruiser) {
+          syncSmoothPose()
+          if (p.ridingCruiser) engineAudio = createEngineAudio()
+          else { engineAudio?.stop(); engineAudio = null }
+        }
+        wasRidingCruiser = !!p.ridingCruiser
+        if (!movementBlocked) {
+          if (p.ridingCruiser) {
+            stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
+            if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = vehicleStateRef.current.speed
+          } else {
+            stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1, groundHeight: mall.groundHeight }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+            if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = 0
+          }
+          const portals = p.portals ?? []
+          for (const portal of portals) {
+            if (!portal.walkable || !portal.transitional) continue
+            const dx = player.position.x - portal.center.x
+            const dz = player.position.z - portal.center.z
+            portalSides.set(portal.id, dx * portal.normal.x + dz * portal.normal.z)
+          }
+          const crossing = detectPortalCrossing(player.position, portals, portalSides, Date.now(), portalLastCrossed)
+          if (crossing) p.onPortalCrossing?.(crossing.enteredRoomId, crossing.portal)
+        }
+        const chasing = !!p.ridingCruiser && p.perspective === 'third'
+        const pose = chasing
+          ? chaseCameraPose(player.position, player.yaw, vehicleStateRef.current.speed, scratchPose)
+          : cameraPose(player, p.perspective, scratchPose)
+        if (chasing && transitionRemaining <= 0) {
+          dampVector(smoothPosition, pose.position, 7, dt)
+          dampVector(smoothTarget, pose.target, 12, dt)
+          camera.position.copy(smoothPosition)
+          const shake = shakeAmplitude(vehicleStateRef.current.speed)
+          if (shake > 0) camera.position.set(
+            camera.position.x + Math.sin(elapsed * 61) * shake,
+            camera.position.y + Math.sin(elapsed * 47) * shake,
+            camera.position.z,
+          )
+          camera.lookAt(smoothTarget)
+        } else if (transitionRemaining > 0) {
+          dampVector(smoothPosition, pose.position, 14, dt)
+          dampVector(smoothTarget, pose.target, 14, dt)
+          transitionRemaining = Math.max(0, transitionRemaining - dt)
+          camera.position.copy(smoothPosition)
+          camera.lookAt(smoothTarget)
+        } else {
+          camera.position.copy(pose.position)
+          camera.lookAt(pose.target)
+          smoothPosition.copy(camera.position)
+          smoothTarget.copy(pose.target)
+        }
+
+        // Detect walking - Luna only animates travel when she is actually following.
+        const input = p.inputRef.current
+        const speed = movementBlocked ? 0 : (input.forward || input.backward) ? 0.8 : (input.left || input.right) ? 0.4 : 0
+        const isWalking = speed > 0 && p.lunaFollowing
+
+        // Walking animation
+        if (isWalking) {
+          walkTimer += dt * 4 // cycle faster for walking
+          luna.animateWalking(dt, speed * 0.3, walkTimer)
+        } else {
+          // Idle/standing
+          luna.animateIdle(dt, elapsed)
+        }
+
+        // Turn animation if player facing different direction
+        const playerYaw = player.yaw
+        const lunaYaw = luna.mesh.rotation.y
+        if (Math.abs(playerYaw - lunaYaw) > 0.02) {
+          luna.animateTurn(dt, lunaYaw, playerYaw, elapsed)
+        }
+
+      } else {
+        controls.update()
+        luna.animateIdle(dt, elapsed)
+      }
+
+      avatar.mesh.visible = p.mode === 'walk' && p.perspective === 'third' && !p.ridingCruiser
+      avatar.mesh.position.set(player.position.x, player.position.y - 1.6 + (player.crouching ? -0.35 : 0), player.position.z)
+      avatar.mesh.rotation.y = player.yaw
+      const motionInput = p.inputRef.current
+      const avatarMoving = p.mode === 'walk' && !movementBlocked && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
+      const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
+      avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
+      // NPC navigation is time-based. Headless/software-rendered clients can
+      // drop to a fraction of a frame per second, so advance inhabitants in
+      // small fixed substeps that cover the real elapsed time rather than the
+      // renderer's clamped simulation delta.
+      const npcDelta = Math.min(Math.max(rawDt, 0), 10)
+      npcElapsed += npcDelta
+      if (npcLayerRef.current) {
+        let remaining = npcDelta
+        let offset = 0
+        while (remaining > 1e-4) {
+          const chunk = Math.min(remaining, 1 / 60)
+          npcLayerRef.current.update(chunk, npcElapsed - remaining + offset + chunk)
+          remaining -= chunk
+          offset += chunk
+        }
+      }
+      if (npcElapsed - npcSnapshotElapsed >= 0.25) {
+        npcSnapshotElapsed = npcElapsed
+        live.current.onNpcNavigation?.(npcLayerRef.current?.snapshots() ?? [])
+      }
+      if (p.ridingCruiser) {
+        district.cruiserMesh.position.set(player.position.x, 0, player.position.z)
+        district.cruiserMesh.rotation.y = player.yaw
+        district.cruiserCollider.ax = player.position.x
+        district.cruiserCollider.az = player.position.z
+        district.cruiserCollider.bx = player.position.x
+        district.cruiserCollider.bz = player.position.z
+      }
+      if (p.waypoint) {
+        beaconGroup.visible = true
+        beaconGroup.position.set(p.waypoint.x, 0, p.waypoint.z)
+        beaconRing.scale.setScalar(1 + Math.sin(elapsed * 4) * 0.14)
+      } else {
+        beaconGroup.visible = false
+      }
+      if (diegeticGroup.current) {
+        for (const child of diegeticGroup.current.children) {
+          if (child.userData.spin) child.rotation.y += dt * 0.9
+        }
+      }
+
+      if (p.placementMode && previewMesh.current) {
+        const candidate = placementCandidateFromPlayer(
+          player,
+          p.placementMode,
+          p.placementRotation ?? 0,
+          p.rooms ?? [],
+          p.colliders ?? [],
+          p.portals ?? [],
+          p.furniture,
+        )
+        previewMesh.current.visible = true
+        previewMesh.current.position.set(...candidate.position)
+        previewMesh.current.rotation.y = candidate.rotationY
+        const previewMaterial = previewMesh.current.material as THREE.MeshStandardMaterial
+        const tint = candidate.valid ? 0x22c55e : 0xef4444
+        previewMaterial.color.setHex(tint)
+        previewMaterial.emissive.setHex(tint)
+        const key = placementKey(candidate)
+        if (key !== previewKey.current) {
+          previewKey.current = key
+          p.onPlacementCandidate?.(candidate)
+        }
+      } else if (previewMesh.current) {
+        previewMesh.current.visible = false
+        previewKey.current = ''
+      }
+
+      luna.setExpression(p.lunaState?.currentExpression ?? p.lunaExpression)
+      const dock = p.furniture.find(item => item.type === 'luna dock')
+      if (p.lunaFollowing) {
+        luna.follow(player, dt, elapsed)
+      } else if (dock) {
+        const dx = dock.mesh.position.x - luna.mesh.position.x
+        const dz = dock.mesh.position.z - luna.mesh.position.z
+        const dist = Math.hypot(dx, dz)
+        if (dist > 0.15) {
+          const step = Math.min(dist, dt * 1.4)
+          luna.mesh.position.x += (dx / dist) * step
+          luna.mesh.position.z += (dz / dist) * step
+        } else {
+          luna.setBattery(Math.min(100, luna.getBattery() + dt * 2))
+        }
+      }
+
+      // Warm interior lamp glow based on time of day & weather
+      const period = worldPeriod(timeOfDay)
+      const warmth = period === 'night' || period === 'evening' || p.weather === 'rain' ? 1.15 : 0.25
+      const lampTintHex: Record<string, number> = {
+        amber: 0xffc278,
+        rose: 0xf9a8d4,
+        cool: 0x93c5fd,
+        emerald: 0x6ee7b7,
+      }
+      const lamps = p.furniture.filter(item => item.type === 'lamp')
+      for (let i = 0; i < lampPool.length; i++) {
+        const light = lampPool[i]
+        const lamp = lamps[i]
+        if (!lamp) {
+          light.visible = false
+          continue
+        }
+        const tintKey = String(lamp.worldState?.tint ?? 'amber')
+        const tint = lampTintHex[tintKey] ?? 0xffc278
+        light.color.setHex(tint)
+        light.position.set(lamp.mesh.position.x, lamp.mesh.position.y + 0.75, lamp.mesh.position.z)
+        light.intensity = warmth
+        light.visible = true
+      }
+      const speechText = p.lunaState?.speechText ?? ''
+      const speechActive = p.lunaState?.speechActive ?? false
+      if ((speechText && speechText !== lastSpeechText) || (speechActive && !lastSpeechActive)) luna.doReaction()
+      lastSpeechText = speechText
+      lastSpeechActive = speechActive
+      luna.animateReaction(dt)
+
+      // Battery simulation - drains slowly when active, then reported to the HUD.
+      if (luna.getBatteryDecayRate() > 0) {
+        luna.setBattery(luna.getBattery() - luna.getBatteryDecayRate() * dt)
+      }
+      if (p.onBatteryChange && elapsed - lastBatteryReport > 5) {
+        lastBatteryReport = elapsed
+        lastReportedBattery = Math.round(luna.getBattery())
+        p.onBatteryChange(lastReportedBattery)
+      }
+
+      city.update({ timeOfDay, weather: p.weather, season: p.season ?? 'spring', dt, elapsed, player: { x: player.position.x, z: player.position.z } })
+      mall.update({ elapsed, daylight: daylightAt(timeOfDay) })
+      if (p.mode === 'walk' && !renderer.xr.isPresenting) {
+        const inside = !p.ridingCruiser && mall.contains(player.position.x, player.position.z)
+        const floor = inside ? mall.floorAt(player.position.y) : 0
+        const key = `${inside}:${floor}`
+        if (key !== lastMallPresence) {
+          lastMallPresence = key
+          live.current.onMallPresence?.({ inside, floor })
+        }
+      }
+      if (p.mode === 'walk' && !renderer.xr.isPresenting) {
+        const targetFov = p.ridingCruiser ? speedFov(vehicleStateRef.current.speed, 32) : BASE_FOV
+        if (Math.abs(camera.fov - targetFov) > 0.05) {
+          camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5)
+          camera.updateProjectionMatrix()
+        }
+      }
+      const driveInput = p.inputRef.current
+      const carSpeed = p.ridingCruiser ? vehicleStateRef.current.speed : 0
+      carModel.update({
+        speed: carSpeed,
+        steer: p.ridingCruiser ? Number(driveInput.left) - Number(driveInput.right) : 0,
+        braking: !!p.ridingCruiser && ((driveInput.backward && carSpeed > 0.5) || (driveInput.crouch && Math.abs(carSpeed) > 1)),
+        night: p.ridingCruiser ? 1 - realism.daylight : 0,
+        dt,
+      })
+      engineAudio?.update(carSpeed, !!p.ridingCruiser && driveInput.forward)
+      realism.update({ timeOfDay, weather: p.weather, dt, focus: { x: player.position.x, z: player.position.z }, speed: carSpeed })
+      if (scene.fog) scene.fog.color.copy(realism.horizon)
+      realism.render(rawDt)
+    }
+    renderer.setAnimationLoop(animate)
+    setEpoch(e => e + 1)
+
+    return () => {
+      renderer.setAnimationLoop(null)
+      engineAudio?.stop()
+      realism.dispose()
+      carModel.dispose()
+      vehicleCollidersRef.current = []
+      cityCollidersRef.current = []
+      renderer.xr.getSession()?.end().catch(() => undefined)
+      renderer.xr.removeEventListener('sessionstart', onXrStart)
+      renderer.xr.removeEventListener('sessionend', onXrEnd)
+      canvas.removeEventListener('click', onClickPick)
+      canvas.removeEventListener('webglcontextlost', onContextLost)
+      canvas.removeEventListener('webglcontextrestored', onContextRestored)
+      controllerCleanups.forEach(dispose => dispose())
+      controllers.forEach(c => rig.remove(c))
+      scene.remove(rig)
+      live.current.onCaptureReady?.(null)
+      rendererRef.current = null
+      resizeObserver.disconnect()
+      canvas.removeEventListener('click', onClick)
+      document.removeEventListener('mousemove', onMouseMove)
+      if (document.pointerLockElement === canvas) document.exitPointerLock()
+      controls.dispose()
+      previewMesh.current?.removeFromParent()
+      previewMesh.current = null
+      previewGroup.current = null
+      previewKey.current = ''
+      furnitureGroup.current = null
+      disposeObject(resourceNodes)
+      resourceGroup.current = null
+      scene.remove(model) // the model is owned by the caller; don't dispose it
+      disposeJewellery()
+      sceneRef.current = null
+      env.dispose()
+      district.dispose()
+      scene.remove(city.group)
+      city.dispose()
+      scene.remove(mall.group)
+      mall.dispose()
+      scene.fog = null
+      disposeObject(beaconGroup)
+      luna.dispose()
+      avatar.dispose()
+      avatarRef.current = null
+      renderer.dispose()
+      if (canvas.parentNode === mount) mount.removeChild(canvas)
+    }
+  }, [model])
+
+  useEffect(() => {
+    if (props.avatar) avatarRef.current?.setAppearance(props.avatar, props.avatarOutfit ?? [])
+  }, [props.avatar, props.avatarOutfit, epoch])
+
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    npcLayerRef.current?.dispose()
+    npcLayerRef.current = null
+    const context = npcWorldContextRef.current
+    const baseColliders = context.colliders.length ? context.colliders : props.colliders ?? []
+    const layer = createNpcLayer(props.npcs ?? [], [...baseColliders, ...furnitureColliders(props.furniture)], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {}, context.navigation)
+    npcLayerRef.current = layer
+    scene.add(layer.group)
+    return () => {
+      scene.remove(layer.group)
+      layer.dispose()
+      if (npcLayerRef.current === layer) npcLayerRef.current = null
+    }
+  }, [epoch])
+
+  useEffect(() => {
+    const context = npcWorldContextRef.current
+    const colliders = context.colliders.length ? context.colliders : props.colliders ?? []
+    vehicleCollidersRef.current = [
+      ...colliders.filter(collider => collider.kind !== 'vehicle'),
+      ...furnitureColliders(props.furniture),
+      ...cityCollidersRef.current,
+    ]
+    npcLayerRef.current?.updatePresences(props.npcs ?? [], [...colliders, ...furnitureColliders(props.furniture)], props.rooms ?? [], props.portals ?? [], props.doorStates ?? {}, context.navigation)
+  }, [props.npcs, props.colliders, props.rooms, props.portals, props.doorStates, props.furniture, epoch])
+
+  useEffect(() => {
+    const scene = sceneRef.current
+    if (!scene) return
+    let cancelled = false
+    disposeJewellery()
+    if (!meshUrl) {
+      setMeshStatus('idle')
+      return
+    }
+    setMeshStatus('loading')
+    new GLTFLoader().load(
+      meshUrl,
+      gltf => {
+        if (cancelled || sceneRef.current !== scene) return disposeObject(gltf.scene)
+        jewelleryRef.current = gltf.scene
+        gltf.scene.userData.jewellery = true
+        const box = new THREE.Box3().setFromObject(gltf.scene)
+        const size = box.getSize(new THREE.Vector3())
+        const max = Math.max(size.x, size.y, size.z)
+        if (max > 0) gltf.scene.scale.multiplyScalar(0.8 / max)
+        gltf.scene.position.set(0, 1.4, 0)
+        scene.add(gltf.scene)
+        setMeshStatus('idle')
+      },
+      undefined,
+      error => {
+        if (cancelled) return
+        setMeshStatus('error')
+        console.error('Failed to load VELARIS mesh:', error)
+      },
+    )
+    return () => {
+      cancelled = true
+      disposeJewellery()
+    }
+  }, [meshUrl, model])
+
+  // Furniture meshes (owned by the page) are mirrored into the scene.
+  useEffect(() => {
+    const group = furnitureGroup.current
+    if (!group) return
+    furniture.forEach(f => group.add(f.mesh))
+    return () => {
+      furniture.forEach(f => group.remove(f.mesh))
+    }
+  }, [furniture, epoch])
+
+  useEffect(() => {
+    const group = resourceGroup.current
+    if (!group) return
+    const nodes = props.resourceNodes ?? []
+    const key = nodes.map(node => `${node.node_id}:${node.resource_id}`).join('|')
+    if (resourceKeyRef.current !== key) {
+      for (const child of [...group.children]) {
+        child.removeFromParent()
+        disposeObject(child)
+      }
+      for (const node of nodes) group.add(createResourceNodeMesh(node))
+      resourceKeyRef.current = key
+    } else {
+      for (const [index, node] of nodes.entries()) {
+        const child = group.children[index]
+        if (child instanceof THREE.Group) updateResourceNodeMesh(child, node)
+      }
+    }
+  }, [props.resourceNodes, epoch])
+
+  useEffect(() => {
+    const group = previewGroup.current
+    const current = previewMesh.current
+    if (current) {
+      current.removeFromParent()
+      disposeFurniture([{ id: 'preview', type: props.placementMode?.type ?? 'lamp', mesh: current, roomId: 'preview', rotatable: false }])
+      previewMesh.current = null
+    }
+    previewKey.current = ''
+    const mode = props.placementMode
+    if (!group || !mode) return
+    const ghost = createFurniture(mode.type, [0, restingY(mode.type), 0], 'preview', 'preview')
+    const material = ghost.mesh.material as THREE.MeshStandardMaterial
+    material.transparent = true
+    material.opacity = 0.45
+    material.depthWrite = false
+    material.emissive.setHex(0x22c55e)
+    material.emissiveIntensity = 0.35
+    ghost.mesh.visible = false
+    group.add(ghost.mesh)
+    previewMesh.current = ghost.mesh
+    return () => {
+      ghost.mesh.removeFromParent()
+      disposeFurniture([ghost])
+      if (previewMesh.current === ghost.mesh) previewMesh.current = null
+      previewKey.current = ''
+    }
+  }, [props.placementMode?.kind, props.placementMode?.itemId, props.placementMode?.type, epoch])
+
+  // Highlight the furniture selected for rotation.
+  useEffect(() => {
+    for (const f of furniture) {
+      const m = f.mesh.material as THREE.MeshStandardMaterial
+      if (f.id === selectedFurnitureId) {
+        m.emissive.setHex(0x3b82f6)
+        m.emissiveIntensity = 0.6
+      } else if (f.type === 'lamp') {
+        m.emissive.setHex(0xffb74d)
+        m.emissiveIntensity = 0.35
+      } else {
+        m.emissive.setHex(0x000000)
+        m.emissiveIntensity = 0
+      }
+    }
+  }, [furniture, selectedFurnitureId])
+
+  // Load saved gallery capture textures onto framed memory furniture.
+  useEffect(() => {
+    const frames = furniture.filter(
+      item => item.type === 'framed memory' && typeof item.worldState?.capture_id === 'string' && item.worldState.capture_id,
+    )
+    if (!frames.length) return
+    let alive = true
+    const textures: THREE.Texture[] = []
+    const urls: string[] = []
+
+    void Promise.all(frames.map(async frame => {
+      const captureId = String(frame.worldState?.capture_id ?? '')
+      try {
+        const blob = await apiBlob(`/api/captures/${encodeURIComponent(captureId)}/image`)
+        if (!alive) return
+        const url = URL.createObjectURL(blob)
+        urls.push(url)
+        const texture = await new Promise<THREE.Texture>((resolve, reject) => {
+          new THREE.TextureLoader().load(url, resolve, undefined, reject)
+        })
+        if (!alive) {
+          texture.dispose()
+          return
+        }
+        textures.push(texture)
+        const mat = frame.mesh.material as THREE.MeshStandardMaterial
+        mat.map = texture
+        mat.color.setHex(0xffffff)
+        mat.needsUpdate = true
+      } catch {
+        return
+      }
+    }))
+
+    return () => {
+      alive = false
+      textures.forEach(tex => tex.dispose())
+      urls.forEach(url => URL.revokeObjectURL(url))
+    }
+  }, [furniture, epoch])
+
+  // Render diegetic 3D overlays for bound outfit mannequins and atelier pedestals.
+  useEffect(() => {
+    const group = diegeticGroup.current
+    if (!group) return
+    const metalColor = (metal: unknown): number => {
+      const m = String(metal ?? '').toLowerCase()
+      if (m.includes('silver') || m.includes('platinum') || m.includes('white')) return 0xe2e8f0
+      if (m.includes('rose')) return 0xf4a29e
+      return 0xf5c542
+    }
+    const gemColor = (gem: unknown): number => {
+      const g = String(gem ?? '').toLowerCase()
+      if (g.includes('emerald')) return 0x10b981
+      if (g.includes('ruby')) return 0xef4444
+      if (g.includes('sapphire')) return 0x3b82f6
+      if (g.includes('amethyst')) return 0xa855f7
+      return 0xe0f2fe
+    }
+    const namedColor = (raw: unknown): number => {
+      const s = String(raw ?? '').trim().toLowerCase()
+      if (s.startsWith('#') && s.length === 7) {
+        const n = Number.parseInt(s.slice(1), 16)
+        if (Number.isFinite(n)) return n
+      }
+      if (s.includes('red') || s.includes('burgundy')) return 0xc0392b
+      if (s.includes('blue') || s.includes('navy')) return 0x2563eb
+      if (s.includes('green') || s.includes('emerald')) return 0x16a34a
+      if (s.includes('gold')) return 0xd4af37
+      if (s.includes('black')) return 0x1e293b
+      if (s.includes('white') || s.includes('ivory')) return 0xf1f5f9
+      return 0xa855f7
+    }
+
+    for (const item of furniture) {
+      if (item.type === 'atelier pedestal' && item.worldState?.design_params) {
+        const params = item.worldState.design_params as Record<string, unknown>
+        const holder = new THREE.Group()
+        holder.position.set(item.mesh.position.x, item.mesh.position.y + 0.78, item.mesh.position.z)
+        holder.userData.spin = true
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.14, 0.03, 10, 24),
+          new THREE.MeshStandardMaterial({ color: metalColor(params.metal), metalness: 0.85, roughness: 0.2 }),
+        )
+        const gem = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.08, 0),
+          new THREE.MeshStandardMaterial({
+            color: gemColor(params.gemstone),
+            emissive: gemColor(params.gemstone),
+            emissiveIntensity: 0.35,
+            roughness: 0.15,
+            metalness: 0.2,
+          }),
+        )
+        gem.position.y = 0.16
+        holder.add(ring, gem)
+        group.add(holder)
+      } else if (item.type === 'outfit mannequin' && item.worldState?.look_id) {
+        const holder = new THREE.Group()
+        holder.position.set(item.mesh.position.x, item.mesh.position.y, item.mesh.position.z)
+        holder.rotation.y = item.mesh.rotation.y
+        const garmentMat = new THREE.MeshStandardMaterial({ color: namedColor(item.worldState.look_color), roughness: 0.7 })
+        const head = new THREE.Mesh(
+          new THREE.SphereGeometry(0.14, 12, 10),
+          new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 }),
+        )
+        head.position.y = 1.05
+        const bodice = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.55, 12), garmentMat)
+        bodice.position.y = 0.65
+        const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.55, 12), garmentMat)
+        skirt.position.y = 0.15
+        holder.add(head, bodice, skirt)
+        group.add(holder)
+      }
+    }
+
+    return () => {
+      for (const child of [...group.children]) {
+        child.removeFromParent()
+        disposeObject(child)
+      }
+    }
+  }, [furniture, epoch])
+
+  return (
+    <div
+      className={props.fill ? 'ory-viewer-fill' : undefined}
+      style={{ position: 'relative', height: props.fill ? '100%' : undefined }}
+    >
+      <div
+        ref={mountRef}
+        style={{
+          width: '100%',
+          height: props.fill ? '100%' : 'clamp(320px, 60vh, 480px)',
+          borderRadius: props.fill ? 0 : 8,
+          overflow: 'hidden',
+        }}
+      />
+      {webglError && (
+        <div role="alert" aria-label="3D preview status" style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', padding: 24, borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-danger)', color: 'var(--ory-danger)', textAlign: 'center' }}>
+          {webglError}
+        </div>
+      )}
+      {meshStatus === 'loading' && (
+        <div role="status" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', color: 'var(--ory-text)', fontSize: '0.8rem', pointerEvents: 'none' }}>
+          Loading 3D jewellery…
+        </div>
+      )}
+      {meshStatus === 'error' && (
+        <div role="alert" aria-label="3D mesh status" style={{ position: 'absolute', top: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 8, background: 'rgba(226,144,143,0.14)', border: '1px solid var(--ory-danger)', color: 'var(--ory-danger)', fontSize: '0.8rem', pointerEvents: 'none' }}>
+          3D jewellery preview unavailable
+        </div>
+      )}
+      {props.placementMode && (
+        <div role="status" aria-label="Building preview" style={{ position: 'absolute', top: 12, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
+          {props.placementMode.kind === 'move' ? 'Moving' : 'Placing'} {props.placementMode.type} · R rotate · F confirm · Esc cancel
+        </div>
+      )}
+      {props.mode === 'walk' && !props.paused && !props.uiOpen && !inVR && !pointerLocked && (
+        <div role="status" aria-label="Look controls" style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 999, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
+          Click to look around · Esc releases the cursor
+        </div>
+      )}
+      {props.mode === 'walk' && props.perspective === 'first' && pointerLocked && !props.paused && !props.uiOpen && !inVR && (
+        <div aria-hidden="true" style={{ position: 'absolute', top: '50%', left: '50%', width: 8, height: 8, transform: 'translate(-50%, -50%)', borderRadius: '50%', border: '1px solid var(--ory-text)', boxShadow: '0 0 0 1px var(--ory-glass-strong), 0 0 8px rgba(216,185,138,0.8)', pointerEvents: 'none' }} />
+      )}
+      {vrSupported && (
+        <div role="status" aria-label="VR status" aria-live="polite" style={{ position: 'absolute', top: 12, right: 12, padding: '0.3rem 0.7rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-text)', fontSize: '0.72rem', pointerEvents: 'none' }}>
+          VR {inVR ? 'active' : 'not active'}
+        </div>
+      )}
+      {vrStatus === 'error' && (
+        <div role="alert" aria-label="VR error" style={{ position: 'absolute', right: 12, bottom: 56, maxWidth: 320, padding: '0.5rem 0.7rem', borderRadius: 8, background: 'rgba(226,144,143,0.14)', border: '1px solid var(--ory-danger)', color: 'var(--ory-danger)', fontSize: '0.75rem' }}>
+          {vrError}
+          <button type="button" onClick={() => void enterVR()} aria-label="Retry VR" style={{ marginLeft: 8, padding: '0.2rem 0.5rem', borderRadius: 6, border: '1px solid var(--ory-danger)', background: 'rgba(226,144,143,0.18)', color: 'var(--ory-ivory)', cursor: 'pointer' }}>
+            Retry
+          </button>
+        </div>
+      )}
+      {vrSupported && !inVR && (
+        <button
+          onClick={() => void enterVR()}
+          disabled={vrStatus === 'starting'}
+          aria-busy={vrStatus === 'starting'}
+          aria-label="Enter VR"
+          className={props.fill ? 'ory-vr-fab' : undefined}
+          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid var(--ory-gold)', background: 'rgba(216,185,138,0.22)', color: 'var(--ory-ivory)', fontWeight: 600, cursor: vrStatus === 'starting' ? 'wait' : 'pointer', opacity: vrStatus === 'starting' ? 0.7 : 1 }}
+        >
+          {vrStatus === 'starting' ? 'Starting VR…' : 'Enter VR'}
+        </button>
+      )}
+      {vrSupported && inVR && (
+        <button
+          onClick={() => void rendererRef.current?.xr.getSession()?.end().catch(() => undefined)}
+          aria-label="Exit VR"
+          className={props.fill ? 'ory-vr-fab' : undefined}
+          style={{ position: 'absolute', right: props.fill ? undefined : 12, bottom: 12, padding: '0.6rem 1.1rem', borderRadius: 8, border: '1px solid var(--ory-gold)', background: 'rgba(216,185,138,0.22)', color: 'var(--ory-ivory)', fontWeight: 600, cursor: 'pointer' }}
+        >
+          Exit VR
+        </button>
+      )}
+    </div>
+  )
+}

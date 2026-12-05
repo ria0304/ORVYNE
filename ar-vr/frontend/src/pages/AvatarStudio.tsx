@@ -1,0 +1,198 @@
+import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
+import { api } from '../lib/api'
+import { generateAvatar, normalizeAvatarModel, type AvatarModelSpec } from '../lib/avatarModel'
+import type { AvatarColors, AvatarProps, AvatarType } from '../components/AvatarCustomisation'
+import type { AvatarOutfitPiece } from '../lib/avatar'
+import { AvatarPreview } from '../components/AvatarPreview'
+import { Card, buttonStyle } from '../components/ui'
+import type { Notify } from '../hooks/useToast'
+
+const MAX_BYTES = 5 * 1024 * 1024
+const ACCEPTED = ['image/png', 'image/jpeg', 'image/webp']
+
+const hexToNumber = (value: string | undefined, fallback: number) => {
+  const parsed = Number.parseInt(String(value ?? '').replace('#', ''), 16)
+  return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result || ''))
+    reader.onerror = () => reject(new Error('Could not read image'))
+    reader.readAsDataURL(file)
+  })
+}
+
+export function AvatarStudio({
+  toast,
+  avatarType,
+  setAvatarType,
+  avatarColors,
+  setAvatarColors,
+  avatarProps,
+  setAvatarProps,
+  avatarOutfit,
+}: {
+  toast: Notify
+  avatarType: AvatarType
+  setAvatarType: Dispatch<SetStateAction<AvatarType>>
+  avatarColors: AvatarColors
+  setAvatarColors: Dispatch<SetStateAction<AvatarColors>>
+  avatarProps: AvatarProps
+  setAvatarProps: Dispatch<SetStateAction<AvatarProps>>
+  avatarOutfit: AvatarOutfitPiece[]
+}) {
+  const [photo, setPhoto] = useState<string | null>(avatarProps.fullBodyImage ?? null)
+  const [spec, setSpec] = useState<AvatarModelSpec | null>(avatarProps.modelSpec ?? null)
+  const [status, setStatus] = useState<'idle' | 'reading' | 'generating' | 'ready' | 'error'>(avatarProps.modelSpec ? 'ready' : 'idle')
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api<{ model_spec?: unknown }>('/api/avatar/model')
+      .then(result => {
+        const stored = normalizeAvatarModel(result?.model_spec)
+        if (stored) {
+          setSpec(stored)
+          setStatus('ready')
+        }
+      })
+      .catch(() => undefined)
+  }, [])
+
+  const onPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setError(null)
+    if (!ACCEPTED.includes(file.type)) {
+      setError('Choose a PNG, JPEG or WEBP photograph.')
+      return
+    }
+    if (file.size > MAX_BYTES) {
+      setError('The photograph must be 5 MB or smaller.')
+      return
+    }
+    setStatus('reading')
+    try {
+      const dataUrl = await readFileAsDataUrl(file)
+      setPhoto(dataUrl)
+      setStatus('idle')
+    } catch {
+      setStatus('error')
+      setError('Could not read the selected photograph.')
+    }
+  }
+
+  const generate = async () => {
+    setError(null)
+    setStatus('generating')
+    try {
+      const result = await generateAvatar(photo ?? undefined)
+      if (!result.model_spec) throw new Error('the generator returned no model')
+      setSpec(result.model_spec)
+      const colorSpec = result.model_spec
+      const nextColors: AvatarColors = {
+        primary: hexToNumber(colorSpec.palette.top, avatarColors.primary),
+        secondary: hexToNumber(colorSpec.palette.accent, avatarColors.secondary),
+      }
+      setAvatarColors(nextColors)
+      setAvatarType('human')
+      setAvatarProps(prev => ({
+        ...prev,
+        type: 'human',
+        ...nextColors,
+        fullBodyImage: photo ?? prev.fullBodyImage,
+        modelSpec: colorSpec,
+      }))
+      setStatus('ready')
+      toast('Your 3D avatar was generated from your photograph')
+    } catch (e) {
+      setStatus('error')
+      setError(e instanceof Error ? e.message : 'Avatar generation failed')
+    }
+  }
+
+  const saveReference = async () => {
+    if (!photo) return
+    try {
+      await api('/api/identity/avatar', {
+        method: 'PUT',
+        body: JSON.stringify({
+          display_name: avatarProps.modelSpec ? 'ORVYNE resident' : '',
+          avatar_type: avatarType,
+          primary_color: `#${avatarColors.primary.toString(16).padStart(6, '0')}`,
+          secondary_color: `#${avatarColors.secondary.toString(16).padStart(6, '0')}`,
+          full_body_image: photo,
+        }),
+      })
+      toast('Photograph stored privately for your avatar')
+    } catch (e) {
+      toast(`Could not store photograph: ${e instanceof Error ? e.message : e}`)
+    }
+  }
+
+  const swatches = spec ? [
+    ['Skin', spec.palette.skin], ['Hair', spec.palette.hair], ['Top', spec.palette.top],
+    ['Bottom', spec.palette.bottom], ['Accent', spec.palette.accent],
+  ] : []
+
+  return (
+    <div className="ory-split">
+      <Card title="Avatar Studio" color="var(--ory-velaris)" description="Upload a photograph, generate a genuine 3D humanoid, then confirm it for the whole world.">
+        <label htmlFor="avatar-studio-photo" style={{ display: 'block', marginBottom: '0.4rem' }}>Full-body photograph</label>
+        <input
+          id="avatar-studio-photo"
+          type="file"
+          accept="image/png,image/jpeg,image/webp"
+          onChange={onPhoto}
+          style={{ width: '100%', color: 'var(--ory-muted)', marginBottom: '0.75rem' }}
+        />
+        {photo && <img src={photo} alt="Uploaded avatar reference" style={{ width: '100%', maxHeight: 220, objectFit: 'contain', borderRadius: 10, border: '1px solid var(--ory-line-strong)' }} />}
+        {error && <p role="alert" style={{ color: 'var(--ory-danger)' }}>{error}</p>}
+        <div style={{ display: 'flex', gap: 8, marginTop: '0.85rem', flexWrap: 'wrap' }}>
+          <button style={buttonStyle('var(--ory-velaris)')} onClick={() => void generate()} disabled={status === 'generating' || !photo}>
+            {status === 'generating' ? 'Generating 3D mesh…' : spec ? 'Regenerate avatar' : 'Generate 3D avatar'}
+          </button>
+          <button style={buttonStyle('var(--ory-line-strong)')} onClick={() => void saveReference()} disabled={!photo}>Store photo privately</button>
+        </div>
+        {status === 'generating' && (
+          <p role="status" style={{ color: 'var(--ory-velaris)' }}>
+            Analysing silhouette, skin, hair and clothing colours, then building a rigged humanoid mesh…
+          </p>
+        )}
+        {spec && (
+          <div style={{ marginTop: '1rem' }}>
+            <p style={{ margin: '0 0 0.4rem', color: 'var(--ory-text)' }}>
+              Method: <strong>{spec.method}</strong> · format <strong>{spec.model_format}</strong>
+              {spec.fingerprint ? ` · ${spec.fingerprint}` : ''}
+            </p>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {swatches.map(([label, value]) => (
+                <span key={label} title={value} style={{ width: 54, textAlign: 'center', fontSize: '0.7rem', color: 'var(--ory-muted)' }}>
+                  <span style={{ display: 'block', height: 28, borderRadius: 6, background: value, border: '1px solid var(--ory-dim)' }} />
+                  {label}
+                </span>
+              ))}
+            </div>
+            {spec.limitations.length > 0 && (
+              <details style={{ marginTop: '0.75rem', color: 'var(--ory-muted)', fontSize: '0.82rem' }}>
+                <summary style={{ cursor: 'pointer' }}>Honest limitations</summary>
+                <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+                  {spec.limitations.map(item => <li key={item}>{item}</li>)}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+      </Card>
+      <Card title="Your 3D avatar" color="var(--ory-success)" description="This is the same mesh used in your home, the street, WYA, TryOn and the jewellery boutique.">
+        <AvatarPreview avatarProps={avatarProps} avatarOutfit={avatarOutfit} height={360} />
+        <p style={{ color: 'var(--ory-dim)', fontSize: '0.8rem', marginBottom: 0 }}>
+          {spec
+            ? 'Photo-derived parametric mesh. Unseen sides are plausible geometry, not a biometric reconstruction.'
+            : 'Generate from a photograph to replace the default stylised humanoid.'}
+        </p>
+      </Card>
+    </div>
+  )
+}

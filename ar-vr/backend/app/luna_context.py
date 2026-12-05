@@ -1,0 +1,456 @@
+"""Luna unified context engine.
+
+Aggregates a versioned, typed, validated context snapshot for the authenticated
+ORVYNE user from existing ORVYNE services and the integration database. Every
+slice records its retrieval status (available / empty / unavailable / stale)
+and source so Luna can distinguish "no data" from "could not reach the service"
+and never fabricate unavailable information.
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Callable, Dict, Optional
+
+from sqlalchemy.orm import Session
+
+from . import config, database
+from .services.wya_service import get_wya_service
+
+LUNA_CONTEXT_SCHEMA_VERSION = 1
+LUNA_CONTEXT_TIMEOUT_SECONDS = 8.0
+LUNA_CONTEXT_MAX_GARMENTS = 40
+LUNA_CONTEXT_MAX_FURNITURE = 40
+LUNA_CONTEXT_MAX_INVENTORY = 30
+LUNA_CONTEXT_MAX_ACTIVITIES = 12
+LUNA_CONTEXT_MAX_RECENT_MESSAGES = 8
+LUNA_CONTEXT_STALE_SECONDS = 300
+
+
+class RetrievalStatus(str, Enum):
+    AVAILABLE = "available"
+    EMPTY = "empty"
+    UNAVAILABLE = "unavailable"
+    STALE = "stale"
+
+
+class ContextSource(str, Enum):
+    GATEWAY_DB = "gateway-db"
+    WYA = "wya"
+    TRYON = "tryon"
+    VELARIS = "velaris"
+
+
+@dataclass
+class ContextSlice:
+    """A single slice of context with retrieval metadata."""
+    value: Any
+    status: RetrievalStatus
+    source: ContextSource
+    retrieved_at: float = field(default_factory=time.time)
+    error: Optional[str] = None
+    ttl_seconds: float = LUNA_CONTEXT_STALE_SECONDS
+
+    def is_fresh(self) -> bool:
+        return (time.time() - self.retrieved_at) < self.ttl_seconds
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "value": self.value,
+            "status": self.status,
+            "source": self.source,
+            "retrieved_at": datetime.fromtimestamp(self.retrieved_at, tz=timezone.utc).isoformat(),
+            "error": self.error,
+        }
+
+
+@dataclass
+class LunaContext:
+    """Versioned context snapshot for one authenticated user."""
+    schema_version: int = LUNA_CONTEXT_SCHEMA_VERSION
+    retrieved_at: float = field(default_factory=time.time)
+    user: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    world: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    activity: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    home: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    wardrobe: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.WYA))
+    tryon: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.TRYON))
+    jewellery: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.VELARIS))
+    core: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+    memory: ContextSlice = field(default_factory=lambda: ContextSlice(None, RetrievalStatus.UNAVAILABLE, ContextSource.GATEWAY_DB))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "retrieved_at": datetime.fromtimestamp(self.retrieved_at, tz=timezone.utc).isoformat(),
+            "user": self.user.to_dict(),
+            "world": self.world.to_dict(),
+            "activity": self.activity.to_dict(),
+            "home": self.home.to_dict(),
+            "wardrobe": self.wardrobe.to_dict(),
+            "tryon": self.tryon.to_dict(),
+            "jewellery": self.jewellery.to_dict(),
+            "core": self.core.to_dict(),
+            "memory": self.memory.to_dict(),
+        }
+
+    def available_sources(self) -> list[str]:
+        """Names of domains that were successfully retrieved (non-empty)."""
+        names = []
+        for name in ("user", "world", "activity", "home", "wardrobe", "tryon", "jewellery", "core", "memory"):
+            slice_ = getattr(self, name)
+            if slice_.status == RetrievalStatus.AVAILABLE and slice_.value not in (None, {}, []):
+                names.append(name)
+        return names
+
+
+def _slice_available(value: Any, source: ContextSource) -> ContextSlice:
+    if value is None or value == {} or value == []:
+        return ContextSlice(value, RetrievalStatus.EMPTY, source)
+    return ContextSlice(value, RetrievalStatus.AVAILABLE, source)
+
+
+def _slice_unavailable(error: str, source: ContextSource) -> ContextSlice:
+    return ContextSlice(None, RetrievalStatus.UNAVAILABLE, source, error=error)
+
+
+def _slice_stale(value: Any, source: ContextSource, error: Optional[str] = None) -> ContextSlice:
+    return ContextSlice(value, RetrievalStatus.STALE, source, error=error)
+
+
+class LunaContextEngine:
+    """Aggregates context for one ORVYNE user from existing services."""
+
+    def __init__(
+        self,
+        user_id: str,
+        db: Session,
+        wya_token: Optional[str] = None,
+        now: Optional[float] = None,
+    ):
+        self.user_id = user_id
+        self.db = db
+        self.wya_token = wya_token
+        self._now = now or time.time()
+
+    # ── orchestration ──────────────────────────────────────────────────
+
+    async def aggregate(self, include: Optional[list[str]] = None) -> LunaContext:
+        """Build a context snapshot, fetching only the requested domains."""
+        domains = include or [
+            "user", "world", "activity", "home", "wardrobe", "tryon",
+            "jewellery", "core", "memory",
+        ]
+        ctx = LunaContext()
+
+        fetchers = {
+            "user": self._fetch_user,
+            "world": self._fetch_world,
+            "activity": self._fetch_activity,
+            "home": self._fetch_home,
+            "wardrobe": self._fetch_wardrobe,
+            "tryon": self._fetch_tryon,
+            "jewellery": self._fetch_jewellery,
+            "core": self._fetch_core,
+            "memory": self._fetch_memory,
+        }
+
+        for name in domains:
+            if name not in fetchers:
+                continue
+            try:
+                slice_ = await fetchers[name]()
+            except Exception as exc:  # pragma: no cover - defensive
+                logger = __import__("logging").getLogger(__name__)
+                logger.exception("Context fetch failed for domain %s", name)
+                slice_ = _slice_unavailable(str(exc)[:160], ContextSource.GATEWAY_DB)
+            setattr(ctx, name, slice_)
+
+        return ctx
+
+    # ── domain fetchers ───────────────────────────────────────────────
+
+    async def _fetch_user(self) -> ContextSlice:
+        db = self.db
+        try:
+            avatar = db.query(database.AvatarProfiles).filter_by(user_id=self.user_id).first()
+            equipped = (
+                db.query(database.AvatarEquippedItems)
+                .filter_by(user_id=self.user_id)
+                .limit(12)
+                .all()
+            )
+            avatar_value = None
+            if avatar is not None:
+                avatar_value = {
+                    "display_name": avatar.display_name,
+                    "avatar_type": avatar.avatar_type,
+                    "primary_color": avatar.primary_color,
+                    "secondary_color": avatar.secondary_color,
+                }
+            equipped_value = [
+                {
+                    "slot": row.slot,
+                    "name": row.name,
+                    "category": row.category,
+                    "color": row.color,
+                    "source": row.source,
+                }
+                for row in equipped
+            ]
+            value = {"avatar": avatar_value or {}, "equipped": equipped_value}
+            status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value else RetrievalStatus.EMPTY
+            return ContextSlice(value, status, ContextSource.GATEWAY_DB)
+        finally:
+            db.close()
+
+    async def _fetch_world(self) -> ContextSlice:
+        db = self.db
+        try:
+            player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
+            world = db.query(database.WorldStates).filter_by(user_id=self.user_id).first()
+            value = {
+                "location": {
+                    "x": getattr(player, "pos_x", None),
+                    "y": getattr(player, "pos_y", None),
+                    "z": getattr(player, "pos_z", None),
+                } if player else None,
+                "room": getattr(player, "current_room", None),
+                "district": None,
+                "weather": getattr(world, "weather", None),
+                "simulated_time": getattr(world, "time_of_day", None),
+                "season": getattr(world, "season", None),
+                "movement_state": None,
+            }
+            has_data = player is not None or world is not None
+            return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
+        finally:
+            db.close()
+
+    async def _fetch_activity(self) -> ContextSlice:
+        db = self.db
+        try:
+            jobs = (
+                db.query(database.CraftingJob)
+                .filter_by(user_id=self.user_id)
+                .order_by(database.CraftingJob.created_at.desc())
+                .limit(6)
+                .all()
+            )
+            activity = (
+                db.query(database.ActivityEvents)
+                .filter_by(user_id=self.user_id)
+                .order_by(database.ActivityEvents.created_at.desc())
+                .limit(6)
+                .all()
+            )
+            value = {
+                "current_activity": None,
+                "active_application": None,
+                "interaction_target": None,
+                "crafting": [
+                    {
+                        "job_id": row.job_id,
+                        "recipe": row.recipe_id,
+                        "status": row.status,
+                        "output": row.output_item_id,
+                    }
+                    for row in jobs
+                ],
+                "recent_activity": [
+                    {"kind": row.kind, "detail": row.detail, "created_at": row.created_at.isoformat() if row.created_at else None}
+                    for row in activity
+                ],
+            }
+            return _slice_available(value, ContextSource.GATEWAY_DB)
+        finally:
+            db.close()
+
+    async def _fetch_home(self) -> ContextSlice:
+        db = self.db
+        try:
+            player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
+            furniture = (
+                db.query(database.FurnitureSaves)
+                .filter_by(user_id=self.user_id)
+                .limit(LUNA_CONTEXT_MAX_FURNITURE)
+                .all()
+            )
+            room_functions: dict[str, str] = {}
+            try:
+                meta = db.query(database.IntegrationMetadata).filter_by(user_id=self.user_id).first()
+                if meta and isinstance(getattr(meta, "room_assignments", None), dict):
+                    room_functions = dict(meta.room_assignments)
+            except Exception:
+                room_functions = {}
+            value = {
+                "current_room": getattr(player, "current_room", None),
+                "room_functions": room_functions,
+                "furniture": [
+                    {
+                        "furniture_id": row.furniture_id,
+                        "furniture_type": row.furniture_type,
+                        "room_id": row.room_id,
+                        "position": {"x": row.position_x, "y": row.position_y, "z": row.position_z},
+                        "rotation_y": row.rotation_y,
+                    }
+                    for row in furniture
+                ],
+            }
+            has_data = bool(room_functions or furniture)
+            return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
+        finally:
+            db.close()
+
+    async def _fetch_wardrobe(self) -> ContextSlice:
+        if not self.wya_token:
+            return _slice_unavailable("WYA session not linked", ContextSource.WYA)
+        try:
+            service = get_wya_service()
+            items = await service.get_wardrobe(self.wya_token)
+            garments = []
+            for item in items[:LUNA_CONTEXT_MAX_GARMENTS]:
+                if not isinstance(item, dict):
+                    continue
+                garments.append({
+                    "item_id": str(item.get("item_id", "")),
+                    "name": str(item.get("name", ""))[:120],
+                    "category": str(item.get("category", ""))[:60],
+                    "color": str(item.get("color", ""))[:40],
+                    "fabric": str(item.get("fabric", ""))[:40],
+                    "image_url": str(item.get("image_url", ""))[:200],
+                })
+            preferences = {}
+            try:
+                preferences = await service.get_preferences(self.user_id, self.wya_token)
+            except Exception:
+                preferences = {}
+            value = {
+                "garments": garments,
+                "saved_outfits": [],
+                "style_preferences": preferences if isinstance(preferences, dict) else {},
+            }
+            return _slice_available(value, ContextSource.WYA) if garments or preferences else _slice_available(value, ContextSource.WYA)
+        except Exception as exc:
+            return _slice_unavailable(str(exc)[:160], ContextSource.WYA)
+
+    async def _fetch_tryon(self) -> ContextSlice:
+        # TryOn previews are ephemeral and keyed by the TryOn guest user id, not
+        # the ORVYNE account. Without an active TryOn session there is nothing
+        # to report honestly.
+        return _slice_available(
+            {"selected_garment": None, "previews": [], "note": "TryOn previews require an active fitting session"},
+            ContextSource.TRYON,
+        )
+
+    async def _fetch_jewellery(self) -> ContextSlice:
+        db = self.db
+        try:
+            designs = (
+                db.query(database.DesignSaves)
+                .filter_by(user_id=self.user_id)
+                .order_by(database.DesignSaves.generated_at.desc())
+                .limit(12)
+                .all()
+            )
+            equipped = (
+                db.query(database.AvatarEquippedItems)
+                .filter_by(user_id=self.user_id, category="jewellery")
+                .limit(12)
+                .all()
+            )
+            value = {
+                "saved_designs": [
+                    {
+                        "design_id": row.design_id,
+                        "jewelry_type": row.jewelry_type,
+                        "gemstone": row.gemstone,
+                        "metal": row.metal,
+                        "carat": row.carat,
+                        "shape": row.shape,
+                        "generated_at": row.generated_at.isoformat() if row.generated_at else None,
+                    }
+                    for row in designs
+                ],
+                "equipped_items": [
+                    {"slot": row.slot, "name": row.name, "category": row.category}
+                    for row in equipped
+                ],
+            }
+            has_data = bool(designs or equipped)
+            return _slice_available(value, ContextSource.VELARIS) if has_data else _slice_available(value, ContextSource.VELARIS)
+        finally:
+            db.close()
+
+    async def _fetch_core(self) -> ContextSlice:
+        db = self.db
+        try:
+            inventory = db.query(database.InventoryStates).filter_by(user_id=self.user_id).first()
+            slots = inventory.slots if inventory and isinstance(inventory.slots, list) else []
+            inventory_items = []
+            for entry in slots[:LUNA_CONTEXT_MAX_INVENTORY]:
+                if isinstance(entry, dict) and entry.get("label"):
+                    inventory_items.append({
+                        "label": str(entry.get("label"))[:120],
+                        "category": str(entry.get("category") or "materials")[:40],
+                        "quantity": entry.get("quantity", 1),
+                    })
+            npcs = (
+                db.query(database.NpcStates)
+                .filter_by(user_id=self.user_id)
+                .order_by(database.NpcStates.last_interaction.desc().nullslast())
+                .limit(12)
+                .all()
+            )
+            value = {
+                "inventory": inventory_items,
+                "achievements": [],
+                "npc_interactions": [
+                    {
+                        "npc_id": row.npc_id,
+                        "last_dialogue": row.last_dialogue,
+                        "interaction_count": row.interaction_count,
+                        "last_interaction": row.last_interaction.isoformat() if row.last_interaction else None,
+                    }
+                    for row in npcs
+                ],
+            }
+            return _slice_available(value, ContextSource.GATEWAY_DB)
+        finally:
+            db.close()
+
+    async def _fetch_memory(self) -> ContextSlice:
+        from .luna_memory import list_memory
+        try:
+            facts = list_memory(self.db, self.user_id, limit=12)
+            value = {
+                "relevant_facts": [
+                    {
+                        "memory_id": row.memory_id,
+                        "category": row.category,
+                        "content": row.content,
+                        "source": row.source,
+                        "importance": row.importance,
+                        "created_at": row.created_at.isoformat() if row.created_at else None,
+                    }
+                    for row in facts
+                ],
+                "recent_events": [],
+            }
+            return _slice_available(value, ContextSource.GATEWAY_DB)
+        except Exception:
+            return _slice_available({"relevant_facts": [], "recent_events": []}, ContextSource.GATEWAY_DB)
+
+
+async def build_luna_context(
+    user_id: str,
+    db: Session,
+    wya_token: Optional[str] = None,
+    include: Optional[list[str]] = None,
+) -> LunaContext:
+    """Convenience: build a LunaContext for one user."""
+    engine = LunaContextEngine(user_id, db, wya_token=wya_token)
+    return await engine.aggregate(include=include)

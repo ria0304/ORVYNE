@@ -1,0 +1,67 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# Node
+node_modules/
+dist/
+build/
+
+# Secrets
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Logs and temporary files
+*.log
+.pytest_cache/
+.mypy_cache/
+/ar-vr/backend/arvr_integration.db
+
+# SQLite databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+
+# Python testing and linting
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Frontend tooling
+.vite/
+coverage/
+*.tsbuildinfo
+
+# Generated test reports and artifacts
+test-results/
+playwright-report/
+blob-report/
+
+# Backup and temporary files
+*.backup
+*.bak
+*.orig
+*.tmp
+*~
+
+# Generated logs
+logs/
+.dev-runtime/
+
+# OS files
+Thumbs.db
+
+# TryOn generated runtime data — never commit
+/TryOn-main/backend/storage/uploads/*
+/TryOn-main/backend/storage/cutouts/*
+/TryOn-main/backend/storage/warped/*

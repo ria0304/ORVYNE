@@ -1,0 +1,18 @@
+# ORVYNE ar-vr integration backend — Python dependencies
+fastapi
+uvicorn[standard]
+pydantic
+httpx[http2]
+sqlalchemy
+alembic
+psycopg2-binary
+python-dotenv
+slowapi
+PyJWT
+python-multipart
+trimesh
+numpy
+scipy
+Pillow
+# test
+pytest

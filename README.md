@@ -328,7 +328,7 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 | Area | Current state |
 |---|---|
 | Fashion street | Procedural and decorative. It does not yet feel like a fully explorable GTA-style city: shop content is mostly facades. |
-| Mall | Only three shops have working interiors. Others are display fixtures with no stock, prices or checkout. Escalators are walkable ramps, not conveyors. |
+| Mall | Only three shops have working interiors. The other 15 now have a tested stock, price, cart and checkout model (`mallCatalog.ts`, in-world credits), but it is not yet wired into the 3D shop UI. Escalators are walkable ramps, not conveyors. |
 | Avatar realism | The avatar is derived from silhouette and colour analysis of a photo and rendered as parametric geometry. It is not photogrammetry or a learned single-image reconstruction, and unseen sides are procedural. |
 | Live services | Gateway-stubbed tests prove routing, state and error handling only. They do not prove live WYA, TryOn or VELARIS generation. Live probes need `ORVYNE_LIVE_SMOKE=1` plus credentials. |
 | Luna | Follows, chats and remembers, but behaviour is reactive. Autonomous routines are limited. Mock mode returns fixtures. |
@@ -341,7 +341,7 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 
 1. **Verification first:** re-enable CI, run the full Playwright suite with WYA, TryOn and VELARIS live, and record live-generation results separately from stubbed ones.
 2. **Fashion street:** enterable shops, street-level crowds and traffic, landmarks and districts so the neighbourhood works as a city rather than a corridor to the home.
-3. **Mall:** stock, prices and a fitting-room to checkout journey across more than three shops.
+3. **Mall:** wire `mallCatalog.ts` into the shop UI and the fitting-room to checkout journey.
 4. **Avatar:** improve photo-to-avatar fidelity and keep one consistent avatar across home, street, mall and TryOn.
 5. **Luna:** autonomous routines, richer proactive behaviour and navigation help in the world.
 6. **Shared world:** presence sync and live interaction between users over WebSockets, with per-user privacy controls.

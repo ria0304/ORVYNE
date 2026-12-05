@@ -527,7 +527,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       drawerStateBeforeWalkRef.current = null
     }
   }, [mode, homeDrawerOpen, homeConfig])
+  const [mallLevel, setMallLevel] = useState<number | null>(null)
   const handleMallPresence = useCallback((presence: { inside: boolean; floor: number }) => {
+    setMallLevel(presence.inside ? presence.floor : null)
     if (!presence.inside) return
     recordJourney({ type: 'mall-entered' })
     // Server-side progression event, deduplicated per user by the gateway.
@@ -2548,6 +2550,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           <>
             <PerspectiveIndicator perspective={perspective} />
             <JourneyBar state={journey} />
+            {mallLevel !== null && (
+              <div
+                data-testid="mall-level"
+                aria-live="polite"
+                style={{
+                  position: 'absolute', top: 108, left: '50%', transform: 'translateX(-50%)', zIndex: 9, padding: '4px 12px',
+                  background: 'rgba(15, 23, 42, 0.78)', border: '1px solid rgba(192, 132, 252, 0.5)', borderRadius: 999,
+                  color: '#f3e8ff', fontSize: 12, backdropFilter: 'blur(6px)', whiteSpace: 'nowrap',
+                }}
+              >
+                Orvyne Galleria · {mallLevel === 0 ? 'Ground floor' : `Level ${mallLevel}`}
+              </div>
+            )}
             {ridingCruiser && !hud.isBlocked && <VehicleSpeedometer speedRef={vehicleSpeedRef} />}
             {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} venues={districtVenues} ridingCruiser={ridingCruiser} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (

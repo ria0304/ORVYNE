@@ -4,12 +4,21 @@ import { createLuna } from './luna'
 import { createPlayer } from './player'
 
 describe('createLuna', () => {
+  it('is a tiny robot, about half a metre tall', () => {
+    const luna = createLuna()
+    luna.mesh.updateMatrixWorld(true)
+    const size = new THREE.Box3().setFromObject(luna.mesh).getSize(new THREE.Vector3())
+    expect(size.y).toBeGreaterThan(0.3)
+    expect(size.y).toBeLessThan(0.75)
+  })
+
   it('follows the player without overwriting walking height and facing', () => {
     const luna = createLuna()
     const player = createPlayer(new THREE.Vector3(0, 0, 0))
     luna.mesh.rotation.y = 0
     luna.follow(player, 0.1, 0)
-    expect(luna.mesh.position.y).toBeGreaterThan(0.7)
+    expect(luna.mesh.position.y).toBeGreaterThan(0.3)
+    expect(luna.mesh.position.y).toBeLessThan(1.0)
     expect(luna.mesh.rotation.y).not.toBeCloseTo(0, 4)
     luna.dispose()
   })

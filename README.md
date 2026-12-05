@@ -70,8 +70,20 @@ flowchart LR
 - **3D home:** BATISSE validated geometry is converted into walls, colliders, room polygons, walkable openings and an in-world furniture layer.
 - **Downstream projects:** independent FastAPI/React applications with their own storage.
 
+---
 
+## What works now
 
+Verified by the automated suites below (gateway-stubbed where noted):
+
+- **Account and gateway:** one ORVYNE login, JWT auth, request correlation IDs, health probe with per-service readiness.
+- **Home:** floor plan upload, BATISSE geometry, walkable 3D rooms, doors and windows with persisted state, furniture placement and restore.
+- **Fashion street and city:** procedural city blocks with boutique frontages, neon signs, awnings, lit windows with mannequins and campaign billboards (`city.ts`, `district.ts`, `fashionStreet.ts`, `streetShops.ts`).
+- **Galleria mall:** three-storey walkable mall with atrium, walkable escalators and shops on every floor. Three shops are wired to real stations: WYA Style Floor, TryOn Fitting Rooms and VELARIS Boutique. The rest are scenery.
+- **Avatar:** per-user persistent avatar built from a photo-derived parametric spec, with clothing and jewellery persistence.
+- **Luna:** companion that follows and responds, with memory, proactive prompts and tools. Chat is explicitly labelled mock or live.
+- **World:** simulated time, season, wind and weather, scheduled NPC inhabitants, vehicles, resource collection, crafting and progression.
+- **Stations:** wardrobe, TryOn, VELARIS and gallery captures, each routed through the gateway.
 
 ---
 
@@ -292,6 +304,14 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 
 ---
 
+## Execution checkpoint
+
+- **Status:** IN PROGRESS. The integrated home, wardrobe, fitting room, jewellery and Luna journeys work. The open items are listed under [Known limitations](#known-limitations).
+- **Last full regression:** gateway 225 passed, 8 skipped; frontend 101 unit tests passed; Playwright 113 of 118 passed, 5 skipped (WYA unavailable).
+- **Next gate:** all five skipped tests running with WYA live, and CI re-enabled, before the tree is called ready.
+
+---
+
 ## Repository hygiene
 
 - Generated test reports are ignored: `test-results/`, `playwright-report/`, `blob-report/`.
@@ -301,7 +321,30 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 - Root and `ar-vr/` empty `package-lock.json` files are stale artifacts from directory-level npm commands; they are preserved pending explicit cleanup approval.
 - `ar-vr/frontend/src/App.final` is a stale historical copy and is not part of the running app.
 
+---
 
+## Known limitations
+
+| Area | Current state |
+|---|---|
+| Fashion street | Procedural and decorative. It does not yet feel like a fully explorable GTA-style city: shop content is mostly facades. |
+| Mall | Only three shops have working interiors. Others are display fixtures with no stock, prices or checkout. Escalators are walkable ramps, not conveyors. |
+| Avatar realism | The avatar is derived from silhouette and colour analysis of a photo and rendered as parametric geometry. It is not photogrammetry or a learned single-image reconstruction, and unseen sides are procedural. |
+| Live services | Gateway-stubbed tests prove routing, state and error handling only. They do not prove live WYA, TryOn or VELARIS generation. Live probes need `ORVYNE_LIVE_SMOKE=1` plus credentials. |
+| Luna | Follows, chats and remembers, but behaviour is reactive. Autonomous routines are limited. Mock mode returns fixtures. |
+| Multiplayer | There is no real-time shared world. NPC inhabitants are scheduled simulations, not other users. |
+| Verification | Last full Playwright run: 113 of 118 passed, 5 skipped because WYA was unavailable. Downstream health was degraded and CI is disabled locally. |
+
+---
+
+## Roadmap
+
+1. **Verification first:** re-enable CI, run the full Playwright suite with WYA, TryOn and VELARIS live, and record live-generation results separately from stubbed ones.
+2. **Fashion street:** enterable shops, street-level crowds and traffic, landmarks and districts so the neighbourhood works as a city rather than a corridor to the home.
+3. **Mall:** stock, prices and a fitting-room to checkout journey across more than three shops.
+4. **Avatar:** improve photo-to-avatar fidelity and keep one consistent avatar across home, street, mall and TryOn.
+5. **Luna:** autonomous routines, richer proactive behaviour and navigation help in the world.
+6. **Shared world:** presence sync and live interaction between users over WebSockets, with per-user privacy controls.
 
 ---
 

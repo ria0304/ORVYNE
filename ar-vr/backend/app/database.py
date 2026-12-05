@@ -19,9 +19,7 @@ from typing import Generator
 
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy import Column, String, DateTime, JSON, Integer, Text, Index, func, Boolean, Float
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.orm import declarative_mixin
+from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from .config import DATABASE_URL, DEBUG
 
@@ -43,7 +41,6 @@ Base = declarative_base()
 
 # ── Integration metadata model ────────────────────────────────────────────────
 
-@declarative_mixin
 class BaseModelMixin:
     """Mixin providing common columns for all models."""
 

@@ -83,8 +83,16 @@ export async function clearAvatarOutfitSlot(slot: AvatarOutfitSlot): Promise<voi
   await api(`/api/identity/outfit/${encodeURIComponent(slot)}`, { method: 'DELETE' })
 }
 
+/**
+ * Wearing an item replaces whatever is in its slot. A dress occupies the top and bottom slots, so putting one on
+ * removes a worn top and bottom, and putting a top or bottom on removes a worn dress. Outer layers, shoes, bags and
+ * jewellery are unaffected.
+ */
 export function upsertAvatarOutfitItem(items: AvatarOutfitItem[], item: AvatarOutfitItem): AvatarOutfitItem[] {
-  return [...items.filter(existing => existing.slot !== item.slot), item]
+  const displaced: readonly AvatarOutfitSlot[] = item.slot === 'dress' ? ['dress', 'top', 'bottom']
+    : item.slot === 'top' || item.slot === 'bottom' ? [item.slot, 'dress']
+      : [item.slot]
+  return [...items.filter(existing => !displaced.includes(existing.slot)), item]
 }
 
 export function wyaGarmentToOutfitItem(item: WardrobeItem): AvatarOutfitItem {

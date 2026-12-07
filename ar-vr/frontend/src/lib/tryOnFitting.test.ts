@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { AvatarOutfitItem } from './avatarOutfit'
+import { avatarOutfitPieces, upsertAvatarOutfitItem, wyaGarmentToOutfitItem, type AvatarOutfitItem } from './avatarOutfit'
 import { buildFitting, buildItemFitting } from './tryOnFitting'
 import type { WardrobeItem } from './wardrobe3d'
 
@@ -59,5 +59,21 @@ describe('buildFitting', () => {
     expect(f.outfit.map(i => i.item_id).sort()).toEqual(['old', 'v1'])
     expect(buildItemFitting([ring], ring).status).toBe('worn')
     expect(buildItemFitting([worn()], null).status).toBe('none')
+  })
+})
+
+describe('one avatar across WYA, TryOn and VELARIS', () => {
+  it('draws the same pieces for the same garment whichever service previews it, and matches what Wear saves', () => {
+    const current = [worn(), worn({ slot: 'shoes', item_id: 's1', name: 'Boots' })]
+    const g = garment()
+    const wyaPreview = avatarOutfitPieces(buildFitting(current, g).outfit)
+    const tryOnPreview = avatarOutfitPieces(buildItemFitting(current, wyaGarmentToOutfitItem(g)).outfit)
+    const saved = avatarOutfitPieces(upsertAvatarOutfitItem(current, wyaGarmentToOutfitItem(g)))
+    expect(wyaPreview).toEqual(tryOnPreview)
+    expect(wyaPreview).toEqual(saved)
+  })
+  it('previews nothing different from the saved outfit when no garment is selected', () => {
+    const current = [worn()]
+    expect(avatarOutfitPieces(buildFitting(current, null).outfit)).toEqual(avatarOutfitPieces(current))
   })
 })

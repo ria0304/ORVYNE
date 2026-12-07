@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import type { AvatarOutfitItem } from './avatarOutfit'
+import { buildFitting } from './tryOnFitting'
+import type { WardrobeItem } from './wardrobe3d'
+
+const garment = (over: Partial<WardrobeItem> = {}): WardrobeItem => ({ item_id: 'g1', name: 'Linen shirt', category: 'shirt', color: 'white', ...over } as WardrobeItem)
+const worn = (over: Partial<AvatarOutfitItem> = {}): AvatarOutfitItem => ({
+  slot: 'top', source: 'wya', item_id: 'old', name: 'Old tee', category: 'top', metadata: {}, ...over,
+})
+
+describe('buildFitting', () => {
+  it('shows the current outfit unchanged when nothing is selected', () => {
+    const current = [worn()]
+    const f = buildFitting(current, null)
+    expect(f).toEqual({ outfit: current, candidate: null, status: 'none', replaces: null })
+    expect(f.outfit).not.toBe(current)
+  })
+  it('tries a garment on top of what is worn without touching the worn list', () => {
+    const current = [worn(), worn({ slot: 'shoes', item_id: 's1', name: 'Boots' })]
+    const f = buildFitting(current, garment())
+    expect(f.status).toBe('trying')
+    expect(f.candidate?.item_id).toBe('g1')
+    expect(f.outfit.map(i => i.item_id).sort()).toEqual(['g1', 's1'])
+    expect(f.replaces?.item_id).toBe('old')
+    expect(current).toHaveLength(2)
+    expect(current[0].item_id).toBe('old')
+  })
+  it('adds to an empty slot without replacing anything', () => {
+    const f = buildFitting([worn({ slot: 'shoes', item_id: 's1' })], garment())
+    expect(f.replaces).toBeNull()
+    expect(f.outfit).toHaveLength(2)
+  })
+  it('reports a garment that is already worn', () => {
+    const f = buildFitting([worn({ item_id: 'g1', name: 'Linen shirt' })], garment())
+    expect(f.status).toBe('worn')
+    expect(f.replaces).toBeNull()
+    expect(f.outfit).toHaveLength(1)
+  })
+  it('treats the same id from another source as a different item', () => {
+    const f = buildFitting([worn({ item_id: 'g1', source: 'custom' })], garment())
+    expect(f.status).toBe('trying')
+    expect(f.replaces?.source).toBe('custom')
+  })
+  it('maps categories to the right slot', () => {
+    expect(buildFitting([], garment({ category: 'sneakers' })).candidate?.slot).toBe('shoes')
+    expect(buildFitting([], garment({ category: 'jeans' })).candidate?.slot).toBe('bottom')
+    expect(buildFitting([], garment({ category: 'evening dress' })).candidate?.slot).toBe('dress')
+  })
+})

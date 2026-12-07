@@ -73,6 +73,10 @@ import { usePlayerControls } from '../hooks/usePlayerControls'
 import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, VehicleSpeedometer, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
 import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
+import { MallShop } from '../components/MallShop'
+import { nearestShopfront, type MallShopfront } from '../lib/mall'
+import { initialMallState, type MallState } from '../lib/mallCatalog'
+import { loadMall, saveMall } from '../lib/mallWallet'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
@@ -360,6 +364,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const journeyUserId = journeyUser?.id ?? ''
   const [journey, setJourney] = useState(emptyJourney)
   useEffect(() => { setJourney(loadJourney(journeyUserId)) }, [journeyUserId])
+  // Goods-shop wallet: scoped to the signed-in user, loaded before any save so one user never overwrites another.
+  useEffect(() => {
+    mallLoadedFor.current = journeyUserId || null
+    setMallState(loadMall(journeyUserId))
+    setActiveShopId(null)
+  }, [journeyUserId])
+  const changeMall = useCallback((next: MallState) => {
+    setMallState(next)
+    if (mallLoadedFor.current && mallLoadedFor.current === journeyUserId) setMallPersisted(saveMall(journeyUserId, next))
+  }, [journeyUserId])
   const recordJourney = useCallback((event: JourneyEvent) => {
     setJourney(prev => {
       const next = applyJourneyEvent(prev, event)
@@ -509,6 +523,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
+  const [mallShops, setMallShops] = useState<MallShopfront[]>([])
+  const [activeShopId, setActiveShopId] = useState<string | null>(null)
+  const [mallState, setMallState] = useState<MallState>(initialMallState)
+  const [mallPersisted, setMallPersisted] = useState(true)
+  const mallLoadedFor = useRef<string | null>(null)
   const [ridingCruiser, setRidingCruiser] = useState(false)
   useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
   useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
@@ -2062,6 +2081,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
+    const shopHit = nearestShopfront(position, mallShops, 5.2)
+    if (shopHit) {
+      setActiveShopId(shopHit.shop.id)
+      playChime('interact', lunaState.voiceMuted)
+      return
+    }
     const cruiserDistance = Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z)
     if (cruiserDistance <= 4.2) {
       setRidingCruiser(true)
@@ -2339,7 +2364,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast('Placement cancelled')
       return
     }
-    if (hud.activeStation) hud.closeStation()
+    if (activeShopId) setActiveShopId(null)
+    else if (hud.activeStation) hud.closeStation()
     else if (hud.panel) hud.closePanel()
     else if (hud.isPaused) hud.resume()
     else hud.pause()
@@ -2390,7 +2416,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       : () => hud.togglePanel('gallery'),
     onCoords: hud.isBlocked ? undefined : hud.toggleCoords,
     onEscape: handleEscape,
-  }, { blocked: hud.isBlocked })
+  }, { blocked: hud.isBlocked || activeShopId !== null })
 
   const userFurnitureCount = furniture.filter(f => f.id.startsWith('user-')).length
   const roomGraph = useMemo(() => {
@@ -2501,6 +2527,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             mannequin={mannequin}
             waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
+            onMallShops={setMallShops}
             onMallPresence={handleMallPresence}
             homeAssignment={homeAssignment}
             colliders={colliders}
@@ -2755,6 +2782,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onResume={hud.resume}
                 onExitWalk={() => { hud.closeStation(); hud.resume(); setMode('orbit') }}
               />
+            )}
+            {activeShopId && (
+              <MallShop storeId={activeShopId} state={mallState} onChange={changeMall} onClose={() => setActiveShopId(null)} persisted={mallPersisted} />
             )}
             {hud.activeStation && (
               <StationWorkspace station={hud.activeStation} onClose={hud.closeStation}>

@@ -63,7 +63,7 @@
 |---|---|---|
 | Procedural city | COMPLETE | city.ts: blocks, lots, roads, sidewalks, parks, trees, lamps, crossings |
 | Fashion street | COMPLETE | fashionStreet.ts: storefronts, signs, awnings, lit windows, billboards |
-| Shopping mall | COMPLETE | mall.ts: 3-storey Galleria with 18 stores, atrium, escalators, fountain |
+| Shopping mall | COMPLETE | mall.ts: 3-storey Galleria with 18 stores (6 stations + 12 goods shops), atrium, escalators, fountain |
 | Ambient pedestrians | COMPLETE | city.ts walkLoops: 17 walkers with mood behaviour, weather-aware |
 | Ambient cars | COMPLETE | city.ts carLoops: 11 cars with following/yield logic |
 | Lighting/seasonal effects | COMPLETE | environment.ts: sun/moon, day/night cycle, season tints, rain |
@@ -139,7 +139,7 @@
 | NPC activity | COMPLETE | Ambient pedestrians, cars with traffic logic |
 | Mall explorable | COMPLETE | 3-storey Galleria with atrium, escalators |
 | Three wired shops | COMPLETE | WYA (wardrobe), TryOn (fitting-room), VELARIS (display case) |
-| Other 15 shops scenery | DECORATIVE ONLY | Display-only; not functional stores under the vision's definition |
+| Other 12 goods shops | UNVERIFIED | Stock, cart and checkout (Orvyne credits) wired via MallShop; per-user localStorage; edited, not yet type-checked or browser-tested. Three overlapping scenery shops were removed (slot collision) |
 | Store entrances and interiors | COMPLETE | Mall venues with y-position per floor |
 | Shopping and browsing | PARTIAL | Window displays and signage only; no browsable catalogue outside the 3 station shops |
 | Fitting-room experiences | PARTIAL | TryOn integration gateway route; image-based only |
@@ -644,7 +644,7 @@
 | **World Exploration** | 85% | Walking, collision, navigation all functional; door transitions need polish |
 | **Identity & Avatar** | 78% | Avatar generation and customisation complete; cross-experience consistency unverified |
 | **Homes (BATISSE)** | 80% | Floor plan → 3D + furniture persistence complete; move/rotate limitations |
-| **Fashion District/Mall** | 70% | Mall fully functional; only 3 of 18 shops wired to real services |
+| **Fashion District/Mall** | 70% | 6 station shops wired; 12 goods shops implemented but unverified |
 | **WYA Wardrobe** | 75% | Core wardrobe functionality complete; downstream service dependency |
 | **TryOn Fitting** | 55% | Image-based only; 3D garment simulation not implemented |
 | **VELARIS Jewellery** | 78% | 3D mesh generation complete; design config and saving functional |

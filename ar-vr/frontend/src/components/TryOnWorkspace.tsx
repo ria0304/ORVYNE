@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
+import type { CompareLook } from '../lib/tryOnCompare'
 
 export type TryOnPreviewState = 'idle' | 'generating' | 'ready' | 'unavailable'
 
@@ -16,6 +17,9 @@ export interface TryOnWorkspaceProps {
   onGenerate: () => void
   onRetryPreview: () => void
   onPreviewError: () => void
+  /** Recent previews kept for side-by-side comparison (optional). */
+  looks?: CompareLook[]
+  onRemoveLook?: (itemId: string) => void
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -90,6 +94,8 @@ export function TryOnWorkspace({
   onGenerate,
   onRetryPreview,
   onPreviewError,
+  looks,
+  onRemoveLook,
 }: TryOnWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
   const busy = previewState === 'generating'
@@ -175,6 +181,30 @@ export function TryOnWorkspace({
 
       {previewState === 'ready' && previewUrl && (
         <img src={previewUrl} alt="Generated TryOn preview" style={previewStyle} onError={onPreviewError} />
+      )}
+
+      {!!looks && looks.length > 1 && (
+        <div role="region" aria-label="Compare looks" style={stackStyle}>
+          <p style={hintStyle}>Compare looks (image previews from TryOn)</p>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${looks.length}, minmax(0, 1fr))`, gap: 6 }}>
+            {looks.map(look => (
+              <figure key={look.itemId} style={{ margin: 0, display: 'grid', gap: 4 }}>
+                <img
+                  src={look.url}
+                  alt={`TryOn look: ${look.name}`}
+                  style={{ ...previewStyle, maxHeight: 160 }}
+                  onError={() => onRemoveLook?.(look.itemId)}
+                />
+                <figcaption style={hintStyle}>{look.name}</figcaption>
+                {onRemoveLook && (
+                  <button type="button" aria-label={`Remove ${look.name} from comparison`} style={retryStyle} onClick={() => onRemoveLook(look.itemId)}>
+                    Remove
+                  </button>
+                )}
+              </figure>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   )

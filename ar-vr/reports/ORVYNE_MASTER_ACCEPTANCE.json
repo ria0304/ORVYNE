@@ -82,5 +82,29 @@
     "goods_shops_status": "UNVERIFIED",
     "stations": 6,
     "goods_shops": 12
+  },
+  "changes_after_baseline_tryon": {
+    "status": "edited, NOT RUN, NOT TYPE-CHECKED",
+    "summary": "TryOn fitting room shows the saved avatar wearing the selected garment (parametric, not cloth simulation) with Wear / Take off",
+    "files": [
+      "lib/tryOnFitting.ts",
+      "lib/tryOnFitting.test.ts",
+      "components/TryOnWorkspace.tsx",
+      "pages/BatissePage.tsx"
+    ],
+    "known_gap": "dress does not displace top/bottom (pre-existing upsert rule)"
+  },
+  "changes_after_baseline_dress_velaris": {
+    "status": "edited, NOT RUN, NOT TYPE-CHECKED",
+    "summary": "dress displaces top/bottom in upsertAvatarOutfitItem; VELARIS design previewed on saved avatar",
+    "files": [
+      "lib/avatarOutfit.ts",
+      "lib/avatarOutfit.test.ts",
+      "lib/tryOnFitting.ts",
+      "lib/tryOnFitting.test.ts",
+      "components/TryOnWorkspace.tsx",
+      "components/VelarisWorkspace.tsx",
+      "pages/BatissePage.tsx"
+    ]
   }
 }

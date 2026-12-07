@@ -45,6 +45,26 @@ Edited only. No test, typecheck, build or browser run happened after these edits
 - Status effect: 12 goods shops move from DECORATIVE ONLY to UNVERIFIED (implemented, not yet type-checked or browser-tested). Stations remain 6 (WYA, TryOn, VELARIS, Gem & Stone, Atrium Gallery, Rhythm & Reed), so earlier "3 of 18 wired" figures were also wrong about the station count.
 - First action next run: `npm run typecheck && npm test && npm run build`, then the mall Playwright spec with a purchase step added.
 
+## 1c. Change: TryOn fits garments on the saved avatar (NOT RUN, NOT TYPE-CHECKED)
+
+Edited only; no typecheck, test, build or browser run after these edits.
+
+- The fitting room previously showed only an image from the TryOn service, never your saved ORVYNE avatar. `TryOnWorkspace.tsx` now renders `AvatarPreview` (the same parametric avatar and outfit pipeline as the world and Avatar Studio) wearing the selected garment, with "Wear on my avatar" and "Take off". The preview outfit is built with `upsertAvatarOutfitItem`, the rule equipping uses, so the preview matches what is saved (`lib/tryOnFitting.ts`, 6 tests in `tryOnFitting.test.ts`).
+- Scope stated in the UI: colour and garment type on the avatar, not a cloth simulation, and the garment photo is not used for the 3D fit. The TryOn-service photo preview and compare tray are unchanged.
+- Known gap: a dress does not displace a worn top or bottom, because `upsertAvatarOutfitItem` only replaces the same slot. This predates the change and applies to equipping in WYA too.
+- Matrix: "One avatar across WYA / TryOn / VELARIS" stays PARTIAL, now UNVERIFIED for TryOn until a browser run confirms it. VELARIS preview on the avatar is not changed.
+- Files: `lib/tryOnFitting.ts` (new), `lib/tryOnFitting.test.ts` (new), `components/TryOnWorkspace.tsx`, `pages/BatissePage.tsx`.
+
+## 1d. Change: dress rule and VELARIS preview on the avatar (NOT RUN, NOT TYPE-CHECKED)
+
+Edited only; no typecheck, test, build or browser run after these edits.
+
+- `upsertAvatarOutfitItem` now treats a dress as occupying the top and bottom slots: wearing a dress removes a worn top and bottom, and wearing a top or bottom removes a worn dress. Outer layers, shoes, bags and jewellery are unaffected. This closes the gap noted in 1c and applies to WYA equipping as well. Regression test added in `avatarOutfit.test.ts`. The server stores whatever slots the client sends, so the rule lives in the client.
+- `lib/tryOnFitting.ts` gains `buildItemFitting` (any outfit item) and a `displaced` list; `buildFitting` delegates to it. Tests extended (dress displacement, jewellery fit).
+- `VelarisWorkspace.tsx` shows the saved avatar wearing a generated design (colour and placement, not the generated mesh) as soon as the design is ready, before wearing it. "Wear jewellery" is still gated on the 3D mesh being built, as before.
+- Files: `lib/avatarOutfit.ts`, `lib/avatarOutfit.test.ts`, `lib/tryOnFitting.ts`, `lib/tryOnFitting.test.ts`, `components/TryOnWorkspace.tsx`, `components/VelarisWorkspace.tsx`, `pages/BatissePage.tsx`.
+- Risk to check first: any existing test or Playwright spec that equips a dress together with a top or bottom and expects both to remain.
+
 ## 2. Findings from the static audit
 
 - **Gateway auth**: of 103 routes in `backend/app/main.py`, only `/api/health` has no auth dependency. Path-style `{user_id}` navigation routes ignore the path value and use the token user. Project geometry returns 403 for a project that is not the caller's. Room door/window state is stored per authenticated user. Static reading supports user isolation; it has not been exercised by a two-user test in this run.

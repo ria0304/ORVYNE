@@ -73,12 +73,33 @@ describe('building placement math', () => {
     expect(rotatePlacement(0)).toBeCloseTo(PLACEMENT_STEP)
   })
 
-  it('uses the larger rotated footprint for wide objects', () => {
+  it('keeps local width and depth and lets rotationY turn them, so rotation is applied once', () => {
     const aligned = footprintFor('sofa', 0)
     const turned = footprintFor('sofa', Math.PI / 2)
     expect(aligned.halfX).toBe(2)
     expect(aligned.halfZ).toBe(1)
-    expect(turned.halfX).toBe(1)
-    expect(turned.halfZ).toBe(2)
+    expect(turned.halfX).toBe(2)
+    expect(turned.halfZ).toBe(1)
+    expect(turned.rotationY).toBeCloseTo(Math.PI / 2)
+  })
+
+  it('detects overlap along the real long side of a sofa turned 90 degrees', () => {
+    const sofa = createFurniture('sofa', [0, 0.5, 0], 'living', 'sofa-1', Math.PI / 2)
+    // The turned sofa spans z in [-2, 2] and x in [-1, 1].
+    const beyondEnd = validatePlacement('lamp', 0, 1.7, 0, [room], [], [], [sofa])
+    expect(beyondEnd.valid).toBe(false)
+    expect(beyondEnd.reason).toBe('Overlaps another object')
+    const besideIt = validatePlacement('lamp', 1.6, 0, 0, [room], [], [], [sofa])
+    expect(besideIt.valid).toBe(true)
+    const pastEnd = validatePlacement('lamp', 0, 2.5, 0, [room], [], [], [sofa])
+    expect(pastEnd.valid).toBe(true)
+  })
+
+  it('treats a sofa at 45 degrees as a rotated rectangle, not a swapped one', () => {
+    const sofa = createFurniture('sofa', [0, 0.5, 0], 'living', 'sofa-2', Math.PI / 4)
+    // Along the sofa's own long axis a lamp 2.3 away on the diagonal is clear; 1.6 away is inside it.
+    const d = (n: number) => n / Math.SQRT2
+    expect(validatePlacement('lamp', d(1.6), -d(1.6), 0, [room], [], [], [sofa]).valid).toBe(false)
+    expect(validatePlacement('lamp', d(2.6), -d(2.6), 0, [room], [], [], [sofa]).valid).toBe(true)
   })
 })

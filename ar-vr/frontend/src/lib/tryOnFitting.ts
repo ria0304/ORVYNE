@@ -22,19 +22,22 @@ export interface Fitting {
   /** The item being tried, or null when nothing is selected. */
   candidate: AvatarOutfitItem | null
   status: FittingStatus
-  /** The garment the candidate would replace in the same slot, if any other item is worn there. */
+  /** Worn items the candidate would take off (same slot, or a dress against a top/bottom). Empty when none. */
+  displaced: AvatarOutfitItem[]
+  /** The first displaced item, for one-line messages. */
   replaces: AvatarOutfitItem | null
 }
 
+/** Fit any outfit item (a WYA garment, a VELARIS design) on top of what is worn. */
+export function buildItemFitting(worn: readonly AvatarOutfitItem[], candidate: AvatarOutfitItem | null): Fitting {
+  if (!candidate) return { outfit: [...worn], candidate: null, status: 'none', displaced: [], replaces: null }
+  const alreadyWorn = worn.some(item => item.slot === candidate.slot && item.source === candidate.source && item.item_id === candidate.item_id)
+  if (alreadyWorn) return { outfit: [...worn], candidate, status: 'worn', displaced: [], replaces: null }
+  const outfit = upsertAvatarOutfitItem([...worn], candidate)
+  const displaced = worn.filter(item => !outfit.includes(item))
+  return { outfit, candidate, status: 'trying', displaced, replaces: displaced[0] ?? null }
+}
+
 export function buildFitting(worn: readonly AvatarOutfitItem[], garment: WardrobeItem | null): Fitting {
-  if (!garment) return { outfit: [...worn], candidate: null, status: 'none', replaces: null }
-  const candidate = wyaGarmentToOutfitItem(garment)
-  const inSlot = worn.find(item => item.slot === candidate.slot) ?? null
-  const alreadyWorn = !!inSlot && inSlot.source === candidate.source && inSlot.item_id === candidate.item_id
-  return {
-    outfit: alreadyWorn ? [...worn] : upsertAvatarOutfitItem([...worn], candidate),
-    candidate,
-    status: alreadyWorn ? 'worn' : 'trying',
-    replaces: inSlot && !alreadyWorn ? inSlot : null,
-  }
+  return buildItemFitting(worn, garment ? wyaGarmentToOutfitItem(garment) : null)
 }

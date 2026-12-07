@@ -1,6 +1,10 @@
-import type { CSSProperties } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
 import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { avatarOutfitPieces } from '../lib/avatarOutfit'
+import { buildFitting } from '../lib/tryOnFitting'
+import { AvatarPreview } from './AvatarPreview'
+import type { AvatarProps } from './AvatarCustomisation'
 
 export interface WardrobeWorkspaceProps {
   items: WardrobeItem[] | null
@@ -12,6 +16,9 @@ export interface WardrobeWorkspaceProps {
   equippedItem?: AvatarOutfitItem | null
   onEquip?: (item: WardrobeItem) => void
   onUnequip?: (slot: AvatarOutfitSlot) => void
+  /** The saved avatar and what it wears. When both are given, the selected garment is previewed on the same avatar used in the world, TryOn and VELARIS. */
+  avatarProps?: AvatarProps
+  avatarOutfit?: AvatarOutfitItem[]
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -73,8 +80,11 @@ const itemMeta = (item: WardrobeItem) => [
   typeof item.price === 'number' ? `$${item.price}` : null,
 ].filter(Boolean).join(' · ')
 
-export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip }: WardrobeWorkspaceProps) {
+export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip, avatarProps, avatarOutfit }: WardrobeWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
+  const fitting = useMemo(() => buildFitting(avatarOutfit ?? [], selected), [avatarOutfit, selected])
+  const fittingPieces = useMemo(() => avatarOutfitPieces(fitting.outfit), [fitting.outfit])
+  const showAvatar = !!avatarProps && !!avatarOutfit
   const selectedIsEquipped = !!selected && !!equippedItem && equippedItem.item_id === selected.item_id
 
   return (
@@ -99,6 +109,16 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
           <p style={{ ...messageStyle, color: 'var(--ory-muted)' }}>
             {items.length} garment{items.length === 1 ? '' : 's'} from WYA · select one to show it in the wardrobe
           </p>
+          {showAvatar && (
+            <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="wya-avatar-fit" data-fit-status={fitting.status}>
+              <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} />
+              <p style={{ ...messageStyle, color: 'var(--ory-muted)', fontSize: '0.8rem' }}>
+                {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
+                {fitting.status === 'trying' && `Previewing ${fitting.candidate?.name ?? 'garment'} on your saved avatar. Not worn yet.`}
+                {fitting.status === 'worn' && `${fitting.candidate?.name ?? 'This garment'} is already on your avatar.`}
+              </p>
+            </div>
+          )}
           <div role="list" aria-label="WYA garments" style={listStyle}>
             {items.map(item => {
               const isSelected = item.item_id === selectedId

@@ -43,6 +43,9 @@ async function errorMessage(res: Response): Promise<string> {
     const body = JSON.parse(await res.text())
     const detail = body?.detail ?? body?.message
     if (typeof detail === 'string') return `${fallback}: ${detail}`
+    if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.message === 'string') {
+      return `${fallback}: ${detail.message}`
+    }
     if (Array.isArray(detail) && detail.length) {
       return `${fallback}: ${detail.map((d: any) => d?.msg ?? String(d)).join('; ')}`
     }

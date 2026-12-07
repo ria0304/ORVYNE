@@ -20,7 +20,9 @@
     "frontend_vitest": {
       "passed": 254,
       "files": 38,
-      "duration_seconds": 5.72
+      "duration_seconds": 5.72,
+      "repeat_under_load": "3 CPU-heavy navigation tests timed out at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); no assertion failure",
+      "note": "The 254-pass result is from the quiet run; both results are recorded."
     },
     "typecheck": "passed",
     "build": "passed with chunk-size warning",

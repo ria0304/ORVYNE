@@ -229,6 +229,24 @@ class InventoryStates(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class MallWallets(Base):
+    """Server-authoritative Orvyne-credit wallet for one user.
+
+    Credits are in-world currency, not money. The cart stays client-side; only
+    completed purchases are persisted here so stock and balances survive
+    reloads and sync across devices.
+    """
+
+    __tablename__ = "mall_wallets"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, unique=True, index=True)
+    credits = Column(Integer, nullable=False, default=500)
+    stock = Column(JSON, nullable=False, default=dict)
+    owned = Column(JSON, nullable=False, default=dict)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
 class WorldStates(Base):
     """Exploration, environment and room-interaction state for one ORVYNE user."""
 

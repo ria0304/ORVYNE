@@ -11,8 +11,8 @@
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
-| Frontend vitest | **254 passed, 38 files** (5.72s) | `cd ar-vr/frontend && npm test -- --run` |
+| Backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s quiet run; 97.27s under later load) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
+| Frontend vitest | **254 passed, 38 files** (5.72s in a quiet run) | `cd ar-vr/frontend && npm test -- --run` |
 | TypeScript | **passed** | `npm run typecheck` |
 | Production build | **passed**, chunk-size warning only | `npm run build` |
 | Services | gateway, frontend, BATISSE, WYA, TryOn, VELARIS reachable | `python3 scripts/dev_services.py status` |
@@ -20,7 +20,7 @@
 | Avatar regression tests (new) | 4 passed | `src/lib/avatar.test.ts` |
 | Full Playwright suite | **not completed**: first attempt exceeded 10 minutes | 125 tests in 21 files |
 
-No test, typecheck or build failure was caused by a product assertion. Two Playwright timeouts occurred on pages whose main thread stalled under the current machine load; details are in section 2.
+No test, typecheck or build failure was caused by a product assertion. Two Playwright timeouts occurred on pages whose main thread stalled under the current machine load; details are in section 2. A later repeat of `npm test` under higher load timed out 3 CPU-heavy navigation tests (`district.test.ts`, `worldNavigation.test.ts`) at vitest's 5-second per-test limit; in the quiet run all 254 passed. The failures are timeouts, not assertion failures.
 
 ## 2. Playwright results
 

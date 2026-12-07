@@ -1,0 +1,170 @@
+[
+  {
+    "id": "mall-denim-0",
+    "storeId": "mall-denim",
+    "name": "Indigo straight jeans",
+    "price": 60,
+    "stock": 8
+  },
+  {
+    "id": "mall-denim-1",
+    "storeId": "mall-denim",
+    "name": "Selvedge jacket",
+    "price": 95,
+    "stock": 4
+  },
+  {
+    "id": "mall-denim-2",
+    "storeId": "mall-denim",
+    "name": "Thread tee",
+    "price": 25,
+    "stock": 12
+  },
+  {
+    "id": "mall-sneak-0",
+    "storeId": "mall-sneak",
+    "name": "Stride runner",
+    "price": 85,
+    "stock": 6
+  },
+  {
+    "id": "mall-sneak-1",
+    "storeId": "mall-sneak",
+    "name": "Court classic",
+    "price": 70,
+    "stock": 7
+  },
+  {
+    "id": "mall-flora-0",
+    "storeId": "mall-flora",
+    "name": "Fern in pot",
+    "price": 18,
+    "stock": 10
+  },
+  {
+    "id": "mall-flora-1",
+    "storeId": "mall-flora",
+    "name": "Seasonal bouquet",
+    "price": 28,
+    "stock": 5
+  },
+  {
+    "id": "mall-tech-0",
+    "storeId": "mall-tech",
+    "name": "Wireless earbuds",
+    "price": 75,
+    "stock": 5
+  },
+  {
+    "id": "mall-tech-1",
+    "storeId": "mall-tech",
+    "name": "Desk lamp",
+    "price": 40,
+    "stock": 9
+  },
+  {
+    "id": "mall-couture-0",
+    "storeId": "mall-couture",
+    "name": "Evening gown",
+    "price": 320,
+    "stock": 2
+  },
+  {
+    "id": "mall-couture-1",
+    "storeId": "mall-couture",
+    "name": "Tailored blazer",
+    "price": 180,
+    "stock": 3
+  },
+  {
+    "id": "mall-bags-0",
+    "storeId": "mall-bags",
+    "name": "Leather tote",
+    "price": 140,
+    "stock": 4
+  },
+  {
+    "id": "mall-bags-1",
+    "storeId": "mall-bags",
+    "name": "Card holder",
+    "price": 30,
+    "stock": 15
+  },
+  {
+    "id": "mall-eyes-0",
+    "storeId": "mall-eyes",
+    "name": "Round frames",
+    "price": 90,
+    "stock": 6
+  },
+  {
+    "id": "mall-eyes-1",
+    "storeId": "mall-eyes",
+    "name": "Sun frames",
+    "price": 80,
+    "stock": 8
+  },
+  {
+    "id": "mall-home-0",
+    "storeId": "mall-home",
+    "name": "Linen throw",
+    "price": 48,
+    "stock": 7
+  },
+  {
+    "id": "mall-home-1",
+    "storeId": "mall-home",
+    "name": "Ceramic vase",
+    "price": 36,
+    "stock": 6
+  },
+  {
+    "id": "mall-books-0",
+    "storeId": "mall-books",
+    "name": "Fashion history",
+    "price": 32,
+    "stock": 9
+  },
+  {
+    "id": "mall-books-1",
+    "storeId": "mall-books",
+    "name": "Sketchbook",
+    "price": 14,
+    "stock": 20
+  },
+  {
+    "id": "mall-games-0",
+    "storeId": "mall-games",
+    "name": "Arcade token pack",
+    "price": 10,
+    "stock": 50
+  },
+  {
+    "id": "mall-gifts-0",
+    "storeId": "mall-gifts",
+    "name": "Gift box",
+    "price": 22,
+    "stock": 14
+  },
+  {
+    "id": "mall-gifts-1",
+    "storeId": "mall-gifts",
+    "name": "Scented candle",
+    "price": 16,
+    "stock": 18
+  },
+  {
+    "id": "mall-spa-0",
+    "storeId": "mall-spa",
+    "name": "Facial voucher",
+    "price": 70,
+    "stock": 10
+  },
+  {
+    "id": "mall-spa-1",
+    "storeId": "mall-spa",
+    "name": "Massage voucher",
+    "price": 95,
+    "stock": 6
+  }
+]

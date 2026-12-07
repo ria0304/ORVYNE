@@ -1,3 +1,4 @@
+import catalog from '../../../shared/mall_products.json'
 import { MALL_STORES } from './mall'
 
 /**
@@ -15,23 +16,7 @@ export type CheckoutResult =
   | { ok: true; state: MallState; total: number }
   | { ok: false; state: MallState; reason: 'empty' | 'unknown-product' | 'out-of-stock' | 'insufficient-credits' }
 
-const ITEMS: Record<string, Array<[string, number, number]>> = {
-  'mall-denim': [['Indigo straight jeans', 60, 8], ['Selvedge jacket', 95, 4], ['Thread tee', 25, 12]],
-  'mall-sneak': [['Stride runner', 85, 6], ['Court classic', 70, 7]],
-  'mall-flora': [['Fern in pot', 18, 10], ['Seasonal bouquet', 28, 5]],
-  'mall-tech': [['Wireless earbuds', 75, 5], ['Desk lamp', 40, 9]],
-  'mall-couture': [['Evening gown', 320, 2], ['Tailored blazer', 180, 3]],
-  'mall-bags': [['Leather tote', 140, 4], ['Card holder', 30, 15]],
-  'mall-eyes': [['Round frames', 90, 6], ['Sun frames', 80, 8]],
-  'mall-home': [['Linen throw', 48, 7], ['Ceramic vase', 36, 6]],
-  'mall-books': [['Fashion history', 32, 9], ['Sketchbook', 14, 20]],
-  'mall-games': [['Arcade token pack', 10, 50]],
-  'mall-gifts': [['Gift box', 22, 14], ['Scented candle', 16, 18]],
-  'mall-spa': [['Facial voucher', 70, 10], ['Massage voucher', 95, 6]],
-}
-
-export const MALL_PRODUCTS: MallProduct[] = Object.entries(ITEMS).flatMap(([storeId, rows]) =>
-  rows.map(([name, price, stock], i) => ({ id: `${storeId}-${i}`, storeId, name, price, stock })))
+export const MALL_PRODUCTS: MallProduct[] = catalog as MallProduct[]
 
 const BY_ID = new Map(MALL_PRODUCTS.map(p => [p.id, p]))
 export const productsFor = (storeId: string) => MALL_PRODUCTS.filter(p => p.storeId === storeId)

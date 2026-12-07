@@ -205,6 +205,20 @@ class InventoryStateBody(BaseModel):
     storage: list[Any] = Field(default_factory=list, max_length=24)
 
 
+class MallPurchaseItem(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    product_id: str = Field(min_length=1, max_length=120)
+    qty: int = Field(default=1, ge=1, le=99)
+
+
+class MallPurchaseBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    store_id: str = Field(min_length=1, max_length=120)
+    items: list[MallPurchaseItem] = Field(default_factory=list, max_length=20)
+
+
 class WorldStateBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

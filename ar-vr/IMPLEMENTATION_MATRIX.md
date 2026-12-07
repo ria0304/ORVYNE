@@ -3,7 +3,7 @@
 **Snapshot audited**: repository `main` at commit `1936988` (following `b4832bc`)
 **Audit date**: 2026-12-07 (late session)
 **Method**: executed backend pytest, frontend vitest, TypeScript, production build, live service health and targeted Playwright journeys. Rows without a cited run remain unverified.
-**Current counts**: backend **329 passed, 8 skipped**; frontend **254 passed in 38 files**; typecheck and build pass. Full Playwright suite was not completed; targeted results are in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 2.
+**Current counts**: backend **329 passed, 8 skipped**; frontend **254 passed in 38 files** in the quiet run; typecheck and build pass. A later repeat under high load timed out 3 CPU-heavy navigation tests (5s per-test limit), with no assertion failure. Full Playwright suite was not completed; targeted results are in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 2.
 
 > This matrix was originally a static audit. Statuses below were updated where this session produced evidence. Rows marked COMPLETE without a cited browser run still mean "unit/backend-verified", not visual acceptance.
 
@@ -545,9 +545,9 @@
 
 | Suite | Result |
 |---|---|
-| Gateway + app backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s) |
+| Gateway + app backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s quiet run; 97.27s under later load) |
 | Frontend TypeScript check | **passed** |
-| Frontend unit tests (npm test) | **254 passed (38 files)** |
+| Frontend unit tests (npm test) | **254 passed (38 files)**; later load-stressed repeat timed out 3 CPU-heavy navigation tests, no assertion failure |
 | Frontend production build | **passed**; large three chunk warning |
 | `sso-home.spec.ts` | **9 passed** (1.3m) |
 | `orvyne-journeys.spec.ts` | **8 passed** (1.8m) |
@@ -610,7 +610,7 @@
 
 | Metric | Value | Notes |
 |---|---|---|
-| Backend pytest duration | 46.72s | 329 passed, 8 skipped |
+| Backend pytest duration | 46.72s quiet / 97.27s loaded | 329 passed, 8 skipped |
 | Frontend unit duration | 5.72s | 254 passed, 38 files |
 | Frontend build time | ~0.4s | Vite/Rolldown bundle, chunk warning |
 | Targeted Playwright duration | 5.8m | 26 tests, 20 passed, 2 timeouts |

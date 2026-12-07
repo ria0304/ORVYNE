@@ -46,6 +46,7 @@ from . import luna_memory
 from . import luna_intent
 from . import luna_tools
 from . import luna_proactive as luna_proactive_mod
+from . import mall
 from . import progression_service
 from . import presence
 from .rate_limiter import client_key, init_rate_limiter
@@ -67,6 +68,7 @@ from .schemas import (
     HarmonyRecomputeBody,
     IntegrationHealth,
     InventoryStateBody,
+    MallPurchaseBody,
     LunaChatBody,
     LunaExpression,
     LunaStateUpdate,
@@ -2101,6 +2103,55 @@ def inventory_state_put(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save inventory: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+# ── Server-authoritative mall wallet ──────────────────────────────────────────
+
+def _raise_mall_error(error: mall.MallError) -> None:
+    raise HTTPException(
+        status_code=error.status_code,
+        detail={"message": error.detail, "reason": error.reason},
+    )
+
+
+@app.get(
+    "/api/mall/wallet",
+    tags=["mall"],
+    summary="Get the signed-in user's Orvyne-credit wallet and mall stock",
+)
+def mall_wallet_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"success": True, "wallet": mall.get_wallet(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/mall/purchase",
+    tags=["mall"],
+    summary="Buy mall goods with Orvyne credits (all-or-nothing)",
+)
+def mall_purchase(
+    body: MallPurchaseBody,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return mall.purchase(
+            db,
+            auth_user_id,
+            body.store_id,
+            [item.model_dump() for item in body.items],
+        )
+    except mall.MallError as error:
+        db.rollback()
+        _raise_mall_error(error)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to purchase mall goods: {str(e)[:100]}")
     finally:
         db.close()
 

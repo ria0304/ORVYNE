@@ -56,6 +56,20 @@ describe('avatarOutfit', () => {
     expect(upsertAvatarOutfitItem([garment, jewellery], replacement)).toEqual([jewellery, replacement])
   })
 
+  it('a dress displaces a worn top and bottom, and they displace it', () => {
+    const base = { source: 'wya' as const, category: '', metadata: {} }
+    const top: AvatarOutfitItem = { ...base, slot: 'top', item_id: 't', name: 'Tee' }
+    const bottom: AvatarOutfitItem = { ...base, slot: 'bottom', item_id: 'b', name: 'Jeans' }
+    const outer: AvatarOutfitItem = { ...base, slot: 'outer', item_id: 'o', name: 'Coat' }
+    const shoes: AvatarOutfitItem = { ...base, slot: 'shoes', item_id: 's', name: 'Boots' }
+    const dress: AvatarOutfitItem = { ...base, slot: 'dress', item_id: 'd', name: 'Dress' }
+    const withDress = upsertAvatarOutfitItem([top, bottom, outer, shoes], dress)
+    expect(withDress.map(i => i.item_id).sort()).toEqual(['d', 'o', 's'])
+    expect(upsertAvatarOutfitItem(withDress, top).map(i => i.item_id).sort()).toEqual(['o', 's', 't'])
+    expect(upsertAvatarOutfitItem(withDress, bottom).map(i => i.item_id).sort()).toEqual(['b', 'o', 's'])
+    expect(upsertAvatarOutfitItem([top], outer).map(i => i.item_id).sort()).toEqual(['o', 't'])
+  })
+
   it('converts equipped items to procedural avatar pieces', () => {
     const pieces = avatarOutfitPieces([
       wyaGarmentToOutfitItem({ item_id: 'boots', category: 'Shoes', color: 'black' }),

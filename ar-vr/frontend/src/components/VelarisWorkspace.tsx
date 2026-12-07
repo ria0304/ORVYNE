@@ -1,5 +1,8 @@
-import type { CSSProperties } from 'react'
-import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { useMemo, type CSSProperties } from 'react'
+import { avatarOutfitPieces, velarisDesignToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { buildItemFitting } from '../lib/tryOnFitting'
+import { AvatarPreview } from './AvatarPreview'
+import type { AvatarProps } from './AvatarCustomisation'
 
 export const VELARIS_JEWELRY_TYPES = ['ring', 'necklace', 'pendant', 'earrings', 'bracelet'] as const
 export const VELARIS_GEMSTONES = ['diamond', 'ruby', 'sapphire', 'emerald', 'pearl', 'moissanite'] as const
@@ -57,6 +60,9 @@ export interface VelarisWorkspaceProps {
   equippedItem?: AvatarOutfitItem | null
   onEquip?: () => void
   onUnequip?: (slot: AvatarOutfitSlot) => void
+  /** The saved avatar and its outfit. When both are given, a generated design is previewed on the avatar. */
+  avatarProps?: AvatarProps
+  avatarOutfit?: AvatarOutfitItem[]
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -149,11 +155,19 @@ export function VelarisWorkspace({
   equippedItem,
   onEquip,
   onUnequip,
+  avatarProps,
+  avatarOutfit,
 }: VelarisWorkspaceProps) {
   const designBusy = designState === 'generating'
   const canGenerateDesign = isValidVelarisForm(form) && !designBusy && designState !== 'loading'
   const canGenerateMesh = designState === 'ready' && !!design && meshState !== 'generating'
   const hasWornJewellery = equippedItem?.source === 'velaris'
+  const showFit = !!avatarProps && !!avatarOutfit
+  const fitting = useMemo(
+    () => buildItemFitting(avatarOutfit ?? [], designState === 'ready' && design ? velarisDesignToOutfitItem(design) : null),
+    [avatarOutfit, design, designState],
+  )
+  const fittingPieces = useMemo(() => avatarOutfitPieces(fitting.outfit), [fitting.outfit])
 
   return (
     <div aria-label="VELARIS jewellery workspace" style={stackStyle}>
@@ -200,6 +214,18 @@ export function VelarisWorkspace({
           {meshState === 'generating' ? 'Building mesh…' : 'Build 3D mesh'}
         </button>
       </div>
+
+      {showFit && (
+        <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="velaris-avatar-fit" data-fit-status={fitting.status}>
+          <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} />
+          <p style={hintStyle}>
+            {fitting.status === 'none' && 'This is your saved avatar. Generate a design to see it on you.'}
+            {fitting.status === 'trying' && `Previewing ${fitting.candidate?.name ?? 'this design'} on your saved avatar${fitting.displaced.length ? `, replacing ${fitting.displaced.map(d => d.name || d.slot).join(' and ')}` : ''}. Not worn yet.`}
+            {fitting.status === 'worn' && `You are wearing ${fitting.candidate?.name ?? 'this design'}.`}
+          </p>
+          <p style={hintStyle}>Colour and placement on your avatar, not the generated mesh. Wearing it is available once the 3D mesh is built.</p>
+        </div>
+      )}
 
       {trendsLoading && <p role="status" aria-label="VELARIS trends status" style={messageStyle}>Loading VELARIS trends…</p>}
       {trendsError && (

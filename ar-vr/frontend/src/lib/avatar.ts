@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
@@ -119,10 +119,13 @@ function loadGLB(url: string): Promise<GLTALoadResult> {
     const loader = new GLTFLoader()
     loader.load(
       url,
-      (gltf) => {
+      (gltf: any) => {
         try {
           const scene = gltf.scene
-          const mesh: THREE.Mesh | undefined = scene?.getObjectByProperty('isMesh', true)
+          let mesh: THREE.Mesh | undefined
+          if (scene) {
+            mesh = scene.children?.find((c: any) => c.isMesh) as THREE.Mesh | undefined
+          }
           resolve({ success: true, scene, mesh })
         } catch (e) {
           resolve({ success: false, error: `GLB parsing failed: ${String(e)}` })
@@ -274,7 +277,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
       const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: hasImage || hasAsset, opacity: hasImage ? 0.9 : 1 })
       if (hasAsset) {
-        loadGLB(piece.asset_url).then((glbResult) => {
+        loadGLB(piece.asset_url!).then((glbResult) => {
           const gltfMesh = glbResult.mesh
           const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
           if (gltfMesh) {
@@ -287,7 +290,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           }
         })
       } else if (hasImage) {
-        loadTexture(piece.image_url).then((textureResult) => {
+        loadTexture(piece.image_url!).then((textureResult) => {
           const texMaterial = material.clone()
           if (textureResult.success && textureResult.texture) {
             texMaterial.map = textureResult.texture as THREE.Texture

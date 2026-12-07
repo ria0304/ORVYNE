@@ -6,7 +6,7 @@ import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
 import { createDistrict, type DistrictNavigation, type DistrictVenue } from '../lib/district'
 import { createCity, daylightAt } from '../lib/city'
-import { createMall } from '../lib/mall'
+import { createMall, type MallShopfront } from '../lib/mall'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
@@ -101,6 +101,8 @@ export interface ThreeViewerProps {
   vehicleSpeedRef?: MutableRefObject<number>
   waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
+  /** Goods-shop doors inside the Galleria (stock, cart and checkout live in the shop panel). */
+  onMallShops?: (shops: MallShopfront[]) => void
   /** Fires when the walking player enters, leaves or changes floor inside the Orvyne Galleria. */
   onMallPresence?: (presence: { inside: boolean; floor: number }) => void
   /** Persistent residential lot assignment for the signed-in user. */
@@ -293,6 +295,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const mall = createMall(city.plan.mall)
     scene.add(mall.group)
     live.current.onDistrictVenues?.([...district.venues, ...mall.venues, ...city.venues])
+    live.current.onMallShops?.(mall.shopfronts)
     scene.fog = new THREE.Fog(background.getHex(), 70, 420)
     cityCollidersRef.current = [...city.colliders, ...city.carColliders, ...mall.colliders]
     // Swap the placeholder e-cruiser box for a full car model (same group, so docking and collisions are unchanged).

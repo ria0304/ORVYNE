@@ -1,83 +1,59 @@
 {
   "repository": "ORVYNE-main",
-  "branch": "main",
-  "commit": "756299d",
-  "audit_date": "2026-12-06",
-  "agent": "opencode/nemotron-3.5-lightning-free",
-  "overall_status": "73% complete",
-  "architecture": {
-    "gateway_port": 8001,
-    "batisse_port": 9001,
-    "wya_port": 9002,
-    "tryon_port": 9003,
-    "velaris_port": 9004,
-    "frontend_port": 5173,
-    "coordination_db": "arvr_integration.db"
-  },
-  "service_health": {
-    "gateway": "ok",
-    "database": "ok",
-    "batisse": "unreachable",
-    "wya": "ok",
-    "tryon": "ok",
-    "velaris": "ok"
-  },
+  "branch": "unknown (no .git in snapshot)",
+  "commit": "unknown",
+  "snapshot_sha256_prefix": "63e9836c5eaac50b",
+  "audit_date": "2026-12-07",
+  "verification_type": "static audit; no services, backend, vitest, tsc, build or Playwright run",
+  "overall_status": "UNVERIFIED (no defined acceptance matrix; no percentage given)",
+  "single_user_feature_complete": false,
+  "vision_complete": false,
   "test_results": {
-    "backend_pytest": {
-      "total": 323,
-      "passed": 323,
-      "skipped": 8,
-      "duration_s": 32.41,
-      "suites": {
-        "gateway": {"passed": 225, "skipped": 8},
-        "wya": {"passed": 68},
-        "standalone_luna": {"passed": 12},
-        "tryon": {"passed": 129},
-        "batisse": {"passed": 48, "skipped": 1}
-      }
-    },
-    "frontend_vitest": {
-      "total": 215,
-      "passed": 215,
-      "duration_s": "~2",
-      "files": 34
-    },
-    "frontend_typescript": "passed",
-    "frontend_build": "passed (286ms)"
+    "backend_pytest": "not run",
+    "frontend_vitest": "not run",
+    "typecheck": "not run",
+    "build": "not run",
+    "shim_executed": {
+      "file": "frontend/src/lib/tryOnCompare.test.ts",
+      "passed": 6,
+      "failed": 0,
+      "runner": "minimal vitest-compatible shim"
+    }
   },
-  "playwright_results": {
-    "total": 118,
-    "passed": 4,
-    "failed": 31,
-    "skipped": 1,
-    "did_not_run": 89
+  "playwright_results": "not run",
+  "service_health": "not checked",
+  "screenshots": [],
+  "end_to_end_journey": "not executed (0 of 33 steps verified)",
+  "changes": [
+    "TryOn compare tray: lib/tryOnCompare.ts + test, TryOnWorkspace.tsx, BatissePage.tsx"
+  ],
+  "feature_status": {
+    "auth_and_scoping": "UNVERIFIED",
+    "avatar": "UNVERIFIED",
+    "avatar_consistency": "PARTIAL",
+    "world_movement": "UNVERIFIED",
+    "home_batisse": "UNVERIFIED",
+    "luna": "UNVERIFIED",
+    "wya": "PARTIAL",
+    "tryon": "PARTIAL",
+    "velaris": "PARTIAL",
+    "mall_stores": "PARTIAL (3 functional, 15 decorative)",
+    "npcs_vehicles": "UNVERIFIED",
+    "multiplayer": "NOT IMPLEMENTED"
   },
-  "feature_matrix": {
-    "world_exploration": "COMPLETE",
-    "identity": "COMPLETE",
-    "home_batisse": "COMPLETE",
-    "fashion_district": "COMPLETE",
-    "mall": "PARTIAL (3/18 shops wired)",
-    "wya_wardrobe": "PARTIAL",
-    "tryon_fitting": "PARTIAL",
-    "velaris_jewellery": "PARTIAL",
-    "luna_ai": "COMPLETE",
-    "npcs": "COMPLETE",
-    "vehicles": "COMPLETE",
-    "gamification": "COMPLETE",
-    "multiplayer": "NOT IMPLEMENTED (single-user by design)",
-    "visual_design": "EXCELLENT",
-    "technical_architecture": "COMPLETE",
-    "performance": "GOOD",
-    "security": "COMPLETE",
-    "persistence": "COMPLETE"
-  },
-  "known_bugs": 3,
-  "production_readiness": "82% complete - three bugs fixed (door traversal reliability, Luna following drift, furniture rotation); BATISSE backend not running locally; TryOn 3D garment simulation incomplete; single-user core experience ready; all downstream services reachable when gateway running",
+  "known_defects": [
+    "Earlier reports had contradictory completion and Playwright figures",
+    "TryOn previews use TryOn's own body, not the saved avatar",
+    "15 mall venues decorative only",
+    "Door/window JSON state updates are not row-locked",
+    "TryOnWorkspace hard-codes colours"
+  ],
   "next_steps": [
-    "Start downstream services (WYA 9002, TryOn 9003, VELARIS 9004)",
-    "Run full Playwright suite with live services",
-    "Verify cross-experience avatar consistency",
-    "Generate acceptance report + JSON companion"
+    "Install deps; run pytest, vitest, tsc, build",
+    "Run services and Playwright; capture screenshots",
+    "Run the 33-step journey with a second user",
+    "Make decorative stores functional",
+    "Fit saved avatar in fitting room",
+    "Multiplayer milestone"
   ]
 }

@@ -870,8 +870,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             [saved.position_x, saved.position_y, saved.position_z],
             saved.room_id,
             saved.furniture_id,
+            Number.isFinite(saved.rotation_y) ? saved.rotation_y : 0,
           )
-          item.mesh.rotation.y = saved.rotation_y
           return item
         })
         furnitureRef.current = [
@@ -1169,8 +1169,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         if (!Object.prototype.hasOwnProperty.call(FURNITURE_SPECS, type)) continue
         if (saved?.world_state?.placed_by_user !== true || !id.startsWith('user-') || seen.has(id)) continue
         if (![pos.x, pos.y, pos.z].every((n: unknown) => typeof n === 'number' && Number.isFinite(n))) continue
-        const item = createFurniture(type, [pos.x, pos.y, pos.z], String(saved.room_id ?? 'free'), id)
-        item.mesh.rotation.y = Number.isFinite(saved.rotation_y) ? saved.rotation_y : 0
+        const item = createFurniture(type, [pos.x, pos.y, pos.z], String(saved.room_id ?? 'free'), id, Number.isFinite(saved.rotation_y) ? saved.rotation_y : 0)
         if (saved?.world_state && typeof saved.world_state === 'object') {
           item.worldState = saved.world_state
         }
@@ -2129,6 +2128,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     furnitureBusyRef.current = true
     try {
       item.mesh.rotation.y = rotatePlacement(item.mesh.rotation.y)
+      // Ensure rotation is preserved; createFurniture now sets it explicitly
       if (item.id.startsWith('user-')) void saveFurnitureItem(item)
     } finally {
       furnitureBusyRef.current = false
@@ -2151,8 +2151,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           toast('The selected hotbar slot changed')
           return
         }
-        const item = createFurniture(type, candidate.position, candidate.roomId, newFurnitureId())
-        item.mesh.rotation.y = candidate.rotationY
+        const item = createFurniture(type, candidate.position, candidate.roomId, newFurnitureId(), candidate.rotationY)
         furnitureRef.current = [...furnitureRef.current, item]
         setFurniture(furnitureRef.current)
         if (!await saveFurnitureItem(item)) {
@@ -2175,6 +2174,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           roomId: item.roomId,
         }
         item.mesh.position.set(...candidate.position)
+        // rotation already applied via candidate.rotationY in createFurniture flow;
+        // re-apply for safety if mesh was recreated
         item.mesh.rotation.y = candidate.rotationY
         item.roomId = candidate.roomId
         furnitureRef.current = [...furnitureRef.current]

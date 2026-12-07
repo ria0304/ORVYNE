@@ -185,7 +185,7 @@ export function createLuna() {
   function follow(player: PlayerState, dt: number, time: number) {
     followSide.set(0.75, 0, 0.55).applyAxisAngle(followUp, player.yaw)
     followTarget.copy(player.position).add(followSide)
-    followTarget.y += LUNA_HOVER + Math.sin(time * 2) * 0.05 + Math.cos(time * 1.5) * 0.03
+    followTarget.y += LUNA_HOVER
     playerPositionTarget.copy(followTarget)
     mesh.position.lerp(followTarget, 1 - Math.exp(-3 * dt))
     followDirection.copy(player.position).sub(mesh.position).normalize()

@@ -93,8 +93,8 @@ export function roomAtPolygon(
   const matches = (usePolygons: boolean) => rooms.filter(room => {
     if (usePolygons && room.polygon?.length) return pointInPolygon(x, z, room.polygon)
     if (!usePolygons && room.center && room.width && room.depth) {
-      return Math.abs(x - room.center.x) <= room.width / 2 + EPS
-        && Math.abs(z - room.center.z) <= room.depth / 2 + EPS
+      return Math.abs(x - room.center.x) <= room.width / 2 + EPS * 10
+        && Math.abs(z - room.center.z) <= room.depth / 2 + EPS * 10
     }
     return false
   })

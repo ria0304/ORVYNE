@@ -90,6 +90,7 @@ export function createFurniture(
   position: [number, number, number],
   roomId = 'free',
   id?: string,
+  rotationY = 0,
 ): FurnitureItem {
   const spec = FURNITURE_SPECS[type]
   const material = new THREE.MeshStandardMaterial({
@@ -106,6 +107,7 @@ export function createFurniture(
   mesh.castShadow = spec.shape !== 'plane'
   mesh.receiveShadow = true
   if (spec.shape === 'plane' && spec.flat) mesh.rotation.x = -Math.PI / 2
+  mesh.rotation.y = rotationY
   mesh.userData.furnitureType = type
   mesh.userData.furnitureId = furnitureId
   return { id: furnitureId, type, mesh, roomId, rotatable: !!spec.rotatable }
@@ -142,7 +144,7 @@ export function buildFurnitureForRooms(rooms: any[]): FurnitureItem[] {
       if (!rule.keywords.some(k => name.includes(k))) continue
       for (const [type, [x, y, z]] of rule.items) {
         const id = isCraftingStationType(type) ? `station-${roomId}-${type}` : undefined
-        out.push(createFurniture(type, [x + ox, y, z + oz], roomId, id))
+        out.push(createFurniture(type, [x + ox, y, z + oz], roomId, id, 0))
       }
     }
   })

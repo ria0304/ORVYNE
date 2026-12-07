@@ -76,8 +76,8 @@ import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
 import { nearestShopfront, type MallShopfront } from '../lib/mall'
-import { initialMallState, type MallState } from '../lib/mallCatalog'
-import { loadMall, saveMall } from '../lib/mallWallet'
+import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
+import { fetchMallWallet, purchaseMallItems } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
@@ -365,16 +365,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const journeyUserId = journeyUser?.id ?? ''
   const [journey, setJourney] = useState(emptyJourney)
   useEffect(() => { setJourney(loadJourney(journeyUserId)) }, [journeyUserId])
-  // Goods-shop wallet: scoped to the signed-in user, loaded before any save so one user never overwrites another.
-  useEffect(() => {
-    mallLoadedFor.current = journeyUserId || null
-    setMallState(loadMall(journeyUserId))
-    setActiveShopId(null)
-  }, [journeyUserId])
-  const changeMall = useCallback((next: MallState) => {
-    setMallState(next)
-    if (mallLoadedFor.current && mallLoadedFor.current === journeyUserId) setMallPersisted(saveMall(journeyUserId, next))
-  }, [journeyUserId])
   const recordJourney = useCallback((event: JourneyEvent) => {
     setJourney(prev => {
       const next = applyJourneyEvent(prev, event)
@@ -532,8 +522,40 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [mallShops, setMallShops] = useState<MallShopfront[]>([])
   const [activeShopId, setActiveShopId] = useState<string | null>(null)
   const [mallState, setMallState] = useState<MallState>(initialMallState)
-  const [mallPersisted, setMallPersisted] = useState(true)
-  const mallLoadedFor = useRef<string | null>(null)
+  const [mallWalletStatus, setMallWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [mallWalletError, setMallWalletError] = useState<string | null>(null)
+  const [mallWalletAttempt, setMallWalletAttempt] = useState(0)
+  // The gateway owns the wallet so credits and mall stock sync across devices.
+  useEffect(() => {
+    if (!journeyUserId) {
+      setMallState(initialMallState(0))
+      setMallWalletStatus('error')
+      setMallWalletError('Sign in to use the mall wallet.')
+      return
+    }
+    let cancelled = false
+    setMallWalletStatus('loading')
+    setMallWalletError(null)
+    fetchMallWallet()
+      .then(wallet => {
+        if (cancelled) return
+        setMallState(wallet)
+        setMallWalletStatus('ready')
+      })
+      .catch(error => {
+        if (cancelled) return
+        setMallState(initialMallState(0))
+        setMallWalletStatus('error')
+        setMallWalletError(error instanceof Error ? error.message : 'The mall wallet could not be loaded.')
+      })
+    return () => { cancelled = true }
+  }, [journeyUserId, mallWalletAttempt])
+  const changeMall = useCallback((next: MallState) => setMallState(next), [])
+  const checkoutMall = useCallback((lines: CartLine[]) => {
+    if (!activeShopId) return Promise.resolve({ ok: false as const, message: 'No shop is open.' })
+    return purchaseMallItems(activeShopId, lines)
+  }, [activeShopId])
+  const retryMallWallet = useCallback(() => setMallWalletAttempt(attempt => attempt + 1), [])
   const [ridingCruiser, setRidingCruiser] = useState(false)
   useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
   useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
@@ -2811,7 +2833,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               />
             )}
             {activeShopId && (
-              <MallShop storeId={activeShopId} state={mallState} onChange={changeMall} onClose={() => setActiveShopId(null)} persisted={mallPersisted} />
+              <MallShop
+                storeId={activeShopId}
+                state={mallState}
+                onChange={changeMall}
+                onCheckout={checkoutMall}
+                onClose={() => setActiveShopId(null)}
+                walletStatus={mallWalletStatus}
+                walletError={mallWalletError}
+                onRetryWallet={retryMallWallet}
+              />
             )}
             {hud.activeStation && (
               <StationWorkspace station={hud.activeStation} onClose={hud.closeStation}>

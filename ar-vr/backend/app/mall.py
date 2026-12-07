@@ -130,6 +130,8 @@ def purchase(db: Any, user_id: str, store_id: str, items: Any) -> dict[str, Any]
             if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_QTY:
                 raise MallError(422, f"Quantity for {product['name']} must be between 1 and {MAX_QTY}.", "out-of-stock")
             requested[product_id] = requested.get(product_id, 0) + qty
+            if requested[product_id] > MAX_QTY:
+                raise MallError(422, f"Quantity for {product['name']} must be between 1 and {MAX_QTY}.", "out-of-stock")
 
         if len(requested) > MAX_LINES:
             raise MallError(422, f"A cart can hold at most {MAX_LINES} different items.", "out-of-stock")

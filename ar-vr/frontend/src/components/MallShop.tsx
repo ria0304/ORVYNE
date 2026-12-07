@@ -2,35 +2,38 @@ import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { MALL_STORES } from '../lib/mall'
 import {
-  addToCart, cartTotal, checkout, productsFor, removeFromCart,
-  type CheckoutResult, type MallState,
+  addToCart, cartTotal, productsFor, removeFromCart,
+  type CartLine, type MallState,
 } from '../lib/mallCatalog'
+import type { MallPurchaseResult } from '../lib/mallApi'
 
 export interface MallShopProps {
   storeId: string
   state: MallState
   onChange: (next: MallState) => void
+  /** Commits the cart to the gateway; the server validates credits and stock. */
+  onCheckout: (lines: CartLine[]) => Promise<MallPurchaseResult>
   onClose: () => void
-  /** False when the browser refused to store the wallet, so the shop can say purchases will not survive a reload. */
-  persisted: boolean
-}
-
-const REASONS: Record<Extract<CheckoutResult, { ok: false }>['reason'], string> = {
-  empty: 'Your cart is empty.',
-  'unknown-product': 'An item in your cart is no longer sold here. Nothing was charged.',
-  'out-of-stock': 'Something in your cart sold out. Nothing was charged.',
-  'insufficient-credits': 'Not enough Orvyne credits. Nothing was charged.',
+  walletStatus: 'loading' | 'ready' | 'error'
+  walletError?: string | null
+  onRetryWallet?: () => void
 }
 
 /**
- * Goods shop panel for the Galleria shops that are not station shops. Credits are in-world only; there is no
- * payment service. Result text always comes from the real checkout outcome.
+ * Goods shop panel for the Galleria shops that are not station shops.
+ *
+ * Credits are in-world only; there is no payment service. Checkout is a
+ * server-authoritative, all-or-nothing purchase, so the displayed balance and
+ * stock always come back from the gateway after a successful payment.
  */
-export function MallShop({ storeId, state, onChange, onClose, persisted }: MallShopProps) {
+export function MallShop({
+  storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet,
+}: MallShopProps) {
   const store = MALL_STORES.find(s => s.id === storeId)
   const products = productsFor(storeId)
   const ref = useRef<HTMLDivElement>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
+  const [paying, setPaying] = useState(false)
   useFocusTrap(ref)
 
   useEffect(() => {
@@ -42,6 +45,29 @@ export function MallShop({ storeId, state, onChange, onClose, persisted }: MallS
     window.addEventListener('keydown', onEscape)
     return () => window.removeEventListener('keydown', onEscape)
   }, [onClose])
+
+  if (walletStatus !== 'ready') {
+    const failed = walletStatus === 'error'
+    return (
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={failed ? 'Wallet unavailable' : 'Loading wallet'} tabIndex={-1} className="ory-station" data-testid="mall-shop">
+        <div className="ory-station-head">
+          <div>
+            <p className="ory-eyebrow">Orvyne Galleria</p>
+            <h2>{failed ? 'Wallet unavailable' : 'Opening wallet'}</h2>
+          </div>
+          <button type="button" className="ory-station-close" aria-label="Close shop" onClick={onClose}>Close</button>
+        </div>
+        <div className="ory-station-body">
+          <p role={failed ? 'alert' : 'status'} aria-live="polite" style={{ margin: 0, color: failed ? 'var(--ory-danger, #e08a8a)' : 'var(--ory-muted)' }}>
+            {failed ? (walletError || 'The mall wallet could not be loaded.') : 'Loading your credits and mall stock…'}
+          </p>
+          {failed && onRetryWallet && (
+            <button type="button" className="ory-station-close" style={{ marginTop: 12 }} onClick={onRetryWallet}>Try again</button>
+          )}
+        </div>
+      </div>
+    )
+  }
 
   if (!store || !products.length) {
     return (
@@ -62,13 +88,21 @@ export function MallShop({ storeId, state, onChange, onClose, persisted }: MallS
     if (next === state) setMessage({ tone: 'error', text: 'No more of that item in stock.' })
     else { setMessage(null); onChange(next) }
   }
-  const pay = () => {
-    // Only this shop's lines are paid for here; anything else in the cart stays put.
-    const mine = { ...state, cart: lines }
-    const result = checkout(mine)
-    if (!result.ok) { setMessage({ tone: 'error', text: REASONS[result.reason] }); return }
-    onChange({ ...result.state, cart: state.cart.filter(l => !priceOf.has(l.productId)) })
-    setMessage({ tone: 'ok', text: `Paid ${result.total} credits.${persisted ? '' : ' Your browser blocked saving, so this purchase will not survive a reload.'}` })
+  const pay = async () => {
+    if (!lines.length || paying) return
+    setPaying(true)
+    setMessage(null)
+    try {
+      const result = await onCheckout(lines)
+      if (!result.ok) {
+        setMessage({ tone: 'error', text: result.message })
+        return
+      }
+      onChange({ ...result.state, cart: state.cart.filter(l => !priceOf.has(l.productId)) })
+      setMessage({ tone: 'ok', text: `Paid ${result.total} credits.` })
+    } finally {
+      setPaying(false)
+    }
   }
 
   return (
@@ -112,12 +146,11 @@ export function MallShop({ storeId, state, onChange, onClose, persisted }: MallS
           )}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
           <span>Total: <strong>{total}</strong> cr</span>
-          <button type="button" className="ory-station-close" disabled={!lines.length} onClick={pay}>Pay with credits</button>
+          <button type="button" className="ory-station-close" disabled={!lines.length || paying} onClick={pay}>{paying ? 'Paying…' : 'Pay with credits'}</button>
         </div>
         <p role="status" aria-live="polite" data-testid="mall-message" style={{ margin: '10px 0 0', minHeight: '1.4em', color: message?.tone === 'error' ? 'var(--ory-danger, #e08a8a)' : 'var(--ory-gold-bright)' }}>
           {message?.text ?? ''}
         </p>
-        {!persisted && <small style={{ color: 'var(--ory-muted)' }}>Saving is unavailable in this browser; purchases last until you reload.</small>}
       </div>
     </div>
   )

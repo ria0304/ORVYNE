@@ -39,7 +39,7 @@ test('buying mall goods debits the server wallet and persists across a reload', 
   const moved = await page.request.put(`${GATEWAY}/api/navigation/state`, {
     headers: auth,
     data: {
-      position: { x: -10.5, y: 0, z: 227.5 },
+      position: { x: 0, y: 0, z: 229.5 },
       rotation: { x: 0, y: 0, z: 0, w: 1 },
       room_id: null,
     },
@@ -59,7 +59,14 @@ test('buying mall goods debits the server wallet and persists across a reload', 
   await expect(page.getByTestId('journey-bar')).toBeVisible({ timeout: 30000 })
   await canvas.hover()
 
-  await page.waitForTimeout(1000)
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.down('KeyS')
+  for (let i = 0; i < 10; i += 1) {
+    await page.waitForTimeout(2000)
+    console.log('POS', i, await page.getByRole('status', { name: 'Player position' }).textContent())
+  }
+  await page.keyboard.up('KeyS')
+  await page.keyboard.up('ShiftLeft')
 
   const shop = page.getByTestId('mall-shop')
   for (let attempt = 0; attempt < 10 && !(await shop.isVisible().catch(() => false)); attempt += 1) {

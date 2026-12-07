@@ -167,7 +167,7 @@ export function TryOnWorkspace({
           <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={280} />
           <p style={hintStyle}>
             {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
-            {fitting.status === 'trying' && `Trying ${fitting.candidate?.name ?? 'garment'} on your saved avatar${fitting.replaces ? `, in place of ${fitting.replaces.name || 'what you wear now'}` : ''}. Not saved yet.`}
+            {fitting.status === 'trying' && `Trying ${fitting.candidate?.name ?? 'garment'} on your saved avatar${fitting.displaced.length ? `, replacing ${fitting.displaced.map(d => d.name || d.slot).join(' and ')}` : ''}. Not saved yet.`}
             {fitting.status === 'worn' && `You are wearing ${fitting.candidate?.name ?? 'this garment'}.`}
           </p>
           <p style={hintStyle}>Colour and garment type on your avatar, not a cloth simulation. The photo preview below comes from the TryOn service.</p>

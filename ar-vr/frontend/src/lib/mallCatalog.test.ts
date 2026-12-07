@@ -3,8 +3,8 @@ import { MALL_STORES } from './mall'
 import { MALL_PRODUCTS, addToCart, cartTotal, checkout, initialMallState, productsFor, removeFromCart, sellsGoods } from './mallCatalog'
 
 describe('mall catalogue', () => {
-  it('stocks every scenery shop and no station shop', () => {
-    for (const s of MALL_STORES) expect(sellsGoods(s.id)).toBe(s.kind === 'scenery')
+  it('stocks every goods shop and no station shop', () => {
+    for (const s of MALL_STORES) expect(sellsGoods(s.id)).toBe(s.kind === 'shop')
     expect(new Set(MALL_PRODUCTS.map(p => p.id)).size).toBe(MALL_PRODUCTS.length)
     expect(MALL_PRODUCTS.every(p => p.price > 0 && p.stock > 0)).toBe(true)
   })

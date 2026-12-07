@@ -55,5 +55,32 @@
     "Make decorative stores functional",
     "Fit saved avatar in fitting room",
     "Multiplayer milestone"
-  ]
+  ],
+  "baseline_run_2026-12-07": {
+    "backend_pytest": "323 passed, 8 skipped",
+    "typecheck": "passed",
+    "vitest": "35 files, 221 passed",
+    "build": "passed",
+    "service_health": "all six reachable after installing downstream deps",
+    "playwright": "NOT COMPLETED: 31 failed / 89 not run / 5 passed, browser binary missing; rerun with PLAYWRIGHT_CHANNEL=chrome interrupted; no browser result claimed",
+    "scope": "unmodified snapshot only"
+  },
+  "changes_after_baseline": {
+    "status": "edited, NOT RUN, NOT TYPE-CHECKED",
+    "summary": "Galleria goods shops: removed 3 slot-colliding scenery stores, wired mallCatalog into a MallShop panel, per-user localStorage wallet",
+    "files": [
+      "lib/mall.ts",
+      "lib/mall.test.ts",
+      "lib/mallCatalog.ts",
+      "lib/mallCatalog.test.ts",
+      "lib/mallWallet.ts",
+      "lib/mallWallet.test.ts",
+      "components/MallShop.tsx",
+      "components/ThreeViewer.tsx",
+      "pages/BatissePage.tsx"
+    ],
+    "goods_shops_status": "UNVERIFIED",
+    "stations": 6,
+    "goods_shops": 12
+  }
 }

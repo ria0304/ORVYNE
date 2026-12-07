@@ -10,9 +10,12 @@ import { BRAND } from './brand'
  * Honest scope:
  *  - The geometry is procedural and deterministic. Floors are real walkable surfaces (see `groundHeightAt`).
  *  - Escalators are walkable ramps with animated steps; they carry nobody, you walk them in either direction.
- *  - Three shops are wired to real ORVYNE stations: the WYA Style Floor (wardrobe), the TryOn Fitting Rooms
- *    (fitting-room) and the VELARIS Boutique (display case). The other shops are scenery and say so on their sign.
- *  - Shop interiors are display fixtures only. No stock, prices or checkout exist.
+ *  - Six shops are wired to ORVYNE stations: WYA Style Floor (wardrobe), TryOn Fitting Rooms (fitting-room),
+ *    VELARIS Boutique and Gem & Stone (display case), Atrium Gallery and Rhythm & Reed (workbench).
+ *  - Twelve further shops are goods shops: walk to the door and press E to browse stock, fill a cart and check out
+ *    with Orvyne credits (see `mallCatalog.ts`). Credits are in-world only; no real payment exists.
+ *  - Every shop owns exactly one of the 18 slots (3 floors x 2 sides x 3 rows). `MALL_STORES` is checked for
+ *    slot collisions in tests, because two shops built into one slot overlap and one is unreachable.
  */
 
 export const MALL_FLOOR_HEIGHT = 4.6
@@ -27,7 +30,7 @@ const STEP_UP = 0.65
 const RAMP_A = { x0: 7.2, x1: 10.8, zLow: -12, zHigh: -2, yLow: 0, yHigh: MALL_FLOOR_HEIGHT }
 const RAMP_B = { x0: -10.8, x1: -7.2, zLow: 12, zHigh: 2, yLow: MALL_FLOOR_HEIGHT, yHigh: MALL_FLOOR_HEIGHT * 2 }
 
-export type MallStoreKind = 'station' | 'scenery'
+export type MallStoreKind = 'station' | 'shop'
 export interface MallStore {
   id: string
   label: string
@@ -38,33 +41,41 @@ export interface MallStore {
   station: DistrictVenue['station']
   color: number
   accent: number
-  /** Short line on the sign so scenery is never mistaken for a working shop. */
+  /** Short line on the sign saying what the shop actually does. */
   tagline: string
 }
 
 export const MALL_STORES: MallStore[] = [
   { id: 'mall-tryon', label: 'TryOn Fitting Rooms', floor: 0, side: 'east', row: 1, kind: 'station', station: 'fitting-room', color: 0x3a2f24, accent: BRAND.tryon, tagline: 'Fit on your avatar' },
-  { id: 'mall-denim', label: 'Indigo & Thread', floor: 0, side: 'east', row: 0, kind: 'scenery', station: null, color: 0x24324a, accent: 0x60a5fa, tagline: 'Display only' },
-  { id: 'mall-cafe', label: 'Café Orvyne', floor: 0, side: 'east', row: 2, kind: 'scenery', station: null, color: 0x3b2f26, accent: 0xfbbf24, tagline: 'Display only' },
-  { id: 'mall-sneak', label: 'Stride Footwear', floor: 0, side: 'west', row: 0, kind: 'scenery', station: null, color: 0x2a2f3a, accent: 0x34d399, tagline: 'Display only' },
-  { id: 'mall-flora', label: 'Bloom & Vine', floor: 0, side: 'west', row: 1, kind: 'scenery', station: null, color: 0x23362c, accent: 0x86efac, tagline: 'Display only' },
-  { id: 'mall-tech', label: 'Lumen Tech Lounge', floor: 0, side: 'west', row: 2, kind: 'scenery', station: null, color: 0x222a3a, accent: 0x38bdf8, tagline: 'Display only' },
+  { id: 'mall-denim', label: 'Indigo & Thread', floor: 0, side: 'east', row: 0, kind: 'shop', station: null, color: 0x24324a, accent: 0x60a5fa, tagline: 'Browse & buy' },
+  { id: 'mall-sneak', label: 'Stride Footwear', floor: 0, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2a2f3a, accent: 0x34d399, tagline: 'Browse & buy' },
+  { id: 'mall-flora', label: 'Bloom & Vine', floor: 0, side: 'west', row: 1, kind: 'shop', station: null, color: 0x23362c, accent: 0x86efac, tagline: 'Browse & buy' },
+  { id: 'mall-tech', label: 'Lumen Tech Lounge', floor: 0, side: 'west', row: 2, kind: 'shop', station: null, color: 0x222a3a, accent: 0x38bdf8, tagline: 'Browse & buy' },
   { id: 'mall-wya', label: 'WYA Style Floor', floor: 1, side: 'west', row: 1, kind: 'station', station: 'wardrobe', color: 0x233a33, accent: BRAND.wya, tagline: 'Your wardrobe, curated' },
-  { id: 'mall-couture', label: 'Maison Couture', floor: 1, side: 'west', row: 0, kind: 'scenery', station: null, color: 0x33262f, accent: 0xfb7185, tagline: 'Display only' },
-  { id: 'mall-active', label: 'Pulse Activewear', floor: 1, side: 'west', row: 2, kind: 'scenery', station: null, color: 0x203238, accent: 0x2dd4bf, tagline: 'Display only' },
-  { id: 'mall-bags', label: 'Atelier Leather', floor: 1, side: 'east', row: 0, kind: 'scenery', station: null, color: 0x3a2d22, accent: 0xf59e0b, tagline: 'Display only' },
-  { id: 'mall-eyes', label: 'Clarity Eyewear', floor: 1, side: 'east', row: 1, kind: 'scenery', station: null, color: 0x262a3b, accent: 0xa5b4fc, tagline: 'Display only' },
-  { id: 'mall-kids', label: 'Little Orbit', floor: 1, side: 'east', row: 2, kind: 'scenery', station: null, color: 0x2e2a40, accent: 0xfde047, tagline: 'Display only' },
+  { id: 'mall-couture', label: 'Maison Couture', floor: 1, side: 'west', row: 0, kind: 'shop', station: null, color: 0x33262f, accent: 0xfb7185, tagline: 'Browse & buy' },
+  { id: 'mall-bags', label: 'Atelier Leather', floor: 1, side: 'east', row: 0, kind: 'shop', station: null, color: 0x3a2d22, accent: 0xf59e0b, tagline: 'Browse & buy' },
+  { id: 'mall-eyes', label: 'Clarity Eyewear', floor: 1, side: 'east', row: 1, kind: 'shop', station: null, color: 0x262a3b, accent: 0xa5b4fc, tagline: 'Browse & buy' },
   { id: 'mall-velaris', label: 'VELARIS Boutique', floor: 2, side: 'east', row: 1, kind: 'station', station: 'display case', color: 0x2e2840, accent: BRAND.velaris, tagline: 'Luxury jewellery' },
-  { id: 'mall-home', label: 'Hearth & Home', floor: 2, side: 'west', row: 0, kind: 'scenery', station: null, color: 0x2f2b26, accent: 0xfcd34d, tagline: 'Display only' },
-  { id: 'mall-books', label: 'Folio Books', floor: 2, side: 'west', row: 1, kind: 'scenery', station: null, color: 0x2a2a32, accent: 0x93c5fd, tagline: 'Display only' },
-  { id: 'mall-games', label: 'Arcade Orbit', floor: 2, side: 'west', row: 2, kind: 'scenery', station: null, color: 0x2a2540, accent: 0xc084fc, tagline: 'Display only' },
-  { id: 'mall-gifts', label: 'Keepsake Gifts', floor: 2, side: 'east', row: 0, kind: 'scenery', station: null, color: 0x352a2a, accent: 0xfda4af, tagline: 'Display only' },
-  { id: 'mall-spa', label: 'Serene Spa', floor: 2, side: 'east', row: 2, kind: 'scenery', station: null, color: 0x243538, accent: 0x5eead4, tagline: 'Display only' },
+  { id: 'mall-home', label: 'Hearth & Home', floor: 2, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2f2b26, accent: 0xfcd34d, tagline: 'Browse & buy' },
+  { id: 'mall-books', label: 'Folio Books', floor: 2, side: 'west', row: 1, kind: 'shop', station: null, color: 0x2a2a32, accent: 0x93c5fd, tagline: 'Browse & buy' },
+  { id: 'mall-games', label: 'Arcade Orbit', floor: 2, side: 'west', row: 2, kind: 'shop', station: null, color: 0x2a2540, accent: 0xc084fc, tagline: 'Browse & buy' },
+  { id: 'mall-gifts', label: 'Keepsake Gifts', floor: 2, side: 'east', row: 0, kind: 'shop', station: null, color: 0x352a2a, accent: 0xfda4af, tagline: 'Browse & buy' },
+  { id: 'mall-spa', label: 'Serene Spa', floor: 2, side: 'east', row: 2, kind: 'shop', station: null, color: 0x243538, accent: 0x5eead4, tagline: 'Browse & buy' },
   { id: 'mall-jewels', label: 'Gem & Stone', floor: 1, side: 'east', row: 2, kind: 'station', station: 'display case', color: 0x3a2d2a, accent: 0xa5d6a7, tagline: 'Explore gems' },
   { id: 'mall-atrium', label: 'Atrium Gallery', floor: 1, side: 'west', row: 2, kind: 'station', station: 'workbench', color: 0x273538, accent: 0x6fd3b1, tagline: 'Crafting station' },
   { id: 'mall-music', label: 'Rhythm & Reed', floor: 0, side: 'east', row: 2, kind: 'station', station: 'workbench', color: 0x252a3d, accent: 0xf6e05e, tagline: 'Music workshop' },
 ]
+
+export interface MallShopfront {
+  id: string
+  label: string
+  accent: number
+  /** World-space door position. */
+  position: { x: number; z: number }
+  /** Floor height of the shop. */
+  y: number
+  floor: number
+}
 
 export interface MallFrame { elapsed: number; daylight: number }
 export interface Mall {
@@ -76,6 +87,8 @@ export interface Mall {
   colliders: WallCollider[]
   /** Station shops as district-style venues, positioned on their own floor. */
   venues: Array<DistrictVenue & { y: number; floor: number }>
+  /** Goods shops (stock, cart, checkout). Kept apart from `venues` so navigation and NPC routing are unaffected. */
+  shopfronts: MallShopfront[]
   stores: MallStore[]
   /** Surface height for a mover standing at (x, z) with feet at currentY. */
   groundHeight(x: number, z: number, currentY: number): number
@@ -341,6 +354,7 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
 
   // Shops: glazed storefront with a sign, floor light and a simple display fixture inside.
   const venues: Mall['venues'] = []
+  const shopfronts: MallShopfront[] = []
   const manMat = mat(new THREE.MeshStandardMaterial({ color: 0xdcd6cf, roughness: 0.6 }))
   const addStore = (st: MallStore) => {
     const r = storeRect(st.side, st.row)
@@ -349,7 +363,7 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
     const midZ = (r.z0 + r.z1) / 2
     const tint = mat(new THREE.MeshStandardMaterial({ color: st.color, roughness: 0.7 }))
     box(r.x1 - r.x0 - 0.4, 0.04, r.z1 - r.z0 - 0.2, tint, (r.x0 + r.x1) / 2, y0 + 0.09, midZ, group, false)
-    const accent = mat(new THREE.MeshStandardMaterial({ color: st.accent, emissive: st.accent, emissiveIntensity: st.kind === 'station' ? 0.9 : 0.35 }))
+    const accent = mat(new THREE.MeshStandardMaterial({ color: st.accent, emissive: st.accent, emissiveIntensity: st.kind === 'station' ? 0.9 : 0.55 }))
     const fx = sx * STORE_INNER
     // Glass either side of the 3.2 m door and a header above it.
     box(0.08, 3.4, 4.4, glassMat, fx, y0 + 1.9, midZ - 3.4, group, false)
@@ -391,6 +405,8 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
         position: { x: cx + sx * 14.2, z: cz + midZ }, color: st.color, accent: st.accent,
         y: y0, floor: st.floor,
       })
+    } else {
+      shopfronts.push({ id: st.id, label: st.label, accent: st.accent, position: { x: cx + sx * 14.2, z: cz + midZ }, y: y0, floor: st.floor })
     }
   }
   MALL_STORES.forEach(addStore)
@@ -438,6 +454,7 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
     footprint,
     colliders,
     venues,
+    shopfronts,
     stores: MALL_STORES,
     groundHeight: (x, z, y) => mallSurfaceHeight(x - cx, z - cz, y),
     contains: (x, z) => inRect(x, z, footprint.minX, footprint.maxX, footprint.minZ, footprint.maxZ),
@@ -456,3 +473,21 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
     },
   }
 }
+
+/** Nearest goods shop door on the player's own floor, or null. Mirrors `nearestVenue`. */
+export function nearestShopfront(
+  position: { x: number; z: number; y?: number },
+  shopfronts: readonly MallShopfront[],
+  maxDistance = 5.0,
+): { shop: MallShopfront; distance: number } | null {
+  let best: { shop: MallShopfront; distance: number } | null = null
+  for (const shop of shopfronts) {
+    if (position.y !== undefined && Math.abs(position.y - shop.y) > 2.4) continue
+    const d = Math.hypot(shop.position.x - position.x, shop.position.z - position.z)
+    if (d <= maxDistance && (!best || d < best.distance)) best = { shop, distance: d }
+  }
+  return best
+}
+
+/** Slot key used to detect two shops placed in the same spot. */
+export const storeSlotKey = (s: Pick<MallStore, 'floor' | 'side' | 'row'>) => `${s.floor}:${s.side}:${s.row}`

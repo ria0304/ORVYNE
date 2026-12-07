@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
@@ -105,11 +106,7 @@ function loadTexture(url: string): Promise<TextureLoadResult> {
     img.onabort = () => {
       resolve({ success: false, error: 'Texture loading aborted' })
     }
-    try {
-      img.src = url
-    } catch (e) {
-      resolve({ success: false, error: `Failed to set texture source: ${String(e)}` })
-    }
+    img.src = url
   })
 }
 
@@ -119,20 +116,20 @@ function loadGLB(url: string): Promise<GLTALoadResult> {
       resolve({ success: false, error: 'Empty GLB URL' })
       return
     }
-    const loader = new THREE.GLTFLoader()
+    const loader = new GLTFLoader()
     loader.load(
       url,
       (gltf) => {
         try {
           const scene = gltf.scene
-          const mesh = scene?.getObjectByProperty('isMesh', true)
+          const mesh: THREE.Mesh | undefined = scene?.getObjectByProperty('isMesh', true)
           resolve({ success: true, scene, mesh })
         } catch (e) {
           resolve({ success: false, error: `GLB parsing failed: ${String(e)}` })
         }
       },
       undefined,
-      (error) => {
+      (error: any) => {
         resolve({ success: false, error: `GLB load failed: ${String(error)}` })
       }
     )
@@ -270,50 +267,53 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     buildHair()
 
     disposeContents(outfitGroup)
-    let texturePromise: Promise<TextureLoadResult> | null = null
-    let gltfPromise: Promise<GLTALoadResult> | null = null
-    if (piece.image_url) {
-      texturePromise = loadTexture(piece.image_url)
-    }
-    if (piece.asset_url) {
-      gltfPromise = loadGLB(piece.asset_url)
-    }
-    const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
-    const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
-    const addGarmentMesh = (glbResult: GLTALoadResult | undefined, textureResult: TextureLoadResult | undefined) => {
-      if (glbResult?.success && glbResult.mesh) {
-        const gltfMesh = glbResult.mesh
-        const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
-        const scaledMesh = new THREE.Mesh(
-          gltfMesh.geometry?.clone() ?? new THREE.BoxGeometry(0.2, 0.2, 0.2),
-          material.clone()
-        )
-        scaledMesh.scale.set(scaleFac, scaleFac, scaleFac)
-        outfitGroup.add(scaledMesh)
-      } else if (textureResult?.success && textureResult.texture) {
-        const texMaterial = material.clone()
-        texMaterial.map = textureResult.texture as THREE.Texture
-        texMaterial.needsUpdate = true
-        if (kind === 'shoes') {
-          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), texMaterial.clone(), side * 0.1, 0.06, 0.05))
-        } else if (kind === 'bottom' || kind === 'skirt') {
-          outfitGroup.add(mesh(
-            kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-            texMaterial.clone(),
-            0,
-            0.55,
-            0,
-          ))
-        } else if (kind === 'bag') {
-          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), texMaterial.clone(), 0.32, 0.92, 0))
-        } else if (kind === 'accessory') {
-          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), texMaterial.clone(), 0, 1.42, 0.12))
-        } else {
-          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), texMaterial.clone(), 0, 0.96, 0))
-          if (kind === 'outer' || kind === 'dress') {
-            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), texMaterial.clone(), side * 0.27, 1.02, 0))
+    for (const piece of outfit.slice(0, 4)) {
+      const kind = piece.kind || garmentKind(String(piece.name ?? ''))
+      const hasImage = !!piece.image_url && piece.image_url.trim().length > 0
+      const hasAsset = !!piece.asset_url && piece.asset_url.trim().length > 0
+      const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
+      const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: hasImage || hasAsset, opacity: hasImage ? 0.9 : 1 })
+      if (hasAsset) {
+        loadGLB(piece.asset_url).then((glbResult) => {
+          const gltfMesh = glbResult.mesh
+          const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
+          if (gltfMesh) {
+            const scaledMesh = new THREE.Mesh(
+              gltfMesh.geometry?.clone() ?? new THREE.BoxGeometry(0.2, 0.2, 0.2),
+              material.clone()
+            )
+            scaledMesh.scale.set(scaleFac, scaleFac, scaleFac)
+            outfitGroup.add(scaledMesh)
           }
-        }
+        })
+      } else if (hasImage) {
+        loadTexture(piece.image_url).then((textureResult) => {
+          const texMaterial = material.clone()
+          if (textureResult.success && textureResult.texture) {
+            texMaterial.map = textureResult.texture as THREE.Texture
+            texMaterial.needsUpdate = true
+          }
+          if (kind === 'shoes') {
+            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), texMaterial.clone(), side * 0.1, 0.06, 0.05))
+          } else if (kind === 'bottom' || kind === 'skirt') {
+            outfitGroup.add(mesh(
+              kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
+              texMaterial.clone(),
+              0,
+              0.55,
+              0,
+            ))
+          } else if (kind === 'bag') {
+            outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), texMaterial.clone(), 0.32, 0.92, 0))
+          } else if (kind === 'accessory') {
+            outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), texMaterial.clone(), 0, 1.42, 0.12))
+          } else {
+            outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), texMaterial.clone(), 0, 0.96, 0))
+            if (kind === 'outer' || kind === 'dress') {
+              for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), texMaterial.clone(), side * 0.27, 1.02, 0))
+            }
+          }
+        })
       } else {
         // No image or asset: use kind-based geometry with solid color
         if (kind === 'shoes') {
@@ -338,7 +338,6 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         }
       }
     }
-    Promise.all([texturePromise, gltfPromise]).then(() => addGarmentMesh(glbtPromise, textureResult))
   }
 
   const animate = (dt: number, motion: AvatarMotion) => {

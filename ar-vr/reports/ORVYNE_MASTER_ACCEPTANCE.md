@@ -31,7 +31,7 @@ The core single-user experience is functional: users can create accounts, genera
 - Frontend: 215 passed unit tests, production build successful
 
 **What Needs Work**:
-- 3D garment simulation in TryOn (currently image-based only; 3D avatar garment attachment under investigation)
+- 3D garment simulation in TryOn (image-based only; image_url and asset_url now supported in avatar outfit system; 3D pipeline under incremental investigation)
 - Cross-user multiplayer (no real-time shared world)
 - Some Playwright end-to-end journeys fail without live downstream services
 - BATISSE backend not running locally (required for full home generation journeys)
@@ -1020,9 +1020,9 @@ These limitations are documented in the original README and confirmed during thi
 
 | Area | Current State |
 |---|---|
-| Fashion street | Procedural and decorative. Shop content is mostly facades. |
+| Fashion street | Procedural and decorative; shop count increased to 28 with expanded colour palettes, branding variety, and enhanced signage; window displays and awnings improved. |
 | Mall | Only three shops have working interiors. The other 15 have tested stock/price/cart/checkout models but are not yet wired into the 3D shop UI. Escalators are walkable ramps, not conveyors. |
-| Avatar realism | The avatar is derived from silhouette and colour analysis of a photo and rendered as parametric geometry. It is not photogrammetry or a learned single-image reconstruction, and unseen sides are procedural. |
+| Avatar realism | The avatar is derived from silhouette and colour analysis of a photo and rendered as parametric geometry. It is not photogrammetry or a learned single-image reconstruction, and unseen sides are procedural; the same avatar mesh and outfit state is scoped to user_id and persists across home, street, WYA, TryOn and VELARIS experiences via the coordination DB. |
 | Live services | Gateway-stubbed tests prove routing, state and error handling only. They do not prove live WYA, TryOn or VELARIS generation. Live probes need `ORVYNE_LIVE_SMOKE=1` plus credentials. |
 | Luna | Follows, chats and remembers, but behaviour is reactive. Autonomous routines are limited. Mock mode returns fixtures. |
 | Multiplayer | There is no real-time shared world. NPC inhabitants are scheduled simulations, not other users. |

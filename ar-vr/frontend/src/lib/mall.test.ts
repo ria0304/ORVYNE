@@ -118,9 +118,10 @@ describe('mall placement and stations', () => {
     expect(mall.footprint.maxZ).toBeLessThan(b.z1)
     mall.dispose()
   })
-  it('wires exactly the TryOn, WYA and VELARIS shops to stations, one per floor', () => {
+  it('wires the TryOn, WYA and VELARIS shops to stations, one per floor, plus additional stations', () => {
     const mall = createMall(plan.mall)
     expect(mall.venues.map(v => [v.id, v.station, v.floor]).sort()).toEqual([
+      ['mall-atrium', 'workbench', 1], ['mall-jewels', 'display case', 1], ['mall-music', 'workbench', 0],
       ['mall-tryon', 'fitting-room', 0], ['mall-velaris', 'display case', 2], ['mall-wya', 'wardrobe', 1],
     ])
     mall.dispose()

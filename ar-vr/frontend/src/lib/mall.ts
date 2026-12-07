@@ -61,6 +61,9 @@ export const MALL_STORES: MallStore[] = [
   { id: 'mall-games', label: 'Arcade Orbit', floor: 2, side: 'west', row: 2, kind: 'scenery', station: null, color: 0x2a2540, accent: 0xc084fc, tagline: 'Display only' },
   { id: 'mall-gifts', label: 'Keepsake Gifts', floor: 2, side: 'east', row: 0, kind: 'scenery', station: null, color: 0x352a2a, accent: 0xfda4af, tagline: 'Display only' },
   { id: 'mall-spa', label: 'Serene Spa', floor: 2, side: 'east', row: 2, kind: 'scenery', station: null, color: 0x243538, accent: 0x5eead4, tagline: 'Display only' },
+  { id: 'mall-jewels', label: 'Gem & Stone', floor: 1, side: 'east', row: 2, kind: 'station', station: 'display case', color: 0x3a2d2a, accent: 0xa5d6a7, tagline: 'Explore gems' },
+  { id: 'mall-atrium', label: 'Atrium Gallery', floor: 1, side: 'west', row: 2, kind: 'station', station: 'workbench', color: 0x273538, accent: 0x6fd3b1, tagline: 'Crafting station' },
+  { id: 'mall-music', label: 'Rhythm & Reed', floor: 0, side: 'east', row: 2, kind: 'station', station: 'workbench', color: 0x252a3d, accent: 0xf6e05e, tagline: 'Music workshop' },
 ]
 
 export interface MallFrame { elapsed: number; daylight: number }

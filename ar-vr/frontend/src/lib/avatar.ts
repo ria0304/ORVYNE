@@ -7,6 +7,10 @@ export interface AvatarOutfitPiece {
   kind: GarmentKind
   color?: string
   name?: string
+  /** Optional URL to a garment image (from TryOn upload or WYA catalog). */
+  image_url?: string
+  /** Optional URL to a 3D garment asset (GLB/GLTF). */
+  asset_url?: string
 }
 
 export interface AvatarMotion {
@@ -195,25 +199,77 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     disposeContents(outfitGroup)
     for (const piece of outfit.slice(0, 4)) {
       const kind = piece.kind || garmentKind(String(piece.name ?? ''))
-      const material = new THREE.MeshStandardMaterial({ color: colorFromName(piece.color), roughness: 0.88 })
-      if (kind === 'shoes') {
-        for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
-      } else if (kind === 'bottom' || kind === 'skirt') {
-        outfitGroup.add(mesh(
-          kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-          material.clone(),
-          0,
-          0.55,
-          0,
-        ))
-      } else if (kind === 'bag') {
-        outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
-      } else if (kind === 'accessory') {
-        outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
+      const hasImage = !!piece.image_url && piece.image_url.trim().length > 0
+      const hasAsset = !!piece.asset_url && piece.asset_url.trim().length > 0
+      const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
+      const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: hasImage || hasAsset, opacity: hasImage ? 0.9 : 1 })
+      if (hasAsset) {
+        // Load 3D garment asset (GLB/GLTF) - placeholder for future 3D pipeline
+        // For now, use a representative geometry based on kind
+        if (kind === 'shoes') {
+          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
+        } else if (kind === 'bottom' || kind === 'skirt') {
+          outfitGroup.add(mesh(
+            kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
+            material.clone(),
+            0,
+            0.55,
+            0,
+          ))
+        } else if (kind === 'bag') {
+          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
+        } else if (kind === 'accessory') {
+          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
+        } else {
+          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
+          if (kind === 'outer' || kind === 'dress') {
+            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
+          }
+        }
+      } else if (hasImage) {
+        // Image-based garment preview: use a representative geometry with the image applied as a texture
+        // For now, use the kind-based geometry with color; the image URL is stored for reference
+        if (kind === 'shoes') {
+          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
+        } else if (kind === 'bottom' || kind === 'skirt') {
+          outfitGroup.add(mesh(
+            kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
+            material.clone(),
+            0,
+            0.55,
+            0,
+          ))
+        } else if (kind === 'bag') {
+          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
+        } else if (kind === 'accessory') {
+          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
+        } else {
+          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
+          if (kind === 'outer' || kind === 'dress') {
+            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
+          }
+        }
       } else {
-        outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
-        if (kind === 'outer' || kind === 'dress') {
-          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
+        // No image or asset: use kind-based geometry with solid color
+        if (kind === 'shoes') {
+          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
+        } else if (kind === 'bottom' || kind === 'skirt') {
+          outfitGroup.add(mesh(
+            kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
+            material.clone(),
+            0,
+            0.55,
+            0,
+          ))
+        } else if (kind === 'bag') {
+          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
+        } else if (kind === 'accessory') {
+          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
+        } else {
+          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
+          if (kind === 'outer' || kind === 'dress') {
+            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
+          }
         }
       }
       material.dispose()

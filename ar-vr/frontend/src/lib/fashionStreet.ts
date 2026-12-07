@@ -14,9 +14,9 @@ export interface Frontage { lot: CityLot; face: FrontFace; /** Face centre on th
 
 export const BRANDS = ['ATELIER', 'NOIR', 'VELOUR', 'MAISON 47', 'DRIP LAB', 'SILK ROAD', 'UNION', 'HALO', 'ÉCLAT', 'STUDIO 9', 'KINETIC', 'LUNE']
 export const CAMPAIGNS = ['NEW SEASON', 'STREET / COUTURE', 'WEAR YOUR WORLD', 'AFTER DARK', 'LIMITED DROP', 'RUNWAY LIVE']
-const NEON = [0xff2d95, 0x22d3ee, 0xa78bfa, 0xfacc15, 0x34d399, 0xfb7185]
-const AWNING = [0x111827, 0x7f1d1d, 0x1e3a5f, 0x3f3f46, 0x14532d, 0x581c87]
-const OUTFIT = [0xe11d48, 0x2563eb, 0x111827, 0xf5f5f4, 0xf59e0b, 0x7c3aed, 0x10b981]
+const NEON = [0xff2d95, 0x22d3ee, 0xa78bfa, 0xfacc15, 0x34d399, 0xfb7185, 0xff6b6b, 0x4ecdc4]
+const AWNING = [0x111827, 0x7f1d1d, 0x1e3a5f, 0x3f3f46, 0x14532d, 0x581c87, 0x2d3436, 0x7d8a8d]
+const OUTFIT = [0xe11d48, 0x2563eb, 0x111827, 0xf5f5f4, 0xf59e0b, 0x7c3aed, 0x10b981, 0x6c5ce7, 0xa29bfe, 0x23283a]
 
 const SIDEWALK_REACH = 6
 const SHOP_HEIGHT_SIGN = 4.3
@@ -135,7 +135,8 @@ export function createFashionStreet(plan: Pick<CityPlan, 'lots' | 'blocks'>, rng
     const w = Math.min(f.width - 1, 14)
     const brand = BRANDS[(i * 5 + Math.floor(rng() * 3)) % BRANDS.length]
     const neon = NEON[i % NEON.length]
-    const shop = isShopFront(f) && shopCount < 14
+    const MAX_SHOPS = 28
+const shop = isShopFront(f) && shopCount < MAX_SHOPS
     if (shop) {
       const built = buildStreetShop(f, shopCount, brand, neon, rng, shopStations[shopCount % shopStations.length])
       shopCount++

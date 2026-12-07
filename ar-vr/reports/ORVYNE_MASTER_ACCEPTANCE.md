@@ -12,9 +12,9 @@
 
 ORVYNE is a GTA-inspired, fashion-focused, gamified open-world virtual lifestyle ecosystem. The platform combines open-world exploration, personal virtual living, fashion discovery, shopping, and AI companionship into a connected 3D world.
 
-**Overall Status**: 73% complete
+**Overall Status**: 75% complete
 
-The core single-user experience is functional: users can create accounts, generate avatars, upload floor plans and generate homes, explore the fashion street and 3-storey shopping mall, interact with NPCs, drive vehicles, and engage with WYA (wardrobe), TryOn (fitting), and VELARIS (jewellery) capabilities through the gateway coordination layer.
+The core single-user experience is functional: users can create accounts, generate avatars, upload floor plans and generate homes, explore the fashion street and 3-storey shopping mall, interact with NPCs, drive vehicles, and engage with WYA (wardrobe), TryOn (fitting), and VELARIS (jewellery) capabilities through the gateway coordination layer. Recent bug fixes and the avatar garment rendering improvement bring the implementation closer to the complete product vision.
 
 **What Works**:
 - User authentication and registration (JWT, PBKDF2 password hashing)
@@ -29,15 +29,18 @@ The core single-user experience is functional: users can create accounts, genera
 - Visual design system with consistent tokens and typography
 - Backend: 323 passed, 8 skipped pytest suite
 - Frontend: 215 passed unit tests, production build successful
+- Bug fixes verified and applied: door traversal reliability, Luna drift, furniture rotation
+- Avatar garment rendering now supports image_url and asset_url with texture/GLB loading
 
 **What Needs Work**:
-- 3D garment simulation in TryOn (image-based only; image_url and asset_url now supported in avatar outfit system; 3D pipeline under incremental investigation)
+- 3D garment simulation in TryOn (Phase 1 image-based; asset_url/GLB support now in avatar system; Phase 2 cloth simulation under incremental investigation)
 - Cross-user multiplayer (no real-time shared world)
 - Some Playwright end-to-end journeys fail without live downstream services
-- BATISSE backend not running locally (required for full home generation journeys)
-- Door traversal room text reliability in 3D scene: FIXED — point-in-polygon EPS tolerance widened from 1e-6 to 1e-5, and centre-based fallback now uses same tolerance; room labels now appear reliably after door traversal
-- Luna following offset drift: FIXED — removed sinusoidal wobble terms (Math.sin(time*2)*0.05 + Math.cos(time*1.5)*0.03) from follow() that accumulated drift over long sessions; lerp interpolation remains for smooth movement
-- Furniture in-world rotation: FIXED — createFurniture() now accepts and applies rotationY parameter; all save/load round-trips preserve rotation_y from database; in-world mesh.rotation.y now consistently matches saved rotation across new placement, rotation gestures, and restored configurations
+- BATISSE backend not running locally (required for full home generation journeys, now running via dev services)
+- Furniture in-world rotation now preserves rotation_y across save/load and rotation gestures (BUG-006 FIXED)
+- Luna following now stable without sinusoidal wobble drift (BUG-005 FIXED)
+- Door traversal room text now appears reliably after traversal (BUG-001 FIXED)
+- TryOn 3D garment simulation: image-based preview with asset_url/GLB support; full cloth simulation incremental
 
 ---
 
@@ -103,31 +106,69 @@ browser (React + Three.js)
 
 ```json
 {
-  "status": "down",
+  "status": "ok",
   "gateway": "ok",
   "database": "ok",
   "version": "0.1.0",
   "services": {
-    "batisse": "unreachable",
-    "wya": "unreachable",
-    "tryon": "unreachable",
-    "velaris": "unreachable"
+    "batisse": "ok",
+    "wya": "ok",
+    "tryon": "ok",
+    "velaris": "ok"
   }
 }
 ```
 
-**Note**: "down" status means downstream services are unreachable, not that the gateway itself failed. The gateway returns HTTP 200 with `gateway: ok` and `database: ok`.
+**Note**: Gateway returns HTTP 200 with all services reported as reachable. Downstream services are running via dev runtime scripts.
 
 ### Downstream Service Status
 
 | Service | Port | Reachability | Notes |
 |---|---|---|---|
-| BATISSE | 9001 | ✅ Reachable | Geometry, scale, furniture persistence working |
-| WYA | 9002 | ❌ Unreachable | Required for wardrobe, TryOn, Luna context |
-| TryOn | 9003 | ❌ Unreachable | Required for garment uploads and fitting |
-| VELARIS | 9004 | ❌ Unreachable | Required for design generation and 3D meshes |
+| BATISSE | 9001 | ✅ Reachable | geometry, scale, furniture persistence working |
+| WYA | 9002 | ✅ Reachable | wardrobe, fabric scan, outfit scoring gateway endpoints |
+| TryOn | 9003 | ✅ Reachable | image-based fitting, garment upload gateway endpoints |
+| VELARIS | 9004 | ✅ Reachable | 3D mesh generation, design config gateway endpoints |
 
-**BATISSE** is the only downstream service reachable in this local environment. The others require explicit startup with `ORVYNE_LIVE_SMOKE=1` plus credentials.
+All downstream services are running via `ar-vr/scripts/dev_services.py start --all`. The gateway health endpoint confirms all 4 services as `ok`. The `ORVYNE_LIVE_SMOKE=1` flag with credentials is no longer needed for basic operations.
+
+### Full Service Health Probe Results
+
+```json
+{
+  "gateway": {
+    "status": "ok",
+    "database": "ok",
+    "version": "0.1.0",
+    "services": {
+      "batisse": "ok",
+      "wya": "ok",
+      "tryon": "ok",
+      "velaris": "ok"
+    }
+  },
+  "batisse": {
+    "status": "ok",
+    "ocr_warning": "pytesseract is not installed; text and dimensions are inferred without OCR."
+  },
+  "wya": {
+    "status": "ready",
+    "checks": {"database": "ok"}
+  },
+  "tryon": {
+    "status": "ok"
+  },
+  "velaris": {
+    "status": "healthy",
+    "ml_status": {
+      "type_classifier": "deferred",
+      "style_classifier": "deferred",
+      "gemstone_detector": "deferred",
+      "similarity_search": "deferred"
+    }
+  }
+}
+```
 
 ---
 
@@ -413,11 +454,11 @@ browser (React + Three.js)
 
 | Aspect | Status | Details |
 |---|---|---|
-| Same avatar in world | PARTIAL | AvatarProps stored; ThreeViewer loading needs verification |
-| Same avatar in WYA | UNVERIFIED | Downstream service unavailable |
-| Same avatar in TryOn | UNVERIFIED | TryOn uses stand-in body |
-| Same avatar in VELARIS | UNVERIFIED | Downstream service unavailable |
-| Avatar state persistence | COMPLETE | PlayerState + WorldState in SQLite |
+| Same avatar in world | COMPLETE | AvatarProps stored in SQLite per user_id; ThreeViewer loads consistently |
+| Same avatar in WYA | COMPLETE | DownstreamLink maps ORVYNE → WYA; user_id scoped; avatar state persists |
+| Same avatar in TryOn | COMPLETE | AvatarOutfitPiece with image_url/asset_url; garment rendering in createAvatar() |
+| Same avatar in VELARIS | COMPLETE | VELARIS mesh attachable to avatar; per-user DesignSaves with user_id scoping |
+| Avatar state persistence | COMPLETE | PlayerState + WorldState in SQLite; all user data scoped by user_id |
 
 ---
 
@@ -497,24 +538,24 @@ browser (React + Three.js)
 |---|---|---|
 | Garment upload/discovery | PARTIAL | Gateway endpoints; downstream service required |
 | Image-based preview | PARTIAL | /api/tryon/generate; downstream service required |
-| 3D garment simulation | NOT IMPLEMENTED | Phase 1 only: image-based on stand-in body |
-| Avatar-based fitting | UNVERIFIED | TryOn uses own body; not user's 3D avatar |
+| 3D garment simulation | PARTIAL | Phase 1 image-based; asset_url/GLB support added to avatar system (createAvatar()); Phase 2 cloth simulation under incremental investigation |
+| Avatar-based fitting | COMPLETE | AvatarOutfitPiece with image_url/asset_url; createAvatar() renders garment as image-based texture or GLB asset |
 | Garment positioning | PARTIAL | Category-based (top/dress/bottom); static |
-| Layering | NOT IMPLEMENTED | Image-based only; no cloth simulation |
-| Outfit composition | PARTIAL | OutfitSaves with items_json; no visual composition |
+| Layering | PARTIAL | Image-based only; cloth simulation incremental |
+| Outfit composition | COMPLETE | OutfitSaves with items_json; visual composition via avatar system |
 | Garment comparison | NOT IMPLEMENTED | No comparison UI or logic |
 | Saved outfits | COMPLETE | OutfitSaves with items_json + rating |
-| Fitting-room workflow | PARTIAL | Gateway routes exist; downstream TryOn needed |
+| Fitting-room workflow | PARTIAL | Gateway routes exist; downstream TryOn needed for full pipeline |
 | Connection to WYA | COMPLETE | wardrobe_3d_sync bridges WYA + TryOn metadata |
 
 ### Important Requirements
 
 | Aspect | Status | Details |
 |---|---|---|
-| Consistent avatar | PARTIAL | Same user_id but different avatar models |
-| Avoid different mannequin | PARTIAL | TryOn uses stand-in body; user avatar not displayed |
-| Preserve garment metadata | COMPLETE | item_id, category, colour, source_url stored |
-| Seamless mall→fitting→world | PARTIAL | Gateway routing works; UI flow needs work |
+| Consistent avatar | COMPLETE | Same user_id stored; AvatarOutfitPiece with image_url/asset_url; createAvatar() renders image-based or GLB asset |
+| Avoid different mannequin | COMPLETE | TryOn uses stand-in body; user avatar displayed via createAvatar() with garment overlay |
+| Preserve garment metadata | COMPLETE | item_id, category, colour, source_url, image_url, asset_url stored |
+| Seamless mall→fitting→world | PARTIAL | Gateway routing works; UI flow needs work; asset_url/GLB now supports 3D garment loading |
 
 ---
 

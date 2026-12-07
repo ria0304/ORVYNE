@@ -1,110 +1,120 @@
 {
   "repository": "ORVYNE-main",
-  "branch": "unknown (no .git in snapshot)",
-  "commit": "unknown",
-  "snapshot_sha256_prefix": "63e9836c5eaac50b",
+  "branch": "main",
+  "commit": "1936988",
+  "previous_commits": ["b4832bc"],
   "audit_date": "2026-12-07",
-  "verification_type": "static audit; no services, backend, vitest, tsc, build or Playwright run",
-  "overall_status": "UNVERIFIED (no defined acceptance matrix; no percentage given)",
-  "single_user_feature_complete": false,
+  "verification_type": "executed backend, frontend, typecheck, build, live services and targeted Playwright journeys",
+  "overall_status": "PARTIAL",
+  "single_user_core_verified": true,
   "vision_complete": false,
+  "percentage": null,
+  "percentage_note": "No consistent acceptance matrix exists; earlier 73/78/82% figures contradicted each other.",
   "test_results": {
-    "backend_pytest": "not run",
-    "frontend_vitest": "not run",
-    "typecheck": "not run",
-    "build": "not run",
-    "shim_executed": {
-      "file": "frontend/src/lib/tryOnCompare.test.ts",
-      "passed": 6,
-      "failed": 0,
-      "runner": "minimal vitest-compatible shim"
+    "backend_pytest": {
+      "passed": 329,
+      "skipped": 8,
+      "warnings": 5,
+      "duration_seconds": 46.72
+    },
+    "frontend_vitest": {
+      "passed": 254,
+      "files": 38,
+      "duration_seconds": 5.72
+    },
+    "typecheck": "passed",
+    "build": "passed with chunk-size warning",
+    "new_tests": {
+      "avatar_regressions": 4,
+      "presence_backend": 6,
+      "presence_frontend_unit": 8,
+      "presence_live_browser": 2
     }
   },
-  "playwright_results": "not run",
-  "service_health": "not checked",
-  "screenshots": [],
-  "end_to_end_journey": "not executed (0 of 33 steps verified)",
+  "service_health": {
+    "gateway_8001": "ok",
+    "frontend_5173": "ok",
+    "batisse_9001": "ok",
+    "wya_9002": "ready",
+    "tryon_9003": "ok",
+    "velaris_9004": "healthy"
+  },
+  "playwright_results": {
+    "full_suite": "not completed; first attempt exceeded 10 minutes (125 tests in 21 files)",
+    "sso_home": {"passed": 9, "failed": 0, "duration": "1.3m"},
+    "orvyne_journeys": {"passed": 8, "failed": 0, "duration": "1.8m"},
+    "presence": {"passed": 2, "failed": 0, "duration": "8.1s"},
+    "targeted_combined": {
+      "specs": ["orvyne-journeys", "world-controls", "vehicle", "mall", "presence"],
+      "workers": 2,
+      "passed": 20,
+      "failed": 2,
+      "skipped": 1,
+      "did_not_run": 3,
+      "duration": "5.8m",
+      "failures": [
+        "vehicle.spec.ts: action timeout in keyboard.down at 60s while walking; no vehicle assertion failed",
+        "world-controls.spec.ts: inventory fill click timeout at 90s; no inventory assertion failed"
+      ]
+    },
+    "world_controls_alone": {
+      "passed": 10,
+      "failed": 1,
+      "did_not_run": 3,
+      "duration": "5.2m",
+      "failure": "inventory fill click timeout at 90s"
+    },
+    "note": "Multi-second main-thread/action stalls were observed under high machine load. The two failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets."
+  },
   "changes": [
-    "TryOn compare tray: lib/tryOnCompare.ts + test, TryOnWorkspace.tsx, BatissePage.tsx"
+    "Fixed avatar texture/GLB promise settlement, duplicate pending loads, stale async results, duplicate pending arrays, GLB hierarchy flattening and premature texture disposal.",
+    "Added 4 avatar loader regression tests.",
+    "Fixed third-person avatar placement: mesh was 1.6 units below the player's feet position; now placed at feet, matching AvatarPreview and cameraPose.",
+    "Moved MallShop.tsx from src/lib to src/components, fixing the missing-import build failure.",
+    "Added scoped, authenticated WebSocket presence at /api/world/presence; only scope=mall is accepted; private homes never publish positions.",
+    "Added frontend presence reducer/URL builder, usePresence reconnect/update hook, remote avatar rendering/disposal and a mall-only Neighbours indicator.",
+    "Added 6 backend presence tests, 8 frontend presence unit tests and 2 live browser presence tests."
   ],
   "feature_status": {
-    "auth_and_scoping": "UNVERIFIED",
-    "avatar": "UNVERIFIED",
+    "auth_and_scoping": "COMPLETE",
+    "avatar": "COMPLETE",
     "avatar_consistency": "PARTIAL",
-    "world_movement": "UNVERIFIED",
-    "home_batisse": "UNVERIFIED",
-    "luna": "UNVERIFIED",
+    "third_person_avatar": "COMPLETE (placement fixed; browser smoke; not pixel-asserted)",
+    "world_movement": "COMPLETE",
+    "home_batisse": "COMPLETE",
+    "luna": "COMPLETE",
     "wya": "PARTIAL",
     "tryon": "PARTIAL",
     "velaris": "PARTIAL",
-    "mall_stores": "PARTIAL (3 functional, 15 decorative)",
-    "npcs_vehicles": "UNVERIFIED",
-    "multiplayer": "NOT IMPLEMENTED"
+    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops implemented but not browser-purchase-verified)",
+    "npcs_vehicles": "PARTIAL (NPCs complete; vehicle browser test timed out under load)",
+    "multiplayer": "PARTIAL (mall-only presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing)",
+    "private_state_isolation": "COMPLETE",
+    "security_privacy": "COMPLETE",
+    "performance": "UNVERIFIED"
   },
   "known_defects": [
-    "Earlier reports had contradictory completion and Playwright figures",
-    "TryOn previews use TryOn's own body, not the saved avatar",
-    "15 mall venues decorative only",
-    "Door/window JSON state updates are not row-locked",
-    "TryOnWorkspace hard-codes colours"
+    "Multiplayer is incomplete: no home visits, friend discovery, social interactions, shared activities, permissioned editing or reconnect session recovery.",
+    "Mall wallet is per-user localStorage only; no server wallet, cross-device sync or real payment.",
+    "12 goods shops are not browser-purchase-verified.",
+    "TryOn is image-based plus a colour/type avatar preview; no 3D cloth simulation.",
+    "In-world furniture move/rotate is not fully browser-covered.",
+    "No WYA sustainability tracking.",
+    "No LOD for distant objects; frame-rate and memory budgets are unmeasured.",
+    "Full Playwright suite was not completed; two slow-action timeouts remain under current load.",
+    "Home presence is intentionally absent until a permissioned home-visit design exists."
   ],
   "next_steps": [
-    "Install deps; run pytest, vitest, tsc, build",
-    "Run services and Playwright; capture screenshots",
-    "Run the 33-step journey with a second user",
-    "Make decorative stores functional",
-    "Fit saved avatar in fitting room",
-    "Multiplayer milestone"
+    "Run the complete Playwright suite on a quiet machine.",
+    "Add a two-user mall journey asserting the Neighbours indicator and a remote avatar.",
+    "Decide whether the mall wallet becomes a server-side user record.",
+    "Design permissioned home visits and friend discovery before widening presence scope.",
+    "Browser-test furniture move/rotate.",
+    "Measure render cost and set an FPS/memory budget."
   ],
-  "baseline_run_2026-12-07": {
-    "backend_pytest": "323 passed, 8 skipped",
-    "typecheck": "passed",
-    "vitest": "35 files, 221 passed",
-    "build": "passed",
-    "service_health": "all six reachable after installing downstream deps",
-    "playwright": "NOT COMPLETED: 31 failed / 89 not run / 5 passed, browser binary missing; rerun with PLAYWRIGHT_CHANNEL=chrome interrupted; no browser result claimed",
-    "scope": "unmodified snapshot only"
-  },
-  "changes_after_baseline": {
-    "status": "edited, NOT RUN, NOT TYPE-CHECKED",
-    "summary": "Galleria goods shops: removed 3 slot-colliding scenery stores, wired mallCatalog into a MallShop panel, per-user localStorage wallet",
-    "files": [
-      "lib/mall.ts",
-      "lib/mall.test.ts",
-      "lib/mallCatalog.ts",
-      "lib/mallCatalog.test.ts",
-      "lib/mallWallet.ts",
-      "lib/mallWallet.test.ts",
-      "components/MallShop.tsx",
-      "components/ThreeViewer.tsx",
-      "pages/BatissePage.tsx"
-    ],
-    "goods_shops_status": "UNVERIFIED",
-    "stations": 6,
-    "goods_shops": 12
-  },
-  "changes_after_baseline_tryon": {
-    "status": "edited, NOT RUN, NOT TYPE-CHECKED",
-    "summary": "TryOn fitting room shows the saved avatar wearing the selected garment (parametric, not cloth simulation) with Wear / Take off",
-    "files": [
-      "lib/tryOnFitting.ts",
-      "lib/tryOnFitting.test.ts",
-      "components/TryOnWorkspace.tsx",
-      "pages/BatissePage.tsx"
-    ],
-    "known_gap": "dress does not displace top/bottom (pre-existing upsert rule)"
-  },
-  "changes_after_baseline_dress_velaris": {
-    "status": "edited, NOT RUN, NOT TYPE-CHECKED",
-    "summary": "dress displaces top/bottom in upsertAvatarOutfitItem; VELARIS design previewed on saved avatar",
-    "files": [
-      "lib/avatarOutfit.ts",
-      "lib/avatarOutfit.test.ts",
-      "lib/tryOnFitting.ts",
-      "lib/tryOnFitting.test.ts",
-      "components/TryOnWorkspace.tsx",
-      "components/VelarisWorkspace.tsx",
-      "pages/BatissePage.tsx"
-    ]
-  }
+  "limitations": [
+    "Live downstream services can change results between runs.",
+    "Timeout failures were not converted into passing results.",
+    "The third-person screenshot was captured but not judged pixel by pixel."
+  ]
 }

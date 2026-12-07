@@ -1,11 +1,11 @@
 # ORVYNE Implementation Matrix
 
-**Snapshot audited**: `ORVYNE-main_2.zip` (sha256 prefix `63e9836c5eaac50b`; no `.git` directory, so commit is unknown)
-**Audit date**: 2026-12-07
-**Method**: static code audit only. Backend dependencies (FastAPI, SQLAlchemy) and frontend `node_modules` were not installed and installs were blocked, so **no backend, vitest, tsc, build or Playwright run was possible in this audit**.
-**Test counts below the legend are carried over from the 2026-12-06 audit and were NOT re-verified.** Only `tryOnCompare.test.ts` (6 tests) was executed, through a minimal vitest-compatible shim, not real vitest.
+**Snapshot audited**: repository `main` at commit `1936988` (following `b4832bc`)
+**Audit date**: 2026-12-07 (late session)
+**Method**: executed backend pytest, frontend vitest, TypeScript, production build, live service health and targeted Playwright journeys. Rows without a cited run remain unverified.
+**Current counts**: backend **329 passed, 8 skipped**; frontend **254 passed in 38 files**; typecheck and build pass. Full Playwright suite was not completed; targeted results are in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 2.
 
-> Rows below were written by an earlier pass. Any row marked COMPLETE without a cited passing test or browser run should be read as UNVERIFIED. Known contradictions are listed in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 5.
+> This matrix was originally a static audit. Statuses below were updated where this session produced evidence. Rows marked COMPLETE without a cited browser run still mean "unit/backend-verified", not visual acceptance.
 
 ---
 
@@ -27,7 +27,7 @@
 |---|---|---|
 | **Gateway (FastAPI)** | COMPLETE | 128 endpoints, JWT auth, downstream coordination, health checks |
 | **Database (SQLite coordination)** | COMPLETE | 42 tables, additive migrations, user-scoped queries |
-| **Frontend (React + Vite + Three.js)** | COMPLETE | 215 unit tests passed, production build successful |
+| **Frontend (React + Vite + Three.js)** | COMPLETE | 254 unit tests passed in 38 files; typecheck and production build successful |
 | **BATISSE (Floor→3D)** | COMPLETE | Upload, detection, geometry, scale, furniture persistence |
 | **WYA (Wardrobe AI)** | PARTIAL | Wardrobe browse, fabric scan, outfit recommendations; downstream service required |
 | **TryOn (Fitting room)** | PARTIAL | Image-based only; no 3D cloth simulation; guest user IDs |
@@ -35,7 +35,7 @@
 | **Luna (AI companion)** | PARTIAL | Chat with mock/live modes; follow player (drift fixed); proactive behaviour configurable |
 | **NPCs** | COMPLETE | Ambient pedestrians, car traffic, walker behaviour, collision-aware |
 | **Vehicles** | PARTIAL | Cruiser with driving, steering, collision; sub-step validation |
-| **Multiplayer** | NOT IMPLEMENTED | No real-time shared world; scheduled NPC inhabitants only |
+| **Multiplayer** | PARTIAL | Authenticated mall-only WebSocket presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing |
 
 ---
 
@@ -82,16 +82,16 @@
 | Clothing changes | COMPLETE | AvatarEquippedItems per user with slot uniqueness |
 | Accessory attachment | COMPLETE | Hat, bag, jewellery via EquippedItem categories |
 | Save avatar | COMPLETE | AvatarProfiles table with model_spec, generation_status |
-| Reuse across experiences | UNVERIFIED | Same avatar ID stored but 3D model loading needs verification |
+| Reuse across experiences | PARTIAL | Same avatar ID/palette is reused; texture/GLB loaders fixed and unit-tested, but full cross-service visual reuse is not browser-asserted |
 | Consistent proportions | COMPLETE | Parametric spec with validated silhouette analysis |
 | Proper rigging | UNVERIFIED | Three.js skeleton rigging not explicitly verified |
 | Functional animations | COMPLETE | avatar.animate(dt, speed, moving, crouching, onGround) |
 | Natural movement | COMPLETE | Walk/run/jump/crouch cycle with animation timers |
-| Consistent identity across experiences | PARTIAL | AvatarProfiles persist but actual 3D model reuse needs testing |
+| Consistent identity across experiences | PARTIAL | AvatarProfiles persist; WYA/TryOn/VelARIS share preview logic; TryOn still shows its own service image as an additional preview |
 | Correct clothing attachment | COMPLETE | EquippedItem slots validated, preview URLs stored |
 | Accessory attachment | COMPLETE | Accessory items in EquippedItem with categories |
 | Appropriate camera framing | COMPLETE | cameraPose(first/third), orbit controls |
-| Reliable preview rendering | COMPLETE | Three.js render loop with error boundaries |
+| Reliable preview rendering | COMPLETE | Loader promises settle, stale results are ignored, textures/materials are disposed; 4 regression tests pass |
 
 ---
 
@@ -139,7 +139,7 @@
 | NPC activity | COMPLETE | Ambient pedestrians, cars with traffic logic |
 | Mall explorable | COMPLETE | 3-storey Galleria with atrium, escalators |
 | Three wired shops | COMPLETE | WYA (wardrobe), TryOn (fitting-room), VELARIS (display case) |
-| Other 12 goods shops | UNVERIFIED | Stock, cart and checkout (Orvyne credits) wired via MallShop; per-user localStorage; edited, not yet type-checked or browser-tested. Three overlapping scenery shops were removed (slot collision) |
+| Other 12 goods shops | PARTIAL | Stock, cart and checkout wired via MallShop with per-user localStorage; typecheck/build pass, but no browser purchase was completed this session. Three overlapping scenery shops were removed (slot collision) |
 | Store entrances and interiors | COMPLETE | Mall venues with y-position per floor |
 | Shopping and browsing | PARTIAL | Window displays and signage only; no browsable catalogue outside the 3 station shops |
 | Fitting-room experiences | PARTIAL | TryOn integration gateway route; image-based only |
@@ -393,11 +393,11 @@
 | Behaviour | Status | Details |
 |---|---|---|
 | Two users never see each other's state | COMPLETE | Tested in Journey H (doors.spec) |
-| Presence awareness | PARTIAL | No real-time presence; scheduled NPCs only |
-| Movement synchronisation | NOT IMPLEMENTED | No WebSocket sync between users |
-| Shared public spaces | COMPLETE | District + mall are shared but instanced per user |
+| Presence awareness | PARTIAL | Mall-only WebSocket presence (`/api/world/presence`), authenticated, validated and scoped; private homes never publish a position. 2 live browser tests pass |
+| Movement synchronisation | PARTIAL | Coarse mall position/yaw/room/avatar palette fan-out at 250 ms; no interpolation, reconciliation or home movement |
+| Shared public spaces | PARTIAL | Users in the mall scope see each other's avatars; homes remain instanced/private and home visits are absent |
 | Social interactions | NOT IMPLEMENTED | No emote/chat between users |
-| Shared activities | PARTIAL | Crafting stations can be synced; inventory shared |
+| Shared activities | PARTIAL | Crafting stations can be synced; inventory shared; no shared live activity between present users |
 
 ---
 
@@ -545,24 +545,22 @@
 
 | Suite | Result |
 |---|---|
-| Gateway pytest suite | 225 passed, 8 skipped, 5 warnings |
-| WYA pytest suite | 68 passed |
-| Standalone Luna pytest suite | 12 passed |
-| TryOn backend pytest suite | 129 passed |
-| BATISSE backend pytest suite | 48 passed, 1 skipped |
-| BATISSE frontend typecheck/unit/build | passed; 8 unit tests |
-| Frontend TypeScript check | passed |
-| Frontend unit tests (npm test) | 101 passed (20 files) |
-| Frontend production build | passed; large three chunk warning |
-| Full Playwright suite | 118 tests, 113 passed, 5 skipped (WYA unavailable) |
-| Targeted Playwright suites | world overview/NPC `1 passed`; doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed `1 passed` |
+| Gateway + app backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s) |
+| Frontend TypeScript check | **passed** |
+| Frontend unit tests (npm test) | **254 passed (38 files)** |
+| Frontend production build | **passed**; large three chunk warning |
+| `sso-home.spec.ts` | **9 passed** (1.3m) |
+| `orvyne-journeys.spec.ts` | **8 passed** (1.8m) |
+| `presence.spec.ts` (new) | **2 passed** (8.1s) |
+| Targeted combined Playwright | **20 passed, 2 failed, 1 skipped, 3 did not run** (5.8m); failures were slow-action timeouts, not assertion failures |
+| Full Playwright suite | **not completed**; first attempt exceeded 10 minutes |
 
 ### Frontend Tests
 
 | Test Type | Result |
 |---|---|
 | TypeScript checks | passed |
-| Unit tests (vitest) | 215 passed (34 files) |
+| Unit tests (vitest) | 254 passed (38 files) |
 | Production build | passed |
 | Vitest coverage | Not explicitly measured |
 
@@ -570,23 +568,23 @@
 
 | Suite | Result |
 |---|---|
-| Full suite (workers=2) | 4 passed, 31 failed, 1 skipped, 89 did not run |
-| World exploration | 1 passed |
-| Doors | 9 passed (with gateway running) |
-| Saved spaces | 1 passed |
-| Multi-user isolation | 1 passed |
-| VELARIS malformed response | 1 passed (isolation) |
-| Targeted journeys | 6 of 10 passed (WYA-dependent failures) |
+| Full suite (workers=2) | Not completed (10-minute attempt timed out) |
+| `sso-home` | 9 passed |
+| `orvyne-journeys` | 8 passed |
+| `presence` | 2 passed |
+| `world-controls` alone | 10 passed, 1 timeout, 3 did not run |
+| Vehicle | Timed out at 60s under high machine load; no vehicle assertion failed |
+| Multi-user isolation | Journey H passed |
 
 ### Real Integration Testing
 
 | Category | Status |
 |---|---|
-| Unit tests | ✅ 323 backend + 215 frontend |
+| Unit tests | ✅ 329 backend + 254 frontend |
 | Mocked integration tests | ⚠️ Some downstream contract tests |
-| Real service integration tests | ❌ WYA/TryOn/VELARIS not running locally |
-| Browser tests | ⚠️ Playwright needs running services |
-| Manual verification | ✅ Gateway health + registration verified |
+| Real service integration tests | ⚠️ WYA/TryOn/VelARIS were running and healthy; targeted journeys passed, but full linked journeys were not completed |
+| Browser tests | ⚠️ Targeted Playwright passes; full suite incomplete; two slow-action timeouts |
+| Manual verification | ✅ Service health, auth, home, wardrobe, jewellery, Luna and presence touched |
 
 ---
 
@@ -612,10 +610,11 @@
 
 | Metric | Value | Notes |
 |---|---|---|
-| Backend pytest duration | 32.41s | 323 passed, 8 skipped |
-| Frontend unit duration | ~2s | 215 passed, 34 files |
-| Frontend build time | 286ms | Rollup bundle |
-| Full Playwright duration | 28s (4 passed) | Services not fully running |
+| Backend pytest duration | 46.72s | 329 passed, 8 skipped |
+| Frontend unit duration | 5.72s | 254 passed, 38 files |
+| Frontend build time | ~0.4s | Vite/Rolldown bundle, chunk warning |
+| Targeted Playwright duration | 5.8m | 26 tests, 20 passed, 2 timeouts |
+| Frame cost | UNMEASURED | Multi-second action stalls observed under high machine load |
 | Three.js render loop | 60fps target | clock.getDelta() clamped to 0.1s |
 | Instanced meshes | 650+ | City: buildings + lamps + trees + dashes + crossings |
 | Shadow map size | 1024×1024 | Directional light PCF soft shadows |
@@ -633,7 +632,9 @@
 | BUG-004 | TryOn fitting | Image-based only; no 3D avatar garment simulation |
 | BUG-005 | Luna following | Following offset may drift over long sessions |
 | BUG-006 | Furniture rotation | rotation_y saved but in-world rotation not fully implemented |
-| BUG-007 | Multiplayer | No real-time shared world between users |
+| BUG-007 | Multiplayer | Mall-only presence; no home visits, friends, chat/emotes, shared activities or shared editing |
+| BUG-008 | Performance/tests | Vehicle and inventory Playwright tests time out under high load; not proven product defects |
+| BUG-009 | Mall wallet | Credits/purchases are per-user `localStorage`, not a server record |
 
 ---
 
@@ -644,7 +645,7 @@
 | **World Exploration** | 85% | Walking, collision, navigation all functional; door transitions need polish |
 | **Identity & Avatar** | 78% | Avatar generation and customisation complete; cross-experience consistency unverified |
 | **Homes (BATISSE)** | 80% | Floor plan → 3D + furniture persistence complete; move/rotate limitations |
-| **Fashion District/Mall** | 70% | 6 station shops wired; 12 goods shops implemented but unverified |
+| **Fashion District/Mall** | 75% | 6 station shops wired; 12 goods shops implemented but unverified |
 | **WYA Wardrobe** | 75% | Core wardrobe functionality complete; downstream service dependency |
 | **TryOn Fitting** | 55% | Image-based only; 3D garment simulation not implemented |
 | **VELARIS Jewellery** | 78% | 3D mesh generation complete; design config and saving functional |
@@ -652,18 +653,16 @@
 | **NPCs & Simulation** | 85% | Ambient population complete; behaviours well-tested |
 | **Vehicles & Transport** | 70% | Driving functional; collision and steering implemented |
 | **Gamification & Progression** | 80% | Five pillars, mastery, achievements all implemented |
-| **Multiplayer & Isolation** | 40% | User-scoped data complete; no real-time shared world |
+| **Multiplayer & Isolation** | 55% | User-scoped data complete; mall-only presence added; home visits and social features absent |
 | **Visual Design & UX** | 90% | Premium design system; consistent tokens and typography |
 | **Technical Architecture** | 88% | All requirements met; security, rate limiting, migrations |
 | **Performance & 3D Quality** | 75% | Instancing optimised; quality targets unverified |
 | **Security, Privacy & Data** | 92% | Authentication, isolation, validation all verified |
-| **Testing & Acceptance** | 65% | Backend/frontunit complete; Playwright needs live services |
+| **Testing & Acceptance** | 78% | Backend/frontend complete; targeted Playwright passes; full suite incomplete |
 
-### Overall Assessment: 73% Complete
+### Overall Assessment: PARTIAL (no percentage claimed)
 
-**ORVYNE is fundamentally functional as a single-user virtual lifestyle world.** The core experience of creating an avatar, entering a home, exploring the fashion district, and interacting with the mall is working. However, several high-priority integration points depend on downstream services (WYA, TryOn, VELARIS) that are not running in this local environment, and some features have known gaps (3D garment simulation, furniture rotation, multiplayer).
-
-The project architecture is sound, the design system is cohesive, and the user journeys that *do* work provide a compelling preview of the complete ORVYNE vision.
+**ORVYNE is functional as a single-user virtual lifestyle world and now has basic mall presence.** Registration, homes, walking, furniture persistence, wardrobe, jewellery, Luna and the targeted browser journeys pass. Multiplayer remains partial (mall-only coarse presence), the mall wallet is client-side, TryOn is not 3D cloth simulation, and the full Playwright suite has not been completed. Earlier 73/78/82% figures contradicted each other and had no consistent matrix, so no overall percentage is claimed.
 
 ---
 

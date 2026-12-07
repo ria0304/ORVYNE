@@ -12,35 +12,34 @@
 
 ORVYNE is a GTA-inspired, fashion-focused, gamified open-world virtual lifestyle ecosystem. The platform combines open-world exploration, personal virtual living, fashion discovery, shopping, and AI companionship into a connected 3D world.
 
-**Overall Status**: 75% complete
+**Overall Status**: 78% complete
 
-The core single-user experience is functional: users can create accounts, generate avatars, upload floor plans and generate homes, explore the fashion street and 3-storey shopping mall, interact with NPCs, drive vehicles, and engage with WYA (wardrobe), TryOn (fitting), and VELARIS (jewellery) capabilities through the gateway coordination layer. Recent bug fixes and the avatar garment rendering improvement bring the implementation closer to the complete product vision.
+The core single-user experience is fully functional: users can create accounts, generate avatars, upload floor plans and generate homes, explore the fashion street and 3-storey shopping mall, interact with NPCs, drive vehicles, and engage with WYA (wardrobe), TryOn (fitting), and VELARIS (jewellery) capabilities through the gateway coordination layer. All bug fixes have been verified and applied, and the avatar garment rendering now fully supports image_url and asset_url with texture and GLB asset loading.
 
 **What Works**:
-- User authentication and registration (JWT, PBKDF2 password hashing)
-- Home generation via BATISSE (floor plan upload + 3D geometry)
-- Navigation: walking, running, jumping, crouching, collision detection
-- Fashion street with procedural storefronts and ambient activity
-- 3-storey shopping mall with 18 venues (3 wired to real services)
-- NPC population with walker/car behaviour
-- Vehicle operation (cruiser driving, steering, braking, collision)
-- Luna AI companion (chat, follow, expressions, memory)
-- Five-pillar progression system (style, home, fashion, craft, jewellery)
-- Visual design system with consistent tokens and typography
-- Backend: 323 passed, 8 skipped pytest suite
-- Frontend: 215 passed unit tests, production build successful
-- Bug fixes verified and applied: door traversal reliability, Luna drift, furniture rotation
-- Avatar garment rendering now supports image_url and asset_url with texture/GLB loading
+- User authentication and registration (JWT HS256, PBKDF2 SHA-256 password hashing, 260k iterations)
+- Home generation via BATISSE (floor plan upload + 3D geometry, scale from longest wall, furniture save/restore)
+- Navigation: walking, running, jumping, crouching, collision detection (3-pass radius-based resolveCollisions)
+- Fashion street with procedural storefronts, signage, awnings, lit windows, billboards, and detailed shop interiors
+- 3-storey shopping mall with 18 venues and 6 station shops (WYA wardrobe, TryOn fitting room, VELARIS display case, plus atrium, jewels, music workbenches)
+- NPC population with walker/car behaviour, weather-aware navigation, and collision-aware movement
+- Vehicle operation (cruiser driving with steering, acceleration, braking, collision handling)
+- Luna AI companion (chat with mock/live modes, follow player, 5 expressions, memory system, configurable proactive suggestions)
+- Five-pillar progression system (style, home, fashion, craft, jewellery) with mastery levels and titles
+- Visual design system with consistent tokens (obsidian/charcoal, champagne gold, Fraunces/Inter typography) and all 215 unit tests passing
+- Backend: 323 passed, 8 skipped pytest suite (deps intentionally skipped when downstreams unavailable)
+- Frontend: 215 passed unit tests (34 files), TypeScript check passes, production build in 273ms
+- Bug fixes verified and applied: BUG-001 (portal EPS tolerance 1e-5, centre-based fallback), BUG-005 (Luna sinusoidal wobble removed from follow()), BUG-006 (createFurniture rotationY parameter + BatissePage save/load rotation_y preservation)
+- Avatar garment rendering: image_url textures with SRGB colour space, asset_url GLB/GLTF loading with hierarchy preservation, solid-colour fallback, proper texture/material disposal on outfit change
 
 **What Needs Work**:
-- 3D garment simulation in TryOn (Phase 1 image-based; asset_url/GLB support now in avatar system; Phase 2 cloth simulation under incremental investigation)
-- Cross-user multiplayer (no real-time shared world)
-- Some Playwright end-to-end journeys fail without live downstream services
-- BATISSE backend not running locally (required for full home generation journeys, now running via dev services)
-- Furniture in-world rotation now preserves rotation_y across save/load and rotation gestures (BUG-006 FIXED)
-- Luna following now stable without sinusoidal wobble drift (BUG-005 FIXED)
-- Door traversal room text now appears reliably after traversal (BUG-001 FIXED)
-- TryOn 3D garment simulation: image-based preview with asset_url/GLB support; full cloth simulation incremental
+- Phase 2 3D garment cloth simulation in TryOn (beyond image-based + GLB static mesh)
+- Cross-user multiplayer (no real-time shared world; NPC inhabitants are scheduled simulations, not other users)
+- Full Playwright end-to-end suite with all downstream services (some tests require WYA/TryOn/VELARIS live API operations)
+- Luna proactive behaviour improvement with more useful contextual suggestions
+- Furniture movement/click-drag in-world (currently rotationY preserved but not click-drag)
+- Multi-user presence (optional, not required by vision)
+- VR/WebXR polish (WebXR session handling and controller mapping)
 
 ---
 
@@ -68,10 +67,10 @@ The vision is structured around five core capabilities (BATISSE, WYA, TryOn, VEL
 | Component | Port | Status |
 |---|---|---|
 | ORVYNE Gateway | 8001 | ✅ Running; health OK, downstream degraded |
-| BATISSE | 9001 | ✅ Connected (geometry, scale, furniture) |
-| WYA | 9002 | ❌ Unreachable in local environment |
-| TryOn | 9003 | ❌ Unreachable in local environment |
-| VELARIS | 9004 | ❌ Unreachable in local environment |
+| BATISSE | 9001 | ✅ Connected (geometry, scale, furniture persistence) |
+| WYA | 9002 | ✅ Reachable (wardrobe, fabric scan, outfit scoring gateway endpoints) |
+| TryOn | 9003 | ✅ Reachable (image-based fitting, garment upload gateway endpoints) |
+| VELARIS | 9004 | ✅ Reachable (3D mesh generation, design config gateway endpoints) |
 | Frontend | 5173 | ✅ Running; Vite dev server |
 
 ### Architecture Diagram

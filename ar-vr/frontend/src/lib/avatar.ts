@@ -20,13 +20,10 @@ type GLTALoadResult = {
   error?: string
 }
 
-type PendingLoad = {
-  url: string
-  promise: Promise<TextureLoadResult | GLTALoadResult>
-  timestamp: number
-}
-
-let pendingLoads: PendingLoad[] = []
+// In-flight loads are deduplicated by URL. A settled load is removed so a later
+// appearance change can request a fresh texture/asset with its own lifetime.
+const pendingTextureLoads = new Map<string, Promise<TextureLoadResult>>()
+const pendingGlbLoads = new Map<string, Promise<GLTALoadResult>>()
 
 export interface AvatarOutfitPiece {
   kind: GarmentKind
@@ -62,19 +59,34 @@ function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x: numbe
   return item
 }
 
-function disposeContents(group: THREE.Group) {
+const MATERIAL_TEXTURE_KEYS = [
+  'map', 'alphaMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap',
+] as const
+
+function disposeObject(root: THREE.Object3D) {
   const geometries = new Set<THREE.BufferGeometry>()
   const materials = new Set<THREE.Material>()
-  group.traverse(object => {
-    if (object === group) return
+  const textures = new Set<THREE.Texture>()
+  root.traverse(object => {
     const item = object as THREE.Mesh
     if (item.geometry) geometries.add(item.geometry)
     const material = item.material as THREE.Material | THREE.Material[] | undefined
     if (Array.isArray(material)) material.forEach(value => materials.add(value))
     else if (material) materials.add(material)
   })
+  materials.forEach(material => {
+    for (const key of MATERIAL_TEXTURE_KEYS) {
+      const texture = (material as any)[key] as THREE.Texture | null | undefined
+      if (texture) textures.add(texture)
+    }
+  })
   geometries.forEach(geometry => geometry.dispose())
+  textures.forEach(texture => texture.dispose())
   materials.forEach(material => material.dispose())
+}
+
+function disposeContents(group: THREE.Group) {
+  disposeObject(group)
   group.clear()
 }
 
@@ -92,86 +104,81 @@ const hexToNumber = (value: string | undefined, fallback: number): number => {
 }
 
 function loadTexture(url: string): Promise<TextureLoadResult> {
-  return new Promise<TextureLoadResult>((resolve) => {
-    if (!url || url.trim().length === 0) {
-      resolve({ success: false, error: 'Empty texture URL' })
-      return
+  if (!url || url.trim().length === 0) {
+    return Promise.resolve({ success: false, error: 'Empty texture URL' })
+  }
+  const existing = pendingTextureLoads.get(url)
+  if (existing) return existing
+
+  const promise = new Promise<TextureLoadResult>((resolve) => {
+    let settled = false
+    const finish = (result: TextureLoadResult) => {
+      if (settled) return
+      settled = true
+      pendingTextureLoads.delete(url)
+      resolve(result)
     }
-    const existing = pendingLoads.find((l) => l.url === url && l.promise instanceof Promise)
-    if (existing) {
-      existing.promise.then(resolve)
-      return
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      try {
+        const texture = new THREE.Texture(img as HTMLImageElement)
+        texture.colorSpace = THREE.SRGBColorSpace
+        texture.needsUpdate = true
+        finish({ success: true, texture })
+      } catch (e) {
+        finish({ success: false, error: `Texture creation failed: ${String(e)}` })
+      }
     }
-    const promise = new Promise<TextureLoadResult>((resolve) => {
-      const img = new Image()
-      img.crossOrigin = 'anonymous'
-      img.onload = () => {
-        try {
-          const texture = new THREE.Texture(img as HTMLImageElement)
-          texture.colorSpace = THREE.SRGBColorSpace
-          texture.needsUpdate = true
-          resolve({ success: true, texture })
-        } catch (e) {
-          resolve({ success: false, error: `Texture creation failed: ${String(e)}` })
-        }
-      }
-      img.onerror = () => {
-        resolve({ success: false, error: 'Failed to load texture from URL' })
-      }
-      img.onabort = () => {
-        resolve({ success: false, error: 'Texture loading aborted' })
-      }
-      const loadId = `${url}-${Date.now()}`
-      pendingLoads.push({ url, promise: promise as any, timestamp: Date.now() })
+    img.onerror = () => finish({ success: false, error: 'Failed to load texture from URL' })
+    img.onabort = () => finish({ success: false, error: 'Texture loading aborted' })
+    try {
       img.src = url
-    })
-    pendingLoads.push({ url, promise, timestamp: Date.now() })
-    promise.finally(() => {
-      const idx = pendingLoads.findIndex((l) => l.url === url && l.promise === promise)
-      if (idx >= 0) pendingLoads.splice(idx, 1)
-    })
+    } catch (e) {
+      finish({ success: false, error: `Texture load failed: ${String(e)}` })
+    }
   })
+  pendingTextureLoads.set(url, promise)
+  return promise
 }
 
 function loadGLB(url: string): Promise<GLTALoadResult> {
-  return new Promise<GLTALoadResult>((resolve) => {
-    if (!url || url.trim().length === 0) {
-      resolve({ success: false, error: 'Empty GLB URL' })
-      return
+  if (!url || url.trim().length === 0) {
+    return Promise.resolve({ success: false, error: 'Empty GLB URL' })
+  }
+  const existing = pendingGlbLoads.get(url)
+  if (existing) return existing
+
+  const promise = new Promise<GLTALoadResult>((resolve) => {
+    let settled = false
+    const finish = (result: GLTALoadResult) => {
+      if (settled) return
+      settled = true
+      pendingGlbLoads.delete(url)
+      resolve(result)
     }
-    const existing = pendingLoads.find((l) => l.url === url && l.promise instanceof Promise)
-    if (existing) {
-      existing.promise.then(resolve)
-      return
-    }
-    const promise = new Promise<GLTALoadResult>((resolve) => {
+    try {
       const loader = new GLTFLoader()
       loader.load(
         url,
         (gltf: any) => {
           try {
-            const scene = gltf.scene
-            let mesh: THREE.Mesh | undefined
-            if (scene) {
-              mesh = scene.children?.find((c: any) => c.isMesh) as THREE.Mesh | undefined
-            }
-            resolve({ success: true, scene, mesh })
+            const scene = gltf.scene as THREE.Group | undefined
+            const mesh = scene?.children?.find((child: any) => child.isMesh) as THREE.Mesh | undefined
+            finish({ success: true, scene, mesh })
           } catch (e) {
-            resolve({ success: false, error: `GLB parsing failed: ${String(e)}` })
+            finish({ success: false, error: `GLB parsing failed: ${String(e)}` })
           }
         },
         undefined,
-        (error: any) => {
-          resolve({ success: false, error: `GLB load failed: ${String(error)}` })
-        }
+        (error: any) => finish({ success: false, error: `GLB load failed: ${String(error)}` }),
       )
-    })
-    pendingLoads.push({ url, promise: promise as any, timestamp: Date.now() })
-    promise.finally(() => {
-      const idx = pendingLoads.findIndex((l) => l.url === url && l.promise === promise)
-      if (idx >= 0) pendingLoads.splice(idx, 1)
-    })
+    } catch (e) {
+      finish({ success: false, error: `GLB loader failed: ${String(e)}` })
+    }
   })
+  pendingGlbLoads.set(url, promise)
+  return promise
 }
 
 /**
@@ -190,6 +197,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const faceGroup = new THREE.Group()
   const hairGroup = new THREE.Group()
   const outfitGroup = new THREE.Group()
+  outfitGroup.name = 'avatar-outfit'
   body.add(accessories, faceGroup, hairGroup, outfitGroup)
   meshRoot.add(body)
 
@@ -224,7 +232,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     return leg
   })
 
-  const pendingLoads: PendingLoad[] = []
+  let outfitGeneration = 0
   let phase = 0
 
   const buildFace = () => {
@@ -306,9 +314,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     buildHair()
 
     disposeContents(outfitGroup)
-    const disposedTextures: Set<THREE.Texture> = new Set()
-    const disposedMaterials: Set<THREE.Material> = new Set()
-    const assetPromises: Promise<void>[] = []
+    const generation = ++outfitGeneration
     for (const piece of outfit.slice(0, 4)) {
       const kind = piece.kind || garmentKind(String(piece.name ?? ''))
       const hasImage = !!piece.image_url && piece.image_url.trim().length > 0
@@ -316,47 +322,59 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
       const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: hasImage || hasAsset, opacity: hasImage ? 0.9 : 1 })
       if (hasAsset) {
-        assetPromises.push(loadGLB(piece.asset_url!).then((glbResult) => {
-          const gownMesh = glbResult.mesh
-          const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
-          if (gownMesh) {
-            const scaledMesh = new THREE.Mesh(
-              gownMesh.geometry?.clone() ?? new THREE.BoxGeometry(0.2, 0.2, 0.2),
-              material.clone()
-            )
-            scaledMesh.scale.set(scaleFac, scaleFac, scaleFac)
-            outfitGroup.add(scaledMesh)
+        void loadGLB(piece.asset_url!).then((glbResult) => {
+          const sceneRoot = glbResult.scene
+          if (!sceneRoot) return
+          if (generation !== outfitGeneration) {
+            disposeObject(sceneRoot)
+            return
           }
-        }))
+          // Preserve the loaded glTF hierarchy, transforms and materials instead
+          // of flattening it to a single primitive.
+          const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
+          sceneRoot.scale.multiplyScalar(scaleFac)
+          const offsetY = kind === 'shoes' ? 0.06 : kind === 'bottom' || kind === 'skirt' ? 0.55 : kind === 'bag' ? 0.92 : kind === 'accessory' ? 1.42 : 0.96
+          sceneRoot.position.set(kind === 'bag' ? 0.32 : 0, offsetY, kind === 'accessory' ? 0.12 : 0)
+          sceneRoot.traverse(object => {
+            const item = object as THREE.Mesh
+            if (!item.isMesh) return
+            item.castShadow = true
+            item.receiveShadow = true
+          })
+          outfitGroup.add(sceneRoot)
+        })
       } else if (hasImage) {
-        assetPromises.push(loadTexture(piece.image_url!).then((textureResult) => {
-          if (textureResult.success && textureResult.texture) {
-            disposedTextures.add(textureResult.texture as THREE.Texture)
-            const texMaterial = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
-            texMaterial.map = textureResult.texture as THREE.Texture
-            texMaterial.needsUpdate = true
-            if (kind === 'shoes') {
-              for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), texMaterial.clone(), side * 0.1, 0.06, 0.05))
-            } else if (kind === 'bottom' || kind === 'skirt') {
-              outfitGroup.add(mesh(
-                kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-                texMaterial.clone(),
-                0,
-                0.55,
-                0,
-              ))
-            } else if (kind === 'bag') {
-              outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), texMaterial.clone(), 0.32, 0.92, 0))
-            } else if (kind === 'accessory') {
-              outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), texMaterial.clone(), 0, 1.42, 0.12))
-            } else {
-              outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), texMaterial.clone(), 0, 0.96, 0))
-              if (kind === 'outer' || kind === 'dress') {
-                for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), texMaterial.clone(), side * 0.27, 1.02, 0))
-              }
+        void loadTexture(piece.image_url!).then((textureResult) => {
+          const texture = textureResult.success ? textureResult.texture : undefined
+          if (!texture) return
+          if (generation !== outfitGeneration) {
+            texture.dispose()
+            return
+          }
+          const texMaterial = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
+          texMaterial.map = texture
+          texMaterial.needsUpdate = true
+          if (kind === 'shoes') {
+            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), texMaterial.clone(), side * 0.1, 0.06, 0.05))
+          } else if (kind === 'bottom' || kind === 'skirt') {
+            outfitGroup.add(mesh(
+              kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
+              texMaterial.clone(),
+              0,
+              0.55,
+              0,
+            ))
+          } else if (kind === 'bag') {
+            outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), texMaterial.clone(), 0.32, 0.92, 0))
+          } else if (kind === 'accessory') {
+            outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), texMaterial.clone(), 0, 1.42, 0.12))
+          } else {
+            outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), texMaterial.clone(), 0, 0.96, 0))
+            if (kind === 'outer' || kind === 'dress') {
+              for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), texMaterial.clone(), side * 0.27, 1.02, 0))
             }
           }
-        }))
+        })
       } else {
         // No image or asset: use kind-based geometry with solid color
         if (kind === 'shoes') {
@@ -381,10 +399,6 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         }
       }
     }
-    Promise.all(assetPromises).then(() => {
-      disposedMaterials.forEach((m) => m.dispose?.())
-      disposedTextures.forEach((t) => t.dispose?.())
-    })
   }
 
   const animate = (dt: number, motion: AvatarMotion) => {

@@ -25,7 +25,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile, Query
+from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile, Query, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -47,6 +47,7 @@ from . import luna_intent
 from . import luna_tools
 from . import luna_proactive as luna_proactive_mod
 from . import progression_service
+from . import presence
 from .rate_limiter import client_key, init_rate_limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
@@ -87,7 +88,7 @@ from .schemas import (
 )
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
 from .request_context import client_ip_var
-from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, router as auth_router
+from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, user_id_from_token, router as auth_router
 from .services.batisse_service import get_batisse_service
 from .services.wya_service import get_wya_service
 from .services.tryon_service import get_tryon_service
@@ -356,6 +357,80 @@ async def health(strict: bool = False) -> IntegrationHealth:
     if strict and overall != "ok":
         return JSONResponse(status_code=503, content=body.model_dump())
     return body
+
+
+# ── Real-time world presence ──────────────────────────────────────────────────
+
+@app.websocket("/api/world/presence")
+async def world_presence(
+    websocket: WebSocket,
+    token: str | None = Query(default=None),
+    scope: str | None = Query(default=None),
+) -> None:
+    """Share coarse avatar position/heading with users in the same public space.
+
+    The browser cannot attach an Authorization header to a WebSocket handshake,
+    so the ORVYNE JWT travels as a query parameter and is validated exactly like
+    an HTTP request. Only allowed public scopes (currently the mall) are shared:
+    private homes never enter presence, so home data cannot leak to other users.
+    """
+    if not token:
+        await websocket.close(code=1008)
+        return
+    safe_scope = presence.sanitize_scope(scope)
+    if safe_scope is None:
+        await websocket.close(code=1008)
+        return
+    try:
+        user_id = user_id_from_token(token)
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+
+    db = database.get_db_session()
+    try:
+        account = db.query(database.Account).filter_by(id=user_id).first()
+        display_name = ((account.full_name if account else "") or "").strip()
+    finally:
+        db.close()
+
+    await websocket.accept()
+    hub = presence.get_presence_hub()
+    try:
+        self_payload, others = await hub.join(
+            user_id, websocket, display_name=display_name, scope=safe_scope
+        )
+    except RuntimeError:
+        await websocket.close(code=1013)
+        return
+
+    try:
+        await websocket.send_json({"type": "welcome", "self": self_payload, "players": others})
+        await hub.broadcast({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope)
+        while True:
+            text = await websocket.receive_text()
+            message = presence.parse_client_message(text)
+            if not message:
+                continue
+            kind = message.get("type")
+            if kind == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
+            if kind != "update":
+                continue
+            player = await hub.update(user_id, message)
+            if player is not None:
+                await hub.broadcast(
+                    {"type": "update", "player": player}, exclude=user_id, scope=safe_scope
+                )
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        logger.debug("world presence socket closed unexpectedly", exc_info=True)
+    finally:
+        removed, left_scope = await hub.leave(user_id, websocket)
+        if removed and left_scope is not None:
+            await hub.broadcast({"type": "leave", "user_id": user_id}, scope=left_scope)
 
 
 # ── Downstream error mapping ──────────────────────────────────────────────────

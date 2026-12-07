@@ -9,6 +9,7 @@ import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
+import type { PresencePlayer } from '../lib/presence'
 import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
 import type { AvatarProps } from './AvatarCustomisation'
 import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
@@ -85,6 +86,8 @@ export interface ThreeViewerProps {
   avatar?: AvatarProps
   /** Garments currently represented on the avatar. */
   avatarOutfit?: AvatarOutfitPiece[]
+  /** Other signed-in users currently in the shared neighbourhood. */
+  remotePlayers?: PresencePlayer[]
 
   /** Optional central 3D mannequin displayed in the wardrobe scene. */
   mannequin?: THREE.Group | null
@@ -365,6 +368,60 @@ export function ThreeViewer(props: ThreeViewerProps) {
     avatarRef.current = avatar
     avatar.mesh.visible = false
     scene.add(avatar.mesh)
+
+    const remoteLayer = new THREE.Group()
+    remoteLayer.name = 'remote-players'
+    scene.add(remoteLayer)
+    const remoteAvatars = new Map<string, {
+      avatar: ReturnType<typeof createAvatar>
+      key: string
+      lastX: number
+      lastZ: number
+      hasLast: boolean
+    }>()
+    const syncRemotePlayers = (delta: number) => {
+      const incoming = live.current.remotePlayers ?? []
+      const seen = new Set<string>()
+      for (const player of incoming) {
+        if (seen.has(player.userId)) continue
+        seen.add(player.userId)
+        const key = `${player.avatar.type}:${player.avatar.primary}:${player.avatar.secondary}`
+        let entry = remoteAvatars.get(player.userId)
+        if (!entry) {
+          const remote = createAvatar({
+            type: player.avatar.type,
+            primary: player.avatar.primary,
+            secondary: player.avatar.secondary,
+          })
+          remote.mesh.name = `remote-avatar-${player.userId}`
+          remoteLayer.add(remote.mesh)
+          entry = { avatar: remote, key, lastX: player.position.x, lastZ: player.position.z, hasLast: false }
+          remoteAvatars.set(player.userId, entry)
+        } else if (entry.key !== key) {
+          entry.avatar.setAppearance({
+            type: player.avatar.type,
+            primary: player.avatar.primary,
+            secondary: player.avatar.secondary,
+          })
+          entry.key = key
+        }
+        const remoteMesh = entry.avatar.mesh
+        remoteMesh.visible = true
+        remoteMesh.position.set(player.position.x, player.position.y, player.position.z)
+        remoteMesh.rotation.y = player.yaw
+        const moved = entry.hasLast && Math.hypot(player.position.x - entry.lastX, player.position.z - entry.lastZ) > 0.002
+        entry.avatar.animate(delta, { speed: 0.6, moving: moved, onGround: true })
+        entry.lastX = player.position.x
+        entry.lastZ = player.position.z
+        entry.hasLast = true
+      }
+      for (const [userId, entry] of remoteAvatars) {
+        if (seen.has(userId)) continue
+        remoteLayer.remove(entry.avatar.mesh)
+        entry.avatar.dispose()
+        remoteAvatars.delete(userId)
+      }
+    }
 
     let walkTimer = 0
 
@@ -732,12 +789,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
 
       avatar.mesh.visible = p.mode === 'walk' && p.perspective === 'third' && !p.ridingCruiser
-      avatar.mesh.position.set(player.position.x, player.position.y - 1.6 + (player.crouching ? -0.35 : 0), player.position.z)
+      avatar.mesh.position.set(player.position.x, player.position.y, player.position.z)
       avatar.mesh.rotation.y = player.yaw
       const motionInput = p.inputRef.current
       const avatarMoving = p.mode === 'walk' && !movementBlocked && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
       avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
+      syncRemotePlayers(dt)
       // NPC navigation is time-based. Headless/software-rendered clients can
       // drop to a fraction of a frame per second, so advance inhabitants in
       // small fixed substeps that cover the real elapsed time rather than the
@@ -941,6 +999,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
       scene.fog = null
       disposeObject(beaconGroup)
       luna.dispose()
+      for (const entry of remoteAvatars.values()) entry.avatar.dispose()
+      remoteAvatars.clear()
+      scene.remove(remoteLayer)
       avatar.dispose()
       avatarRef.current = null
       renderer.dispose()

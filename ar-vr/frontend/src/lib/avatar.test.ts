@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createAvatar, type AvatarOutfitPiece } from './avatar'
 
 const props = { type: 'human' as const, primary: 0x112233, secondary: 0x445566 }
@@ -41,5 +41,72 @@ describe('createAvatar', () => {
     const arm = avatar.mesh.getObjectByName('avatar-arm-left') as THREE.Group
     avatar.animate(0.1, { moving: true, speed: 1, onGround: false })
     expect(arm.rotation.x).toBeLessThan(0)
+  })
+})
+
+describe('avatar asset loading', () => {
+  class FakeImage {
+    onload: (() => void) | null = null
+    onerror: (() => void) | null = null
+    onabort: (() => void) | null = null
+    crossOrigin = ''
+    private _src = ''
+    static created: FakeImage[] = []
+    set src(value: string) {
+      this._src = value
+      FakeImage.created.push(this)
+    }
+    get src() {
+      return this._src
+    }
+  }
+
+  const originalImage = globalThis.Image
+  const flush = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  beforeEach(() => {
+    FakeImage.created = []
+    ;(globalThis as any).Image = FakeImage
+  })
+
+  afterEach(() => {
+    ;(globalThis as any).Image = originalImage
+  })
+
+  it('settles a garment texture load and adds the outfit geometry', async () => {
+    const avatar = createAvatar(props, [{ kind: 'top', image_url: 'https://cdn.example/one.png' }])
+    expect(FakeImage.created).toHaveLength(1)
+    FakeImage.created[0].onload?.()
+    await flush()
+    const outfit = avatar.mesh.getObjectByName('avatar-outfit')
+    expect(outfit?.children.length).toBeGreaterThan(0)
+  })
+
+  it('deduplicates in-flight loads for the same URL', async () => {
+    const avatar = createAvatar(props, [
+      { kind: 'top', image_url: 'https://cdn.example/same.png' },
+      { kind: 'bottom', image_url: 'https://cdn.example/same.png' },
+    ])
+    expect(FakeImage.created).toHaveLength(1)
+    FakeImage.created[0].onload?.()
+    await flush()
+    expect(avatar.mesh.getObjectByName('avatar-outfit')?.children).toHaveLength(2)
+  })
+
+  it('does not apply a stale texture result after the outfit changed', async () => {
+    const avatar = createAvatar(props, [{ kind: 'top', image_url: 'https://cdn.example/old.png' }])
+    avatar.setAppearance(props, [{ kind: 'top', image_url: 'https://cdn.example/new.png' }])
+    expect(FakeImage.created).toHaveLength(2)
+    FakeImage.created[0].onload?.()
+    FakeImage.created[1].onload?.()
+    await flush()
+    expect(avatar.mesh.getObjectByName('avatar-outfit')?.children).toHaveLength(1)
+  })
+
+  it('handles a failed texture without throwing or adding geometry', async () => {
+    const avatar = createAvatar(props, [{ kind: 'top', image_url: 'https://cdn.example/broken.png' }])
+    FakeImage.created[0].onerror?.()
+    await flush()
+    expect(avatar.mesh.getObjectByName('avatar-outfit')?.children).toHaveLength(0)
   })
 })

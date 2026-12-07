@@ -98,8 +98,12 @@ def _credentials_error() -> HTTPException:
     return HTTPException(status_code=401, detail="Invalid or missing credentials")
 
 
-def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
-    """Validate the ORVYNE JWT and resolve it to a real, active account."""
+def user_id_from_token(token: str) -> str:
+    """Validate an ORVYNE JWT and resolve it to a real, active account.
+
+    Shared by HTTP dependencies and the world-presence WebSocket (which receives
+    its token as a query parameter because browsers cannot set WS auth headers).
+    """
     try:
         payload = jwt.decode(
             token,
@@ -134,6 +138,11 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
     finally:
         db.close()
     return user_id
+
+
+def get_current_user(token: str = Depends(oauth2_scheme)) -> str:
+    """Validate the ORVYNE JWT and resolve it to a real, active account."""
+    return user_id_from_token(token)
 
 
 # ── Downstream links ──────────────────────────────────────────────────────────

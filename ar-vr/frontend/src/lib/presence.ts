@@ -1,0 +1,149 @@
+export type PresenceAvatarType = 'human' | 'elf' | 'cat' | 'dog'
+
+export interface PresenceAvatar {
+  type: PresenceAvatarType
+  primary: number
+  secondary: number
+}
+
+export interface PresencePlayer {
+  userId: string
+  displayName: string
+  position: { x: number; y: number; z: number }
+  yaw: number
+  room: string | null
+  avatar: PresenceAvatar
+}
+
+export type PresenceMessage =
+  | { type: 'welcome'; self?: unknown; players?: unknown }
+  | { type: 'join'; player?: unknown }
+  | { type: 'update'; player?: unknown }
+  | { type: 'leave'; user_id?: unknown }
+
+const AVATAR_TYPES: readonly PresenceAvatarType[] = ['human', 'elf', 'cat', 'dog']
+const MAX_DISPLAY_NAME = 48
+const MAX_ROOM = 96
+const MAX_PLAYERS = 64
+const WORLD_LIMIT = 1000
+
+const finite = (value: unknown): number | null => {
+  if (typeof value === 'boolean') return null
+  const number = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(number) ? number : null
+}
+
+const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+
+const text = (value: unknown, limit: number): string =>
+  typeof value === 'string' ? value.trim().slice(0, limit) : ''
+
+export function safeColor(value: unknown, fallback: number): number {
+  const number = finite(value)
+  return number === null ? fallback : Math.round(clamp(number, 0, 0xffffff))
+}
+
+export function normalizePresenceAvatar(raw: unknown): PresenceAvatar {
+  const avatar = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const type = AVATAR_TYPES.includes(avatar.type as PresenceAvatarType)
+    ? avatar.type as PresenceAvatarType
+    : 'human'
+  return {
+    type,
+    primary: safeColor(avatar.primary, 0x6c5ce7),
+    secondary: safeColor(avatar.secondary, 0xa29bfe),
+  }
+}
+
+export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const userId = text(record.user_id ?? record.userId, 128)
+  if (!userId) return null
+  const position = record.position
+  if (!position || typeof position !== 'object') return null
+  const coords = position as Record<string, unknown>
+  const x = finite(coords.x)
+  const y = finite(coords.y)
+  const z = finite(coords.z)
+  if (x === null || y === null || z === null) return null
+  const yaw = finite(record.yaw) ?? 0
+  const room = text(record.room, MAX_ROOM)
+  return {
+    userId,
+    displayName: text(record.display_name ?? record.displayName, MAX_DISPLAY_NAME) || 'Neighbour',
+    position: {
+      x: clamp(x, -WORLD_LIMIT, WORLD_LIMIT),
+      y: clamp(y, -5, 200),
+      z: clamp(z, -WORLD_LIMIT, WORLD_LIMIT),
+    },
+    yaw: clamp(yaw, -Math.PI * 4, Math.PI * 4),
+    room: room || null,
+    avatar: normalizePresenceAvatar(record.avatar),
+  }
+}
+
+/** Apply one server message to the remote-player list without mutating it. */
+export function reducePresence(
+  players: readonly PresencePlayer[],
+  message: PresenceMessage,
+): PresencePlayer[] {
+  if (!message || typeof message !== 'object') return players as PresencePlayer[]
+  if (message.type === 'welcome') {
+    const raw = Array.isArray(message.players) ? message.players : []
+    const next: PresencePlayer[] = []
+    const seen = new Set<string>()
+    for (const item of raw) {
+      const player = normalizePresencePlayer(item)
+      if (!player || seen.has(player.userId)) continue
+      seen.add(player.userId)
+      next.push(player)
+      if (next.length >= MAX_PLAYERS) break
+    }
+    return next
+  }
+  if (message.type === 'join' || message.type === 'update') {
+    const player = normalizePresencePlayer(message.player)
+    if (!player) return players as PresencePlayer[]
+    const index = players.findIndex(existing => existing.userId === player.userId)
+    if (index === -1) {
+      if (players.length >= MAX_PLAYERS) return players as PresencePlayer[]
+      return [...players, player]
+    }
+    if (JSON.stringify(players[index]) === JSON.stringify(player)) return players as PresencePlayer[]
+    const next = players.slice()
+    next[index] = player
+    return next
+  }
+  if (message.type === 'leave') {
+    const userId = text(message.user_id, 128)
+    if (!userId) return players as PresencePlayer[]
+    const next = players.filter(player => player.userId !== userId)
+    return next.length === players.length ? players as PresencePlayer[] : next
+  }
+  return players as PresencePlayer[]
+}
+
+/**
+ * Convert the gateway HTTP base URL into an authenticated presence WebSocket URL.
+ * A scope is mandatory: only public spaces (currently the mall) are shared.
+ */
+export function presenceWebSocketUrl(
+  baseUrl: string,
+  token: string | null | undefined,
+  scope: string | null | undefined = 'mall',
+): string | null {
+  if (!baseUrl || !token || !scope) return null
+  try {
+    const url = new URL(baseUrl)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    url.pathname = '/api/world/presence'
+    url.search = ''
+    url.hash = ''
+    url.searchParams.set('token', token)
+    url.searchParams.set('scope', scope)
+    return url.toString()
+  } catch {
+    return null
+  }
+}

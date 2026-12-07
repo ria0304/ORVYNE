@@ -69,6 +69,7 @@ import {
 } from '../components/VelarisWorkspace'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
+import { usePresence } from '../hooks/usePresence'
 import { usePlayerControls } from '../hooks/usePlayerControls'
 import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, VehicleSpeedometer, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
 import { playChime } from '../lib/audio'
@@ -383,6 +384,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [journeyUserId])
   useEffect(() => { if (hud.activeStation) recordJourney({ type: 'station-opened', station: hud.activeStation }) }, [hud.activeStation, recordJourney])
   const playerRef = useRef(createPlayer())
+  const presenceAvatar = useMemo(() => ({
+    type: avatarProps.type,
+    primary: avatarProps.primary,
+    secondary: avatarProps.secondary,
+  }), [avatarProps.type, avatarProps.primary, avatarProps.secondary])
   const captureViewerRef = useRef<(() => string | null) | null>(null)
   const modelRef = useRef<THREE.Object3D | null>(null)
   const furnitureRef = useRef<FurnitureItem[]>([])
@@ -550,6 +556,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [mode, homeDrawerOpen, homeConfig])
   const [mallLevel, setMallLevel] = useState<number | null>(null)
+  // Presence is limited to the public mall; private homes never publish a position.
+  const { players: remotePlayers } = usePresence({
+    playerRef,
+    avatar: presenceAvatar,
+    roomId: currentRoom,
+    enabled: mallLevel !== null,
+  })
   useEffect(() => {
     setLunaWorldZone(mallLevel !== null ? mallZone(mallLevel) : null)
     return () => setLunaWorldZone(null)
@@ -2574,6 +2587,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
             avatar={avatarProps}
+            remotePlayers={remotePlayers}
             avatarOutfit={viewerOutfit}
             npcs={npcPresences}
           />
@@ -2592,6 +2606,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           <>
             <PerspectiveIndicator perspective={perspective} />
             <JourneyBar state={journey} />
+            {remotePlayers.length > 0 && (
+              <div
+                data-testid="presence-count"
+                aria-live="polite"
+                style={{
+                  position: 'absolute', top: 140, left: '50%', transform: 'translateX(-50%)', zIndex: 9, padding: '4px 12px',
+                  background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', borderRadius: 999,
+                  color: 'var(--ory-ivory)', fontSize: 12, backdropFilter: 'blur(6px)', whiteSpace: 'nowrap',
+                }}
+              >
+                Neighbours here · {remotePlayers.length}
+              </div>
+            )}
             {mallLevel !== null && (
               <div
                 data-testid="mall-level"

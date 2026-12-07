@@ -2816,6 +2816,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     onPreviewError={markTryOnPreviewUnavailable}
                     looks={tryOnLooks}
                     onRemoveLook={removeTryOnLook}
+                    avatarProps={avatarProps}
+                    avatarOutfit={avatarOutfit}
+                    onWear={wearSelectedGarment}
+                    onTakeOff={onClearOutfitSlot}
                   />
                 ) : hud.activeStation === 'display case' ? (
                   <VelarisWorkspace

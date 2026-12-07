@@ -1,7 +1,7 @@
 import { MALL_STORES } from './mall'
 
 /**
- * Mall retail model: stock, prices, a cart and checkout for every Galleria shop.
+ * Mall retail model: stock, prices, a cart and checkout for every Galleria goods shop.
  *
  * Honest scope: this is a deterministic in-world catalogue. Prices are in Orvyne credits (in-world currency, not
  * money) and checkout moves credits and stock inside the pure state below. Nothing here talks to a payment service.
@@ -17,15 +17,12 @@ export type CheckoutResult =
 
 const ITEMS: Record<string, Array<[string, number, number]>> = {
   'mall-denim': [['Indigo straight jeans', 60, 8], ['Selvedge jacket', 95, 4], ['Thread tee', 25, 12]],
-  'mall-cafe': [['Flat white', 4, 30], ['Almond croissant', 5, 20]],
   'mall-sneak': [['Stride runner', 85, 6], ['Court classic', 70, 7]],
   'mall-flora': [['Fern in pot', 18, 10], ['Seasonal bouquet', 28, 5]],
   'mall-tech': [['Wireless earbuds', 75, 5], ['Desk lamp', 40, 9]],
   'mall-couture': [['Evening gown', 320, 2], ['Tailored blazer', 180, 3]],
-  'mall-active': [['Run tights', 45, 10], ['Training top', 35, 12]],
   'mall-bags': [['Leather tote', 140, 4], ['Card holder', 30, 15]],
   'mall-eyes': [['Round frames', 90, 6], ['Sun frames', 80, 8]],
-  'mall-kids': [['Kids parka', 55, 5], ['Kids sneakers', 38, 8]],
   'mall-home': [['Linen throw', 48, 7], ['Ceramic vase', 36, 6]],
   'mall-books': [['Fashion history', 32, 9], ['Sketchbook', 14, 20]],
   'mall-games': [['Arcade token pack', 10, 50]],
@@ -38,7 +35,7 @@ export const MALL_PRODUCTS: MallProduct[] = Object.entries(ITEMS).flatMap(([stor
 
 const BY_ID = new Map(MALL_PRODUCTS.map(p => [p.id, p]))
 export const productsFor = (storeId: string) => MALL_PRODUCTS.filter(p => p.storeId === storeId)
-export const sellsGoods = (storeId: string) => MALL_STORES.some(s => s.id === storeId && s.kind === 'scenery') && productsFor(storeId).length > 0
+export const sellsGoods = (storeId: string) => MALL_STORES.some(s => s.id === storeId && s.kind === 'shop') && productsFor(storeId).length > 0
 
 export function initialMallState(credits = 500): MallState {
   return { credits, stock: Object.fromEntries(MALL_PRODUCTS.map(p => [p.id, p.stock])), cart: [], owned: {} }

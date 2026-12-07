@@ -54,7 +54,7 @@ export interface SpatialModel {
   wallHoles: Map<string, WallHole[]>
 }
 
-const EPS = 1e-6
+const EPS = 1e-5
 
 const asFinite = (value: unknown, fallback = 0): number => {
   const n = Number(value)
@@ -93,8 +93,8 @@ export function roomAtPolygon(
   const matches = (usePolygons: boolean) => rooms.filter(room => {
     if (usePolygons && room.polygon?.length) return pointInPolygon(x, z, room.polygon)
     if (!usePolygons && room.center && room.width && room.depth) {
-      return Math.abs(x - room.center.x) <= room.width / 2 + EPS * 10
-        && Math.abs(z - room.center.z) <= room.depth / 2 + EPS * 10
+      return Math.abs(x - room.center.x) <= room.width / 2 + EPS
+        && Math.abs(z - room.center.z) <= room.depth / 2 + EPS
     }
     return false
   })

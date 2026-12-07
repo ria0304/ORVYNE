@@ -1,6 +1,11 @@
-import type { CSSProperties } from 'react'
+import { useMemo, type CSSProperties } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
 import type { CompareLook } from '../lib/tryOnCompare'
+import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { avatarOutfitPieces } from '../lib/avatarOutfit'
+import { buildFitting } from '../lib/tryOnFitting'
+import { AvatarPreview } from './AvatarPreview'
+import type { AvatarProps } from './AvatarCustomisation'
 
 export type TryOnPreviewState = 'idle' | 'generating' | 'ready' | 'unavailable'
 
@@ -20,6 +25,11 @@ export interface TryOnWorkspaceProps {
   /** Recent previews kept for side-by-side comparison (optional). */
   looks?: CompareLook[]
   onRemoveLook?: (itemId: string) => void
+  /** The saved avatar and what it wears. When both are given the workspace fits the selected garment on it in 3D. */
+  avatarProps?: AvatarProps
+  avatarOutfit?: AvatarOutfitItem[]
+  onWear?: (item: WardrobeItem) => void
+  onTakeOff?: (slot: AvatarOutfitSlot) => void
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -96,8 +106,15 @@ export function TryOnWorkspace({
   onPreviewError,
   looks,
   onRemoveLook,
+  avatarProps,
+  avatarOutfit,
+  onWear,
+  onTakeOff,
 }: TryOnWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
+  const fitting = useMemo(() => buildFitting(avatarOutfit ?? [], selected), [avatarOutfit, selected])
+  const fittingPieces = useMemo(() => avatarOutfitPieces(fitting.outfit), [fitting.outfit])
+  const canFit = !!avatarProps && !!avatarOutfit
   const busy = previewState === 'generating'
   const canGenerate = !!selected?.image_url && !busy
 
@@ -143,6 +160,34 @@ export function TryOnWorkspace({
             })}
           </div>
         </>
+      )}
+
+      {canFit && (
+        <div role="region" aria-label="Fit on your avatar" style={stackStyle} data-testid="tryon-avatar-fit" data-fit-status={fitting.status}>
+          <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={280} />
+          <p style={hintStyle}>
+            {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
+            {fitting.status === 'trying' && `Trying ${fitting.candidate?.name ?? 'garment'} on your saved avatar${fitting.replaces ? `, in place of ${fitting.replaces.name || 'what you wear now'}` : ''}. Not saved yet.`}
+            {fitting.status === 'worn' && `You are wearing ${fitting.candidate?.name ?? 'this garment'}.`}
+          </p>
+          <p style={hintStyle}>Colour and garment type on your avatar, not a cloth simulation. The photo preview below comes from the TryOn service.</p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              aria-label="Wear on my avatar"
+              disabled={!selected || fitting.status !== 'trying' || !onWear}
+              style={generateStyle(!!selected && fitting.status === 'trying' && !!onWear)}
+              onClick={() => { if (selected && onWear) onWear(selected) }}
+            >
+              Wear on my avatar
+            </button>
+            {fitting.status === 'worn' && fitting.candidate && onTakeOff && (
+              <button type="button" aria-label="Take off" style={generateStyle(true)} onClick={() => onTakeOff(fitting.candidate!.slot)}>
+                Take off
+              </button>
+            )}
+          </div>
+        </div>
       )}
 
       <div role="region" aria-label="Fitting garment" style={detailStyle}>

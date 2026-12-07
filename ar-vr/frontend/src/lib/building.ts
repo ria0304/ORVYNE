@@ -45,10 +45,11 @@ export function footprintFor(type: FurnitureType, rotationY = 0): Footprint {
   } else {
     ;[width, depth] = spec.size
   }
-  const aligned = Math.abs(Math.sin(rotationY)) < 0.5
+  // Local half-extents. `rotationY` turns them in `axesFor`, so swapping width and depth here as well would apply
+  // the rotation twice and check a turned piece against the wrong rectangle.
   return {
-    halfX: (aligned ? width : depth) / 2,
-    halfZ: (aligned ? depth : width) / 2,
+    halfX: width / 2,
+    halfZ: depth / 2,
     rotationY,
   }
 }

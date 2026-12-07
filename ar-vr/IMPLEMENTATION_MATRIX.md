@@ -118,7 +118,7 @@
 |---|---|---|
 | Coherent room geometry | COMPLETE | BATISSE validated polygons, walls, footprints |
 | Doors connect appropriate spaces | COMPLETE | door_states persisted per room pair |
-| Furniture respects placement constraints | PARTIAL | FURNITURE_SPECS validate sizes; no overlap checking |
+| Furniture respects placement constraints | PARTIAL | 2026-12-07: `validatePlacement` rejects walls, clear doorways, room edges and overlap with other furniture. Fixed a defect where `footprintFor` swapped width/depth and also rotated them, so furniture turned past 30° was checked against the wrong rectangle. Regression tests added (90° and 45°). Unit-tested only; not browser-verified |
 | Furniture does not float/intersect | PARTIAL | Colliders generated from specs; z-fighting possible |
 | Meaningful room dimensions | COMPLETE | BATISSE detects rooms with area_sq_m confidence |
 | Navigation works | COMPLETE | Player can traverse all walkable openings |
@@ -215,7 +215,7 @@
 
 | Requirement | Status | Details |
 |---|---|---|
-| Consistent avatar across experiences | PARTIAL | Same user_id but different avatar models |
+| Consistent avatar across experiences | PARTIAL | 2026-12-07: WYA, TryOn and VELARIS workspaces all draw the same saved `avatarProps` and outfit via `AvatarPreview` and the shared `tryOnFitting` logic (WYA previously showed no avatar). Unit test checks all three produce identical pieces. The photo preview from the TryOn service is still a separate image. Not browser-verified |
 | Avoid different mannequin | PARTIAL | TryOn uses its own stand-in body |
 | Preserve garment metadata | COMPLETE | item_id, category, colour, source_url stored |
 | Seamless mall→fitting→world transition | PARTIAL | Gateway routing works; UI flow needs work |

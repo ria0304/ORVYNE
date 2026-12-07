@@ -3,6 +3,21 @@ import type { AvatarProps } from '../components/AvatarCustomisation'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
 
+const MAX_TEXTURE_BYTES = 10 * 1024 * 1024
+
+type TextureLoadResult = {
+  success: boolean
+  texture?: THREE.Texture
+  error?: string
+}
+
+type GLTALoadResult = {
+  success: boolean
+  scene?: THREE.Group
+  mesh?: THREE.Mesh
+  error?: string
+}
+
 export interface AvatarOutfitPiece {
   kind: GarmentKind
   color?: string
@@ -64,6 +79,64 @@ const hexToNumber = (value: string | undefined, fallback: number): number => {
   if (!value) return fallback
   const parsed = Number.parseInt(value.replace('#', ''), 16)
   return Number.isFinite(parsed) ? parsed : fallback
+}
+
+function loadTexture(url: string): Promise<TextureLoadResult> {
+  return new Promise((resolve) => {
+    if (!url || url.trim().length === 0) {
+      resolve({ success: false, error: 'Empty texture URL' })
+      return
+    }
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      try {
+        const texture = new THREE.Texture(img as HTMLImageElement)
+        texture.colorSpace = THREE.SRGBColorSpace
+        texture.needsUpdate = true
+        resolve({ success: true, texture })
+      } catch (e) {
+        resolve({ success: false, error: `Texture creation failed: ${String(e)}` })
+      }
+    }
+    img.onerror = () => {
+      resolve({ success: false, error: 'Failed to load texture from URL' })
+    }
+    img.onabort = () => {
+      resolve({ success: false, error: 'Texture loading aborted' })
+    }
+    try {
+      img.src = url
+    } catch (e) {
+      resolve({ success: false, error: `Failed to set texture source: ${String(e)}` })
+    }
+  })
+}
+
+function loadGLB(url: string): Promise<GLTALoadResult> {
+  return new Promise((resolve) => {
+    if (!url || url.trim().length === 0) {
+      resolve({ success: false, error: 'Empty GLB URL' })
+      return
+    }
+    const loader = new THREE.GLTFLoader()
+    loader.load(
+      url,
+      (gltf) => {
+        try {
+          const scene = gltf.scene
+          const mesh = scene?.getObjectByProperty('isMesh', true)
+          resolve({ success: true, scene, mesh })
+        } catch (e) {
+          resolve({ success: false, error: `GLB parsing failed: ${String(e)}` })
+        }
+      },
+      undefined,
+      (error) => {
+        resolve({ success: false, error: `GLB load failed: ${String(error)}` })
+      }
+    )
+  })
 }
 
 /**
@@ -197,56 +270,48 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     buildHair()
 
     disposeContents(outfitGroup)
-    for (const piece of outfit.slice(0, 4)) {
-      const kind = piece.kind || garmentKind(String(piece.name ?? ''))
-      const hasImage = !!piece.image_url && piece.image_url.trim().length > 0
-      const hasAsset = !!piece.asset_url && piece.asset_url.trim().length > 0
-      const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
-      const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: hasImage || hasAsset, opacity: hasImage ? 0.9 : 1 })
-      if (hasAsset) {
-        // Load 3D garment asset (GLB/GLTF) - placeholder for future 3D pipeline
-        // For now, use a representative geometry based on kind
+    let texturePromise: Promise<TextureLoadResult> | null = null
+    let gltfPromise: Promise<GLTALoadResult> | null = null
+    if (piece.image_url) {
+      texturePromise = loadTexture(piece.image_url)
+    }
+    if (piece.asset_url) {
+      gltfPromise = loadGLB(piece.asset_url)
+    }
+    const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
+    const material = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
+    const addGarmentMesh = (glbResult: GLTALoadResult | undefined, textureResult: TextureLoadResult | undefined) => {
+      if (glbResult?.success && glbResult.mesh) {
+        const gltfMesh = glbResult.mesh
+        const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
+        const scaledMesh = new THREE.Mesh(
+          gltfMesh.geometry?.clone() ?? new THREE.BoxGeometry(0.2, 0.2, 0.2),
+          material.clone()
+        )
+        scaledMesh.scale.set(scaleFac, scaleFac, scaleFac)
+        outfitGroup.add(scaledMesh)
+      } else if (textureResult?.success && textureResult.texture) {
+        const texMaterial = material.clone()
+        texMaterial.map = textureResult.texture as THREE.Texture
+        texMaterial.needsUpdate = true
         if (kind === 'shoes') {
-          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
+          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), texMaterial.clone(), side * 0.1, 0.06, 0.05))
         } else if (kind === 'bottom' || kind === 'skirt') {
           outfitGroup.add(mesh(
             kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-            material.clone(),
+            texMaterial.clone(),
             0,
             0.55,
             0,
           ))
         } else if (kind === 'bag') {
-          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
+          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), texMaterial.clone(), 0.32, 0.92, 0))
         } else if (kind === 'accessory') {
-          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
+          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), texMaterial.clone(), 0, 1.42, 0.12))
         } else {
-          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
+          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), texMaterial.clone(), 0, 0.96, 0))
           if (kind === 'outer' || kind === 'dress') {
-            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
-          }
-        }
-      } else if (hasImage) {
-        // Image-based garment preview: use a representative geometry with the image applied as a texture
-        // For now, use the kind-based geometry with color; the image URL is stored for reference
-        if (kind === 'shoes') {
-          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
-        } else if (kind === 'bottom' || kind === 'skirt') {
-          outfitGroup.add(mesh(
-            kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-            material.clone(),
-            0,
-            0.55,
-            0,
-          ))
-        } else if (kind === 'bag') {
-          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
-        } else if (kind === 'accessory') {
-          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
-        } else {
-          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
-          if (kind === 'outer' || kind === 'dress') {
-            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
+            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), texMaterial.clone(), side * 0.27, 1.02, 0))
           }
         }
       } else {
@@ -272,8 +337,8 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           }
         }
       }
-      material.dispose()
     }
+    Promise.all([texturePromise, gltfPromise]).then(() => addGarmentMesh(glbtPromise, textureResult))
   }
 
   const animate = (dt: number, motion: AvatarMotion) => {

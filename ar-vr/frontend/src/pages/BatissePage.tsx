@@ -2799,6 +2799,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     equippedItem={equippedGarment}
                     onEquip={wearSelectedGarment}
                     onUnequip={onClearOutfitSlot}
+                    avatarProps={avatarProps}
+                    avatarOutfit={avatarOutfit}
                   />
                 ) : hud.activeStation === 'fitting-room' ? (
                   <TryOnWorkspace

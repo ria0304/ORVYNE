@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { createPlayer, emptyInput, stepPlayer, type PlayerOptions } from './player'
 import { resolveCollisions } from './collision'
-import { MALL_DEPTH, MALL_FLOOR_HEIGHT, MALL_STORES, MALL_WIDTH, createMall, mallLocalColliders, mallSurfaceHeight } from './mall'
+import { MALL_DEPTH, MALL_FLOOR_HEIGHT, MALL_STORES, MALL_WIDTH, createMall, mallLocalColliders, mallSurfaceHeight, nearestShopfront, storeSlotKey } from './mall'
 import { nearestVenue } from './district'
 import { planCity } from './city'
 
@@ -135,8 +135,24 @@ describe('mall placement and stations', () => {
     expect(nearestVenue({ ...here, y: FH * 2 }, mall.venues, 5.2)).toBeNull()
     mall.dispose()
   })
-  it('labels non-station shops as display only', () => {
-    expect(MALL_STORES.filter(s => s.kind === 'scenery').every(s => s.station === null && s.tagline === 'Display only')).toBe(true)
+  it('gives every shop its own slot, so no two shops overlap', () => {
+    const keys = MALL_STORES.map(storeSlotKey)
+    expect(new Set(keys).size).toBe(keys.length)
+    expect(MALL_STORES.length).toBeLessThanOrEqual(18)
+  })
+  it('exposes one door per goods shop, on its own floor, separate from station venues', () => {
+    const mall = createMall(plan.mall)
+    const goods = MALL_STORES.filter(s => s.kind === 'shop')
+    expect(mall.shopfronts.map(s => s.id).sort()).toEqual(goods.map(s => s.id).sort())
+    expect(mall.shopfronts.some(s => mall.venues.some(v => v.id === s.id))).toBe(false)
+    const first = mall.shopfronts.find(s => s.floor === 1)!
+    const here = { x: first.position.x, z: first.position.z }
+    expect(nearestShopfront({ ...here, y: first.y }, mall.shopfronts, 5.2)?.shop.id).toBe(first.id)
+    expect(nearestShopfront({ ...here, y: 0 }, mall.shopfronts, 5.2)).toBeNull()
+    mall.dispose()
+  })
+  it('labels goods shops as browse-and-buy, not display only', () => {
+    expect(MALL_STORES.filter(s => s.kind === 'shop').every(s => s.station === null && s.tagline === 'Browse & buy')).toBe(true)
   })
   it('translates local colliders and heights to world space', () => {
     const mall = createMall(plan.mall)

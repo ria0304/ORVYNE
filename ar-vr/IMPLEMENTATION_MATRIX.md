@@ -1,10 +1,11 @@
 # ORVYNE Implementation Matrix
 
-**Repository**: `/home/user/Downloads/ORVYNE-main/ORVYNE-main`
-**Audit Date**: 2026-12-06
-**Backend Test Suite**: 323 passed, 8 skipped
-**Frontend Unit Tests**: 215 passed (34 files)
-**Playwright Tests**: 4 passed, 31 failed, 1 skipped, 89 did not run
+**Snapshot audited**: `ORVYNE-main_2.zip` (sha256 prefix `63e9836c5eaac50b`; no `.git` directory, so commit is unknown)
+**Audit date**: 2026-12-07
+**Method**: static code audit only. Backend dependencies (FastAPI, SQLAlchemy) and frontend `node_modules` were not installed and installs were blocked, so **no backend, vitest, tsc, build or Playwright run was possible in this audit**.
+**Test counts below the legend are carried over from the 2026-12-06 audit and were NOT re-verified.** Only `tryOnCompare.test.ts` (6 tests) was executed, through a minimal vitest-compatible shim, not real vitest.
+
+> Rows below were written by an earlier pass. Any row marked COMPLETE without a cited passing test or browser run should be read as UNVERIFIED. Known contradictions are listed in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 5.
 
 ---
 
@@ -31,7 +32,7 @@
 | **WYA (Wardrobe AI)** | PARTIAL | Wardrobe browse, fabric scan, outfit recommendations; downstream service required |
 | **TryOn (Fitting room)** | PARTIAL | Image-based only; no 3D cloth simulation; guest user IDs |
 | **VELARIS (Jewellery)** | PARTIAL | 3D mesh generation, design config; downstream AI service required |
-| **Luna (AI companion)** | COMPLETE | Chat with mock/live modes; follow player (drift fixed); proactive behaviour configurable |
+| **Luna (AI companion)** | PARTIAL | Chat with mock/live modes; follow player (drift fixed); proactive behaviour configurable |
 | **NPCs** | COMPLETE | Ambient pedestrians, car traffic, walker behaviour, collision-aware |
 | **Vehicles** | PARTIAL | Cruiser with driving, steering, collision; sub-step validation |
 | **Multiplayer** | NOT IMPLEMENTED | No real-time shared world; scheduled NPC inhabitants only |
@@ -138,9 +139,9 @@
 | NPC activity | COMPLETE | Ambient pedestrians, cars with traffic logic |
 | Mall explorable | COMPLETE | 3-storey Galleria with atrium, escalators |
 | Three wired shops | COMPLETE | WYA (wardrobe), TryOn (fitting-room), VELARIS (display case) |
-| Other 15 shops scenery | COMPLETE | Display-only with "Display only" tagline |
+| Other 15 shops scenery | DECORATIVE ONLY | Display-only; not functional stores under the vision's definition |
 | Store entrances and interiors | COMPLETE | Mall venues with y-position per floor |
-| Shopping and browsing | COMPLETE | Window displays, signage, taglines |
+| Shopping and browsing | PARTIAL | Window displays and signage only; no browsable catalogue outside the 3 station shops |
 | Fitting-room experiences | PARTIAL | TryOn integration gateway route; image-based only |
 | Links to WYA/TryOn/VELARIS | COMPLETE | Station venues in mall with correct station kinds |
 
@@ -205,7 +206,7 @@
 | Garment positioning | PARTIAL | Static positioning via category |
 | Layering | NOT IMPLEMENTED | Image-based only; no cloth layers |
 | Outfit composition | PARTIAL | Outfit items stored but not composed visually |
-| Garment comparison | NOT IMPLEMENTED | No comparison UI |
+| Garment comparison | PARTIAL | 2026-12-07: compare tray keeps up to 3 image previews side by side (`lib/tryOnCompare.ts`, wired in `TryOnWorkspace` and `BatissePage`). Logic tested via shim; UI not built or run in a browser |
 | Saved outfits | COMPLETE | OutfitSaves with items_json |
 | Fitting-room workflow | PARTIAL | Gateway routes exist; downstream TryOn needed |
 | Connection to WYA | COMPLETE | wardrobe_3d_sync bridges WYA + TryOn |
@@ -407,9 +408,9 @@
 | Obsidian/charcoal foundations | COMPLETE | CSS tokens: dark backgrounds |
 | Champagne gold accents | COMPLETE | BRAND.gold used for highlights |
 | Ivory typography/surfaces | COMPLETE | Fraunces display, Inter body |
-| WYA jade accent | COMPLETE | BRAND.wya (0x3b2f4a) |
-| TryOn amber accent | COMPLETE | BRAND.tryon (0x332b38) |
-| VELARIS amethyst accent | COMPLETE | BRAND.velaris (0x2c2a35) |
+| WYA jade accent | COMPLETE | `BRAND.wya` 0x7fbfa8 / `--ory-wya` #7fbfa8 (0x3b2f4a is the boutique body colour, not the accent) |
+| TryOn amber accent | COMPLETE | `BRAND.tryon` 0xe0a86a / `--ory-tryon` #e0a86a |
+| VELARIS amethyst accent | COMPLETE | `BRAND.velaris` 0xb49ae0 / `--ory-velaris` #b49ae0 |
 | Fraunces display typography | COMPLETE | Defined in tokens.css |
 | Inter interface text | COMPLETE | Defined in tokens.css |
 | Contextual interfaces | COMPLETE | Gate → ShellChrome → routed content |

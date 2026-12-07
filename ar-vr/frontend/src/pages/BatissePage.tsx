@@ -2842,6 +2842,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     equippedItem={wornJewellery}
                     onEquip={wearVelarisDesign}
                     onUnequip={onClearOutfitSlot}
+                    avatarProps={avatarProps}
+                    avatarOutfit={avatarOutfit}
                   />
                 ) : hud.activeStation === 'workbench' || hud.activeStation === 'decorative workshop' ? (
                   <CraftingWorkspace

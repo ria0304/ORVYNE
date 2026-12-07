@@ -57,6 +57,7 @@ import { StationWorkspace } from '../components/StationWorkspace'
 import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
+import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
 import {
   isValidVelarisForm,
   VelarisWorkspace,
@@ -426,6 +427,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [tryOnImage, setTryOnImage] = useState<string | null>(null)
   const [tryOnState, setTryOnState] = useState<TryOnPreviewState>('idle')
   const [tryOnNote, setTryOnNote] = useState<string | null>(null)
+  const [tryOnLooks, setTryOnLooks] = useState<CompareLook[]>([])
   const [lookName, setLookName] = useState('')
   const [savedLooks, setSavedLooks] = useState<SavedLook[] | null>(null)
   const [savedLooksLoading, setSavedLooksLoading] = useState(false)
@@ -1108,6 +1110,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (selectedGarmentIdRef.current !== item.item_id) return
       setTryOnImage(url)
       setTryOnState('ready')
+      setTryOnLooks(prev => addCompareLook(prev, { itemId: item.item_id, name: item.name ?? item.item_id, url }))
     } catch (e) {
       if (selectedGarmentIdRef.current !== item.item_id) return
       setTryOnNote(`TryOn preview failed: ${errText(e)}`)
@@ -1117,7 +1120,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [])
 
+  const removeTryOnLook = useCallback((itemId: string) => {
+    setTryOnLooks(prev => removeCompareLook(prev, itemId))
+  }, [])
+
   const markTryOnPreviewUnavailable = useCallback(() => {
+    const failedId = selectedGarmentIdRef.current
+    if (failedId) setTryOnLooks(prev => removeCompareLook(prev, failedId))
     setTryOnImage(null)
     setTryOnNote('This TryOn preview URL is no longer available. Generate a new preview.')
     setTryOnState('unavailable')
@@ -2775,6 +2784,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     onGenerate={() => { if (selectedGarment) void generateTryOnPreview(selectedGarment) }}
                     onRetryPreview={() => { if (selectedGarment) void generateTryOnPreview(selectedGarment) }}
                     onPreviewError={markTryOnPreviewUnavailable}
+                    looks={tryOnLooks}
+                    onRemoveLook={removeTryOnLook}
                   />
                 ) : hud.activeStation === 'display case' ? (
                   <VelarisWorkspace

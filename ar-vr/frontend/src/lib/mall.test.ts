@@ -148,7 +148,11 @@ describe('mall placement and stations', () => {
     const first = mall.shopfronts.find(s => s.floor === 1)!
     const here = { x: first.position.x, z: first.position.z }
     expect(nearestShopfront({ ...here, y: first.y }, mall.shopfronts, 5.2)?.shop.id).toBe(first.id)
-    expect(nearestShopfront({ ...here, y: 0 }, mall.shopfronts, 5.2)).toBeNull()
+    // Shops on other floors can share this x/z slot, so assert the floor-1 door is not offered from the ground
+    // floor, and that anything that is offered there really is a ground-floor shop.
+    const ground = nearestShopfront({ ...here, y: 0 }, mall.shopfronts, 5.2)
+    expect(ground?.shop.id).not.toBe(first.id)
+    if (ground) expect(ground.shop.floor).toBe(0)
     mall.dispose()
   })
   it('labels goods shops as browse-and-buy, not display only', () => {

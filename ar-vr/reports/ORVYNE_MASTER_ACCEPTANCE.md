@@ -20,6 +20,31 @@
 
 Test counts in older reports (323 backend, 215 frontend, "113 of 118" or "4 passed, 31 failed" Playwright) are **unverified here** and contradict each other, so none is repeated as current.
 
+## 1a. Baseline run before the Galleria change (2026-12-07, later session)
+
+Run on the unmodified snapshot, in a cloud container with dependencies installed (Python 3.13, Node 22). This supersedes the "NOT RUN" rows in section 1 for the checks below; nothing here covers the code changed afterwards.
+
+| Check | Result |
+|---|---|
+| Backend `PYTHONPATH=backend python3 -m pytest -q` | 323 passed, 8 skipped |
+| `npm run typecheck` | passed |
+| `npm test` (vitest) | 35 files, 221 passed |
+| `npm run build` | passed (chunk-size warning only) |
+| Service health | gateway, BATISSE, WYA, TryOn, VELARIS, frontend all reachable after installing downstream deps (`pymupdf`, `bcrypt`) |
+| Playwright | NOT COMPLETED. Two attempts: 31 failed / 89 not run / 5 passed. First cause identified: Playwright's bundled Chromium path missing in the container. A rerun with `PLAYWRIGHT_CHANNEL=chrome` was interrupted. No browser result is claimed. |
+
+## 1b. Change made after the baseline: Galleria goods shops (NOT RUN, NOT TYPE-CHECKED)
+
+Edited only. No test, typecheck, build or browser run happened after these edits.
+
+- Defect found by reading `mall.ts`: 21 store entries for 18 slots. `mall-cafe`, `mall-active` and `mall-kids` were built into the same slot as `mall-music`, `mall-atrium` and `mall-jewels`. Those three scenery shops are removed from `MALL_STORES` and the catalogue; a test now asserts one shop per slot.
+- The existing `mallCatalog.ts` (stock, cart, checkout) was dead code: nothing in the UI imported it. It is now reachable. Walk to a goods-shop door on the right floor, press E, and `components/MallShop.tsx` opens with stock, cart and checkout in Orvyne credits.
+- Credits, stock and purchases persist per signed-in user in this browser's localStorage (`lib/mallWallet.ts`), validated on load. This is not a server record and does not sync across devices. No real payment exists.
+- `MallStoreKind` `'scenery'` is renamed `'shop'`; signs read "Browse & buy" instead of "Display only". Shop doors are exposed as `Mall.shopfronts`, separate from `venues`, so navigation and NPC routing are untouched.
+- Files: `lib/mall.ts`, `lib/mall.test.ts`, `lib/mallCatalog.ts`, `lib/mallCatalog.test.ts`, `lib/mallWallet.ts` (new), `lib/mallWallet.test.ts` (new), `components/MallShop.tsx` (new), `components/ThreeViewer.tsx`, `pages/BatissePage.tsx`.
+- Status effect: 12 goods shops move from DECORATIVE ONLY to UNVERIFIED (implemented, not yet type-checked or browser-tested). Stations remain 6 (WYA, TryOn, VELARIS, Gem & Stone, Atrium Gallery, Rhythm & Reed), so earlier "3 of 18 wired" figures were also wrong about the station count.
+- First action next run: `npm run typecheck && npm test && npm run build`, then the mall Playwright spec with a purchase step added.
+
 ## 2. Findings from the static audit
 
 - **Gateway auth**: of 103 routes in `backend/app/main.py`, only `/api/health` has no auth dependency. Path-style `{user_id}` navigation routes ignore the path value and use the token user. Project geometry returns 403 for a project that is not the caller's. Room door/window state is stored per authenticated user. Static reading supports user isolation; it has not been exercised by a two-user test in this run.

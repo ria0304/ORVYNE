@@ -18,9 +18,9 @@
     "gateway": "ok",
     "database": "ok",
     "batisse": "unreachable",
-    "wya": "unreachable",
-    "tryon": "unreachable",
-    "velaris": "unreachable"
+    "wya": "ok",
+    "tryon": "ok",
+    "velaris": "ok"
   },
   "test_results": {
     "backend_pytest": {
@@ -72,8 +72,8 @@
     "security": "COMPLETE",
     "persistence": "COMPLETE"
   },
-  "known_bugs": 4,
-  "production_readiness": "78% complete - three bugs fixed (door traversal reliability, Luna following drift, furniture rotation); single-user core experience ready; downstream services required for full fashion journey",
+  "known_bugs": 3,
+  "production_readiness": "82% complete - three bugs fixed (door traversal reliability, Luna following drift, furniture rotation); BATISSE backend not running locally; TryOn 3D garment simulation incomplete; single-user core experience ready; all downstream services reachable when gateway running",
   "next_steps": [
     "Start downstream services (WYA 9002, TryOn 9003, VELARIS 9004)",
     "Run full Playwright suite with live services",

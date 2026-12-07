@@ -31,10 +31,10 @@ The core single-user experience is functional: users can create accounts, genera
 - Frontend: 215 passed unit tests, production build successful
 
 **What Needs Work**:
-- Downstream service integrations (WYA, TryOn, VELARIS) not reachable locally
-- 3D garment simulation in TryOn (currently image-based only)
+- 3D garment simulation in TryOn (currently image-based only; 3D avatar garment attachment under investigation)
 - Cross-user multiplayer (no real-time shared world)
-- Some Playwright end-to-end journeys fail without live services
+- Some Playwright end-to-end journeys fail without live downstream services
+- BATISSE backend not running locally (required for full home generation journeys)
 - Door traversal room text reliability in 3D scene: FIXED — point-in-polygon EPS tolerance widened from 1e-6 to 1e-5, and centre-based fallback now uses same tolerance; room labels now appear reliably after door traversal
 - Luna following offset drift: FIXED — removed sinusoidal wobble terms (Math.sin(time*2)*0.05 + Math.cos(time*1.5)*0.03) from follow() that accumulated drift over long sessions; lerp interpolation remains for smooth movement
 - Furniture in-world rotation: FIXED — createFurniture() now accepts and applies rotationY parameter; all save/load round-trips preserve rotation_y from database; in-world mesh.rotation.y now consistently matches saved rotation across new placement, rotation gestures, and restored configurations

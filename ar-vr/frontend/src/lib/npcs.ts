@@ -87,7 +87,7 @@ export function nearestNpc(
     const d = Math.hypot(npc.target[0] - position.x, npc.target[2] - position.z)
     if (d <= maxDistance && (!best || d < best.distance)) best = { npc, distance: d }
   }
-  return best
+  return best?.npc ?? null
 }
 
 

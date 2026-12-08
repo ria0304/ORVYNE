@@ -344,6 +344,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [npcDestinations, setNpcDestinations] = useState<Record<string, VenueId>>({})
   const [npcNavigation, setNpcNavigation] = useState<Record<string, NpcNavigationSnapshot>>({})
   const [npcDialogue, setNpcDialogue] = useState<string | null>(null)
+  useEffect(() => {
+    if (!npcDialogue) return
+    const t = window.setTimeout(() => setNpcDialogue(null), 8000)
+    return () => window.clearTimeout(t)
+  }, [npcDialogue])
   const [identityProgress, setIdentityProgress] = useState<IdentityProgress | null>(null)
   const [collections, setCollections] = useState<CollectionSummary[]>([])
   const [collectionName, setCollectionName] = useState('')
@@ -2628,6 +2633,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         {placementMode && placementStatus && (
           <div role="status" aria-label="Placement status" style={{ position: 'absolute', top: 48, left: 12, padding: '0.35rem 0.8rem', borderRadius: 8, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-gold)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
             {placementStatus}
+          </div>
+        )}
+        {npcDialogue && (
+          <div role="status" aria-label="Neighbour conversation" style={{ position: 'absolute', bottom: 96, left: 12, maxWidth: 360, padding: '0.55rem 0.8rem', borderRadius: 10, background: 'var(--ory-glass-strong)', border: '1px solid rgba(96,165,250,0.45)', color: 'var(--ory-text)', fontSize: '0.78rem', zIndex: 12, boxShadow: 'var(--ory-shadow-lg)' }}>
+            {npcDialogue}
           </div>
         )}
         {craftingMessage && (

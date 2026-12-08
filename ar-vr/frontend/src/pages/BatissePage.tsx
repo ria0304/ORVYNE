@@ -2940,10 +2940,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     selectGarment(`mall:${product.id}`)
                     hud.openStation('fitting-room')
                     toast(`${product.name} selected for TryOn. Buy it in the shop, then wear it from your home wardrobe.`)
+                  } else if (product.destination === 'velaris') {
+                    setActiveShopId(null)
+                    hud.openStation('display case')
+                    toast(`${product.name} is a jewellery item. Preview jewellery in VELARIS; purchased ownership is recorded.`)
                   } else if (product.previewType === 'avatar') {
                     toast(`${product.name} can be previewed/worn from your avatar after purchase.`)
                   } else if (product.destination === 'batisse') {
-                    toast(`${product.name} is available for home placement after purchase (owned items).`)
+                    toast(`${product.name} is owned after purchase. Open Inventory/Build to place home decor items.`)
                   } else {
                     toast(`${product.name} is saved to your owned items after purchase.`)
                   }
@@ -3041,8 +3045,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           busy={lunaBusy}
           onCommand={cmd => void executeCommand(cmd)}
           activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
+          onOpenSocial={() => hud.togglePanel('social')}
         />
       )}
+      {hud.panel === 'social' && <SocialPanel toast={toast} onClose={hud.closePanel} />}
       {mode === 'walk' && (
         <p className="ory-world-help">
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·

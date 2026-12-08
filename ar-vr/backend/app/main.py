@@ -1475,7 +1475,7 @@ def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
             continue
         dest = str(product.get("destination") or "")
         cat = str(product.get("category") or "")
-        if dest not in ("tryon", "avatar") and cat not in ("clothing", "footwear", "accessories"):
+        if dest not in ("tryon", "avatar", "velaris") and cat not in ("clothing", "footwear", "accessories", "jewellery"):
             continue
         items.append({
             "item_id": f"mall:{product_id}",

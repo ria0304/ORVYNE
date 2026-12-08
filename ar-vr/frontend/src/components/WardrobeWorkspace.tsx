@@ -72,12 +72,20 @@ const actionStyle = (enabled: boolean): CSSProperties => ({
 })
 
 const itemName = (item: WardrobeItem) => item.name ?? item.item_id
+const sustainabilityLabel = (score?: number) => {
+  if (typeof score !== 'number' || !Number.isFinite(score)) return null
+  if (score >= 75) return `Sustainability ${score}/100 (low impact)`
+  if (score >= 45) return `Sustainability ${score}/100 (moderate)`
+  return `Sustainability ${score}/100 (high impact)`
+}
+
 const itemMeta = (item: WardrobeItem) => [
   item.category,
   item.color,
   item.fabric,
   item.brand,
   typeof item.price === 'number' ? `$${item.price}` : null,
+  sustainabilityLabel(item.sustainability_score),
 ].filter(Boolean).join(' · ')
 
 export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip, avatarProps, avatarOutfit }: WardrobeWorkspaceProps) {

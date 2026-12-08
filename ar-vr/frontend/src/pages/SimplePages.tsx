@@ -17,7 +17,7 @@ const fail = (toast: Notify, label: string) => (e: unknown) =>
 
 const pre = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.8rem', background: 'var(--ory-panel)', padding: '0.75rem', borderRadius: 8, marginTop: '1rem', maxHeight: 320, overflow: 'auto' } as const
 
-type WardrobeItem = { id?: string | number; name?: string; category?: string; color?: string; image_url?: string }
+type WardrobeItem = { id?: string | number; name?: string; category?: string; color?: string; image_url?: string; sustainability_score?: number; fabric?: string; brand?: string }
 
 export function WyaPage({ toast }: { toast: Notify }) {
   const [items, setItems] = useState<WardrobeItem[] | null>(null)
@@ -72,7 +72,7 @@ export function WyaPage({ toast }: { toast: Notify }) {
                     {it.image_url && <img src={it.image_url} alt={it.name ?? 'garment'} />}
                     <div className="ory-editorial-product-body">
                       <strong>{it.name ?? 'Item'}</strong>
-                      <span>{[it.category, it.color].filter(Boolean).join(' · ')}</span>
+                      <span>{[it.category, it.color, it.fabric, typeof it.sustainability_score === 'number' ? `Sustainability ${it.sustainability_score}/100` : null].filter(Boolean).join(' · ')}</span>
                     </div>
                   </li>
                 ))}

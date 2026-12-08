@@ -573,11 +573,20 @@ async def batisse_upload(
     }
 
 
-@app.get("/api/batisse/geometry", tags=["batisse"], summary="Validated geometry of the signed-in user's home")
-async def batisse_get_geometry_default(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    project_id = _require_project(auth_user_id)
+@app.get("/api/batisse/geometry", tags=["batisse"], summary="Validated geometry of the signed-in user's home (or visited host)")
+async def batisse_get_geometry_default(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    owner_id, visit = _resolve_home_owner(request, auth_user_id)
+    project_id = _linked_project_id(owner_id)
+    if project_id is None:
+        if visit:
+            raise HTTPException(status_code=404, detail="Host has no BATISSE home yet")
+        raise HTTPException(status_code=404, detail="No BATISSE home yet: upload a floor plan first")
     try:
-        return await get_batisse_service().get_geometry(project_id)
+        geom = await get_batisse_service().get_geometry(project_id)
+        if visit and isinstance(geom, dict):
+            geom = dict(geom)
+            geom["visiting_host_id"] = visit.host_user_id
+        return geom
     except Exception as e:
         raise downstream_error("BATISSE", e)
 
@@ -889,6 +898,66 @@ def _home_visit_allowed(db: Any, host_user_id: str, visitor_user_id: str, *, has
         return has_accepted_invite
     # friends
     return _are_friends(db, host_user_id, visitor_user_id)
+
+class VisitContext:
+    __slots__ = ("host_user_id", "visitor_user_id", "session_id")
+    def __init__(self, host_user_id: str, visitor_user_id: str, session_id: str = ""):
+        self.host_user_id = host_user_id
+        self.visitor_user_id = visitor_user_id
+        self.session_id = session_id
+
+
+def _active_home_visit_session(db: Any, host_user_id: str, visitor_user_id: str):
+    return db.query(database.HomeVisitSession).filter(
+        database.HomeVisitSession.host_user_id == host_user_id,
+        database.HomeVisitSession.visitor_user_id == visitor_user_id,
+        database.HomeVisitSession.status == "active",
+    ).order_by(database.HomeVisitSession.id.desc()).first()
+
+
+def get_visit_context(request: Request, auth_user_id: str, db: Any = None) -> VisitContext | None:
+    """Validate X-Visit-Host-Id against an active session / permitted policy.
+
+    Returns a VisitContext only when the authenticated user is allowed to view the
+    host home. Mutations must still reject any non-None context. This is checked on
+    every request so revocation takes effect immediately.
+    """
+    host = (request.headers.get("X-Visit-Host-Id") or "").strip()
+    if not host or host == auth_user_id:
+        return None
+    owns = db is None
+    if owns:
+        db = database.get_db_session()
+    try:
+        if _is_blocked(db, auth_user_id, host) or _is_blocked(db, host, auth_user_id):
+            raise HTTPException(status_code=403, detail="Access denied")
+        sess = _active_home_visit_session(db, host, auth_user_id)
+        if sess is not None:
+            return VisitContext(host_user_id=host, visitor_user_id=auth_user_id, session_id=sess.session_id)
+        prof = db.query(database.UserProfile).filter_by(user_id=host).first()
+        policy = (prof.home_visit_policy if prof else "friends") or "friends"
+        # Invite-accepted is not enough; invite policy requires an active session.
+        if policy == "invite":
+            raise HTTPException(status_code=403, detail="An active home visit session is required")
+        if _home_visit_allowed(db, host, auth_user_id, has_accepted_invite=False):
+            return VisitContext(host_user_id=host, visitor_user_id=auth_user_id, session_id="")
+        raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
+    finally:
+        if owns:
+            db.close()
+
+
+def _require_visit_context(request: Request, auth_user_id: str) -> str | None:
+    ctx = get_visit_context(request, auth_user_id)
+    return ctx.host_user_id if ctx else None
+
+
+def _resolve_home_owner(request: Request, auth_user_id: str) -> tuple[str, VisitContext | None]:
+    ctx = get_visit_context(request, auth_user_id)
+    if ctx is None:
+        return auth_user_id, None
+    return ctx.host_user_id, ctx
+
 
 
 # ── Room interactions (persisted per user) ────────────────────────────────────
@@ -2745,19 +2814,21 @@ def furniture_save(
 @app.get(
     "/api/furniture/restore",
     tags=["furniture"],
-    summary="Restore all saved furniture placements for the user",
+    summary="Restore saved furniture placements for the owner (or visited host)",
 )
-def furniture_restore(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Return all saved furniture placements for the user."""
+def furniture_restore(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return furniture placements for the signed-in user, or for a host being visited."""
+    owner_id, visit = _resolve_home_owner(request, auth_user_id)
     db = database.get_db_session()
     try:
         saves = db.query(database.FurnitureSaves) \
-            .filter_by(user_id=auth_user_id) \
+            .filter_by(user_id=owner_id) \
             .order_by(database.FurnitureSaves.created_at.desc()) \
             .all()
         return {
             "success": True,
             "count": len(saves),
+            "visiting_host_id": visit.host_user_id if visit else None,
             "furniture": [
                 {
                     "furniture_id": s.furniture_id,

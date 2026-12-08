@@ -777,7 +777,10 @@ async def get_navigation_state(auth_user_id: str = Depends(get_current_user)) ->
 
 
 @app.put("/api/navigation/state", tags=["navigation"], summary="Save position, rotation and/or room")
-async def put_navigation_state(body: NavigationBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def put_navigation_state(body: NavigationBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        # Ignore position saves while client is in visitor mode; don't corrupt host/visitor state.
+        return {"success": True, "user_id": auth_user_id, "ignored": True}
     return {"success": True, "user_id": auth_user_id, **_save_player(auth_user_id, body)}
 
 
@@ -3643,6 +3646,22 @@ NPC_CATALOG = [
             {"hour": 10, "room_id": "courtyard", "activity": "sightseeing", "offset": [0.2, 0, 1.0], "dialogue": "This neighbourhood has a great vibe."},
             {"hour": 15, "room_id": "garden", "activity": "taking photos", "offset": [-1.0, 0, 0.2], "dialogue": "I had to stop and look around. It's peaceful here."},
             {"hour": 20, "room_id": "hallway", "activity": "heading out", "offset": [0.1, 0, -0.9], "dialogue": "Thanks for having me around. See you next time."},
+        ],
+    },
+    {
+        "npc_id": "noor", "name": "Noor", "role": "barista", "color": "#c49a6c",
+        "schedule": [
+            {"hour": 7, "room_id": "kitchen", "activity": "opening the cafe counter", "offset": [0.9, 0, -0.2], "dialogue": "Fresh coffee is on. Want a recommendation?"},
+            {"hour": 12, "room_id": "living_room", "activity": "serving lunch guests", "offset": [0.3, 0, 0.9], "dialogue": "Today's special is calm and cozy."},
+            {"hour": 18, "room_id": "kitchen", "activity": "cleaning up", "offset": [-0.2, 0, 0.6], "dialogue": "Last cups for the day, then I tidy up."},
+        ],
+    },
+    {
+        "npc_id": "juno", "name": "Juno", "role": "shop_keeper", "color": "#f2c94c",
+        "schedule": [
+            {"hour": 9, "room_id": "studio", "activity": "arranging products", "offset": [-0.8, 0, 0.1], "dialogue": "New items are on display. I can help you compare them."},
+            {"hour": 14, "room_id": "wardrobe", "activity": "assisting shoppers", "offset": [0.2, 0, -0.8], "dialogue": "Looking for style or function? I can suggest both."},
+            {"hour": 20, "room_id": "studio", "activity": "closing the register", "offset": [0.6, 0, 0.4], "dialogue": "Register closed, but you can still browse tomorrow."},
         ],
     },
 ]

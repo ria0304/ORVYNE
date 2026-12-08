@@ -580,6 +580,23 @@ export function createNpcLayer(
         const dx = goal.x - entry.mesh.position.x
         const dz = goal.z - entry.mesh.position.z
         const distance = Math.hypot(dx, dz)
+        const isTalking = talkingNpcId === entry.presence.npc_id && distance < 3
+        if (isTalking) {
+          entry.navigationState = distance > 0.12 ? 'idle' : entry.navigationState
+          if (focus) {
+            const fx = focus.x - entry.mesh.position.x
+            const fz = focus.z - entry.mesh.position.z
+            if (Math.hypot(fx, fz) > 0.01) entry.mesh.rotation.y = Math.atan2(fx, fz)
+          }
+          entry.mesh.position.y = entry.target.y + Math.sin(elapsed * 1.6 + entry.phase) * 0.004
+          entry.arms[0].rotation.x = -0.35 + Math.sin(elapsed * 4 + entry.phase) * 0.08
+          entry.arms[1].rotation.x = -0.35 - Math.sin(elapsed * 4 + entry.phase) * 0.08
+          entry.legs[0].rotation.x = 0
+          entry.legs[1].rotation.x = 0
+          entry.head.rotation.y = Math.sin(elapsed * 2.2 + entry.phase) * 0.18
+          entry.head.position.y = 1.46 + Math.sin(elapsed * 3 + entry.phase) * 0.01
+          continue
+        }
         if (distance > 0.12) {
           // Inhabitants walk at a believable human pace; the dt clamp keeps
           // long frames from producing a visible teleport.

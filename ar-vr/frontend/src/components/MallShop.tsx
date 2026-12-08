@@ -275,7 +275,7 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
                   </div>
                 )}
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <button type="button" className="ory-station-close" disabled={(state.stock[selected.id] ?? 0) - (state.cart.find(l => l.productId === selected.id)?.qty ?? 0) < 1} onClick={() => add(selected.id)}>Add to cart</button>
+                  <button type="button" className="ory-station-close" aria-label={`Add ${selected.name} to cart`} disabled={(state.stock[selected.id] ?? 0) - (state.cart.find(l => l.productId === selected.id)?.qty ?? 0) < 1} onClick={() => add(selected.id)}>Add to cart</button>
                   <button type="button" className="ory-station-close" disabled={(state.stock[selected.id] ?? 0) < 1 || paying} onClick={() => void buyNow(selected.id)}>{paying ? 'Processing…' : 'Buy now'}</button>
                   {onPreviewProduct && (selected.previewType === 'tryon' || selected.previewType === 'avatar' || selected.destination === 'batisse' || selected.destination === 'velaris' || selected.destination === 'inventory') && (
                     <button type="button" className="ory-station-close" onClick={() => onPreviewProduct({ ...selected, selectedColor: selectedColor ?? selected.colors?.[0], selectedSize: selectedSize ?? selected.sizes?.[0] })} data-testid="mall-preview-product">

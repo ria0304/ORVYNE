@@ -79,6 +79,7 @@ test('buying mall goods debits the server wallet', async ({ page }) => {
   await openShop(page)
   await expect(page.getByTestId('mall-credits')).toContainText('500')
 
+  await expect(page.getByRole('button', { name: 'Add Fern in pot to cart' })).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: 'Add Fern in pot to cart' }).click()
   await expect(page.getByTestId('mall-cart')).toContainText('Fern in pot')
   await page.getByRole('button', { name: 'Pay with credits' }).click()
@@ -119,6 +120,7 @@ test('buying two units from another shop keeps stock and quantity server-side', 
   await expect(page.getByTestId('mall-shop')).toHaveAttribute('data-store', 'mall-sneak')
   await expect(page.getByTestId('mall-credits')).toContainText('500')
 
+  await expect(page.getByRole('button', { name: 'Add Stride runner to cart' })).toBeVisible({ timeout: 15000 })
   await page.getByRole('button', { name: 'Add Stride runner to cart' }).click()
   await page.getByRole('button', { name: 'Add Stride runner to cart' }).click()
   await expect(page.getByTestId('mall-cart')).toContainText('Stride runner × 2')

@@ -1444,10 +1444,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   useEffect(() => {
     if (!hud.inventoryLoaded) return
+    if (visitingHostIdRef.current) { setInventorySaveStatus('Visitor mode'); return }
     setInventorySaveStatus('Saving…')
     const timer = window.setTimeout(() => {
+      const headers: Record<string, string> = {}
+      if (visitingHostIdRef.current) headers['X-Visit-Host-Id'] = visitingHostIdRef.current
       api('/api/inventory/state', {
         method: 'PUT',
+        headers: Object.keys(headers).length ? headers : undefined,
         body: JSON.stringify({ slots: hud.inventory, storage: hud.storage }),
       })
         .then(() => setInventorySaveStatus('Saved'))
@@ -1806,6 +1810,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }
 
   const uploadFile = (file: File) => {
+    if (visitingHostIdRef.current) return toast('Visitor mode: cannot upload to a host home')
     setUploading(true)
     const form = new FormData()
     form.append('file', file)
@@ -1820,6 +1825,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }
 
   const applyScale = () => {
+    if (visitingHostIdRef.current) return toast('Visitor mode: cannot change host scale')
     const length = Number(scaleLength)
     if (!(length > 0)) return toast('Enter the wall length in metres')
     api('/api/batisse/scale-from-longest-wall', { method: 'POST', body: JSON.stringify({ length, unit: 'm' }) })
@@ -2849,6 +2855,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onPickFurniture={pickFurniture}
             onPickResource={pickResource}
             onPickNpc={pickNpc}
+            activeNpcId={activeNpcId}
             onPickMallProduct={picked => {
               if (!picked || hud.panel || hud.isPaused) return
               hud.closeStation()

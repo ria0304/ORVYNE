@@ -2785,16 +2785,18 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     <div className="ory-world" data-mode={mode} data-drawer={homeDrawerOpen}>
       <div className="ory-world-stage">
         {showOnboarding && (
-          <div role="dialog" aria-modal="false" aria-label="Welcome to ORVYNE" style={{ position:'absolute', top:12, left:12, right:420, maxWidth:560, zIndex:30, padding:'14px 16px', borderRadius:14, background:'rgba(12,14,18,0.88)', border:'1px solid rgba(216,185,138,0.35)', color:'var(--ory-ivory)', backdropFilter:'blur(10px)' }}>
-            <div style={{ display:'flex', justifyContent:'space-between', gap:12, alignItems:'flex-start' }}>
-              <div>
-                <p style={{ margin:0, fontSize:11, letterSpacing:'0.12em', textTransform:'uppercase', color:'var(--ory-gold)' }}>Welcome to ORVYNE</p>
-                <p style={{ margin:'6px 0 8px', fontSize:'0.9rem', lineHeight:1.5 }}>Your neighbourhood is ready. Walk your home, visit the mall, and customise everything at your pace.</p>
-                <div style={{ fontSize:'0.75rem', color:'var(--ory-muted)', lineHeight:1.6 }}>
-                  Click the world to look around · WASD move · E interact · I inventory · L Luna · O world · Esc pause/settings.
+          <div role="dialog" aria-modal="false" aria-label="Welcome to ORVYNE" style={{ position:'absolute', top:12, left:12, maxWidth:560, zIndex:30, pointerEvents:'none' }}>
+            <div style={{ padding:'14px 16px', borderRadius:14, background:'rgba(12,14,18,0.88)', border:'1px solid rgba(216,185,138,0.35)', color:'var(--ory-ivory)', backdropFilter:'blur(10px)', pointerEvents:'auto' }}>
+              <div style={{ display:'flex', justifyContent:'space-between', gap:12, alignItems:'flex-start' }}>
+                <div>
+                  <p style={{ margin:0, fontSize:11, letterSpacing:'0.12em', textTransform:'uppercase', color:'var(--ory-gold)' }}>Welcome to ORVYNE</p>
+                  <p style={{ margin:'6px 0 8px', fontSize:'0.9rem', lineHeight:1.5 }}>Your neighbourhood is ready. Walk your home, visit the mall, and customise everything at your pace.</p>
+                  <div style={{ fontSize:'0.75rem', color:'var(--ory-muted)', lineHeight:1.6 }}>
+                    Click the world to look around · WASD move · E interact · I inventory · L Luna · O world · Esc pause/settings.
+                  </div>
                 </div>
+                <button type="button" className="ory-btn ory-btn--ghost" style={{ whiteSpace:'nowrap' }} onClick={() => { try { localStorage.setItem('orvyne_onboarding_seen_v1','1') } catch {}; setShowOnboarding(false) }}>Got it</button>
               </div>
-              <button type="button" className="ory-btn ory-btn--ghost" style={{ whiteSpace:'nowrap' }} onClick={() => { try { localStorage.setItem('orvyne_onboarding_seen_v1','1') } catch {}; setShowOnboarding(false) }}>Got it</button>
             </div>
           </div>
         )}

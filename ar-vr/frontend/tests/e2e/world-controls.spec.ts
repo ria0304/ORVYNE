@@ -48,6 +48,10 @@ test('build the home, then walk in', async () => {
   await scale.getByLabel(/longest wall/).fill('10')
   await scale.getByRole('button', { name: 'Set scale' }).click()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) {
+    await welcome.getByRole('button', { name: 'Got it' }).click()
+  }
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
   await expect(page.getByRole('status', { name: 'Look controls' })).toContainText('Click to look around')
@@ -91,6 +95,10 @@ test('I opens the inventory; Esc closes it first, not the game', async () => {
   await page.screenshot({ path: 'test-results/world-inventory.png' })
   await page.keyboard.press('Escape')
   await expect(inv).toHaveCount(0)
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) {
+    await welcome.getByRole('button', { name: 'Got it' }).click()
+  }
   await expect(page.getByRole('status', { name: 'Look controls' })).toContainText('Click to look around')
   await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
 })

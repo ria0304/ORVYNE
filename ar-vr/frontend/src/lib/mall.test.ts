@@ -121,11 +121,12 @@ describe('mall placement and stations', () => {
   it('wires station shops and keeps WYA out of the public mall', () => {
     const mall = createMall(plan.mall)
     expect(mall.venues.map(v => [v.id, v.station, v.floor]).sort()).toEqual([
-      ['mall-atrium', 'workbench', 1], ['mall-jewels', 'display case', 1], ['mall-music', 'workbench', 0],
+      ['mall-atrium', 'workbench', 1], ['mall-music', 'workbench', 0],
       ['mall-tryon', 'fitting-room', 0], ['mall-velaris', 'display case', 2],
     ])
     expect(mall.stores.some(s => /wya/i.test(s.id) || /wya/i.test(s.label))).toBe(false)
     expect(mall.stores.find(s => s.id === 'mall-atelier')?.kind).toBe('shop')
+    expect(mall.stores.find(s => s.id === 'mall-jewels')?.kind).toBe('shop')
     mall.dispose()
   })
   it('only offers a station shop on the floor the player is standing on', () => {

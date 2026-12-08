@@ -17,6 +17,8 @@ def ensure_account(user_id: str) -> None:
         else:
             acct.is_active = True
             acct.token_version = 0
+            if not getattr(acct, 'username', None):
+                acct.username = f"test_{user_id}@example.invalid"
         db.commit()
     finally:
         db.close()

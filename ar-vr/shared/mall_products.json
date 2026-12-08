@@ -1309,5 +1309,91 @@
         "sizes": []
       }
     ]
+  },
+  {
+    "id": "mall-jewels-0",
+    "storeId": "mall-jewels",
+    "name": "Gemstone pendant",
+    "price": 120,
+    "stock": 5,
+    "description": "A polished gemstone pendant on a fine chain.",
+    "category": "jewellery",
+    "subcategory": "necklace",
+    "sizes": [],
+    "colors": [
+      "Emerald",
+      "Sapphire"
+    ],
+    "image": "https://images.unsplash.com/photo-1599643478518-a784e5dc4c8f?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "mall-jewels-0-emerald",
+        "color": "Emerald",
+        "sizes": []
+      },
+      {
+        "id": "mall-jewels-0-sapphire",
+        "color": "Sapphire",
+        "sizes": []
+      }
+    ]
+  },
+  {
+    "id": "mall-jewels-1",
+    "storeId": "mall-jewels",
+    "name": "Silver ring set",
+    "price": 65,
+    "stock": 8,
+    "description": "Stackable silver rings with a minimal finish.",
+    "category": "jewellery",
+    "subcategory": "ring",
+    "sizes": [
+      "6",
+      "7",
+      "8"
+    ],
+    "colors": [
+      "Silver"
+    ],
+    "image": "https://images.unsplash.com/photo-1605100804763-247f67b3557e?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "mall-jewels-1-silver",
+        "color": "Silver",
+        "sizes": [
+          "6",
+          "7",
+          "8"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mall-jewels-2",
+    "storeId": "mall-jewels",
+    "name": "Pearl drop earrings",
+    "price": 85,
+    "stock": 6,
+    "description": "Elegant pearl drop earrings for day or evening.",
+    "category": "jewellery",
+    "subcategory": "earrings",
+    "sizes": [],
+    "colors": [
+      "Pearl"
+    ],
+    "image": "https://images.unsplash.com/photo-1535632066927-ab7c9ab60908?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "mall-jewels-2-pearl",
+        "color": "Pearl",
+        "sizes": []
+      }
+    ]
   }
 ]

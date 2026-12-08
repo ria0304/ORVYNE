@@ -2814,6 +2814,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onToggleCamera={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}
                 onOpenGallery={() => hud.togglePanel('gallery')}
                 onOpenWorld={() => hud.togglePanel('world')}
+                onOpenSocial={() => hud.togglePanel('social')}
                 onClose={hud.closePanel}
               />
             )}

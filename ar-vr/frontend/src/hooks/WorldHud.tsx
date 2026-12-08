@@ -912,7 +912,7 @@ export function GtaStatusHud({
 }
 
 export function ActionWheel({
-  looks, ridingCruiser, lunaFollowing, onEquipLook, onToggleCruiser, onToggleLuna, onToggleCamera, onOpenGallery, onOpenWorld, onClose,
+  looks, ridingCruiser, lunaFollowing, onEquipLook, onToggleCruiser, onToggleLuna, onToggleCamera, onOpenGallery, onOpenWorld, onOpenSocial, onClose,
 }: {
   looks: Array<{ look_id: string; name: string }>
   ridingCruiser: boolean
@@ -923,6 +923,7 @@ export function ActionWheel({
   onToggleCamera: () => void
   onOpenGallery: () => void
   onOpenWorld: () => void
+  onOpenSocial?: () => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -944,6 +945,7 @@ export function ActionWheel({
         <button style={btnStyle} onClick={() => { onToggleCamera(); onClose() }}>🎥 Switch Camera (F5)</button>
         <button style={btnStyle} onClick={() => { onClose(); onOpenGallery() }}>📸 Lookbook Gallery (G)</button>
         <button style={btnStyle} onClick={() => { onClose(); onOpenWorld() }}>🗺️ Missions & World (O)</button>
+        {onOpenSocial && <button style={btnStyle} onClick={() => { onClose(); onOpenSocial() }}>👥 Social</button>}
       </div>
       {looks.length > 0 && (
         <div style={{ marginTop: 10 }}>

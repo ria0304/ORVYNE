@@ -26,12 +26,13 @@ const BatteryBar = ({ level }: { level: number }) => {
   )
 }
 
-export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission }: {
+export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial }: {
   luna: LunaState | null
   feedback?: string
   busy?: boolean
   onCommand?: (command: string) => void
   activeCommission?: Commission | null
+  onOpenSocial?: () => void
 }) {
   const [listening, setListening] = useState(false)
   if (!luna) return null
@@ -98,6 +99,11 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
         {SpeechRecognitionCtor && (
           <button type="button" disabled={busy || listening} onClick={startVoice} aria-label="Luna voice command" data-listening={listening}>
             {listening ? 'Listening…' : 'Voice'}
+          </button>
+        )}
+        {onOpenSocial && (
+          <button type="button" disabled={busy} onClick={onOpenSocial} aria-label="Open social">
+            Social
           </button>
         )}
       </div>

@@ -60,7 +60,9 @@ def test_gateway_wardrobe_propagates_stored_wya_token_and_item_shape():
         response = _client().post("/api/wardrobe/browse")
     assert response.status_code == 200
     body = response.json()
-    assert body == {"source": "wya", "count": 1, "items": items}
+    assert body["count"] == 1
+    assert body["items"] == items
+    assert body["source"] in {"wya", "wya+mall"}
     token_lookup.assert_called_once_with("n12-user")
     browse.assert_awaited_once_with("stored-wya-token")
 

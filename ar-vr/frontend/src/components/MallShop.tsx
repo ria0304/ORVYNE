@@ -40,6 +40,8 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
   const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<'featured' | 'price-asc' | 'price-desc' | 'name'>('featured')
+  const [category, setCategory] = useState<string>('all')
+  const [onlyAvailable, setOnlyAvailable] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(products[0]?.id ?? null)
   const [selectedColor, setSelectedColor] = useState<string | null>(null)
   const [selectedSize, setSelectedSize] = useState<string | null>(null)
@@ -58,14 +60,21 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
     return () => window.removeEventListener('keydown', onEscape)
   }, [onClose])
 
+  const categories = useMemo(() => ['all', ...Array.from(new Set(products.map(p => p.subcategory || p.category || 'other')))], [products])
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    let list = products.filter(p => !q || [p.name, p.description, p.category, p.subcategory, ...(p.colors ?? [])].join(' ').toLowerCase().includes(q))
+    let list = products.filter(p => {
+      const hay = [p.name, p.description, p.category, p.subcategory, ...(p.colors ?? [])].join(' ').toLowerCase()
+      const matchQ = !q || hay.includes(q)
+      const matchCat = category === 'all' || (p.subcategory || p.category || 'other') === category
+      const matchAvail = !onlyAvailable || (state.stock[p.id] ?? 0) > 0
+      return matchQ && matchCat && matchAvail
+    })
     if (sort === 'price-asc') list = [...list].sort((a, b) => a.price - b.price)
     if (sort === 'price-desc') list = [...list].sort((a, b) => b.price - a.price)
     if (sort === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name))
     return list
-  }, [products, query, sort])
+  }, [products, query, sort, category, onlyAvailable, state.stock])
 
   useEffect(() => {
     if (!visible.some(p => p.id === selectedId)) setSelectedId(visible[0]?.id ?? products[0]?.id ?? null)
@@ -146,8 +155,9 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
   }
 
   const destinationLabel = (p: MallProduct) => {
-    if (p.destination === 'tryon' || p.previewType === 'tryon') return 'Preview in TryOn, then wear it from your wardrobe after purchase'
-    if (p.destination === 'batisse') return 'Owned after purchase for your home (BATISSE)'
+    if (p.destination === 'velaris') return 'Jewellery purchase recorded; preview in VELARIS and wear on your avatar'
+    if (p.destination === 'tryon' || p.previewType === 'tryon') return 'Preview in TryOn, then wear it from your home wardrobe after purchase'
+    if (p.destination === 'batisse') return 'Owned after purchase for your home (BATISSE placement/inventory)'
     if (p.destination === 'avatar') return 'Owned after purchase for your avatar look'
     if (p.destination === 'inventory') return 'Owned after purchase in your collection'
     return 'Owned after purchase'
@@ -168,12 +178,18 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
           <p data-testid="mall-credits" style={{ margin: 0 }}>Credits: <strong>{state.credits}</strong> <small style={{ color: 'var(--ory-muted)' }}>(in-world currency)</small></p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input aria-label="Search products" placeholder="Search products" value={query} onChange={e => setQuery(e.target.value)} style={inputStyle()} />
+            <select aria-label="Filter category" value={category} onChange={e => setCategory(e.target.value)} style={inputStyle()}>
+              {categories.map(c => <option key={c} value={c}>{c === 'all' ? 'All categories' : c}</option>)}
+            </select>
             <select aria-label="Sort products" value={sort} onChange={e => setSort(e.target.value as typeof sort)} style={inputStyle()}>
               <option value="featured">Featured</option>
               <option value="price-asc">Price: low to high</option>
               <option value="price-desc">Price: high to low</option>
               <option value="name">Name</option>
             </select>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--ory-muted)' }}>
+              <input type="checkbox" checked={onlyAvailable} onChange={e => setOnlyAvailable(e.target.checked)} /> In stock
+            </label>
           </div>
         </div>
 

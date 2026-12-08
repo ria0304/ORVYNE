@@ -1190,6 +1190,10 @@ def social_accept_friend_request(body: FriendRequestActionBody, auth_user_id: st
         db.close()
 
 
+@app.post("/api/social/friends/request/{request_id}/decline", tags=["social"], summary="Decline a friend request (compat)")
+def social_decline_friend_request_path(request_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return social_decline_friend_request(FriendRequestActionBody(request_id=request_id), auth_user_id)
+
 @app.post("/api/social/friend-requests/decline", tags=["social"], summary="Decline a friend request")
 def social_decline_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -1206,6 +1210,10 @@ def social_decline_friend_request(body: FriendRequestActionBody, auth_user_id: s
     finally:
         db.close()
 
+
+@app.post("/api/social/friends/request/{request_id}/cancel", tags=["social"], summary="Cancel an outgoing friend request (compat)")
+def social_cancel_friend_request_path(request_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return social_cancel_friend_request(FriendRequestActionBody(request_id=request_id), auth_user_id)
 
 @app.post("/api/social/friend-requests/cancel", tags=["social"], summary="Cancel an outgoing friend request")
 def social_cancel_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:

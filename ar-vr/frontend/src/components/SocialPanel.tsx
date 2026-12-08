@@ -208,7 +208,7 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                     try {
                       const acc = await getHomeAccess(f.user_id)
                       if (acc.allowed) {
-                        toast(`Allowed (${acc.policy}). Loading host home…`)
+                        toast(`Access allowed (${acc.policy}). Loading host home (visitor mode)…`)
                         onVisitHostHome?.(f.user_id)
                         onClose()
                       } else toast(`Not allowed to visit (policy: ${acc.policy}). Ask for an invite.`)

@@ -865,7 +865,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
           : []
         const dynamic = [
           ...cruiser,
-          ...carCollidersRef.current,
           { ax: player.position.x, az: player.position.z, bx: player.position.x, bz: player.position.z, r: PLAYER_RADIUS },
         ]
         while (remaining > 1e-4) {

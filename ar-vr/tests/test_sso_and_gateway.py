@@ -386,15 +386,22 @@ def test_world_state_sanitizes_and_is_user_scoped():
     assert state["saved"] is False
     assert state["visited_rooms"] == []
     assert state["weather"] == "clear"
+    assert state["vehicle_state"] is None
     r = client.put("/api/world/state", headers=ha, json={
         "visited_rooms": [" bedroom ", "bedroom", "", "kitchen", 7],
         "weather": "rain",
+        "vehicle_state": {"vehicle_id": "personal-cruiser", "position": [12.5, 0, -4.25], "yaw": 1.5, "speed": 3.2, "parked": True},
     })
     assert r.status_code == 200
     state = client.get("/api/world/state", headers=ha).json()
     assert state["saved"] is True
     assert state["visited_rooms"] == ["bedroom", "kitchen"]
     assert state["weather"] == "rain"
+    assert state["vehicle_state"]["vehicle_id"] == "personal-cruiser"
+    assert state["vehicle_state"]["position"] == [12.5, 0.0, -4.25]
+    assert state["vehicle_state"]["parked"] is True
+    # speed is accepted/sanitized; parked restore is handled client-side
+    assert state["vehicle_state"]["speed"] == 3.2
     assert client.get("/api/world/state", headers=hb).json()["saved"] is False
     assert client.put("/api/world/state", headers=ha, json={"weather": "snow"}).status_code == 422
 

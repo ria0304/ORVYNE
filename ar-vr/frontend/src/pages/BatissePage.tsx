@@ -77,6 +77,7 @@ import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
 import { MallChat } from '../components/MallChat'
 import { nearestShopfront, type MallShopfront } from '../lib/mall'
+import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
@@ -2120,6 +2121,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
+    const nearbyNpc = nearestNpc(position, npcPresences, 2.4)
+    if (nearbyNpc) {
+      void talkToNpc(nearbyNpc.npc_id)
+      playChime('interact', lunaState.voiceMuted)
+      return
+    }
     const shopHit = nearestShopfront(position, mallShops, 5.2)
     if (shopHit) {
       setActiveShopId(shopHit.shop.id)
@@ -2667,7 +2674,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               </div>
             )}
             {ridingCruiser && !hud.isBlocked && <VehicleSpeedometer speedRef={vehicleSpeedRef} />}
-            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} venues={districtVenues} ridingCruiser={ridingCruiser} />}
+            {!hud.isBlocked && <StationPrompt playerRef={playerRef} furniture={furniture} selectedFurnitureId={selectedFurnitureId} resourceNodes={craftingState?.nodes ?? []} craftingStations={craftingState?.stations ?? []} venues={districtVenues} ridingCruiser={ridingCruiser} npcs={npcPresences} />}
             {!hud.isBlocked && !placementMode && selectedFurnitureId && furniture.some(f => f.id === selectedFurnitureId && f.id.startsWith('user-')) && (
               <div role="group" aria-label="Furniture editing" style={{ position: 'absolute', bottom: 64, right: 12, display: 'flex', gap: 6, zIndex: 12 }}>
                 <button type="button" onClick={beginMoveSelected} style={chip(false)}>Move (B)</button>

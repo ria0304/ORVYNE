@@ -21,7 +21,7 @@ import { auraStarsCount, CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, t
 import { harmonyBadge, harmonyForRoom, type WorldHarmonyState } from '../lib/harmony'
 import { type WorldSettings } from './useHUD'
 import { useFocusTrap } from './useFocusTrap'
-import type { NpcDialogueEntry, NpcNavigationSnapshot, NpcPresence } from '../lib/npcs'
+import { nearestNpc, type NpcDialogueEntry, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
 
 export type WorldSeason = 'spring' | 'summer' | 'autumn' | 'winter'
 
@@ -302,7 +302,7 @@ interface InteractionPrompt {
   label: string
 }
 
-export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [], craftingStations = [], venues = [], ridingCruiser = false }: {
+export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resourceNodes = [], craftingStations = [], venues = [], ridingCruiser = false, npcs = [], onNpcHint }: {
   playerRef: MutableRefObject<PlayerState>
   furniture: FurnitureItem[]
   selectedFurnitureId: string | null
@@ -310,6 +310,8 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
   craftingStations?: CraftingStation[]
   venues?: readonly DistrictVenue[]
   ridingCruiser?: boolean
+  npcs?: readonly NpcPresence[]
+  onNpcHint?: (npcId: string | null) => void
 }) {
   const [prompt, setPrompt] = useState<InteractionPrompt | null>(null)
 
@@ -365,6 +367,17 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
           distance: cruiserDist,
         })
       }
+      const npc = nearestNpc(position, npcs, 2.4)
+      if (npc) {
+        candidates.push({
+          id: `npc:${npc.npc_id}`,
+          label: `Talk to ${npc.name}`,
+          distance: Math.hypot(npc.target[0] - position.x, npc.target[2] - position.z),
+        })
+        onNpcHint?.(npc.npc_id)
+      } else {
+        onNpcHint?.(null)
+      }
       candidates.sort((a, b) => a.distance - b.distance)
       const next: InteractionPrompt | null = candidates[0]
         ? { id: candidates[0].id, label: candidates[0].label }
@@ -378,7 +391,7 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
     tick()
     const id = setInterval(tick, 150)
     return () => clearInterval(id)
-  }, [craftingStations, furniture, playerRef, resourceNodes, selectedFurnitureId])
+  }, [craftingStations, furniture, playerRef, resourceNodes, selectedFurnitureId, venues, ridingCruiser, npcs, onNpcHint])
 
   if (!prompt) return null
   return (

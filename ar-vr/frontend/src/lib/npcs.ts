@@ -76,6 +76,21 @@ interface NpcEntry {
 
 const NPC_RADIUS = 0.25
 
+export function nearestNpc(
+  position: { x: number; z: number },
+  presences: readonly NpcPresence[],
+  maxDistance = 2.2,
+): NpcPresence | null {
+  let best: { npc: NpcPresence; distance: number } | null = null
+  for (const npc of presences) {
+    if (!npc.enabled) continue
+    const d = Math.hypot(npc.target[0] - position.x, npc.target[2] - position.z)
+    if (d <= maxDistance && (!best || d < best.distance)) best = { npc, distance: d }
+  }
+  return best
+}
+
+
 function sameColliders(a: readonly WallCollider[] | undefined, b: readonly WallCollider[] | undefined) {
   if (a === b) return true
   if (!a || !b || a.length !== b.length) return false

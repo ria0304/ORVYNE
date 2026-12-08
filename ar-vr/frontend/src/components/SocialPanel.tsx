@@ -207,11 +207,17 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                   <button type="button" style={btn()} onClick={async () => {
                     try {
                       const acc = await getHomeAccess(f.user_id)
-                      if (acc.allowed) {
-                        toast(`Access allowed (${acc.policy}). Loading host home (visitor mode)…`)
-                        onVisitHostHome?.(f.user_id)
-                        onClose()
-                      } else toast(`Not allowed to visit (policy: ${acc.policy}). Ask for an invite.`)
+                      if (!acc.allowed) {
+                        toast(`Not allowed (policy: ${acc.policy}). Ask for an invite.`)
+                        return
+                      }
+                      if (!acc.has_active_session) {
+                        toast('No active visit session. Ask them to invite you, then accept the invite first.')
+                        return
+                      }
+                      toast('Loading host home (visitor mode)…')
+                      onVisitHostHome?.(f.user_id)
+                      onClose()
                     } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
                   }}>Visit home</button>
                   <button type="button" style={btn()} onClick={async () => { try { await createHomeInvite(f.user_id); toast('Invite sent'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Invite home</button>

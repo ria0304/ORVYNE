@@ -911,14 +911,20 @@ def _vehicle_state_payload(value: Any) -> Dict[str, Any] | None:
         return None
     if any(not math.isfinite(n) or abs(n) > 5000 for n in [*pos, yaw, speed]):
         return None
-    vehicle_id = str(value.get("vehicle_id") or "personal-cruiser").strip().lower()
-    vehicle_id = "".join(ch for ch in vehicle_id if ch.isalnum() or ch in "-_")[:64] or "personal-cruiser"
+    # The personal cruiser is user-owned; clamp to a safe world envelope and recover to dock when invalid.
+    if abs(pos[0]) > 500 or abs(pos[2]) > 500:
+        pos = [0.0, 0.0, 0.0]
+        yaw = 0.0
+        speed = 0.0
+    vehicle_id = "personal-cruiser"
+    parked = bool(value.get("parked", True))
     return {
         "vehicle_id": vehicle_id,
         "position": pos,
         "yaw": max(-math.pi * 4, min(math.pi * 4, yaw)),
-        "speed": max(-30.0, min(30.0, speed)),
-        "parked": bool(value.get("parked", True)),
+        "speed": 0.0 if parked else max(-30.0, min(30.0, speed)),
+        "parked": parked,
+        "owner_scope": "user",
     }
 
 
@@ -1026,6 +1032,7 @@ def social_update_profile(body: ProfileUpdateBody, auth_user_id: str = Depends(g
         db.close()
 
 
+@app.get("/api/social/search", tags=["social"], summary="Search users by username or display name (compat)")
 @app.get("/api/social/users/search", tags=["social"], summary="Search users by username or display name")
 def social_search_users(q: str = Query(..., min_length=1, max_length=64), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -3225,7 +3232,11 @@ def world_state_put(
         if state.window_states is not None:
             row.window_states = _bool_map(state.window_states)
         if state.vehicle_state is not None:
-            row.vehicle_state = _vehicle_state_payload(state.vehicle_state.model_dump(mode="json")) or {}
+            payload = _vehicle_state_payload(state.vehicle_state.model_dump(mode="json")) or {}
+            payload["vehicle_id"] = "personal-cruiser"
+            if payload.get("parked"):
+                payload["speed"] = 0.0
+            row.vehicle_state = payload
         db.commit()
         for room in visited:
             if room not in previous_rooms:
@@ -3928,6 +3939,7 @@ def home_starter_for_host(host_user_id: str, auth_user_id: str = Depends(get_cur
         ).first() is not None
         if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=(has_active or has_invite)):
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
+        _require_active_visit_session(db, host_user_id, auth_user_id)
         assignment = _ensure_house_assignment(db, host_user_id)
         geometry = home_generation.starter_geometry(host_user_id)
         return {

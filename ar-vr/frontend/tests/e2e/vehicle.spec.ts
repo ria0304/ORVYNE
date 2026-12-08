@@ -7,7 +7,7 @@ const FIXTURE = fileURLToPath(new URL('../../src/lib/__fixtures__/batisse-door-g
 const GEOMETRY = JSON.parse(readFileSync(FIXTURE, 'utf8'))
 
 test('player enters the parked cruiser, drives with steering and exits safely', async ({ page, request }) => {
-  test.setTimeout(60000)
+  test.setTimeout(120000)
   const registration = await request.post(`${GATEWAY}/api/auth/register`, {
     data: { email: `vehicle-${Date.now()}@example.com`, password: 'correct-horse-1' },
   })

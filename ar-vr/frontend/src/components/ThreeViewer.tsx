@@ -109,9 +109,7 @@ export interface ThreeViewerProps {
   onDistrictVenues?: (venues: DistrictVenue[]) => void
   /** Goods-shop doors inside the Galleria (stock, cart and checkout live in the shop panel). */
   onMallShops?: (shops: MallShopfront[]) => void
-  /** Product objects inside mall shops; clicking them should open the right catalogue item. */
-
-  onPickMallProduct?: (productId: string | null) => void
+  onPickMallProduct?: (product: { productId: string; storeId: string } | null) => void
   /** Fires when the walking player enters, leaves or changes floor inside the Orvyne Galleria. */
   onMallPresence?: (presence: { inside: boolean; floor: number }) => void
   /** Persistent residential lot assignment for the signed-in user. */
@@ -304,6 +302,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(city.group)
     const mall = createMall(city.plan.mall)
     scene.add(mall.group)
+    if (mallProductGroupRef.current) {
+      // product objects live in mall.group; keep ref for picking roots
+      mallProductGroupRef.current = mall.group
+    }
     live.current.onDistrictVenues?.([...district.venues, ...mall.venues, ...city.venues])
     live.current.onMallShops?.(mall.shopfronts)
     scene.fog = new THREE.Fog(background.getHex(), 70, 420)
@@ -496,33 +498,51 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(rig)
     const raycaster = new THREE.Raycaster()
     const handlePick = (rc: THREE.Raycaster) => {
-      const roots = [model, group, resourceNodes, npcLayerRef.current?.group, jewelleryRef.current].filter((root): root is THREE.Object3D => !!root)
+      const roots = [
+        model,
+        group,
+        resourceNodes,
+        npcLayerRef.current?.group,
+        jewelleryRef.current,
+        mallProductGroupRef.current,
+      ].filter((root): root is THREE.Object3D => !!root)
       const pick = pickInteractive(rc, roots, [model])
       if (pick?.kind === 'wardrobe') {
         live.current.onPickWardrobe?.(pick.id)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(null)
         live.current.onPickNpc?.(null)
+        live.current.onPickMallProduct?.(null)
       } else if (pick?.kind === 'furniture') {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(pick.id)
         live.current.onPickResource?.(null)
         live.current.onPickNpc?.(null)
+        live.current.onPickMallProduct?.(null)
       } else if (pick?.kind === 'resource') {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(pick.id)
         live.current.onPickNpc?.(null)
+        live.current.onPickMallProduct?.(null)
       } else if (pick?.kind === 'npc') {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(null)
         live.current.onPickNpc?.(pick.id)
+        live.current.onPickMallProduct?.(null)
+      } else if (pick?.kind === 'mall-product') {
+        const obj: any = pick.object as any
+        const productId = pick.id
+        const storeId = typeof obj?.userData?.mallStoreId === 'string' ? obj.userData.mallStoreId : null
+        if (productId && storeId) live.current.onPickMallProduct?.({ productId, storeId })
+        else live.current.onPickMallProduct?.(null)
       } else {
         live.current.onPickWardrobe?.(null)
         live.current.onPickFurniture?.(null)
         live.current.onPickResource?.(null)
         live.current.onPickNpc?.(null)
+        live.current.onPickMallProduct?.(null)
       }
     }
     const controllerCleanups: Array<() => void> = []
@@ -760,6 +780,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
           resolveCollisions(exitPosition, worldColliders, PLAYER_RADIUS)
           player.position.copy(exitPosition)
           vehicleStateRef.current.speed = 0
+          live.current.onCruiserState?.({
+            position: [Number(district.cruiserMesh.position.x.toFixed(3)), 0, Number(district.cruiserMesh.position.z.toFixed(3))],
+            yaw: Number(district.cruiserMesh.rotation.y.toFixed(4)),
+            speed: 0,
+            parked: true,
+          })
         }
         if (!!p.ridingCruiser !== wasRidingCruiser) {
           syncSmoothPose()
@@ -1007,7 +1033,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         p.onBatteryChange(lastReportedBattery)
       }
 
-      city.update({ timeOfDay, weather: p.weather, season: p.season ?? 'spring', dt, elapsed, player: { x: player.position.x, z: player.position.z } })
+      city.update({ timeOfDay, weather: p.weather, season: p.season ?? 'spring', dt, elapsed, player: { x: player.position.x, z: player.position.z }, npcs: (npcLayerRef.current?.snapshots() ?? []).map(n => ({ x: n.position[0], z: n.position[2] })) })
       mall.update({ elapsed, daylight: daylightAt(timeOfDay) })
       if (p.mode === 'walk' && !renderer.xr.isPresenting) {
         const inside = !p.ridingCruiser && mall.contains(player.position.x, player.position.z)

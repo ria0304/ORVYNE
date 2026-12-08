@@ -351,12 +351,18 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [npcDestinations, setNpcDestinations] = useState<Record<string, VenueId>>({})
   const [npcNavigation, setNpcNavigation] = useState<Record<string, NpcNavigationSnapshot>>({})
   const [npcDialogue, setNpcDialogue] = useState<string | null>(null)
+  const [activeNpcId, setActiveNpcId] = useState<string | null>(null)
   const [socialToast, setSocialToast] = useState<string | null>(null)
   useEffect(() => {
     if (!socialToast) return
     const t = window.setTimeout(() => setSocialToast(null), 5000)
     return () => window.clearTimeout(t)
   }, [socialToast])
+  useEffect(() => {
+    if (!npcDialogue) return
+    const t = window.setTimeout(() => { setNpcDialogue(null); setActiveNpcId(null) }, 7000)
+    return () => window.clearTimeout(t)
+  }, [npcDialogue])
   useEffect(() => {
     if (!npcDialogue) return
     const t = window.setTimeout(() => setNpcDialogue(null), 8000)
@@ -548,6 +554,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
   const [mallShops, setMallShops] = useState<MallShopfront[]>([])
   const [activeShopId, setActiveShopId] = useState<string | null>(null)
+  const [activeShopProductId, setActiveShopProductId] = useState<string | null>(null)
   const [pendingTryOnProductId, setPendingTryOnProductId] = useState<string | null>(null)
   const [mallState, setMallState] = useState<MallState>(initialMallState)
   const [mallWalletStatus, setMallWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading')
@@ -599,6 +606,42 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [ridingCruiser, setRidingCruiser] = useState(false)
   const [resetCruiserToken, setResetCruiserToken] = useState(0)
   useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
+  const persistCruiserState = useCallback((state?: { vehicle_id: string; position: [number, number, number]; yaw: number; speed: number; parked: boolean } | null) => {
+    const payload = state ?? cruiserStateRef.current
+    if (!payload) return
+    void api('/api/world/state', { method: 'PUT', body: JSON.stringify({ vehicle_state: { ...payload, speed: payload.parked ? 0 : payload.speed } }) }).catch(() => undefined)
+  }, [])
+  useEffect(() => {
+    const flush = () => {
+      const payload = cruiserStateRef.current
+      if (!payload) return
+      const body = JSON.stringify({ vehicle_state: { ...payload, speed: 0, parked: true } })
+      try {
+        const token = localStorage.getItem('orvyne_token')
+        if (token) {
+          void fetch('/api/world/state', { method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body, keepalive: true })
+        }
+      } catch {
+        /* best-effort only */
+      }
+    }
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('beforeunload', flush)
+    return () => {
+      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('beforeunload', flush)
+    }
+  }, [])
+  useEffect(() => {
+    if (ridingCruiser) return
+    const prev = cruiserStateRef.current
+    if (prev && !prev.parked) {
+      const next = { ...prev, parked: true, speed: 0 }
+      cruiserStateRef.current = next
+      setSavedCruiserState({ position: next.position, yaw: next.yaw, speed: 0 })
+      persistCruiserState(next)
+    }
+  }, [ridingCruiser, persistCruiserState])
   const handleCruiserState = useCallback((state: { position: [number, number, number]; yaw: number; speed: number; parked: boolean }) => {
     const next = { vehicle_id: 'personal-cruiser', ...state, speed: state.parked ? 0 : state.speed }
     const prev = cruiserStateRef.current
@@ -617,9 +660,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const dock = { vehicle_id: 'personal-cruiser', position: [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z] as [number, number, number], yaw: 0, speed: 0, parked: true }
     cruiserStateRef.current = dock
     setSavedCruiserState({ position: dock.position, yaw: 0, speed: 0 })
-    void api('/api/world/state', { method: 'PUT', body: JSON.stringify({ vehicle_state: dock }) }).catch(() => undefined)
+    persistCruiserState(dock)
     toast('Cruiser reset to dock')
-  }, [toast])
+  }, [persistCruiserState, toast])
   useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
   useEffect(() => { if (mode === 'walk') setHomeDrawerOpen(false) }, [mode])
   useEffect(() => {
@@ -903,14 +946,17 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const npc = npcList.find(candidate => candidate.npc_id === npcId)
     if (npc && !npc.enabled) {
       setNpcDialogue(`${npc.name} is not present right now.`)
+      setActiveNpcId(null)
       return
     }
+    setActiveNpcId(npcId)
     try {
-      const result = await api<{ reply?: string }>(
+      const result = await api<{ reply?: string; name?: string }>(
         `/api/npcs/${encodeURIComponent(npcId)}/interact?hour=${encodeURIComponent(String(npcHour))}`,
         { method: 'POST' },
       )
-      setNpcDialogue(result?.reply ?? 'They have nothing to say right now.')
+      const label = result?.name || npc?.name || 'Neighbour'
+      setNpcDialogue(`${label}: ${result?.reply ?? 'They have nothing to say right now.'}`)
       recordJourney({ type: 'npc-talked' })
       const [progress, npcs] = await Promise.all([
         api<IdentityProgress>('/api/identity/progress').catch(() => null),
@@ -920,6 +966,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (Array.isArray(npcs?.npcs)) setNpcList(npcs.npcs)
     } catch (e) {
       setNpcDialogue(`Conversation unavailable: ${errText(e)}`)
+      setActiveNpcId(null)
     }
   }, [npcHour, npcList, recordJourney])
 
@@ -2281,6 +2328,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         playChime('interact', lunaState.voiceMuted)
         toast(`Entered ${store.label}`)
       } else {
+        setActiveShopProductId(null)
         setActiveShopId(shopHit.shop.id)
         playChime('interact', lunaState.voiceMuted)
       }
@@ -2306,10 +2354,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       playChime('interact', lunaState.voiceMuted)
       return
     }
-    const cruiserDistance = Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z)
+    const cruiserPos = cruiserStateRef.current?.position ?? [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z]
+    const cruiserDistance = Math.hypot(cruiserPos[0] - position.x, cruiserPos[2] - position.z)
     if (cruiserDistance <= 4.2) {
       if (ridingCruiser) { toast('Already driving your cruiser'); return }
       if (!journeyUserId) { toast('Sign in to access your personal cruiser'); return }
+      const prev = cruiserStateRef.current
+      cruiserStateRef.current = { vehicle_id: 'personal-cruiser', position: [cruiserPos[0], 0, cruiserPos[2]], yaw: prev?.yaw ?? 0, speed: 0, parked: false }
       setRidingCruiser(true)
       recordJourney({ type: 'cruiser-ridden' })
       toast('Entered your personal cruiser')
@@ -2463,8 +2514,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
     furnitureBusyRef.current = true
     try {
+      const headers: Record<string, string> = {}
+      if (visitingHostIdRef.current) headers['X-Visit-Host-Id'] = visitingHostIdRef.current
       await api('/api/furniture/delete', {
         method: 'POST',
+        headers: Object.keys(headers).length ? headers : undefined,
         body: JSON.stringify({ furniture_id: item.id }),
       })
       const slot = hud.returnItemToInventory(createInventoryItem(item.type))
@@ -2789,6 +2843,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onPickFurniture={pickFurniture}
             onPickResource={pickResource}
             onPickNpc={pickNpc}
+            onPickMallProduct={picked => {
+              if (!picked || hud.panel || hud.isPaused) return
+              hud.closeStation()
+              setActiveShopProductId(picked.productId)
+              setActiveShopId(picked.storeId)
+            }}
             onNpcNavigation={snapshots => setNpcNavigation(previous => {
               const next: Record<string, NpcNavigationSnapshot> = {}
               let changed = Object.keys(previous).length !== snapshots.length
@@ -2925,11 +2985,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 toast('Exited cruiser')
               } else if (!journeyUserId) {
                 toast('Sign in to access your personal cruiser')
-              } else if (Math.hypot(CRUISER_DOCK_POSITION.x - playerRef.current.position.x, CRUISER_DOCK_POSITION.z - playerRef.current.position.z) <= 4.2) {
-                setRidingCruiser(true)
-                recordJourney({ type: 'cruiser-ridden' })
-                toast('Entered your personal cruiser')
-              } else toast('Approach the parked cruiser to enter')
+              } else {
+                const cruiserPos = cruiserStateRef.current?.position ?? [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z]
+                if (Math.hypot(cruiserPos[0] - playerRef.current.position.x, cruiserPos[2] - playerRef.current.position.z) <= 4.2) {
+                  const prev = cruiserStateRef.current
+                  cruiserStateRef.current = { vehicle_id: 'personal-cruiser', position: [cruiserPos[0], 0, cruiserPos[2]], yaw: prev?.yaw ?? 0, speed: 0, parked: false }
+                  setRidingCruiser(true)
+                  recordJourney({ type: 'cruiser-ridden' })
+                  toast('Entered your personal cruiser')
+                } else toast('Approach the parked cruiser to enter')
+              }
             }}
                 onResetCruiser={resetCruiser}
                 onToggleLuna={() => void toggleFollowing()}
@@ -3057,10 +3122,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             {activeShopId && (
               <MallShop
                 storeId={activeShopId}
+                initialProductId={activeShopProductId}
                 state={mallState}
                 onChange={changeMall}
                 onCheckout={checkoutMall}
-                onClose={() => setActiveShopId(null)}
+                onClose={() => { setActiveShopId(null); setActiveShopProductId(null) }}
                 walletStatus={mallWalletStatus}
                 walletError={mallWalletError}
                 onRetryWallet={retryMallWallet}

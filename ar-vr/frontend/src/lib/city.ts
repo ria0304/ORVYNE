@@ -699,6 +699,13 @@ export function createCity(limit: number, seed = 20260101): City {
           const dz = w.mesh.position.z - look.z
           if ((dx * dx + dz * dz) < 3.2 * 3.2) { target = 0; break }
         }
+        if (target > 0 && f.npcs?.length) {
+          for (const npc of f.npcs) {
+            const dx = npc.x - look.x
+            const dz = npc.z - look.z
+            if ((dx * dx + dz * dz) < 3.4 * 3.4) { target = 0; break }
+          }
+        }
         // Basic junction control: stop before intersection when signal is red/amber for this travel axis.
         // Axis 0 governs east-west travel, axis 1 governs north-south travel (matches signal phase offset).
         const movingEastWest = Math.abs(Math.sin(look.yaw)) > Math.abs(Math.cos(look.yaw))

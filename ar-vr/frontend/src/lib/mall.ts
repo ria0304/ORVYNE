@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import type { WallCollider } from './collision'
 import type { DistrictVenue } from './district'
 import { BRAND } from './brand'
+import { MALL_PRODUCTS } from './mallCatalog'
 
 /**
  * Orvyne Galleria: a walkable three-storey shopping mall with a glazed atrium, escalators, a fountain and shops
@@ -77,6 +78,13 @@ export interface MallShopfront {
   floor: number
 }
 
+export interface MallProductDisplay {
+  productId: string
+  storeId: string
+  position: { x: number; y: number; z: number }
+  rotationY: number
+}
+
 export interface MallFrame { elapsed: number; daylight: number }
 export interface Mall {
   group: THREE.Group
@@ -89,6 +97,8 @@ export interface Mall {
   venues: Array<DistrictVenue & { y: number; floor: number }>
   /** Goods shops (stock, cart, checkout). Kept apart from `venues` so navigation and NPC routing are unaffected. */
   shopfronts: MallShopfront[]
+  /** Physical display objects for products; each carries userData.mallProductId/storeId. */
+  productObjects: THREE.Object3D[]
   stores: MallStore[]
   /** Surface height for a mover standing at (x, z) with feet at currentY. */
   groundHeight(x: number, z: number, currentY: number): number
@@ -355,6 +365,7 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
   // Shops: glazed storefront with a sign, floor light and a simple display fixture inside.
   const venues: Mall['venues'] = []
   const shopfronts: MallShopfront[] = []
+  const productObjects: THREE.Object3D[] = []
   const manMat = mat(new THREE.MeshStandardMaterial({ color: 0xdcd6cf, roughness: 0.6 }))
   const addStore = (st: MallStore) => {
     const r = storeRect(st.side, st.row)
@@ -398,6 +409,46 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
     halo.position.set(fx + sx * -1.4, y0 + 0.13, midZ)
     group.add(halo)
     geometries.push(halo.geometry)
+
+    // Physical product displays for goods shops. Click opens the exact product in the shop UI.
+    if (st.kind === 'shop') {
+      const products = MALL_PRODUCTS.filter(p => p.storeId === st.id).slice(0, 4)
+      products.forEach((product, index) => {
+        const dz = [-3.2, -1.1, 1.1, 3.2][index] ?? (-3.2 + index * 2.1)
+        const baseX = sx * 17.8
+        const baseZ = midZ + dz
+        const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.18, 16), darkMat)
+        stand.position.set(baseX, y0 + 0.18, baseZ)
+        stand.castShadow = true
+        stand.receiveShadow = true
+        stand.userData.mallProductId = product.id
+        stand.userData.mallStoreId = st.id
+        group.add(stand)
+        geometries.push(stand.geometry)
+        productObjects.push(stand)
+
+        const color = (product.colors?.[0] || '#9ca3af') as string
+        const card = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.72, 0.08), mat(new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.15, emissive: st.accent, emissiveIntensity: 0.08 })))
+        card.position.set(baseX, y0 + 0.72, baseZ)
+        card.rotation.y = -sx * Math.PI / 2
+        card.castShadow = true
+        card.userData.mallProductId = product.id
+        card.userData.mallStoreId = st.id
+        group.add(card)
+        geometries.push(card.geometry)
+        productObjects.push(card)
+
+        const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.24), mat(new THREE.MeshBasicMaterial({ color: st.accent, transparent: true, opacity: 0.82, side: THREE.DoubleSide })))
+        tag.position.set(baseX - sx * 0.06, y0 + 1.2, baseZ)
+        tag.rotation.y = -sx * Math.PI / 2
+        tag.userData.mallProductId = product.id
+        tag.userData.mallStoreId = st.id
+        group.add(tag)
+        geometries.push(tag.geometry)
+        productObjects.push(tag)
+      })
+    }
+
     if (st.kind === 'station') {
       // Venue position is expressed in world coordinates for nearestVenue.
       venues.push({
@@ -447,7 +498,6 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
 
   const colliders = mallLocalColliders().map(c => ({ ...c, ax: c.ax + cx, az: c.az + cz, bx: c.bx + cx, bz: c.bz + cz }))
   const footprint = { minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd }
-
   return {
     group,
     centre: { x: cx, z: cz },
@@ -455,6 +505,7 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
     colliders,
     venues,
     shopfronts,
+    productObjects,
     stores: MALL_STORES,
     groundHeight: (x, z, y) => mallSurfaceHeight(x - cx, z - cz, y),
     contains: (x, z) => inRect(x, z, footprint.minX, footprint.maxX, footprint.minZ, footprint.maxZ),

@@ -400,8 +400,8 @@ def test_world_state_sanitizes_and_is_user_scoped():
     assert state["vehicle_state"]["vehicle_id"] == "personal-cruiser"
     assert state["vehicle_state"]["position"] == [12.5, 0.0, -4.25]
     assert state["vehicle_state"]["parked"] is True
-    # speed is accepted/sanitized; parked restore is handled client-side
-    assert state["vehicle_state"]["speed"] == 3.2
+    # parked vehicles persist as stopped
+    assert state["vehicle_state"]["speed"] == 0.0
     assert client.get("/api/world/state", headers=hb).json()["saved"] is False
     assert client.put("/api/world/state", headers=ha, json={"weather": "snow"}).status_code == 422
 

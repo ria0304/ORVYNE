@@ -271,7 +271,7 @@ def test_live_chat_forwards_client_reported_zone_and_rejects_unknown_zone(isolat
 
     async def fake_post(token, payload, forwarded_for):
         captured["payload"] = payload
-        return {"text": "Level 1 has the WYA Style Floor", "source": "wya-openrouter-luna-stylist"}
+        return {"text": "Level 1 has the TryOn Fitting Rooms", "source": "wya-openrouter-luna-stylist"}
 
     monkeypatch.setattr(config, "LUNA_CHAT_MODE", "live", raising=True)
     monkeypatch.setattr("app.main._wya_call", fake_wya_call, raising=True)

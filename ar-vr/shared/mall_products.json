@@ -4,258 +4,1310 @@
     "storeId": "mall-denim",
     "name": "Indigo straight jeans",
     "price": 60,
-    "stock": 8
+    "stock": 8,
+    "description": "Classic straight-leg denim with a clean indigo wash.",
+    "category": "clothing",
+    "subcategory": "pants",
+    "sizes": [
+      "28",
+      "30",
+      "32",
+      "34"
+    ],
+    "colors": [
+      "Indigo"
+    ],
+    "image": "https://images.unsplash.com/photo-1542272604-787c3835535d?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-denim-0-indigo",
+        "color": "Indigo",
+        "sizes": [
+          "28",
+          "30",
+          "32",
+          "34"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-denim-1",
     "storeId": "mall-denim",
     "name": "Selvedge jacket",
     "price": 95,
-    "stock": 4
+    "stock": 4,
+    "description": "Structured selvedge jacket with durable seams and a timeless fit.",
+    "category": "clothing",
+    "subcategory": "outer",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "colors": [
+      "Indigo"
+    ],
+    "image": "https://images.unsplash.com/photo-1520975958225-5f61fdd7b59a?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-denim-1-indigo",
+        "color": "Indigo",
+        "sizes": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-denim-2",
     "storeId": "mall-denim",
     "name": "Thread tee",
     "price": 25,
-    "stock": 12
+    "stock": 12,
+    "description": "Soft everyday tee designed for layering.",
+    "category": "clothing",
+    "subcategory": "top",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "colors": [
+      "White",
+      "Navy"
+    ],
+    "image": "https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-denim-2-white",
+        "color": "White",
+        "sizes": [
+          "XS",
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      },
+      {
+        "id": "mall-denim-2-navy",
+        "color": "Navy",
+        "sizes": [
+          "XS",
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-sneak-0",
     "storeId": "mall-sneak",
     "name": "Stride runner",
     "price": 85,
-    "stock": 6
+    "stock": 6,
+    "description": "Lightweight runner built for city movement.",
+    "category": "footwear",
+    "subcategory": "shoes",
+    "sizes": [
+      "7",
+      "8",
+      "9",
+      "10",
+      "11"
+    ],
+    "colors": [
+      "White",
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-sneak-0-white",
+        "color": "White",
+        "sizes": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11"
+        ]
+      },
+      {
+        "id": "mall-sneak-0-black",
+        "color": "Black",
+        "sizes": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-sneak-1",
     "storeId": "mall-sneak",
     "name": "Court classic",
     "price": 70,
-    "stock": 7
+    "stock": 7,
+    "description": "Classic court silhouette with cushioned comfort.",
+    "category": "footwear",
+    "subcategory": "shoes",
+    "sizes": [
+      "7",
+      "8",
+      "9",
+      "10",
+      "11"
+    ],
+    "colors": [
+      "White",
+      "Green"
+    ],
+    "image": "https://images.unsplash.com/photo-1525966222134-fcfa99b8ae77?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-sneak-1-white",
+        "color": "White",
+        "sizes": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11"
+        ]
+      },
+      {
+        "id": "mall-sneak-1-green",
+        "color": "Green",
+        "sizes": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-flora-0",
     "storeId": "mall-flora",
     "name": "Fern in pot",
     "price": 18,
-    "stock": 10
+    "stock": 10,
+    "description": "A potted fern that brings calm greenery into any room.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "Green"
+    ],
+    "image": "https://images.unsplash.com/photo-1416339306562-f3d12fefd36f?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-flora-0-green",
+        "color": "Green",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-flora-1",
     "storeId": "mall-flora",
     "name": "Seasonal bouquet",
     "price": 28,
-    "stock": 5
+    "stock": 5,
+    "description": "A seasonal bouquet arranged for gifting or display.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "Mixed"
+    ],
+    "image": "https://images.unsplash.com/photo-1526047932273-341f2a7631f9?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-flora-1-mixed",
+        "color": "Mixed",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-tech-0",
     "storeId": "mall-tech",
     "name": "Wireless earbuds",
     "price": 75,
-    "stock": 5
+    "stock": 5,
+    "description": "Compact wireless earbuds with clear sound.",
+    "category": "electronics",
+    "subcategory": "audio",
+    "sizes": [],
+    "colors": [
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-tech-0-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-tech-1",
     "storeId": "mall-tech",
     "name": "Desk lamp",
     "price": 40,
-    "stock": 9
+    "stock": 9,
+    "description": "Minimal desk lamp for focused workspaces.",
+    "category": "home_decor",
+    "subcategory": "lighting",
+    "sizes": [],
+    "colors": [
+      "Brass",
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1507473885765-e6ed057f782c?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-tech-1-brass",
+        "color": "Brass",
+        "sizes": []
+      },
+      {
+        "id": "mall-tech-1-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-couture-0",
     "storeId": "mall-couture",
     "name": "Evening gown",
     "price": 320,
-    "stock": 2
+    "stock": 2,
+    "description": "An elegant evening gown with a flowing silhouette.",
+    "category": "clothing",
+    "subcategory": "dress",
+    "sizes": [
+      "XS",
+      "S",
+      "M",
+      "L"
+    ],
+    "colors": [
+      "Black",
+      "Ruby"
+    ],
+    "image": "https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-couture-0-black",
+        "color": "Black",
+        "sizes": [
+          "XS",
+          "S",
+          "M",
+          "L"
+        ]
+      },
+      {
+        "id": "mall-couture-0-ruby",
+        "color": "Ruby",
+        "sizes": [
+          "XS",
+          "S",
+          "M",
+          "L"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-couture-1",
     "storeId": "mall-couture",
     "name": "Tailored blazer",
     "price": 180,
-    "stock": 3
+    "stock": 3,
+    "description": "Tailored blazer with sharp lines and premium finish.",
+    "category": "clothing",
+    "subcategory": "outer",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "colors": [
+      "Camel",
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-couture-1-camel",
+        "color": "Camel",
+        "sizes": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      },
+      {
+        "id": "mall-couture-1-black",
+        "color": "Black",
+        "sizes": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-bags-0",
     "storeId": "mall-bags",
     "name": "Leather tote",
     "price": 140,
-    "stock": 4
+    "stock": 4,
+    "description": "A structured leather tote for everyday carry.",
+    "category": "accessories",
+    "subcategory": "bag",
+    "sizes": [],
+    "colors": [
+      "Tan",
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-bags-0-tan",
+        "color": "Tan",
+        "sizes": []
+      },
+      {
+        "id": "mall-bags-0-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-bags-1",
     "storeId": "mall-bags",
     "name": "Card holder",
     "price": 30,
-    "stock": 15
+    "stock": 15,
+    "description": "Slim leather card holder with clean stitching.",
+    "category": "accessories",
+    "subcategory": "bag",
+    "sizes": [],
+    "colors": [
+      "Brown",
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1627123424574-724758594e93?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-bags-1-brown",
+        "color": "Brown",
+        "sizes": []
+      },
+      {
+        "id": "mall-bags-1-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-eyes-0",
     "storeId": "mall-eyes",
     "name": "Round frames",
     "price": 90,
-    "stock": 6
+    "stock": 6,
+    "description": "Round optical frames with a lightweight feel.",
+    "category": "accessories",
+    "subcategory": "eyewear",
+    "sizes": [],
+    "colors": [
+      "Gold",
+      "Tortoise"
+    ],
+    "image": "https://images.unsplash.com/photo-1574258495973-f010dfbb5371?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-eyes-0-gold",
+        "color": "Gold",
+        "sizes": []
+      },
+      {
+        "id": "mall-eyes-0-tortoise",
+        "color": "Tortoise",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-eyes-1",
     "storeId": "mall-eyes",
     "name": "Sun frames",
     "price": 80,
-    "stock": 8
+    "stock": 8,
+    "description": "Sun frames with full UV-style styling.",
+    "category": "accessories",
+    "subcategory": "eyewear",
+    "sizes": [],
+    "colors": [
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-eyes-1-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-home-0",
     "storeId": "mall-home",
     "name": "Linen throw",
     "price": 48,
-    "stock": 7
+    "stock": 7,
+    "description": "Soft linen throw for sofas and beds.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "Oatmeal",
+      "Sage"
+    ],
+    "image": "https://images.unsplash.com/photo-1522758971460-1d21eed7dc1d?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-home-0-oatmeal",
+        "color": "Oatmeal",
+        "sizes": []
+      },
+      {
+        "id": "mall-home-0-sage",
+        "color": "Sage",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-home-1",
     "storeId": "mall-home",
     "name": "Ceramic vase",
     "price": 36,
-    "stock": 6
+    "stock": 6,
+    "description": "Hand-finished ceramic vase for tabletop display.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "Cream"
+    ],
+    "image": "https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-home-1-cream",
+        "color": "Cream",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-books-0",
     "storeId": "mall-books",
     "name": "Fashion history",
     "price": 32,
-    "stock": 9
+    "stock": 9,
+    "description": "A visual history of fashion and design movements.",
+    "category": "lifestyle",
+    "subcategory": "books",
+    "sizes": [],
+    "colors": [
+      "Print"
+    ],
+    "image": "https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-books-0-print",
+        "color": "Print",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-books-1",
     "storeId": "mall-books",
     "name": "Sketchbook",
     "price": 14,
-    "stock": 20
+    "stock": 20,
+    "description": "Blank sketchbook for ideas and design drafts.",
+    "category": "lifestyle",
+    "subcategory": "books",
+    "sizes": [],
+    "colors": [
+      "Kraft"
+    ],
+    "image": "https://images.unsplash.com/photo-1544816155-12df9643f363?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-books-1-kraft",
+        "color": "Kraft",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-games-0",
     "storeId": "mall-games",
     "name": "Arcade token pack",
     "price": 10,
-    "stock": 50
+    "stock": 50,
+    "description": "Arcade token pack for in-world game stations.",
+    "category": "lifestyle",
+    "subcategory": "games",
+    "sizes": [],
+    "colors": [
+      "Neon"
+    ],
+    "image": "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-games-0-neon",
+        "color": "Neon",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-gifts-0",
     "storeId": "mall-gifts",
     "name": "Gift box",
     "price": 22,
-    "stock": 14
+    "stock": 14,
+    "description": "A wrapped gift box ready for special moments.",
+    "category": "lifestyle",
+    "subcategory": "gifts",
+    "sizes": [],
+    "colors": [
+      "Gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1512909006721-3d6018887383?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-gifts-0-gold",
+        "color": "Gold",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-gifts-1",
     "storeId": "mall-gifts",
     "name": "Scented candle",
     "price": 16,
-    "stock": 18
+    "stock": 18,
+    "description": "Scented candle with a warm calming aroma.",
+    "category": "beauty",
+    "subcategory": "fragrance",
+    "sizes": [],
+    "colors": [
+      "Amber"
+    ],
+    "image": "https://images.unsplash.com/photo-1603006905003-be475563bc59?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-gifts-1-amber",
+        "color": "Amber",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-spa-0",
     "storeId": "mall-spa",
     "name": "Facial voucher",
     "price": 70,
-    "stock": 10
+    "stock": 10,
+    "description": "Facial treatment voucher redeemable at Serene Spa.",
+    "category": "beauty",
+    "subcategory": "wellness",
+    "sizes": [],
+    "colors": [
+      "Standard"
+    ],
+    "image": "https://images.unsplash.com/photo-1570172619644-dfd03ed5d881?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-spa-0-standard",
+        "color": "Standard",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-spa-1",
     "storeId": "mall-spa",
     "name": "Massage voucher",
     "price": 95,
-    "stock": 6
+    "stock": 6,
+    "description": "Massage treatment voucher for a relaxing session.",
+    "category": "beauty",
+    "subcategory": "wellness",
+    "sizes": [],
+    "colors": [
+      "Standard"
+    ],
+    "image": "https://images.unsplash.com/photo-1544161515-4ab6ce6db874?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-spa-1-standard",
+        "color": "Standard",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-games-1",
     "storeId": "mall-games",
     "name": "Rhythm game pass",
     "price": 18,
-    "stock": 30
+    "stock": 30,
+    "description": "Retro handheld game collectible.",
+    "category": "lifestyle",
+    "subcategory": "games",
+    "sizes": [],
+    "colors": [
+      "Grey"
+    ],
+    "image": "https://images.unsplash.com/photo-1531525645387-7f14be1bdbbd?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-games-1-grey",
+        "color": "Grey",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-games-2",
     "storeId": "mall-games",
     "name": "VR racer token",
     "price": 12,
-    "stock": 40
+    "stock": 40,
+    "description": "Puzzle cube for desk play.",
+    "category": "lifestyle",
+    "subcategory": "games",
+    "sizes": [],
+    "colors": [
+      "Multi"
+    ],
+    "image": "https://images.unsplash.com/photo-1591991731833-b4807cf7ef94?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-games-2-multi",
+        "color": "Multi",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-tech-2",
     "storeId": "mall-tech",
     "name": "Portable speaker",
     "price": 55,
-    "stock": 6
+    "stock": 6,
+    "description": "Portable speaker for music anywhere.",
+    "category": "electronics",
+    "subcategory": "audio",
+    "sizes": [],
+    "colors": [
+      "Black",
+      "Silver"
+    ],
+    "image": "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-tech-2-black",
+        "color": "Black",
+        "sizes": []
+      },
+      {
+        "id": "mall-tech-2-silver",
+        "color": "Silver",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-spa-2",
     "storeId": "mall-spa",
     "name": "Aromatherapy set",
     "price": 28,
-    "stock": 12
+    "stock": 12,
+    "description": "Aromatherapy oil set for home relaxation.",
+    "category": "beauty",
+    "subcategory": "fragrance",
+    "sizes": [],
+    "colors": [
+      "Natural"
+    ],
+    "image": "https://images.unsplash.com/photo-1608571423902-eed4a5ad8108?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-spa-2-natural",
+        "color": "Natural",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-flora-2",
     "storeId": "mall-flora",
     "name": "Succulent trio",
     "price": 22,
-    "stock": 8
+    "stock": 8,
+    "description": "Ceramic planter with a minimalist silhouette.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "White"
+    ],
+    "image": "https://images.unsplash.com/photo-1485955900006-10f4d324d411?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-flora-2-white",
+        "color": "White",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-books-2",
     "storeId": "mall-books",
     "name": "City guide",
     "price": 18,
-    "stock": 12
+    "stock": 12,
+    "description": "Interior design guide for modern homes.",
+    "category": "lifestyle",
+    "subcategory": "books",
+    "sizes": [],
+    "colors": [
+      "Print"
+    ],
+    "image": "https://images.unsplash.com/photo-1512820790803-83ca734da794?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-books-2-print",
+        "color": "Print",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-home-2",
     "storeId": "mall-home",
     "name": "Scent diffuser",
     "price": 34,
-    "stock": 9
+    "stock": 9,
+    "description": "Decorative cushion with textured fabric.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "Terracotta",
+      "Cream"
+    ],
+    "image": "https://images.unsplash.com/photo-1579656381226-5fc0f0100c3b?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-home-2-terracotta",
+        "color": "Terracotta",
+        "sizes": []
+      },
+      {
+        "id": "mall-home-2-cream",
+        "color": "Cream",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-gifts-2",
     "storeId": "mall-gifts",
     "name": "Postcard set",
     "price": 8,
-    "stock": 30
+    "stock": 30,
+    "description": "Greeting card set with premium envelopes.",
+    "category": "lifestyle",
+    "subcategory": "gifts",
+    "sizes": [],
+    "colors": [
+      "Assorted"
+    ],
+    "image": "https://images.unsplash.com/photo-1607344645866-009c320b63e0?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-gifts-2-assorted",
+        "color": "Assorted",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-bags-2",
     "storeId": "mall-bags",
     "name": "Travel pouch",
     "price": 45,
-    "stock": 8
+    "stock": 8,
+    "description": "Compact crossbody bag for essentials.",
+    "category": "accessories",
+    "subcategory": "bag",
+    "sizes": [],
+    "colors": [
+      "Black",
+      "Olive"
+    ],
+    "image": "https://images.unsplash.com/photo-1548036328-c9fa89d128fa?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-bags-2-black",
+        "color": "Black",
+        "sizes": []
+      },
+      {
+        "id": "mall-bags-2-olive",
+        "color": "Olive",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-eyes-2",
     "storeId": "mall-eyes",
     "name": "Lens care kit",
     "price": 15,
-    "stock": 20
+    "stock": 20,
+    "description": "Slim metal frames with a modern look.",
+    "category": "accessories",
+    "subcategory": "eyewear",
+    "sizes": [],
+    "colors": [
+      "Silver"
+    ],
+    "image": "https://images.unsplash.com/photo-1473496169904-658ba7c44d8a?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-eyes-2-silver",
+        "color": "Silver",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-couture-2",
     "storeId": "mall-couture",
     "name": "Silk scarf",
     "price": 65,
-    "stock": 6
+    "stock": 6,
+    "description": "Silk scarf with a refined print.",
+    "category": "accessories",
+    "subcategory": "accessory",
+    "sizes": [],
+    "colors": [
+      "Ivory",
+      "Gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1601924994987-69e26d50dc26?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-couture-2-ivory",
+        "color": "Ivory",
+        "sizes": []
+      },
+      {
+        "id": "mall-couture-2-gold",
+        "color": "Gold",
+        "sizes": []
+      }
+    ]
   },
   {
     "id": "mall-denim-3",
     "storeId": "mall-denim",
     "name": "Denim tote",
     "price": 35,
-    "stock": 10
+    "stock": 10,
+    "description": "Relaxed denim shirt for everyday wear.",
+    "category": "clothing",
+    "subcategory": "top",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "colors": [
+      "Light Blue"
+    ],
+    "image": "https://images.unsplash.com/photo-1589310243389-96a5483213a8?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-denim-3-light-blue",
+        "color": "Light Blue",
+        "sizes": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      }
+    ]
   },
   {
     "id": "mall-sneak-2",
     "storeId": "mall-sneak",
     "name": "Sport socks pack",
     "price": 14,
-    "stock": 25
+    "stock": 25,
+    "description": "High-top street sneaker with bold profile.",
+    "category": "footwear",
+    "subcategory": "shoes",
+    "sizes": [
+      "7",
+      "8",
+      "9",
+      "10",
+      "11"
+    ],
+    "colors": [
+      "Black",
+      "Red"
+    ],
+    "image": "https://images.unsplash.com/photo-1529139574466-a303027c1d8b?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-sneak-2-black",
+        "color": "Black",
+        "sizes": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11"
+        ]
+      },
+      {
+        "id": "mall-sneak-2-red",
+        "color": "Red",
+        "sizes": [
+          "7",
+          "8",
+          "9",
+          "10",
+          "11"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mall-gifts-3",
+    "storeId": "mall-gifts",
+    "name": "Coffee to go",
+    "price": 6,
+    "stock": 40,
+    "description": "Sculpted desk ornament for a personal touch.",
+    "category": "lifestyle",
+    "subcategory": "gifts",
+    "sizes": [],
+    "colors": [
+      "Gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1581783342308-f792dbdd27c5?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-gifts-3-gold",
+        "color": "Gold",
+        "sizes": []
+      }
+    ]
+  },
+  {
+    "id": "mall-gifts-4",
+    "storeId": "mall-gifts",
+    "name": "Tea blend",
+    "price": 8,
+    "stock": 30,
+    "description": "Mini photo frame for cherished memories.",
+    "category": "lifestyle",
+    "subcategory": "gifts",
+    "sizes": [],
+    "colors": [
+      "Walnut"
+    ],
+    "image": "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-gifts-4-walnut",
+        "color": "Walnut",
+        "sizes": []
+      }
+    ]
+  },
+  {
+    "id": "mall-home-3",
+    "storeId": "mall-home",
+    "name": "Yoga mat",
+    "price": 28,
+    "stock": 10,
+    "description": "Soft area rug that warms a living space.",
+    "category": "home_decor",
+    "subcategory": "decor",
+    "sizes": [],
+    "colors": [
+      "Beige"
+    ],
+    "image": "https://images.unsplash.com/photo-1531835551805-16d864c8d311?w=600&q=80&auto=format&fit=crop",
+    "previewType": "batisse",
+    "destination": "batisse",
+    "variants": [
+      {
+        "id": "mall-home-3-beige",
+        "color": "Beige",
+        "sizes": []
+      }
+    ]
+  },
+  {
+    "id": "mall-tech-3",
+    "storeId": "mall-tech",
+    "name": "Phone stand",
+    "price": 12,
+    "stock": 18,
+    "description": "Smart desk clock with a clean display.",
+    "category": "electronics",
+    "subcategory": "audio",
+    "sizes": [],
+    "colors": [
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1508057198894-247b23fe5ade?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
+    "variants": [
+      {
+        "id": "mall-tech-3-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
+  },
+  {
+    "id": "mall-atelier-0",
+    "storeId": "mall-atelier",
+    "name": "Signature blazer",
+    "price": 160,
+    "stock": 3,
+    "description": "A roomy canvas weekender for travel and daily carry.",
+    "category": "accessories",
+    "subcategory": "bag",
+    "sizes": [],
+    "colors": [
+      "Olive",
+      "Sand"
+    ],
+    "image": "https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-atelier-0-olive",
+        "color": "Olive",
+        "sizes": []
+      },
+      {
+        "id": "mall-atelier-0-sand",
+        "color": "Sand",
+        "sizes": []
+      }
+    ]
+  },
+  {
+    "id": "mall-atelier-1",
+    "storeId": "mall-atelier",
+    "name": "Tailored trouser",
+    "price": 110,
+    "stock": 4,
+    "description": "Breathable linen shirt with a relaxed summer fit.",
+    "category": "clothing",
+    "subcategory": "top",
+    "sizes": [
+      "S",
+      "M",
+      "L",
+      "XL"
+    ],
+    "colors": [
+      "White",
+      "Sand"
+    ],
+    "image": "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?w=600&q=80&auto=format&fit=crop",
+    "previewType": "tryon",
+    "destination": "tryon",
+    "variants": [
+      {
+        "id": "mall-atelier-1-white",
+        "color": "White",
+        "sizes": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      },
+      {
+        "id": "mall-atelier-1-sand",
+        "color": "Sand",
+        "sizes": [
+          "S",
+          "M",
+          "L",
+          "XL"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "mall-atelier-2",
+    "storeId": "mall-atelier",
+    "name": "Silk blouse",
+    "price": 95,
+    "stock": 5,
+    "description": "A clean minimalist watch with a leather strap.",
+    "category": "accessories",
+    "subcategory": "watch",
+    "sizes": [],
+    "colors": [
+      "Brown",
+      "Black"
+    ],
+    "image": "https://images.unsplash.com/photo-1524592094714-0f0654e20314?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "avatar",
+    "variants": [
+      {
+        "id": "mall-atelier-2-brown",
+        "color": "Brown",
+        "sizes": []
+      },
+      {
+        "id": "mall-atelier-2-black",
+        "color": "Black",
+        "sizes": []
+      }
+    ]
   }
 ]

@@ -43,6 +43,14 @@ def _load_catalog() -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
             "name": str(row["name"]),
             "price": int(row["price"]),
             "stock": int(row["stock"]),
+            "description": str(row.get("description") or ""),
+            "category": str(row.get("category") or ""),
+            "subcategory": str(row.get("subcategory") or ""),
+            "image": str(row.get("image") or ""),
+            "destination": str(row.get("destination") or "inventory"),
+            "previewType": str(row.get("previewType") or ""),
+            "colors": [str(c) for c in (row.get("colors") or []) if isinstance(c, str)],
+            "sizes": [str(s) for s in (row.get("sizes") or []) if isinstance(s, str)],
         }
         if not product["id"] or product["price"] < 1 or product["stock"] < 1:
             raise RuntimeError(f"Invalid mall product: {product!r}")

@@ -46,24 +46,24 @@ export interface MallStore {
 }
 
 export const MALL_STORES: MallStore[] = [
-  { id: 'mall-tryon', label: 'TryOn Fitting Rooms', floor: 0, side: 'east', row: 1, kind: 'station', station: 'fitting-room', color: 0x3a2f24, accent: BRAND.tryon, tagline: 'Fit on your avatar' },
-  { id: 'mall-denim', label: 'Indigo & Thread', floor: 0, side: 'east', row: 0, kind: 'shop', station: null, color: 0x24324a, accent: 0x60a5fa, tagline: 'Browse & buy' },
-  { id: 'mall-sneak', label: 'Stride Footwear', floor: 0, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2a2f3a, accent: 0x34d399, tagline: 'Browse & buy' },
-  { id: 'mall-flora', label: 'Bloom & Vine', floor: 0, side: 'west', row: 1, kind: 'shop', station: null, color: 0x23362c, accent: 0x86efac, tagline: 'Browse & buy' },
-  { id: 'mall-tech', label: 'Lumen Tech Lounge', floor: 0, side: 'west', row: 2, kind: 'shop', station: null, color: 0x222a3a, accent: 0x38bdf8, tagline: 'Browse & buy' },
-  { id: 'mall-atelier', label: 'The Atelier', floor: 1, side: 'west', row: 1, kind: 'shop', station: null, color: 0x233a33, accent: BRAND.gold, tagline: 'Browse & buy' },
-  { id: 'mall-couture', label: 'Maison Couture', floor: 1, side: 'west', row: 0, kind: 'shop', station: null, color: 0x33262f, accent: 0xfb7185, tagline: 'Browse & buy' },
-  { id: 'mall-bags', label: 'Atelier Leather', floor: 1, side: 'east', row: 0, kind: 'shop', station: null, color: 0x3a2d22, accent: 0xf59e0b, tagline: 'Browse & buy' },
-  { id: 'mall-eyes', label: 'Clarity Eyewear', floor: 1, side: 'east', row: 1, kind: 'shop', station: null, color: 0x262a3b, accent: 0xa5b4fc, tagline: 'Browse & buy' },
-  { id: 'mall-velaris', label: 'VELARIS Boutique', floor: 2, side: 'east', row: 1, kind: 'station', station: 'display case', color: 0x2e2840, accent: BRAND.velaris, tagline: 'Luxury jewellery' },
-  { id: 'mall-home', label: 'Hearth & Home', floor: 2, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2f2b26, accent: 0xfcd34d, tagline: 'Browse & buy' },
-  { id: 'mall-books', label: 'Folio Books', floor: 2, side: 'west', row: 1, kind: 'shop', station: null, color: 0x2a2a32, accent: 0x93c5fd, tagline: 'Browse & buy' },
-  { id: 'mall-games', label: 'Arcade Orbit', floor: 2, side: 'west', row: 2, kind: 'shop', station: null, color: 0x2a2540, accent: 0xc084fc, tagline: 'Play & buy tokens' },
-  { id: 'mall-gifts', label: 'Keepsake Gifts', floor: 2, side: 'east', row: 0, kind: 'shop', station: null, color: 0x352a2a, accent: 0xfda4af, tagline: 'Browse & buy' },
-  { id: 'mall-spa', label: 'Serene Spa', floor: 2, side: 'east', row: 2, kind: 'shop', station: null, color: 0x243538, accent: 0x5eead4, tagline: 'Book a treatment' },
-  { id: 'mall-jewels', label: 'Gem & Stone', floor: 1, side: 'east', row: 2, kind: 'station', station: 'display case', color: 0x3a2d2a, accent: 0xa5d6a7, tagline: 'Explore gems' },
-  { id: 'mall-atrium', label: 'Atrium Gallery', floor: 1, side: 'west', row: 2, kind: 'station', station: 'workbench', color: 0x273538, accent: 0x6fd3b1, tagline: 'Crafting station' },
-  { id: 'mall-music', label: 'Rhythm & Reed', floor: 0, side: 'east', row: 2, kind: 'station', station: 'workbench', color: 0x252a3d, accent: 0xf6e05e, tagline: 'Music workshop' },
+  { id: 'mall-tryon', label: 'TryOn Fitting Rooms', floor: 0, side: 'east', row: 1, kind: 'station', station: 'fitting-room', color: 0x3a2f24, accent: BRAND.tryon, tagline: 'Fit before you buy' },
+  { id: 'mall-denim', label: 'Indigo & Thread', floor: 0, side: 'east', row: 0, kind: 'shop', station: null, color: 0x24324a, accent: 0x60a5fa, tagline: 'Denim & everyday wear' },
+  { id: 'mall-sneak', label: 'Stride Footwear', floor: 0, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2a2f3a, accent: 0x34d399, tagline: 'Sneakers & street footwear' },
+  { id: 'mall-flora', label: 'Bloom & Vine', floor: 0, side: 'west', row: 1, kind: 'shop', station: null, color: 0x23362c, accent: 0x86efac, tagline: 'Home greenery & decor' },
+  { id: 'mall-tech', label: 'Lumen Tech Lounge', floor: 0, side: 'west', row: 2, kind: 'shop', station: null, color: 0x222a3a, accent: 0x38bdf8, tagline: 'Electronics & audio' },
+  { id: 'mall-atelier', label: 'The Atelier', floor: 1, side: 'west', row: 1, kind: 'shop', station: null, color: 0x233a33, accent: BRAND.gold, tagline: 'Curated fashion & lifestyle' },
+  { id: 'mall-couture', label: 'Maison Couture', floor: 1, side: 'west', row: 0, kind: 'shop', station: null, color: 0x33262f, accent: 0xfb7185, tagline: 'Fashion & occasion wear' },
+  { id: 'mall-bags', label: 'Atelier Leather', floor: 1, side: 'east', row: 0, kind: 'shop', station: null, color: 0x3a2d22, accent: 0xf59e0b, tagline: 'Bags & accessories' },
+  { id: 'mall-eyes', label: 'Clarity Eyewear', floor: 1, side: 'east', row: 1, kind: 'shop', station: null, color: 0x262a3b, accent: 0xa5b4fc, tagline: 'Eyewear & accessories' },
+  { id: 'mall-velaris', label: 'VELARIS Boutique', floor: 2, side: 'east', row: 1, kind: 'station', station: 'display case', color: 0x2e2840, accent: BRAND.velaris, tagline: 'Jewellery design & preview' },
+  { id: 'mall-home', label: 'Hearth & Home', floor: 2, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2f2b26, accent: 0xfcd34d, tagline: 'Furniture & home decor' },
+  { id: 'mall-books', label: 'Folio Books', floor: 2, side: 'west', row: 1, kind: 'shop', station: null, color: 0x2a2a32, accent: 0x93c5fd, tagline: 'Books & design reads' },
+  { id: 'mall-games', label: 'Arcade Orbit', floor: 2, side: 'west', row: 2, kind: 'shop', station: null, color: 0x2a2540, accent: 0xc084fc, tagline: 'Games & collectibles' },
+  { id: 'mall-gifts', label: 'Keepsake Gifts', floor: 2, side: 'east', row: 0, kind: 'shop', station: null, color: 0x352a2a, accent: 0xfda4af, tagline: 'Gifts & keepsakes' },
+  { id: 'mall-spa', label: 'Serene Spa', floor: 2, side: 'east', row: 2, kind: 'shop', station: null, color: 0x243538, accent: 0x5eead4, tagline: 'Beauty & wellness' },
+  { id: 'mall-jewels', label: 'Gem & Stone', floor: 1, side: 'east', row: 2, kind: 'station', station: 'display case', color: 0x3a2d2a, accent: 0xa5d6a7, tagline: 'Jewellery showcase' },
+  { id: 'mall-atrium', label: 'Atrium Gallery', floor: 1, side: 'west', row: 2, kind: 'station', station: 'workbench', color: 0x273538, accent: 0x6fd3b1, tagline: 'Crafting & exhibits' },
+  { id: 'mall-music', label: 'Rhythm & Reed', floor: 0, side: 'east', row: 2, kind: 'station', station: 'workbench', color: 0x252a3d, accent: 0xf6e05e, tagline: 'Music & sound' },
 ]
 
 export interface MallShopfront {
@@ -393,21 +393,21 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
     }
     box(0.4, 2.2, r.z1 - r.z0 - 1.2, tint, sx * (hw - 0.4), y0 + 1.2, midZ)
     box(0.42, 0.08, r.z1 - r.z0 - 1.2, accent, sx * (hw - 0.4), y0 + 2.4, midZ, group, false)
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 32), mat(new THREE.MeshBasicMaterial({ color: st.accent, transparent: true, opacity: st.kind === 'station' ? 0.75 : 0.35, side: THREE.DoubleSide })))
+    halo.rotation.x = -Math.PI / 2
+    halo.position.set(fx + sx * -1.4, y0 + 0.13, midZ)
+    group.add(halo)
+    geometries.push(halo.geometry)
     if (st.kind === 'station') {
-      const halo = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.15, 32), mat(new THREE.MeshBasicMaterial({ color: st.accent, transparent: true, opacity: 0.75, side: THREE.DoubleSide })))
-      halo.rotation.x = -Math.PI / 2
-      halo.position.set(fx + sx * -1.4, y0 + 0.13, midZ)
-      group.add(halo)
-      geometries.push(halo.geometry)
       // Venue position is expressed in world coordinates for nearestVenue.
       venues.push({
         id: st.id as DistrictVenue['id'], label: st.label, station: st.station,
         position: { x: cx + sx * 14.2, z: cz + midZ }, color: st.color, accent: st.accent,
         y: y0, floor: st.floor,
       })
-    } else {
-      shopfronts.push({ id: st.id, label: st.label, accent: st.accent, position: { x: cx + sx * 14.2, z: cz + midZ }, y: y0, floor: st.floor })
     }
+    // Every storefront is interactable: station shops open workspaces, goods shops open the product catalogue.
+    shopfronts.push({ id: st.id, label: st.label, accent: st.accent, position: { x: cx + sx * 14.2, z: cz + midZ }, y: y0, floor: st.floor })
   }
   MALL_STORES.forEach(addStore)
 

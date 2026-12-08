@@ -805,9 +805,16 @@ export function ThreeViewer(props: ThreeViewerProps) {
       if (npcLayerRef.current) {
         let remaining = npcDelta
         let offset = 0
+        const cruiser = live.current.ridingCruiser
+          ? [{ ax: player.position.x, az: player.position.z, bx: player.position.x, bz: player.position.z, r: 0.9, kind: 'vehicle' as const }]
+          : []
+        const dynamic = [
+          ...cruiser,
+          { ax: player.position.x, az: player.position.z, bx: player.position.x, bz: player.position.z, r: PLAYER_RADIUS },
+        ]
         while (remaining > 1e-4) {
           const chunk = Math.min(remaining, 1 / 60)
-          npcLayerRef.current.update(chunk, npcElapsed - remaining + offset + chunk)
+          npcLayerRef.current.update(chunk, npcElapsed - remaining + offset + chunk, dynamic)
           remaining -= chunk
           offset += chunk
         }

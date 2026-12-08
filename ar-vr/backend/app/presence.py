@@ -25,9 +25,9 @@ MAX_POSITION_Y = 200.0
 MAX_YAW = math.pi * 4
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
 EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
-MAX_PLAYERS = 128
-# Public/shared spaces. Home scopes are handled separately via visit sessions (not broadcast here).
-ALLOWED_SCOPES = frozenset({"mall", "neighbourhood", "plaza", "district"})
+MAX_PLAYERS = 64
+# Only public spaces are shared today. Private homes never enter a presence scope.
+ALLOWED_SCOPES = frozenset({"mall"})
 
 
 def _finite(value: Any) -> Optional[float]:

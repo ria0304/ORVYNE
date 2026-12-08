@@ -76,7 +76,7 @@ import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
 import { MallChat } from '../components/MallChat'
-import { nearestShopfront, type MallShopfront } from '../lib/mall'
+import { nearestShopfront, type MallShopfront, MALL_STORES } from '../lib/mall'
 import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems } from '../lib/mallApi'
@@ -591,7 +591,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [mode, homeDrawerOpen, homeConfig])
   const [mallLevel, setMallLevel] = useState<number | null>(null)
-  // Presence is limited to the public mall; private homes never publish a position.
+  // Presence in public mall only. Private homes never publish position.
   const {
     players: remotePlayers, messages: socialMessages, connected: presenceConnected,
     sendChat, sendEmote,
@@ -599,6 +599,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     playerRef,
     avatar: presenceAvatar,
     roomId: currentRoom,
+    scope: 'mall',
     enabled: mallLevel !== null,
   })
   const lastSocialIdRef = useRef<string | null>(null)
@@ -2128,6 +2129,20 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       interactWithFurniture(closest.item)
       return
     }
+    const shopHit = nearestShopfront(position, mallShops, 5.2)
+    if (shopHit) {
+      const store = MALL_STORES.find(s => s.id === shopHit.shop.id)
+      if (store && store.kind === 'station' && store.station) {
+        recordJourney({ type: 'station-opened', station: store.station })
+        hud.openStation(store.station)
+        playChime('interact', lunaState.voiceMuted)
+        toast(`Entered ${store.label}`)
+      } else {
+        setActiveShopId(shopHit.shop.id)
+        playChime('interact', lunaState.voiceMuted)
+      }
+      return
+    }
     const venueHit = nearestVenue(position, districtVenues, 5.2)
     if (venueHit) {
       void api('/api/commissions/venue-visit', {
@@ -2145,12 +2160,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const nearbyNpc = nearestNpc(position, npcPresences, 2.4)
     if (nearbyNpc) {
       void talkToNpc(nearbyNpc.npc_id)
-      playChime('interact', lunaState.voiceMuted)
-      return
-    }
-    const shopHit = nearestShopfront(position, mallShops, 5.2)
-    if (shopHit) {
-      setActiveShopId(shopHit.shop.id)
       playChime('interact', lunaState.voiceMuted)
       return
     }
@@ -2886,6 +2895,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 walletStatus={mallWalletStatus}
                 walletError={mallWalletError}
                 onRetryWallet={retryMallWallet}
+                onPreviewProduct={product => {
+                  if (product.previewType === 'tryon' || product.destination === 'tryon') {
+                    setActiveShopId(null)
+                    hud.openStation('fitting-room')
+                    toast(`Preview ${product.name} in TryOn. After purchase it appears in your wardrobe.`)
+                  } else if (product.previewType === 'avatar') {
+                    toast(`${product.name} can be worn from your avatar after purchase.`)
+                  }
+                }}
               />
             )}
             {hud.activeStation && (

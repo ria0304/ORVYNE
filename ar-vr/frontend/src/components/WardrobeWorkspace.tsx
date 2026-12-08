@@ -109,13 +109,13 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
       )}
 
       {!loading && !error && items?.length === 0 && (
-        <p style={messageStyle}>No garments in WYA yet. Add items in WYA, then retry the browse.</p>
+        <p style={messageStyle}>Your home wardrobe is empty. Add garments in WYA or buy clothing in the mall, then return home to wear it.</p>
       )}
 
       {!loading && !error && !!items?.length && (
         <>
           <p style={{ ...messageStyle, color: 'var(--ory-muted)' }}>
-            {items.length} garment{items.length === 1 ? '' : 's'} from WYA · select one to show it in the wardrobe
+            {items.length} garment{items.length === 1 ? '' : 's'} in your personal wardrobe (WYA) · select one to preview or wear
           </p>
           {showAvatar && (
             <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="wya-avatar-fit" data-fit-status={fitting.status}>

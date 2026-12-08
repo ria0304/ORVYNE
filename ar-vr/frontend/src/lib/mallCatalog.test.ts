@@ -7,6 +7,9 @@ describe('mall catalogue', () => {
     for (const s of MALL_STORES) expect(sellsGoods(s.id)).toBe(s.kind === 'shop')
     expect(new Set(MALL_PRODUCTS.map(p => p.id)).size).toBe(MALL_PRODUCTS.length)
     expect(MALL_PRODUCTS.every(p => p.price > 0 && p.stock > 0)).toBe(true)
+    expect(MALL_PRODUCTS.every(p => typeof p.name === 'string' && typeof p.description === 'string' && typeof p.image === 'string')).toBe(true)
+    const storeIds = new Set(MALL_STORES.filter(s=>s.kind==='shop').map(s=>s.id))
+    expect(MALL_PRODUCTS.every(p => storeIds.has(p.storeId))).toBe(true)
   })
   it('fails closed at zero credits until the server wallet arrives', () => {
     expect(initialMallState().credits).toBe(0)

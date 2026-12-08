@@ -19,7 +19,7 @@ import re
 import time
 import uuid
 import jwt  # PyJWT for token validation
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, Generator
 from urllib.parse import quote, urlparse
 import httpx
@@ -902,6 +902,555 @@ def toggle_window(room_id: str, auth_user_id: str = Depends(get_current_user)) -
     return _mutate_world_map(auth_user_id, "window_states", room_id, "toggle")
 
 
+# ── Social: profiles, friends, blocks, notifications, home visits ─────────────
+
+@app.get("/api/social/me/profile", tags=["social"], summary="Get my social profile")
+def social_my_profile(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        prof = _profile_row(db, auth_user_id)
+        acc = db.query(database.Account).filter_by(id=auth_user_id).first()
+        payload = _account_public(db, auth_user_id) or {"user_id": auth_user_id}
+        payload["username"] = (acc.username if acc else "") or ""
+        payload["email"] = (acc.email if acc else None)
+        payload["profile"] = {
+            "display_name": prof.display_name,
+            "bio": prof.bio,
+            "status": prof.status,
+            "profile_photo_url": prof.profile_photo_url,
+            "is_online_visible": prof.is_online_visible,
+            "allow_friend_requests": prof.allow_friend_requests,
+            "allow_invites": prof.allow_invites,
+            "show_in_discovery": prof.show_in_discovery,
+            "home_visit_policy": prof.home_visit_policy,
+            "interests": prof.interests or [],
+        }
+        return payload
+    finally:
+        db.close()
+
+
+@app.put("/api/social/me/profile", tags=["social"], summary="Update my social profile")
+def social_update_profile(body: ProfileUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        prof = _profile_row(db, auth_user_id)
+        if body.display_name is not None:
+            prof.display_name = body.display_name.strip()[:80]
+        if body.bio is not None:
+            prof.bio = body.bio.strip()[:500]
+        if body.status is not None:
+            prof.status = body.status.strip()[:160]
+        if body.profile_photo_url is not None:
+            prof.profile_photo_url = body.profile_photo_url.strip()[:4000] or None
+        if body.is_online_visible is not None:
+            prof.is_online_visible = body.is_online_visible
+        if body.allow_friend_requests is not None:
+            prof.allow_friend_requests = body.allow_friend_requests
+        if body.allow_invites is not None:
+            prof.allow_invites = body.allow_invites
+        if body.show_in_discovery is not None:
+            prof.show_in_discovery = body.show_in_discovery
+        if body.home_visit_policy is not None:
+            prof.home_visit_policy = body.home_visit_policy
+        if body.interests is not None:
+            prof.interests = [str(i).strip()[:40] for i in body.interests if str(i).strip()][:30]
+        db.commit()
+        return {"success": True}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to update profile: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/social/users/search", tags=["social"], summary="Search users by username or display name")
+def social_search_users(q: str = Query(..., min_length=1, max_length=64), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        term = q.strip().lower()
+        if not term:
+            return {"users": []}
+        # Search by username
+        accs = db.query(database.Account).filter(database.Account.is_active == True).all()
+        results = []
+        for acc in accs:
+            if acc.id == auth_user_id:
+                continue
+            uname = (acc.username or "").lower()
+            prof = db.query(database.UserProfile).filter_by(user_id=acc.id).first()
+            dname = (prof.display_name if prof and prof.display_name else (acc.full_name or "")).lower()
+            if term in uname or term in dname:
+                if _is_blocked(db, auth_user_id, acc.id):
+                    continue
+                if prof and not prof.show_in_discovery:
+                    continue
+                pub = _account_public(db, acc.id)
+                if pub:
+                    results.append(pub)
+            if len(results) >= 20:
+                break
+        return {"users": results}
+    finally:
+        db.close()
+
+
+@app.get("/api/social/users/{user_id}", tags=["social"], summary="Public profile by user id")
+def social_get_user(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        if _is_blocked(db, auth_user_id, user_id):
+            raise HTTPException(status_code=404, detail="User not found")
+        pub = _account_public(db, user_id)
+        if not pub:
+            raise HTTPException(status_code=404, detail="User not found")
+        pub["is_friend"] = _are_friends(db, auth_user_id, user_id)
+        # friendship status
+        fr = db.query(database.FriendRequest).filter(
+            ((database.FriendRequest.sender_id == auth_user_id) & (database.FriendRequest.receiver_id == user_id)) |
+            ((database.FriendRequest.sender_id == user_id) & (database.FriendRequest.receiver_id == auth_user_id))
+        ).order_by(database.FriendRequest.id.desc()).first()
+        pub["friend_request_status"] = fr.status if fr else None
+        pub["friend_request_direction"] = ("outgoing" if fr and fr.sender_id == auth_user_id else "incoming") if fr else None
+        return pub
+    finally:
+        db.close()
+
+
+@app.get("/api/social/friends", tags=["social"], summary="List my friends")
+def social_list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.Friendship).filter(
+            (database.Friendship.user_a_id == auth_user_id) | (database.Friendship.user_b_id == auth_user_id)
+        ).all()
+        friends = []
+        for r in rows:
+            other = r.user_b_id if r.user_a_id == auth_user_id else r.user_a_id
+            pub = _account_public(db, other)
+            if pub:
+                pub["friendship_id"] = r.id
+                friends.append(pub)
+        return {"friends": friends}
+    finally:
+        db.close()
+
+
+@app.post("/api/social/friend-requests", tags=["social"], summary="Send a friend request")
+def social_send_friend_request(body: FriendRequestCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        target_id = (body.user_id or "").strip()
+        if not target_id and body.username:
+            acc = db.query(database.Account).filter(database.Account.username == _norm_username(body.username)).first()
+            target_id = acc.id if acc else ""
+        if not target_id:
+            raise HTTPException(status_code=404, detail="User not found")
+        if target_id == auth_user_id:
+            raise HTTPException(status_code=422, detail="Cannot friend yourself")
+        if _is_blocked(db, auth_user_id, target_id):
+            raise HTTPException(status_code=403, detail="Cannot send request due to block")
+        target_acc = db.query(database.Account).filter_by(id=target_id, is_active=True).first()
+        if not target_acc:
+            raise HTTPException(status_code=404, detail="User not found")
+        tprof = db.query(database.UserProfile).filter_by(user_id=target_id).first()
+        if tprof and not tprof.allow_friend_requests:
+            raise HTTPException(status_code=403, detail="User does not accept friend requests")
+        if _are_friends(db, auth_user_id, target_id):
+            raise HTTPException(status_code=409, detail="Already friends")
+        # existing request?
+        existing = db.query(database.FriendRequest).filter(
+            ((database.FriendRequest.sender_id == auth_user_id) & (database.FriendRequest.receiver_id == target_id)) |
+            ((database.FriendRequest.sender_id == target_id) & (database.FriendRequest.receiver_id == auth_user_id))
+        ).order_by(database.FriendRequest.id.desc()).first()
+        if existing and existing.status == "pending":
+            raise HTTPException(status_code=409, detail="Friend request already pending")
+        fr = database.FriendRequest(sender_id=auth_user_id, receiver_id=target_id, status="pending", message=(body.message or "")[:240])
+        db.add(fr)
+        db.flush()
+        _create_notification(db, target_id, "friend_request", "New friend request", body.message or "", {"request_id": fr.id, "sender_id": auth_user_id})
+        db.commit()
+        return {"success": True, "request_id": fr.id, "status": "pending"}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to send request: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/social/friend-requests", tags=["social"], summary="List friend requests (incoming/outgoing)")
+def social_list_friend_requests(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        incoming = db.query(database.FriendRequest).filter_by(receiver_id=auth_user_id, status="pending").order_by(database.FriendRequest.id.desc()).all()
+        outgoing = db.query(database.FriendRequest).filter_by(sender_id=auth_user_id, status="pending").order_by(database.FriendRequest.id.desc()).all()
+        def pack(fr):
+            other_id = fr.sender_id if fr.receiver_id == auth_user_id else fr.receiver_id
+            pub = _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id}
+            return {"id": fr.id, "sender_id": fr.sender_id, "receiver_id": fr.receiver_id, "message": fr.message, "created_at": fr.created_at.isoformat() if fr.created_at else None, "user": pub}
+        return {"incoming": [pack(fr) for fr in incoming], "outgoing": [pack(fr) for fr in outgoing]}
+    finally:
+        db.close()
+
+
+@app.post("/api/social/friend-requests/accept", tags=["social"], summary="Accept a friend request")
+def social_accept_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        fr = db.query(database.FriendRequest).filter_by(id=body.request_id, receiver_id=auth_user_id, status="pending").first()
+        if not fr:
+            raise HTTPException(status_code=404, detail="Friend request not found")
+        if _is_blocked(db, auth_user_id, fr.sender_id):
+            raise HTTPException(status_code=403, detail="Blocked")
+        fr.status = "accepted"
+        ua, ub = (fr.sender_id, fr.receiver_id) if fr.sender_id < fr.receiver_id else (fr.receiver_id, fr.sender_id)
+        exists = db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first()
+        if not exists:
+            db.add(database.Friendship(user_a_id=ua, user_b_id=ub))
+        _create_notification(db, fr.sender_id, "friend_request_accepted", "Friend request accepted", "", {"user_id": auth_user_id})
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to accept: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/social/friend-requests/decline", tags=["social"], summary="Decline a friend request")
+def social_decline_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        fr = db.query(database.FriendRequest).filter_by(id=body.request_id, receiver_id=auth_user_id, status="pending").first()
+        if not fr:
+            raise HTTPException(status_code=404, detail="Friend request not found")
+        fr.status = "declined"
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.post("/api/social/friend-requests/cancel", tags=["social"], summary="Cancel an outgoing friend request")
+def social_cancel_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        fr = db.query(database.FriendRequest).filter_by(id=body.request_id, sender_id=auth_user_id, status="pending").first()
+        if not fr:
+            raise HTTPException(status_code=404, detail="Friend request not found")
+        fr.status = "cancelled"
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.delete("/api/social/friends/{user_id}", tags=["social"], summary="Remove a friend")
+def social_remove_friend(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        ua, ub = (auth_user_id, user_id) if auth_user_id < user_id else (user_id, auth_user_id)
+        frd = db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first()
+        if not frd:
+            raise HTTPException(status_code=404, detail="Friendship not found")
+        db.delete(frd)
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.post("/api/social/block", tags=["social"], summary="Block a user")
+def social_block_user(body: BlockUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if body.user_id == auth_user_id:
+        raise HTTPException(status_code=422, detail="Cannot block yourself")
+    db = database.get_db_session()
+    try:
+        exists = db.query(database.UserBlock).filter_by(blocker_id=auth_user_id, blocked_id=body.user_id).first()
+        if not exists:
+            db.add(database.UserBlock(blocker_id=auth_user_id, blocked_id=body.user_id))
+        # remove friendship if any
+        ua, ub = (auth_user_id, body.user_id) if auth_user_id < body.user_id else (body.user_id, auth_user_id)
+        frd = db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first()
+        if frd:
+            db.delete(frd)
+        db.commit()
+        return {"success": True}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to block: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/social/unblock", tags=["social"], summary="Unblock a user")
+def social_unblock_user(body: BlockUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.UserBlock).filter_by(blocker_id=auth_user_id, blocked_id=body.user_id).first()
+        if row:
+            db.delete(row)
+            db.commit()
+        return {"success": True}
+    finally:
+        db.close()
+
+
+@app.get("/api/social/blocks", tags=["social"], summary="List blocked users")
+def social_list_blocks(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.UserBlock).filter_by(blocker_id=auth_user_id).all()
+        users = []
+        for r in rows:
+            pub = _account_public(db, r.blocked_id)
+            if pub:
+                users.append(pub)
+        return {"blocked": users}
+    finally:
+        db.close()
+
+
+@app.get("/api/social/notifications", tags=["social"], summary="List notifications")
+def social_list_notifications(unread_only: bool = False, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        q = db.query(database.Notification).filter_by(user_id=auth_user_id)
+        if unread_only:
+            q = q.filter(database.Notification.read_at == None)  # noqa: E711
+        rows = q.order_by(database.Notification.id.desc()).limit(100).all()
+        return {"notifications": [{
+            "id": r.id, "kind": r.kind, "title": r.title, "body": r.body, "payload": r.payload or {},
+            "read_at": r.read_at.isoformat() if r.read_at else None, "created_at": r.created_at.isoformat() if r.created_at else None
+        } for r in rows]}
+    finally:
+        db.close()
+
+
+@app.post("/api/social/notifications/{nid}/read", tags=["social"], summary="Mark notification read")
+def social_mark_notification_read(nid: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.Notification).filter_by(id=nid, user_id=auth_user_id).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Notification not found")
+        if not row.read_at:
+            row.read_at = datetime.now(timezone.utc)
+            db.commit()
+        return {"success": True}
+    finally:
+        db.close()
+
+
+# ── Home visit invites/sessions ───────────────────────────────────────────
+
+@app.post("/api/social/home-invites", tags=["social"], summary="Invite a friend to my home")
+def social_create_home_invite(body: InviteCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        if body.invitee_user_id == auth_user_id:
+            raise HTTPException(status_code=422, detail="Cannot invite yourself")
+        if _is_blocked(db, auth_user_id, body.invitee_user_id):
+            raise HTTPException(status_code=403, detail="Blocked")
+        if not _are_friends(db, auth_user_id, body.invitee_user_id):
+            raise HTTPException(status_code=403, detail="Only friends can be invited (or adjust home policy)")
+        invitee_acc = db.query(database.Account).filter_by(id=body.invitee_user_id, is_active=True).first()
+        if not invitee_acc:
+            raise HTTPException(status_code=404, detail="User not found")
+        prof = _profile_row(db, auth_user_id)
+        if not prof.allow_invites:
+            raise HTTPException(status_code=403, detail="Invites are disabled for your account")
+        expires = datetime.now(timezone.utc) + timedelta(minutes=body.expires_in_minutes)
+        inv = database.HomeVisitInvite(
+            invite_id=uuid.uuid4().hex,
+            host_user_id=auth_user_id,
+            invitee_user_id=body.invitee_user_id,
+            status="pending",
+            expires_at=expires,
+        )
+        db.add(inv)
+        db.flush()
+        _create_notification(db, body.invitee_user_id, "home_invite", "Home visit invite", "A friend invited you to visit their home.", {"invite_id": inv.invite_id, "host_user_id": auth_user_id})
+        db.commit()
+        return {"success": True, "invite_id": inv.invite_id, "expires_at": expires.isoformat()}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to create invite: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/social/home-invites", tags=["social"], summary="List home invites (incoming/outgoing)")
+def social_list_home_invites(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        incoming = db.query(database.HomeVisitInvite).filter_by(invitee_user_id=auth_user_id).order_by(database.HomeVisitInvite.id.desc()).limit(50).all()
+        outgoing = db.query(database.HomeVisitInvite).filter_by(host_user_id=auth_user_id).order_by(database.HomeVisitInvite.id.desc()).limit(50).all()
+        def pack(inv):
+            other_id = inv.host_user_id if inv.invitee_user_id == auth_user_id else inv.invitee_user_id
+            pub = _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id}
+            return {
+                "invite_id": inv.invite_id, "host_user_id": inv.host_user_id, "invitee_user_id": inv.invitee_user_id,
+                "status": inv.status, "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
+                "created_at": inv.created_at.isoformat() if inv.created_at else None, "user": pub,
+            }
+        return {"incoming": [pack(i) for i in incoming], "outgoing": [pack(i) for i in outgoing]}
+    finally:
+        db.close()
+
+
+@app.post("/api/social/home-invites/accept", tags=["social"], summary="Accept a home visit invite and start a session")
+def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, invitee_user_id=auth_user_id, status="pending").first()
+        if not inv:
+            raise HTTPException(status_code=404, detail="Invite not found")
+        if inv.expires_at and inv.expires_at < datetime.now(timezone.utc):
+            inv.status = "expired"
+            db.commit()
+            raise HTTPException(status_code=410, detail="Invite expired")
+        inv.status = "accepted"
+        session = database.HomeVisitSession(
+            session_id=uuid.uuid4().hex,
+            invite_id=inv.invite_id,
+            host_user_id=inv.host_user_id,
+            visitor_user_id=auth_user_id,
+            status="active",
+        )
+        db.add(session)
+        _create_notification(db, inv.host_user_id, "home_invite_accepted", "Home invite accepted", "", {"invite_id": inv.invite_id, "visitor_id": auth_user_id, "session_id": session.session_id})
+        db.commit()
+        return {"success": True, "session_id": session.session_id, "host_user_id": inv.host_user_id}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to accept invite: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/social/home-invites/decline", tags=["social"], summary="Decline a home visit invite")
+def social_decline_home_invite(body: InviteActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, invitee_user_id=auth_user_id, status="pending").first()
+        if not inv:
+            raise HTTPException(status_code=404, detail="Invite not found")
+        inv.status = "declined"
+        _create_notification(db, inv.host_user_id, "home_invite_declined", "Home invite declined", "", {"invite_id": inv.invite_id})
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.post("/api/social/home-invites/cancel", tags=["social"], summary="Cancel an outgoing home invite")
+def social_cancel_home_invite(body: InviteActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, host_user_id=auth_user_id, status="pending").first()
+        if not inv:
+            raise HTTPException(status_code=404, detail="Invite not found")
+        inv.status = "cancelled"
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.get("/api/social/home-visits/active", tags=["social"], summary="List active home visit sessions involving me")
+def social_active_home_visits(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.HomeVisitSession).filter(
+            database.HomeVisitSession.status == "active",
+            (database.HomeVisitSession.host_user_id == auth_user_id) | (database.HomeVisitSession.visitor_user_id == auth_user_id),
+        ).order_by(database.HomeVisitSession.id.desc()).limit(50).all()
+        out = []
+        for r in rows:
+            other_id = r.visitor_user_id if r.host_user_id == auth_user_id else r.host_user_id
+            out.append({
+                "session_id": r.session_id, "invite_id": r.invite_id,
+                "host_user_id": r.host_user_id, "visitor_user_id": r.visitor_user_id,
+                "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
+                "other_user": _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id},
+            })
+        return {"sessions": out}
+    finally:
+        db.close()
+
+
+@app.post("/api/social/home-visits/revoke", tags=["social"], summary="Revoke/end a home visit session (host or visitor)")
+def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        sess = db.query(database.HomeVisitSession).filter_by(session_id=body.session_id).first()
+        if not sess or sess.status != "active":
+            raise HTTPException(status_code=404, detail="Active session not found")
+        if sess.host_user_id != auth_user_id and sess.visitor_user_id != auth_user_id:
+            raise HTTPException(status_code=403, detail="Not allowed")
+        sess.status = "revoked"
+        sess.ended_at = datetime.now(timezone.utc)
+        if sess.host_user_id == auth_user_id:
+            _create_notification(db, sess.visitor_user_id, "home_visit_revoked", "Home visit ended", "The host ended the visit.", {"session_id": sess.session_id})
+        else:
+            _create_notification(db, sess.host_user_id, "home_visit_ended", "Visitor left", "The visitor ended the visit.", {"session_id": sess.session_id})
+        db.commit()
+        return {"success": True}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.get("/api/social/home-access/{host_user_id}", tags=["social"], summary="Check if I can access a host's home")
+def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        if _is_blocked(db, auth_user_id, host_user_id):
+            return {"allowed": False, "reason": "blocked"}
+        # check accepted invite with active session?
+        has_active = db.query(database.HomeVisitSession).filter(
+            database.HomeVisitSession.host_user_id == host_user_id,
+            database.HomeVisitSession.visitor_user_id == auth_user_id,
+            database.HomeVisitSession.status == "active",
+        ).first() is not None
+        allowed = _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active)
+        prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+        policy = (prof.home_visit_policy if prof else "friends") or "friends"
+        return {"allowed": allowed, "policy": policy, "has_active_session": has_active}
+    finally:
+        db.close()
+
+
 # ── WYA — Wardrobe integration ────────────────────────────────────────────────
 
 async def _wya_call(user_id: str, fn):
@@ -916,11 +1465,47 @@ async def _wya_call(user_id: str, fn):
         raise err
 
 
+def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
+    wallet = mall.get_wallet(db, user_id)
+    owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
+    items: list[Dict[str, Any]] = []
+    for product_id, qty in owned.items():
+        product = mall.PRODUCTS.get(product_id)
+        if not product or not isinstance(qty, int) or qty < 1:
+            continue
+        dest = str(product.get("destination") or "")
+        cat = str(product.get("category") or "")
+        if dest not in ("tryon", "avatar") and cat not in ("clothing", "footwear", "accessories"):
+            continue
+        items.append({
+            "item_id": f"mall:{product_id}",
+            "name": product.get("name"),
+            "category": product.get("subcategory") or product.get("category") or "clothing",
+            "color": (product.get("colors") or [None])[0],
+            "fabric": "Mall purchase",
+            "brand": str(product.get("storeId", "")).replace("mall-", "").replace("-", " ").title(),
+            "image_url": product.get("image"),
+            "source": "mall_purchase",
+            "mall_product_id": product_id,
+            "owned_qty": qty,
+            "destination": dest,
+            "preview_type": product.get("previewType"),
+            "price": product.get("price"),
+        })
+    return items
+
+
 @app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 @app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     items = await _wya_call(auth_user_id, lambda t: get_wya_service().get_wardrobe(t))
-    return {"source": "wya", "count": len(items), "items": items}
+    db = database.get_db_session()
+    try:
+        owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
+    finally:
+        db.close()
+    merged = list(items) + [i for i in owned_items if not any(str(it.get('item_id')) == i['item_id'] for it in items)]
+    return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
 
 
 class OutfitRecommendBody(BaseModel):
@@ -2273,6 +2858,31 @@ def mall_purchases(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to load mall purchases: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.get(
+    "/api/mall/owned",
+    tags=["mall"],
+    summary="List purchased mall products with catalogue details for the signed-in user",
+)
+def mall_owned(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        wallet = mall.get_wallet(db, auth_user_id)
+        owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
+        items = []
+        for product_id, qty in owned.items():
+            product = mall.PRODUCTS.get(product_id)
+            if not product or not isinstance(qty, int) or qty < 1:
+                continue
+            row = dict(product)
+            row["owned_qty"] = qty
+            items.append(row)
+        # newest catalogue order last; stable for UI
+        items.sort(key=lambda r: (str(r.get("storeId", "")), str(r.get("name", ""))))
+        return {"success": True, "items": items, "count": len(items)}
     finally:
         db.close()
 

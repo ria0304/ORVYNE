@@ -8,7 +8,13 @@ import { MALL_STORES } from './mall'
  * this module only holds the client cart and the last server snapshot. Station shops (TryOn, WYA, VELARIS) sell nothing.
  */
 
-export interface MallProduct { id: string; storeId: string; name: string; price: number; stock: number }
+export interface MallProduct {
+  id: string; storeId: string; name: string; price: number; stock: number
+  description?: string; category?: string; subcategory?: string
+  sizes?: string[]; colors?: string[]; image?: string
+  previewType?: string; destination?: string
+  variants?: Array<{ id: string; color: string; sizes: string[] }>
+}
 export interface CartLine { productId: string; qty: number }
 export interface MallState { credits: number; stock: Record<string, number>; cart: CartLine[]; owned: Record<string, number> }
 export const MALL_PRODUCTS: MallProduct[] = catalog as MallProduct[]

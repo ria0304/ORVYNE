@@ -79,7 +79,7 @@ Verified by the automated suites below (gateway-stubbed where noted):
 - **Account and gateway:** one ORVYNE login, JWT auth, request correlation IDs, health probe with per-service readiness.
 - **Home:** floor plan upload, BATISSE geometry, walkable 3D rooms, doors and windows with persisted state, furniture placement and restore.
 - **Fashion street and city:** procedural city blocks with boutique frontages, neon signs, awnings, lit windows with mannequins and campaign billboards (`city.ts`, `district.ts`, `fashionStreet.ts`, `streetShops.ts`).
-- **Galleria mall:** three-storey walkable mall with atrium, walkable escalators and shops on every floor. Three shops are wired to real stations: WYA Style Floor, TryOn Fitting Rooms and VELARIS Boutique. The rest are scenery.
+- **Galleria mall:** three-storey walkable mall with atrium, walkable escalators and shops on every floor. Wired station shops include TryOn Fitting Rooms and VELARIS/Gem & Stone display cases; WYA has no public storefront and stays in each user's home.
 - **Avatar:** per-user persistent avatar built from a photo-derived parametric spec, with clothing and jewellery persistence.
 - **Luna:** companion that follows and responds, with memory, proactive prompts and tools. Chat is explicitly labelled mock or live.
 - **World:** simulated time, season, wind and weather, scheduled NPC inhabitants, vehicles, resource collection, crafting and progression.

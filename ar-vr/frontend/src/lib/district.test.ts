@@ -4,7 +4,7 @@ import { auraStarsCount, createDistrict, districtSegmentIsClear, DISTRICT_VENUES
 describe('district & GTA HUD helpers', () => {
   it('finds the nearest district venue within range', () => {
     const hit = nearestVenue({ x: 0.5, z: -22.5 }, DISTRICT_VENUES, 5)
-    expect(hit?.venue.id).toBe('velaris-atelier')
+    expect(hit?.venue.id).toBe('artisan-plaza')
     expect(nearestVenue({ x: 0, z: 0 }, DISTRICT_VENUES, 5)).toBeNull()
   })
 
@@ -13,10 +13,11 @@ describe('district & GTA HUD helpers', () => {
     expect(auraStarsCount({ homeHarmonyAvg: 65, equippedCount: 2, globalLevel: 3 })).toBe(5)
   })
 
-  it('builds validated outdoor routes to four real, split-wall venue entrances', () => {
+  it('builds validated outdoor routes to district venue entrances', () => {
     const district = createDistrict()
     try {
       expect(district.navigation.reachableVenues).toEqual(DISTRICT_VENUES.map(venue => venue.id))
+      expect(DISTRICT_VENUES.some(v => /wya/i.test(v.id) || /wya/i.test(v.label))).toBe(false)
       const entry = district.navigation.nodes.find(node => node.id === district.navigation.entryId)!
       for (const venue of district.venues) {
         const approach = district.navigation.nodes.find(node => node.id === `venue:${venue.id}:approach`)!

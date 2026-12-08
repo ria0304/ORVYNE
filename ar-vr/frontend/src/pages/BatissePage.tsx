@@ -2686,6 +2686,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               inventory={hud.inventory}
               setInventory={hud.setInventory}
             />
+            {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
+              <LunaHUD
+                luna={lunaState}
+                feedback={lunaFeedback}
+                busy={lunaBusy}
+                onCommand={cmd => void executeCommand(cmd)}
+                activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
+              />
+            )}
             {currentRoom && (
               <div style={{ position: 'absolute', bottom: 64, left: '50%', transform: 'translateX(-50%)', ...small, textAlign: 'center' }}>
                 Room: {rooms.find(r => r.room_id === currentRoom)?.room_name
@@ -3112,15 +3121,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </button>
         </div>
       </aside>
-      {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
-        <LunaHUD
-          luna={lunaState}
-          feedback={lunaFeedback}
-          busy={lunaBusy}
-          onCommand={cmd => void executeCommand(cmd)}
-          activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
-        />
-      )}
     </div>
   )
 }

@@ -2096,12 +2096,17 @@ textarea.ory-input:focus {
   .ory-perspective-pill {
     top: 162px;
   }
+  .ory-world-canvas {
+    bottom: auto;
+    height: clamp(320px, 60dvh, 480px);
+  }
   .ory-hotbar {
     bottom: 118px;
   }
   .ory-luna-hud {
+    position: absolute;
     right: 12px;
-    bottom: 80px;
+    bottom: 172px;
     max-width: calc(100vw - 24px);
   }
   .ory-vr-fab {

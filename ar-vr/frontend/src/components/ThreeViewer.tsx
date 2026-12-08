@@ -110,7 +110,7 @@ export interface ThreeViewerProps {
   /** Goods-shop doors inside the Galleria (stock, cart and checkout live in the shop panel). */
   onMallShops?: (shops: MallShopfront[]) => void
   /** Product objects inside mall shops; clicking them should open the right catalogue item. */
-  mallProductObjects?: THREE.Object3D[]
+
   onPickMallProduct?: (productId: string | null) => void
   /** Fires when the walking player enters, leaves or changes floor inside the Orvyne Galleria. */
   onMallPresence?: (presence: { inside: boolean; floor: number }) => void
@@ -210,7 +210,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const diegeticGroup = useRef<THREE.Group | null>(null)
   const resourceGroup = useRef<THREE.Group | null>(null)
   const resourceKeyRef = useRef('')
-  const mallProductGroup = useRef<THREE.Group | null>(null)
+  const mallProductGroupRef = useRef<THREE.Group | null>(null)
   const previewGroup = useRef<THREE.Group | null>(null)
   const previewMesh = useRef<THREE.Mesh | null>(null)
   const previewKey = useRef('')

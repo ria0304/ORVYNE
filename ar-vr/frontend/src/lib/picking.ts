@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 
-export type InteractivePickKind = 'wardrobe' | 'furniture' | 'jewellery' | 'resource' | 'npc'
+export type InteractivePickKind = 'wardrobe' | 'furniture' | 'jewellery' | 'resource' | 'npc' | 'mall-product'
 
 export interface InteractivePick {
   kind: InteractivePickKind

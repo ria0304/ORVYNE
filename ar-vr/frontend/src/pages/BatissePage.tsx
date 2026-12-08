@@ -1342,7 +1342,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Furniture could not be saved: ${errText(e)}`)
       return false
     }
-  }, [toast])
+  }, [toast, visitingHostId])
 
   const restoreFurniture = useCallback(async (): Promise<FurnitureItem[]> => {
     try {

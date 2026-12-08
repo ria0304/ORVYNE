@@ -106,6 +106,10 @@ test('floor plan upload -> scale -> 3D home built from BATISSE geometry', async 
 })
 
 test('keyboard walking moves the player and the position is saved by the backend', async () => {
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) {
+    await welcome.getByRole('button', { name: 'Got it' }).click()
+  }
   const before = await navState()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await page.locator('canvas').first().hover()

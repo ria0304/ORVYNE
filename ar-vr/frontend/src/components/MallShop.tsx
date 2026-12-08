@@ -22,13 +22,6 @@ export interface MallShopProps {
   onRetryWallet?: () => void
 }
 
-/**
- * Goods shop panel for the Galleria shops that are not station shops.
- *
- * Credits are in-world only; there is no payment service. Checkout is a
- * server-authoritative, all-or-nothing purchase, so the displayed balance and
- * stock always come back from the gateway after a successful payment.
- */
 const dateLabel = (iso: string | null): string => {
   if (!iso) return ''
   const date = new Date(iso)
@@ -42,6 +35,13 @@ const ledgerLabel = (type: string): string => {
   return type.replaceAll('_', ' ')
 }
 
+/**
+ * Goods shop panel for the Galleria shops that are not station shops.
+ *
+ * Credits are in-world only; there is no payment service. Checkout is a
+ * server-authoritative, all-or-nothing purchase, so the displayed balance and
+ * stock always come back from the gateway after a successful payment.
+ */
 export function MallShop({
   storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet,
 }: MallShopProps) {

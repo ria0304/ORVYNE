@@ -1,12 +1,14 @@
 {
   "repository": "ORVYNE-main",
   "branch": "main",
-  "commit": "5ca783f",
+  "commit": "e6e36dc",
   "previous_commits": [
+    "8cec549",
+    "5ca783f",
     "9034695"
   ],
-  "audit_date": "2026-12-07",
-  "verification_type": "executed backend, frontend, typecheck, build, live services and targeted Playwright journeys",
+  "audit_date": "2026-12-08",
+  "verification_type": "executed backend, frontend, typecheck, build, live services and targeted Playwright journeys including two-user mall isolation",
   "overall_status": "PARTIAL",
   "single_user_core_verified": true,
   "vision_complete": false,
@@ -14,17 +16,17 @@
   "percentage_note": "No consistent acceptance matrix exists; earlier 73/78/82% figures contradicted each other.",
   "test_results": {
     "backend_pytest": {
-      "passed": 338,
+      "passed": 350,
       "skipped": 8,
       "warnings": 5,
-      "duration_seconds": 25.39
+      "duration_seconds": 38.67
     },
     "frontend_vitest": {
-      "passed": 254,
+      "passed": 257,
       "files": 38,
-      "duration_seconds": 2.28,
-      "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the mall changes passed all 254.",
-      "note": "The 254-pass result is from the quiet run; both results are recorded."
+      "duration_seconds": 4.75,
+      "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the ledger changes passed all 257.",
+      "note": "The 257-pass result is from the quiet run; both results are recorded."
     },
     "typecheck": "passed",
     "build": "passed with chunk-size warning",
@@ -33,9 +35,9 @@
       "presence_backend": 6,
       "presence_frontend_unit": 8,
       "presence_live_browser": 2,
-      "mall_wallet_backend": 9,
-      "mall_wallet_frontend_unit": 11,
-      "mall_wallet_live_browser": 1
+      "mall_wallet_backend": 21,
+      "mall_wallet_frontend_unit": 14,
+      "mall_wallet_live_browser": 3
     }
   },
   "service_health": {
@@ -47,7 +49,7 @@
     "velaris_9004": "healthy"
   },
   "playwright_results": {
-    "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 128 tests in 23 files)",
+    "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 130 tests in 23 files)",
     "sso_home": {
       "passed": 9,
       "failed": 0,
@@ -89,11 +91,12 @@
       "duration": "5.2m",
       "failure": "inventory fill click timeout at 90s"
     },
-    "note": "Multi-second main-thread/action stalls were observed under high machine load. The two failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets.",
+    "note": "Multi-second main-thread/action stalls were observed under high machine load. The two earlier targeted failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets.",
     "mall_wallet": {
-      "passed": 2,
+      "passed": 3,
       "failed": 0,
-      "duration": "3.4m"
+      "duration": "6.2m",
+      "note": "Includes two-user wallet, stock, ownership and purchase-history isolation."
     }
   },
   "changes": [
@@ -104,9 +107,11 @@
     "Added scoped, authenticated WebSocket presence at /api/world/presence; only scope=mall is accepted; private homes never publish positions.",
     "Added frontend presence reducer/URL builder, usePresence reconnect/update hook, remote avatar rendering/disposal and a mall-only Neighbours indicator.",
     "Added 6 backend presence tests, 8 frontend presence unit tests and 2 live browser presence tests.",
-    "Replaced the localStorage mall wallet with a server-authoritative, per-user wallet backed by mall_wallets, GET /api/mall/wallet and POST /api/mall/purchase.",
-    "Moved the 24-product mall catalogue to shared/mall_products.json, added a frontend mall API, and wired MallShop/BatissePage to async server checkout.",
-    "Added 9 backend mall wallet tests, 11 frontend unit tests and a passing live-browser purchase of Fern in pot (500 -> 482 credits, stock 10 -> 9, owned 1)."
+    "Extended the server-authoritative mall wallet with an append-only credit ledger, immutable order/order-line snapshots, wallet currency/version and additive legacy-wallet backfill.",
+    "Added authenticated GET /api/mall/transactions and GET /api/mall/purchases with user-scoped pagination.",
+    "Added per-user purchase idempotency in the JSON body or Idempotency-Key header, SQLite BEGIN IMMEDIATE / PostgreSQL row locking, and atomic rollback for failed purchases.",
+    "Added frontend history loading/rendering, defensive mapping, checkout idempotency-key reuse and a disabled pending pay button.",
+    "Added 21 backend mall tests and 14 frontend mall unit tests, plus a third live browser journey for two-user isolation."
   ],
   "feature_status": {
     "auth_and_scoping": "COMPLETE",
@@ -119,28 +124,33 @@
     "wya": "PARTIAL",
     "tryon": "PARTIAL",
     "velaris": "PARTIAL",
-    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops on the server wallet; two browser purchases verified, other 10 not individually browser-purchased)",
+    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops on the server wallet with ledger/history; three browser journeys cover two shops including two-user isolation; other 10 not individually browser-purchased)",
     "npcs_vehicles": "PARTIAL (NPCs complete; vehicle browser test timed out under load)",
     "multiplayer": "PARTIAL (mall-only presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing)",
     "private_state_isolation": "COMPLETE",
     "security_privacy": "COMPLETE",
-    "performance": "UNVERIFIED"
+    "performance": "UNVERIFIED",
+    "mall_wallet_ledger_history_idempotency": "COMPLETE (21 backend + 14 frontend tests; 3 browser journeys; no multi-process/PostgreSQL load test)"
   },
   "known_defects": [
     "Multiplayer is incomplete: no home visits, friend discovery, social interactions, shared activities, permissioned editing or reconnect session recovery.",
     "Mall credits are in-world only; there is no real payment provider.",
-    "Only two goods-shop purchases are browser-verified; the remaining 10 shopfronts share the same wallet path but were not individually purchased in a browser.",
+    "Only two of 12 goods shops are browser-purchased; the remaining 10 share the same wallet path but were not individually purchased in a browser.",
+    "Mall refunds/credit adjustments are not implemented; no authorized admin/refund model exists.",
+    "Pre-ledger historical mall purchase lines cannot be reconstructed; migration preserves current state and records an opening balance.",
+    "Concurrency was tested in-process on SQLite, not with multiple gateway processes or PostgreSQL under load.",
     "TryOn is image-based plus a colour/type avatar preview; no 3D cloth simulation.",
     "In-world furniture move/rotate is not fully browser-covered.",
     "No WYA sustainability tracking.",
     "No LOD for distant objects; frame-rate and memory budgets are unmeasured.",
-    "Full Playwright suite was not completed; two slow-action timeouts remain under current load.",
+    "Full Playwright suite was not completed (130 tests in 23 files); earlier targeted runs include two slow-action timeouts under load.",
     "Home presence is intentionally absent until a permissioned home-visit design exists."
   ],
   "next_steps": [
     "Run the complete Playwright suite on a quiet machine.",
-    "Add a two-user mall journey asserting the Neighbours indicator and a remote avatar.",
+    "Add a two-user mall journey asserting the Neighbours indicator and a remote avatar in the live UI.",
     "Expand browser purchase coverage to more shopfronts and stock/quantity limits.",
+    "Stress the purchase lock with multiple gateway processes/PostgreSQL before horizontal scale-out.",
     "Design permissioned home visits and friend discovery before widening presence scope.",
     "Browser-test furniture move/rotate.",
     "Measure render cost and set an FPS/memory budget."
@@ -148,6 +158,42 @@
   "limitations": [
     "Live downstream services can change results between runs.",
     "Timeout failures were not converted into passing results.",
-    "The third-person screenshot was captured but not judged pixel by pixel."
-  ]
+    "The third-person screenshot was captured but not judged pixel by pixel.",
+    "Ledger/order migration preserves current wallet state, not historical purchase lines that predate the new tables.",
+    "Concurrency evidence is threaded SQLite testing; no multi-process gateway or PostgreSQL load test was run."
+  ],
+  "mall_wallet_milestone": {
+    "status": "COMPLETE",
+    "tables": [
+      "mall_wallets (extended with currency/version)",
+      "mall_transactions",
+      "mall_orders",
+      "mall_order_lines"
+    ],
+    "endpoints": [
+      "GET /api/mall/wallet",
+      "GET /api/mall/transactions",
+      "GET /api/mall/purchases",
+      "POST /api/mall/purchase"
+    ],
+    "idempotency": "Per-user idempotency_key accepted in the JSON body or Idempotency-Key header, with unique (user_id, idempotency_key) constraints on orders and ledger rows; replays return the original order without a second debit.",
+    "concurrency": "Process lock plus BEGIN IMMEDIATE on SQLite and SELECT ... FOR UPDATE on PostgreSQL; threaded stock/credit/replay tests pass. No multi-process or PostgreSQL load test.",
+    "migration": "create_all for new tables, additive currency/version columns and one migration_opening_balance ledger row per pre-ledger wallet. Current credits, stock and owned goods preserved; historical purchase lines cannot be reconstructed.",
+    "tests": {
+      "backend": 21,
+      "frontend_unit": 14,
+      "live_browser": 3
+    },
+    "browser_evidence": [
+      "mall-flora Fern in pot: 500 -> 482 credits, stock 10 -> 9, owned 1",
+      "mall-sneak two Stride runners: 500 -> 330 credits, stock 6 -> 4, owned 2",
+      "Two shoppers at mall-flora keep independent wallets and orders: Alice 482, Bob 500, Bob order total 0"
+    ],
+    "limitations": [
+      "Credits are in-world only; no real payment provider.",
+      "Refunds/credit adjustments are not implemented because no authorized admin/refund model exists.",
+      "Only two of 12 goods shops have browser purchases; the other 10 share the tested path but were not individually purchased.",
+      "Pre-ledger historical purchase lines are not reconstructable; migration records an opening balance only."
+    ]
+  }
 }

@@ -25,7 +25,7 @@ from urllib.parse import quote, urlparse
 import httpx
 from httpx import AsyncClient
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, UploadFile, Query, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Header, UploadFile, Query, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -2176,6 +2176,7 @@ def mall_purchases(
 )
 def mall_purchase(
     body: MallPurchaseBody,
+    idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -2185,7 +2186,7 @@ def mall_purchase(
             auth_user_id,
             body.store_id,
             [item.model_dump() for item in body.items],
-            idempotency_key=body.idempotency_key,
+            idempotency_key=body.idempotency_key or idempotency_header,
         )
     except mall.MallError as error:
         db.rollback()

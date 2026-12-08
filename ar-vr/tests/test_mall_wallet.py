@@ -444,3 +444,17 @@ def test_idempotency_key_is_bounded_and_blank_keys_are_independent(isolated_clie
         assert response.json()["replayed"] is False
     purchases = client.get("/api/mall/purchases", headers=headers("mall-key-validation")).json()
     assert purchases["pagination"]["total"] == 2
+
+
+def test_idempotency_key_can_be_sent_as_a_header(isolated_client):
+    client = isolated_client
+    headers_for_user = {**headers("mall-header-key"), "Idempotency-Key": "header-replay-key"}
+    payload = {"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]}
+    first = client.post("/api/mall/purchase", headers=headers_for_user, json=payload)
+    second = client.post("/api/mall/purchase", headers=headers_for_user, json=payload)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    assert first.json()["replayed"] is False
+    assert second.json()["replayed"] is True
+    assert first.json()["order_id"] == second.json()["order_id"]
+    assert wallet(client, "mall-header-key")["credits"] == 360

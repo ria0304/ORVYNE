@@ -166,5 +166,96 @@
     "name": "Massage voucher",
     "price": 95,
     "stock": 6
+  },
+  {
+    "id": "mall-games-1",
+    "storeId": "mall-games",
+    "name": "Rhythm game pass",
+    "price": 18,
+    "stock": 30
+  },
+  {
+    "id": "mall-games-2",
+    "storeId": "mall-games",
+    "name": "VR racer token",
+    "price": 12,
+    "stock": 40
+  },
+  {
+    "id": "mall-tech-2",
+    "storeId": "mall-tech",
+    "name": "Portable speaker",
+    "price": 55,
+    "stock": 6
+  },
+  {
+    "id": "mall-spa-2",
+    "storeId": "mall-spa",
+    "name": "Aromatherapy set",
+    "price": 28,
+    "stock": 12
+  },
+  {
+    "id": "mall-flora-2",
+    "storeId": "mall-flora",
+    "name": "Succulent trio",
+    "price": 22,
+    "stock": 8
+  },
+  {
+    "id": "mall-books-2",
+    "storeId": "mall-books",
+    "name": "City guide",
+    "price": 18,
+    "stock": 12
+  },
+  {
+    "id": "mall-home-2",
+    "storeId": "mall-home",
+    "name": "Scent diffuser",
+    "price": 34,
+    "stock": 9
+  },
+  {
+    "id": "mall-gifts-2",
+    "storeId": "mall-gifts",
+    "name": "Postcard set",
+    "price": 8,
+    "stock": 30
+  },
+  {
+    "id": "mall-bags-2",
+    "storeId": "mall-bags",
+    "name": "Travel pouch",
+    "price": 45,
+    "stock": 8
+  },
+  {
+    "id": "mall-eyes-2",
+    "storeId": "mall-eyes",
+    "name": "Lens care kit",
+    "price": 15,
+    "stock": 20
+  },
+  {
+    "id": "mall-couture-2",
+    "storeId": "mall-couture",
+    "name": "Silk scarf",
+    "price": 65,
+    "stock": 6
+  },
+  {
+    "id": "mall-denim-3",
+    "storeId": "mall-denim",
+    "name": "Denim tote",
+    "price": 35,
+    "stock": 10
+  },
+  {
+    "id": "mall-sneak-2",
+    "storeId": "mall-sneak",
+    "name": "Sport socks pack",
+    "price": 14,
+    "stock": 25
   }
 ]

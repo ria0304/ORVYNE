@@ -150,6 +150,7 @@ export function MallShop({
         <div>
           <p className="ory-eyebrow">Orvyne Galleria</p>
           <h2>{store.label}</h2>
+          <p style={{ margin: '4px 0 0', color: 'var(--ory-muted)', fontSize: '0.82rem' }}>{store.tagline}</p>
         </div>
         <button type="button" className="ory-station-close" aria-label="Close shop" onClick={onClose}>Close</button>
       </div>

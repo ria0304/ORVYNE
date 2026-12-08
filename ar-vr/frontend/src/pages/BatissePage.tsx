@@ -601,6 +601,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     roomId: currentRoom,
     enabled: mallLevel !== null,
   })
+  const lastSocialIdRef = useRef<string | null>(null)
+  useEffect(() => {
+    const latest = socialMessages[socialMessages.length - 1]
+    if (!latest || latest.id === lastSocialIdRef.current) return
+    lastSocialIdRef.current = latest.id
+    if (latest.kind === 'chat') setSocialToast(`${latest.displayName}: ${latest.text}`)
+    else if (latest.emote) setSocialToast(`${latest.displayName} ${latest.emote}s`)
+  }, [socialMessages])
   useEffect(() => {
     setLunaWorldZone(mallLevel !== null ? mallZone(mallLevel) : null)
     return () => setLunaWorldZone(null)
@@ -2646,6 +2654,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         {npcDialogue && (
           <div role="status" aria-label="Neighbour conversation" style={{ position: 'absolute', bottom: 96, left: 12, maxWidth: 360, padding: '0.55rem 0.8rem', borderRadius: 10, background: 'var(--ory-glass-strong)', border: '1px solid rgba(96,165,250,0.45)', color: 'var(--ory-text)', fontSize: '0.78rem', zIndex: 12, boxShadow: 'var(--ory-shadow-lg)' }}>
             {npcDialogue}
+          </div>
+        )}
+        {socialToast && (
+          <div role="status" aria-label="Mall social activity" style={{ position: 'absolute', bottom: 136, left: 12, maxWidth: 360, padding: '0.45rem 0.75rem', borderRadius: 10, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-text)', fontSize: '0.74rem', zIndex: 12 }}>
+            {socialToast}
           </div>
         )}
         {craftingMessage && (

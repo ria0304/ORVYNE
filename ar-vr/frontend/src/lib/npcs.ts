@@ -45,7 +45,7 @@ export interface NpcNavigationSnapshot {
 
 export interface NpcLayer {
   group: THREE.Group
-  update(dt: number, elapsed: number): void
+  update(dt: number, elapsed: number, dynamicColliders?: readonly WallCollider[]): void
   updatePresences(
     presences: readonly NpcPresence[],
     colliders?: readonly WallCollider[],
@@ -543,8 +543,9 @@ export function createNpcLayer(
 
   return {
     group,
-    update(dt, elapsed) {
+    update(dt, elapsed, dynamicColliders = []) {
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
+      const frameColliders = dynamicColliders.length ? [...(activeContext.colliders ?? []), ...dynamicColliders] : (activeContext.colliders ?? [])
       for (const entry of entries.values()) {
         if (!entry.waypoints.length && entry.navigationState === 'unreachable') continue
         if (entry.navigationState === 'blocked' && !entry.crowdBlocked) continue
@@ -592,7 +593,7 @@ export function createNpcLayer(
               goal.y,
               entry.mesh.position.z + directionZ * step,
             )
-            resolveCollisions(candidate, activeContext.colliders ?? [], NPC_RADIUS)
+            resolveCollisions(candidate, frameColliders, NPC_RADIUS)
             if (conflicts(candidate)) return null
             const progress = Math.hypot(goal.x - candidate.x, goal.z - candidate.z)
             // A sidestep may briefly fail to close distance, but must not walk away.

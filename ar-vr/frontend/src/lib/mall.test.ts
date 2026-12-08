@@ -118,20 +118,21 @@ describe('mall placement and stations', () => {
     expect(mall.footprint.maxZ).toBeLessThan(b.z1)
     mall.dispose()
   })
-  it('wires the TryOn, WYA and VELARIS shops to stations, one per floor, plus additional stations', () => {
+  it('wires TryOn and VELARIS station shops and keeps no WYA storefront', () => {
     const mall = createMall(plan.mall)
     expect(mall.venues.map(v => [v.id, v.station, v.floor]).sort()).toEqual([
       ['mall-atrium', 'workbench', 1], ['mall-jewels', 'display case', 1], ['mall-music', 'workbench', 0],
-      ['mall-tryon', 'fitting-room', 0], ['mall-velaris', 'display case', 2], ['mall-wya', 'wardrobe', 1],
+      ['mall-tryon', 'fitting-room', 0], ['mall-velaris', 'display case', 2],
     ])
+    expect(mall.stores.some(s => /wya/i.test(s.id) || /wya/i.test(s.label))).toBe(false)
     mall.dispose()
   })
   it('only offers a station shop on the floor the player is standing on', () => {
     const mall = createMall(plan.mall)
-    const wya = mall.venues.find(v => v.id === 'mall-wya')!
-    const here = { x: wya.position.x, z: wya.position.z }
+    const jewels = mall.venues.find(v => v.id === 'mall-jewels')!
+    const here = { x: jewels.position.x, z: jewels.position.z }
     expect(nearestVenue({ ...here, y: 0 }, mall.venues, 5.2)).toBeNull()
-    expect(nearestVenue({ ...here, y: FH }, mall.venues, 5.2)?.venue.id).toBe('mall-wya')
+    expect(nearestVenue({ ...here, y: FH }, mall.venues, 5.2)?.venue.id).toBe('mall-jewels')
     expect(nearestVenue({ ...here, y: FH * 2 }, mall.venues, 5.2)).toBeNull()
     mall.dispose()
   })

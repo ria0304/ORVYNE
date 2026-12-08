@@ -157,6 +157,28 @@ export function MallShop({
       <div className="ory-station-body">
         <p data-testid="mall-credits" style={{ margin: '0 0 12px' }}>Credits: <strong>{state.credits}</strong> <small style={{ color: 'var(--ory-muted)' }}>(in-world currency, not money)</small></p>
         {store.kind === 'shop' && <p style={{ margin: '0 0 12px', color: 'var(--ory-muted)', fontSize: '0.82rem' }}>Walk-up counter service: choose items, add to cart, and check out. Purchases are saved to your wallet and ownership history.</p>}
+        {store.id === 'mall-games' && (
+          <div style={{ margin: '0 0 12px', padding: 10, border: '1px solid var(--ory-line)', borderRadius: 8 }}>
+            <strong style={{ fontSize: '0.85rem' }}>Arcade</strong>
+            <p style={{ margin: '4px 0 8px', color: 'var(--ory-muted)', fontSize: '0.8rem' }}>Buy a token, then play a quick arcade round.</p>
+            <button type="button" className="ory-station-close" onClick={() => {
+              const hasToken = (state.owned['mall-games-0'] ?? 0) > 0 || lines.some(l => l.productId === 'mall-games-0')
+              setMessage(hasToken ? { tone: 'ok', text: 'Arcade round complete. High score saved to this session.' } : { tone: 'error', text: 'Buy an Arcade token pack first.' })
+            }}>Play arcade round</button>
+          </div>
+        )}
+        {store.id === 'mall-spa' && (
+          <div style={{ margin: '0 0 12px', padding: 10, border: '1px solid var(--ory-line)', borderRadius: 8 }}>
+            <strong style={{ fontSize: '0.85rem' }}>Spa desk</strong>
+            <p style={{ margin: '4px 0 0', color: 'var(--ory-muted)', fontSize: '0.8rem' }}>Purchase a voucher to book a treatment. Vouchers are stored in your mall ownership.</p>
+          </div>
+        )}
+        {store.id === 'mall-books' && (
+          <div style={{ margin: '0 0 12px', padding: 10, border: '1px solid var(--ory-line)', borderRadius: 8 }}>
+            <strong style={{ fontSize: '0.85rem' }}>Reading nook</strong>
+            <p style={{ margin: '4px 0 0', color: 'var(--ory-muted)', fontSize: '0.8rem' }}>Browse titles and buy a book or guide to keep in your purchases.</p>
+          </div>
+        )}
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
           {products.map(p => {
             const left = state.stock[p.id] ?? 0

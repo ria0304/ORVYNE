@@ -763,6 +763,85 @@ async def get_navigation_position(user_id: str, auth_user_id: str = Depends(get_
     return {"success": True, "user_id": auth_user_id, **_load_player(auth_user_id)}
 
 
+# ── Social: profiles, friends, blocks, notifications, home visits ─────────────
+
+def _norm_username(value: str) -> str:
+    return (value or "").strip().lower()
+
+
+def _profile_row(db: Any, user_id: str) -> Any:
+    row = db.query(database.UserProfile).filter_by(user_id=user_id).first()
+    if row is None:
+        row = database.UserProfile(user_id=user_id)
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
+    acc = db.query(database.Account).filter_by(id=user_id, is_active=True).first()
+    if not acc:
+        return None
+    prof = db.query(database.UserProfile).filter_by(user_id=user_id).first()
+    avatar = db.query(database.AvatarProfiles).filter_by(user_id=user_id).first()
+    friends_count = db.query(database.Friendship).filter(
+        (database.Friendship.user_a_id == user_id) | (database.Friendship.user_b_id == user_id)
+    ).count()
+    display_name = (prof.display_name if prof and prof.display_name else "") or (acc.full_name or "") or (acc.username or acc.email)
+    return {
+        "user_id": acc.id,
+        "username": acc.username or "",
+        "display_name": display_name,
+        "email": None,  # never expose email publicly
+        "bio": (prof.bio if prof else "") or "",
+        "status": (prof.status if prof else "") or "",
+        "profile_photo_url": (prof.profile_photo_url if prof else None),
+        "interests": list((prof.interests if prof and prof.interests else []) or []),
+        "friends_count": int(friends_count),
+        "home_visit_policy": (prof.home_visit_policy if prof else "friends") or "friends",
+        "show_in_discovery": bool(prof.show_in_discovery) if prof else True,
+        "allow_friend_requests": bool(prof.allow_friend_requests) if prof else True,
+        "is_online_visible": bool(prof.is_online_visible) if prof else True,
+        "avatar": {
+            "avatar_type": (avatar.avatar_type if avatar else "human"),
+            "primary_color": (avatar.primary_color if avatar else "#6c5ce7"),
+            "secondary_color": (avatar.secondary_color if avatar else "#a29bfe"),
+            "generation_status": (avatar.generation_status if avatar else "none"),
+        } if avatar else {"avatar_type": "human", "primary_color": "#6c5ce7", "secondary_color": "#a29bfe", "generation_status": "none"},
+    }
+
+
+def _is_blocked(db: Any, a: str, b: str) -> bool:
+    return db.query(database.UserBlock).filter(
+        ((database.UserBlock.blocker_id == a) & (database.UserBlock.blocked_id == b)) |
+        ((database.UserBlock.blocker_id == b) & (database.UserBlock.blocked_id == a))
+    ).first() is not None
+
+
+def _are_friends(db: Any, a: str, b: str) -> bool:
+    ua, ub = (a, b) if a < b else (b, a)
+    return db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first() is not None
+
+
+def _create_notification(db: Any, user_id: str, kind: str, title: str, body: str = "", payload: Dict[str, Any] | None = None) -> None:
+    db.add(database.Notification(user_id=user_id, kind=kind, title=title, body=body or "", payload=payload or {}))
+
+
+def _home_visit_allowed(db: Any, host_user_id: str, visitor_user_id: str, *, has_accepted_invite: bool = False) -> bool:
+    if host_user_id == visitor_user_id:
+        return True
+    prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+    policy = (prof.home_visit_policy if prof else "friends") or "friends"
+    if policy == "private":
+        return False
+    if policy == "public":
+        return True
+    if policy == "invite":
+        return has_accepted_invite
+    # friends
+    return _are_friends(db, host_user_id, visitor_user_id)
+
+
 # ── Room interactions (persisted per user) ────────────────────────────────────
 
 def _world_row(db: Any, user_id: str) -> Any:

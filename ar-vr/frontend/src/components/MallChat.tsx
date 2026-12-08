@@ -90,6 +90,7 @@ export function MallChat({
         {!connected && <span style={{ opacity: 0.65 }}> · connecting</span>}
       </summary>
       <div style={{ padding: '0 10px 10px', display: 'grid', gap: 7 }}>
+        <p style={{ margin: 0, opacity: 0.75, fontSize: '0.68rem' }}>Shared public mall space. Messages/emotes are visible to nearby signed-in users in the mall.</p>
         <div
           role="log"
           aria-label="Mall chat messages"

@@ -29,30 +29,30 @@ describe('unified home and district navigation', () => {
     const modelBounds = new THREE.Box3().setFromObject(home.group)
     const district = createDistrict(modelBounds, home.colliders, exit)
     try {
-      const wya = district.navigation.nodes.find(node => node.id === 'wya-boutique')!
+      const venue = district.navigation.nodes.find(node => node.id === 'velaris-atelier')!
       const outward = planDoorwayPath(
-        { x: 3, z: 2 }, new THREE.Vector3(wya.position.x, wya.position.y, wya.position.z),
-        home.rooms, home.portals, 'room-a', 'wya-boutique', {}, district.navigation,
+        { x: 3, z: 2 }, new THREE.Vector3(venue.position.x, venue.position.y, venue.position.z),
+        home.rooms, home.portals, 'room-a', 'velaris-atelier', {}, district.navigation,
       )
       expect(outward.length).toBeGreaterThan(6)
       expect(outward.some(point => Math.hypot(point.x - exit!.center.x, point.z - exit!.center.z) < 0.01)).toBe(true)
-      expect(outward[outward.length - 1].x).toBeCloseTo(wya.position.x)
-      expect(outward[outward.length - 1].z).toBeCloseTo(wya.position.z)
+      expect(outward[outward.length - 1].x).toBeCloseTo(venue.position.x)
+      expect(outward[outward.length - 1].z).toBeCloseTo(venue.position.z)
 
       const homeTarget = home.rooms.find(room => room.room_id === 'room-b')!
       const returning = planDoorwayPath(
-        wya.position, new THREE.Vector3(homeTarget.center.x, homeTarget.elevation, homeTarget.center.z),
-        home.rooms, home.portals, 'wya-boutique', 'room-b', {}, district.navigation,
+        venue.position, new THREE.Vector3(homeTarget.center.x, homeTarget.elevation, homeTarget.center.z),
+        home.rooms, home.portals, 'velaris-atelier', 'room-b', {}, district.navigation,
       )
       expect(returning.length).toBeGreaterThan(6)
       expect(returning.some(point => Math.hypot(point.x - exit!.center.x, point.z - exit!.center.z) < 0.01)).toBe(true)
       expect(planDoorwayPath(
-        { x: 3, z: 2 }, new THREE.Vector3(wya.position.x, wya.position.y, wya.position.z),
-        home.rooms, home.portals, 'room-a', 'wya-boutique', { 'room-a': false }, district.navigation,
+        { x: 3, z: 2 }, new THREE.Vector3(venue.position.x, venue.position.y, venue.position.z),
+        home.rooms, home.portals, 'room-a', 'velaris-atelier', { 'room-a': false }, district.navigation,
       )).toEqual([])
       const presence: NpcPresence = {
         npc_id: 'district-walker', name: 'Walker', role: 'guide', color: '#22c55e', room_id: 'room-a',
-        activity: 'walking', dialogue: 'Hello', enabled: true, target: [0, 0, 0], destination_id: 'wya-boutique',
+        activity: 'walking', dialogue: 'Hello', enabled: true, target: [0, 0, 0], destination_id: 'velaris-atelier',
       }
       const layer = createNpcLayer([presence], district.navigationColliders, home.rooms, home.portals, {}, district.navigation)
       try {
@@ -64,8 +64,8 @@ describe('unified home and district navigation', () => {
           prior.copy(npc.position)
         }
         expect(layer.navigationState(presence.npc_id)).toBe('idle')
-        expect(layer.currentRoomId(presence.npc_id)).toBe('wya-boutique')
-        expect(npc.position.distanceTo(new THREE.Vector3(wya.position.x, wya.position.y, wya.position.z))).toBeLessThan(0.2)
+        expect(layer.currentRoomId(presence.npc_id)).toBe('velaris-atelier')
+        expect(npc.position.distanceTo(new THREE.Vector3(venue.position.x, venue.position.y, venue.position.z))).toBeLessThan(0.2)
         expect(maxStep).toBeLessThan(0.1)
 
         const returningPresence = { ...presence, destination_id: undefined }
@@ -76,8 +76,8 @@ describe('unified home and district navigation', () => {
         layer.dispose()
       }
       expect(planDoorwayPath(
-        { x: 3, z: 2 }, new THREE.Vector3(wya.position.x, wya.position.y, wya.position.z),
-        home.rooms, home.portals.filter(portal => !portal.externalNodeId), 'room-a', 'wya-boutique', {}, district.navigation,
+        { x: 3, z: 2 }, new THREE.Vector3(venue.position.x, venue.position.y, venue.position.z),
+        home.rooms, home.portals.filter(portal => !portal.externalNodeId), 'room-a', 'velaris-atelier', {}, district.navigation,
       )).toEqual([])
     } finally {
       district.dispose()

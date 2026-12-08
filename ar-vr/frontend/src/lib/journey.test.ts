@@ -22,7 +22,7 @@ describe('journey', () => {
     const once = applyJourneyEvent(emptyJourney(), { type: 'mall-entered' })
     expect(once.shop).toBe(true)
     expect(applyJourneyEvent(once, { type: 'mall-entered' })).toBe(once)
-    expect(applyJourneyEvent(once, { type: 'venue-visited', venueId: 'wya-boutique' })).toBe(once)
+    expect(applyJourneyEvent(once, { type: 'venue-visited', venueId: 'mall-tryon' })).toBe(once)
   })
   it('reports progress and the next stage', () => {
     let s = emptyJourney()

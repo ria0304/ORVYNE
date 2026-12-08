@@ -5,9 +5,9 @@ import type { StationKind } from './furniture'
 import type { Portal } from './portal'
 import { createResidentialLane, type ResidentialLane } from './residential'
 
-export type MallVenueId = 'mall-tryon' | 'mall-wya' | 'mall-velaris'
+export type MallVenueId = 'mall-tryon' | 'mall-velaris'
 export type StreetShopVenueId = `street-shop-${number}`
-export type VenueId = 'wya-boutique' | 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId | StreetShopVenueId
+export type VenueId = 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId | StreetShopVenueId
 
 export interface DistrictVenue {
   id: VenueId
@@ -31,10 +31,9 @@ export interface DistrictNavEdge { id: string; from: string; to: string; cost: n
 export interface DistrictNavigation { nodes: DistrictNavNode[]; edges: DistrictNavEdge[]; bounds: { minX: number; maxX: number; minZ: number; maxZ: number }; entryId: string; reachableVenues: VenueId[]; obstacles: WallCollider[]; snapDistance: number }
 
 export const DISTRICT_VENUES: DistrictVenue[] = [
-  { id: 'wya-boutique', label: 'WYA Flagship Boutique', station: 'wardrobe', position: { x: -20, z: -18 }, color: 0x3b2f4a, accent: BRAND.wya },
-  { id: 'velaris-atelier', label: 'VELARIS Atelier', station: 'display case', position: { x: 0, z: -24 }, color: 0x2c2a35, accent: BRAND.velaris },
+  { id: 'velaris-atelier', label: 'VELARIS Atelier', station: 'display case', position: { x: -20, z: -18 }, color: 0x2c2a35, accent: BRAND.velaris },
   { id: 'tryon-studio', label: 'TryOn Fitting Studio', station: 'fitting-room', position: { x: 20, z: -18 }, color: 0x332b38, accent: BRAND.tryon },
-  { id: 'artisan-plaza', label: 'Artisan Plaza', station: 'decorative workshop', position: { x: 22, z: 12 }, color: 0x27362e, accent: BRAND.gold },
+  { id: 'artisan-plaza', label: 'Artisan Plaza', station: 'decorative workshop', position: { x: 0, z: -24 }, color: 0x27362e, accent: BRAND.gold },
 ]
 
 export const CRUISER_DOCK_POSITION = { x: 11, z: 12 }

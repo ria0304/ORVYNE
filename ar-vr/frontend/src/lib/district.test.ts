@@ -36,13 +36,13 @@ describe('district & GTA HUD helpers', () => {
         expect(points.every(point => Math.abs(point.y) < 0.001)).toBe(true)
         for (let i = 1; i < points.length; i++) expect(districtSegmentIsClear(points[i - 1], points[i], district.navigationColliders)).toBe(true)
       }
-      expect(planDistrictPath({ x: 999, z: 999 }, 'wya-boutique', district.navigation)).toEqual([])
+      expect(planDistrictPath({ x: 999, z: 999 }, 'velaris-atelier', district.navigation)).toEqual([])
       expect(planDistrictPath(entry.position, 'missing-venue', district.navigation)).toEqual([])
-      const target = district.navigation.nodes.find(node => node.id === 'wya-boutique')!
+      const target = district.navigation.nodes.find(node => node.id === 'velaris-atelier')!
       const blockedGraph = {
         ...district.navigation,
         nodes: [entry, target],
-        reachableVenues: ['wya-boutique' as 'wya-boutique'],
+        reachableVenues: ['velaris-atelier' as 'velaris-atelier'],
         edges: [{ id: 'invalid-through-wall', from: entry.id, to: target.id, cost: 1, waypoints: [target.position] }],
         obstacles: [...district.navigation.obstacles, {
           ax: (entry.position.x + target.position.x) / 2, az: (entry.position.z + target.position.z) / 2,

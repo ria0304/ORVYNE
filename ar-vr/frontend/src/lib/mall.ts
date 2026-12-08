@@ -10,8 +10,8 @@ import { BRAND } from './brand'
  * Honest scope:
  *  - The geometry is procedural and deterministic. Floors are real walkable surfaces (see `groundHeightAt`).
  *  - Escalators are walkable ramps with animated steps; they carry nobody, you walk them in either direction.
- *  - Six shops are wired to ORVYNE stations: WYA Style Floor (wardrobe), TryOn Fitting Rooms (fitting-room),
- *    VELARIS Boutique and Gem & Stone (display case), Atrium Gallery and Rhythm & Reed (workbench).
+ *  - Six shops are wired to ORVYNE stations: TryOn Fitting Rooms (fitting-room), VELARIS Boutique and Gem & Stone
+ *    (display case), Atrium Gallery and Rhythm & Reed (workbench). No public WYA storefront exists; WYA stays in-home.
  *  - Twelve further shops are goods shops: walk to the door and press E to browse stock, fill a cart and check out
  *    with Orvyne credits (see `mallCatalog.ts`). Credits are in-world only; no real payment exists.
  *  - Every shop owns exactly one of the 18 slots (3 floors x 2 sides x 3 rows). `MALL_STORES` is checked for
@@ -51,7 +51,7 @@ export const MALL_STORES: MallStore[] = [
   { id: 'mall-sneak', label: 'Stride Footwear', floor: 0, side: 'west', row: 0, kind: 'shop', station: null, color: 0x2a2f3a, accent: 0x34d399, tagline: 'Browse & buy' },
   { id: 'mall-flora', label: 'Bloom & Vine', floor: 0, side: 'west', row: 1, kind: 'shop', station: null, color: 0x23362c, accent: 0x86efac, tagline: 'Browse & buy' },
   { id: 'mall-tech', label: 'Lumen Tech Lounge', floor: 0, side: 'west', row: 2, kind: 'shop', station: null, color: 0x222a3a, accent: 0x38bdf8, tagline: 'Browse & buy' },
-  { id: 'mall-wya', label: 'WYA Style Floor', floor: 1, side: 'west', row: 1, kind: 'station', station: 'wardrobe', color: 0x233a33, accent: BRAND.wya, tagline: 'Your wardrobe, curated' },
+  { id: 'mall-atelier', label: 'The Atelier', floor: 1, side: 'west', row: 1, kind: 'shop', station: null, color: 0x233a33, accent: BRAND.gold, tagline: 'Browse & buy' },
   { id: 'mall-couture', label: 'Maison Couture', floor: 1, side: 'west', row: 0, kind: 'shop', station: null, color: 0x33262f, accent: 0xfb7185, tagline: 'Browse & buy' },
   { id: 'mall-bags', label: 'Atelier Leather', floor: 1, side: 'east', row: 0, kind: 'shop', station: null, color: 0x3a2d22, accent: 0xf59e0b, tagline: 'Browse & buy' },
   { id: 'mall-eyes', label: 'Clarity Eyewear', floor: 1, side: 'east', row: 1, kind: 'shop', station: null, color: 0x262a3b, accent: 0xa5b4fc, tagline: 'Browse & buy' },

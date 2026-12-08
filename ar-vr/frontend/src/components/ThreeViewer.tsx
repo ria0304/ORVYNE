@@ -722,7 +722,16 @@ export function ThreeViewer(props: ThreeViewerProps) {
             ax: snapshot.position[0], az: snapshot.position[2], bx: snapshot.position[0], bz: snapshot.position[2], r: 0.25,
           }))
           if (p.ridingCruiser) {
+            const before = player.position.clone()
             stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, [...vehicleCollidersRef.current, ...npcColliders], scratchMove, cityBounds)
+            const moved = player.position.distanceTo(before)
+            const tryingToMove = p.inputRef.current.forward || p.inputRef.current.backward
+            cruiserStuckSeconds = tryingToMove && moved < 0.01 ? cruiserStuckSeconds + dt : 0
+            if (cruiserStuckSeconds > 2.5) {
+              player.position.set(district.cruiserMesh.position.x, 0, district.cruiserMesh.position.z)
+              vehicleStateRef.current.speed = 0
+              cruiserStuckSeconds = 0
+            }
             if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = vehicleStateRef.current.speed
           } else {
             stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1, groundHeight: mall.groundHeight }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length), ...npcColliders], scratchMove)

@@ -503,6 +503,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [loadWardrobe])
 
   useEffect(() => {
+    void refreshMallOwned()
+  }, [refreshMallOwned])
+
+  useEffect(() => {
     if (worldStateLoadedRef.current) return
     worldStateLoadedRef.current = true
     api<{ assignments?: RoomAssignments }>('/api/integrate/room-assignments')
@@ -1076,7 +1080,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Selected ${existing.name ?? 'product'} for TryOn preview.`)
       return
     }
-    // create synthetic preview garment from catalogue
     import('../lib/mallCatalog').then(({ MALL_PRODUCTS }) => {
       const p = MALL_PRODUCTS.find(x => x.id === pendingTryOnProductId)
       if (!p) return
@@ -1099,7 +1102,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       setPendingTryOnProductId(null)
       toast(`Previewing ${p.name}. Buy it in the shop to keep it in your wardrobe.`)
     }).catch(() => undefined)
-  }, [pendingTryOnProductId, wardrobeItems])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingTryOnProductId])
 
   const selectGarment = useCallback((id: string | null) => {
     selectedGarmentIdRef.current = id

@@ -700,7 +700,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [mode, homeDrawerOpen, homeConfig])
   const [mallLevel, setMallLevel] = useState<number | null>(null)
-  // Presence in public mall only. Private homes never publish position.
+  // Presence in public mall and active host-home visits only.
+  const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'mall'
+  const presenceEnabled = mallLevel !== null || Boolean(visitingHostId)
   const {
     players: remotePlayers, messages: socialMessages, connected: presenceConnected,
     sendChat, sendEmote,
@@ -708,8 +710,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     playerRef,
     avatar: presenceAvatar,
     roomId: currentRoom,
-    scope: 'mall',
-    enabled: mallLevel !== null,
+    scope: presenceScope,
+    enabled: presenceEnabled,
   })
   const lastSocialIdRef = useRef<string | null>(null)
   useEffect(() => {
@@ -744,7 +746,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     if (progress) {
       const nextLevel = progress.mastery?.global_level ?? 1
       if (prevGlobalLevelRef.current !== null && nextLevel > prevGlobalLevelRef.current) {
-        playChime('levelup', lunaState.voiceMuted)
+        playChime('levelup', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
         toast(`Lifestyle Mastery Level Up! Now Lv ${nextLevel}`)
       }
       prevGlobalLevelRef.current = nextLevel
@@ -794,7 +796,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       })
       await refreshGamification()
       if (target) {
-        playChime('mission', lunaState.voiceMuted)
+        playChime('mission', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
         setMissionPassed({ title: target.title, reward: formatCommissionReward(target.rewards) })
         window.setTimeout(() => setMissionPassed(null), 4500)
       }
@@ -1417,7 +1419,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   const restoreFurniture = useCallback(async (): Promise<FurnitureItem[]> => {
     try {
-      const data = await api<{ furniture?: any[] }>('/api/furniture/restore')
+      const headers: Record<string, string> = {}
+      if (visitingHostIdRef.current) headers['X-Visit-Host-Id'] = visitingHostIdRef.current
+      const data = await api<{ furniture?: any[] }>('/api/furniture/restore', { headers })
       const out: FurnitureItem[] = []
       const seen = new Set(furnitureRef.current.map(f => f.id))
       for (const saved of data?.furniture ?? []) {
@@ -1668,6 +1672,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     setNeedsScale(false)
     setHomeConfig('loading')
     setVisitingHostId(null)
+    visitingHostIdRef.current = null
     try {
       const data = await api('/api/batisse/geometry')
       if (stale()) return
@@ -1742,6 +1747,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const visitHostStarterHome = useCallback(async (hostUserId: string) => {
     try {
       toast('Loading host home…')
+      const loadHostFurniture = async () => {
+        const saved = await restoreFurniture()
+        setFurniture(prev => {
+          disposeFurniture(prev)
+          furnitureRef.current = saved
+          return saved
+        })
+      }
       // Prefer host's BATISSE-generated home if permitted
       try {
         const { getHomeBatisseGeometryFor } = await import('../lib/social')
@@ -1754,6 +1767,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           setFurniture([])
           furnitureRef.current = []
           setVisitingHostId(hostUserId)
+          visitingHostIdRef.current = hostUserId
+          await loadHostFurniture()
           setMode('walk')
           toast('Viewing host home (visitor mode). Edits are not saved to their home.')
           return
@@ -1770,6 +1785,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         setFurniture([])
         furnitureRef.current = []
         setVisitingHostId(hostUserId)
+        visitingHostIdRef.current = hostUserId
+        await loadHostFurniture()
         setMode('walk')
         toast('Viewing host home (visitor mode). You cannot modify their saved furniture here.')
       } else {
@@ -1778,7 +1795,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } catch (e) {
       toast(`Cannot visit home: ${errText(e)}`)
     }
-  }, [installHome, toast])
+  }, [installHome, restoreFurniture, toast])
 
   useEffect(() => {
     if (mode !== 'walk') return
@@ -2360,12 +2377,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (store && store.kind === 'station' && store.station) {
         recordJourney({ type: 'station-opened', station: store.station })
         hud.openStation(store.station)
-        playChime('interact', lunaState.voiceMuted)
+        playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
         toast(`Entered ${store.label}`)
       } else {
         setActiveShopProductId(null)
         setActiveShopId(shopHit.shop.id)
-        playChime('interact', lunaState.voiceMuted)
+        playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
       }
       return
     }
@@ -2379,14 +2396,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (venueHit.venue.station) {
         hud.openStation(venueHit.venue.station)
       }
-      playChime('interact', lunaState.voiceMuted)
+      playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
     const nearbyNpc = nearestNpc(position, npcPresences, 2.4)
     if (nearbyNpc) {
       void talkToNpc(nearbyNpc.npc_id)
-      playChime('interact', lunaState.voiceMuted)
+      playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
       return
     }
     const cruiserPos = cruiserStateRef.current?.position ?? [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z]

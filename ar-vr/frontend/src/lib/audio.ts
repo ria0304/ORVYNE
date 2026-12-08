@@ -10,8 +10,8 @@ function audioContext(): AudioContext | null {
   return sharedCtx
 }
 
-export function playChime(kind: 'mission' | 'levelup' | 'interact', muted = false): void {
-  if (muted) return
+export function playChime(kind: 'mission' | 'levelup' | 'interact', muted = false, volume = 1): void {
+  if (muted || volume <= 0) return
   const ctx = audioContext()
   if (!ctx) return
   try {
@@ -22,12 +22,13 @@ export function playChime(kind: 'mission' | 'levelup' | 'interact', muted = fals
         ? [440, 554.37, 659.25]
         : [587.33, 783.99]
     const now = ctx.currentTime
+    const gainValue = Math.max(0, Math.min(0.12, 0.06 * volume))
     notes.forEach((freq, idx) => {
       const osc = ctx.createOscillator()
       const gain = ctx.createGain()
       osc.type = 'triangle'
       osc.frequency.setValueAtTime(freq, now + idx * 0.08)
-      gain.gain.setValueAtTime(0.06, now + idx * 0.08)
+      gain.gain.setValueAtTime(gainValue, now + idx * 0.08)
       gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.25)
       osc.connect(gain)
       gain.connect(ctx.destination)

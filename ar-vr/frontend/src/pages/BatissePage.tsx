@@ -75,6 +75,7 @@ import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, Miss
 import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
+import { MallChat } from '../components/MallChat'
 import { nearestShopfront, type MallShopfront } from '../lib/mall'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems } from '../lib/mallApi'
@@ -579,7 +580,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [mode, homeDrawerOpen, homeConfig])
   const [mallLevel, setMallLevel] = useState<number | null>(null)
   // Presence is limited to the public mall; private homes never publish a position.
-  const { players: remotePlayers } = usePresence({
+  const {
+    players: remotePlayers, messages: socialMessages, connected: presenceConnected,
+    sendChat, sendEmote,
+  } = usePresence({
     playerRef,
     avatar: presenceAvatar,
     roomId: currentRoom,
@@ -2640,6 +2644,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               >
                 Neighbours here · {remotePlayers.length}
               </div>
+            )}
+            {mallLevel !== null && (
+              <MallChat
+                messages={socialMessages}
+                connected={presenceConnected}
+                onSendChat={sendChat}
+                onSendEmote={sendEmote}
+              />
             )}
             {mallLevel !== null && (
               <div

@@ -18,11 +18,13 @@ from typing import Any, Dict, List, Optional, Tuple
 MAX_MESSAGE_BYTES = 4096
 MAX_DISPLAY_NAME = 48
 MAX_ROOM_ID = 96
+MAX_CHAT_CHARS = 280
 WORLD_LIMIT = 1000.0
 MIN_POSITION_Y = -5.0
 MAX_POSITION_Y = 200.0
 MAX_YAW = math.pi * 4
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
+EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
 MAX_PLAYERS = 64
 # Only public spaces are shared today. Private homes never enter a presence scope.
 ALLOWED_SCOPES = frozenset({"mall"})
@@ -92,6 +94,23 @@ def sanitize_update(raw: Any) -> Optional[Dict[str, Any]]:
         "display_name": _clean_text(raw.get("display_name"), MAX_DISPLAY_NAME),
         "avatar": sanitize_avatar(raw.get("avatar")),
     }
+
+
+def _single_line_text(value: Any, limit: int) -> str:
+    """Keep chat to one readable line and strip control characters."""
+    text = _clean_text(value, limit)
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in text).split())
+
+
+def sanitize_chat(raw: Any) -> Optional[str]:
+    """Return safe, bounded chat text or None when there is nothing to send."""
+    text = _single_line_text(raw, MAX_CHAT_CHARS)
+    return text or None
+
+
+def sanitize_emote(raw: Any) -> Optional[str]:
+    emote = _clean_text(raw, 32).lower()
+    return emote if emote in EMOTES else None
 
 
 def parse_client_message(text: Any) -> Optional[Dict[str, Any]]:

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  appendPresenceSocial,
   normalizePresencePlayer,
+  normalizePresenceSocial,
   presenceWebSocketUrl,
   reducePresence,
   type PresencePlayer,
+  type PresenceSocialMessage,
 } from './presence'
 
 const player = (id: string, x = 0): PresencePlayer => ({
@@ -82,6 +85,43 @@ describe('reducePresence', () => {
     const current = [player('a')]
     expect(reducePresence(current, { type: 'leave', user_id: 'missing' })).toBe(current)
     expect(reducePresence(current, { type: 'update', player: null })).toBe(current)
+  })
+})
+
+describe('social presence', () => {
+  it('normalizes chat and emote events while rejecting unsafe payloads', () => {
+    expect(normalizePresenceSocial({
+      type: 'chat', user_id: 'ava', display_name: 'Ava', text: '  hello there  ', at: 12,
+    })).toMatchObject({ kind: 'chat', userId: 'ava', displayName: 'Ava', text: 'hello there' })
+    expect(normalizePresenceSocial({
+      type: 'emote', user_id: 'bea', display_name: 'Bea', emote: 'wave', at: 13,
+    })).toMatchObject({ kind: 'emote', emote: 'wave', text: '' })
+    expect(normalizePresenceSocial({ type: 'chat', user_id: 'ava', text: '   ' })).toBeNull()
+    expect(normalizePresenceSocial({ type: 'emote', user_id: 'ava', emote: 'explode' })).toBeNull()
+    expect(normalizePresenceSocial({ type: 'chat', user_id: '', text: 'hi' })).toBeNull()
+  })
+
+  it('appends without mutating and de-duplicates replayed ids', () => {
+    const first: PresenceSocialMessage = {
+      id: 'chat:a:1:hi', kind: 'chat', userId: 'a', displayName: 'Ava', text: 'hi', emote: null, at: 1,
+    }
+    const next = appendPresenceSocial([], first)
+    expect(next).toEqual([first])
+    expect(appendPresenceSocial(next, first)).toBe(next)
+    const second = { ...first, id: 'chat:a:2:again', text: 'again', at: 2 }
+    expect(appendPresenceSocial(next, second)).toEqual([first, second])
+  })
+
+  it('caps retained social messages at 40', () => {
+    let messages: PresenceSocialMessage[] = []
+    for (let i = 0; i < 45; i++) {
+      messages = appendPresenceSocial(messages, {
+        id: `chat:a:${i}:${i}`, kind: 'chat', userId: 'a', displayName: 'Ava', text: String(i), emote: null, at: i,
+      })
+    }
+    expect(messages).toHaveLength(40)
+    expect(messages[0].text).toBe('5')
+    expect(messages[39].text).toBe('44')
   })
 })
 

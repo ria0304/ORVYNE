@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
 import { BASE_URL, getToken } from '../lib/api'
 import {
+  appendPresenceSocial,
+  normalizePresenceSocial,
   presenceWebSocketUrl,
   reducePresence,
   type PresenceAvatar,
+  type PresenceEmote,
   type PresenceMessage,
   type PresencePlayer,
+  type PresenceSocialMessage,
 } from '../lib/presence'
 import type { PlayerState } from '../lib/player'
 
@@ -24,7 +28,10 @@ export interface UsePresenceOptions {
 
 export interface PresenceState {
   players: PresencePlayer[]
+  messages: PresenceSocialMessage[]
   connected: boolean
+  sendChat: (text: string) => boolean
+  sendEmote: (emote: PresenceEmote) => boolean
 }
 
 /**
@@ -41,13 +48,33 @@ export function usePresence({
   sendIntervalMs = 250,
 }: UsePresenceOptions): PresenceState {
   const [players, setPlayers] = useState<PresencePlayer[]>([])
+  const [messages, setMessages] = useState<PresenceSocialMessage[]>([])
   const [connected, setConnected] = useState(false)
+  const socketRef = useRef<WebSocket | null>(null)
   const avatarRef = useRef(avatar)
   const displayNameRef = useRef(displayName ?? '')
   const roomRef = useRef<string | null>(roomId ?? null)
   avatarRef.current = avatar
   displayNameRef.current = displayName ?? ''
   roomRef.current = roomId ?? null
+
+  const sendJson = useCallback((payload: Record<string, unknown>) => {
+    const socket = socketRef.current
+    if (!socket || socket.readyState !== WebSocket.OPEN) return false
+    try {
+      socket.send(JSON.stringify(payload))
+      return true
+    } catch {
+      return false
+    }
+  }, [])
+  const sendChat = useCallback((body: string) => {
+    const message = body.trim().slice(0, 280)
+    return message ? sendJson({ type: 'chat', text: message }) : false
+  }, [sendJson])
+  const sendEmote = useCallback((emote: PresenceEmote) => {
+    return sendJson({ type: 'emote', emote })
+  }, [sendJson])
 
   useEffect(() => {
     if (!enabled) return
@@ -60,7 +87,7 @@ export function usePresence({
     let sendTimer: ReturnType<typeof setInterval> | undefined
     let attempt = 0
 
-    const send = () => {
+    const sendPosition = () => {
       if (!active || !socket || socket.readyState !== WebSocket.OPEN) return
       const player = playerRef.current
       const payload = {
@@ -91,10 +118,11 @@ export function usePresence({
           return
         }
         attempt = 0
+        socketRef.current = socket
         setConnected(true)
-        send()
+        sendPosition()
         if (sendTimer) clearInterval(sendTimer)
-        sendTimer = setInterval(send, Math.max(100, sendIntervalMs))
+        sendTimer = setInterval(sendPosition, Math.max(100, sendIntervalMs))
       }
       socket.onmessage = event => {
         if (!active || typeof event.data !== 'string') return
@@ -105,9 +133,15 @@ export function usePresence({
           return
         }
         if (!message || typeof message !== 'object') return
+        if (message.type === 'chat' || message.type === 'emote') {
+          const social = normalizePresenceSocial(message)
+          if (social) setMessages(current => appendPresenceSocial(current, social))
+          return
+        }
         setPlayers(current => reducePresence(current, message))
       }
       socket.onclose = () => {
+        if (socketRef.current === socket) socketRef.current = null
         setConnected(false)
         if (sendTimer) {
           clearInterval(sendTimer)
@@ -131,15 +165,17 @@ export function usePresence({
       active = false
       if (retryTimer) clearTimeout(retryTimer)
       if (sendTimer) clearInterval(sendTimer)
+      if (socketRef.current === socket) socketRef.current = null
       try {
         socket?.close()
       } catch {
         /* ignore */
       }
       setPlayers([])
+      setMessages([])
       setConnected(false)
     }
   }, [enabled, playerRef, scope, sendIntervalMs])
 
-  return { players, connected }
+  return { players, messages, connected, sendChat, sendEmote }
 }

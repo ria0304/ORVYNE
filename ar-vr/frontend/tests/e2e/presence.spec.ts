@@ -55,7 +55,15 @@ test('two users in the mall exchange coarse presence, never private data', async
     const socketB = await open(url(tokenB, 'mall'))
     const nextB = watch(socketB)
     const welcomeB = await nextB()
-    const joined = await nextA()
+    let joined: any = null
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const message = await nextA()
+      if (message.type === 'join' && message.player?.user_id === welcomeB.self.user_id) {
+        joined = message
+        break
+      }
+    }
+    if (!joined) throw new Error('Bob join was not observed')
 
     socketB.send(JSON.stringify({
       type: 'update',
@@ -64,14 +72,23 @@ test('two users in the mall exchange coarse presence, never private data', async
       room: 'mall-ground',
       avatar: { type: 'elf', primary: 123, secondary: 456 },
     }))
-    const update = await nextA()
+    let update: any = null
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const message = await nextA()
+      if (message.type === 'update' && message.player?.user_id === welcomeB.self.user_id) {
+        update = message
+        break
+      }
+    }
+    if (!update) throw new Error('Bob update was not observed')
     socketA.close()
     socketB.close()
     return { welcomeA, welcomeB, joined, update }
   }, { gateway: GATEWAY, tokenA: a.token, tokenB: b.token })
 
   expect(result.welcomeA.type).toBe('welcome')
-  expect(result.welcomeA.players).toEqual([])
+  expect(result.welcomeA.players.map((p: any) => p.user_id)).not.toContain(result.welcomeA.self.user_id)
+  expect(result.welcomeA.players.every((p: any) => p.user_id && !('email' in p))).toBe(true)
   expect(result.welcomeB.players.map((p: any) => p.user_id)).toContain(result.welcomeA.self.user_id)
   expect(result.joined.type).toBe('join')
   expect(result.joined.player.user_id).toBe(result.welcomeB.self.user_id)

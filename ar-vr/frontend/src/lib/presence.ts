@@ -15,16 +15,33 @@ export interface PresencePlayer {
   avatar: PresenceAvatar
 }
 
+export const PRESENCE_EMOTES = ['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const
+export type PresenceEmote = typeof PRESENCE_EMOTES[number]
+
+export interface PresenceSocialMessage {
+  id: string
+  kind: 'chat' | 'emote'
+  userId: string
+  displayName: string
+  text: string
+  emote: PresenceEmote | null
+  at: number
+}
+
 export type PresenceMessage =
   | { type: 'welcome'; self?: unknown; players?: unknown }
   | { type: 'join'; player?: unknown }
   | { type: 'update'; player?: unknown }
   | { type: 'leave'; user_id?: unknown }
+  | { type: 'chat'; user_id?: unknown; display_name?: unknown; text?: unknown; at?: unknown }
+  | { type: 'emote'; user_id?: unknown; display_name?: unknown; emote?: unknown; at?: unknown }
 
 const AVATAR_TYPES: readonly PresenceAvatarType[] = ['human', 'elf', 'cat', 'dog']
 const MAX_DISPLAY_NAME = 48
 const MAX_ROOM = 96
 const MAX_PLAYERS = 64
+const MAX_SOCIAL_MESSAGES = 40
+const MAX_CHAT_CHARS = 280
 const WORLD_LIMIT = 1000
 
 const finite = (value: unknown): number | null => {
@@ -122,6 +139,52 @@ export function reducePresence(
     return next.length === players.length ? players as PresencePlayer[] : next
   }
   return players as PresencePlayer[]
+}
+
+export function normalizePresenceSocial(raw: unknown): PresenceSocialMessage | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const kind = record.type
+  if (kind !== 'chat' && kind !== 'emote') return null
+  const userId = text(record.user_id ?? record.userId, 128)
+  if (!userId) return null
+  const displayName = text(record.display_name ?? record.displayName, MAX_DISPLAY_NAME) || 'Neighbour'
+  const at = finite(record.at) ?? 0
+  if (kind === 'chat') {
+    const body = text(record.text, MAX_CHAT_CHARS)
+    if (!body) return null
+    return {
+      id: `chat:${userId}:${at}:${body}`,
+      kind,
+      userId,
+      displayName,
+      text: body,
+      emote: null,
+      at,
+    }
+  }
+  const emote = PRESENCE_EMOTES.includes(record.emote as PresenceEmote)
+    ? record.emote as PresenceEmote
+    : null
+  if (!emote) return null
+  return {
+    id: `emote:${userId}:${at}:${emote}`,
+    kind,
+    userId,
+    displayName,
+    text: '',
+    emote,
+    at,
+  }
+}
+
+/** Append a chat/emote event, de-duplicating replayed ids and bounding memory. */
+export function appendPresenceSocial(
+  messages: readonly PresenceSocialMessage[],
+  message: PresenceSocialMessage,
+): PresenceSocialMessage[] {
+  if (messages.some(existing => existing.id === message.id)) return messages as PresenceSocialMessage[]
+  return [...messages, message].slice(-MAX_SOCIAL_MESSAGES)
 }
 
 /**

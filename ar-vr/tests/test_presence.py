@@ -124,3 +124,52 @@ def test_sanitize_update_clamps_and_rejects_invalid_numbers():
     assert valid["avatar"]["type"] == "human"
     assert valid["avatar"]["primary"] == 0xFFFFFF
     assert valid["avatar"]["secondary"] == 0
+
+
+def test_chat_and_emotes_are_validated_and_fanned_out():
+    token_a = _register("Alice Social")
+    token_b = _register("Bob Social")
+
+    with client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall") as ws_a:
+        welcome_a = ws_a.receive_json()
+        assert welcome_a["type"] == "welcome"
+        alice_id = welcome_a["self"]["user_id"]
+
+        with client.websocket_connect(f"/api/world/presence?token={token_b}&scope=mall") as ws_b:
+            welcome_b = ws_b.receive_json()
+            bob_id = welcome_b["self"]["user_id"]
+            assert ws_a.receive_json()["type"] == "join"
+
+            ws_b.send_text(json.dumps({"type": "chat", "text": "  hello\x00mall  "}))
+            chat_for_alice = ws_a.receive_json()
+            chat_for_bob = ws_b.receive_json()
+            for chat in (chat_for_alice, chat_for_bob):
+                assert chat["type"] == "chat"
+                assert chat["user_id"] == bob_id
+                assert chat["display_name"] == "Bob Social"
+                assert chat["text"] == "hello mall"
+                assert isinstance(chat["at"], float)
+
+            ws_a.send_text(json.dumps({"type": "emote", "emote": "WAVE"}))
+            emote_for_alice = ws_a.receive_json()
+            emote_for_bob = ws_b.receive_json()
+            for emote in (emote_for_alice, emote_for_bob):
+                assert emote["type"] == "emote"
+                assert emote["user_id"] == alice_id
+                assert emote["display_name"] == "Alice Social"
+                assert emote["emote"] == "wave"
+
+            ws_b.send_text(json.dumps({"type": "emote", "emote": "explode"}))
+            ws_b.send_text(json.dumps({"type": "chat", "text": "   "}))
+            ws_b.send_text(json.dumps({"type": "ping"}))
+            assert ws_b.receive_json() == {"type": "pong"}
+
+
+def test_sanitize_chat_and_emote_bounds_content():
+    assert presence.sanitize_chat("  hi\x00 there  ") == "hi there"
+    assert presence.sanitize_chat("   ") is None
+    assert presence.sanitize_chat(123) is None
+    assert len(presence.sanitize_chat("x" * 400) or "") == presence.MAX_CHAT_CHARS
+    assert presence.sanitize_emote("WAVE") == "wave"
+    assert presence.sanitize_emote("explode") is None
+    assert presence.sanitize_emote(None) is None

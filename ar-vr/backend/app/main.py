@@ -418,6 +418,28 @@ async def world_presence(
             if kind == "ping":
                 await websocket.send_json({"type": "pong"})
                 continue
+            if kind == "chat":
+                text = presence.sanitize_chat(message.get("text"))
+                if text is not None:
+                    await hub.broadcast({
+                        "type": "chat",
+                        "user_id": user_id,
+                        "display_name": display_name or "Neighbour",
+                        "text": text,
+                        "at": time.time(),
+                    }, scope=safe_scope)
+                continue
+            if kind == "emote":
+                emote = presence.sanitize_emote(message.get("emote"))
+                if emote is not None:
+                    await hub.broadcast({
+                        "type": "emote",
+                        "user_id": user_id,
+                        "display_name": display_name or "Neighbour",
+                        "emote": emote,
+                        "at": time.time(),
+                    }, scope=safe_scope)
+                continue
             if kind != "update":
                 continue
             player = await hub.update(user_id, message)

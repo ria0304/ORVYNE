@@ -13,10 +13,10 @@ const password = 'correct-horse-1'
 
 test.describe.configure({ timeout: 240_000 })
 
-async function seedShopper(page: Page, position: { x: number; z: number }) {
+async function seedShopper(page: Page, position: { x: number; z: number }, name = 'Mall Wallet E2E') {
   const email = `mall-wallet-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
   const registered = await page.request.post(`${GATEWAY}/api/auth/register`, {
-    data: { email, password, full_name: 'Mall Wallet E2E' },
+    data: { email, password, full_name: name },
   })
   expect(registered.status()).toBe(201)
   const token = (await registered.json()).access_token as string
@@ -173,6 +173,43 @@ test('two shoppers keep separate wallets, stock and purchase history', async ({ 
     ])
     expect((await aliceOrdersResponse.json()).pagination.total).toBe(1)
     expect((await bobOrdersResponse.json()).pagination.total).toBe(0)
+  } finally {
+    await aliceContext.close()
+    await bobContext.close()
+  }
+})
+
+
+test('two shoppers in the mall see presence and exchange chat and emotes', async ({ browser }) => {
+  const webBase = process.env.E2E_WEB ?? 'http://127.0.0.1:5173'
+  const aliceContext = await browser.newContext({ baseURL: webBase })
+  const bobContext = await browser.newContext({ baseURL: webBase })
+  try {
+    const alice = await aliceContext.newPage()
+    await seedShopper(alice, { x: -10.5, z: 82.5 }, 'Mall Alice')
+    await expect(alice.getByTestId('mall-level')).toBeVisible({ timeout: 30000 })
+
+    const bob = await bobContext.newPage()
+    await seedShopper(bob, { x: -8.5, z: 82.5 }, 'Mall Bob')
+    await expect(bob.getByTestId('mall-level')).toBeVisible({ timeout: 30000 })
+
+    await expect(alice.getByTestId('presence-count')).toContainText('1', { timeout: 30000 })
+    await expect(bob.getByTestId('presence-count')).toContainText('1', { timeout: 30000 })
+
+    await alice.getByTestId('mall-chat').locator('summary').click()
+    await bob.getByTestId('mall-chat').locator('summary').click()
+
+    await alice.getByRole('textbox', { name: 'Message nearby shoppers' }).fill('Hello from Alice')
+    await alice.getByRole('textbox', { name: 'Message nearby shoppers' }).press('Enter')
+    await expect(bob.getByTestId('mall-chat-messages')).toContainText('Mall Alice')
+    await expect(bob.getByTestId('mall-chat-messages')).toContainText('Hello from Alice')
+    await expect(alice.getByTestId('mall-chat-messages')).toContainText('Hello from Alice')
+
+    await bob.getByRole('button', { name: 'Emote: Wave' }).click()
+    await expect(alice.getByTestId('mall-chat-messages')).toContainText('Mall Bob waves')
+
+    const socialText = await alice.getByTestId('mall-chat-messages').innerText()
+    expect(socialText).not.toContain('@')
   } finally {
     await aliceContext.close()
     await bobContext.close()

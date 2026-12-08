@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
+import math
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -220,6 +222,37 @@ class MallPurchaseBody(BaseModel):
     idempotency_key: Optional[str] = Field(default=None, max_length=128)
 
 
+class WorldVehicleStateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    vehicle_id: str = Field(default="personal-cruiser", max_length=64)
+    position: list[float] = Field(default_factory=lambda: [0.0, 0.0, 0.0], min_length=3, max_length=3)
+    yaw: float = Field(default=0.0, ge=-math.pi * 4, le=math.pi * 4, allow_inf_nan=False)
+    speed: float = Field(default=0.0, ge=-30.0, le=30.0, allow_inf_nan=False)
+    parked: bool = True
+
+    @field_validator("vehicle_id")
+    @classmethod
+    def _vehicle_id(cls, value: str) -> str:
+        v = "".join(ch for ch in value.strip().lower() if ch.isalnum() or ch in "-_")
+        if not v:
+            raise ValueError("vehicle_id is required")
+        return v[:64]
+
+    @field_validator("position")
+    @classmethod
+    def _position(cls, value: list[float]) -> list[float]:
+        out = []
+        for item in value[:3]:
+            n = float(item)
+            if not math.isfinite(n) or abs(n) > 5000:
+                raise ValueError("vehicle position is out of range")
+            out.append(round(n, 4))
+        if len(out) != 3:
+            raise ValueError("position must contain x, y, z")
+        return out
+
+
 class WorldStateBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -230,6 +263,7 @@ class WorldStateBody(BaseModel):
     wind: Optional[float] = Field(default=None, ge=0, le=1, allow_inf_nan=False)
     door_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
     window_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
+    vehicle_state: Optional[WorldVehicleStateBody] = None
 
 
 class AvatarProfileBody(BaseModel):

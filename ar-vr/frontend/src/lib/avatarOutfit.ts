@@ -97,8 +97,10 @@ export function upsertAvatarOutfitItem(items: AvatarOutfitItem[], item: AvatarOu
 
 export function wyaGarmentToOutfitItem(item: WardrobeItem): AvatarOutfitItem {
   const kind = garmentKind(item.category)
+  const requested = String((item as any).subcategory || item.category || '').toLowerCase()
   const slot: AvatarOutfitSlot = kind === 'skirt' ? 'bottom'
-    : kind === 'accessory' ? 'necklace'
+    : kind === 'accessory'
+      ? (requested.includes('ring') ? 'ring' : requested.includes('earring') ? 'earrings' : requested.includes('bracelet') ? 'bracelet' : requested.includes('watch') ? 'bracelet' : 'necklace')
       : kind === 'top' || kind === 'outer' || kind === 'dress' || kind === 'bottom' || kind === 'shoes' || kind === 'bag'
         ? kind : 'top'
   return {

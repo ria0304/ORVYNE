@@ -108,8 +108,8 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
   if (!store || !products.length) {
     return (
       <div ref={ref} role="dialog" aria-modal="true" aria-label="Shop" tabIndex={-1} className="ory-station" data-testid="mall-shop">
-        <div className="ory-station-head"><h2>Shop unavailable</h2><button type="button" className="ory-station-close" aria-label="Close shop" onClick={onClose}>Close</button></div>
-        <div className="ory-station-body"><p style={{ margin: 0 }}>This shop has nothing on sale right now.</p></div>
+        <div className="ory-station-head"><div><p className="ory-eyebrow">Orvyne Galleria</p><h2>{store?.label ?? 'Shop unavailable'}</h2></div><button type="button" className="ory-station-close" aria-label="Close shop" onClick={onClose}>Close</button></div>
+        <div className="ory-station-body"><p style={{ margin: 0 }}>This shop has no catalogue entries right now.</p></div>
       </div>
     )
   }

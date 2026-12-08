@@ -293,6 +293,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [homeConfig, setHomeConfig] = useState<'none' | 'loading' | 'generated' | 'starter' | 'empty' | 'error'>('none')
   const [homeAssignment, setHomeAssignment] = useState<HomeAssignment | null>(null)
   const [visitingHostId, setVisitingHostId] = useState<string | null>(null)
+  const visitingHostIdRef = useRef<string | null>(null)
+  useEffect(() => { visitingHostIdRef.current = visitingHostId }, [visitingHostId])
   const [furniture, setFurniture] = useState<FurnitureItem[]>([])
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
@@ -337,6 +339,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const roomAssignmentsRef = useRef<RoomAssignments>({})
   const worldStateLoadedRef = useRef(false)
   const [worldStateLoaded, setWorldStateLoaded] = useState(false)
+  const [savedCruiserState, setSavedCruiserState] = useState<{ position: [number, number, number]; yaw: number; speed?: number } | null>(null)
+  const cruiserStateRef = useRef<{ vehicle_id: string; position: [number, number, number]; yaw: number; speed: number; parked: boolean } | null>(null)
   const [worldNote, setWorldNote] = useState<string | null>(null)
   const [season, setSeason] = useState<WorldSeason>('spring')
   const [wind, setWind] = useState(0.25)
@@ -519,6 +523,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       wind?: number
       door_states?: Record<string, boolean>
       window_states?: Record<string, boolean>
+      vehicle_state?: { position?: [number, number, number]; yaw?: number; speed?: number; parked?: boolean; vehicle_id?: string } | null
     }>('/api/world/state')
       .then(data => {
         setVisitedRooms(normaliseVisitedRooms(data?.visited_rooms))
@@ -528,6 +533,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         if (typeof data?.wind === 'number' && Number.isFinite(data.wind)) setWind(Math.min(1, Math.max(0, data.wind)))
         setDoorStates(data?.door_states && typeof data.door_states === 'object' ? data.door_states : {})
         setWindowStates(data?.window_states && typeof data.window_states === 'object' ? data.window_states : {})
+        const vs = data?.vehicle_state
+        if (vs?.position && Number.isFinite(vs.position[0]) && Number.isFinite(vs.position[2])) {
+          const next = { position: [Number(vs.position[0]), 0, Number(vs.position[2])] as [number, number, number], yaw: Number(vs.yaw) || 0, speed: Number(vs.speed) || 0 }
+          setSavedCruiserState(next)
+          cruiserStateRef.current = { vehicle_id: vs.vehicle_id || 'personal-cruiser', ...next, speed: 0, parked: vs.parked !== false }
+        }
       })
       .catch(() => setVisitedRooms([]))
       .finally(() => setWorldStateLoaded(true))
@@ -586,7 +597,29 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [activeShopId, refreshMallOwned, loadWardrobe])
   const retryMallWallet = useCallback(() => setMallWalletAttempt(attempt => attempt + 1), [])
   const [ridingCruiser, setRidingCruiser] = useState(false)
+  const [resetCruiserToken, setResetCruiserToken] = useState(0)
   useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
+  const handleCruiserState = useCallback((state: { position: [number, number, number]; yaw: number; speed: number; parked: boolean }) => {
+    const next = { vehicle_id: 'personal-cruiser', ...state, speed: state.parked ? 0 : state.speed }
+    const prev = cruiserStateRef.current
+    const same = !!prev
+      && Math.abs(prev.position[0] - next.position[0]) < 0.05
+      && Math.abs(prev.position[2] - next.position[2]) < 0.05
+      && Math.abs(prev.yaw - next.yaw) < 0.01
+      && prev.parked === next.parked
+    if (same) return
+    cruiserStateRef.current = next
+    if (next.parked) setSavedCruiserState({ position: next.position, yaw: next.yaw, speed: 0 })
+  }, [])
+  const resetCruiser = useCallback(() => {
+    setRidingCruiser(false)
+    setResetCruiserToken(token => token + 1)
+    const dock = { vehicle_id: 'personal-cruiser', position: [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z] as [number, number, number], yaw: 0, speed: 0, parked: true }
+    cruiserStateRef.current = dock
+    setSavedCruiserState({ position: dock.position, yaw: 0, speed: 0 })
+    void api('/api/world/state', { method: 'PUT', body: JSON.stringify({ vehicle_state: dock }) }).catch(() => undefined)
+    toast('Cruiser reset to dock')
+  }, [toast])
   useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
   useEffect(() => { if (mode === 'walk') setHomeDrawerOpen(false) }, [mode])
   useEffect(() => {
@@ -738,11 +771,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         body: JSON.stringify({
           visited_rooms: visitedRooms, weather, time_of_day: worldHour, season, wind,
           door_states: doorStates, window_states: windowStates,
+          vehicle_state: cruiserStateRef.current ?? undefined,
         }),
       }).catch(() => setWorldNote('World state could not be saved'))
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [visitedRooms, weather, worldHour, season, wind, doorStates, windowStates, worldStateLoaded])
+  }, [visitedRooms, weather, worldHour, season, wind, doorStates, windowStates, worldStateLoaded, savedCruiserState])
 
   const npcHour = Math.round(worldHour * 24)
   useEffect(() => {
@@ -1284,6 +1318,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // ── Furniture persistence (gateway is the source of truth) ────────────────
   const saveFurnitureItem = useCallback(async (item: FurnitureItem) => {
+    if (visitingHostId) {
+      toast('Visitor mode: furniture changes are not saved to this host home.')
+      return false
+    }
     try {
       await api('/api/furniture/save', {
         method: 'POST',
@@ -1492,6 +1530,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [])
 
   const savePosition = useCallback(async () => {
+    if (visitingHostIdRef.current) return
     const p = playerRef.current
     const derived = roomAtPolygon(roomsRef.current, p.position.x, p.position.z, currentRoomRef.current)
     setActiveRoom(derived?.room_id ?? null)
@@ -1553,6 +1592,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     setFurnitureNote(null)
     setNeedsScale(false)
     setHomeConfig('loading')
+    setVisitingHostId(null)
     try {
       const data = await api('/api/batisse/geometry')
       if (stale()) return
@@ -2265,8 +2305,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
     const cruiserDistance = Math.hypot(CRUISER_DOCK_POSITION.x - position.x, CRUISER_DOCK_POSITION.z - position.z)
     if (cruiserDistance <= 4.2) {
+      if (ridingCruiser) { toast('Already driving your cruiser'); return }
+      if (!journeyUserId) { toast('Sign in to access your personal cruiser'); return }
       setRidingCruiser(true)
-      toast('Entered cruiser')
+      recordJourney({ type: 'cruiser-ridden' })
+      toast('Entered your personal cruiser')
       return
     }
     const door = portalsRef.current.find(p => p.walkable && p.transitional
@@ -2683,6 +2726,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </div>
 
       <div className="ory-world-canvas">
+        {visitingHostId && (
+          <div role="status" style={{ position:'absolute', top:12, left:12, zIndex:30, background:'rgba(20,20,24,0.9)', color:'#fff', padding:'8px 12px', borderRadius:8, display:'flex', gap:8, alignItems:'center' }}>
+            <span>Visitor mode: viewing another user's home.</span>
+            <button type="button" className="ory-station-close" onClick={() => void loadHome()}>Return to my home</button>
+          </div>
+        )}
         {loading && !model ? (
           <p style={{ color: 'var(--ory-dim)' }}>Loading…</p>
         ) : (
@@ -2700,6 +2749,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             lookSensitivity={lookSensitivity}
             ridingCruiser={ridingCruiser}
             vehicleSpeedRef={vehicleSpeedRef}
+            initialCruiserState={savedCruiserState}
+            resetCruiserToken={resetCruiserToken}
+            onCruiserState={handleCruiserState}
             mannequin={mannequin}
             waypoint={activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
@@ -2868,11 +2920,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               if (ridingCruiser) {
                 setRidingCruiser(false)
                 toast('Exited cruiser')
+              } else if (!journeyUserId) {
+                toast('Sign in to access your personal cruiser')
               } else if (Math.hypot(CRUISER_DOCK_POSITION.x - playerRef.current.position.x, CRUISER_DOCK_POSITION.z - playerRef.current.position.z) <= 4.2) {
                 setRidingCruiser(true)
-                toast('Entered cruiser')
+                recordJourney({ type: 'cruiser-ridden' })
+                toast('Entered your personal cruiser')
               } else toast('Approach the parked cruiser to enter')
             }}
+                onResetCruiser={resetCruiser}
                 onToggleLuna={() => void toggleFollowing()}
                 onToggleCamera={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}
                 onOpenGallery={() => hud.togglePanel('gallery')}
@@ -2897,7 +2953,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   const slot = hud.returnItemToInventory(inv)
                   if (slot < 0) { toast('Inventory full. Free a slot first.'); return }
                   hud.setSelectedSlot(slot)
-                  toast(`${item.name} added to inventory slot ${slot + 1}.`)
+                  toast(`${item.name} added to inventory slot ${slot + 1}. Press B to place it in your home.`)
                 }}
                 onSelectSlot={hud.setSelectedSlot}
                 onClearSlot={hud.clearSlot}
@@ -3021,12 +3077,40 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     selectGarment(`mall:${product.id}`)
                     hud.openStation('fitting-room')
                     toast(`${product.name} selected for TryOn. Buy it in the shop, then wear it from your home wardrobe.`)
-                  } else if (product.destination === 'velaris') {
+                  } else if (product.destination === 'velaris' || product.category === 'jewellery') {
                     setActiveShopId(null)
+                    const slot = (product.subcategory === 'ring' ? 'ring' : product.subcategory === 'earrings' ? 'earrings' : product.subcategory === 'bracelet' ? 'bracelet' : 'necklace') as any
+                    onEquipOutfit({
+                      slot,
+                      source: 'velaris',
+                      item_id: `mall-preview:${product.id}`,
+                      name: product.name,
+                      category: product.subcategory || 'jewellery',
+                      color: product.colors?.[0],
+                      preview_url: product.image,
+                      metadata: { mall_product_id: product.id, preview: true },
+                    } as any)
                     hud.openStation('display case')
-                    toast(`${product.name} is a jewellery item. Preview jewellery in VELARIS; purchased ownership is recorded.`)
-                  } else if (product.previewType === 'avatar') {
-                    toast(`${product.name} can be previewed/worn from your avatar after purchase.`)
+                    toast(`Previewing ${product.name} on your avatar in VELARIS. Purchase to own it.`)
+                  } else if (product.previewType === 'avatar' || product.destination === 'avatar') {
+                    const kind = (product.subcategory || product.category || '').toLowerCase()
+                    const slot = kind.includes('shoe') ? 'shoes' : kind.includes('bag') ? 'bag' : kind.includes('eyewear') || kind.includes('watch') || kind.includes('accessor') ? 'bag' : 'top'
+                    // show as avatar outfit preview for accessories/footwear/bags when representable
+                    if (slot === 'shoes' || slot === 'bag') {
+                      onEquipOutfit({
+                        slot: slot as any,
+                        source: 'tryon',
+                        item_id: `mall-preview:${product.id}`,
+                        name: product.name,
+                        category: product.subcategory || product.category || 'accessory',
+                        color: product.colors?.[0],
+                        preview_url: product.image,
+                        metadata: { mall_product_id: product.id, preview: true },
+                      } as any)
+                      toast(`Previewing ${product.name} on your avatar. Purchase to own it.`)
+                    } else {
+                      toast(`${product.name} can be worn from your avatar after purchase.`)
+                    }
                   } else if (product.destination === 'batisse') {
                     toast(`${product.name} is owned after purchase. Use "Place in home" when available.`)
                   } else {

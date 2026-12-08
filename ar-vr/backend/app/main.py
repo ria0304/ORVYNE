@@ -590,7 +590,12 @@ async def home_batisse_geometry_for_host(host_user_id: str, auth_user_id: str = 
             database.HomeVisitSession.visitor_user_id == auth_user_id,
             database.HomeVisitSession.status == "active",
         ).first() is not None
-        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active):
+        has_invite = db.query(database.HomeVisitInvite).filter(
+            database.HomeVisitInvite.host_user_id == host_user_id,
+            database.HomeVisitInvite.invitee_user_id == auth_user_id,
+            database.HomeVisitInvite.status == "accepted",
+        ).first() is not None
+        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=(has_active or has_invite)):
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
         project_id = _linked_project_id(host_user_id)
         if project_id is None:
@@ -892,6 +897,31 @@ def _bool_map(value: Any) -> Dict[str, bool]:
     }
 
 
+def _vehicle_state_payload(value: Any) -> Dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    raw_pos = value.get("position")
+    if not isinstance(raw_pos, (list, tuple)) or len(raw_pos) != 3:
+        return None
+    try:
+        pos = [round(float(raw_pos[0]), 4), round(float(raw_pos[1]), 4), round(float(raw_pos[2]), 4)]
+        yaw = round(float(value.get("yaw", 0.0)), 6)
+        speed = round(float(value.get("speed", 0.0)), 4)
+    except (TypeError, ValueError):
+        return None
+    if any(not math.isfinite(n) or abs(n) > 5000 for n in [*pos, yaw, speed]):
+        return None
+    vehicle_id = str(value.get("vehicle_id") or "personal-cruiser").strip().lower()
+    vehicle_id = "".join(ch for ch in vehicle_id if ch.isalnum() or ch in "-_")[:64] or "personal-cruiser"
+    return {
+        "vehicle_id": vehicle_id,
+        "position": pos,
+        "yaw": max(-math.pi * 4, min(math.pi * 4, yaw)),
+        "speed": max(-30.0, min(30.0, speed)),
+        "parked": bool(value.get("parked", True)),
+    }
+
+
 def _mutate_world_map(user_id: str, field: str, key: str, action: str) -> Dict[str, Any]:
     if action not in ("open", "close", "toggle", "inspect"):
         raise HTTPException(status_code=422, detail="action must be open, close, toggle or inspect")
@@ -935,7 +965,8 @@ def toggle_window(room_id: str, auth_user_id: str = Depends(get_current_user)) -
 
 # ── Social: profiles, friends, blocks, notifications, home visits ─────────────
 
-@app.get("/api/social/me/profile", tags=["social"], summary="Get my social profile")
+@app.get("/api/social/profile/me", tags=["social"], summary="Get my social profile")
+@app.get("/api/social/me/profile", tags=["social"], summary="Get my social profile (legacy)")
 def social_my_profile(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
@@ -1067,6 +1098,7 @@ def social_list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[s
         db.close()
 
 
+@app.post("/api/social/friends/request", tags=["social"], summary="Send a friend request (compat)")
 @app.post("/api/social/friend-requests", tags=["social"], summary="Send a friend request")
 def social_send_friend_request(body: FriendRequestCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -1126,6 +1158,10 @@ def social_list_friend_requests(auth_user_id: str = Depends(get_current_user)) -
     finally:
         db.close()
 
+
+@app.post("/api/social/friends/request/{request_id}/accept", tags=["social"], summary="Accept a friend request (compat)")
+def social_accept_friend_request_path(request_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return social_accept_friend_request(FriendRequestActionBody(request_id=request_id), auth_user_id)
 
 @app.post("/api/social/friend-requests/accept", tags=["social"], summary="Accept a friend request")
 def social_accept_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
@@ -3132,7 +3168,7 @@ def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
             return {
                 "saved": False, "visited_rooms": [], "weather": "clear",
                 "time_of_day": 0.35, "season": "spring", "wind": 0.25,
-                "door_states": {}, "window_states": {},
+                "door_states": {}, "window_states": {}, "vehicle_state": None,
             }
         return {
             "saved": True,
@@ -3143,6 +3179,7 @@ def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
             "wind": float(state.wind if state.wind is not None else 0.25),
             "door_states": _bool_map(state.door_states),
             "window_states": _bool_map(state.window_states),
+            "vehicle_state": _vehicle_state_payload(getattr(state, "vehicle_state", None)),
         }
     finally:
         db.close()
@@ -3175,6 +3212,8 @@ def world_state_put(
             row.door_states = _bool_map(state.door_states)
         if state.window_states is not None:
             row.window_states = _bool_map(state.window_states)
+        if state.vehicle_state is not None:
+            row.vehicle_state = _vehicle_state_payload(state.vehicle_state.model_dump(mode="json")) or {}
         db.commit()
         for room in visited:
             if room not in previous_rooms:
@@ -3189,6 +3228,7 @@ def world_state_put(
             "success": True, "visited_rooms": visited, "weather": weather,
             "time_of_day": float(row.time_of_day), "season": row.season, "wind": float(row.wind),
             "door_states": _bool_map(row.door_states), "window_states": _bool_map(row.window_states),
+            "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
         }
     except Exception as e:
         db.rollback()

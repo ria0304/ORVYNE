@@ -933,13 +933,14 @@ export function GtaStatusHud({
 }
 
 export function ActionWheel({
-  looks, ridingCruiser, lunaFollowing, onEquipLook, onToggleCruiser, onToggleLuna, onToggleCamera, onOpenGallery, onOpenWorld, onOpenSocial, onClose,
+  looks, ridingCruiser, lunaFollowing, onEquipLook, onToggleCruiser, onResetCruiser, onToggleLuna, onToggleCamera, onOpenGallery, onOpenWorld, onOpenSocial, onClose,
 }: {
   looks: Array<{ look_id: string; name: string }>
   ridingCruiser: boolean
   lunaFollowing: boolean
   onEquipLook: (lookId: string) => void
   onToggleCruiser: () => void
+  onResetCruiser: () => void
   onToggleLuna: () => void
   onToggleCamera: () => void
   onOpenGallery: () => void
@@ -962,6 +963,7 @@ export function ActionWheel({
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <button style={btnStyle} onClick={() => { onToggleCruiser(); onClose() }}>{ridingCruiser ? '🚶 Exit Cruiser' : '🚗 Enter Cruiser'}</button>
+        <button style={btnStyle} onClick={() => { onResetCruiser(); onClose() }}>🅿️ Reset Cruiser</button>
         <button style={btnStyle} onClick={() => { onToggleLuna(); onClose() }}>{lunaFollowing ? '🔋 Dock / Stay Luna' : '🤖 Summon Luna'}</button>
         <button style={btnStyle} onClick={() => { onToggleCamera(); onClose() }}>🎥 Switch Camera (F5)</button>
         <button style={btnStyle} onClick={() => { onClose(); onOpenGallery() }}>📸 Lookbook Gallery (G)</button>

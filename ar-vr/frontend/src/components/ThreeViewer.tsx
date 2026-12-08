@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
-import { createDistrict, type DistrictNavigation, type DistrictVenue } from '../lib/district'
+import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DOCK_POSITION } from '../lib/district'
 import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
 import { worldPeriod } from '../lib/worldSimulation'
@@ -102,6 +102,9 @@ export interface ThreeViewerProps {
   ridingCruiser?: boolean
   /** Written every frame with the cruiser's signed speed (m/s); 0 when not driving. Lets a HUD read it without re-rendering. */
   vehicleSpeedRef?: MutableRefObject<number>
+  initialCruiserState?: { position: [number, number, number]; yaw: number; speed?: number } | null
+  resetCruiserToken?: number
+  onCruiserState?: (state: { position: [number, number, number]; yaw: number; speed: number; parked: boolean }) => void
   waypoint?: { x: number; z: number; label: string } | null
   onDistrictVenues?: (venues: DistrictVenue[]) => void
   /** Goods-shop doors inside the Galleria (stock, cart and checkout live in the shop panel). */
@@ -313,6 +316,35 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const mallCarBarrier: WallCollider = { ax: mall.footprint.minX + 17.5, az: mall.footprint.minZ, bx: mall.footprint.maxX - 17.5, bz: mall.footprint.minZ, r: 0.6 }
     vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
     let lastMallPresence = ''
+    let lastCruiserStateReport = ''
+    let lastCruiserStateAt = 0
+    let initialCruiserApplied = false
+    let lastResetCruiserToken = live.current.resetCruiserToken ?? 0
+    const resetCruiserToDock = () => {
+      district.cruiserMesh.position.set(CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z)
+      district.cruiserMesh.rotation.y = 0
+      district.cruiserCollider.ax = district.cruiserMesh.position.x
+      district.cruiserCollider.az = district.cruiserMesh.position.z
+      district.cruiserCollider.bx = district.cruiserMesh.position.x
+      district.cruiserCollider.bz = district.cruiserMesh.position.z
+      vehicleStateRef.current.speed = 0
+      cruiserStuckSeconds = 0
+    }
+    const applyInitialCruiserState = () => {
+      const initialCruiser = live.current.initialCruiserState
+      if (initialCruiserApplied || !initialCruiser || live.current.ridingCruiser) return false
+      if (!Number.isFinite(initialCruiser.position?.[0]) || !Number.isFinite(initialCruiser.position?.[2])) return false
+      district.cruiserMesh.position.set(initialCruiser.position[0], 0, initialCruiser.position[2])
+      district.cruiserMesh.rotation.y = Number.isFinite(initialCruiser.yaw) ? initialCruiser.yaw : 0
+      district.cruiserCollider.ax = district.cruiserMesh.position.x
+      district.cruiserCollider.az = district.cruiserMesh.position.z
+      district.cruiserCollider.bx = district.cruiserMesh.position.x
+      district.cruiserCollider.bz = district.cruiserMesh.position.z
+      vehicleStateRef.current.speed = 0
+      initialCruiserApplied = true
+      return true
+    }
+    applyInitialCruiserState()
     const cityReach = city.plan.extent + 4
     const cityBounds = { minX: -cityReach, maxX: cityReach, minZ: -cityReach, maxZ: cityReach }
     const walkOptions: PlayerOptions = { canJump: true, canSprint: true, canCrouch: true }
@@ -697,7 +729,17 @@ export function ThreeViewer(props: ThreeViewerProps) {
         if (!movementBlocked) xrLocomotion(dt)
         luna.animateIdle(dt, elapsed)
       } else if (p.mode === 'walk') {
-        if (p.ridingCruiser && !wasRidingCruiser) {
+        applyInitialCruiserState()
+      const resetToken = p.resetCruiserToken ?? 0
+      if (resetToken !== lastResetCruiserToken) {
+        lastResetCruiserToken = resetToken
+        resetCruiserToDock()
+        if (p.ridingCruiser) {
+          player.position.set(district.cruiserMesh.position.x, 0, district.cruiserMesh.position.z)
+          player.yaw = district.cruiserMesh.rotation.y
+        }
+      }
+      if (p.ridingCruiser && !wasRidingCruiser) {
           player.position.set(district.cruiserMesh.position.x, 0, district.cruiserMesh.position.z)
           player.yaw = district.cruiserMesh.rotation.y
           vehicleStateRef.current.speed = 0
@@ -823,6 +865,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
           : []
         const dynamic = [
           ...cruiser,
+          ...carCollidersRef.current,
           { ax: player.position.x, az: player.position.z, bx: player.position.x, bz: player.position.z, r: PLAYER_RADIUS },
         ]
         while (remaining > 1e-4) {
@@ -843,6 +886,21 @@ export function ThreeViewer(props: ThreeViewerProps) {
         district.cruiserCollider.az = player.position.z
         district.cruiserCollider.bx = player.position.x
         district.cruiserCollider.bz = player.position.z
+      }
+      {
+        const parked = !p.ridingCruiser && Math.abs(vehicleStateRef.current.speed) < 0.25
+        const state = {
+          position: [Number(district.cruiserMesh.position.x.toFixed(3)), 0, Number(district.cruiserMesh.position.z.toFixed(3))] as [number, number, number],
+          yaw: Number(district.cruiserMesh.rotation.y.toFixed(4)),
+          speed: Number(vehicleStateRef.current.speed.toFixed(3)),
+          parked,
+        }
+        const key = `${state.position[0]},${state.position[2]},${state.yaw},${state.parked ? 1 : 0}`
+        if (key !== lastCruiserStateReport && (parked || elapsed - lastCruiserStateAt > 2.5)) {
+          lastCruiserStateReport = key
+          lastCruiserStateAt = elapsed
+          live.current.onCruiserState?.(state)
+        }
       }
       if (p.waypoint) {
         beaconGroup.visible = true

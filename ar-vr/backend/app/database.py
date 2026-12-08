@@ -364,6 +364,7 @@ class WorldStates(Base):
     wind = Column(Float, nullable=False, default=0.25)
     door_states = Column(JSON, nullable=False, default=dict)
     window_states = Column(JSON, nullable=False, default=dict)
+    vehicle_state = Column(JSON, nullable=False, default=dict)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
@@ -1034,6 +1035,7 @@ _ADDITIVE_COLUMNS = {
         "wind": "FLOAT DEFAULT 0.25 NOT NULL",
         "door_states": "TEXT DEFAULT '{}' NOT NULL",
         "window_states": "TEXT DEFAULT '{}' NOT NULL",
+        "vehicle_state": "JSON DEFAULT '{}' NOT NULL",
     },
     "accounts": {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",

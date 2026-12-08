@@ -673,9 +673,13 @@ export function createCity(limit: number, seed = 20260101): City {
       axisMats[axis].forEach((m, k) => { m.emissiveIntensity = k === state ? 1.8 : 0.08 })
     })
 
-    // Cars: car-following with yield to the player
+    // Cars: car-following with yield to player, pedestrians, and signalized junctions.
     const byLoop = new Map<number, Car[]>()
     for (const c of cars) { const l = byLoop.get(c.loopIndex) ?? []; l.push(c); byLoop.set(c.loopIndex, l) }
+    const signalState = (axis: number) => {
+      const t = (cycle + axis * 12) % 24
+      return t < 10 ? 2 : t < 12 ? 1 : 0 // 2 green, 1 amber, 0 red
+    }
     for (const [loopIndex, list] of byLoop) {
       const loop = plan.carLoops[loopIndex].loop
       list.sort((a, b) => a.s - b.s)
@@ -685,9 +689,31 @@ export function createCity(limit: number, seed = 20260101): City {
         if (list.length === 1) gap = loop.length
         if (gap < 0) gap += loop.length
         let target = Math.min(car.speed, Math.max(0, (gap - 3) * 1.4))
-        if (f.player) {
-          const p = sampleLoop(loop, car.s + 5.5)
-          if (Math.hypot(p.x - f.player.x, p.z - f.player.z) < 3) target = 0
+        const look = sampleLoop(loop, car.s + 5.5)
+        if (f.player && Math.hypot(look.x - f.player.x, look.z - f.player.z) < 3) target = 0
+        // Yield to ambient pedestrians near the vehicle path / crossings.
+        for (const w of walkers) {
+          if (!w.mesh.visible) continue
+          const dx = w.mesh.position.x - look.x
+          const dz = w.mesh.position.z - look.z
+          if ((dx * dx + dz * dz) < 3.2 * 3.2) { target = 0; break }
+        }
+        // Basic junction control: stop before intersection when signal is red/amber for this travel axis.
+        // Axis 0 governs east-west travel, axis 1 governs north-south travel (matches signal phase offset).
+        const movingEastWest = Math.abs(Math.sin(look.yaw)) > Math.abs(Math.cos(look.yaw))
+        const axis = movingEastWest ? 0 : 1
+        const state = signalState(axis)
+        if (state !== 2) {
+          for (const node of signalNodes) {
+            const dx = node.x - look.x
+            const dz = node.z - look.z
+            const along = movingEastWest ? (dx * Math.sign(Math.sin(look.yaw) || 1)) : (dz * Math.sign(Math.cos(look.yaw) || 1))
+            const lateral = movingEastWest ? Math.abs(dz) : Math.abs(dx)
+            if (lateral < half + 1.2 && along > 0 && along < 5.5) {
+              // amber allows clear-out if already very close/inside; otherwise stop.
+              if (state === 0 || along > 1.8) { target = 0; break }
+            }
+          }
         }
         const v = Math.min(target, car.speed)
         car.s = (car.s + v * f.dt) % loop.length
@@ -711,11 +737,25 @@ export function createCity(limit: number, seed = 20260101): City {
         distance = Math.hypot(dx, dz)
         bearing = wrapAngle(Math.atan2(dx, dz) - here.yaw)
       }
+      let carHazard = 1
+      if (visible) {
+        for (const car of cars) {
+          const dx = car.mesh.position.x - here.x
+          const dz = car.mesh.position.z - here.z
+          const d = Math.hypot(dx, dz)
+          if (d < 4.5) {
+            const rel = wrapAngle(Math.atan2(dx, dz) - here.yaw)
+            if (Math.abs(rel) < 1.2) { carHazard = 0; break }
+            if (d < 2.2) carHazard = Math.min(carHazard, 0.25)
+          }
+        }
+      }
       const st = stepWalkerBehaviour(w.state, { dt: f.dt, distance, bearing, weather: f.weather })
-      w.s = (w.s + w.speed * st.speedScale * f.dt) % w.loop.length
-      w.gait += f.dt * 5.5 * w.speed * st.speedScale
+      const speedScale = st.speedScale * carHazard
+      w.s = (w.s + w.speed * speedScale * f.dt) % w.loop.length
+      w.gait += f.dt * 5.5 * w.speed * speedScale
       const pos = sampleLoop(w.loop, w.s)
-      const stride = Math.min(1, st.speedScale)
+      const stride = Math.min(1, speedScale)
       const swing = Math.sin(w.gait + w.phase) * 0.55 * stride
       w.mesh.position.set(pos.x, 0.015 + Math.abs(Math.sin(w.gait + w.phase)) * 0.025 * stride, pos.z)
       w.mesh.rotation.y = pos.yaw + st.bodyYaw

@@ -827,7 +827,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         ]
         while (remaining > 1e-4) {
           const chunk = Math.min(remaining, 1 / 60)
-          npcLayerRef.current.update(chunk, npcElapsed - remaining + offset + chunk, dynamic)
+          npcLayerRef.current.update(chunk, npcElapsed - remaining + offset + chunk, dynamic, { x: player.position.x, z: player.position.z })
           remaining -= chunk
           offset += chunk
         }

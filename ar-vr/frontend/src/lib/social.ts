@@ -182,3 +182,11 @@ export async function revokeHomeVisit(sessionId: string) {
 export async function getHomeAccess(hostUserId: string) {
   return api<{ allowed: boolean; policy: HomeVisitPolicy; has_active_session: boolean }>(`/api/social/home-access/${encodeURIComponent(hostUserId)}`)
 }
+
+export async function getHomeStarterFor(hostUserId: string) {
+  return api<any>(`/api/home/starter/for/${encodeURIComponent(hostUserId)}`)
+}
+
+export async function getHomeBatisseGeometryFor(hostUserId: string) {
+  return api<any>(`/api/home/batisse-geometry/${encodeURIComponent(hostUserId)}`)
+}

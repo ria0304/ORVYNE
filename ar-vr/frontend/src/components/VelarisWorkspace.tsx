@@ -40,6 +40,8 @@ export interface VelarisMeshSummary {
 export type VelarisDesignState = 'idle' | 'loading' | 'generating' | 'ready' | 'error'
 export type VelarisMeshState = 'idle' | 'generating' | 'ready' | 'error'
 
+export interface OwnedJewelleryItem { id: string; name: string; image?: string; owned_qty?: number; subcategory?: string; color?: string; colors?: string[] }
+
 export interface VelarisWorkspaceProps {
   form: VelarisFormValues
   onFormChange: (field: keyof VelarisFormValues, value: string) => void
@@ -60,6 +62,8 @@ export interface VelarisWorkspaceProps {
   equippedItem?: AvatarOutfitItem | null
   onEquip?: () => void
   onUnequip?: (slot: AvatarOutfitSlot) => void
+  ownedJewellery?: OwnedJewelleryItem[]
+  onEquipOwnedJewellery?: (item: OwnedJewelleryItem) => void
   /** The saved avatar and its outfit. When both are given, a generated design is previewed on the avatar. */
   avatarProps?: AvatarProps
   avatarOutfit?: AvatarOutfitItem[]
@@ -155,6 +159,8 @@ export function VelarisWorkspace({
   equippedItem,
   onEquip,
   onUnequip,
+  ownedJewellery,
+  onEquipOwnedJewellery,
   avatarProps,
   avatarOutfit,
 }: VelarisWorkspaceProps) {
@@ -244,6 +250,24 @@ export function VelarisWorkspace({
       )}
       {!trendsLoading && !trendsError && trends?.length === 0 && (
         <p style={hintStyle}>VELARIS did not return any current trends.</p>
+      )}
+
+      {ownedJewellery && ownedJewellery.length > 0 && (
+        <div role="region" aria-label="Owned jewellery" style={panelStyle}>
+          <p style={{ ...hintStyle, color: 'var(--ory-velaris)', marginBottom: 6 }}>Owned jewellery</p>
+          <div style={{ display: 'grid', gap: 8 }}>
+            {ownedJewellery.map(item => (
+              <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '52px 1fr auto', gap: 8, alignItems: 'center' }}>
+                {item.image ? <img src={item.image} alt={item.name} style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8 }} /> : <div style={{ width: 52, height: 52, borderRadius: 8, background: '#222' }} />}
+                <div>
+                  <div style={{ color: 'var(--ory-text)', fontSize: '0.9rem' }}>{item.name}</div>
+                  <div style={hintStyle}>{item.subcategory || 'jewellery'}{item.owned_qty ? ` · owned ${item.owned_qty}` : ''}</div>
+                </div>
+                {onEquipOwnedJewellery && <button type="button" style={actionStyle(true)} onClick={() => onEquipOwnedJewellery(item)}>Wear</button>}
+              </div>
+            ))}
+          </div>
+        </div>
       )}
 
       {(designState === 'loading' || designBusy) && (

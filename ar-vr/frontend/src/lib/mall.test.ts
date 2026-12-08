@@ -157,6 +157,15 @@ describe('mall placement and stations', () => {
     const shops = MALL_STORES.filter(s => s.kind === 'shop')
     expect(shops.every(s => s.station === null && s.tagline.length > 8)).toBe(true)
   })
+
+  it('maps owned home decor products into placeable inventory items', async () => {
+    const { mallProductToInventory, placeableFurnitureType } = await import('./inventory')
+    const lamp = mallProductToInventory({ id: 'mall-home-0', name: 'Table Lamp', category: 'home_decor', subcategory: 'lighting', destination: 'batisse', price: 35 })
+    expect(lamp?.id).toBe('mall-lamp')
+    expect(placeableFurnitureType(lamp as any)).toBe('lamp')
+    const plant = mallProductToInventory({ id: 'mall-flora-0', name: 'Desk Plant', category: 'home_decor', subcategory: 'decor', destination: 'batisse', price: 12 })
+    expect(placeableFurnitureType(plant as any)).toBe('plant')
+  })
   it('translates local colliders and heights to world space', () => {
     const mall = createMall(plan.mall)
     const wx = mall.centre.x - 18, wz = mall.centre.z

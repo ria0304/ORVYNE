@@ -49,6 +49,11 @@ const EXTRA_CATALOG: Record<string, CatalogEntry> = {
   'material-wood': { label: 'Wood', icon: '🪵', category: 'materials', placeable: false, source: 'batisse' },
   'material-stone': { label: 'Stone', icon: '🪨', category: 'materials', placeable: false, source: 'batisse' },
   'collectible-token': { label: 'Collectible', icon: '🏅', category: 'collectibles', placeable: false, source: null },
+  'mall-lamp': { label: 'Mall lamp', icon: '💡', category: 'lighting', placeable: true, source: 'batisse' },
+  'mall-plant': { label: 'Mall plant', icon: '🪴', category: 'plants', placeable: true, source: 'batisse' },
+  'mall-vase': { label: 'Mall vase', icon: '🏺', category: 'decoration', placeable: true, source: 'batisse' },
+  'mall-decor': { label: 'Mall decor', icon: '🖼️', category: 'decoration', placeable: true, source: 'batisse' },
+  'mall-rug': { label: 'Mall rug', icon: '🟥', category: 'decoration', placeable: true, source: 'batisse' },
 }
 
 const RESOURCE_CATALOG: Record<string, CatalogEntry> = Object.fromEntries(
@@ -215,7 +220,40 @@ export function matchesInventoryFilter(item: InventoryItem | null, category: Inv
 
 export const itemLabel = (item: InventorySlot) => item?.id ?? 'empty'
 
+const MALL_PLACEABLE_TO_FURNITURE: Record<string, FurnitureType> = {
+  'mall-lamp': 'lamp',
+  'mall-plant': 'plant',
+  'mall-vase': 'display case',
+  'mall-decor': 'painting',
+  'mall-rug': 'rug',
+}
+
+export function mallProductToInventory(product: { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }): InventoryItem | null {
+  const dest = product.destination || ''
+  const sub = (product.subcategory || '').toLowerCase()
+  const cat = (product.category || '').toLowerCase()
+  let id = ''
+  if (dest === 'batisse' || cat === 'home_decor') {
+    if (sub === 'lighting') id = 'mall-lamp'
+    else if (sub === 'decor' && /plant|fern|bouquet|planter/i.test(product.name)) id = 'mall-plant'
+    else if (sub === 'decor' && /rug|throw|cushion/i.test(product.name)) id = 'mall-rug'
+    else if (sub === 'decor' && /vase/i.test(product.name)) id = 'mall-vase'
+    else id = 'mall-decor'
+  }
+  if (!id) return null
+  return createInventoryItem(id, 1, {
+    mallProductId: product.id,
+    name: product.name,
+    storeId: product.storeId ?? '',
+    image: product.image ?? '',
+    price: String(product.price ?? ''),
+    destination: dest,
+  }, 'batisse')
+}
+
 export function placeableFurnitureType(item: InventorySlot): FurnitureType | null {
   if (!item?.placeable) return null
-  return item.id as FurnitureType
+  if (item.id in MALL_PLACEABLE_TO_FURNITURE) return MALL_PLACEABLE_TO_FURNITURE[item.id]
+  if (item.id in FURNITURE_SPECS) return item.id as FurnitureType
+  return null
 }

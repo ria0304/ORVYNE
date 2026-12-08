@@ -12,7 +12,7 @@ import {
 import { captureViewpoint, normalizeCaptureName, normalizeCaptureSummary, type CaptureSummary } from '../lib/captures'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { markRoomVisited, nextRoomToExplore, normaliseVisitedRooms } from '../lib/exploration'
-import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE } from '../lib/inventory'
+import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE, mallProductToInventory, returnItemToSlots } from '../lib/inventory'
 import { applyRoomAssignments, normalizeRoomFunction, type RoomAssignments } from '../lib/roomFunctions'
 import { advanceWorldHour } from '../lib/worldSimulation'
 import { useLunaController } from '../hooks/useLunaController'
@@ -78,6 +78,7 @@ import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
 import { MallChat } from '../components/MallChat'
 import { MALL_STORES, nearestShopfront, type MallShopfront } from '../lib/mall'
+import { MALL_PRODUCTS } from '../lib/mallCatalog'
 import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
@@ -291,6 +292,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [currentRoom, setCurrentRoom] = useState<string | null>(null)
   const [homeConfig, setHomeConfig] = useState<'none' | 'loading' | 'generated' | 'starter' | 'empty' | 'error'>('none')
   const [homeAssignment, setHomeAssignment] = useState<HomeAssignment | null>(null)
+  const [visitingHostId, setVisitingHostId] = useState<string | null>(null)
   const [furniture, setFurniture] = useState<FurnitureItem[]>([])
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(null)
   const [furnitureNote, setFurnitureNote] = useState<string | null>(null)
@@ -503,10 +505,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [loadWardrobe])
 
   useEffect(() => {
-    void refreshMallOwned()
-  }, [refreshMallOwned])
-
-  useEffect(() => {
     if (worldStateLoadedRef.current) return
     worldStateLoadedRef.current = true
     api<{ assignments?: RoomAssignments }>('/api/integrate/room-assignments')
@@ -548,6 +546,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const refreshMallOwned = useCallback(async () => {
     try { setMallOwnedItems(await fetchMallOwned()) } catch { /* keep current */ }
   }, [])
+  useEffect(() => {
+    void refreshMallOwned()
+  }, [refreshMallOwned])
   // The gateway owns the wallet so credits and mall stock sync across devices.
   useEffect(() => {
     if (!journeyUserId) {
@@ -791,6 +792,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const wornJewellery = useMemo(
     () => avatarOutfit.find(item => item.source === 'velaris') ?? null,
     [avatarOutfit],
+  )
+
+  const ownedJewellery = useMemo(
+    () => mallOwnedItems
+      .filter(item => item.destination === 'velaris' || item.category === 'jewellery')
+      .map(item => ({ ...item, color: item.colors?.[0] })),
+    [mallOwnedItems],
   )
   const viewerOutfit = useMemo<AvatarOutfitPiece[]>(() => avatarOutfitPieces(avatarOutfit), [avatarOutfit])
 
@@ -1080,28 +1088,29 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Selected ${existing.name ?? 'product'} for TryOn preview.`)
       return
     }
-    import('../lib/mallCatalog').then(({ MALL_PRODUCTS }) => {
-      const p = MALL_PRODUCTS.find(x => x.id === pendingTryOnProductId)
-      if (!p) return
-      const synthetic: any = {
-        item_id: mallId,
-        name: p.name,
-        category: p.subcategory || p.category || 'clothing',
-        color: p.colors?.[0],
-        image_url: p.image,
-        brand: p.storeId.replace('mall-','').replace(/-/g,' '),
-        source: 'mall_preview',
-        mall_product_id: p.id,
+    {
+      const p = (MALL_PRODUCTS as any[]).find((x: any) => x.id === pendingTryOnProductId)
+      if (p) {
+        const synthetic: any = {
+          item_id: mallId,
+          name: p.name,
+          category: p.subcategory || p.category || 'clothing',
+          color: p.colors?.[0],
+          image_url: p.image,
+          brand: p.storeId.replace('mall-','').replace(/-/g,' '),
+          source: 'mall_preview',
+          mall_product_id: p.id,
+        }
+        setWardrobeItems(prev => {
+          const list = prev ?? []
+          if (list.some(i => i.item_id === mallId)) return list
+          return [synthetic, ...list]
+        })
+        selectGarment(mallId)
+        setPendingTryOnProductId(null)
+        toast(`Previewing ${p.name}. Buy it in the shop to keep it in your wardrobe.`)
       }
-      setWardrobeItems(prev => {
-        const list = prev ?? []
-        if (list.some(i => i.item_id === mallId)) return list
-        return [synthetic, ...list]
-      })
-      selectGarment(mallId)
-      setPendingTryOnProductId(null)
-      toast(`Previewing ${p.name}. Buy it in the shop to keep it in your wardrobe.`)
-    }).catch(() => undefined)
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingTryOnProductId])
 
@@ -1614,6 +1623,47 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (!stale()) setLoading(false)
     }
   }, [installHome, restorePosition, restoreFurniture])
+
+  const visitHostStarterHome = useCallback(async (hostUserId: string) => {
+    try {
+      toast('Loading host home…')
+      // Prefer host's BATISSE-generated home if permitted
+      try {
+        const { getHomeBatisseGeometryFor } = await import('../lib/social')
+        const geom = await getHomeBatisseGeometryFor(hostUserId)
+        const geo = geom?.geometry ?? geom
+        const built = (geom?.ready_for_3d || geo) ? createHomeFromGeometry(geo) : null
+        if (built) {
+          installHome(built.group, SceneType.GEOMETRY_DERIVED, built.rooms, built.colliders, built.portals)
+          setHomeConfig('generated')
+          setFurniture([])
+          furnitureRef.current = []
+          setVisitingHostId(hostUserId)
+          setMode('walk')
+          toast('Viewing host home (visitor mode). Edits are not saved to their home.')
+          return
+        }
+      } catch {
+        // fall through to starter
+      }
+      const starter = await api<{ ready_for_3d?: boolean; geometry?: any; assignment?: HomeAssignment; visiting_host_id?: string }>(`/api/home/starter/for/${encodeURIComponent(hostUserId)}`)
+      if (starter?.assignment) setHomeAssignment(starter.assignment)
+      const built = starter?.ready_for_3d ? createHomeFromGeometry(starter.geometry) : null
+      if (built) {
+        installHome(built.group, SceneType.GEOMETRY_DERIVED, built.rooms, built.colliders, built.portals)
+        setHomeConfig('starter')
+        setFurniture([])
+        furnitureRef.current = []
+        setVisitingHostId(hostUserId)
+        setMode('walk')
+        toast('Viewing host home (visitor mode). You cannot modify their saved furniture here.')
+      } else {
+        toast('Host home is not ready to view.')
+      }
+    } catch (e) {
+      toast(`Cannot visit home: ${errText(e)}`)
+    }
+  }, [installHome, toast])
 
   useEffect(() => {
     if (mode !== 'walk') return
@@ -2839,7 +2889,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 selectedSlot={hud.selectedSlot}
                 inventory={hud.inventory}
                 storage={hud.storage}
+                ownedMallItems={mallOwnedItems}
                 onAssign={hud.assignToSlot}
+                onAssignItem={(item) => {
+                  const inv = mallProductToInventory(item)
+                  if (!inv) { toast('This purchased item cannot be placed as furniture.'); return }
+                  const slot = hud.returnItemToInventory(inv)
+                  if (slot < 0) { toast('Inventory full. Free a slot first.'); return }
+                  hud.setSelectedSlot(slot)
+                  toast(`${item.name} added to inventory slot ${slot + 1}.`)
+                }}
                 onSelectSlot={hud.setSelectedSlot}
                 onClearSlot={hud.clearSlot}
                 onClearStorageSlot={hud.clearStorageSlot}
@@ -2946,6 +3005,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 walletStatus={mallWalletStatus}
                 walletError={mallWalletError}
                 onRetryWallet={retryMallWallet}
+                onPlaceHomeItem={product => {
+                  const item = mallProductToInventory(product)
+                  if (!item) { toast(`${product.name} cannot be placed in the home yet.`); return }
+                  const slot = hud.returnItemToInventory(item)
+                  if (slot < 0) { toast('Inventory full. Free a slot first.'); return }
+                  hud.setSelectedSlot(slot)
+                  setActiveShopId(null)
+                  toast(`${product.name} added to inventory. Press F to place it in your home.`)
+                }}
                 onPreviewProduct={product => {
                   if (product.previewType === 'tryon' || product.destination === 'tryon') {
                     setActiveShopId(null)
@@ -2960,7 +3028,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   } else if (product.previewType === 'avatar') {
                     toast(`${product.name} can be previewed/worn from your avatar after purchase.`)
                   } else if (product.destination === 'batisse') {
-                    toast(`${product.name} is owned after purchase. Open Inventory/Build to place home decor items.`)
+                    toast(`${product.name} is owned after purchase. Use "Place in home" when available.`)
                   } else {
                     toast(`${product.name} is saved to your owned items after purchase.`)
                   }
@@ -3025,6 +3093,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     equippedItem={wornJewellery}
                     onEquip={wearVelarisDesign}
                     onUnequip={onClearOutfitSlot}
+                    ownedJewellery={ownedJewellery}
+                    onEquipOwnedJewellery={(item) => {
+                      const slot = item.subcategory === 'ring' ? 'ring' : item.subcategory === 'earrings' ? 'earrings' : item.subcategory === 'bracelet' ? 'bracelet' : 'necklace'
+                      onEquipOutfit({
+                        slot,
+                        source: 'velaris',
+                        item_id: `mall:${item.id}`,
+                        name: item.name,
+                        category: item.subcategory || 'jewellery',
+                        color: item.color ?? item.colors?.[0],
+                        preview_url: item.image,
+                        metadata: { mall_product_id: item.id, owned: true },
+                      } as any)
+                      toast(`${item.name} equipped on your avatar.`)
+                    }}
                     avatarProps={avatarProps}
                     avatarOutfit={avatarOutfit}
                   />
@@ -3061,7 +3144,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           onOpenSocial={() => hud.togglePanel('social')}
         />
       )}
-      {hud.panel === 'social' && <SocialPanel toast={toast} onClose={hud.closePanel} />}
+      {hud.panel === 'social' && <SocialPanel toast={toast} onClose={hud.closePanel} onVisitHostHome={(hostId) => void visitHostStarterHome(hostId)} />}
       {mode === 'walk' && (
         <p className="ory-world-help">
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·

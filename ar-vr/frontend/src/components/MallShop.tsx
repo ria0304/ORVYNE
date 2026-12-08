@@ -14,6 +14,7 @@ export interface MallShopProps {
   walletError?: string | null
   onRetryWallet?: () => void
   onPreviewProduct?: (product: MallProduct & { selectedColor?: string; selectedSize?: string }) => void
+  onPlaceHomeItem?: (product: MallProduct) => void
 }
 
 const dateLabel = (iso: string | null): string => {
@@ -30,7 +31,7 @@ const ledgerLabel = (type: string): string => {
 const fmt = (n: number) => `${n} cr`
 
 /** Real goods-shop panel: browse catalogue, inspect products, preview supported items, and buy with Orvyne credits. */
-export function MallShop({ storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet, onPreviewProduct }: MallShopProps) {
+export function MallShop({ storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet, onPreviewProduct, onPlaceHomeItem }: MallShopProps) {
   const store = MALL_STORES.find(s => s.id === storeId)
   const products = productsFor(storeId)
   const ref = useRef<HTMLDivElement>(null)
@@ -176,6 +177,7 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
       <div className="ory-station-body" style={{ display: 'grid', gap: 16 }}>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
           <p data-testid="mall-credits" style={{ margin: 0 }}>Credits: <strong>{state.credits}</strong> <small style={{ color: 'var(--ory-muted)' }}>(in-world currency)</small></p>
+          <p style={{ margin: 0, fontSize: 12, color: 'var(--ory-muted)' }}>Owned here: {products.reduce((n,p)=>n + (state.owned[p.id] ?? 0), 0)}</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input aria-label="Search products" placeholder="Search products" value={query} onChange={e => setQuery(e.target.value)} style={inputStyle()} />
             <select aria-label="Filter category" value={category} onChange={e => setCategory(e.target.value)} style={inputStyle()}>
@@ -243,13 +245,41 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
                   </label>
                 )}
                 <p style={{ margin: 0, fontSize: 12, color: 'var(--ory-muted)' }}>{destinationLabel(selected)}</p>
+                {store.id === 'mall-games' && (
+                  <div data-testid="mall-activity-arcade" style={{ fontSize: 12, color: 'var(--ory-muted)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 8 }}>
+                    <strong style={{ color: 'var(--ory-text)' }}>Arcade counter</strong>
+                    <div>Play token: 5 cr (buy a Game Token item). Mini-game rounds are tracked by purchase/ownership.</div>
+                    <div>Owned tokens: {state.owned['mall-games-0'] ?? 0}</div>
+                  </div>
+                )}
+                {store.id === 'mall-spa' && (
+                  <div data-testid="mall-activity-spa" style={{ fontSize: 12, color: 'var(--ory-muted)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 8 }}>
+                    <strong style={{ color: 'var(--ory-text)' }}>Spa booking desk</strong>
+                    <div>Book by purchasing a service/voucher. Owned wellness items: {(state.owned['mall-spa-0'] ?? 0) + (state.owned['mall-spa-1'] ?? 0) + (state.owned['mall-spa-2'] ?? 0) + (state.owned['mall-spa-3'] ?? 0)}.</div>
+                  </div>
+                )}
+                {store.id === 'mall-books' && (
+                  <div data-testid="mall-activity-books" style={{ fontSize: 12, color: 'var(--ory-muted)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 8 }}>
+                    <strong style={{ color: 'var(--ory-text)' }}>Reading corner</strong>
+                    <div>Pick up a book by purchasing it. Owned books/items: {(state.owned['mall-books-0'] ?? 0) + (state.owned['mall-books-1'] ?? 0) + (state.owned['mall-books-2'] ?? 0) + (state.owned['mall-books-3'] ?? 0)}.</div>
+                  </div>
+                )}
+                {store.id === 'mall-gifts' && (
+                  <div data-testid="mall-activity-gifts" style={{ fontSize: 12, color: 'var(--ory-muted)', border: '1px solid rgba(255,255,255,0.12)', borderRadius: 8, padding: 8 }}>
+                    <strong style={{ color: 'var(--ory-text)' }}>Gift wrapping</strong>
+                    <div>Buy a gift/keepsake and keep it in your owned collection.</div>
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" className="ory-station-close" disabled={(state.stock[selected.id] ?? 0) - (state.cart.find(l => l.productId === selected.id)?.qty ?? 0) < 1} onClick={() => add(selected.id)}>Add to cart</button>
                   <button type="button" className="ory-station-close" disabled={(state.stock[selected.id] ?? 0) < 1 || paying} onClick={() => void buyNow(selected.id)}>{paying ? 'Processing…' : 'Buy now'}</button>
-                                    {onPreviewProduct && (selected.previewType === 'tryon' || selected.previewType === 'avatar' || selected.destination === 'batisse' || selected.destination === 'velaris' || selected.destination === 'inventory') && (
+                  {onPreviewProduct && (selected.previewType === 'tryon' || selected.previewType === 'avatar' || selected.destination === 'batisse' || selected.destination === 'velaris' || selected.destination === 'inventory') && (
                     <button type="button" className="ory-station-close" onClick={() => onPreviewProduct({ ...selected, selectedColor: selectedColor ?? selected.colors?.[0], selectedSize: selectedSize ?? selected.sizes?.[0] })} data-testid="mall-preview-product">
                       {selected.previewType === 'tryon' ? 'Preview in TryOn' : selected.destination === 'batisse' ? 'Home use info' : selected.destination === 'velaris' ? 'Jewellery info' : selected.previewType === 'avatar' ? 'Avatar use info' : 'Item info'}
                     </button>
+                  )}
+                  {onPlaceHomeItem && selected.destination === 'batisse' && (state.owned[selected.id] ?? 0) > 0 && (
+                    <button type="button" className="ory-station-close" onClick={() => onPlaceHomeItem(selected)} data-testid="mall-place-home">Place in home</button>
                   )}
                 </div>
               </>

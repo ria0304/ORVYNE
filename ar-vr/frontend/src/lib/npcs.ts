@@ -45,7 +45,7 @@ export interface NpcNavigationSnapshot {
 
 export interface NpcLayer {
   group: THREE.Group
-  update(dt: number, elapsed: number, dynamicColliders?: readonly WallCollider[]): void
+  update(dt: number, elapsed: number, dynamicColliders?: readonly WallCollider[], focus?: { x: number; z: number } | null): void
   updatePresences(
     presences: readonly NpcPresence[],
     colliders?: readonly WallCollider[],
@@ -554,10 +554,15 @@ export function createNpcLayer(
 
   return {
     group,
-    update(dt, elapsed, dynamicColliders = []) {
+    update(dt, elapsed, dynamicColliders = [], focus = null) {
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
       const frameColliders = dynamicColliders.length ? [...(activeContext.colliders ?? []), ...dynamicColliders] : (activeContext.colliders ?? [])
       for (const entry of entries.values()) {
+        if (focus) {
+          const d = Math.hypot(entry.mesh.position.x - focus.x, entry.mesh.position.z - focus.z)
+          if (d > 80) continue
+          if (d > 35 && (Math.floor(elapsed * 2 + entry.phase) % 2) !== 0) continue
+        }
         if (!entry.waypoints.length && entry.navigationState === 'unreachable') continue
         if (entry.navigationState === 'blocked' && !entry.crowdBlocked) continue
         const goal = entry.waypoints[0] ?? entry.target

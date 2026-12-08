@@ -403,11 +403,13 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
 }
 
 /** I: assign, filter, transfer, clear, move and place items. Mouse and keyboard both work here. */
-export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onSelectSlot, onClearSlot, onClearStorageSlot, onRemoveOne, onMoveSlot, onMoveStorageSlot, onTransferToStorage, onTransferToHotbar, onPlace, onBuild, onClose, saveStatus }: {
+export function InventoryPanel({ selectedSlot, inventory, storage, ownedMallItems, onAssign, onAssignItem, onSelectSlot, onClearSlot, onClearStorageSlot, onRemoveOne, onMoveSlot, onMoveStorageSlot, onTransferToStorage, onTransferToHotbar, onPlace, onBuild, onClose, saveStatus }: {
   selectedSlot: number
   inventory: InventorySlot[]
   storage: InventorySlot[]
+  ownedMallItems?: Array<{ id: string; name: string; image?: string; category?: string; subcategory?: string; destination?: string; owned_qty: number; price: number; storeId: string }>
   onAssign: (id: string) => void
+  onAssignItem?: (item: any) => void
   onSelectSlot: (slot: number) => void
   onClearSlot: (slot: number) => void
   onClearStorageSlot: (slot: number) => void
@@ -490,6 +492,25 @@ export function InventoryPanel({ selectedSlot, inventory, storage, onAssign, onS
             ))}
             {entries.length === 0 && <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', gridColumn: '1 / -1' }}>No items match this filter.</p>}
           </div>
+          {ownedMallItems && ownedMallItems.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <div style={{ color: 'var(--ory-muted)', fontSize: '0.72rem', marginBottom: 4 }}>Owned mall purchases ({ownedMallItems.length})</div>
+              <div role="region" aria-label="Owned mall purchases" style={{ display: 'grid', gap: 6, maxHeight: 180, overflow: 'auto' }}>
+                {ownedMallItems.map(item => (
+                  <div key={item.id} style={{ display: 'grid', gridTemplateColumns: '44px 1fr auto', gap: 8, alignItems: 'center', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: 6 }}>
+                    {item.image ? <img src={item.image} alt={item.name} style={{ width: 44, height: 44, objectFit: 'cover', borderRadius: 6 }} /> : <div style={{ width: 44, height: 44, borderRadius: 6, background: '#222' }} />}
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '0.78rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.name}</div>
+                      <div style={{ fontSize: '0.64rem', color: 'var(--ory-muted)' }}>{item.destination || item.category} · owned {item.owned_qty}</div>
+                    </div>
+                    {onAssignItem && item.destination === 'batisse' && (
+                      <button style={btn(false)} onClick={() => onAssignItem(item)} aria-label={`Add ${item.name} to inventory`}>Add</button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </section>
         <section aria-label="Owned items">
           <div style={{ color: 'var(--ory-muted)', fontSize: '0.72rem', marginBottom: 4 }}>

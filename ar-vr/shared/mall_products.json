@@ -1139,20 +1139,20 @@
     "name": "Tea blend",
     "price": 8,
     "stock": 30,
-    "description": "Mini photo frame for cherished memories.",
+    "description": "Tea gift blend in a decorative tin.",
     "category": "lifestyle",
     "subcategory": "gifts",
     "sizes": [],
     "colors": [
-      "Walnut"
+      "Assorted"
     ],
-    "image": "https://images.unsplash.com/photo-1513519245088-0e12902e5a38?w=600&q=80&auto=format&fit=crop",
-    "previewType": "batisse",
-    "destination": "batisse",
+    "image": "https://images.unsplash.com/photo-1564890369478-c89ca6d9cde9?w=600&q=80&auto=format&fit=crop",
+    "previewType": "inventory",
+    "destination": "inventory",
     "variants": [
       {
-        "id": "mall-gifts-4-walnut",
-        "color": "Walnut",
+        "id": "mall-gifts-4-assorted",
+        "color": "Assorted",
         "sizes": []
       }
     ]
@@ -1187,14 +1187,14 @@
     "name": "Phone stand",
     "price": 12,
     "stock": 18,
-    "description": "Smart desk clock with a clean display.",
+    "description": "Minimal phone stand for desks and nightstands.",
     "category": "electronics",
-    "subcategory": "audio",
+    "subcategory": "accessory",
     "sizes": [],
     "colors": [
       "Black"
     ],
-    "image": "https://images.unsplash.com/photo-1508057198894-247b23fe5ade?w=600&q=80&auto=format&fit=crop",
+    "image": "https://images.unsplash.com/photo-1586953208448-b95a79798f07?w=600&q=80&auto=format&fit=crop",
     "previewType": "inventory",
     "destination": "inventory",
     "variants": [

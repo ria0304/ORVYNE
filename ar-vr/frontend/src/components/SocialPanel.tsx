@@ -9,7 +9,7 @@ import {
   declineFriendRequest,
   declineHomeInvite,
   getMySocialProfile,
-  getSocialUser,
+  getHomeAccess,
   listActiveHomeVisits,
   listBlocks,
   listFriendRequests,
@@ -57,7 +57,7 @@ const btn = (active = false): React.CSSProperties => ({
 
 type Tab = 'profile' | 'friends' | 'requests' | 'invites' | 'notifications' | 'blocks' | 'search'
 
-export function SocialPanel({ toast, onClose }: { toast: Notify; onClose: () => void }) {
+export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify; onClose: () => void; onVisitHostHome?: (hostUserId: string) => void }) {
   const [tab, setTab] = useState<Tab>('profile')
   const [me, setMe] = useState<SocialProfile | null>(null)
   const [friends, setFriends] = useState<SocialProfile[]>([])
@@ -204,6 +204,16 @@ export function SocialPanel({ toast, onClose }: { toast: Notify; onClose: () => 
                   <div style={small}>@{f.username || '—'} · {f.status || 'No status'}</div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <button type="button" style={btn()} onClick={async () => {
+                    try {
+                      const acc = await getHomeAccess(f.user_id)
+                      if (acc.allowed) {
+                        toast(`Allowed (${acc.policy}). Loading host home…`)
+                        onVisitHostHome?.(f.user_id)
+                        onClose()
+                      } else toast(`Not allowed to visit (policy: ${acc.policy}). Ask for an invite.`)
+                    } catch (e) { toast(String(e instanceof Error ? e.message : e)) }
+                  }}>Visit home</button>
                   <button type="button" style={btn()} onClick={async () => { try { await createHomeInvite(f.user_id); toast('Invite sent'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Invite home</button>
                   <button type="button" style={btn()} onClick={async () => { try { await removeFriend(f.user_id); toast('Removed friend'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Remove</button>
                   <button type="button" style={btn()} onClick={async () => { try { await blockUser(f.user_id); toast('Blocked'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Block</button>

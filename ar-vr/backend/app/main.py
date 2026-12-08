@@ -577,6 +577,37 @@ async def batisse_get_geometry_default(auth_user_id: str = Depends(get_current_u
         raise downstream_error("BATISSE", e)
 
 
+@app.get("/api/home/batisse-geometry/{host_user_id}", tags=["home"], summary="View a host's BATISSE geometry if allowed")
+async def home_batisse_geometry_for_host(host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if host_user_id == auth_user_id:
+        return await batisse_get_geometry_default(auth_user_id)
+    db = database.get_db_session()
+    try:
+        if _is_blocked(db, auth_user_id, host_user_id):
+            raise HTTPException(status_code=403, detail="Access denied")
+        has_active = db.query(database.HomeVisitSession).filter(
+            database.HomeVisitSession.host_user_id == host_user_id,
+            database.HomeVisitSession.visitor_user_id == auth_user_id,
+            database.HomeVisitSession.status == "active",
+        ).first() is not None
+        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active):
+            raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
+        project_id = _linked_project_id(host_user_id)
+        if project_id is None:
+            raise HTTPException(status_code=404, detail="Host has no BATISSE home yet")
+    finally:
+        db.close()
+    try:
+        geom = await get_batisse_service().get_geometry(project_id)
+        geom = dict(geom) if isinstance(geom, dict) else {"geometry": geom}
+        geom["visiting_host_id"] = host_user_id
+        return geom
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise downstream_error("BATISSE", e)
+
+
 @app.get("/api/batisse/projects/{project_id}/geometry", tags=["batisse"],
          summary="Geometry for a project (only the user's own)")
 async def batisse_get_geometry(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
@@ -1491,6 +1522,7 @@ def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
             "destination": dest,
             "preview_type": product.get("previewType"),
             "price": product.get("price"),
+            "description": product.get("description"),
         })
     return items
 
@@ -3802,6 +3834,41 @@ def home_starter_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str,
             "caveat": geometry["caveat"],
             "geometry": geometry,
             "assignment": assignment,
+        }
+    finally:
+        db.close()
+
+
+@app.get("/api/home/starter/for/{host_user_id}", tags=["home"], summary="View a host's starter home if allowed")
+def home_starter_for_host(host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return a host's starter home only when social home access allows it."""
+    if host_user_id == auth_user_id:
+        return home_starter_get(auth_user_id)
+    db = database.get_db_session()
+    try:
+        if _is_blocked(db, auth_user_id, host_user_id):
+            raise HTTPException(status_code=403, detail="Access denied")
+        has_active = db.query(database.HomeVisitSession).filter(
+            database.HomeVisitSession.host_user_id == host_user_id,
+            database.HomeVisitSession.visitor_user_id == auth_user_id,
+            database.HomeVisitSession.status == "active",
+        ).first() is not None
+        has_invite = db.query(database.HomeVisitInvite).filter(
+            database.HomeVisitInvite.host_user_id == host_user_id,
+            database.HomeVisitInvite.invitee_user_id == auth_user_id,
+            database.HomeVisitInvite.status == "accepted",
+        ).first() is not None
+        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=(has_active or has_invite)):
+            raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
+        assignment = _ensure_house_assignment(db, host_user_id)
+        geometry = home_generation.starter_geometry(host_user_id)
+        return {
+            "ready_for_3d": True,
+            "source": "starter-fallback",
+            "caveat": geometry["caveat"],
+            "geometry": geometry,
+            "assignment": assignment,
+            "visiting_host_id": host_user_id,
         }
     finally:
         db.close()

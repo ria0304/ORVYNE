@@ -672,6 +672,20 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
       }
     }
+    const onKeyDown = (e: KeyboardEvent) => {
+      const view = live.current
+      if (e.code !== 'KeyF' || view.mode !== 'walk' || view.paused || view.uiOpen) return
+      if (view.ridingCruiser) {
+        e.preventDefault()
+        view.onCruiserState?.({
+          position: [Number(district.cruiserMesh.position.x.toFixed(3)), 0, Number(district.cruiserMesh.position.z.toFixed(3))],
+          yaw: Number(district.cruiserMesh.rotation.y.toFixed(4)),
+          speed: 0,
+          parked: true,
+        })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
     const onMouseMove = (e: MouseEvent) => {
       const view = live.current
       if (view.mode === 'walk' && !view.paused && !view.uiOpen && document.pointerLockElement === canvas) {
@@ -1088,6 +1102,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       rendererRef.current = null
       resizeObserver.disconnect()
       canvas.removeEventListener('click', onClick)
+      window.removeEventListener('keydown', onKeyDown)
       document.removeEventListener('mousemove', onMouseMove)
       if (document.pointerLockElement === canvas) document.exitPointerLock()
       controls.dispose()

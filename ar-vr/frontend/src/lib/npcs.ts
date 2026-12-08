@@ -45,7 +45,7 @@ export interface NpcNavigationSnapshot {
 
 export interface NpcLayer {
   group: THREE.Group
-  update(dt: number, elapsed: number, dynamicColliders?: readonly WallCollider[], focus?: { x: number; z: number } | null): void
+  update(dt: number, elapsed: number, dynamicColliders?: readonly WallCollider[], focus?: { x: number; z: number } | null, talkingNpcId?: string | null): void
   updatePresences(
     presences: readonly NpcPresence[],
     colliders?: readonly WallCollider[],
@@ -565,7 +565,7 @@ export function createNpcLayer(
 
   return {
     group,
-    update(dt, elapsed, dynamicColliders = [], focus = null) {
+    update(dt, elapsed, dynamicColliders = [], focus = null, talkingNpcId = null) {
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
       const frameColliders = dynamicColliders.length ? [...(activeContext.colliders ?? []), ...dynamicColliders] : (activeContext.colliders ?? [])
       for (const entry of entries.values()) {

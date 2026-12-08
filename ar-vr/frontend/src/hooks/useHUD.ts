@@ -12,10 +12,18 @@ export type { InventoryItem, InventorySlot }
 
 export type WorldPanel = 'inventory' | 'luna' | 'world' | 'creations' | 'gallery' | 'wheel' | 'social' | null
 
+export type GraphicsQuality = 'high' | 'balanced' | 'low'
+
 export interface WorldSettings {
   showMinimap: boolean
   showCoords: boolean
   sensitivity: number
+  audioEnabled: boolean
+  masterVolume: number
+  ambientVolume: number
+  graphicsQuality: GraphicsQuality
+  reducedMotion: boolean
+  notifications: boolean
 }
 
 interface InventoryState {
@@ -35,10 +43,26 @@ export function useHUD() {
   const [activeStation, setActiveStation] = useState<StationKind | null>(null)
   const [activeStationId, setActiveStationId] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
-  const [settings, setSettings] = useState<WorldSettings>({
-    showMinimap: true,
-    showCoords: false,
-    sensitivity: 1,
+  const [settings, setSettings] = useState<WorldSettings>(() => {
+    const defaults: WorldSettings = {
+      showMinimap: true,
+      showCoords: false,
+      sensitivity: 1,
+      audioEnabled: true,
+      masterVolume: 0.7,
+      ambientVolume: 0.35,
+      graphicsQuality: 'high',
+      reducedMotion: typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+      notifications: true,
+    }
+    try {
+      const raw = localStorage.getItem('orvyne_settings_v1')
+      if (!raw) return defaults
+      const parsed = JSON.parse(raw) as Partial<WorldSettings>
+      return { ...defaults, ...parsed }
+    } catch {
+      return defaults
+    }
   })
 
   const inventory = items.hotbar
@@ -149,6 +173,14 @@ export function useHUD() {
   const toggleMinimap = useCallback(() => setSettings(s => ({ ...s, showMinimap: !s.showMinimap })), [])
   const toggleCoords = useCallback(() => setSettings(s => ({ ...s, showCoords: !s.showCoords })), [])
 
+  const updateSettings = useCallback((next: WorldSettings | ((prev: WorldSettings) => WorldSettings)) => {
+    setSettings(prev => {
+      const value = typeof next === 'function' ? (next as (p: WorldSettings) => WorldSettings)(prev) : next
+      try { localStorage.setItem('orvyne_settings_v1', JSON.stringify(value)) } catch { /* ignore */ }
+      return value
+    })
+  }, [])
+
   return {
     selectedSlot,
     setSelectedSlot,
@@ -179,7 +211,7 @@ export function useHUD() {
     resume,
     togglePause,
     settings,
-    setSettings,
+    setSettings: updateSettings,
     toggleMinimap,
     toggleCoords,
     isBlocked: isPaused || panel !== null || activeStation !== null,

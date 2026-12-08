@@ -26,7 +26,7 @@ MAX_YAW = math.pi * 4
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
 EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
 MAX_PLAYERS = 64
-# Only public spaces are shared today. Private homes never enter a presence scope.
+# Public spaces are shared by scope name. Private homes use "home:<host_user_id>" and require server-side session validation.
 ALLOWED_SCOPES = frozenset({"mall"})
 
 
@@ -66,8 +66,14 @@ def sanitize_avatar(raw: Any) -> Dict[str, Any]:
 
 
 def sanitize_scope(raw: Any) -> Optional[str]:
-    scope = _clean_text(raw, 32)
-    return scope if scope in ALLOWED_SCOPES else None
+    scope = _clean_text(raw, 96)
+    if scope in ALLOWED_SCOPES:
+        return scope
+    if scope.startswith("home:"):
+        host = scope[5:].strip()
+        if host and len(host) <= 64 and all(ch.isalnum() or ch in "-_" for ch in host):
+            return f"home:{host}"
+    return None
 
 
 def sanitize_update(raw: Any) -> Optional[Dict[str, Any]]:

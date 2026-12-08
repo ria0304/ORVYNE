@@ -1016,25 +1016,61 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
   onResume: () => void
   onExitWalk: () => void
 }) {
-  const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.5rem 0' } as const
+  const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.45rem 0', gap: 12 } as const
   const btn = { padding: '0.5rem 1rem', borderRadius: 8, border: '1px solid var(--ory-line-strong)', background: 'rgba(216,185,138,0.28)', color: 'var(--ory-ivory)', cursor: 'pointer' } as const
   const ref = useRef<HTMLDivElement>(null)
   useFocusTrap(ref)
   return (
-    <div ref={ref} role="dialog" aria-modal="true" aria-label="Paused" tabIndex={-1} style={{ ...panel, position: 'absolute', inset: 0, borderRadius: 8, background: 'rgba(10,14,23,0.82)', display: 'grid', placeItems: 'center' }}>
-      <div style={{ width: 'min(360px, 90%)', padding: '1rem' }}>
+    <div ref={ref} role="dialog" aria-modal="true" aria-label="Paused" tabIndex={-1} style={{ ...panel, position: 'absolute', inset: 0, borderRadius: 8, background: 'rgba(10,14,23,0.82)', display: 'grid', placeItems: 'center', overflowY: 'auto' }}>
+      <div style={{ width: 'min(420px, 92%)', padding: '1rem', maxHeight: 'calc(100% - 2rem)' }}>
         <h3 style={{ margin: 0 }}>Paused</h3>
+        <p style={{ color: 'var(--ory-muted)', fontSize: '0.72rem', margin: '4px 0 10px' }}>Settings are saved on this device.</p>
+
+        <div style={{ fontSize: '0.68rem', color: 'var(--ory-gold)', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 8 }}>Display</div>
         <label style={row}><span>Minimap</span><input type="checkbox" checked={settings.showMinimap} onChange={e => onChange({ ...settings, showMinimap: e.target.checked })} /></label>
         <label style={row}><span>Coordinates</span><input type="checkbox" checked={settings.showCoords} onChange={e => onChange({ ...settings, showCoords: e.target.checked })} /></label>
+        <label style={row}><span>Reduced motion</span><input type="checkbox" checked={settings.reducedMotion} onChange={e => onChange({ ...settings, reducedMotion: e.target.checked })} /></label>
+        <label style={row}>
+          <span>Graphics quality</span>
+          <select value={settings.graphicsQuality} onChange={e => onChange({ ...settings, graphicsQuality: e.target.value as WorldSettings['graphicsQuality'] })}
+            style={{ background: 'var(--ory-panel)', color: 'var(--ory-text)', border: '1px solid var(--ory-line-strong)', borderRadius: 6, padding: '4px 6px' }}>
+            <option value="high">High</option>
+            <option value="balanced">Balanced</option>
+            <option value="low">Low</option>
+          </select>
+        </label>
         <label style={row}>
           <span>Mouse sensitivity ×{settings.sensitivity.toFixed(1)}</span>
           <input type="range" min={0.3} max={3} step={0.1} value={settings.sensitivity} aria-label="Mouse sensitivity"
             onChange={e => onChange({ ...settings, sensitivity: Number(e.target.value) })} />
         </label>
-        <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>
-          WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove · I inventory · M map · L Luna · O world · P creations · G gallery · F3 coordinates · F5 perspective · Esc pause
-        </p>
-        <div style={{ display: 'flex', gap: 8 }}>
+
+        <div style={{ fontSize: '0.68rem', color: 'var(--ory-gold)', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 10 }}>Audio</div>
+        <label style={row}><span>Sound effects</span><input type="checkbox" checked={settings.audioEnabled} onChange={e => onChange({ ...settings, audioEnabled: e.target.checked })} /></label>
+        <label style={row}>
+          <span>Master volume {Math.round(settings.masterVolume * 100)}%</span>
+          <input type="range" min={0} max={1} step={0.05} value={settings.masterVolume} aria-label="Master volume"
+            onChange={e => onChange({ ...settings, masterVolume: Number(e.target.value) })} />
+        </label>
+        <label style={row}>
+          <span>Ambient volume {Math.round(settings.ambientVolume * 100)}%</span>
+          <input type="range" min={0} max={1} step={0.05} value={settings.ambientVolume} aria-label="Ambient volume"
+            onChange={e => onChange({ ...settings, ambientVolume: Number(e.target.value) })} />
+        </label>
+
+        <div style={{ fontSize: '0.68rem', color: 'var(--ory-gold)', textTransform: 'uppercase', letterSpacing: '0.08em', marginTop: 10 }}>Comfort</div>
+        <label style={row}><span>In-world notifications</span><input type="checkbox" checked={settings.notifications} onChange={e => onChange({ ...settings, notifications: e.target.checked })} /></label>
+
+        <details style={{ marginTop: 10, fontSize: '0.74rem' }}>
+          <summary style={{ cursor: 'pointer', color: 'var(--ory-ivory)' }}>Controls & help</summary>
+          <p style={{ color: 'var(--ory-muted)', fontSize: '0.72rem', lineHeight: 1.5, marginTop: 6 }}>
+            WASD move · Space jump · Shift sprint · Ctrl crouch · E interact · F place · R rotate · Delete remove ·
+            I inventory · M map · L Luna · O world · P creations · G gallery · F3 coordinates · V/F5 perspective · Esc pause.
+            Click the world to look around. Press Esc to release the cursor.
+          </p>
+        </details>
+
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           <button style={btn} onClick={onResume}>Resume</button>
           <button style={{ ...btn, background: 'transparent' }} onClick={onExitWalk}>Exit walk mode</button>
         </div>

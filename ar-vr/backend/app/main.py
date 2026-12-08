@@ -401,6 +401,16 @@ async def world_presence(
     try:
         account = db.query(database.Account).filter_by(id=user_id).first()
         display_name = ((account.full_name if account else "") or "").strip()
+        if safe_scope.startswith("home:"):
+            host_user_id = safe_scope[5:]
+            if host_user_id != user_id:
+                if _is_blocked(db, user_id, host_user_id) or _is_blocked(db, host_user_id, user_id):
+                    await websocket.close(code=1008)
+                    return
+                has_active = _active_home_visit_session(db, host_user_id, user_id) is not None
+                if not _home_visit_allowed(db, host_user_id, user_id, has_accepted_invite=has_active):
+                    await websocket.close(code=1008)
+                    return
     finally:
         db.close()
 
@@ -604,12 +614,7 @@ async def home_batisse_geometry_for_host(host_user_id: str, auth_user_id: str = 
             database.HomeVisitSession.visitor_user_id == auth_user_id,
             database.HomeVisitSession.status == "active",
         ).first() is not None
-        has_invite = db.query(database.HomeVisitInvite).filter(
-            database.HomeVisitInvite.host_user_id == host_user_id,
-            database.HomeVisitInvite.invitee_user_id == auth_user_id,
-            database.HomeVisitInvite.status == "accepted",
-        ).first() is not None
-        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=(has_active or has_invite)):
+        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active):
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
         project_id = _linked_project_id(host_user_id)
         if project_id is None:
@@ -1497,10 +1502,13 @@ def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depend
         inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, invitee_user_id=auth_user_id, status="pending").first()
         if not inv:
             raise HTTPException(status_code=404, detail="Invite not found")
-        if inv.expires_at and inv.expires_at < datetime.now(timezone.utc):
+        now = datetime.now(timezone.utc)
+        if inv.expires_at and inv.expires_at < now:
             inv.status = "expired"
             db.commit()
             raise HTTPException(status_code=410, detail="Invite expired")
+        if _is_blocked(db, auth_user_id, inv.host_user_id):
+            raise HTTPException(status_code=403, detail="Blocked")
         inv.status = "accepted"
         session = database.HomeVisitSession(
             session_id=uuid.uuid4().hex,
@@ -1508,6 +1516,7 @@ def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depend
             host_user_id=inv.host_user_id,
             visitor_user_id=auth_user_id,
             status="active",
+            started_at=now,
         )
         db.add(session)
         _create_notification(db, inv.host_user_id, "home_invite_accepted", "Home invite accepted", "", {"invite_id": inv.invite_id, "visitor_id": auth_user_id, "session_id": session.session_id})
@@ -1610,12 +1619,7 @@ def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_curren
     try:
         if _is_blocked(db, auth_user_id, host_user_id):
             return {"allowed": False, "reason": "blocked"}
-        # check accepted invite with active session?
-        has_active = db.query(database.HomeVisitSession).filter(
-            database.HomeVisitSession.host_user_id == host_user_id,
-            database.HomeVisitSession.visitor_user_id == auth_user_id,
-            database.HomeVisitSession.status == "active",
-        ).first() is not None
+        has_active = _active_home_visit_session(db, host_user_id, auth_user_id) is not None
         allowed = _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active)
         prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
         policy = (prof.home_visit_policy if prof else "friends") or "friends"
@@ -4075,12 +4079,7 @@ def home_starter_for_host(host_user_id: str, auth_user_id: str = Depends(get_cur
             database.HomeVisitSession.visitor_user_id == auth_user_id,
             database.HomeVisitSession.status == "active",
         ).first() is not None
-        has_invite = db.query(database.HomeVisitInvite).filter(
-            database.HomeVisitInvite.host_user_id == host_user_id,
-            database.HomeVisitInvite.invitee_user_id == auth_user_id,
-            database.HomeVisitInvite.status == "accepted",
-        ).first() is not None
-        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=(has_active or has_invite)):
+        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active):
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
         assignment = _ensure_house_assignment(db, host_user_id)
         geometry = home_generation.starter_geometry(host_user_id)

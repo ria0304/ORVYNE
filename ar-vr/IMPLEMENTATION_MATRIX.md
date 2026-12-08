@@ -1,9 +1,9 @@
 # ORVYNE Implementation Matrix
 
-**Snapshot audited**: repository `main` at commit `1936988` (following `b4832bc`)
+**Snapshot audited**: repository `main` at commit `5ca783f`, plus the verified `mall-wallet.spec.ts` shop-position fix in the working tree
 **Audit date**: 2026-12-07 (late session)
 **Method**: executed backend pytest, frontend vitest, TypeScript, production build, live service health and targeted Playwright journeys. Rows without a cited run remain unverified.
-**Current counts**: backend **329 passed, 8 skipped**; frontend **254 passed in 38 files** in the quiet run; typecheck and build pass. A later repeat under high load timed out 3 CPU-heavy navigation tests (5s per-test limit), with no assertion failure. Full Playwright suite was not completed; targeted results are in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 2.
+**Current counts**: backend **338 passed, 8 skipped**; frontend **254 passed in 38 files** in the quiet run; typecheck and build pass. A later repeat under high load timed out 3 CPU-heavy navigation tests (5s per-test limit), with no assertion failure; the final quiet rerun passed all 254. The targeted server-wallet browser purchase passes. Full Playwright suite was not completed; targeted results are in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 2.
 
 > This matrix was originally a static audit. Statuses below were updated where this session produced evidence. Rows marked COMPLETE without a cited browser run still mean "unit/backend-verified", not visual acceptance.
 
@@ -139,7 +139,7 @@
 | NPC activity | COMPLETE | Ambient pedestrians, cars with traffic logic |
 | Mall explorable | COMPLETE | 3-storey Galleria with atrium, escalators |
 | Three wired shops | COMPLETE | WYA (wardrobe), TryOn (fitting-room), VELARIS (display case) |
-| Other 12 goods shops | PARTIAL | Stock, cart and checkout wired via MallShop with per-user localStorage; typecheck/build pass, but no browser purchase was completed this session. Three overlapping scenery shops were removed (slot collision) |
+| Other 12 goods shops | PARTIAL | Stock, cart and checkout wired via MallShop to the server-authoritative per-user wallet; one browser purchase (Fern in pot: 500→482 credits, stock 10→9, owned 1) passes. Other 11 shops are not individually browser-purchased. Three overlapping scenery shops were removed (slot collision) |
 | Store entrances and interiors | COMPLETE | Mall venues with y-position per floor |
 | Shopping and browsing | PARTIAL | Window displays and signage only; no browsable catalogue outside the 3 station shops |
 | Fitting-room experiences | PARTIAL | TryOn integration gateway route; image-based only |
@@ -545,13 +545,14 @@
 
 | Suite | Result |
 |---|---|
-| Gateway + app backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s quiet run; 97.27s under later load) |
+| Gateway + app backend pytest | **338 passed, 8 skipped, 5 warnings** (25.39s quiet run; earlier 329-test run took 46.72s quiet / 97.27s loaded) |
 | Frontend TypeScript check | **passed** |
-| Frontend unit tests (npm test) | **254 passed (38 files)**; later load-stressed repeat timed out 3 CPU-heavy navigation tests, no assertion failure |
+| Frontend unit tests (npm test) | **254 passed (38 files, 2.28s)**; an earlier load-stressed repeat timed out 3 CPU-heavy navigation tests, no assertion failure |
 | Frontend production build | **passed**; large three chunk warning |
 | `sso-home.spec.ts` | **9 passed** (1.3m) |
 | `orvyne-journeys.spec.ts` | **8 passed** (1.8m) |
 | `presence.spec.ts` (new) | **2 passed** (8.1s) |
+| `mall-wallet.spec.ts` (new) | **1 passed** (1.6m) |
 | Targeted combined Playwright | **20 passed, 2 failed, 1 skipped, 3 did not run** (5.8m); failures were slow-action timeouts, not assertion failures |
 | Full Playwright suite | **not completed**; first attempt exceeded 10 minutes |
 
@@ -572,6 +573,7 @@
 | `sso-home` | 9 passed |
 | `orvyne-journeys` | 8 passed |
 | `presence` | 2 passed |
+| `mall-wallet` (new) | 1 passed |
 | `world-controls` alone | 10 passed, 1 timeout, 3 did not run |
 | Vehicle | Timed out at 60s under high machine load; no vehicle assertion failed |
 | Multi-user isolation | Journey H passed |
@@ -580,7 +582,7 @@
 
 | Category | Status |
 |---|---|
-| Unit tests | ✅ 329 backend + 254 frontend |
+| Unit tests | ✅ 338 backend + 254 frontend |
 | Mocked integration tests | ⚠️ Some downstream contract tests |
 | Real service integration tests | ⚠️ WYA/TryOn/VelARIS were running and healthy; targeted journeys passed, but full linked journeys were not completed |
 | Browser tests | ⚠️ Targeted Playwright passes; full suite incomplete; two slow-action timeouts |
@@ -610,8 +612,8 @@
 
 | Metric | Value | Notes |
 |---|---|---|
-| Backend pytest duration | 46.72s quiet / 97.27s loaded | 329 passed, 8 skipped |
-| Frontend unit duration | 5.72s | 254 passed, 38 files |
+| Backend pytest duration | 25.39s quiet / earlier 46.72s quiet, 97.27s loaded | 338 passed, 8 skipped |
+| Frontend unit duration | 2.28s | 254 passed, 38 files |
 | Frontend build time | ~0.4s | Vite/Rolldown bundle, chunk warning |
 | Targeted Playwright duration | 5.8m | 26 tests, 20 passed, 2 timeouts |
 | Frame cost | UNMEASURED | Multi-second action stalls observed under high machine load |
@@ -634,7 +636,7 @@
 | BUG-006 | Furniture rotation | rotation_y saved but in-world rotation not fully implemented |
 | BUG-007 | Multiplayer | Mall-only presence; no home visits, friends, chat/emotes, shared activities or shared editing |
 | BUG-008 | Performance/tests | Vehicle and inventory Playwright tests time out under high load; not proven product defects |
-| BUG-009 | Mall wallet | Credits/purchases are per-user `localStorage`, not a server record |
+| BUG-009 | Mall wallet | Resolved: credits/stock/owned goods are now a per-user server record. Credits remain in-world only; 11 of 12 goods shops are not individually browser-purchased |
 
 ---
 
@@ -645,7 +647,7 @@
 | **World Exploration** | 85% | Walking, collision, navigation all functional; door transitions need polish |
 | **Identity & Avatar** | 78% | Avatar generation and customisation complete; cross-experience consistency unverified |
 | **Homes (BATISSE)** | 80% | Floor plan → 3D + furniture persistence complete; move/rotate limitations |
-| **Fashion District/Mall** | 75% | 6 station shops wired; 12 goods shops implemented but unverified |
+| **Fashion District/Mall** | 78% | 6 station shops wired; 12 goods shops on the server wallet, one browser purchase verified |
 | **WYA Wardrobe** | 75% | Core wardrobe functionality complete; downstream service dependency |
 | **TryOn Fitting** | 55% | Image-based only; 3D garment simulation not implemented |
 | **VELARIS Jewellery** | 78% | 3D mesh generation complete; design config and saving functional |
@@ -658,11 +660,11 @@
 | **Technical Architecture** | 88% | All requirements met; security, rate limiting, migrations |
 | **Performance & 3D Quality** | 75% | Instancing optimised; quality targets unverified |
 | **Security, Privacy & Data** | 92% | Authentication, isolation, validation all verified |
-| **Testing & Acceptance** | 78% | Backend/frontend complete; targeted Playwright passes; full suite incomplete |
+| **Testing & Acceptance** | 79% | Backend/frontend complete; targeted Playwright passes including mall purchase; full suite incomplete |
 
 ### Overall Assessment: PARTIAL (no percentage claimed)
 
-**ORVYNE is functional as a single-user virtual lifestyle world and now has basic mall presence.** Registration, homes, walking, furniture persistence, wardrobe, jewellery, Luna and the targeted browser journeys pass. Multiplayer remains partial (mall-only coarse presence), the mall wallet is client-side, TryOn is not 3D cloth simulation, and the full Playwright suite has not been completed. Earlier 73/78/82% figures contradicted each other and had no consistent matrix, so no overall percentage is claimed.
+**ORVYNE is functional as a single-user virtual lifestyle world and now has basic mall presence.** Registration, homes, walking, furniture persistence, wardrobe, jewellery, Luna and the targeted browser journeys pass. Multiplayer remains partial (mall-only coarse presence). The mall wallet is now server-authoritative and one real browser purchase passed, but credits are not real money and other shops are not individually browser-purchased. TryOn is not 3D cloth simulation, and the full Playwright suite has not been completed. Earlier 73/78/82% figures contradicted each other and had no consistent matrix, so no overall percentage is claimed.
 
 ---
 

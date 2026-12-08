@@ -1,8 +1,10 @@
 {
   "repository": "ORVYNE-main",
   "branch": "main",
-  "commit": "1936988",
-  "previous_commits": ["b4832bc"],
+  "commit": "5ca783f",
+  "previous_commits": [
+    "9034695"
+  ],
   "audit_date": "2026-12-07",
   "verification_type": "executed backend, frontend, typecheck, build, live services and targeted Playwright journeys",
   "overall_status": "PARTIAL",
@@ -12,16 +14,16 @@
   "percentage_note": "No consistent acceptance matrix exists; earlier 73/78/82% figures contradicted each other.",
   "test_results": {
     "backend_pytest": {
-      "passed": 329,
+      "passed": 338,
       "skipped": 8,
       "warnings": 5,
-      "duration_seconds": 46.72
+      "duration_seconds": 25.39
     },
     "frontend_vitest": {
       "passed": 254,
       "files": 38,
-      "duration_seconds": 5.72,
-      "repeat_under_load": "3 CPU-heavy navigation tests timed out at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); no assertion failure",
+      "duration_seconds": 2.28,
+      "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the mall changes passed all 254.",
       "note": "The 254-pass result is from the quiet run; both results are recorded."
     },
     "typecheck": "passed",
@@ -30,7 +32,10 @@
       "avatar_regressions": 4,
       "presence_backend": 6,
       "presence_frontend_unit": 8,
-      "presence_live_browser": 2
+      "presence_live_browser": 2,
+      "mall_wallet_backend": 9,
+      "mall_wallet_frontend_unit": 11,
+      "mall_wallet_live_browser": 1
     }
   },
   "service_health": {
@@ -42,12 +47,30 @@
     "velaris_9004": "healthy"
   },
   "playwright_results": {
-    "full_suite": "not completed; first attempt exceeded 10 minutes (125 tests in 21 files)",
-    "sso_home": {"passed": 9, "failed": 0, "duration": "1.3m"},
-    "orvyne_journeys": {"passed": 8, "failed": 0, "duration": "1.8m"},
-    "presence": {"passed": 2, "failed": 0, "duration": "8.1s"},
+    "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 128 tests in 23 files)",
+    "sso_home": {
+      "passed": 9,
+      "failed": 0,
+      "duration": "1.3m"
+    },
+    "orvyne_journeys": {
+      "passed": 8,
+      "failed": 0,
+      "duration": "1.8m"
+    },
+    "presence": {
+      "passed": 2,
+      "failed": 0,
+      "duration": "8.1s"
+    },
     "targeted_combined": {
-      "specs": ["orvyne-journeys", "world-controls", "vehicle", "mall", "presence"],
+      "specs": [
+        "orvyne-journeys",
+        "world-controls",
+        "vehicle",
+        "mall",
+        "presence"
+      ],
       "workers": 2,
       "passed": 20,
       "failed": 2,
@@ -66,7 +89,12 @@
       "duration": "5.2m",
       "failure": "inventory fill click timeout at 90s"
     },
-    "note": "Multi-second main-thread/action stalls were observed under high machine load. The two failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets."
+    "note": "Multi-second main-thread/action stalls were observed under high machine load. The two failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets.",
+    "mall_wallet": {
+      "passed": 1,
+      "failed": 0,
+      "duration": "1.6m"
+    }
   },
   "changes": [
     "Fixed avatar texture/GLB promise settlement, duplicate pending loads, stale async results, duplicate pending arrays, GLB hierarchy flattening and premature texture disposal.",
@@ -75,7 +103,10 @@
     "Moved MallShop.tsx from src/lib to src/components, fixing the missing-import build failure.",
     "Added scoped, authenticated WebSocket presence at /api/world/presence; only scope=mall is accepted; private homes never publish positions.",
     "Added frontend presence reducer/URL builder, usePresence reconnect/update hook, remote avatar rendering/disposal and a mall-only Neighbours indicator.",
-    "Added 6 backend presence tests, 8 frontend presence unit tests and 2 live browser presence tests."
+    "Added 6 backend presence tests, 8 frontend presence unit tests and 2 live browser presence tests.",
+    "Replaced the localStorage mall wallet with a server-authoritative, per-user wallet backed by mall_wallets, GET /api/mall/wallet and POST /api/mall/purchase.",
+    "Moved the 24-product mall catalogue to shared/mall_products.json, added a frontend mall API, and wired MallShop/BatissePage to async server checkout.",
+    "Added 9 backend mall wallet tests, 11 frontend unit tests and a passing live-browser purchase of Fern in pot (500 -> 482 credits, stock 10 -> 9, owned 1)."
   ],
   "feature_status": {
     "auth_and_scoping": "COMPLETE",
@@ -88,7 +119,7 @@
     "wya": "PARTIAL",
     "tryon": "PARTIAL",
     "velaris": "PARTIAL",
-    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops implemented but not browser-purchase-verified)",
+    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops on the server wallet; one browser purchase verified, other 11 not individually browser-purchased)",
     "npcs_vehicles": "PARTIAL (NPCs complete; vehicle browser test timed out under load)",
     "multiplayer": "PARTIAL (mall-only presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing)",
     "private_state_isolation": "COMPLETE",
@@ -97,8 +128,8 @@
   },
   "known_defects": [
     "Multiplayer is incomplete: no home visits, friend discovery, social interactions, shared activities, permissioned editing or reconnect session recovery.",
-    "Mall wallet is per-user localStorage only; no server wallet, cross-device sync or real payment.",
-    "12 goods shops are not browser-purchase-verified.",
+    "Mall credits are in-world only; there is no real payment provider.",
+    "Only one goods-shop purchase is browser-verified; the remaining 11 shopfronts share the same wallet path but were not individually purchased in a browser.",
     "TryOn is image-based plus a colour/type avatar preview; no 3D cloth simulation.",
     "In-world furniture move/rotate is not fully browser-covered.",
     "No WYA sustainability tracking.",
@@ -109,7 +140,7 @@
   "next_steps": [
     "Run the complete Playwright suite on a quiet machine.",
     "Add a two-user mall journey asserting the Neighbours indicator and a remote avatar.",
-    "Decide whether the mall wallet becomes a server-side user record.",
+    "Expand browser purchase coverage to more shopfronts and stock/quantity limits.",
     "Design permissioned home visits and friend discovery before widening presence scope.",
     "Browser-test furniture move/rotate.",
     "Measure render cost and set an FPS/memory budget."

@@ -39,7 +39,7 @@ test('buying mall goods debits the server wallet and persists across a reload', 
   const moved = await page.request.put(`${GATEWAY}/api/navigation/state`, {
     headers: auth,
     data: {
-      position: { x: 0, y: 0, z: 229.5 },
+      position: { x: -10.5, y: 0, z: 82.5 },
       rotation: { x: 0, y: 0, z: 0, w: 1 },
       room_id: null,
     },
@@ -59,14 +59,7 @@ test('buying mall goods debits the server wallet and persists across a reload', 
   await expect(page.getByTestId('journey-bar')).toBeVisible({ timeout: 30000 })
   await canvas.hover()
 
-  await page.keyboard.down('ShiftLeft')
-  await page.keyboard.down('KeyS')
-  for (let i = 0; i < 10; i += 1) {
-    await page.waitForTimeout(2000)
-    console.log('POS', i, await page.getByRole('status', { name: 'Player position' }).textContent())
-  }
-  await page.keyboard.up('KeyS')
-  await page.keyboard.up('ShiftLeft')
+  await page.waitForTimeout(1000)
 
   const shop = page.getByTestId('mall-shop')
   for (let attempt = 0; attempt < 10 && !(await shop.isVisible().catch(() => false)); attempt += 1) {
@@ -88,5 +81,17 @@ test('buying mall goods debits the server wallet and persists across a reload', 
   expect(wallet.credits).toBe(482)
   expect(wallet.stock['mall-flora-0']).toBe(9)
   expect(wallet.owned['mall-flora-0']).toBe(1)
+
+  await page.reload()
+  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Walk inside' }).click()
+  await expect(page.getByTestId('journey-bar')).toBeVisible({ timeout: 30000 })
+  await canvas.hover()
+  for (let attempt = 0; attempt < 10 && !(await shop.isVisible().catch(() => false)); attempt += 1) {
+    await page.keyboard.press('KeyE')
+    await page.waitForTimeout(1000)
+  }
+  await expect(shop).toBeVisible({ timeout: 15000 })
+  await expect(page.getByTestId('mall-credits')).toContainText('482', { timeout: 15000 })
   await page.screenshot({ path: 'test-results/mall-wallet-purchase.png' })
 })

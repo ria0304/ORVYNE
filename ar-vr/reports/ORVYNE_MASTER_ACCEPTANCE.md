@@ -2,7 +2,7 @@
 
 **Repository**: `/home/user/Downloads/ORVYNE-main`
 **Branch**: `main`
-**Commit**: `1936988` (`upgrade the orvyne pipeline`, following `b4832bc`)
+**Commit**: `5ca783f` (`upgrade the orvyne pipeline`); the verified tree also includes the repaired `mall-wallet.spec.ts` shop-position setup.
 **Verification date**: 2026-12-07 (late session)
 **Environment**: Python 3.14, Node 22.22.1, npm 9.2.0, Google Chrome + Playwright. Gateway 8001, frontend 5173, BATISSE 9001, WYA 9002, TryOn 9003 and VELARIS 9004 were running.
 **Verification type**: executed tests and browser journeys. This report replaces the earlier static-only audit. Rows without a cited run remain unverified.
@@ -11,16 +11,18 @@
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend pytest | **329 passed, 8 skipped, 5 warnings** (46.72s quiet run; 97.27s under later load) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
-| Frontend vitest | **254 passed, 38 files** (5.72s in a quiet run) | `cd ar-vr/frontend && npm test -- --run` |
+| Backend pytest | **338 passed, 8 skipped, 5 warnings** (25.39s quiet run; earlier 329-test run took 46.72s quiet / 97.27s loaded) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
+| Frontend vitest | **254 passed, 38 files** (2.28s in a quiet run) | `cd ar-vr/frontend && npx vitest run` |
 | TypeScript | **passed** | `npm run typecheck` |
 | Production build | **passed**, chunk-size warning only | `npm run build` |
 | Services | gateway, frontend, BATISSE, WYA, TryOn, VELARIS reachable | `python3 scripts/dev_services.py status` |
 | Presence tests (new) | 6 backend + 8 frontend unit + 2 live browser | see section 2 |
+| Mall wallet tests (new) | 9 backend + 11 frontend unit | `tests/test_mall_wallet.py`; `mallApi.test.ts`; `mallCatalog.test.ts` |
+| Mall wallet browser purchase (new) | **1 passed** (1.6m) | `PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line` |
 | Avatar regression tests (new) | 4 passed | `src/lib/avatar.test.ts` |
-| Full Playwright suite | **not completed**: first attempt exceeded 10 minutes | 125 tests in 21 files |
+| Full Playwright suite | **not completed**: first attempt exceeded 10 minutes | current listing: 128 tests in 23 files |
 
-No test, typecheck or build failure was caused by a product assertion. Two Playwright timeouts occurred on pages whose main thread stalled under the current machine load; details are in section 2. A later repeat of `npm test` under higher load timed out 3 CPU-heavy navigation tests (`district.test.ts`, `worldNavigation.test.ts`) at vitest's 5-second per-test limit; in the quiet run all 254 passed. The failures are timeouts, not assertion failures.
+No test, typecheck or build failure was caused by a product assertion. Two Playwright timeouts occurred on pages whose main thread stalled under the current machine load; details are in section 2. A later repeat of `npm test` under higher load timed out 3 CPU-heavy navigation tests (`district.test.ts`, `worldNavigation.test.ts`) at vitest's 5-second per-test limit; the final quiet rerun after the mall changes passed all 254. The failures were timeouts, not assertion failures.
 
 ## 2. Playwright results
 
@@ -31,6 +33,7 @@ Passing suites:
 | `sso-home.spec.ts` | 9 passed (1.3m) |
 | `orvyne-journeys.spec.ts` | 8 passed (1.8m) |
 | `presence.spec.ts` (new) | 2 passed (8.1s) |
+| `mall-wallet.spec.ts` (new) | 1 passed (1.6m) |
 
 Targeted combined run (`orvyne-journeys`, `world-controls`, `vehicle`, `mall`, `presence`, workers=2): **20 passed, 2 failed, 1 skipped, 3 did not run** (5.8m).
 
@@ -79,6 +82,16 @@ Tests:
 
 This is coarse position/heading/avatar-palette presence only. It does **not** implement home visits, friend discovery, chat/emotes, shared activities, shared editing, permissioned entry, or session recovery around a reconnect. The live UI was not browser-tested while physically standing in the mall; the transport and server are browser-tested, and the React wiring is typechecked/unit-tested.
 
+### 3.4 Server-authoritative mall wallet (new)
+
+- Added `MallWallets` / `mall_wallets` in `backend/app/database.py` and `backend/app/mall.py`; credits, stock and owned goods are per user and survive reloads and devices.
+- Added authenticated `GET /api/mall/wallet` and `POST /api/mall/purchase`. Purchases are server-priced, all-or-nothing, validated (max 20 lines, qty 1–99), and serialized in-process.
+- The 24-product catalogue lives once in `shared/mall_products.json`; both backend and frontend import it.
+- `src/lib/mallApi.ts` calls the gateway, `MallShop.tsx` now performs async checkout, and `BatissePage.tsx` loads/retries the wallet. `mallWallet.ts` and its tests were removed; `localStorage` is no longer the source of truth.
+- 9 backend tests and 6 frontend API tests pass; the shop still keeps its cart client-side.
+- `tests/e2e/mall-wallet.spec.ts` passes in a real browser: it teleports to the actual `mall-flora` shopfront (`x=-10.5,z=82.5`), buys `Fern in pot` for 18 credits, and verifies `credits 500→482`, `stock 10→9`, `owned 1`; after a full reload it reopens the shop and confirms the `482` balance in the UI.
+- Honest scope: credits are in-world only; there is no real payment. One shopfront is browser-purchased; the other 11 are unit/typecheck-covered but not individually browser-purchased.
+
 ## 4. Evidence-based capability status
 
 | Capability | Status | Basis |
@@ -91,7 +104,7 @@ This is coarse position/heading/avatar-palette presence only. It does **not** im
 | Vehicle enter/drive/exit | PARTIAL | Code and unit tests exist; browser test timed out at 60s under load |
 | BATISSE home and starter home | COMPLETE | `sso-home` floor-plan journey and `orvyne-journeys` starter-home journey pass |
 | Mall stations | COMPLETE | 6 stations wired; journeys reach WYA/VelARIS/TryOn states honestly |
-| Mall goods shops | PARTIAL | 12 shops implemented with stock/cart/checkout; not purchased in a browser this session |
+| Mall goods shops | PARTIAL | 12 shops use the server-authoritative wallet; one browser purchase verified end-to-end, other 11 not individually browser-purchased |
 | WYA wardrobe | PARTIAL | Live WYA reachable; WYA-dependent branches tested, but full linked wardrobe journey not rerun |
 | TryOn | PARTIAL | Image-based service plus saved-avatar colour/type preview; no 3D cloth simulation |
 | VELARIS | PARTIAL | Live service healthy; journeys pass with honest failure/result states |
@@ -105,8 +118,8 @@ This is coarse position/heading/avatar-palette presence only. It does **not** im
 ## 5. Known gaps and defects
 
 1. **Multiplayer is not complete.** Mall presence only; no home visits, friend discovery, social interactions, shared activities, permissioned editing, or reconnect session recovery.
-2. **Mall wallet is client-side only.** The 12 goods shops use per-user `localStorage`; there is no server wallet, cross-device sync, or real payment.
-3. **12 goods shops are not browser-purchase-verified.**
+2. **Mall credits are not real money.** The wallet is now server-side and per-user, but credits are in-world only and there is no real payment provider.
+3. **Only one goods-shop purchase is browser-verified.** The remaining 11 shopfronts share the same wallet path and are unit/typecheck-covered, but were not individually purchased in a browser.
 4. **TryOn is not a 3D cloth simulation.** It uses TryOn image previews plus a colour/type garment on the saved parametric avatar.
 5. **Furniture move/rotate remains partially verified.** Placement constraints are unit-tested; in-world move/rotate is not fully browser-covered.
 6. **No sustainability tracking** exists for WYA.
@@ -118,7 +131,7 @@ This is coarse position/heading/avatar-palette presence only. It does **not** im
 
 1. Run the complete Playwright suite on a quiet machine and record every result.
 2. Add a browser journey that walks two users into the mall and asserts the "Neighbours here" indicator and remote avatar.
-3. Decide whether the mall wallet becomes a server-side, user-scoped record.
+3. Expand browser purchase coverage to more shopfronts and stock/quantity limits.
 4. Design permissioned home visits and friend discovery before widening presence scope.
 5. Cover in-world furniture move/rotate in a browser test.
 6. Measure and cap render cost; consider LOD/shadow tuning based on measurements.
@@ -139,4 +152,5 @@ cd /home/user/Downloads/ORVYNE-main/ar-vr && python3 scripts/dev_services.py sta
 cd /home/user/Downloads/ORVYNE-main/ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test sso-home.spec.ts --workers=1 --reporter=line
 cd /home/user/Downloads/ORVYNE-main/ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test orvyne-journeys.spec.ts --workers=1 --reporter=line
 cd /home/user/Downloads/ORVYNE-main/ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test presence.spec.ts --workers=1 --reporter=line
+cd /home/user/Downloads/ORVYNE-main/ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line
 ```

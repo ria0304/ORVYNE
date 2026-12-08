@@ -18,7 +18,7 @@
 | Services | gateway, frontend, BATISSE, WYA, TryOn, VELARIS reachable | `python3 scripts/dev_services.py status` |
 | Presence tests (new) | 6 backend + 8 frontend unit + 2 live browser | see section 2 |
 | Mall wallet tests (new) | 9 backend + 11 frontend unit | `tests/test_mall_wallet.py`; `mallApi.test.ts`; `mallCatalog.test.ts` |
-| Mall wallet browser purchase (new) | **1 passed** (1.6m) | `PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line` |
+| Mall wallet browser purchase (new) | **2 passed** (3.4m) | `PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line` |
 | Avatar regression tests (new) | 4 passed | `src/lib/avatar.test.ts` |
 | Full Playwright suite | **not completed**: first attempt exceeded 10 minutes | current listing: 128 tests in 23 files |
 
@@ -33,7 +33,7 @@ Passing suites:
 | `sso-home.spec.ts` | 9 passed (1.3m) |
 | `orvyne-journeys.spec.ts` | 8 passed (1.8m) |
 | `presence.spec.ts` (new) | 2 passed (8.1s) |
-| `mall-wallet.spec.ts` (new) | 1 passed (1.6m) |
+| `mall-wallet.spec.ts` (new) | 2 passed (3.4m) |
 
 Targeted combined run (`orvyne-journeys`, `world-controls`, `vehicle`, `mall`, `presence`, workers=2): **20 passed, 2 failed, 1 skipped, 3 did not run** (5.8m).
 
@@ -89,8 +89,8 @@ This is coarse position/heading/avatar-palette presence only. It does **not** im
 - The 24-product catalogue lives once in `shared/mall_products.json`; both backend and frontend import it.
 - `src/lib/mallApi.ts` calls the gateway, `MallShop.tsx` now performs async checkout, and `BatissePage.tsx` loads/retries the wallet. `mallWallet.ts` and its tests were removed; `localStorage` is no longer the source of truth.
 - 9 backend tests and 6 frontend API tests pass; the shop still keeps its cart client-side.
-- `tests/e2e/mall-wallet.spec.ts` passes in a real browser: it teleports to the actual `mall-flora` shopfront (`x=-10.5,z=82.5`), buys `Fern in pot` for 18 credits, and verifies `credits 500→482`, `stock 10→9`, `owned 1`; after a full reload it reopens the shop and confirms the `482` balance in the UI.
-- Honest scope: credits are in-world only; there is no real payment. One shopfront is browser-purchased; the other 11 are unit/typecheck-covered but not individually browser-purchased.
+- `tests/e2e/mall-wallet.spec.ts` passes two real-browser purchases: `mall-flora` buys `Fern in pot` for 18 credits (`credits 500→482`, `stock 10→9`, `owned 1`), and `mall-sneak` buys two `Stride runner` units for 170 credits (`credits 500→330`, `stock 6→4`, `owned 2`). Both check the wallet through the gateway API.
+- Honest scope: credits are in-world only; there is no real payment. Two shopfronts are browser-purchased; the other 10 are unit/typecheck-covered but not individually browser-purchased.
 
 ## 4. Evidence-based capability status
 
@@ -104,7 +104,7 @@ This is coarse position/heading/avatar-palette presence only. It does **not** im
 | Vehicle enter/drive/exit | PARTIAL | Code and unit tests exist; browser test timed out at 60s under load |
 | BATISSE home and starter home | COMPLETE | `sso-home` floor-plan journey and `orvyne-journeys` starter-home journey pass |
 | Mall stations | COMPLETE | 6 stations wired; journeys reach WYA/VelARIS/TryOn states honestly |
-| Mall goods shops | PARTIAL | 12 shops use the server-authoritative wallet; one browser purchase verified end-to-end, other 11 not individually browser-purchased |
+| Mall goods shops | PARTIAL | 12 shops use the server-authoritative wallet; two browser purchases verified end-to-end, other 10 not individually browser-purchased |
 | WYA wardrobe | PARTIAL | Live WYA reachable; WYA-dependent branches tested, but full linked wardrobe journey not rerun |
 | TryOn | PARTIAL | Image-based service plus saved-avatar colour/type preview; no 3D cloth simulation |
 | VELARIS | PARTIAL | Live service healthy; journeys pass with honest failure/result states |
@@ -119,7 +119,7 @@ This is coarse position/heading/avatar-palette presence only. It does **not** im
 
 1. **Multiplayer is not complete.** Mall presence only; no home visits, friend discovery, social interactions, shared activities, permissioned editing, or reconnect session recovery.
 2. **Mall credits are not real money.** The wallet is now server-side and per-user, but credits are in-world only and there is no real payment provider.
-3. **Only one goods-shop purchase is browser-verified.** The remaining 11 shopfronts share the same wallet path and are unit/typecheck-covered, but were not individually purchased in a browser.
+3. **Only two goods-shop purchases are browser-verified.** The remaining 10 shopfronts share the same wallet path and are unit/typecheck-covered, but were not individually purchased in a browser.
 4. **TryOn is not a 3D cloth simulation.** It uses TryOn image previews plus a colour/type garment on the saved parametric avatar.
 5. **Furniture move/rotate remains partially verified.** Placement constraints are unit-tested; in-world move/rotate is not fully browser-covered.
 6. **No sustainability tracking** exists for WYA.

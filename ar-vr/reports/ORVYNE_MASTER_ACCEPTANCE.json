@@ -91,9 +91,9 @@
     },
     "note": "Multi-second main-thread/action stalls were observed under high machine load. The two failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets.",
     "mall_wallet": {
-      "passed": 1,
+      "passed": 2,
       "failed": 0,
-      "duration": "1.6m"
+      "duration": "3.4m"
     }
   },
   "changes": [
@@ -119,7 +119,7 @@
     "wya": "PARTIAL",
     "tryon": "PARTIAL",
     "velaris": "PARTIAL",
-    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops on the server wallet; one browser purchase verified, other 11 not individually browser-purchased)",
+    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops on the server wallet; two browser purchases verified, other 10 not individually browser-purchased)",
     "npcs_vehicles": "PARTIAL (NPCs complete; vehicle browser test timed out under load)",
     "multiplayer": "PARTIAL (mall-only presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing)",
     "private_state_isolation": "COMPLETE",
@@ -129,7 +129,7 @@
   "known_defects": [
     "Multiplayer is incomplete: no home visits, friend discovery, social interactions, shared activities, permissioned editing or reconnect session recovery.",
     "Mall credits are in-world only; there is no real payment provider.",
-    "Only one goods-shop purchase is browser-verified; the remaining 11 shopfronts share the same wallet path but were not individually purchased in a browser.",
+    "Only two goods-shop purchases are browser-verified; the remaining 10 shopfronts share the same wallet path but were not individually purchased in a browser.",
     "TryOn is image-based plus a colour/type avatar preview; no 3D cloth simulation.",
     "In-world furniture move/rotate is not fully browser-covered.",
     "No WYA sustainability tracking.",

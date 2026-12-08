@@ -425,8 +425,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // ── Home generation ─────────────────────────────────────────────────────
   const [colliders, setColliders] = useState<WallCollider[]>([])
-  // TEMP DEBUG
-  useEffect(() => { console.log('ORY_COLLIDERS', JSON.stringify(colliders)) }, [colliders])
   const baseColliders = useRef<WallCollider[]>([])
 
   // ── WYA wardrobe: every garment hangs in the 3D wardrobe ─────────────────
@@ -2982,15 +2980,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
       />
-            {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
-              <LunaHUD
-                luna={lunaState}
-                feedback={lunaFeedback}
-                busy={lunaBusy}
-                onCommand={cmd => void executeCommand(cmd)}
-                activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
-              />
-            )}
 
       {error && <p style={{ color: 'var(--ory-danger)' }}>{error}</p>}
       {furnitureNote && <p style={{ color: 'var(--ory-warn)' }} role="note">{furnitureNote}</p>}
@@ -3123,6 +3112,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </button>
         </div>
       </aside>
+      {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
+        <LunaHUD
+          luna={lunaState}
+          feedback={lunaFeedback}
+          busy={lunaBusy}
+          onCommand={cmd => void executeCommand(cmd)}
+          activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
+        />
+      )}
     </div>
   )
 }

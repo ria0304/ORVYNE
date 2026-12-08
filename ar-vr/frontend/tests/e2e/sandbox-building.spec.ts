@@ -25,6 +25,7 @@ test.beforeAll(async ({ browser, request }) => {
   await scale.getByRole('button', { name: 'Set scale' }).click()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
   await page.getByRole('button', { name: 'Walk inside' }).click()
+  await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
 })
 
 test.afterAll(async () => {

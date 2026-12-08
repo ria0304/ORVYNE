@@ -125,7 +125,8 @@ export function usePlayerControls(
       if (e.code === 'F5' || e.code === 'KeyV') {
         e.preventDefault()
         current.handlers.onTogglePerspective?.()
-      } else if (e.code === 'KeyR') current.handlers.onRotate?.()
+      } else if (e.code === 'KeyB') current.handlers.onBuild?.()
+      else if (e.code === 'KeyR') current.handlers.onRotate?.()
       else if (e.code === 'KeyF') current.handlers.onPlace?.()
       else if (e.code === 'Delete' || e.code === 'Backspace') {
         e.preventDefault()

@@ -12,6 +12,10 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     // CI images may ship Chrome but no Playwright browser download.
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    // Use the host GPU when available; SwiftShader makes the 3D world ~1 fps.
+    launchOptions: {
+      args: ['--enable-gpu', '--use-angle=gl'],
+    },
   },
   webServer: {
     command: 'npm run dev -- --host 127.0.0.1',

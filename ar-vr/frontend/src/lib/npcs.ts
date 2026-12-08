@@ -74,6 +74,8 @@ interface NpcEntry {
   navigationState: NpcNavigationState
   destinationId: string
   crowdBlocked?: boolean
+  blockedSince?: number
+  lastReplanAt?: number
 }
 
 const NPC_RADIUS = 0.25
@@ -610,9 +612,25 @@ export function createNpcLayer(
           if (!candidate) {
             entry.navigationState = 'blocked'
             entry.crowdBlocked = !!conflictingNpcId
+            entry.blockedSince = entry.blockedSince ?? elapsed
+            const blockedFor = elapsed - (entry.blockedSince ?? elapsed)
+            const canReplan = blockedFor > 1.2 && (entry.lastReplanAt == null || elapsed - entry.lastReplanAt > 1.5)
+            if (canReplan) {
+              entry.lastReplanAt = elapsed
+              const planned = routeAroundFurniture(entry.mesh.position, planDoorwayPath(entry.mesh.position, entry.target, activeContext.rooms ?? [], activeContext.portals ?? [], entry.currentRoomId, entry.destinationId, activeContext.doorStates, activeContext.district), activeContext.colliders ?? [])
+              if (planned.length) {
+                entry.waypoints = planned
+                entry.navigationState = 'moving'
+                entry.crowdBlocked = false
+                entry.blockedSince = undefined
+              } else if (blockedFor > 4) {
+                entry.navigationState = 'unreachable'
+              }
+            }
             continue
           }
           entry.crowdBlocked = false
+          entry.blockedSince = undefined
           entry.navigationState = 'moving'
           entry.mesh.position.x = candidate.x
           entry.mesh.position.z = candidate.z

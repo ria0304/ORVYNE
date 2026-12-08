@@ -428,7 +428,7 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
       geometries.push(bush.geometry)
     }
   }
-  const dirTex = signTexture('Orvyne Galleria', 'G TryOn · L1 WYA · L2 VELARIS', BRAND.gold, 0x11131a)
+  const dirTex = signTexture('Orvyne Galleria', 'G TryOn & shops · L1 fashion & craft · L2 VELARIS & home', BRAND.gold, 0x11131a)
   if (dirTex) textures.push(dirTex)
   const dir = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), mat(new THREE.MeshBasicMaterial(dirTex ? { map: dirTex } : { color: 0x1f2430 })))
   geometries.push(dir.geometry)

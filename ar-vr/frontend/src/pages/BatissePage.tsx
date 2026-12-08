@@ -534,6 +534,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
   const [mallShops, setMallShops] = useState<MallShopfront[]>([])
   const [activeShopId, setActiveShopId] = useState<string | null>(null)
+  const [pendingTryOnProductId, setPendingTryOnProductId] = useState<string | null>(null)
   const [mallState, setMallState] = useState<MallState>(initialMallState)
   const [mallWalletStatus, setMallWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [mallWalletError, setMallWalletError] = useState<string | null>(null)
@@ -1054,6 +1055,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
   }, [hud.activeStation, loadWardrobe])
+
+  useEffect(() => {
+    if (!pendingTryOnProductId || !wardrobeItems?.length) return
+    const hit = wardrobeItems.find(item => String((item as any).mall_product_id ?? item.item_id) === pendingTryOnProductId || item.item_id === `mall:${pendingTryOnProductId}`)
+    if (hit) {
+      selectGarment(hit.item_id)
+      setPendingTryOnProductId(null)
+      toast(`Selected ${hit.name ?? 'product'} for TryOn preview.`)
+    }
+  }, [pendingTryOnProductId, wardrobeItems, selectGarment, toast])
 
   const loadVelarisTrends = useCallback(async () => {
     setVelarisTrendsLoading(true)
@@ -2898,10 +2909,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onPreviewProduct={product => {
                   if (product.previewType === 'tryon' || product.destination === 'tryon') {
                     setActiveShopId(null)
+                    setPendingTryOnProductId(product.id)
+                    selectGarment(`mall:${product.id}`)
                     hud.openStation('fitting-room')
-                    toast(`Preview ${product.name} in TryOn. After purchase it appears in your wardrobe.`)
+                    toast(`${product.name} selected for TryOn. Buy it in the shop, then wear it from your home wardrobe.`)
                   } else if (product.previewType === 'avatar') {
-                    toast(`${product.name} can be worn from your avatar after purchase.`)
+                    toast(`${product.name} can be previewed/worn from your avatar after purchase.`)
+                  } else if (product.destination === 'batisse') {
+                    toast(`${product.name} is available for home placement after purchase (owned items).`)
+                  } else {
+                    toast(`${product.name} is saved to your owned items after purchase.`)
                   }
                 }}
               />

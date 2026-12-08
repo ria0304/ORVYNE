@@ -11,6 +11,7 @@ def ensure_account(user_id: str) -> None:
                 id=user_id,
                 email=f"{user_id}@example.invalid",
                 full_name=user_id,
+                username=f"test_{user_id}@example.invalid",
                 password_hash=auth._DUMMY_HASH,
             ))
         else:

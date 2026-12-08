@@ -45,6 +45,7 @@ import {
 
 import { CreationsPanel } from '../components/CreationsPanel'
 import { GalleryPanel } from '../components/GalleryPanel'
+import { SocialPanel } from '../components/SocialPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { JourneyBar } from '../components/JourneyBar'
@@ -76,7 +77,7 @@ import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
 import { MallChat } from '../components/MallChat'
-import { nearestShopfront, type MallShopfront, MALL_STORES } from '../lib/mall'
+import { nearestShopfront, type MallShopfront } from '../lib/mall'
 import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems } from '../lib/mallApi'
@@ -1057,13 +1058,38 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [hud.activeStation, loadWardrobe])
 
   useEffect(() => {
-    if (!pendingTryOnProductId || !wardrobeItems?.length) return
-    const hit = wardrobeItems.find(item => String((item as any).mall_product_id ?? item.item_id) === pendingTryOnProductId || item.item_id === `mall:${pendingTryOnProductId}`)
-    if (hit) {
-      selectGarment(hit.item_id)
+    if (!pendingTryOnProductId) return
+    const mallId = `mall:${pendingTryOnProductId}`
+    const existing = (wardrobeItems ?? []).find(item => String((item as any).mall_product_id ?? item.item_id) === pendingTryOnProductId || item.item_id === mallId)
+    if (existing) {
+      selectGarment(existing.item_id)
       setPendingTryOnProductId(null)
-      toast(`Selected ${hit.name ?? 'product'} for TryOn preview.`)
+      toast(`Selected ${existing.name ?? 'product'} for TryOn preview.`)
+      return
     }
+    // create synthetic preview garment from catalogue
+    import('../lib/mallCatalog').then(({ MALL_PRODUCTS }) => {
+      const p = MALL_PRODUCTS.find(x => x.id === pendingTryOnProductId)
+      if (!p) return
+      const synthetic: any = {
+        item_id: mallId,
+        name: p.name,
+        category: p.subcategory || p.category || 'clothing',
+        color: p.colors?.[0],
+        image_url: p.image,
+        brand: p.storeId.replace('mall-','').replace(/-/g,' '),
+        source: 'mall_preview',
+        mall_product_id: p.id,
+      }
+      setWardrobeItems(prev => {
+        const list = prev ?? []
+        if (list.some(i => i.item_id === mallId)) return list
+        return [synthetic, ...list]
+      })
+      selectGarment(mallId)
+      setPendingTryOnProductId(null)
+      toast(`Previewing ${p.name}. Buy it in the shop to keep it in your wardrobe.`)
+    }).catch(() => undefined)
   }, [pendingTryOnProductId, wardrobeItems, selectGarment, toast])
 
   const loadVelarisTrends = useCallback(async () => {

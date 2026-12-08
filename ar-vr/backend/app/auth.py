@@ -328,7 +328,13 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
             password_hash=hash_password(body.password),
         )
         db.add(acct)
-        db.commit()
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            acct.username = f"user_{uuid.uuid4().hex}"
+            db.add(acct)
+            db.commit()
         linked = {
             "wya": await link_wya(db, acct.id, email, body.password, acct.full_name),
             "tryon": await link_tryon(db, acct.id),

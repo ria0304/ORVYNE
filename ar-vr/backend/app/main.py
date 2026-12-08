@@ -955,17 +955,23 @@ def _mutate_world_map(user_id: str, field: str, key: str, action: str) -> Dict[s
 
 
 @app.post("/api/room/interact/{room_id}/{action}", tags=["room"], summary="Open, close or inspect a room's door")
-def room_interact(room_id: str, action: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def room_interact(room_id: str, action: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     return _mutate_world_map(auth_user_id, "door_states", room_id, action)
 
 
 @app.post("/api/room/door/open/{from_room}/{to_room}", tags=["room"], summary="Open the door between two rooms")
-def open_door(from_room: str, to_room: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def open_door(from_room: str, to_room: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     return _mutate_world_map(auth_user_id, "door_states", f"{from_room}:{to_room}", "open")
 
 
 @app.post("/api/room/window/toggle/{room_id}", tags=["room"], summary="Toggle a room's window")
-def toggle_window(room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def toggle_window(room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     return _mutate_world_map(auth_user_id, "window_states", room_id, "toggle")
 
 
@@ -2866,8 +2872,11 @@ def inventory_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[s
 )
 def inventory_state_put(
     state: InventoryStateBody,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        raise HTTPException(status_code=403, detail="Cannot modify inventory while visiting a host home")
     slots = _normalize_inventory_slots(state.slots, 9)
     storage = _normalize_inventory_slots(state.storage, 24)
     db = database.get_db_session()
@@ -4272,9 +4281,12 @@ def npc_interact(npc_id: str, hour: float | None = None, auth_user_id: str = Dep
 )
 def assign_room_function(
     assignment: RoomFunctionAssignmentBody,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Allow user to assign a validated virtual function to a house room."""
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     room_id = assignment.room_id.strip()
     function = assignment.function
     if not room_id:
@@ -4335,7 +4347,9 @@ def get_room_assignments(auth_user_id: str = Depends(get_current_user)) -> Dict[
     tags=["integration"],
     summary="Remove a saved room function",
 )
-def delete_room_assignment(room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def delete_room_assignment(room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     db = database.get_db_session()
     try:
         meta = db.query(database.IntegrationMetadata).filter_by(user_id=auth_user_id).first()

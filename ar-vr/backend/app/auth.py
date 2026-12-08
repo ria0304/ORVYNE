@@ -324,6 +324,7 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
             id=uuid.uuid4().hex,
             email=email,
             full_name=body.full_name.strip(),
+            username=email,
             password_hash=hash_password(body.password),
         )
         db.add(acct)

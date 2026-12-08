@@ -526,6 +526,60 @@ class TitleUpdateBody(BaseModel):
     title: str = Field(min_length=1, max_length=64)
 
 
+class ProfileUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    display_name: Optional[str] = Field(default=None, max_length=80)
+    bio: Optional[str] = Field(default=None, max_length=500)
+    status: Optional[str] = Field(default=None, max_length=160)
+    profile_photo_url: Optional[str] = Field(default=None, max_length=4000)
+    is_online_visible: Optional[bool] = None
+    allow_friend_requests: Optional[bool] = None
+    allow_invites: Optional[bool] = None
+    show_in_discovery: Optional[bool] = None
+    home_visit_policy: Optional[Literal["private", "friends", "invite", "public"]] = None
+    interests: Optional[list[str]] = Field(default=None, max_length=30)
+
+
+class FriendRequestCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    username: Optional[str] = Field(default=None, max_length=64)
+    user_id: Optional[str] = Field(default=None, max_length=64)
+    message: str = Field(default="", max_length=240)
+
+
+class FriendRequestActionBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    request_id: int
+
+
+class BlockUserBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    user_id: str = Field(min_length=1, max_length=64)
+
+
+class InviteCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    invitee_user_id: str = Field(min_length=1, max_length=64)
+    expires_in_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+class InviteActionBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    invite_id: str = Field(min_length=1, max_length=64)
+
+
+class HomeVisitRevokeBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    session_id: str = Field(min_length=1, max_length=64)
+
+
 class HarmonyRoomInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

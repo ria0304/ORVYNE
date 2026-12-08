@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createNpcLayer, resolveNpcSpawn, type NpcPresence } from './npcs'
+import { createNpcLayer, nearestNpc, resolveNpcSpawn, type NpcPresence } from './npcs'
 import type { WallCollider } from './collision'
 import { pointInPolygon, type Portal, type SpatialRoom } from './portal'
 
@@ -19,6 +19,19 @@ const presence = (
   dialogue: 'Hello',
   enabled: true,
   target,
+})
+
+describe('nearestNpc', () => {
+  it('returns the nearest enabled NPC within range', () => {
+    const presences: NpcPresence[] = [
+      { npc_id: 'a', name: 'A', role: 'r', color: '#fff', room_id: 'living', activity: 'idle', dialogue: 'hi', enabled: true, target: [0,0,0] },
+      { npc_id: 'b', name: 'B', role: 'r', color: '#fff', room_id: 'living', activity: 'idle', dialogue: 'hi', enabled: true, target: [1,0,0] },
+      { npc_id: 'c', name: 'C', role: 'r', color: '#fff', room_id: 'living', activity: 'idle', dialogue: 'hi', enabled: false, target: [0.2,0,0] },
+    ]
+    expect(nearestNpc({x:0.9,z:0}, presences, 2)?.npc_id).toBe('b')
+    expect(nearestNpc({x:0.1,z:0}, presences, 0.15)?.npc_id).toBe('a')
+    expect(nearestNpc({x:10,z:10}, presences, 2)).toBeNull()
+  })
 })
 
 describe('createNpcLayer', () => {

@@ -156,6 +156,7 @@ export function MallShop({
       </div>
       <div className="ory-station-body">
         <p data-testid="mall-credits" style={{ margin: '0 0 12px' }}>Credits: <strong>{state.credits}</strong> <small style={{ color: 'var(--ory-muted)' }}>(in-world currency, not money)</small></p>
+        {store.kind === 'shop' && <p style={{ margin: '0 0 12px', color: 'var(--ory-muted)', fontSize: '0.82rem' }}>Walk-up counter service: choose items, add to cart, and check out. Purchases are saved to your wallet and ownership history.</p>}
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
           {products.map(p => {
             const left = state.stock[p.id] ?? 0

@@ -436,6 +436,7 @@ class Account(Base):
     id = Column(String(64), primary_key=True)  # uuid4 hex
     email = Column(String(255), nullable=False, unique=True, index=True)
     full_name = Column(String(255), nullable=False, default="")
+    username = Column(String(64), nullable=False, unique=True, index=True, default="")
     password_hash = Column(String(512), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
@@ -461,6 +462,123 @@ class DownstreamLink(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_downstream_user_service", "user_id", "service", unique=True),)
+
+
+class UserProfile(Base):
+    __tablename__ = "user_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    display_name = Column(String(80), nullable=False, default="")
+    bio = Column(Text, nullable=False, default="")
+    status = Column(String(160), nullable=False, default="")
+    profile_photo_url = Column(Text, nullable=True)
+    is_online_visible = Column(Boolean, nullable=False, default=True)
+    allow_friend_requests = Column(Boolean, nullable=False, default=True)
+    allow_invites = Column(Boolean, nullable=False, default=True)
+    show_in_discovery = Column(Boolean, nullable=False, default=True)
+    home_visit_policy = Column(String(32), nullable=False, default="friends")  # private|friends|invite|public
+    interests = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class FriendRequest(Base):
+    __tablename__ = "friend_requests"
+
+    id = Column(Integer, primary_key=True, index=True)
+    sender_id = Column(String(64), nullable=False, index=True)
+    receiver_id = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="pending")  # pending|accepted|declined|cancelled
+    message = Column(String(240), nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_friend_request_pair", "sender_id", "receiver_id", unique=True),
+        Index("ix_friend_request_receiver_status", "receiver_id", "status"),
+        Index("ix_friend_request_sender_status", "sender_id", "status"),
+    )
+
+
+class Friendship(Base):
+    __tablename__ = "friendships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_a_id = Column(String(64), nullable=False, index=True)
+    user_b_id = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_friendship_pair", "user_a_id", "user_b_id", unique=True),
+    )
+
+
+class UserBlock(Base):
+    __tablename__ = "user_blocks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    blocker_id = Column(String(64), nullable=False, index=True)
+    blocked_id = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_user_block_pair", "blocker_id", "blocked_id", unique=True),
+    )
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    kind = Column(String(64), nullable=False)
+    title = Column(String(160), nullable=False)
+    body = Column(Text, nullable=False, default="")
+    payload = Column(JSON, nullable=False, default=dict)
+    read_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_notification_user_read", "user_id", "read_at"),
+    )
+
+
+class HomeVisitInvite(Base):
+    __tablename__ = "home_visit_invites"
+
+    id = Column(Integer, primary_key=True, index=True)
+    invite_id = Column(String(64), nullable=False, unique=True, index=True)
+    host_user_id = Column(String(64), nullable=False, index=True)
+    invitee_user_id = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="pending")  # pending|accepted|declined|cancelled|expired|revoked
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_home_visit_invite_invitee_status", "invitee_user_id", "status"),
+        Index("ix_home_visit_invite_host_status", "host_user_id", "status"),
+    )
+
+
+class HomeVisitSession(Base):
+    __tablename__ = "home_visit_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String(64), nullable=False, unique=True, index=True)
+    invite_id = Column(String(64), nullable=True, index=True)
+    host_user_id = Column(String(64), nullable=False, index=True)
+    visitor_user_id = Column(String(64), nullable=False, index=True)
+    status = Column(String(32), nullable=False, default="active")  # active|ended|revoked
+    ended_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_home_visit_session_host_status", "host_user_id", "status"),
+        Index("ix_home_visit_session_visitor_status", "visitor_user_id", "status"),
+    )
 
 
 class GarmentRepresentations(Base):
@@ -918,6 +1036,7 @@ _ADDITIVE_COLUMNS = {
         "window_states": "TEXT DEFAULT '{}' NOT NULL",
     },
     "accounts": {
+        "username": "VARCHAR(64) DEFAULT '' NOT NULL",
         "is_active": "BOOLEAN DEFAULT 1 NOT NULL",
         "token_version": "INTEGER DEFAULT 0 NOT NULL",
     },

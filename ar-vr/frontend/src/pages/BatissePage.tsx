@@ -344,6 +344,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [npcDestinations, setNpcDestinations] = useState<Record<string, VenueId>>({})
   const [npcNavigation, setNpcNavigation] = useState<Record<string, NpcNavigationSnapshot>>({})
   const [npcDialogue, setNpcDialogue] = useState<string | null>(null)
+  const [socialToast, setSocialToast] = useState<string | null>(null)
+  useEffect(() => {
+    if (!socialToast) return
+    const t = window.setTimeout(() => setSocialToast(null), 5000)
+    return () => window.clearTimeout(t)
+  }, [socialToast])
   useEffect(() => {
     if (!npcDialogue) return
     const t = window.setTimeout(() => setNpcDialogue(null), 8000)

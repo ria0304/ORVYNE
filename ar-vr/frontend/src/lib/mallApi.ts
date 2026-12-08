@@ -128,6 +128,46 @@ export async function fetchMallHistory(limit = 10): Promise<MallHistory> {
   return { ...history, totalTransactions, totalPurchases }
 }
 
+export interface MallOwnedItem {
+  id: string
+  storeId: string
+  name: string
+  price: number
+  owned_qty: number
+  description?: string
+  category?: string
+  subcategory?: string
+  image?: string
+  destination?: string
+  previewType?: string
+  colors?: string[]
+  sizes?: string[]
+}
+
+export async function fetchMallOwned(destination?: string): Promise<MallOwnedItem[]> {
+  const q = destination ? `?destination=${encodeURIComponent(destination)}` : ''
+  const response = await api<{ items?: unknown[] }>(`/api/mall/owned${q}`)
+  const rows = Array.isArray(response?.items) ? response.items : []
+  return rows.flatMap((raw): MallOwnedItem[] => {
+    if (!isRecord(raw) || typeof raw.id !== 'string' || typeof raw.name !== 'string') return []
+    return [{
+      id: raw.id,
+      storeId: typeof raw.storeId === 'string' ? raw.storeId : '',
+      name: raw.name,
+      price: finiteInt(raw.price),
+      owned_qty: Math.max(0, finiteInt(raw.owned_qty)),
+      description: optionalString(raw.description) ?? undefined,
+      category: optionalString(raw.category) ?? undefined,
+      subcategory: optionalString(raw.subcategory) ?? undefined,
+      image: optionalString(raw.image) ?? undefined,
+      destination: optionalString(raw.destination) ?? undefined,
+      previewType: optionalString(raw.previewType) ?? undefined,
+      colors: Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === 'string') : undefined,
+      sizes: Array.isArray(raw.sizes) ? raw.sizes.filter((s): s is string => typeof s === 'string') : undefined,
+    }]
+  })
+}
+
 export type MallPurchaseResult =
   | { ok: true; total: number; state: MallState; orderId: string | null; replayed: boolean }
   | { ok: false; message: string }

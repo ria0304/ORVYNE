@@ -76,6 +76,10 @@ interface NpcEntry {
   crowdBlocked?: boolean
   blockedSince?: number
   lastReplanAt?: number
+  arms: THREE.Mesh[]
+  legs: THREE.Mesh[]
+  head: THREE.Mesh
+  torso: THREE.Mesh
 }
 
 const NPC_RADIUS = 0.25
@@ -409,16 +413,20 @@ function buildEntry(
   npc.name = `npc-${presence.npc_id}`
   npc.position.copy(presence.destination_id ? spawn : target)
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.4, 4, 10), outfitMaterial)
+  torso.name = 'torso'
   torso.position.y = 0.95
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), skin)
+  head.name = 'head'
   head.position.y = 1.46
   npc.add(torso, head)
   const arms: THREE.Mesh[] = []
   const legs: THREE.Mesh[] = []
   for (const side of [-1, 1]) {
     const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.05, 0.36, 4, 8), skin)
+    arm.name = side < 0 ? 'arm-l' : 'arm-r'
     arm.position.set(side * 0.25, 1, 0)
     const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.42, 4, 8), outfitMaterial)
+    leg.name = side < 0 ? 'leg-l' : 'leg-r'
     leg.position.set(side * 0.1, 0.38, 0)
     arms.push(arm)
     legs.push(leg)
@@ -436,6 +444,7 @@ function buildEntry(
     presence, target, waypoints: [target.clone()], mesh: npc, phase: Math.random() * Math.PI * 2,
     outfitMaterial, badgeMaterial, currentRoomId: presence.room_id,
     destinationId: presence.destination_id ?? presence.room_id, navigationState: 'idle',
+    arms, legs, head, torso,
   }
   if (presence.destination_id) {
     const planned = routeAroundFurniture(spawn, planDoorwayPath(spawn, target, context.rooms ?? [], context.portals ?? [], presence.room_id,
@@ -636,6 +645,13 @@ export function createNpcLayer(
           entry.mesh.position.z = candidate.z
           entry.mesh.rotation.y = Math.atan2(dx, dz)
           entry.mesh.position.y = goal.y + Math.abs(Math.sin(elapsed * 6 + entry.phase)) * 0.035
+          const walk = Math.sin(elapsed * 7 + entry.phase) * 0.55
+          entry.arms[0].rotation.x = walk
+          entry.arms[1].rotation.x = -walk
+          entry.legs[0].rotation.x = -walk
+          entry.legs[1].rotation.x = walk
+          entry.head.rotation.y = Math.sin(elapsed * 1.2 + entry.phase) * 0.08
+          entry.torso.rotation.y = 0
         } else if (entry.waypoints.length > 1) {
           entry.waypoints.shift()
           // Track the room on the far side; commit ownership after reaching that exit waypoint.

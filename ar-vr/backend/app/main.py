@@ -2867,7 +2867,10 @@ def mall_purchases(
     tags=["mall"],
     summary="List purchased mall products with catalogue details for the signed-in user",
 )
-def mall_owned(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def mall_owned(
+    destination: str | None = Query(default=None, max_length=40),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
         wallet = mall.get_wallet(db, auth_user_id)
@@ -2879,8 +2882,9 @@ def mall_owned(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
                 continue
             row = dict(product)
             row["owned_qty"] = qty
+            if destination and str(row.get("destination") or "") != destination and str(row.get("category") or "") != destination:
+                continue
             items.append(row)
-        # newest catalogue order last; stable for UI
         items.sort(key=lambda r: (str(r.get("storeId", "")), str(r.get("name", ""))))
         return {"success": True, "items": items, "count": len(items)}
     finally:

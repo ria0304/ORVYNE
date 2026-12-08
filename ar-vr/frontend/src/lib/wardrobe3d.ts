@@ -464,16 +464,84 @@ export interface PlacementRoom {
   depth: number
 }
 
+interface WallCandidate {
+  side: 'back' | 'front' | 'left' | 'right'
+  length: number
+  x: number
+  z: number
+  rotation: number
+  line: { ax: number; az: number; bx: number; bz: number }
+  front: WallCollider
+}
+
 /**
- * Stand the unit against the room's back (-z) wall, open side facing into the room.
- * Returns a collider for the open front so the player stands in front of it rather than inside.
+ * Stand the unit against a solid wall, open side facing into the room.
+ * A doorway or opening on that wall is avoided so the wardrobe never blocks
+ * the only route between rooms. Returns a collider for the open front so the
+ * player stands in front of it rather than inside.
  */
-export function placeWardrobeUnit(unit: WardrobeUnit, room: PlacementRoom, wallInset = 0.12): WallCollider {
-  const z = room.center.z - room.depth / 2 + wallInset
-  unit.group.position.set(room.center.x, 0, z)
-  unit.group.rotation.y = 0
-  const fz = z + unit.depth + 0.02
-  return { ax: room.center.x - unit.width / 2, az: fz, bx: room.center.x + unit.width / 2, bz: fz, r: 0.05 }
+export function placeWardrobeUnit(
+  unit: WardrobeUnit,
+  room: PlacementRoom,
+  wallInset = 0.12,
+  portals: readonly { center: { x: number; z: number } }[] = [],
+): WallCollider {
+  const halfW = room.width / 2
+  const halfD = room.depth / 2
+  const minX = room.center.x - halfW
+  const maxX = room.center.x + halfW
+  const minZ = room.center.z - halfD
+  const maxZ = room.center.z + halfD
+  const halfUnit = unit.width / 2
+  const front = unit.depth + 0.02
+
+  const line = (ax: number, az: number, bx: number, bz: number): WallCollider =>
+    ({ ax, az, bx, bz, r: 0.05 })
+  const candidates: WallCandidate[] = [
+    {
+      side: 'back', length: room.width,
+      x: room.center.x, z: minZ + wallInset, rotation: 0,
+      line: line(minX, minZ, maxX, minZ),
+      front: line(room.center.x - halfUnit, minZ + wallInset + front, room.center.x + halfUnit, minZ + wallInset + front),
+    },
+    {
+      side: 'front', length: room.width,
+      x: room.center.x, z: maxZ - wallInset, rotation: Math.PI,
+      line: line(minX, maxZ, maxX, maxZ),
+      front: line(room.center.x - halfUnit, maxZ - wallInset - front, room.center.x + halfUnit, maxZ - wallInset - front),
+    },
+    {
+      side: 'left', length: room.depth,
+      x: minX + wallInset, z: room.center.z, rotation: Math.PI / 2,
+      line: line(minX, minZ, minX, maxZ),
+      front: line(minX + wallInset + front, room.center.z - halfUnit, minX + wallInset + front, room.center.z + halfUnit),
+    },
+    {
+      side: 'right', length: room.depth,
+      x: maxX - wallInset, z: room.center.z, rotation: -Math.PI / 2,
+      line: line(maxX, minZ, maxX, maxZ),
+      front: line(maxX - wallInset - front, room.center.z - halfUnit, maxX - wallInset - front, room.center.z + halfUnit),
+    },
+  ]
+
+  const openingOn = (candidate: WallCandidate) => {
+    const { ax, az, bx, bz } = candidate.line
+    const dx = bx - ax
+    const dz = bz - az
+    const lengthSq = dx * dx + dz * dz
+    return portals.some(portal => {
+      const t = lengthSq > 0
+        ? Math.max(0, Math.min(1, ((portal.center.x - ax) * dx + (portal.center.z - az) * dz) / lengthSq))
+        : 0
+      return Math.hypot(portal.center.x - (ax + dx * t), portal.center.z - (az + dz * t)) < 0.35
+    })
+  }
+
+  const chosen = candidates.find(candidate =>
+    candidate.length >= unit.width + 0.2 && !openingOn(candidate)) ?? candidates[0]
+  unit.group.position.set(chosen.x, 0, chosen.z)
+  unit.group.rotation.y = chosen.rotation
+  return chosen.front
 }
 
 /** Pick the room for the wardrobe: the user's assigned one, else a bedroom/closet, else the first room. */

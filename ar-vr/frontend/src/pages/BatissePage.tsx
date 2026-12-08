@@ -425,6 +425,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // ── Home generation ─────────────────────────────────────────────────────
   const [colliders, setColliders] = useState<WallCollider[]>([])
+  // TEMP DEBUG
+  useEffect(() => { console.log('ORY_COLLIDERS', JSON.stringify(colliders)) }, [colliders])
   const baseColliders = useRef<WallCollider[]>([])
 
   // ── WYA wardrobe: every garment hangs in the 3D wardrobe ─────────────────
@@ -1093,7 +1095,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const room = chooseWardrobeRoom(rooms, wardrobeRoomId ? { [wardrobeRoomId]: 'wardrobe' } : {})
     if (!room?.center) return
     const unit = buildWardrobeUnit(wardrobeItems, Math.max(1.2, (room.width ?? 3.5) - 0.5))
-    const frontCollider = placeWardrobeUnit(unit, room)
+    const frontCollider = placeWardrobeUnit(unit, room, 0.12, portals)
     model.add(unit.group)
     wardrobeUnitRef.current = unit
     setColliders([...baseColliders.current, frontCollider])
@@ -1103,7 +1105,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       wardrobeUnitRef.current = null
       setColliders(baseColliders.current)
     }
-  }, [model, rooms, wardrobeItems, wardrobeRoomId])
+  }, [model, rooms, portals, wardrobeItems, wardrobeRoomId])
 
   useEffect(() => {
     wardrobeUnitRef.current?.select(selectedGarmentId)

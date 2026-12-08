@@ -318,6 +318,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const walkOptions: PlayerOptions = { canJump: true, canSprint: true, canCrouch: true }
     const worldColliders = [...(live.current.colliders ?? []), ...district.colliders, ...cityCollidersRef.current]
     let wasRidingCruiser = false
+    let cruiserStuckSeconds = 0
 
     const beaconGroup = new THREE.Group()
     beaconGroup.visible = false
@@ -717,11 +718,14 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
         wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {
+          const npcColliders = (npcLayerRef.current?.snapshots() ?? []).map(snapshot => ({
+            ax: snapshot.position[0], az: snapshot.position[2], bx: snapshot.position[0], bz: snapshot.position[2], r: 0.25,
+          }))
           if (p.ridingCruiser) {
-            stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, vehicleCollidersRef.current, scratchMove, cityBounds)
+            stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, [...vehicleCollidersRef.current, ...npcColliders], scratchMove, cityBounds)
             if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = vehicleStateRef.current.speed
           } else {
-            stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1, groundHeight: mall.groundHeight }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length)], scratchMove)
+            stepPlayer(player, p.inputRef.current, dt, Object.assign(walkOptions, p.options, { worldLimit: cityReach - 1, groundHeight: mall.groundHeight }), [...(p.colliders ?? []), ...worldColliders.slice((live.current.colliders ?? []).length), ...npcColliders], scratchMove)
             if (p.vehicleSpeedRef) p.vehicleSpeedRef.current = 0
           }
           const portals = p.portals ?? []

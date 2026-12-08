@@ -80,7 +80,7 @@ import { MallChat } from '../components/MallChat'
 import { MALL_STORES, nearestShopfront, type MallShopfront } from '../lib/mall'
 import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
-import { fetchMallWallet, purchaseMallItems } from '../lib/mallApi'
+import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
@@ -540,6 +540,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [mallWalletStatus, setMallWalletStatus] = useState<'loading' | 'ready' | 'error'>('loading')
   const [mallWalletError, setMallWalletError] = useState<string | null>(null)
   const [mallWalletAttempt, setMallWalletAttempt] = useState(0)
+  const [mallOwnedItems, setMallOwnedItems] = useState<import('../lib/mallApi').MallOwnedItem[]>([])
+  const refreshMallOwned = useCallback(async () => {
+    try { setMallOwnedItems(await fetchMallOwned()) } catch { /* keep current */ }
+  }, [])
   // The gateway owns the wallet so credits and mall stock sync across devices.
   useEffect(() => {
     if (!journeyUserId) {
@@ -566,10 +570,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     return () => { cancelled = true }
   }, [journeyUserId, mallWalletAttempt])
   const changeMall = useCallback((next: MallState) => setMallState(next), [])
-  const checkoutMall = useCallback((lines: CartLine[], idempotencyKey: string) => {
-    if (!activeShopId) return Promise.resolve({ ok: false as const, message: 'No shop is open.' })
-    return purchaseMallItems(activeShopId, lines, idempotencyKey)
-  }, [activeShopId])
+  const checkoutMall = useCallback(async (lines: CartLine[], idempotencyKey: string) => {
+    if (!activeShopId) return { ok: false as const, message: 'No shop is open.' }
+    const result = await purchaseMallItems(activeShopId, lines, idempotencyKey)
+    if (result.ok) {
+      void refreshMallOwned()
+      void loadWardrobe()
+    }
+    return result
+  }, [activeShopId, refreshMallOwned, loadWardrobe])
   const retryMallWallet = useCallback(() => setMallWalletAttempt(attempt => attempt + 1), [])
   const [ridingCruiser, setRidingCruiser] = useState(false)
   useEffect(() => { if (ridingCruiser) recordJourney({ type: 'cruiser-ridden' }) }, [ridingCruiser, recordJourney])
@@ -1090,7 +1099,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       setPendingTryOnProductId(null)
       toast(`Previewing ${p.name}. Buy it in the shop to keep it in your wardrobe.`)
     }).catch(() => undefined)
-  }, [pendingTryOnProductId, wardrobeItems, selectGarment, toast])
+  }, [pendingTryOnProductId, wardrobeItems])
+
+  const selectGarment = useCallback((id: string | null) => {
+    selectedGarmentIdRef.current = id
+    setSelectedGarmentId(id)
+    setScanResult(null)
+    setTryOnImage(null)
+    setTryOnState('idle')
+    setTryOnNote(null)
+  }, [])
 
   const loadVelarisTrends = useCallback(async () => {
     setVelarisTrendsLoading(true)
@@ -1115,15 +1133,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   useEffect(() => {
     selectedGarmentIdRef.current = selectedGarmentId
   }, [selectedGarmentId])
-
-  const selectGarment = useCallback((id: string | null) => {
-    selectedGarmentIdRef.current = id
-    setSelectedGarmentId(id)
-    setScanResult(null)
-    setTryOnImage(null)
-    setTryOnState('idle')
-    setTryOnNote(null)
-  }, [])
 
   const updateVelarisForm = useCallback((field: keyof VelarisFormValues, value: string) => {
     setVelarisForm(previous => ({ ...previous, [field]: value }))

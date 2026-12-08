@@ -131,11 +131,10 @@ describe('mall placement and stations', () => {
   })
   it('only offers a station shop on the floor the player is standing on', () => {
     const mall = createMall(plan.mall)
-    const jewels = mall.venues.find(v => v.label === 'Gem & Stone')!
-    const here = { x: jewels.position.x, z: jewels.position.z }
-    // Mall levels stack in world coordinates: jewels/mall-jewels sits on floor 1 (y == FH).
-    expect(nearestVenue({ ...here, y: FH }, mall.venues, 5.2)?.venue.id).toBe('mall-jewels')
-    expect(nearestVenue({ ...here, y: FH * 2 }, mall.venues, 5.2)).toBeNull()
+    const velaris = mall.venues.find(v => v.id === 'mall-velaris')!
+    const here = { x: velaris.position.x, z: velaris.position.z }
+    expect(nearestVenue({ ...here, y: FH * 2 }, mall.venues, 5.2)?.venue.id).toBe('mall-velaris')
+    expect(nearestVenue({ ...here, y: FH }, mall.venues, 5.2)).toBeNull()
     mall.dispose()
   })
   it('gives every shop its own slot, so no two shops overlap', () => {

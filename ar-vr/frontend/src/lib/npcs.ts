@@ -687,6 +687,11 @@ export function createNpcLayer(
           entry.navigationState = 'idle'
           entry.currentRoomId = entry.destinationId
           entry.mesh.position.y = entry.target.y + Math.sin(elapsed * 1.6 + entry.phase) * 0.004
+          entry.arms[0].rotation.x = 0
+          entry.arms[1].rotation.x = 0
+          entry.legs[0].rotation.x = 0
+          entry.legs[1].rotation.x = 0
+          entry.head.rotation.y = Math.sin(elapsed * 0.8 + entry.phase) * 0.12
         }
       }
     },

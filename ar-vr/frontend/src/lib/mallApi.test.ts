@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MALL_PRODUCTS, initialMallState } from './mallCatalog'
-import { fetchMallWallet, purchaseMallItems, walletFromServer } from './mallApi'
+import {
+  checkoutKeyFor, fetchMallHistory, fetchMallWallet, historyFromServer,
+  purchaseMallItems, walletFromServer,
+} from './mallApi'
 
 const storage = new Map<string, string>()
 const jsonResponse = (body: unknown, status = 200, statusText = 'OK') =>
@@ -55,21 +58,83 @@ describe('mall wallet gateway', () => {
     expect(fetchMock.mock.calls[0][0]).toContain('/api/mall/wallet')
   })
 
-  it('posts only product ids and quantities, then applies the returned wallet', async () => {
+  it('posts product ids, quantities and the idempotency key, then applies the returned wallet', async () => {
     const product = MALL_PRODUCTS.find(p => p.storeId === 'mall-bags')!
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
       success: true,
       total: product.price * 2,
+      order_id: 'order-123',
+      replayed: false,
       wallet: { credits: 500 - product.price * 2, stock: { [product.id]: product.stock - 2 }, owned: { [product.id]: 2 } },
     }))
     vi.stubGlobal('fetch', fetchMock)
-    const result = await purchaseMallItems('mall-bags', [{ productId: product.id, qty: 2 }])
-    expect(result).toMatchObject({ ok: true, total: product.price * 2, state: { credits: 500 - product.price * 2 } })
+    const result = await purchaseMallItems('mall-bags', [{ productId: product.id, qty: 2 }], 'retry-key-123')
+    expect(result).toMatchObject({
+      ok: true, total: product.price * 2, orderId: 'order-123', replayed: false,
+      state: { credits: 500 - product.price * 2 },
+    })
     const init = fetchMock.mock.calls[0][1] as RequestInit
     expect(JSON.parse(String(init.body))).toEqual({
       store_id: 'mall-bags',
       items: [{ product_id: product.id, qty: 2 }],
+      idempotency_key: 'retry-key-123',
     })
+  })
+
+  it('keeps the same key while the cart is unchanged and rotates it after edits', () => {
+    const same = checkoutKeyFor('key-1', 'mall-bags-0:2', 'mall-bags-0:2')
+    expect(same).toBe('key-1')
+    const changed = checkoutKeyFor('key-1', 'mall-bags-0:2', 'mall-bags-0:3')
+    expect(changed).not.toBe('key-1')
+    expect(changed.length).toBeGreaterThan(8)
+  })
+
+  it('loads purchase history and the credit ledger from the gateway', async () => {
+    const product = MALL_PRODUCTS.find(p => p.storeId === 'mall-bags')!
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('/api/mall/transactions')) {
+        return Promise.resolve(jsonResponse({
+          success: true,
+          transactions: [
+            { transaction_id: 2, type: 'purchase', amount: -product.price, balance_after: 500 - product.price, currency: 'ORV', order_id: 'order-123', description: 'Purchase at mall-bags', created_at: '2026-01-02T00:00:00Z' },
+            { transaction_id: 1, type: 'initial_allocation', amount: 500, balance_after: 500, currency: 'ORV', order_id: null, description: 'Initial', created_at: '2026-01-01T00:00:00Z' },
+          ],
+          pagination: { total: 2 },
+        }))
+      }
+      return Promise.resolve(jsonResponse({
+        success: true,
+        purchases: [{
+          order_id: 'order-123', store_id: 'mall-bags', total: product.price, currency: 'ORV',
+          status: 'completed', created_at: '2026-01-02T00:00:00Z',
+          lines: [{ product_id: product.id, name: product.name, unit_price: product.price, qty: 1, line_total: product.price }],
+        }],
+        pagination: { total: 1 },
+      }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const history = await fetchMallHistory(5)
+    expect(history.totalTransactions).toBe(2)
+    expect(history.totalPurchases).toBe(1)
+    expect(history.transactions[0]).toMatchObject({ type: 'purchase', amount: -product.price, orderId: 'order-123' })
+    expect(history.purchases[0].lines).toEqual([{
+      productId: product.id, name: product.name, unitPrice: product.price, qty: 1, lineTotal: product.price,
+    }])
+    expect(fetchMock.mock.calls.map(call => String(call[0]))).toEqual([
+      expect.stringContaining('/api/mall/transactions?limit=5'),
+      expect.stringContaining('/api/mall/purchases?limit=5'),
+    ])
+  })
+
+  it('drops malformed history rows rather than inventing balances', () => {
+    const history = historyFromServer(
+      [{ type: 'purchase', amount: -10, balance_after: 90 }, { type: '', amount: 5, balance_after: 95 }],
+      [{ order_id: 'ok', total: 10, lines: [{ product_id: 'p', qty: 1 }] }, { order_id: '', total: 99 }],
+    )
+    expect(history.transactions).toHaveLength(1)
+    expect(history.transactions[0].balanceAfter).toBe(90)
+    expect(history.purchases).toHaveLength(1)
+    expect(history.purchases[0].lines[0]).toMatchObject({ productId: 'p', name: 'p', qty: 1 })
   })
 
   it('surfaces the server error message when checkout is refused', async () => {

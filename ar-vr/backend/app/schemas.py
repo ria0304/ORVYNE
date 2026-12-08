@@ -217,6 +217,7 @@ class MallPurchaseBody(BaseModel):
 
     store_id: str = Field(min_length=1, max_length=120)
     items: list[MallPurchaseItem] = Field(default_factory=list, max_length=20)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
 
 
 class WorldStateBody(BaseModel):

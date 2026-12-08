@@ -2129,10 +2129,50 @@ def mall_wallet_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
         db.close()
 
 
+@app.get(
+    "/api/mall/transactions",
+    tags=["mall"],
+    summary="List the signed-in user's mall credit ledger",
+)
+def mall_transactions(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return mall.list_transactions(db, auth_user_id, limit=limit, offset=offset)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to load mall transactions: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.get(
+    "/api/mall/purchases",
+    tags=["mall"],
+    summary="List the signed-in user's completed mall purchases",
+)
+def mall_purchases(
+    limit: int = Query(20, ge=1, le=100),
+    offset: int = Query(0, ge=0),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return mall.list_purchases(db, auth_user_id, limit=limit, offset=offset)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to load mall purchases: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
 @app.post(
     "/api/mall/purchase",
     tags=["mall"],
-    summary="Buy mall goods with Orvyne credits (all-or-nothing)",
+    summary="Buy mall goods with Orvyne credits (all-or-nothing, idempotent)",
 )
 def mall_purchase(
     body: MallPurchaseBody,
@@ -2145,6 +2185,7 @@ def mall_purchase(
             auth_user_id,
             body.store_id,
             [item.model_dump() for item in body.items],
+            idempotency_key=body.idempotency_key,
         )
     except mall.MallError as error:
         db.rollback()

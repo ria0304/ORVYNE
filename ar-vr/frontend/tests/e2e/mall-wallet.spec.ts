@@ -92,6 +92,24 @@ test('buying mall goods debits the server wallet', async ({ page }) => {
   expect(wallet.stock['mall-flora-0']).toBe(9)
   expect(wallet.owned['mall-flora-0']).toBe(1)
 
+  const ledgerResponse = await page.request.get(`${GATEWAY}/api/mall/transactions`, { headers: auth })
+  expect(ledgerResponse.ok()).toBe(true)
+  const ledger = await ledgerResponse.json()
+  expect(ledger.pagination.total).toBe(2)
+  expect(ledger.transactions[0]).toMatchObject({ type: 'purchase', amount: -18, balance_after: 482 })
+
+  const ordersResponse = await page.request.get(`${GATEWAY}/api/mall/purchases`, { headers: auth })
+  expect(ordersResponse.ok()).toBe(true)
+  const orders = await ordersResponse.json()
+  expect(orders.pagination.total).toBe(1)
+  expect(orders.purchases[0].total).toBe(18)
+  expect(orders.purchases[0].lines[0]).toMatchObject({ product_id: 'mall-flora-0', name: 'Fern in pot', qty: 1, unit_price: 18 })
+
+  await expect(page.getByTestId('mall-history')).toBeVisible({ timeout: 15000 })
+  await page.getByText('Recent purchases and credit ledger').click()
+  await expect(page.getByTestId('mall-history')).toContainText('Fern in pot')
+  await expect(page.getByTestId('mall-history')).toContainText('482')
+
   await page.screenshot({ path: 'test-results/mall-wallet-purchase.png' })
 })
 
@@ -114,4 +132,49 @@ test('buying two units from another shop keeps stock and quantity server-side', 
   expect(wallet.credits).toBe(330)
   expect(wallet.stock['mall-sneak-0']).toBe(4)
   expect(wallet.owned['mall-sneak-0']).toBe(2)
+})
+
+
+test('two shoppers keep separate wallets, stock and purchase history', async ({ browser }) => {
+  const webBase = process.env.E2E_WEB ?? 'http://127.0.0.1:5173'
+  const aliceContext = await browser.newContext({ baseURL: webBase })
+  const bobContext = await browser.newContext({ baseURL: webBase })
+  try {
+    const alice = await aliceContext.newPage()
+    const { auth: aliceAuth } = await seedShopper(alice, { x: -10.5, z: 82.5 })
+    await openShop(alice)
+    await alice.getByRole('button', { name: 'Add Fern in pot to cart' }).click()
+    await alice.getByRole('button', { name: 'Pay with credits' }).click()
+    await expect(alice.getByTestId('mall-message')).toContainText('Paid 18 credits.', { timeout: 15000 })
+    await expect(alice.getByTestId('mall-credits')).toContainText('482')
+
+    const bob = await bobContext.newPage()
+    const { auth: bobAuth } = await seedShopper(bob, { x: -10.5, z: 82.5 })
+    await openShop(bob)
+    await expect(bob.getByTestId('mall-credits')).toContainText('500')
+
+    const [aliceWalletResponse, bobWalletResponse] = await Promise.all([
+      alice.request.get(`${GATEWAY}/api/mall/wallet`, { headers: aliceAuth }),
+      bob.request.get(`${GATEWAY}/api/mall/wallet`, { headers: bobAuth }),
+    ])
+    expect(aliceWalletResponse.ok()).toBe(true)
+    expect(bobWalletResponse.ok()).toBe(true)
+    const aliceWallet = (await aliceWalletResponse.json()).wallet
+    const bobWallet = (await bobWalletResponse.json()).wallet
+    expect(aliceWallet.credits).toBe(482)
+    expect(aliceWallet.owned['mall-flora-0']).toBe(1)
+    expect(bobWallet.credits).toBe(500)
+    expect(bobWallet.owned['mall-flora-0']).toBeUndefined()
+    expect(bobWallet.stock['mall-flora-0']).toBe(10)
+
+    const [aliceOrdersResponse, bobOrdersResponse] = await Promise.all([
+      alice.request.get(`${GATEWAY}/api/mall/purchases`, { headers: aliceAuth }),
+      bob.request.get(`${GATEWAY}/api/mall/purchases`, { headers: bobAuth }),
+    ])
+    expect((await aliceOrdersResponse.json()).pagination.total).toBe(1)
+    expect((await bobOrdersResponse.json()).pagination.total).toBe(0)
+  } finally {
+    await aliceContext.close()
+    await bobContext.close()
+  }
 })

@@ -18,7 +18,10 @@ from pathlib import Path
 from typing import Generator
 
 from sqlalchemy import create_engine, inspect, text
-from sqlalchemy import Column, String, DateTime, JSON, Integer, Text, Index, func, Boolean, Float
+from sqlalchemy import (
+    Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, JSON,
+    String, Text, UniqueConstraint, func,
+)
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from .config import DATABASE_URL, DEBUG
@@ -234,7 +237,8 @@ class MallWallets(Base):
 
     Credits are in-world currency, not money. The cart stays client-side; only
     completed purchases are persisted here so stock and balances survive
-    reloads and sync across devices.
+    reloads and sync across devices. ``owned`` is the authoritative mall
+    ownership record; the immutable purchase lines below keep its audit trail.
     """
 
     __tablename__ = "mall_wallets"
@@ -242,9 +246,96 @@ class MallWallets(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(String(255), nullable=False, unique=True, index=True)
     credits = Column(Integer, nullable=False, default=500)
+    currency = Column(String(16), nullable=False, default="ORV")
     stock = Column(JSON, nullable=False, default=dict)
     owned = Column(JSON, nullable=False, default=dict)
+    version = Column(Integer, nullable=False, default=0)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        CheckConstraint("credits >= 0", name="ck_mall_wallets_credits_non_negative"),
+        CheckConstraint("version >= 0", name="ck_mall_wallets_version_non_negative"),
+    )
+
+
+class MallOrders(Base):
+    """Immutable header for one completed mall checkout.
+
+    ``idempotency_key`` is unique per user when supplied, so a retried request
+    cannot debit the same wallet twice. Historical orders are deliberately
+    append-only; corrections should be represented by new ledger entries.
+    """
+
+    __tablename__ = "mall_orders"
+
+    id = Column(String(36), primary_key=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    wallet_id = Column(Integer, nullable=False, index=True)
+    store_id = Column(String(120), nullable=False)
+    total = Column(Integer, nullable=False)
+    currency = Column(String(16), nullable=False, default="ORV")
+    status = Column(String(16), nullable=False, default="completed")
+    idempotency_key = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="ux_mall_orders_user_idempotency"),
+        Index("ix_mall_orders_user_created", "user_id", "created_at"),
+        CheckConstraint("total >= 0", name="ck_mall_orders_total_non_negative"),
+    )
+
+
+class MallOrderLines(Base):
+    """Product, name and price snapshot for each item in a mall order."""
+
+    __tablename__ = "mall_order_lines"
+
+    id = Column(Integer, primary_key=True, index=True)
+    order_id = Column(String(36), ForeignKey("mall_orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    product_id = Column(String(120), nullable=False)
+    product_name = Column(String(255), nullable=False)
+    unit_price = Column(Integer, nullable=False)
+    qty = Column(Integer, nullable=False)
+    line_total = Column(Integer, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_mall_order_lines_user_created", "user_id", "created_at"),
+        CheckConstraint("unit_price >= 0", name="ck_mall_order_lines_price_non_negative"),
+        CheckConstraint("qty > 0", name="ck_mall_order_lines_qty_positive"),
+        CheckConstraint("line_total >= 0", name="ck_mall_order_lines_total_non_negative"),
+    )
+
+
+class MallTransactions(Base):
+    """Append-only credit ledger for one mall wallet.
+
+    A positive amount credits the wallet, a negative amount debits it. The
+    initial allocation and any pre-ledger opening balance are explicit rows so
+    every later balance can be audited.
+    """
+
+    __tablename__ = "mall_transactions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    wallet_id = Column(Integer, nullable=False, index=True)
+    type = Column(String(32), nullable=False)
+    amount = Column(Integer, nullable=False)
+    balance_after = Column(Integer, nullable=False)
+    currency = Column(String(16), nullable=False, default="ORV")
+    order_id = Column(String(36), nullable=True, index=True)
+    idempotency_key = Column(String(128), nullable=True)
+    description = Column(String(255), nullable=False, default="")
+    details = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="ux_mall_transactions_user_idempotency"),
+        Index("ix_mall_transactions_user_created", "user_id", "created_at"),
+        CheckConstraint("balance_after >= 0", name="ck_mall_transactions_balance_non_negative"),
+    )
 
 
 class WorldStates(Base):
@@ -803,6 +894,10 @@ _schema_lock = threading.Lock()
 
 
 _ADDITIVE_COLUMNS = {
+    "mall_wallets": {
+        "currency": "VARCHAR(16) DEFAULT 'ORV' NOT NULL",
+        "version": "INTEGER DEFAULT 0 NOT NULL",
+    },
     "world_states": {
         "time_of_day": "FLOAT DEFAULT 0.35 NOT NULL",
         "season": "VARCHAR(16) DEFAULT 'spring' NOT NULL",
@@ -910,6 +1005,27 @@ def backfill_luna_proactive_state() -> None:
         ))
 
 
+def backfill_mall_ledgers() -> None:
+    """Give wallets created before the ledger an explicit opening balance.
+
+    Historical purchase lines cannot be reconstructed, so the current stored
+    balance is recorded as a migration opening entry. This preserves existing
+    credits, stock and owned items without inventing fake purchases.
+    """
+    inspector = inspect(engine)
+    if not (inspector.has_table("mall_wallets") and inspector.has_table("mall_transactions")):
+        return
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO mall_transactions "
+            "(user_id, wallet_id, type, amount, balance_after, currency, description, created_at) "
+            "SELECT w.user_id, w.id, 'migration_opening_balance', w.credits, w.credits, "
+            "COALESCE(w.currency, 'ORV'), 'Opening balance migrated from existing wallet', CURRENT_TIMESTAMP "
+            "FROM mall_wallets w "
+            "WHERE NOT EXISTS (SELECT 1 FROM mall_transactions t WHERE t.user_id = w.user_id)"
+        ))
+
+
 def init_db() -> None:
     """Initialize the database — create tables and add missing columns safely."""
     global _schema_ready
@@ -920,6 +1036,7 @@ def init_db() -> None:
         _apply_additive_migrations()
         _ensure_unique_indexes()
         _ensure_luna_confirmation_indexes()
+        backfill_mall_ledgers()
         backfill_luna_proactive_state()
         _schema_ready = True
 

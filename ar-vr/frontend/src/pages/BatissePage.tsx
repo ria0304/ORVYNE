@@ -551,9 +551,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     return () => { cancelled = true }
   }, [journeyUserId, mallWalletAttempt])
   const changeMall = useCallback((next: MallState) => setMallState(next), [])
-  const checkoutMall = useCallback((lines: CartLine[]) => {
+  const checkoutMall = useCallback((lines: CartLine[], idempotencyKey: string) => {
     if (!activeShopId) return Promise.resolve({ ok: false as const, message: 'No shop is open.' })
-    return purchaseMallItems(activeShopId, lines)
+    return purchaseMallItems(activeShopId, lines, idempotencyKey)
   }, [activeShopId])
   const retryMallWallet = useCallback(() => setMallWalletAttempt(attempt => attempt + 1), [])
   const [ridingCruiser, setRidingCruiser] = useState(false)

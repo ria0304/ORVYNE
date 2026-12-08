@@ -1,18 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import { MALL_STORES } from '../lib/mall'
 import {
   addToCart, cartTotal, productsFor, removeFromCart,
   type CartLine, type MallState,
 } from '../lib/mallCatalog'
-import type { MallPurchaseResult } from '../lib/mallApi'
+import {
+  checkoutKeyFor, fetchMallHistory,
+  type MallHistory, type MallPurchaseResult,
+} from '../lib/mallApi'
 
 export interface MallShopProps {
   storeId: string
   state: MallState
   onChange: (next: MallState) => void
   /** Commits the cart to the gateway; the server validates credits and stock. */
-  onCheckout: (lines: CartLine[]) => Promise<MallPurchaseResult>
+  onCheckout: (lines: CartLine[], idempotencyKey: string) => Promise<MallPurchaseResult>
   onClose: () => void
   walletStatus: 'loading' | 'ready' | 'error'
   walletError?: string | null
@@ -26,6 +29,19 @@ export interface MallShopProps {
  * server-authoritative, all-or-nothing purchase, so the displayed balance and
  * stock always come back from the gateway after a successful payment.
  */
+const dateLabel = (iso: string | null): string => {
+  if (!iso) return ''
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString()
+}
+
+const ledgerLabel = (type: string): string => {
+  if (type === 'initial_allocation') return 'Initial credits'
+  if (type === 'migration_opening_balance') return 'Migrated balance'
+  if (type === 'purchase') return 'Purchase'
+  return type.replaceAll('_', ' ')
+}
+
 export function MallShop({
   storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet,
 }: MallShopProps) {
@@ -34,7 +50,24 @@ export function MallShop({
   const ref = useRef<HTMLDivElement>(null)
   const [message, setMessage] = useState<{ tone: 'ok' | 'error'; text: string } | null>(null)
   const [paying, setPaying] = useState(false)
+  const [history, setHistory] = useState<MallHistory | null>(null)
+  const [historyStatus, setHistoryStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  const checkoutAttempt = useRef<{ key: string; signature: string } | null>(null)
   useFocusTrap(ref)
+
+  const loadHistory = useCallback(async () => {
+    setHistoryStatus('loading')
+    try {
+      setHistory(await fetchMallHistory(8))
+      setHistoryStatus('ready')
+    } catch {
+      setHistoryStatus('error')
+    }
+  }, [])
+
+  useEffect(() => {
+    if (walletStatus === 'ready') void loadHistory()
+  }, [walletStatus, loadHistory])
 
   useEffect(() => {
     const onEscape = (event: KeyboardEvent) => {
@@ -92,14 +125,20 @@ export function MallShop({
     if (!lines.length || paying) return
     setPaying(true)
     setMessage(null)
+    const signature = lines.map(l => `${l.productId}:${l.qty}`).sort().join('|')
+    const previous = checkoutAttempt.current
+    const key = checkoutKeyFor(previous?.key ?? null, previous?.signature ?? '', signature)
+    checkoutAttempt.current = { key, signature }
     try {
-      const result = await onCheckout(lines)
+      const result = await onCheckout(lines, key)
       if (!result.ok) {
         setMessage({ tone: 'error', text: result.message })
         return
       }
+      checkoutAttempt.current = null
       onChange({ ...result.state, cart: state.cart.filter(l => !priceOf.has(l.productId)) })
-      setMessage({ tone: 'ok', text: `Paid ${result.total} credits.` })
+      setMessage({ tone: 'ok', text: result.replayed ? `Already paid ${result.total} credits.` : `Paid ${result.total} credits.` })
+      void loadHistory()
     } finally {
       setPaying(false)
     }
@@ -151,6 +190,45 @@ export function MallShop({
         <p role="status" aria-live="polite" data-testid="mall-message" style={{ margin: '10px 0 0', minHeight: '1.4em', color: message?.tone === 'error' ? 'var(--ory-danger, #e08a8a)' : 'var(--ory-gold-bright)' }}>
           {message?.text ?? ''}
         </p>
+        {historyStatus === 'error' && (
+          <p role="status" style={{ margin: '4px 0 0', color: 'var(--ory-muted)', fontSize: '0.85em' }} data-testid="mall-history-error">
+            Recent wallet activity could not be loaded.
+          </p>
+        )}
+        {historyStatus === 'ready' && history && (history.purchases.length > 0 || history.transactions.length > 0) && (
+          <details style={{ marginTop: 16 }} data-testid="mall-history">
+            <summary style={{ cursor: 'pointer' }}>Recent purchases and credit ledger</summary>
+            {history.purchases.length > 0 && (
+              <section aria-label="Recent purchases" style={{ marginTop: 10 }}>
+                <h4 style={{ margin: '0 0 6px', fontSize: 'inherit' }}>Recent purchases</h4>
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+                  {history.purchases.slice(0, 5).map(order => (
+                    <li key={order.orderId} style={{ borderTop: '1px solid var(--ory-line, rgba(255,255,255,0.12))', paddingTop: 6 }}>
+                      <span><strong>{order.total} cr</strong> · {order.storeId.replace(/^mall-/, '').replaceAll('-', ' ')}</span>
+                      <ul style={{ listStyle: 'none', margin: '4px 0 0', padding: 0, color: 'var(--ory-muted)', fontSize: '0.9em' }}>
+                        {order.lines.map(line => <li key={`${order.orderId}-${line.productId}`}>{line.name} × {line.qty}</li>)}
+                      </ul>
+                      <small style={{ color: 'var(--ory-muted)' }}>{dateLabel(order.createdAt)}</small>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            {history.transactions.length > 0 && (
+              <section aria-label="Credit ledger" style={{ marginTop: 12 }}>
+                <h4 style={{ margin: '0 0 6px', fontSize: 'inherit' }}>Credit ledger</h4>
+                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 4, color: 'var(--ory-muted)', fontSize: '0.9em' }}>
+                  {history.transactions.slice(0, 5).map((entry, index) => (
+                    <li key={entry.transactionId ?? `${entry.type}-${index}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
+                      <span>{ledgerLabel(entry.type)}</span>
+                      <span>{entry.amount > 0 ? '+' : ''}{entry.amount} cr · balance {entry.balanceAfter}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </details>
+        )}
       </div>
     </div>
   )

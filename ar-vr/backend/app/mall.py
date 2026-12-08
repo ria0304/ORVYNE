@@ -1,9 +1,11 @@
 """Server-authoritative Orvyne-credit wallet and goods checkout.
 
-Credits are an in-world currency, not money. The frontend keeps the shopping
+Credits are in-world currency, not money. The frontend keeps the shopping
 cart locally; this service validates and commits completed purchases so the
 balance, mall stock and owned items survive reloads and sync across devices.
 
+Every balance change is written to an append-only ledger, and every completed
+checkout keeps an immutable order header plus product/price line snapshots.
 The product catalogue lives in ``shared/mall_products.json`` and is imported by
 both the gateway and the frontend, so there is one source of prices and stock.
 """
@@ -12,8 +14,13 @@ from __future__ import annotations
 
 import json
 import threading
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from sqlalchemy import func, text
+from sqlalchemy.exc import IntegrityError
 
 from . import database
 
@@ -21,6 +28,7 @@ INITIAL_CREDITS = 500
 MAX_CREDITS = 1_000_000
 MAX_LINES = 20
 MAX_QTY = 99
+MAX_IDEMPOTENCY_KEY = 128
 
 _CATALOG_PATH = Path(__file__).resolve().parents[2] / "shared" / "mall_products.json"
 
@@ -65,6 +73,16 @@ def _bounded_int(value: Any, default: int, low: int, high: int) -> int:
     return max(low, min(value, high))
 
 
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value.isoformat()
+    return str(value)
+
+
 def sanitise_wallet(raw_credits: Any, raw_stock: Any, raw_owned: Any) -> dict[str, Any]:
     """Rebuild a valid wallet from stored values and the live catalogue."""
     credits = _bounded_int(raw_credits, INITIAL_CREDITS, 0, MAX_CREDITS)
@@ -80,11 +98,14 @@ def sanitise_wallet(raw_credits: Any, raw_stock: Any, raw_owned: Any) -> dict[st
     return {"credits": credits, "stock": stock, "owned": owned}
 
 
-def _wallet_payload(state: dict[str, Any]) -> dict[str, Any]:
+def _wallet_payload(state: dict[str, Any], row: database.MallWallets) -> dict[str, Any]:
     return {
+        "wallet_id": row.id,
         "credits": state["credits"],
+        "currency": row.currency or "ORV",
         "stock": state["stock"],
         "owned": state["owned"],
+        "version": row.version or 0,
     }
 
 
@@ -92,79 +113,399 @@ def _fresh_row(user_id: str) -> database.MallWallets:
     return database.MallWallets(
         user_id=user_id,
         credits=INITIAL_CREDITS,
+        currency="ORV",
         stock=dict(INITIAL_STOCK),
         owned={},
+        version=0,
     )
 
 
+def _ledger_row(
+    row: database.MallWallets,
+    *,
+    kind: str,
+    amount: int,
+    balance_after: int,
+    description: str,
+    order_id: str | None = None,
+    idempotency_key: str | None = None,
+    details: dict[str, Any] | None = None,
+    created_at: datetime | None = None,
+) -> database.MallTransactions:
+    return database.MallTransactions(
+        user_id=row.user_id,
+        wallet_id=row.id,
+        type=kind,
+        amount=amount,
+        balance_after=balance_after,
+        currency=row.currency or "ORV",
+        order_id=order_id,
+        idempotency_key=idempotency_key,
+        description=description,
+        details=details,
+        created_at=created_at or datetime.now(timezone.utc),
+    )
+
+
+def _row_payload(row: database.MallWallets) -> dict[str, Any]:
+    return _wallet_payload(sanitise_wallet(row.credits, row.stock, row.owned), row)
+
+
 def get_wallet(db: Any, user_id: str) -> dict[str, Any]:
-    """Return a sanitised wallet, creating the initial one on first access."""
+    """Return a sanitised wallet, creating the initial wallet and ledger row."""
     row = db.query(database.MallWallets).filter_by(user_id=user_id).first()
-    if row is None:
-        row = _fresh_row(user_id)
-        db.add(row)
+    if row is not None:
+        return _row_payload(row)
+
+    row = _fresh_row(user_id)
+    db.add(row)
+    try:
+        db.flush()
+        payload = _row_payload(row)
+        db.add(_ledger_row(
+            row,
+            kind="initial_allocation",
+            amount=INITIAL_CREDITS,
+            balance_after=INITIAL_CREDITS,
+            description="Initial Orvyne credit allocation",
+        ))
         db.commit()
-    return sanitise_wallet(row.credits, row.stock, row.owned)
+        return payload
+    except IntegrityError:
+        # Another request created the same wallet first; use its committed row.
+        db.rollback()
+        row = db.query(database.MallWallets).filter_by(user_id=user_id).one()
+        return _row_payload(row)
+    except Exception:
+        db.rollback()
+        raise
 
 
-def purchase(db: Any, user_id: str, store_id: str, items: Any) -> dict[str, Any]:
-    """Validate and commit an all-or-nothing purchase for one signed-in user."""
+def _normalise_key(raw: Any) -> str | None:
+    if raw is None:
+        return None
+    key = str(raw).strip()
+    if not key:
+        return None
+    if len(key) > MAX_IDEMPOTENCY_KEY:
+        raise MallError(422, "Idempotency key is too long.", "invalid-idempotency-key")
+    return key
+
+
+def _begin_write_transaction(db: Any) -> None:
+    """Serialize SQLite writers; PostgreSQL uses the row lock below."""
+    if db.get_bind().dialect.name == "sqlite":
+        if db.in_transaction():
+            db.rollback()
+        db.execute(text("BEGIN IMMEDIATE"))
+
+
+def _locked_wallet(db: Any, user_id: str) -> database.MallWallets:
+    row = (
+        db.query(database.MallWallets)
+        .filter_by(user_id=user_id)
+        .with_for_update()
+        .one_or_none()
+    )
+    if row is None:
+        raise MallError(500, "Wallet could not be loaded.", "unknown-product")
+    return row
+
+
+def _order_payload(order: database.MallOrders, lines: list[database.MallOrderLines]) -> dict[str, Any]:
+    return {
+        "order_id": order.id,
+        "store_id": order.store_id,
+        "total": order.total,
+        "currency": order.currency or "ORV",
+        "status": order.status,
+        "created_at": _iso(order.created_at),
+        "lines": [
+            {
+                "product_id": line.product_id,
+                "name": line.product_name,
+                "unit_price": line.unit_price,
+                "qty": line.qty,
+                "line_total": line.line_total,
+            }
+            for line in lines
+        ],
+    }
+
+
+def _replay_result(db: Any, row: database.MallWallets, order: database.MallOrders) -> dict[str, Any]:
+    lines = (
+        db.query(database.MallOrderLines)
+        .filter_by(user_id=row.user_id, order_id=order.id)
+        .order_by(database.MallOrderLines.id.asc())
+        .all()
+    )
+    payload = _order_payload(order, lines)
+    return {
+        "success": True,
+        "replayed": True,
+        "total": order.total,
+        "order": payload,
+        "order_id": order.id,
+        "wallet": _row_payload(row),
+        "purchased": [
+            {
+                "product_id": line.product_id,
+                "name": line.product_name,
+                "qty": line.qty,
+                "unit_price": line.unit_price,
+                "line_total": line.line_total,
+            }
+            for line in lines
+        ],
+    }
+
+
+def _purchase_once(
+    db: Any,
+    user_id: str,
+    row: database.MallWallets,
+    store_id: Any,
+    items: Any,
+    idempotency_key: str | None,
+) -> dict[str, Any]:
     if not isinstance(store_id, str) or not store_id.strip():
         raise MallError(422, "A shop is required.", "unknown-product")
+    store_id = store_id.strip()
     if not isinstance(items, list) or not items:
         raise MallError(422, "Your cart is empty.", "empty")
 
+    requested: dict[str, int] = {}
+    for raw in items:
+        if not isinstance(raw, dict):
+            raise MallError(422, "Cart entries must be objects.", "unknown-product")
+        product_id = str(raw.get("product_id", "")).strip()
+        product = PRODUCTS.get(product_id)
+        if product is None:
+            raise MallError(422, "An item in your cart is no longer sold here. Nothing was charged.", "unknown-product")
+        if product["storeId"] != store_id:
+            raise MallError(422, "An item in your cart is not sold in this shop. Nothing was charged.", "unknown-product")
+        qty = raw.get("qty", 1)
+        if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_QTY:
+            raise MallError(422, f"Quantity for {product['name']} must be between 1 and {MAX_QTY}.", "out-of-stock")
+        requested[product_id] = requested.get(product_id, 0) + qty
+        if requested[product_id] > MAX_QTY:
+            raise MallError(422, f"Quantity for {product['name']} must be between 1 and {MAX_QTY}.", "out-of-stock")
+
+    if len(requested) > MAX_LINES:
+        raise MallError(422, f"A cart can hold at most {MAX_LINES} different items.", "out-of-stock")
+
+    state = sanitise_wallet(row.credits, row.stock, row.owned)
+    total = 0
+    for product_id, qty in requested.items():
+        product = PRODUCTS[product_id]
+        if qty > state["stock"][product_id]:
+            raise MallError(409, f"{product['name']} is out of stock. Nothing was charged.", "out-of-stock")
+        total += product["price"] * qty
+
+    if total > state["credits"]:
+        raise MallError(409, "Not enough Orvyne credits. Nothing was charged.", "insufficient-credits")
+
+    stock = dict(state["stock"])
+    owned = dict(state["owned"])
+    for product_id, qty in requested.items():
+        stock[product_id] -= qty
+        owned[product_id] = owned.get(product_id, 0) + qty
+
+    new_balance = state["credits"] - total
+    now = datetime.now(timezone.utc)
+    order_id = str(uuid.uuid4())
+    order = database.MallOrders(
+        id=order_id,
+        user_id=user_id,
+        wallet_id=row.id,
+        store_id=store_id,
+        total=total,
+        currency=row.currency or "ORV",
+        status="completed",
+        idempotency_key=idempotency_key,
+        created_at=now,
+    )
+    db.add(order)
+    db.flush()
+
+    purchased: list[dict[str, Any]] = []
+    for product_id, qty in requested.items():
+        product = PRODUCTS[product_id]
+        line_total = product["price"] * qty
+        db.add(database.MallOrderLines(
+            order_id=order_id,
+            user_id=user_id,
+            product_id=product_id,
+            product_name=product["name"],
+            unit_price=product["price"],
+            qty=qty,
+            line_total=line_total,
+            created_at=now,
+        ))
+        purchased.append({
+            "product_id": product_id,
+            "name": product["name"],
+            "qty": qty,
+            "unit_price": product["price"],
+            "line_total": line_total,
+        })
+
+    db.add(_ledger_row(
+        row,
+        kind="purchase",
+        amount=-total,
+        balance_after=new_balance,
+        description=f"Purchase at {store_id}",
+        order_id=order_id,
+        idempotency_key=idempotency_key,
+        details={"store_id": store_id, "items": purchased},
+        created_at=now,
+    ))
+
+    row.credits = new_balance
+    row.stock = stock
+    row.owned = owned
+    row.version = (row.version or 0) + 1
+    payload = _wallet_payload({"credits": new_balance, "stock": stock, "owned": owned}, row)
+    db.commit()
+
+    return {
+        "success": True,
+        "replayed": False,
+        "total": total,
+        "order_id": order_id,
+        "order": _order_payload(order, [
+            database.MallOrderLines(
+                product_id=item["product_id"],
+                product_name=item["name"],
+                unit_price=item["unit_price"],
+                qty=item["qty"],
+                line_total=item["line_total"],
+            )
+            for item in purchased
+        ]),
+        "wallet": payload,
+        "purchased": purchased,
+    }
+
+
+def purchase(
+    db: Any,
+    user_id: str,
+    store_id: str,
+    items: Any,
+    idempotency_key: Any = None,
+) -> dict[str, Any]:
+    """Validate and commit an all-or-nothing, idempotent purchase for one user."""
+    key = _normalise_key(idempotency_key)
+
     with _PURCHASE_LOCK:
-        state = get_wallet(db, user_id)
-        requested: dict[str, int] = {}
-        for raw in items:
-            if not isinstance(raw, dict):
-                raise MallError(422, "Cart entries must be objects.", "unknown-product")
-            product_id = str(raw.get("product_id", "")).strip()
-            product = PRODUCTS.get(product_id)
-            if product is None:
-                raise MallError(422, "An item in your cart is no longer sold here. Nothing was charged.", "unknown-product")
-            if product["storeId"] != store_id:
-                raise MallError(422, "An item in your cart is not sold in this shop. Nothing was charged.", "unknown-product")
-            qty = raw.get("qty", 1)
-            if isinstance(qty, bool) or not isinstance(qty, int) or qty < 1 or qty > MAX_QTY:
-                raise MallError(422, f"Quantity for {product['name']} must be between 1 and {MAX_QTY}.", "out-of-stock")
-            requested[product_id] = requested.get(product_id, 0) + qty
-            if requested[product_id] > MAX_QTY:
-                raise MallError(422, f"Quantity for {product['name']} must be between 1 and {MAX_QTY}.", "out-of-stock")
+        get_wallet(db, user_id)
+        _begin_write_transaction(db)
+        row = _locked_wallet(db, user_id)
 
-        if len(requested) > MAX_LINES:
-            raise MallError(422, f"A cart can hold at most {MAX_LINES} different items.", "out-of-stock")
+        if key is not None:
+            existing = (
+                db.query(database.MallOrders)
+                .filter_by(user_id=user_id, idempotency_key=key)
+                .first()
+            )
+            if existing is not None:
+                result = _replay_result(db, row, existing)
+                db.rollback()
+                return result
 
-        total = 0
-        for product_id, qty in requested.items():
-            product = PRODUCTS[product_id]
-            if qty > state["stock"][product_id]:
-                raise MallError(409, f"{product['name']} is out of stock. Nothing was charged.", "out-of-stock")
-            total += product["price"] * qty
+        try:
+            return _purchase_once(db, user_id, row, store_id, items, key)
+        except MallError:
+            db.rollback()
+            raise
+        except IntegrityError:
+            db.rollback()
+            if key is not None:
+                existing = (
+                    db.query(database.MallOrders)
+                    .filter_by(user_id=user_id, idempotency_key=key)
+                    .first()
+                )
+                if existing is not None:
+                    fresh = db.query(database.MallWallets).filter_by(user_id=user_id).one()
+                    return _replay_result(db, fresh, existing)
+            raise
+        except Exception:
+            db.rollback()
+            raise
 
-        if total > state["credits"]:
-            raise MallError(409, "Not enough Orvyne credits. Nothing was charged.", "insufficient-credits")
 
-        stock = dict(state["stock"])
-        owned = dict(state["owned"])
-        for product_id, qty in requested.items():
-            stock[product_id] -= qty
-            owned[product_id] = owned.get(product_id, 0) + qty
+def _pagination(limit: int, offset: int, total: int) -> dict[str, Any]:
+    return {
+        "limit": limit,
+        "offset": offset,
+        "total": total,
+        "has_more": offset + limit < total,
+    }
 
-        row = db.query(database.MallWallets).filter_by(user_id=user_id).first()
-        if row is None:
-            raise MallError(500, "Wallet could not be loaded.", "unknown-product")
-        row.credits = state["credits"] - total
-        row.stock = stock
-        row.owned = owned
-        db.commit()
-        return {
-            "success": True,
-            "total": total,
-            "wallet": _wallet_payload({"credits": row.credits, "stock": stock, "owned": owned}),
-            "purchased": [
-                {"product_id": product_id, "qty": qty}
-                for product_id, qty in requested.items()
-            ],
-        }
+
+def list_transactions(db: Any, user_id: str, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+    """Return the user's append-only wallet ledger, newest first."""
+    get_wallet(db, user_id)
+    total = int(db.query(func.count(database.MallTransactions.id)).filter_by(user_id=user_id).scalar() or 0)
+    rows = (
+        db.query(database.MallTransactions)
+        .filter_by(user_id=user_id)
+        .order_by(database.MallTransactions.created_at.desc(), database.MallTransactions.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "success": True,
+        "transactions": [
+            {
+                "transaction_id": row.id,
+                "type": row.type,
+                "amount": row.amount,
+                "balance_after": row.balance_after,
+                "currency": row.currency or "ORV",
+                "order_id": row.order_id,
+                "description": row.description,
+                "created_at": _iso(row.created_at),
+            }
+            for row in rows
+        ],
+        "pagination": _pagination(limit, offset, total),
+    }
+
+
+def list_purchases(db: Any, user_id: str, limit: int = 20, offset: int = 0) -> dict[str, Any]:
+    """Return completed mall orders with immutable line snapshots, newest first."""
+    get_wallet(db, user_id)
+    total = int(db.query(func.count(database.MallOrders.id)).filter_by(user_id=user_id).scalar() or 0)
+    orders = (
+        db.query(database.MallOrders)
+        .filter_by(user_id=user_id)
+        .order_by(database.MallOrders.created_at.desc(), database.MallOrders.id.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    order_ids = [order.id for order in orders]
+    lines_by_order: dict[str, list[database.MallOrderLines]] = {order_id: [] for order_id in order_ids}
+    if order_ids:
+        lines = (
+            db.query(database.MallOrderLines)
+            .filter(database.MallOrderLines.user_id == user_id, database.MallOrderLines.order_id.in_(order_ids))
+            .order_by(database.MallOrderLines.id.asc())
+            .all()
+        )
+        for line in lines:
+            lines_by_order.setdefault(line.order_id, []).append(line)
+    return {
+        "success": True,
+        "purchases": [
+            _order_payload(order, lines_by_order.get(order.id, []))
+            for order in orders
+        ],
+        "pagination": _pagination(limit, offset, total),
+    }

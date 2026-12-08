@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import auth, database
+from app import auth, database, mall
 from app.main import app
 from auth_support import ensure_account
 
@@ -129,3 +129,318 @@ def test_purchase_requires_authentication(isolated_client):
         json={"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]},
     )
     assert response.status_code in (401, 403)
+
+
+def test_purchase_writes_an_append_only_ledger_and_order_snapshot(isolated_client):
+    client = isolated_client
+    response = client.post(
+        "/api/mall/purchase",
+        headers=headers("mall-ledger"),
+        json={
+            "store_id": "mall-bags",
+            "items": [{"product_id": "mall-bags-0", "qty": 2}],
+            "idempotency_key": "ledger-key-1",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    ledger = client.get("/api/mall/transactions", headers=headers("mall-ledger"))
+    assert ledger.status_code == 200, ledger.text
+    ledger_body = ledger.json()
+    assert ledger_body["pagination"]["total"] == 2
+    purchase_entry, opening_entry = ledger_body["transactions"]
+    assert purchase_entry["type"] == "purchase"
+    assert purchase_entry["amount"] == -280
+    assert purchase_entry["balance_after"] == 220
+    assert purchase_entry["order_id"] == body["order_id"]
+    assert opening_entry["type"] == "initial_allocation"
+    assert opening_entry["amount"] == 500
+    assert opening_entry["balance_after"] == 500
+
+    purchases = client.get("/api/mall/purchases", headers=headers("mall-ledger"))
+    assert purchases.status_code == 200, purchases.text
+    purchase_body = purchases.json()
+    assert purchase_body["pagination"]["total"] == 1
+    order = purchase_body["purchases"][0]
+    assert order["order_id"] == body["order_id"]
+    assert order["store_id"] == "mall-bags"
+    assert order["total"] == 280
+    assert order["status"] == "completed"
+    assert order["created_at"]
+    assert order["lines"] == [{
+        "product_id": "mall-bags-0",
+        "name": "Leather tote",  # catalogue name snapshot, not a client label
+        "unit_price": 140,
+        "qty": 2,
+        "line_total": 280,
+    }]
+
+
+def test_purchase_is_idempotent_per_user_and_key(isolated_client):
+    client = isolated_client
+    payload = {
+        "store_id": "mall-bags",
+        "items": [{"product_id": "mall-bags-0", "qty": 2}],
+        "idempotency_key": "checkout-replay-1",
+    }
+    first = client.post("/api/mall/purchase", headers=headers("mall-replay"), json=payload)
+    second = client.post("/api/mall/purchase", headers=headers("mall-replay"), json=payload)
+    assert first.status_code == 200, first.text
+    assert second.status_code == 200, second.text
+    first_body, second_body = first.json(), second.json()
+    assert first_body["replayed"] is False
+    assert second_body["replayed"] is True
+    assert second_body["order_id"] == first_body["order_id"]
+    assert second_body["wallet"] == first_body["wallet"]
+
+    changed = {**payload, "items": [{"product_id": "mall-bags-1", "qty": 1}]}
+    replay = client.post("/api/mall/purchase", headers=headers("mall-replay"), json=changed)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["replayed"] is True
+    assert replay.json()["order_id"] == first_body["order_id"]
+
+    assert wallet(client, "mall-replay")["credits"] == 220
+    ledger = client.get("/api/mall/transactions", headers=headers("mall-replay")).json()
+    assert ledger["pagination"]["total"] == 2
+    purchases = client.get("/api/mall/purchases", headers=headers("mall-replay")).json()
+    assert purchases["pagination"]["total"] == 1
+
+    # Idempotency keys are scoped to one user, never shared across accounts.
+    other = client.post("/api/mall/purchase", headers=headers("mall-replay-other"), json=payload)
+    assert other.status_code == 200, other.text
+    assert other.json()["replayed"] is False
+    assert other.json()["order_id"] != first_body["order_id"]
+    assert wallet(client, "mall-replay-other")["credits"] == 220
+
+
+def test_purchase_history_and_ledger_are_isolated_per_user(isolated_client):
+    client = isolated_client
+    for user_id, product_id in (("history-alice", "mall-bags-0"), ("history-bob", "mall-books-0")):
+        response = client.post(
+            "/api/mall/purchase",
+            headers=headers(user_id),
+            json={"store_id": product_id.rsplit("-", 1)[0], "items": [{"product_id": product_id, "qty": 1}]},
+        )
+        assert response.status_code == 200, response.text
+
+    alice_orders = client.get("/api/mall/purchases", headers=headers("history-alice")).json()
+    bob_orders = client.get("/api/mall/purchases", headers=headers("history-bob")).json()
+    assert [line["product_id"] for order in alice_orders["purchases"] for line in order["lines"]] == ["mall-bags-0"]
+    assert [line["product_id"] for order in bob_orders["purchases"] for line in order["lines"]] == ["mall-books-0"]
+
+    alice_ledger = client.get("/api/mall/transactions", headers=headers("history-alice")).json()
+    bob_ledger = client.get("/api/mall/transactions", headers=headers("history-bob")).json()
+    assert all(entry["type"] != "purchase" or entry["amount"] < 0 for entry in alice_ledger["transactions"])
+    assert alice_ledger["pagination"]["total"] == bob_ledger["pagination"]["total"] == 2
+
+
+def test_history_requires_authentication(isolated_client):
+    assert isolated_client.get("/api/mall/transactions").status_code in (401, 403)
+    assert isolated_client.get("/api/mall/purchases").status_code in (401, 403)
+
+
+def test_concurrent_purchases_cannot_oversell_or_overdraw(isolated_client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = isolated_client
+    assert wallet(client, "mall-race")["stock"]["mall-bags-0"] == 4
+
+    def buy():
+        db = database.SessionLocal()
+        try:
+            return mall.purchase(
+                db,
+                "mall-race",
+                "mall-bags",
+                [{"product_id": "mall-bags-0", "qty": 3}],
+            )
+        except mall.MallError as error:
+            return error
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [future.result() for future in [pool.submit(buy), pool.submit(buy)]]
+
+    successes = [result for result in results if isinstance(result, dict)]
+    failures = [result for result in results if isinstance(result, mall.MallError)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert failures[0].status_code == 409
+    after = wallet(client, "mall-race")
+    assert after["credits"] == 500 - 3 * 140
+    assert after["stock"]["mall-bags-0"] == 1
+    assert after["owned"]["mall-bags-0"] == 3
+    assert client.get("/api/mall/purchases", headers=headers("mall-race")).json()["pagination"]["total"] == 1
+
+
+def test_concurrent_replay_with_same_key_debits_once(isolated_client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client = isolated_client
+    assert wallet(client, "mall-replay-race")["credits"] == 500
+
+    def buy():
+        db = database.SessionLocal()
+        try:
+            return mall.purchase(
+                db,
+                "mall-replay-race",
+                "mall-bags",
+                [{"product_id": "mall-bags-0", "qty": 1}],
+                idempotency_key="same-concurrent-key",
+            )
+        finally:
+            db.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = [future.result() for future in [pool.submit(buy), pool.submit(buy)]]
+
+    assert {result["replayed"] for result in results} == {False, True}
+    assert len({result["order_id"] for result in results}) == 1
+    assert wallet(client, "mall-replay-race")["credits"] == 360
+    purchases = client.get("/api/mall/purchases", headers=headers("mall-replay-race")).json()
+    assert purchases["pagination"]["total"] == 1
+    ledger = client.get("/api/mall/transactions", headers=headers("mall-replay-race")).json()
+    assert [entry["type"] for entry in ledger["transactions"]].count("purchase") == 1
+
+
+def test_existing_wallet_is_migrated_without_losing_balance(tmp_path, monkeypatch):
+    import json
+
+    from sqlalchemy import create_engine, inspect, text
+
+    engine = create_engine(
+        f"sqlite:///{tmp_path / 'legacy-mall.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    with engine.begin() as connection:
+        connection.execute(text(
+            "CREATE TABLE mall_wallets ("
+            "id INTEGER PRIMARY KEY, user_id VARCHAR(255) NOT NULL UNIQUE, "
+            "credits INTEGER NOT NULL, stock TEXT NOT NULL, owned TEXT NOT NULL, "
+            "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)"
+        ))
+        connection.execute(
+            text("INSERT INTO mall_wallets (user_id, credits, stock, owned) VALUES (:u, :c, :s, :o)"),
+            {
+                "u": "legacy-mall-user",
+                "c": 123,
+                "s": json.dumps({"mall-bags-0": 2}),
+                "o": json.dumps({"mall-bags-0": 1}),
+            },
+        )
+
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True), raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+
+    columns = {column["name"] for column in inspect(engine).get_columns("mall_wallets")}
+    assert {"currency", "version"} <= columns
+    session = database.SessionLocal()
+    try:
+        row = session.query(database.MallWallets).filter_by(user_id="legacy-mall-user").one()
+        assert row.credits == 123
+        assert row.stock == {"mall-bags-0": 2}
+        assert row.owned == {"mall-bags-0": 1}
+        assert row.currency == "ORV"
+        assert row.version == 0
+        opening = session.query(database.MallTransactions).filter_by(user_id="legacy-mall-user").one()
+        assert opening.type == "migration_opening_balance"
+        assert opening.amount == 123
+        assert opening.balance_after == 123
+        legacy_wallet = mall.get_wallet(session, "legacy-mall-user")
+        assert legacy_wallet["credits"] == 123
+        assert legacy_wallet["stock"]["mall-bags-0"] == 2
+        assert legacy_wallet["owned"] == {"mall-bags-0": 1}
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_wallet_reads_do_not_duplicate_the_initial_ledger(isolated_client):
+    client = isolated_client
+    for _ in range(3):
+        assert wallet(client, "mall-idempotent-read")["credits"] == 500
+    ledger = client.get("/api/mall/transactions", headers=headers("mall-idempotent-read")).json()
+    assert ledger["pagination"]["total"] == 1
+    assert ledger["transactions"][0]["type"] == "initial_allocation"
+
+
+def test_failed_purchase_does_not_write_an_order_or_ledger_entry(isolated_client):
+    client = isolated_client
+    wallet(client, "mall-audit-atomic")
+    before_ledger = client.get("/api/mall/transactions", headers=headers("mall-audit-atomic")).json()
+    before_orders = client.get("/api/mall/purchases", headers=headers("mall-audit-atomic")).json()
+    response = client.post(
+        "/api/mall/purchase",
+        headers=headers("mall-audit-atomic"),
+        json={
+            "store_id": "mall-couture",
+            "items": [{"product_id": "mall-couture-0", "qty": 2}],
+            "idempotency_key": "failed-audit-key",
+        },
+    )
+    assert response.status_code == 409, response.text
+    after_ledger = client.get("/api/mall/transactions", headers=headers("mall-audit-atomic")).json()
+    after_orders = client.get("/api/mall/purchases", headers=headers("mall-audit-atomic")).json()
+    assert after_ledger == before_ledger
+    assert after_orders == before_orders
+
+
+def test_history_pagination_reports_more_without_crossing_users(isolated_client):
+    client = isolated_client
+    purchases = [
+        ("mall-bags", "mall-bags-0"),
+        ("mall-books", "mall-books-0"),
+        ("mall-sneak", "mall-sneak-0"),
+    ]
+    for index, (store_id, product_id) in enumerate(purchases):
+        response = client.post(
+            "/api/mall/purchase",
+            headers=headers("mall-pages"),
+            json={"store_id": store_id, "items": [{"product_id": product_id, "qty": 1}], "idempotency_key": f"page-{index}"},
+        )
+        assert response.status_code == 200, response.text
+
+    first = client.get("/api/mall/purchases?limit=1&offset=0", headers=headers("mall-pages")).json()
+    last = client.get("/api/mall/purchases?limit=1&offset=2", headers=headers("mall-pages")).json()
+    assert first["pagination"] == {"limit": 1, "offset": 0, "total": 3, "has_more": True}
+    assert last["pagination"] == {"limit": 1, "offset": 2, "total": 3, "has_more": False}
+    assert first["purchases"][0]["order_id"] != last["purchases"][0]["order_id"]
+
+    ledger = client.get("/api/mall/transactions?limit=2&offset=0", headers=headers("mall-pages")).json()
+    assert ledger["pagination"] == {"limit": 2, "offset": 0, "total": 4, "has_more": True}
+
+
+def test_idempotency_key_is_bounded_and_blank_keys_are_independent(isolated_client):
+    client = isolated_client
+    too_long = client.post(
+        "/api/mall/purchase",
+        headers=headers("mall-key-validation"),
+        json={
+            "store_id": "mall-bags",
+            "items": [{"product_id": "mall-bags-0", "qty": 1}],
+            "idempotency_key": "x" * 129,
+        },
+    )
+    assert too_long.status_code == 422, too_long.text
+    assert wallet(client, "mall-key-validation")["credits"] == 500
+
+    for _ in range(2):
+        response = client.post(
+            "/api/mall/purchase",
+            headers=headers("mall-key-validation"),
+            json={
+                "store_id": "mall-bags",
+                "items": [{"product_id": "mall-bags-1", "qty": 1}],
+                "idempotency_key": "   ",
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["replayed"] is False
+    purchases = client.get("/api/mall/purchases", headers=headers("mall-key-validation")).json()
+    assert purchases["pagination"]["total"] == 2

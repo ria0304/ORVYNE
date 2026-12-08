@@ -23,6 +23,7 @@ import {
   sendFriendRequest,
   unblockUser,
   updateMySocialProfile,
+  cancelHomeInvite,
   type FriendRequestItem,
   type HomeInviteItem,
   type HomeVisitSessionItem,

@@ -115,6 +115,14 @@ export interface ThreeViewerProps {
   onMallPresence?: (presence: { inside: boolean; floor: number }) => void
   /** Persistent residential lot assignment for the signed-in user. */
   homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
+  /** User-facing quality/performance/audio settings. */
+  settings?: {
+    graphicsQuality?: 'high' | 'balanced' | 'low'
+    reducedMotion?: boolean
+    audioEnabled?: boolean
+    masterVolume?: number
+    ambientVolume?: number
+  }
 }
 
 const DAY_LENGTH_SECONDS = 120
@@ -258,11 +266,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let renderer: THREE.WebGLRenderer
     let canvas: HTMLCanvasElement
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true })
-      renderer.shadowMap.enabled = true
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap
+      const quality = live.current.settings?.graphicsQuality ?? 'high'
+      renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
+      renderer.shadowMap.enabled = quality !== 'low'
+      renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
       renderer.setSize(width, height)
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
+      const dprCap = quality === 'high' ? 2 : quality === 'balanced' ? 1.5 : 1
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap))
       canvas = renderer.domElement
       mount.appendChild(canvas)
       rendererRef.current = renderer
@@ -791,8 +801,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
         if (!!p.ridingCruiser !== wasRidingCruiser) {
           syncSmoothPose()
-          if (p.ridingCruiser) engineAudio = createEngineAudio()
-          else { engineAudio?.stop(); engineAudio = null }
+          if (p.ridingCruiser) {
+            const audioEnabled = p.settings?.audioEnabled !== false
+            const volume = (p.settings?.masterVolume ?? 0.7) * (p.settings?.ambientVolume ?? 0.35)
+            engineAudio = createEngineAudio(!audioEnabled || volume <= 0)
+          } else { engineAudio?.stop(); engineAudio = null }
         }
         wasRidingCruiser = !!p.ridingCruiser
         if (!movementBlocked) {

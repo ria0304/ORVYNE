@@ -1503,7 +1503,10 @@ def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depend
         if not inv:
             raise HTTPException(status_code=404, detail="Invite not found")
         now = datetime.now(timezone.utc)
-        if inv.expires_at and inv.expires_at < now:
+        expires_at = inv.expires_at
+        if expires_at is not None and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at is not None and expires_at < now:
             inv.status = "expired"
             db.commit()
             raise HTTPException(status_code=410, detail="Invite expired")
@@ -1516,7 +1519,6 @@ def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depend
             host_user_id=inv.host_user_id,
             visitor_user_id=auth_user_id,
             status="active",
-            started_at=now,
         )
         db.add(session)
         _create_notification(db, inv.host_user_id, "home_invite_accepted", "Home invite accepted", "", {"invite_id": inv.invite_id, "visitor_id": auth_user_id, "session_id": session.session_id})

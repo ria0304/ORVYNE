@@ -2680,21 +2680,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 Undo removal
               </button>
             )}
-            <Hotbar
-              selectedSlot={hud.selectedSlot}
-              setSelectedSlot={hud.setSelectedSlot}
-              inventory={hud.inventory}
-              setInventory={hud.setInventory}
-            />
-            {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
-              <LunaHUD
-                luna={lunaState}
-                feedback={lunaFeedback}
-                busy={lunaBusy}
-                onCommand={cmd => void executeCommand(cmd)}
-                activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
-              />
-            )}
             {currentRoom && (
               <div style={{ position: 'absolute', bottom: 64, left: '50%', transform: 'translateX(-50%)', ...small, textAlign: 'center' }}>
                 Room: {rooms.find(r => r.room_id === currentRoom)?.room_name
@@ -2943,6 +2928,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           </>
         )}
       </div>
+      <Hotbar
+        selectedSlot={hud.selectedSlot}
+        setSelectedSlot={hud.setSelectedSlot}
+        inventory={hud.inventory}
+        setInventory={hud.setInventory}
+      />
+      {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
+        <LunaHUD
+          luna={lunaState}
+          feedback={lunaFeedback}
+          busy={lunaBusy}
+          onCommand={cmd => void executeCommand(cmd)}
+          activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
+        />
+      )}
       {mode === 'walk' && (
         <p className="ory-world-help">
           Click the view to look around · WASD move · Space jump · Shift sprint · Ctrl/C crouch · E interact ·

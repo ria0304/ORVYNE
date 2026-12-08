@@ -85,6 +85,7 @@ from .schemas import (
     TitleUpdateBody,
     VenueVisitBody,
     WorldStateBody,
+    VehicleSessionBody,
     ToolExecuteBody,
     ProfileUpdateBody,
     FriendRequestCreateBody,
@@ -534,11 +535,15 @@ MAX_PLAN_BYTES = 25 * 1024 * 1024
 
 @app.post("/api/batisse/upload", tags=["batisse"], summary="Upload a floor plan and generate the user's home")
 async def batisse_upload(
+    request: Request,
     file: UploadFile = File(...),
     name: str = Form(""),
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Create (or reuse) the user's BATISSE project, upload the plan image/PDF and run detection."""
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot upload floor plans while visiting a host home")
     content = await file.read(MAX_PLAN_BYTES + 1)
     if not content:
         raise HTTPException(status_code=422, detail="The uploaded file is empty")
@@ -647,9 +652,10 @@ class ScaleFromWallBody(BaseModel):
 
 @app.post("/api/batisse/scale-from-longest-wall", tags=["batisse"],
           summary="Set scale by giving the real length of the plan's longest wall")
-async def batisse_scale_from_longest_wall(body: ScaleFromWallBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Convenience for users who cannot pick two plan points: the longest detected wall
-    becomes the scale reference, using BATISSE's own scale endpoint."""
+async def batisse_scale_from_longest_wall(body: ScaleFromWallBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot modify home scale while visiting another home")
     project_id = _require_project(auth_user_id)
     svc = get_batisse_service()
     try:
@@ -788,12 +794,16 @@ async def put_navigation_state(body: NavigationBody, request: Request, auth_user
 # user (from the token) is always the owner.
 
 @app.post("/api/navigation/set-position/{user_id}", tags=["navigation"], summary="Set position (legacy path)")
-async def set_navigation_position(user_id: str, position: Vec3, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def set_navigation_position(user_id: str, position: Vec3, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        return {"success": True, "user_id": auth_user_id, "ignored": True}
     return {"success": True, "user_id": auth_user_id, **_save_player(auth_user_id, NavigationBody(position=position))}
 
 
 @app.post("/api/navigation/set-room/{user_id}/{room_id}", tags=["navigation"], summary="Set current room (legacy path)")
-async def set_current_room(user_id: str, room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def set_current_room(user_id: str, room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        return {"success": True, "user_id": auth_user_id, "ignored": True}
     return {"success": True, "user_id": auth_user_id, **_save_player(auth_user_id, NavigationBody(room_id=room_id))}
 
 
@@ -959,21 +969,24 @@ def _mutate_world_map(user_id: str, field: str, key: str, action: str) -> Dict[s
 
 @app.post("/api/room/interact/{room_id}/{action}", tags=["room"], summary="Open, close or inspect a room's door")
 def room_interact(room_id: str, action: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     return _mutate_world_map(auth_user_id, "door_states", room_id, action)
 
 
 @app.post("/api/room/door/open/{from_room}/{to_room}", tags=["room"], summary="Open the door between two rooms")
 def open_door(from_room: str, to_room: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     return _mutate_world_map(auth_user_id, "door_states", f"{from_room}:{to_room}", "open")
 
 
 @app.post("/api/room/window/toggle/{room_id}", tags=["room"], summary="Toggle a room's window")
 def toggle_window(room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     return _mutate_world_map(auth_user_id, "window_states", room_id, "toggle")
 
@@ -2882,7 +2895,8 @@ def inventory_state_put(
     request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify inventory while visiting a host home")
     slots = _normalize_inventory_slots(state.slots, 9)
     storage = _normalize_inventory_slots(state.storage, 24)
@@ -3230,10 +3244,8 @@ def world_state_put(
     request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
-    visit_host = (request.headers.get("X-Visit-Host-Id") or "").strip()
+    visit_host = _require_visit_context(request, auth_user_id)
     if visit_host:
-        # While visiting another home, do not persist door/window/vehicle/weather into the visitor's world-state.
-        # Return current state to avoid client drift.
         db = database.get_db_session()
         try:
             row = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
@@ -4337,7 +4349,10 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
 
 
 @app.put("/api/npcs/{npc_id}", tags=["npcs"], summary="Enable or disable one world inhabitant")
-def npc_set_enabled(npc_id: str, body: NpcEnabledBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def npc_set_enabled(npc_id: str, body: NpcEnabledBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot modify world state while visiting a host home")
     if not any(npc["npc_id"] == npc_id for npc in NPC_CATALOG):
         raise HTTPException(status_code=404, detail="NPC not found")
     db = database.get_db_session()
@@ -4411,7 +4426,8 @@ def assign_room_function(
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Allow user to assign a validated virtual function to a house room."""
-    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     room_id = assignment.room_id.strip()
     function = assignment.function
@@ -4427,7 +4443,6 @@ def assign_room_function(
             )
             db.add(meta)
 
-        # Copy: mutating the stored dict in place is not detected by SQLAlchemy
         assignments = dict(meta.room_assignments or {})
         assignments[room_id] = function
         meta.room_assignments = assignments
@@ -4474,7 +4489,8 @@ def get_room_assignments(auth_user_id: str = Depends(get_current_user)) -> Dict[
     summary="Remove a saved room function",
 )
 def delete_room_assignment(room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if (request.headers.get("X-Visit-Host-Id") or "").strip():
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     db = database.get_db_session()
     try:
@@ -4483,7 +4499,7 @@ def delete_room_assignment(room_id: str, request: Request, auth_user_id: str = D
         if room_id not in assignments:
             raise HTTPException(status_code=404, detail="No assignment for that room")
         del assignments[room_id]
-        meta.room_assignments = assignments   # new dict object so SQLAlchemy sees the change
+        meta.room_assignments = assignments
         db.commit()
         return {"success": True, "assignments": assignments}
     finally:

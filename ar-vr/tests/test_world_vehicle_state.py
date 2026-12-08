@@ -37,3 +37,18 @@ def test_world_state_vehicle_is_user_scoped_and_sanitized():
     sb = client.get("/api/world/state", headers=hb).json()
     assert sa["vehicle_id"] == "personal-cruiser"
     assert sb["saved"] is False or sb["vehicle_state"] is None
+
+def test_vehicle_session_claim_and_release_is_user_scoped():
+    ha = _auth('vehicle-session-a')
+    hb = _auth('vehicle-session-b')
+    enter = client.post('/api/vehicles/personal-cruiser/session', headers=ha, json={'action':'enter','position':[1,0,2],'yaw':0.1})
+    assert enter.status_code == 200
+    assert enter.json()['session']['driver_user_id'] is not None
+    conflict = client.post('/api/vehicles/personal-cruiser/session', headers=hb, json={'action':'enter'})
+    # personal cruiser is per-user owned; other user gets their own session, not A's
+    assert conflict.status_code == 200
+    assert conflict.json()['session']['driver_user_id'] != enter.json()['session']['driver_user_id']
+    exit_a = client.post('/api/vehicles/personal-cruiser/session', headers=ha, json={'action':'exit','position':[3,0,4],'yaw':0.2})
+    assert exit_a.status_code == 200
+    assert exit_a.json()['session']['parked'] is True
+

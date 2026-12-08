@@ -2313,6 +2313,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const interact = () => {
     const position = playerRef.current.position
     if (ridingCruiser) {
+      const prev = cruiserStateRef.current
+      const pos = prev?.position ?? [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z]
+      const yaw = prev?.yaw ?? 0
+      const parked = { vehicle_id: 'personal-cruiser', position: [pos[0], 0, pos[2]] as [number, number, number], yaw, speed: 0, parked: true }
+      cruiserStateRef.current = parked
+      setSavedCruiserState({ position: parked.position, yaw, speed: 0 })
+      persistCruiserState(parked)
+      releaseCruiserSession(parked.position, parked.yaw)
       setRidingCruiser(false)
       toast('Exited cruiser')
       return
@@ -2388,11 +2396,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (!journeyUserId) { toast('Sign in to access your personal cruiser'); return }
       const prev = cruiserStateRef.current
       const next = { vehicle_id: 'personal-cruiser', position: [cruiserPos[0], 0, cruiserPos[2]] as [number, number, number], yaw: prev?.yaw ?? 0, speed: 0, parked: false }
-      cruiserStateRef.current = next
-      persistCruiserState(next)
-      setRidingCruiser(true)
-      recordJourney({ type: 'cruiser-ridden' })
-      toast('Entered your personal cruiser')
+      void (async () => {
+        const ok = await claimCruiserSession(next.position, next.yaw)
+        if (!ok) return
+        cruiserStateRef.current = next
+        persistCruiserState(next)
+        setRidingCruiser(true)
+        recordJourney({ type: 'cruiser-ridden' })
+        toast('Entered your personal cruiser')
+      })()
       return
     }
     const door = portalsRef.current.find(p => p.walkable && p.transitional
@@ -3011,6 +3023,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 }}
             onToggleCruiser={() => {
               if (ridingCruiser) {
+                const prev = cruiserStateRef.current
+                const pos = prev?.position ?? [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z]
+                const parked = { vehicle_id: 'personal-cruiser', position: [pos[0], 0, pos[2]] as [number, number, number], yaw: prev?.yaw ?? 0, speed: 0, parked: true }
+                cruiserStateRef.current = parked
+                persistCruiserState(parked)
+                releaseCruiserSession(parked.position, parked.yaw)
                 setRidingCruiser(false)
                 toast('Exited cruiser')
               } else if (!journeyUserId) {
@@ -3020,11 +3038,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 if (Math.hypot(cruiserPos[0] - playerRef.current.position.x, cruiserPos[2] - playerRef.current.position.z) <= 4.2) {
                   const prev = cruiserStateRef.current
                   const next = { vehicle_id: 'personal-cruiser', position: [cruiserPos[0], 0, cruiserPos[2]] as [number, number, number], yaw: prev?.yaw ?? 0, speed: 0, parked: false }
-                  cruiserStateRef.current = next
-                  persistCruiserState(next)
-                  setRidingCruiser(true)
-                  recordJourney({ type: 'cruiser-ridden' })
-                  toast('Entered your personal cruiser')
+                  void (async () => {
+                    const ok = await claimCruiserSession(next.position, next.yaw)
+                    if (!ok) return
+                    cruiserStateRef.current = next
+                    persistCruiserState(next)
+                    setRidingCruiser(true)
+                    recordJourney({ type: 'cruiser-ridden' })
+                    toast('Entered your personal cruiser')
+                  })()
                 } else toast('Approach the parked cruiser to enter')
               }
             }}

@@ -1318,13 +1318,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // ── Furniture persistence (gateway is the source of truth) ────────────────
   const saveFurnitureItem = useCallback(async (item: FurnitureItem) => {
-    if (visitingHostId) {
+    if (visitingHostIdRef.current) {
       toast('Visitor mode: furniture changes are not saved to this host home.')
       return false
     }
     try {
+      const headers: Record<string, string> = {}
+      if (visitingHostIdRef.current) headers['X-Visit-Host-Id'] = visitingHostIdRef.current
       await api('/api/furniture/save', {
         method: 'POST',
+        headers: Object.keys(headers).length ? headers : undefined,
         body: JSON.stringify({
           furniture_id: item.id,
           furniture_type: item.type,
@@ -1342,7 +1345,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Furniture could not be saved: ${errText(e)}`)
       return false
     }
-  }, [toast, visitingHostId])
+  }, [toast])
 
   const restoreFurniture = useCallback(async (): Promise<FurnitureItem[]> => {
     try {

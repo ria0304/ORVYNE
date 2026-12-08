@@ -339,6 +339,7 @@ export interface CityUpdate {
   dt: number
   elapsed: number
   player?: { x: number; z: number }
+  npcs?: Array<{ x: number; z: number }>
 }
 export interface CityStats { buildings: number; cars: number; pedestrians: number; lamps: number; trees: number; crossings: number }
 export interface City {

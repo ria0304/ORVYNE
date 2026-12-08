@@ -2653,10 +2653,14 @@ def _validate_furniture_world_state(
     summary="Save a furniture placement for the user",
 )
 def furniture_save(
+    request: Request,
     furniture: FurnitureSaveBody,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Save a furniture placement (type, room_id, position, rotation)."""
+    visit_host = (request.headers.get("X-Visit-Host-Id") or "").strip()
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     db = database.get_db_session()
     try:
         fid = furniture.furniture_id or f"furn-{int(time.time() * 1000)}"

@@ -399,6 +399,17 @@ function resolveNpcTarget(presence: NpcPresence, context: NpcSpawnContext): THRE
   return resolveNpcSpawn(presence, context)
 }
 
+function roleBadgeColor(role: string) {
+  switch (role) {
+    case 'shop_assistant': return '#f59e0b'
+    case 'visitor': return '#22d3ee'
+    case 'maker': return '#e0a96d'
+    case 'gardener': return '#86efac'
+    case 'reader': return '#93c5fd'
+    default: return '#c4b5fd'
+  }
+}
+
 function buildEntry(
   presence: NpcPresence,
   context: NpcSpawnContext,
@@ -406,7 +417,7 @@ function buildEntry(
   const color = new THREE.Color(presence.color || '#6fbf73')
   const outfitMaterial = new THREE.MeshStandardMaterial({ color, roughness: 0.75 })
   const skin = new THREE.MeshStandardMaterial({ color: 0xe7bb95, roughness: 0.9 })
-  const badgeMaterial = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.4 })
+  const badgeMaterial = new THREE.MeshStandardMaterial({ color: roleBadgeColor(presence.role), emissive: new THREE.Color(roleBadgeColor(presence.role)), emissiveIntensity: 0.45 })
   const spawn = resolveNpcSpawn({ ...presence, destination_id: undefined }, context)
   const target = resolveNpcTarget(presence, context)
   const npc = new THREE.Group()

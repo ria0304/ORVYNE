@@ -652,8 +652,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       && prev.parked === next.parked
     if (same) return
     cruiserStateRef.current = next
-    if (next.parked) setSavedCruiserState({ position: next.position, yaw: next.yaw, speed: 0 })
-  }, [])
+    if (next.parked) {
+      setSavedCruiserState({ position: next.position, yaw: next.yaw, speed: 0 })
+      persistCruiserState(next)
+    }
+  }, [persistCruiserState])
   const resetCruiser = useCallback(() => {
     setRidingCruiser(false)
     setResetCruiserToken(token => token + 1)
@@ -919,6 +922,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [])
 
   const setDoor = useCallback(async (roomId: string, open: boolean) => {
+    if (visitingHostIdRef.current) return toast('Visitor mode: cannot change host door/window state')
     try {
       const result = await api<{ states?: Record<string, boolean> }>(
         `/api/room/interact/${encodeURIComponent(roomId)}/${open ? 'open' : 'close'}`, { method: 'POST' },
@@ -931,6 +935,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [toast])
 
   const toggleWindow = useCallback(async (roomId: string) => {
+    if (visitingHostIdRef.current) return toast('Visitor mode: cannot change host door/window state')
     try {
       const result = await api<{ states?: Record<string, boolean> }>(
         `/api/room/window/toggle/${encodeURIComponent(roomId)}`, { method: 'POST' },
@@ -1354,6 +1359,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [])
 
   const makeWardrobeRoom = () => {
+    if (visitingHostIdRef.current) return toast('Visitor mode: cannot change host room settings')
     if (!currentRoom) return toast('Pick a room first')
     api('/api/integrate/assign-room-function', { method: 'POST', body: JSON.stringify({ room_id: currentRoom, function: 'wardrobe' }) })
       .then(() => {

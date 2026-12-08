@@ -462,6 +462,29 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
   }
   MALL_STORES.forEach(addStore)
 
+  // Add a few physical sample displays for goods shops so clicking a product opens the real shop.
+  const makeProductCard = (storeId: string, productId: string, x: number, y: number, z: number, color: number) => {
+    const geo = new THREE.BoxGeometry(0.7, 0.7, 0.08)
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.15 })
+    const mesh = new THREE.Mesh(geo, m)
+    mesh.position.set(x, y, z)
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    mesh.userData.mallProductId = productId
+    mesh.userData.mallStoreId = storeId
+    group.add(mesh)
+    geometries.push(geo); materials.push(m)
+    productObjects.push(mesh)
+  }
+  for (const st of MALL_STORES.filter(s => s.kind === 'shop')) {
+    const midZ = -MALL_DEPTH / 2 + 15 + st.row * 10 + 5
+    const sx = st.side === 'east' ? 1 : -1
+    const y0 = st.floor * FH
+    const items = MALL_PRODUCTS.filter(p => p.storeId === st.id).slice(0, 3)
+    items.forEach((p, i) => makeProductCard(st.id, p.id, cx + sx * 13.2, y0 + 1.1, cz + midZ - 1.2 + i * 1.2, st.accent))
+  }
+
+
   // Concourse dressing: benches, planters and a directory board near the entrance on each floor.
   for (let f = 0; f < MALL_FLOORS; f++) {
     const y0 = FH * f

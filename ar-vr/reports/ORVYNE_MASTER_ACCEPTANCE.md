@@ -3,7 +3,7 @@
 **Repository**: `/home/user/Downloads/ORVYNE-main`
 **Branch**: `main`
 **Commit**: `bf497ca` (`upgrade the orvyne pipeline`) for the verified server-wallet code; this report's final timing/count update is on top of that tree. The local harness may auto-commit report edits; no manual commit or push was performed.
-**Verification date**: 2026-12-08
+**Verification date**: 2026-12-08 (updated with local NPC/vehicle persistence pass; no full browser rerun)
 **Environment**: Python 3.14, Node 22.22.1, npm 9.2.0, Google Chrome + Playwright. Gateway 8001, frontend 5173, BATISSE 9001, WYA 9002, TryOn 9003 and VELARIS 9004 were running.
 **Verification type**: executed tests and browser journeys. This report replaces the earlier static-only audit. Rows without a cited run remain unverified.
 

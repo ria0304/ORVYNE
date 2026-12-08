@@ -3939,7 +3939,6 @@ def home_starter_for_host(host_user_id: str, auth_user_id: str = Depends(get_cur
         ).first() is not None
         if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=(has_active or has_invite)):
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
-        _require_active_visit_session(db, host_user_id, auth_user_id)
         assignment = _ensure_house_assignment(db, host_user_id)
         geometry = home_generation.starter_geometry(host_user_id)
         return {

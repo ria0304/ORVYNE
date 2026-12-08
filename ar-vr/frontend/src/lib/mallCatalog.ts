@@ -2,27 +2,22 @@ import catalog from '../../../shared/mall_products.json'
 import { MALL_STORES } from './mall'
 
 /**
- * Mall retail model: stock, prices, a cart and checkout for every Galleria goods shop.
+ * Mall retail model: catalogue, cart and a read-only view of server stock/ownership.
  *
- * Honest scope: this is a deterministic in-world catalogue. Prices are in Orvyne credits (in-world currency, not
- * money) and checkout moves credits and stock inside the pure state below. Nothing here talks to a payment service.
- * Station shops (TryOn, WYA, VELARIS) sell nothing; they stay wired to their real stations.
+ * Prices are in Orvyne credits (in-world currency, not money). The gateway owns the balance, stock and purchases;
+ * this module only holds the client cart and the last server snapshot. Station shops (TryOn, WYA, VELARIS) sell nothing.
  */
 
 export interface MallProduct { id: string; storeId: string; name: string; price: number; stock: number }
 export interface CartLine { productId: string; qty: number }
 export interface MallState { credits: number; stock: Record<string, number>; cart: CartLine[]; owned: Record<string, number> }
-export type CheckoutResult =
-  | { ok: true; state: MallState; total: number }
-  | { ok: false; state: MallState; reason: 'empty' | 'unknown-product' | 'out-of-stock' | 'insufficient-credits' }
-
 export const MALL_PRODUCTS: MallProduct[] = catalog as MallProduct[]
 
 const BY_ID = new Map(MALL_PRODUCTS.map(p => [p.id, p]))
 export const productsFor = (storeId: string) => MALL_PRODUCTS.filter(p => p.storeId === storeId)
 export const sellsGoods = (storeId: string) => MALL_STORES.some(s => s.id === storeId && s.kind === 'shop') && productsFor(storeId).length > 0
 
-export function initialMallState(credits = 500): MallState {
+export function initialMallState(credits = 0): MallState {
   return { credits, stock: Object.fromEntries(MALL_PRODUCTS.map(p => [p.id, p.stock])), cart: [], owned: {} }
 }
 
@@ -40,21 +35,4 @@ export const removeFromCart = (state: MallState, productId: string): MallState =
 
 export function cartTotal(state: MallState): number {
   return state.cart.reduce((sum, l) => sum + (BY_ID.get(l.productId)?.price ?? 0) * l.qty, 0)
-}
-
-/** All-or-nothing: any failure leaves the state unchanged and the cart intact. */
-export function checkout(state: MallState): CheckoutResult {
-  if (!state.cart.length) return { ok: false, state, reason: 'empty' }
-  for (const l of state.cart) {
-    if (!BY_ID.has(l.productId)) return { ok: false, state, reason: 'unknown-product' }
-    if (l.qty > (state.stock[l.productId] ?? 0)) return { ok: false, state, reason: 'out-of-stock' }
-  }
-  const total = cartTotal(state)
-  if (total > state.credits) return { ok: false, state, reason: 'insufficient-credits' }
-  const stock = { ...state.stock }, owned = { ...state.owned }
-  for (const l of state.cart) {
-    stock[l.productId] -= l.qty
-    owned[l.productId] = (owned[l.productId] ?? 0) + l.qty
-  }
-  return { ok: true, total, state: { credits: state.credits - total, stock, cart: [], owned } }
 }

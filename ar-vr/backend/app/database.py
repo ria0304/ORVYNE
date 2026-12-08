@@ -12,15 +12,27 @@ in each project's own database. This module only stores coordination metadata.
 from __future__ import annotations
 
 import logging
-import sqlite3
 import threading
-from pathlib import Path
-from typing import Generator
+from collections.abc import Generator
+from typing import Any
 
-from sqlalchemy import create_engine, inspect, text
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey, Index, Integer, JSON,
-    String, Text, UniqueConstraint, func,
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    create_engine,
+    func,
+    inspect,
+    text,
 )
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 

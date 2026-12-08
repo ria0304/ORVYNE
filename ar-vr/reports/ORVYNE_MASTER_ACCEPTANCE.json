@@ -1,8 +1,9 @@
 {
   "repository": "ORVYNE-main",
   "branch": "main",
-  "commit": "e6e36dc",
+  "commit": "bf497ca",
   "previous_commits": [
+    "e6e36dc",
     "8cec549",
     "5ca783f",
     "9034695"
@@ -19,12 +20,12 @@
       "passed": 350,
       "skipped": 8,
       "warnings": 5,
-      "duration_seconds": 38.67
+      "duration_seconds": 44.98
     },
     "frontend_vitest": {
       "passed": 257,
       "files": 38,
-      "duration_seconds": 4.75,
+      "duration_seconds": 4.59,
       "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the ledger changes passed all 257.",
       "note": "The 257-pass result is from the quiet run; both results are recorded."
     },
@@ -78,7 +79,7 @@
       "failed": 2,
       "skipped": 1,
       "did_not_run": 3,
-      "duration": "5.8m",
+      "duration": "6.1m",
       "failures": [
         "vehicle.spec.ts: action timeout in keyboard.down at 60s while walking; no vehicle assertion failed",
         "world-controls.spec.ts: inventory fill click timeout at 90s; no inventory assertion failed"
@@ -95,7 +96,7 @@
     "mall_wallet": {
       "passed": 3,
       "failed": 0,
-      "duration": "6.2m",
+      "duration": "5.8m",
       "note": "Includes two-user wallet, stock, ownership and purchase-history isolation."
     }
   },
@@ -111,6 +112,7 @@
     "Added authenticated GET /api/mall/transactions and GET /api/mall/purchases with user-scoped pagination.",
     "Added per-user purchase idempotency in the JSON body or Idempotency-Key header, SQLite BEGIN IMMEDIATE / PostgreSQL row locking, and atomic rollback for failed purchases.",
     "Added frontend history loading/rendering, defensive mapping, checkout idempotency-key reuse and a disabled pending pay button.",
+    "Removed the legacy local checkout helper and made client credits fail closed at 0 until the server wallet loads.",
     "Added 21 backend mall tests and 14 frontend mall unit tests, plus a third live browser journey for two-user isolation."
   ],
   "feature_status": {

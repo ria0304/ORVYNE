@@ -1,6 +1,6 @@
 # ORVYNE Implementation Matrix
 
-**Snapshot audited**: repository `main` at commit `e6e36dc` for the verified server-wallet code, plus this report's documentation update in the working tree
+**Snapshot audited**: repository `main` at commit `bf497ca` for the verified server-wallet code, plus this report's final timing/count update in the working tree
 **Audit date**: 2026-12-08
 **Method**: executed backend pytest, frontend vitest, TypeScript, production build, live service health and targeted Playwright journeys. Rows without a cited run remain unverified.
 **Current counts**: backend **350 passed, 8 skipped**; frontend **257 passed in 38 files** in the quiet run; typecheck and build pass. A later repeat under high load timed out 3 CPU-heavy navigation tests (5s per-test limit), with no assertion failure; the final quiet rerun passed all 257. Three targeted server-wallet browser journeys pass, including two-user isolation. Full Playwright suite was not completed (130 tests in 23 files); targeted results are in `reports/ORVYNE_MASTER_ACCEPTANCE.md` section 2.
@@ -139,7 +139,7 @@
 | NPC activity | COMPLETE | Ambient pedestrians, cars with traffic logic |
 | Mall explorable | COMPLETE | 3-storey Galleria with atrium, escalators |
 | Three wired shops | COMPLETE | WYA (wardrobe), TryOn (fitting-room), VELARIS (display case) |
-| Other 12 goods shops | PARTIAL | Stock, cart and checkout wired via MallShop to the server-authoritative per-user wallet with ledger/order history and idempotent checkout. Three browser journeys pass across two shops, including two-user isolation (Fern in pot: 500→482, stock 10→9, owned 1; two Stride runners: 500→330, stock 6→4, owned 2; Alice 482 vs Bob 500 with independent orders). Other 10 shops are not individually browser-purchased. Three overlapping scenery shops were removed (slot collision) |
+| Other 12 goods shops | PARTIAL | Stock, cart and checkout wired via MallShop to the server-authoritative per-user wallet with ledger/order history and idempotent checkout; the legacy local checkout helper was removed and client credits fail closed at 0. Three browser journeys pass across two shops, including two-user isolation (Fern in pot: 500→482, stock 10→9, owned 1; two Stride runners: 500→330, stock 6→4, owned 2; Alice 482 vs Bob 500 with independent orders). Other 10 shops are not individually browser-purchased. Three overlapping scenery shops were removed (slot collision) |
 | Store entrances and interiors | COMPLETE | Mall venues with y-position per floor |
 | Shopping and browsing | PARTIAL | Window displays and signage only; no browsable catalogue outside the 3 station shops |
 | Fitting-room experiences | PARTIAL | TryOn integration gateway route; image-based only |
@@ -545,15 +545,15 @@
 
 | Suite | Result |
 |---|---|
-| Gateway + app backend pytest | **350 passed, 8 skipped, 5 warnings** (38.67s) |
+| Gateway + app backend pytest | **350 passed, 8 skipped, 5 warnings** (44.98s) |
 | Frontend TypeScript check | **passed** |
-| Frontend unit tests (npm test) | **257 passed (38 files, 4.75s)**; an earlier load-stressed repeat timed out 3 CPU-heavy navigation tests, no assertion failure |
+| Frontend unit tests (npm test) | **257 passed (38 files, 4.59s)**; an earlier load-stressed repeat timed out 3 CPU-heavy navigation tests, no assertion failure |
 | Frontend production build | **passed**; large three chunk warning |
 | `sso-home.spec.ts` | **9 passed** (1.3m) |
 | `orvyne-journeys.spec.ts` | **8 passed** (1.8m) |
 | `presence.spec.ts` (new) | **2 passed** (8.1s) |
-| `mall-wallet.spec.ts` (new) | **3 passed** (6.2m), including two-user isolation |
-| Targeted combined Playwright | **20 passed, 2 failed, 1 skipped, 3 did not run** (5.8m); failures were slow-action timeouts, not assertion failures |
+| `mall-wallet.spec.ts` (new) | **3 passed** (5.8m), including two-user isolation |
+| Targeted combined Playwright | **20 passed, 2 failed, 1 skipped, 3 did not run** (6.1m); failures were slow-action timeouts, not assertion failures |
 | Full Playwright suite | **not completed**; first attempt exceeded 10 minutes; current listing 130 tests in 23 files |
 
 ### Frontend Tests
@@ -612,10 +612,10 @@
 
 | Metric | Value | Notes |
 |---|---|---|
-| Backend pytest duration | 38.67s | 350 passed, 8 skipped |
-| Frontend unit duration | 4.75s | 257 passed, 38 files |
+| Backend pytest duration | 44.98s | 350 passed, 8 skipped |
+| Frontend unit duration | 4.59s | 257 passed, 38 files |
 | Frontend build time | ~0.4s | Vite/Rolldown bundle, chunk warning |
-| Targeted Playwright duration | 5.8m | 26 tests, 20 passed, 2 timeouts |
+| Targeted Playwright duration | 6.1m | 26 tests, 20 passed, 2 timeouts |
 | Frame cost | UNMEASURED | Multi-second action stalls observed under high machine load |
 | Three.js render loop | 60fps target | clock.getDelta() clamped to 0.1s |
 | Instanced meshes | 650+ | City: buildings + lamps + trees + dashes + crossings |

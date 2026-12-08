@@ -145,9 +145,9 @@ describe('mall wallet gateway', () => {
     expect(result).toEqual({ ok: false, message: 'Not enough Orvyne credits. Nothing was charged.' })
   })
 
-  it('keeps local checkout helpers independent from the authoritative wallet', () => {
+  it('starts the client view from zero credits until the gateway responds', () => {
     const local = initialMallState()
-    expect(local.credits).toBe(500)
+    expect(local.credits).toBe(0)
     expect(local.cart).toEqual([])
   })
 })

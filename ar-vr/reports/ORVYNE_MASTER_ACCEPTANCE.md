@@ -2,7 +2,7 @@
 
 **Repository**: `/home/user/Downloads/ORVYNE-main`
 **Branch**: `main`
-**Commit**: `e6e36dc` (`upgrade the orvyne pipeline`) for the verified server-wallet code; this report's documentation update is on top of that tree. The local harness may auto-commit report edits; no manual commit or push was performed.
+**Commit**: `bf497ca` (`upgrade the orvyne pipeline`) for the verified server-wallet code; this report's final timing/count update is on top of that tree. The local harness may auto-commit report edits; no manual commit or push was performed.
 **Verification date**: 2026-12-08
 **Environment**: Python 3.14, Node 22.22.1, npm 9.2.0, Google Chrome + Playwright. Gateway 8001, frontend 5173, BATISSE 9001, WYA 9002, TryOn 9003 and VELARIS 9004 were running.
 **Verification type**: executed tests and browser journeys. This report replaces the earlier static-only audit. Rows without a cited run remain unverified.
@@ -11,14 +11,14 @@
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend pytest | **350 passed, 8 skipped, 5 warnings** (38.67s) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
-| Frontend vitest | **257 passed, 38 files** (4.75s) | `cd ar-vr/frontend && npx vitest run` |
+| Backend pytest | **350 passed, 8 skipped, 5 warnings** (44.98s) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
+| Frontend vitest | **257 passed, 38 files** (4.59s) | `cd ar-vr/frontend && npx vitest run` |
 | TypeScript | **passed** | `npm run typecheck` |
 | Production build | **passed**, chunk-size warning only | `npm run build` |
 | Services | gateway, frontend, BATISSE, WYA, TryOn, VELARIS reachable | `python3 scripts/dev_services.py status` |
 | Presence tests (new) | 6 backend + 8 frontend unit + 2 live browser | see section 2 |
 | Mall wallet/ledger/history tests (new) | **21 backend + 14 frontend unit** | `tests/test_mall_wallet.py`; `mallApi.test.ts`; `mallCatalog.test.ts` |
-| Mall browser journeys (new) | **3 passed** (6.2m), including two-user isolation | `npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line` |
+| Mall browser journeys (new) | **3 passed** (5.8m), including two-user isolation | `npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line` |
 | Avatar regression tests (new) | 4 passed | `src/lib/avatar.test.ts` |
 | Full Playwright suite | **not completed**: first attempt exceeded 10 minutes | current listing: 130 tests in 23 files |
 
@@ -33,9 +33,9 @@ Passing suites:
 | `sso-home.spec.ts` | 9 passed (1.3m) |
 | `orvyne-journeys.spec.ts` | 8 passed (1.8m) |
 | `presence.spec.ts` (new) | 2 passed (8.1s) |
-| `mall-wallet.spec.ts` (new) | 3 passed (6.2m), including two-user isolation |
+| `mall-wallet.spec.ts` (new) | 3 passed (5.8m), including two-user isolation |
 
-Targeted combined run (`orvyne-journeys`, `world-controls`, `vehicle`, `mall`, `presence`, workers=2): **20 passed, 2 failed, 1 skipped, 3 did not run** (5.8m).
+Targeted combined run (`orvyne-journeys`, `world-controls`, `vehicle`, `mall`, `presence`, workers=2): **20 passed, 2 failed, 1 skipped, 3 did not run** (6.1m).
 
 `world-controls.spec.ts` alone: **10 passed, 1 failed, 3 did not run** (5.2m).
 
@@ -90,7 +90,7 @@ Backend:
 - Added append-only `mall_transactions`; the initial 500-credit allocation, every purchase debit, and a migration opening balance are explicit ledger rows with `balance_after`.
 - Added immutable `mall_orders` and `mall_order_lines` snapshots containing order id, store, total, product id, product name, unit price, quantity and line total. Product ownership remains the existing `mall_wallets.owned` record rather than a duplicate inventory system.
 - Added authenticated history APIs: `GET /api/mall/transactions` and `GET /api/mall/purchases`, both user-scoped with `limit`/`offset`, totals and `has_more`.
-- `POST /api/mall/purchase` accepts a per-user `idempotency_key`. Replays return the original order without a second debit, including when the cart payload changes. A unique `(user_id, idempotency_key)` constraint protects retries across workers.
+- `POST /api/mall/purchase` accepts a per-user `idempotency_key` in the JSON body or an `Idempotency-Key` header. Replays return the original order without a second debit, including when the cart payload changes. A unique `(user_id, idempotency_key)` constraint protects retries across workers.
 - Purchases use `BEGIN IMMEDIATE` on SQLite and `SELECT ... FOR UPDATE` on PostgreSQL, inside the existing process lock. Balance, stock, ledger and order are committed in one transaction; insufficient credits, out-of-stock and invalid carts roll back without any audit residue.
 - Additive migration creates the new tables and adds `currency`/`version` to an existing wallet table. Existing wallets receive one `migration_opening_balance` ledger row from their current balance; credits, stock and owned goods are preserved. Historical pre-ledger purchase lines cannot be reconstructed.
 - Refunds/credit adjustments are intentionally absent: there is no authorized admin/refund model, and the prior model did not support them. The ledger is append-only and ready for such a flow later.
@@ -100,13 +100,14 @@ Frontend:
 - `src/lib/mallApi.ts` now loads the wallet plus purchase/transaction history, maps malformed rows defensively, and sends an idempotency key with each checkout.
 - `MallShop.tsx` reuses the same key while the cart is unchanged after a failure, rotates the key after cart edits, disables the pay button while pending, and shows recent purchases and the credit ledger.
 - `BatissePage.tsx` passes the checkout key through; the cart stays client-side while all prices, balance, stock, ownership and success decisions remain server-side.
+- Removed the legacy pure local checkout helper and defaulted client credits to `0` until the gateway responds, so stale client state cannot look like a wallet balance.
 - `localStorage` is still not the mall source of truth.
 
 Verification:
 
 - **21 backend mall tests** pass: persistence, isolation, server pricing, failed-purchase atomicity, ledger/order snapshots, history paging, per-user idempotency in the body or `Idempotency-Key` header, same-key replay under concurrency, stock/credit under concurrent buys, key bounds, and legacy-wallet migration.
 - **14 frontend mall unit tests** pass: wallet mapping, request shape/key, checkout key reuse, history mapping/paging and defensive parsing.
-- **3 live browser journeys** pass in 6.2m: `mall-flora` buys `Fern in pot` for 18 credits (`500→482`, stock `10→9`, owned `1`), `mall-sneak` buys two `Stride runner` units for 170 credits (`500→330`, stock `6→4`, owned `2`), and two separate shoppers buy at `mall-flora` while keeping independent wallets, stock, ownership and purchase history (`Alice 482`, `Bob 500`). The first journey also asserts ledger/order APIs and the history UI.
+- **3 live browser journeys** pass in 5.8m: `mall-flora` buys `Fern in pot` for 18 credits (`500→482`, stock `10→9`, owned `1`), `mall-sneak` buys two `Stride runner` units for 170 credits (`500→330`, stock `6→4`, owned `2`), and two separate shoppers buy at `mall-flora` while keeping independent wallets, stock, ownership and purchase history (`Alice 482`, `Bob 500`). The first journey also asserts ledger/order APIs and the history UI.
 - Honest scope: credits are in-world only; there is no real payment. Three browser journeys cover two of the 12 goods shops; the other 10 share the same path and are unit/typecheck-covered but not individually browser-purchased. Concurrency is covered by threaded tests and DB locking, not a multi-process/PostgreSQL load test.
 
 ## 4. Evidence-based capability status
@@ -154,9 +155,9 @@ Verification:
 2. Add a browser journey that walks two users into the mall and asserts the "Neighbours here" indicator and remote avatar.
 3. Expand browser purchase coverage to more shopfronts and stock/quantity limits.
 4. Stress the purchase lock with multiple gateway processes/PostgreSQL before horizontal scale-out.
-4. Design permissioned home visits and friend discovery before widening presence scope.
-5. Cover in-world furniture move/rotate in a browser test.
-6. Measure and cap render cost; consider LOD/shadow tuning based on measurements.
+5. Design permissioned home visits and friend discovery before widening presence scope.
+6. Cover in-world furniture move/rotate in a browser test.
+7. Measure and cap render cost; consider LOD/shadow tuning based on measurements.
 
 ## 7. Limitations of this report
 

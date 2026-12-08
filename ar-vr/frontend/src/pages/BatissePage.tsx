@@ -523,6 +523,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     api<{ assignments?: RoomAssignments }>('/api/integrate/room-assignments')
       .then(data => setRoomAssignments(data?.assignments ?? {}))
       .catch(() => setRoomAssignments({}))
+    const worldHeaders: Record<string,string> = {}
+    if (visitingHostIdRef.current) worldHeaders['X-Visit-Host-Id'] = visitingHostIdRef.current
     api<{
       saved?: boolean
       visited_rooms?: unknown
@@ -533,7 +535,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       door_states?: Record<string, boolean>
       window_states?: Record<string, boolean>
       vehicle_state?: { position?: [number, number, number]; yaw?: number; speed?: number; parked?: boolean; vehicle_id?: string } | null
-    }>('/api/world/state')
+    }>('/api/world/state', { headers: worldHeaders })
       .then(data => {
         setVisitedRooms(normaliseVisitedRooms(data?.visited_rooms))
         if (data?.weather === 'clear' || data?.weather === 'cloudy' || data?.weather === 'rain') setWeather(data.weather)
@@ -2982,10 +2984,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   color: 'var(--ory-ivory)', fontSize: 12, backdropFilter: 'blur(6px)', whiteSpace: 'nowrap',
                 }}
               >
-                Neighbours here · {remotePlayers.length}
+                {visitingHostId ? 'People in this home' : 'Neighbours here'} · {remotePlayers.length}
               </div>
             )}
-            {mallLevel !== null && (
+            {(mallLevel !== null || visitingHostId) && (
               <MallChat
                 messages={socialMessages}
                 connected={presenceConnected}

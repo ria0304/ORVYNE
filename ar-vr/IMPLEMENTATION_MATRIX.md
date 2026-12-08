@@ -35,7 +35,7 @@
 | **Luna (AI companion)** | PARTIAL | Chat with mock/live modes; follow player (drift fixed); proactive behaviour configurable |
 | **NPCs** | COMPLETE | Ambient pedestrians, car traffic, walker behaviour, collision-aware |
 | **Vehicles** | PARTIAL | Cruiser with driving, steering, collision; sub-step validation |
-| **Multiplayer** | PARTIAL | Authenticated mall-only WebSocket presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing |
+| **Multiplayer / social visits** | PARTIAL | Friends/invites/sessions exist; central visit guard + active-session host-home reads/furniture visibility + permissioned `home:<host>` presence added (targeted tests 2026-12-08). No full two-user browser E2E, no shared activities/shared editing, revocation UX not browser-verified |
 
 ---
 
@@ -692,3 +692,14 @@ python3 -c "import requests; r = requests.post('http://127.0.0.1:8001/api/auth/r
 # Playwright suite
 cd ORVYNE-main/ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
+
+
+## Multiplayer / social (2026-12-08 targeted update)
+
+| Feature | Status | Details |
+|---|---|---|
+| Central visit guard (`X-Visit-Host-Id`) | PARTIAL | `get_visit_context/_require_visit_context/_resolve_home_owner` validate auth+block+active session/policy; used by visit-sensitive routes. Full endpoint coverage audit still needed. |
+| Active home-visit session enforcement | COMPLETE (targeted) | Invite policy requires active session; accepted invite alone insufficient; revoke blocks next guarded request and closes home WS on next message. Targeted tests pass. |
+| Host furniture/geometry visibility to visitor | PARTIAL | Authorized visitor can read host BATISSE geometry/furniture via visit header; visitor mutations rejected. Browser/E2E not run. |
+| Home presence scope `home:<host>` | PARTIAL | WS join/message gated by active/allowed host access; frontend selects home scope while visiting. Two-user browser journey not run. |
+| Shared activities / object interaction sync | NOT IMPLEMENTED | No authoritative shared-activity state beyond coarse presence/chat/emote. |

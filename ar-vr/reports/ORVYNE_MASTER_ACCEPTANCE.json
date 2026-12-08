@@ -197,5 +197,75 @@
       "Only two of 12 goods shops have browser purchases; the other 10 share the tested path but were not individually purchased.",
       "Pre-ledger historical purchase lines are not reconstructable; migration records an opening balance only."
     ]
+  },
+  "latest_session": {
+    "date": "2026-12-08",
+    "commit_at_start": "6ab6d16",
+    "focus": "Milestone 1 social multiplayer/home visits - central visit guard slice",
+    "changes": [
+      "Added centralized visit context validation (get_visit_context/_require_visit_context/_resolve_home_owner) for X-Visit-Host-Id against block + active home-visit session/policy; invite policy requires active session; revocation blocks next request/WS message.",
+      "Host home reads owner-aware for authorized visitors: GET /api/batisse/geometry and GET /api/furniture/restore return host data with visiting_host_id; mutation routes remain visitor-blocked.",
+      "Invite/home access tightened: active-session-only access; accepted invite alone not enough; invite expiry timezone handling fixed.",
+      "Home presence scope enabled for authorized active visits: presence scope home:<host_user_id> accepted server-side; WS join/message path enforces host access and closes on revoked session.",
+      "Frontend BatissePage sends visit header for host furniture restore, loads host furniture when entering host home, and uses presence scope home:<host> while visiting."
+    ],
+    "tests_run": [
+      {
+        "name": "backend targeted",
+        "command": "PYTHONPATH=ar-vr/backend python3 -m pytest -q ar-vr/tests/test_home_visit_access.py ar-vr/tests/test_presence.py ar-vr/tests/test_social_compat.py",
+        "result": "11 passed, 3 warnings"
+      },
+      {
+        "name": "backend targeted",
+        "command": "PYTHONPATH=ar-vr/backend python3 -m pytest -q ar-vr/tests/test_world_personalisation.py ar-vr/tests/test_sso_and_gateway.py -k \"not slow\"",
+        "result": "34 passed, 3 warnings"
+      },
+      {
+        "name": "frontend vitest",
+        "command": "cd ar-vr/frontend && npx vitest run",
+        "result": "267 passed, 40 files"
+      },
+      {
+        "name": "frontend typecheck",
+        "command": "cd ar-vr/frontend && npm run typecheck",
+        "result": "passed"
+      },
+      {
+        "name": "frontend build",
+        "command": "cd ar-vr/frontend && npm run build",
+        "result": "passed (chunk-size warning only)"
+      },
+      {
+        "name": "backend full suite",
+        "command": "PYTHONPATH=ar-vr/backend python3 -m pytest -q ar-vr/tests",
+        "result": "interrupted/timeout in this session after 120s; not completed"
+      }
+    ],
+    "not_run": [
+      "full backend suite completion",
+      "Playwright/browser E2E (no services/browser run in this session)",
+      "lint",
+      "live two-user browser journey",
+      "shared-activity UX verification",
+      "NPC/vehicle/shop/avatar/Luna end-to-end acceptance"
+    ],
+    "status": "PARTIAL - central visit-guard slice implemented and targeted-verified; milestone 1 not complete"
+  },
+  "subsystems": {
+    "social_multiplayer": {
+      "status": "PARTIAL",
+      "implemented": true,
+      "unit_tests": true,
+      "integration_tests": "targeted_only",
+      "browser_verified": false,
+      "notes": "Central visit guard, active-session enforcement, host furniture read scope, and permissioned home:<host> presence added/verified by targeted tests on 2026-12-08. Full two-user browser journey, revocation-during-live-WS UX, shared activities, and full-suite regression still unverified.",
+      "remaining": [
+        "Full two-user browser E2E home-visit journey",
+        "Revocation during active home presence UX/WS handling in browser",
+        "Shared activities/state sync",
+        "Full backend/frontend regression + Playwright on running services",
+        "Consistent guard coverage audit across all host-mutation/read endpoints"
+      ]
+    }
   }
 }

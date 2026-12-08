@@ -149,6 +149,18 @@ Verification:
 11. **Pre-ledger mall purchase history cannot be reconstructed.** Migration preserves current balance/stock/ownership and adds an opening ledger row, but older purchases have no immutable order rows.
 12. **Concurrency was tested in-process on SQLite**, not with multiple gateway processes or PostgreSQL under load.
 
+## 6.1 2026-12-08 targeted implementation (this session)
+
+- **Milestone 1 (social/home visits) central guard slice implemented**: added `get_visit_context` / `_require_visit_context` / `_resolve_home_owner` in `ar-vr/backend/app/main.py` to validate `X-Visit-Host-Id` against block + active home-visit session/policy. Invite policy requires active session; revocation blocks next guarded request and closes home WS on next message.
+- **Host home visibility for authorized visitors**: `GET /api/batisse/geometry` and `GET /api/furniture/restore` resolve owner via visit context and return host data (`visiting_host_id`); visitor mutation routes remain blocked.
+- **Home access tightened**: active-session-only access (accepted invite alone insufficient), invite expiry timezone handling fixed.
+- **Permissioned home presence**: `ar-vr/backend/app/presence.py` accepts `home:<host_user_id>`; WS join/message path in `main.py` enforces host access and revocation.
+- **Frontend wiring**: `ar-vr/frontend/src/pages/BatissePage.tsx` sends visit header for host furniture restore, loads host furniture when entering host home, and uses presence scope `home:<host>` while visiting.
+
+Evidence (this session): targeted backend 11 passed (`test_home_visit_access.py`, `test_presence.py`, `test_social_compat.py`) + 34 passed (`test_world_personalisation.py`, `test_sso_and_gateway.py -k "not slow"`); frontend vitest 267 passed (40 files); typecheck passed; build passed (chunk-size warning). Full backend suite was started but interrupted by 120s tool timeout (not completed); Playwright/browser E2E not run in this session (services/browser not started).
+
+Status: **PARTIAL**. Not evidence of full Milestone 1 completion. Still unverified: full two-user browser/E2E, revocation UX during active WS in browser, shared activities, full regression/Playwright acceptance, and guard coverage audit across all endpoints.
+
 ## 6. Remaining work, in priority order
 
 1. Run the complete Playwright suite on a quiet machine and record every result.

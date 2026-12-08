@@ -1632,9 +1632,10 @@ def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_curren
         if _is_blocked(db, auth_user_id, host_user_id):
             return {"allowed": False, "reason": "blocked"}
         has_active = _active_home_visit_session(db, host_user_id, auth_user_id) is not None
-        allowed = _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active)
         prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
         policy = (prof.home_visit_policy if prof else "friends") or "friends"
+        # Accepted invite is not enough when policy is invite-only.
+        allowed = host_user_id == auth_user_id or (has_active if policy == "invite" else _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active))
         return {"allowed": allowed, "policy": policy, "has_active_session": has_active}
     finally:
         db.close()
@@ -3294,17 +3295,19 @@ def _record_activity(
 @app.get(
     "/api/world/state",
     tags=["world"],
-    summary="Restore the signed-in user's exploration and weather state",
+    summary="Restore world state for the signed-in user or visited host",
 )
-def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def world_state_get(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    owner_id, visit = _resolve_home_owner(request, auth_user_id)
     db = database.get_db_session()
     try:
-        state = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+        state = db.query(database.WorldStates).filter_by(user_id=owner_id).first()
         if state is None:
             return {
                 "saved": False, "visited_rooms": [], "weather": "clear",
                 "time_of_day": 0.35, "season": "spring", "wind": 0.25,
                 "door_states": {}, "window_states": {}, "vehicle_state": None,
+                "visiting_host_id": visit.host_user_id if visit else None,
             }
         return {
             "saved": True,
@@ -3316,6 +3319,7 @@ def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
             "door_states": _bool_map(state.door_states),
             "window_states": _bool_map(state.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(state, "vehicle_state", None)),
+            "visiting_host_id": visit.host_user_id if visit else None,
         }
     finally:
         db.close()

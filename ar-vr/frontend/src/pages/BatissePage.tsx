@@ -811,6 +811,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   useEffect(() => {
     if (!worldStateLoaded) return
+    if (visitingHostIdRef.current) return
     const timer = window.setTimeout(() => {
       api('/api/world/state', {
         method: 'PUT',

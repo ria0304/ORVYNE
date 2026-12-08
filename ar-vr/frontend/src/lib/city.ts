@@ -357,7 +357,7 @@ export interface City {
   dispose(): void
 }
 
-interface Car { mesh: THREE.Group; loopIndex: number; s: number; speed: number; length: number; collider: WallCollider }
+interface Car { mesh: THREE.Group; loopIndex: number; s: number; speed: number; length: number; collider: WallCollider; blockedFor: number }
 interface Walker {
   mesh: THREE.Group; legs: [THREE.Object3D, THREE.Object3D]; arms: [THREE.Object3D, THREE.Object3D]; head: THREE.Object3D
   loop: CityLoop; s: number; speed: number; phase: number; gait: number; index: number; state: WalkerBehaviourState
@@ -608,7 +608,7 @@ export function createCity(limit: number, seed = 20260101): City {
       collider.ax = start.x - Math.sin(start.yaw) * 1.2; collider.az = start.z - Math.cos(start.yaw) * 1.2
       collider.bx = start.x + Math.sin(start.yaw) * 1.2; collider.bz = start.z + Math.cos(start.yaw) * 1.2
       carColliders.push(collider)
-      cars.push({ mesh, loopIndex, s: (loop.length / count) * n, speed, length: 4.3, collider })
+      cars.push({ mesh, loopIndex, s: (loop.length / count) * n, speed, length: 4.3, collider, blockedFor: 0 })
     }
   })
 
@@ -723,6 +723,10 @@ export function createCity(limit: number, seed = 20260101): City {
             }
           }
         }
+        // Deadlock recovery: if blocked too long with clear space ahead, creep forward slowly.
+        if (target <= 0.05 && gap > car.length + 2.5) car.blockedFor += f.dt
+        else car.blockedFor = 0
+        if (car.blockedFor > 6) target = Math.max(target, Math.min(1.2, car.speed * 0.25))
         const v = Math.min(target, car.speed)
         car.s = (car.s + v * f.dt) % loop.length
         const pos = sampleLoop(loop, car.s)

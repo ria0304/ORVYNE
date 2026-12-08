@@ -911,7 +911,7 @@ export function GtaStatusHud({
         </div>
         <div style={{ marginTop: 2, color: 'var(--ory-text)', fontSize: '0.7rem' }}>
           {mastery ? `${mastery.active_title} · Lv ${mastery.global_level}` : 'ORVYNE World'}
-          {ridingCruiser ? ' · 🚗 Cruiser (W accelerate · S brake/reverse · A/D steer · Shift boost · E exit)' : ''}
+          {ridingCruiser ? ' · 🚗 Cruiser (W accelerate · S brake/reverse · A/D steer · Shift boost · E exit · Q reset via wheel)' : ''}
         </div>
       </div>
       {activeMission && (

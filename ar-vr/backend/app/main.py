@@ -3223,8 +3223,36 @@ def world_state_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
 )
 def world_state_put(
     state: WorldStateBody,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    visit_host = (request.headers.get("X-Visit-Host-Id") or "").strip()
+    if visit_host:
+        # While visiting another home, do not persist door/window/vehicle/weather into the visitor's world-state.
+        # Return current state to avoid client drift.
+        db = database.get_db_session()
+        try:
+            row = db.query(database.WorldStates).filter_by(user_id=auth_user_id).first()
+            if row is None:
+                return {
+                    "success": True, "visited_rooms": [], "weather": "clear",
+                    "time_of_day": 0.35, "season": "spring", "wind": 0.25,
+                    "door_states": {}, "window_states": {}, "vehicle_state": None, "ignored": True,
+                }
+            return {
+                "success": True,
+                "visited_rooms": [str(room) for room in (row.visited_rooms or [])],
+                "weather": row.weather or "clear",
+                "time_of_day": float(row.time_of_day if row.time_of_day is not None else 0.35),
+                "season": row.season or "spring",
+                "wind": float(row.wind if row.wind is not None else 0.25),
+                "door_states": _bool_map(row.door_states),
+                "window_states": _bool_map(row.window_states),
+                "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
+                "ignored": True,
+            }
+        finally:
+            db.close()
     visited = _normalize_visited_rooms(state.visited_rooms)
     weather = state.weather or "clear"
     db = database.get_db_session()

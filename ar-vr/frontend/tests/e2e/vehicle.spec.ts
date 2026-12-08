@@ -23,6 +23,8 @@ test('player enters the parked cruiser, drives with steering and exits safely', 
   await page.goto('/batisse')
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
   await expect(page.locator('canvas').first()).toBeVisible()
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
   await page.keyboard.press('F3')

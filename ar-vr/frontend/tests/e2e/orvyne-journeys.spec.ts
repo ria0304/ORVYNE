@@ -40,6 +40,8 @@ test('Journey B: first/third person toggle and walk mode', async ({ page, reques
   await expect(persp).toContainText('first')
   await persp.click()
   await expect(persp).toContainText('third')
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
 })

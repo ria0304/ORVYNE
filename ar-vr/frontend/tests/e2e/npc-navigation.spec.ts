@@ -28,6 +28,8 @@ test('NPC walks from a home room through the exterior connector to a venue and r
   await page.goto('/batisse')
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
   await expect(page.locator('canvas').first()).toBeVisible()
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await page.keyboard.press('KeyO')
   const world = page.getByRole('dialog', { name: 'World overview' })

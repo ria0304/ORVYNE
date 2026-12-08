@@ -75,6 +75,8 @@ const restoreWith = async (position: { x: number; y: number; z: number }, roomId
   navigationPuts.length = 0
   await page.reload()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
 }
 
@@ -112,6 +114,8 @@ test('builds the two-room home and spawns in Room A', async () => {
   await page.goto('/batisse')
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
   await expect(page.getByText('2 rooms', { exact: false })).toBeVisible()
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await expect(page.getByText('Room: Room A', { exact: true })).toBeVisible()
 })
@@ -127,6 +131,8 @@ test('walking through the doorway enters Room B and persists the room', async ()
 test('reload restores Room B and walking back enters Room A', async () => {
   await page.reload()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await expect(page.getByText('Room: Room B', { exact: true })).toBeVisible()
   await walk('KeyS')
@@ -157,6 +163,8 @@ test('a doorway narrower than the player plus wall thickness is not walkable', a
   await stubGeometry(page, narrow)
   await page.reload()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await walk('KeyW')
   await expect(page.getByText('Room: Room A', { exact: true })).toBeVisible()

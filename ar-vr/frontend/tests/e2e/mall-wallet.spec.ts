@@ -54,6 +54,8 @@ async function seedShopper(page: Page, position: { x: number; z: number }, name 
   // Wait for loadHome + restorePosition to finish before entering walk mode, or the
   // walk-mode autosave can overwrite the seeded mall position with the home spawn.
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 60000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
 
   const canvas = page.locator('canvas').first()

@@ -110,6 +110,8 @@ test('free-form in-world questions use the configured Luna chat provider', async
   await scale.getByLabel(/longest wall/).fill('10')
   await scale.getByRole('button', { name: 'Set scale' }).click()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
 
   await page.keyboard.press('KeyL')

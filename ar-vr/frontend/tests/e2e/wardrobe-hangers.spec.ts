@@ -180,6 +180,8 @@ test('home from a floor plan, then every WYA garment is in the wardrobe', async 
 
 test('walk up to the wardrobe and look at it', async () => {
   test.skip(!wyaAvailable, 'WYA service is not running')
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await page.locator('canvas').first().hover()
   await advanceFrames(page)

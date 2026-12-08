@@ -32,6 +32,8 @@ const enterWorld = async () => {
   await scale.getByLabel(/longest wall/).fill('10')
   await scale.getByRole('button', { name: 'Set scale' }).click()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
 }
@@ -69,6 +71,8 @@ test('inventory exposes searchable categories, quantities and storage', async ()
 test('inventory stacks survive a reload and can be taken back from storage', async () => {
   await page.reload()
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
   await page.getByRole('button', { name: 'Walk inside' }).click()
   const inv = await openInventory()
   await expect(inv.getByRole('button', { name: 'Storage slot 1: wya-garment' })).toContainText('×2')

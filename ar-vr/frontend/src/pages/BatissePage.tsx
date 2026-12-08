@@ -2927,6 +2927,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             remotePlayers={remotePlayers}
             avatarOutfit={viewerOutfit}
             npcs={npcPresences}
+            settings={hud.settings}
           />
         )}
         {placementMode && placementStatus && (

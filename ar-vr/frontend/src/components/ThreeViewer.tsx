@@ -846,7 +846,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
           dampVector(smoothPosition, pose.position, 7, dt)
           dampVector(smoothTarget, pose.target, 12, dt)
           camera.position.copy(smoothPosition)
-          const shake = shakeAmplitude(vehicleStateRef.current.speed)
+          const shake = p.settings?.reducedMotion ? 0 : shakeAmplitude(vehicleStateRef.current.speed)
           if (shake > 0) camera.position.set(
             camera.position.x + Math.sin(elapsed * 61) * shake,
             camera.position.y + Math.sin(elapsed * 47) * shake,
@@ -1060,7 +1060,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         }
       }
       if (p.mode === 'walk' && !renderer.xr.isPresenting) {
-        const targetFov = p.ridingCruiser ? speedFov(vehicleStateRef.current.speed, 32) : BASE_FOV
+        const targetFov = p.ridingCruiser && !p.settings?.reducedMotion ? speedFov(vehicleStateRef.current.speed, 32) : BASE_FOV
         if (Math.abs(camera.fov - targetFov) > 0.05) {
           camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 5)
           camera.updateProjectionMatrix()

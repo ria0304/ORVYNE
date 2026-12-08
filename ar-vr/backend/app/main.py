@@ -86,6 +86,13 @@ from .schemas import (
     VenueVisitBody,
     WorldStateBody,
     ToolExecuteBody,
+    ProfileUpdateBody,
+    FriendRequestCreateBody,
+    FriendRequestActionBody,
+    BlockUserBody,
+    InviteCreateBody,
+    InviteActionBody,
+    HomeVisitRevokeBody,
     reject_glb_data_uri,
 )
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401

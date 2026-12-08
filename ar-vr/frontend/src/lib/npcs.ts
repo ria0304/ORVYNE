@@ -20,6 +20,8 @@ export interface NpcPresence {
   dialogue: string
   enabled: boolean
   target: [number, number, number]
+  /** Live world-space position, when known from simulation snapshots. */
+  position?: [number, number, number]
   history?: NpcDialogueEntry[]
   destination_id?: VenueId
 }
@@ -84,7 +86,9 @@ export function nearestNpc(
   let best: { npc: NpcPresence; distance: number } | null = null
   for (const npc of presences) {
     if (!npc.enabled) continue
-    const d = Math.hypot(npc.target[0] - position.x, npc.target[2] - position.z)
+    const px = Number.isFinite(npc.position?.[0]) ? (npc.position as [number, number, number])[0] : npc.target[0]
+    const pz = Number.isFinite(npc.position?.[2]) ? (npc.position as [number, number, number])[2] : npc.target[2]
+    const d = Math.hypot(px - position.x, pz - position.z)
     if (d <= maxDistance && (!best || d < best.distance)) best = { npc, distance: d }
   }
   return best?.npc ?? null

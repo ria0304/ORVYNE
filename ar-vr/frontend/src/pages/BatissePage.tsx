@@ -737,6 +737,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const offsetX = Number(npc.offset?.[0]) || 0
     const offsetY = Number(npc.offset?.[1]) || 0
     const offsetZ = Number(npc.offset?.[2]) || 0
+    const live = npcNavigation[npc.npc_id]
     return [{
       npc_id: npc.npc_id,
       name: npc.name,
@@ -748,9 +749,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       enabled: npc.enabled,
       history: npc.history ?? [],
       target: [offsetX, offsetY || room.elevation || 0, offsetZ] as [number, number, number],
+      position: live?.position as [number, number, number] | undefined,
       destination_id: npcDestinations[npc.npc_id],
     }]
-  }), [npcList, rooms, npcDestinations])
+  }), [npcList, rooms, npcDestinations, npcNavigation])
 
   const npcOverviewList = useMemo(() => npcList.map(npc => ({
     ...npc,

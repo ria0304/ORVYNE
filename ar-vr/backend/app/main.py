@@ -2674,7 +2674,7 @@ def furniture_save(
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Save a furniture placement (type, room_id, position, rotation)."""
-    visit_host = (request.headers.get("X-Visit-Host-Id") or "").strip()
+    visit_host = _require_visit_context(request, auth_user_id)
     if visit_host:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     db = database.get_db_session()
@@ -2770,10 +2770,14 @@ def furniture_restore(auth_user_id: str = Depends(get_current_user)) -> Dict[str
     summary="Remove a saved furniture placement for the user",
 )
 def furniture_delete(
+    request: Request,
     payload: dict,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Remove one of the signed-in user's saved furniture placements."""
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
     fid = str(payload.get("furniture_id", ""))
     if not fid:
         raise HTTPException(status_code=422, detail="furniture_id is required")
@@ -4205,6 +4209,81 @@ def commissions_claim(
         return commission_service.claim_commission(db, auth_user_id, commission_id, body.request_id)
     except commission_service.CommissionError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    finally:
+        db.close()
+
+
+def _vehicle_session_payload(row: Any | None, *, vehicle_id: str = "personal-cruiser") -> Dict[str, Any]:
+    if row is None:
+        return {"vehicle_id": vehicle_id, "owner_user_id": None, "driver_user_id": None, "parked": True}
+    return {
+        "vehicle_id": row.vehicle_id,
+        "owner_user_id": row.owner_user_id,
+        "driver_user_id": row.driver_user_id,
+        "parked": bool(row.parked),
+        "position": row.position or None,
+        "yaw": float(row.yaw or 0.0),
+        "updated_at": row.updated_at.isoformat() if getattr(row, "updated_at", None) else None,
+    }
+
+
+@app.get("/api/vehicles/{vehicle_id}/session", tags=["world"], summary="Get vehicle ownership/driver session")
+def vehicle_session_get(vehicle_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        vid = "personal-cruiser" if vehicle_id != "personal-cruiser" else vehicle_id
+        row = db.query(database.VehicleSessions).filter_by(vehicle_id=vid).first()
+        if row is None:
+            row = database.VehicleSessions(vehicle_id=vid, owner_user_id=auth_user_id, driver_user_id=None, parked=True, position={}, yaw=0.0)
+            db.add(row)
+            db.commit(); db.refresh(row)
+        # personal cruiser is always user-owned
+        if vid == "personal-cruiser" and row.owner_user_id != auth_user_id:
+            row.owner_user_id = auth_user_id
+            row.driver_user_id = None
+            row.parked = True
+            db.commit(); db.refresh(row)
+        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid)}
+    finally:
+        db.close()
+
+
+@app.post("/api/vehicles/{vehicle_id}/session", tags=["world"], summary="Claim/release a vehicle driver session")
+def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        vid = "personal-cruiser"
+        row = db.query(database.VehicleSessions).filter_by(vehicle_id=vid).first()
+        if row is None:
+            row = database.VehicleSessions(vehicle_id=vid, owner_user_id=auth_user_id, driver_user_id=None, parked=True, position={}, yaw=0.0)
+            db.add(row); db.flush()
+        # ownership check for personal cruiser
+        if row.owner_user_id not in (None, auth_user_id):
+            row.owner_user_id = auth_user_id
+            row.driver_user_id = None
+            row.parked = True
+        row.owner_user_id = auth_user_id
+        action = body.action
+        if action == "enter":
+            if row.driver_user_id and row.driver_user_id != auth_user_id:
+                raise HTTPException(status_code=409, detail="Vehicle is already in use")
+            row.driver_user_id = auth_user_id
+            row.parked = False
+        elif action in ("exit", "release"):
+            if row.driver_user_id and row.driver_user_id != auth_user_id:
+                raise HTTPException(status_code=403, detail="Only the active driver can release this vehicle")
+            row.driver_user_id = None
+            row.parked = True
+        elif action == "heartbeat":
+            if row.driver_user_id != auth_user_id:
+                raise HTTPException(status_code=403, detail="Not the active driver")
+            row.parked = False
+        if body.position and len(body.position) == 3:
+            row.position = [float(body.position[0]), float(body.position[1]), float(body.position[2])]
+        if body.yaw is not None:
+            row.yaw = float(body.yaw)
+        db.commit(); db.refresh(row)
+        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid)}
     finally:
         db.close()
 

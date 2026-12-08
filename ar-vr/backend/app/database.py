@@ -367,6 +367,20 @@ class WorldStates(Base):
     vehicle_state = Column(JSON, nullable=False, default=dict)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
+class VehicleSessions(Base):
+    """Active driver/ownership session for a world vehicle."""
+
+    __tablename__ = "vehicle_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    vehicle_id = Column(String(64), nullable=False, unique=True, index=True)
+    owner_user_id = Column(String(255), nullable=False, index=True)
+    driver_user_id = Column(String(255), nullable=True, index=True)
+    parked = Column(Boolean, nullable=False, default=True)
+    position = Column(JSON, nullable=False, default=dict)
+    yaw = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
 
 class DesignCollections(Base):
     """A named, restorable snapshot of one user's personal space."""

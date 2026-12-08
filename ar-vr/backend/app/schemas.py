@@ -231,6 +231,13 @@ class WorldVehicleStateBody(BaseModel):
     speed: float = Field(default=0.0, ge=-30.0, le=30.0, allow_inf_nan=False)
     parked: bool = True
 
+class VehicleSessionBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    vehicle_id: str = Field(default="personal-cruiser", max_length=64)
+    action: Literal["enter", "exit", "heartbeat", "release"] = "enter"
+    position: Optional[list[float]] = Field(default=None, min_length=3, max_length=3)
+    yaw: Optional[float] = Field(default=None, ge=-math.pi * 4, le=math.pi * 4, allow_inf_nan=False)
+
     @field_validator("vehicle_id")
     @classmethod
     def _vehicle_id(cls, value: str) -> str:

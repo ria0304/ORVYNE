@@ -657,15 +657,29 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       persistCruiserState(next)
     }
   }, [persistCruiserState])
+  const claimCruiserSession = useCallback(async (position: [number, number, number], yaw: number) => {
+    try {
+      await api('/api/vehicles/personal-cruiser/session', { method: 'POST', body: JSON.stringify({ vehicle_id: 'personal-cruiser', action: 'enter', position, yaw }) })
+      return true
+    } catch (e) {
+      toast(`Cruiser unavailable: ${errText(e)}`)
+      return false
+    }
+  }, [toast])
+  const releaseCruiserSession = useCallback((position: [number, number, number], yaw: number) => {
+    void api('/api/vehicles/personal-cruiser/session', { method: 'POST', body: JSON.stringify({ vehicle_id: 'personal-cruiser', action: 'exit', position, yaw }) }).catch(() => undefined)
+  }, [])
   const resetCruiser = useCallback(() => {
+    const prev = cruiserStateRef.current
     setRidingCruiser(false)
     setResetCruiserToken(token => token + 1)
     const dock = { vehicle_id: 'personal-cruiser', position: [CRUISER_DOCK_POSITION.x, 0, CRUISER_DOCK_POSITION.z] as [number, number, number], yaw: 0, speed: 0, parked: true }
     cruiserStateRef.current = dock
     setSavedCruiserState({ position: dock.position, yaw: 0, speed: 0 })
     persistCruiserState(dock)
+    releaseCruiserSession(dock.position, dock.yaw)
     toast('Cruiser reset to dock')
-  }, [persistCruiserState, toast])
+  }, [persistCruiserState, releaseCruiserSession, toast])
   useEffect(() => { if (mode === 'walk') recordJourney({ type: 'home-walked' }) }, [mode, recordJourney])
   useEffect(() => { if (mode === 'walk') setHomeDrawerOpen(false) }, [mode])
   useEffect(() => {

@@ -3605,6 +3605,22 @@ NPC_CATALOG = [
             {"hour": 19, "room_id": "studio", "activity": "arranging the display case", "offset": [0.4, 0, -0.6], "dialogue": "I saved a place for your newest creation."},
         ],
     },
+    {
+        "npc_id": "sora", "name": "Sora", "role": "shop_assistant", "color": "#f59e8b",
+        "schedule": [
+            {"hour": 9, "room_id": "living_room", "activity": "preparing the display", "offset": [0.5, 0, 0.3], "dialogue": "Welcome in. I can help you find what you need."},
+            {"hour": 13, "room_id": "hallway", "activity": "guiding visitors", "offset": [-0.4, 0, 0.8], "dialogue": "Looking for something specific? I can point you there."},
+            {"hour": 17, "room_id": "living_room", "activity": "restocking shelves", "offset": [0.7, 0, -0.4], "dialogue": "Fresh arrivals are in. Take your time browsing."},
+        ],
+    },
+    {
+        "npc_id": "theo", "name": "Theo", "role": "visitor", "color": "#8bd3c7",
+        "schedule": [
+            {"hour": 10, "room_id": "courtyard", "activity": "sightseeing", "offset": [0.2, 0, 1.0], "dialogue": "This neighbourhood has a great vibe."},
+            {"hour": 15, "room_id": "garden", "activity": "taking photos", "offset": [-1.0, 0, 0.2], "dialogue": "I had to stop and look around. It's peaceful here."},
+            {"hour": 20, "room_id": "hallway", "activity": "heading out", "offset": [0.1, 0, -0.9], "dialogue": "Thanks for having me around. See you next time."},
+        ],
+    },
 ]
 
 
@@ -4201,7 +4217,15 @@ def npc_interact(npc_id: str, hour: float | None = None, auth_user_id: str = Dep
         current_hour = min(24.0, max(0.0, current_hour))
         entry = _npc_schedule_entry(npc, current_hour)
         weather = world.weather if world else "clear"
-        reply = f"{entry['dialogue']} It is {weather} where I am."
+        role = str(npc.get("role") or "resident")
+        role_hint = {
+            "gardener": "If you need directions, the garden paths and courtyard are safest this hour.",
+            "reader": "If you want a tip, the study and lounge are quiet places to plan your next stop.",
+            "maker": "I can point you to the studio or wardrobe if you're styling a look.",
+            "shop_assistant": "I can help you find goods or point you to the right counter.",
+            "visitor": "I'm just exploring too - the plaza is usually busy and easy to navigate.",
+        }.get(role, "I can help you get oriented around the neighbourhood.")
+        reply = f"{entry['dialogue']} It is {weather} where I am. {role_hint}"
         history = _npc_history(row)
         history.append({
             "reply": reply,
@@ -4216,7 +4240,7 @@ def npc_interact(npc_id: str, hour: float | None = None, auth_user_id: str = Dep
         db.commit()
         _record_activity(auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db)
         return {
-            "success": True, "npc_id": npc_id, "name": npc["name"], "reply": reply,
+            "success": True, "npc_id": npc_id, "name": npc["name"], "role": role, "reply": reply,
             "activity": entry["activity"], "hour": current_hour,
             "interaction_count": row.interaction_count, "history": row.dialogue_history,
         }

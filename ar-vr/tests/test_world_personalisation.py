@@ -97,7 +97,7 @@ def test_npc_schedule_preferences_and_conversation_persist(isolated_client):
     listed = client.get("/api/npcs?hour=10", headers=headers(user))
     assert listed.status_code == 200, listed.text
     npcs = listed.json()["npcs"]
-    assert {npc["npc_id"] for npc in npcs} == {"lumi", "orin", "mia"}
+    assert {"lumi", "orin", "mia"}.issubset({npc["npc_id"] for npc in npcs})
     assert all(npc["enabled"] for npc in npcs)
     assert all(npc["room_id"] and npc["dialogue"] for npc in npcs)
 

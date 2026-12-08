@@ -15,6 +15,7 @@ export interface MallShopProps {
   onRetryWallet?: () => void
   onPreviewProduct?: (product: MallProduct & { selectedColor?: string; selectedSize?: string }) => void
   onPlaceHomeItem?: (product: MallProduct) => void
+  initialProductId?: string | null
 }
 
 const dateLabel = (iso: string | null): string => {
@@ -31,7 +32,7 @@ const ledgerLabel = (type: string): string => {
 const fmt = (n: number) => `${n} cr`
 
 /** Real goods-shop panel: browse catalogue, inspect products, preview supported items, and buy with Orvyne credits. */
-export function MallShop({ storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet, onPreviewProduct, onPlaceHomeItem }: MallShopProps) {
+export function MallShop({ storeId, state, onChange, onCheckout, onClose, walletStatus, walletError, onRetryWallet, onPreviewProduct, onPlaceHomeItem, initialProductId }: MallShopProps) {
   const store = MALL_STORES.find(s => s.id === storeId)
   const products = productsFor(storeId)
   const ref = useRef<HTMLDivElement>(null)
@@ -43,7 +44,7 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
   const [sort, setSort] = useState<'featured' | 'price-asc' | 'price-desc' | 'name'>('featured')
   const [category, setCategory] = useState<string>('all')
   const [onlyAvailable, setOnlyAvailable] = useState(false)
-  const [selectedId, setSelectedId] = useState<string | null>(products[0]?.id ?? null)
+  const [selectedId, setSelectedId] = useState<string | null>(initialProductId ?? products[0]?.id ?? null)
   const [selectedColor, setSelectedColor] = useState<string | null>(null)
   const [selectedSize, setSelectedSize] = useState<string | null>(null)
   const checkoutAttempt = useRef<{ key: string; signature: string } | null>(null)
@@ -77,6 +78,9 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
     return list
   }, [products, query, sort, category, onlyAvailable, state.stock])
 
+  useEffect(() => {
+    if (initialProductId && products.some(p => p.id === initialProductId)) setSelectedId(initialProductId)
+  }, [initialProductId, products])
   useEffect(() => {
     if (!visible.some(p => p.id === selectedId)) setSelectedId(visible[0]?.id ?? products[0]?.id ?? null)
   }, [visible, selectedId, products])

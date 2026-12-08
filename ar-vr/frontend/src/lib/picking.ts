@@ -15,6 +15,7 @@ function tagFor(object: THREE.Object3D | null): Omit<InteractivePick, 'object'> 
     if (data?.furnitureId) return { kind: 'furniture', id: String(data.furnitureId) }
     if (data?.resourceNodeId) return { kind: 'resource', id: String(data.resourceNodeId) }
     if (data?.npcId) return { kind: 'npc', id: String(data.npcId) }
+    if (data?.mallProductId) return { kind: 'mall-product', id: String(data.mallProductId) }
     if (data?.jewellery === true) return { kind: 'jewellery', id: null }
   }
   return null

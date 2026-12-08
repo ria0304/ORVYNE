@@ -1010,11 +1010,13 @@ function normalizeFunction(value: string | null | undefined): string {
 }
 
 /** Esc: pause the world (movement stops) and adjust settings. */
-export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
+export function PauseMenu({ settings, onChange, onResume, onExitWalk, onReturnHome, onResetPosition }: {
   settings: WorldSettings
   onChange: (next: WorldSettings) => void
   onResume: () => void
   onExitWalk: () => void
+  onReturnHome?: () => void
+  onResetPosition?: () => void
 }) {
   const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0.45rem 0', gap: 12 } as const
   const btn = { padding: '0.5rem 1rem', borderRadius: 8, border: '1px solid var(--ory-line-strong)', background: 'rgba(216,185,138,0.28)', color: 'var(--ory-ivory)', cursor: 'pointer' } as const
@@ -1072,6 +1074,8 @@ export function PauseMenu({ settings, onChange, onResume, onExitWalk }: {
 
         <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
           <button style={btn} onClick={onResume}>Resume</button>
+          {onReturnHome && <button style={{ ...btn, background: 'transparent' }} onClick={onReturnHome}>Return home</button>}
+          {onResetPosition && <button style={{ ...btn, background: 'transparent' }} onClick={onResetPosition}>Reset position</button>}
           <button style={{ ...btn, background: 'transparent' }} onClick={onExitWalk}>Exit walk mode</button>
         </div>
       </div>

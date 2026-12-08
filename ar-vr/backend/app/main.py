@@ -436,6 +436,16 @@ async def world_presence(
             if kind == "ping":
                 await websocket.send_json({"type": "pong"})
                 continue
+            if safe_scope.startswith("home:"):
+                host_user_id = safe_scope[5:]
+                if host_user_id != user_id:
+                    db = database.get_db_session()
+                    try:
+                        if _active_home_visit_session(db, host_user_id, user_id) is None:
+                            await websocket.close(code=1008)
+                            return
+                    finally:
+                        db.close()
             if kind == "chat":
                 text = presence.sanitize_chat(message.get("text"))
                 if text is not None:

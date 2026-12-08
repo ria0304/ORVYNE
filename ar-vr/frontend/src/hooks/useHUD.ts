@@ -26,6 +26,42 @@ export interface WorldSettings {
   notifications: boolean
 }
 
+export const DEFAULT_WORLD_SETTINGS: WorldSettings = {
+  showMinimap: true,
+  showCoords: false,
+  sensitivity: 1,
+  audioEnabled: true,
+  masterVolume: 0.7,
+  ambientVolume: 0.35,
+  graphicsQuality: 'high',
+  reducedMotion: false,
+  notifications: true,
+}
+
+export function loadWorldSettings(storage: Pick<Storage, 'getItem'> | null | undefined = typeof localStorage !== 'undefined' ? localStorage : null): WorldSettings {
+  const defaults = {
+    ...DEFAULT_WORLD_SETTINGS,
+    reducedMotion: typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
+  }
+  try {
+    const raw = storage?.getItem('orvyne_settings_v1')
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw) as Partial<WorldSettings>
+    const quality = parsed.graphicsQuality === 'low' || parsed.graphicsQuality === 'balanced' || parsed.graphicsQuality === 'high'
+      ? parsed.graphicsQuality : defaults.graphicsQuality
+    return {
+      ...defaults,
+      ...parsed,
+      graphicsQuality: quality,
+      sensitivity: Math.min(3, Math.max(0.3, Number(parsed.sensitivity ?? defaults.sensitivity))),
+      masterVolume: Math.min(1, Math.max(0, Number(parsed.masterVolume ?? defaults.masterVolume))),
+      ambientVolume: Math.min(1, Math.max(0, Number(parsed.ambientVolume ?? defaults.ambientVolume))),
+    }
+  } catch {
+    return defaults
+  }
+}
+
 interface InventoryState {
   hotbar: InventorySlot[]
   storage: InventorySlot[]
@@ -43,27 +79,7 @@ export function useHUD() {
   const [activeStation, setActiveStation] = useState<StationKind | null>(null)
   const [activeStationId, setActiveStationId] = useState<string | null>(null)
   const [isPaused, setIsPaused] = useState(false)
-  const [settings, setSettings] = useState<WorldSettings>(() => {
-    const defaults: WorldSettings = {
-      showMinimap: true,
-      showCoords: false,
-      sensitivity: 1,
-      audioEnabled: true,
-      masterVolume: 0.7,
-      ambientVolume: 0.35,
-      graphicsQuality: 'high',
-      reducedMotion: typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
-      notifications: true,
-    }
-    try {
-      const raw = localStorage.getItem('orvyne_settings_v1')
-      if (!raw) return defaults
-      const parsed = JSON.parse(raw) as Partial<WorldSettings>
-      return { ...defaults, ...parsed }
-    } catch {
-      return defaults
-    }
-  })
+  const [settings, setSettings] = useState<WorldSettings>(() => loadWorldSettings())
 
   const inventory = items.hotbar
   const storage = items.storage
@@ -170,9 +186,6 @@ export function useHUD() {
     setActiveStation(null)
     setActiveStationId(null)
   }, [])
-  const toggleMinimap = useCallback(() => setSettings(s => ({ ...s, showMinimap: !s.showMinimap })), [])
-  const toggleCoords = useCallback(() => setSettings(s => ({ ...s, showCoords: !s.showCoords })), [])
-
   const updateSettings = useCallback((next: WorldSettings | ((prev: WorldSettings) => WorldSettings)) => {
     setSettings(prev => {
       const value = typeof next === 'function' ? (next as (p: WorldSettings) => WorldSettings)(prev) : next
@@ -180,6 +193,9 @@ export function useHUD() {
       return value
     })
   }, [])
+
+  const toggleMinimap = useCallback(() => updateSettings(s => ({ ...s, showMinimap: !s.showMinimap })), [updateSettings])
+  const toggleCoords = useCallback(() => updateSettings(s => ({ ...s, showCoords: !s.showCoords })), [updateSettings])
 
   return {
     selectedSlot,

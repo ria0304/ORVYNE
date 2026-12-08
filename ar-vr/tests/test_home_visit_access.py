@@ -91,3 +91,56 @@ def test_visitor_cannot_mutate_host_furniture_and_revocation_blocks_access():
 
     denied = client.get('/api/furniture/restore', headers={**_headers(visitor), 'X-Visit-Host-Id': host})
     assert denied.status_code == 403
+
+def test_home_presence_requires_active_session_and_allows_authorized_visitor():
+    client = _client()
+    host = "host-presence"
+    visitor = "visitor-presence"
+    stranger = "stranger-presence"
+    for uid in (host, visitor, stranger):
+        assert client.get('/api/social/me/profile', headers=_headers(uid)).status_code == 200
+
+    # friend + invite policy
+    req = client.post('/api/social/friend-requests', headers=_headers(visitor), json={'user_id': host})
+    rid = req.json()['request_id']
+    assert client.post('/api/social/friend-requests/accept', headers=_headers(host), json={'request_id': rid}).status_code == 200
+    assert client.put('/api/social/me/profile', headers=_headers(host), json={'home_visit_policy': 'invite'}).status_code == 200
+
+    inv = client.post('/api/social/home-invites', headers=_headers(host), json={'invitee_user_id': visitor})
+    inv_id = inv.json()['invite_id']
+    acc = client.post('/api/social/home-invites/accept', headers=_headers(visitor), json={'invite_id': inv_id})
+    session_id = acc.json()['session_id']
+
+    token_host = auth.create_access_token(host)
+    token_visitor = auth.create_access_token(visitor)
+    token_stranger = auth.create_access_token(stranger)
+
+    with client.websocket_connect(f"/api/world/presence?token={token_host}&scope=home:{host}") as ws_host:
+        welcome = ws_host.receive_json()
+        assert welcome['type'] == 'welcome'
+        with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws_visitor:
+            welcome_v = ws_visitor.receive_json()
+            assert welcome_v['type'] == 'welcome'
+            joined = ws_host.receive_json()
+            assert joined['type'] == 'join'
+            ws_visitor.send_text('{"type":"update","position":{"x":1,"y":0,"z":2},"yaw":0.5,"room":"living"}')
+            msg = ws_host.receive_json()
+            assert msg['type'] == 'update'
+            assert msg['player']['position']['x'] == 1.0
+
+        left = ws_host.receive_json()
+        assert left['type'] == 'leave'
+
+    # stranger cannot join
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/api/world/presence?token={token_stranger}&scope=home:{host}") as ws:
+            ws.receive_json()
+
+    # revoke blocks access
+    assert client.post('/api/social/home-visits/revoke', headers=_headers(host), json={'session_id': session_id}).status_code == 200
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws:
+            ws.receive_json()
+

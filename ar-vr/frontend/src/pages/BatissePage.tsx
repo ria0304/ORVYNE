@@ -378,6 +378,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [captureName, setCaptureName] = useState('')
   const [capturesBusy, setCapturesBusy] = useState(false)
   const [capturesError, setCapturesError] = useState<string | null>(null)
+  const [showOnboarding, setShowOnboarding] = useState(() => {
+    try { return localStorage.getItem('orvyne_onboarding_seen_v1') !== '1' } catch { return false }
+  })
   const [pendingCaptureDelete, setPendingCaptureDelete] = useState<string | null>(null)
   const [lunaAuto, setLunaAuto] = useState(true)
 
@@ -718,9 +721,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const latest = socialMessages[socialMessages.length - 1]
     if (!latest || latest.id === lastSocialIdRef.current) return
     lastSocialIdRef.current = latest.id
+    if (!hud.settings.notifications) return
     if (latest.kind === 'chat') setSocialToast(`${latest.displayName}: ${latest.text}`)
     else if (latest.emote) setSocialToast(`${latest.displayName} ${latest.emote}s`)
-  }, [socialMessages])
+  }, [socialMessages, hud.settings.notifications])
   useEffect(() => {
     setLunaWorldZone(mallLevel !== null ? mallZone(mallLevel) : null)
     return () => setLunaWorldZone(null)
@@ -2778,6 +2782,20 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   return (
     <div className="ory-world" data-mode={mode} data-drawer={homeDrawerOpen}>
       <div className="ory-world-stage">
+        {showOnboarding && (
+          <div role="dialog" aria-modal="false" aria-label="Welcome to ORVYNE" style={{ position:'absolute', top:12, left:12, right:420, maxWidth:560, zIndex:30, padding:'14px 16px', borderRadius:14, background:'rgba(12,14,18,0.88)', border:'1px solid rgba(216,185,138,0.35)', color:'var(--ory-ivory)', backdropFilter:'blur(10px)' }}>
+            <div style={{ display:'flex', justifyContent:'space-between', gap:12, alignItems:'flex-start' }}>
+              <div>
+                <p style={{ margin:0, fontSize:11, letterSpacing:'0.12em', textTransform:'uppercase', color:'var(--ory-gold)' }}>Welcome to ORVYNE</p>
+                <p style={{ margin:'6px 0 8px', fontSize:'0.9rem', lineHeight:1.5 }}>Your neighbourhood is ready. Walk your home, visit the mall, and customise everything at your pace.</p>
+                <div style={{ fontSize:'0.75rem', color:'var(--ory-muted)', lineHeight:1.6 }}>
+                  Click the world to look around · WASD move · E interact · I inventory · L Luna · O world · Esc pause/settings.
+                </div>
+              </div>
+              <button type="button" className="ory-btn ory-btn--ghost" style={{ whiteSpace:'nowrap' }} onClick={() => { try { localStorage.setItem('orvyne_onboarding_seen_v1','1') } catch {}; setShowOnboarding(false) }}>Got it</button>
+            </div>
+          </div>
+        )}
         <div className="ory-world-status" role="group" aria-label="World status">
           Scene: {sceneType.replace('_', ' ')} · {rooms.length} rooms ·{' '}
           <span role="status" aria-label="Furniture count">{userFurnitureCount} placed by you</span>
@@ -3188,6 +3206,27 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 settings={hud.settings}
                 onChange={hud.setSettings}
                 onResume={hud.resume}
+                onReturnHome={() => {
+                  const spawn = (rooms[0]?.center ? { x: rooms[0].center.x, z: rooms[0].center.z } : { x: 0, z: 0 })
+                  playerRef.current.position.set(spawn.x, 0, spawn.z)
+                  playerRef.current.velocityY = 0
+                  playerRef.current.yaw = 0
+                  playerRef.current.pitch = 0
+                  if (ridingCruiser) {
+                    setRidingCruiser(false)
+                    setResetCruiserToken((t: number) => t + 1)
+                  }
+                  hud.resume()
+                  toast('Returned home')
+                }}
+                onResetPosition={() => {
+                  playerRef.current.position.set(0, 0, 0)
+                  playerRef.current.velocityY = 0
+                  playerRef.current.yaw = 0
+                  playerRef.current.pitch = 0
+                  hud.resume()
+                  toast('Position reset')
+                }}
                 onExitWalk={() => { hud.closeStation(); hud.resume(); setMode('orbit') }}
               />
             )}

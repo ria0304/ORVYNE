@@ -9,6 +9,7 @@ import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
+import { avatarBodyKey } from '../lib/avatarIdentity'
 import type { PresencePlayer } from '../lib/presence'
 import { createNpcLayer, type NpcLayer, type NpcNavigationSnapshot, type NpcPresence } from '../lib/npcs'
 import type { AvatarProps } from './AvatarCustomisation'
@@ -1422,6 +1423,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   return (
     <div
       className={props.fill ? 'ory-viewer-fill' : undefined}
+      data-avatar-body={props.avatar ? avatarBodyKey(props.avatar) : undefined}
       style={{ position: 'relative', height: props.fill ? '100%' : undefined }}
     >
       <div

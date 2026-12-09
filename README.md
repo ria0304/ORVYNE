@@ -20,7 +20,27 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 ## Table of contents
 
-[What ORVYNE includes](#what-orvyne-includes) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Repository layout](#repository-layout) · [Quick start](#quick-start-local) · [Port map](#port-map) · [Configuration](#configuration) · [Tests](#tests) · [CI/CD](#cicd) · [Persistence](#persistence-and-local-data) · [Known limitations](#known-limitations) · [Roadmap](#roadmap) · [License](#license)
+1. [What ORVYNE includes](#what-orvyne-includes)
+2. [Architecture](#architecture)
+3. [Current capabilities](#current-capabilities)
+4. [Repository layout](#repository-layout)
+5. [Quick start (local)](#quick-start-local)
+   - [Prerequisites](#prerequisites)
+   - [Option A — managed dev script (recommended)](#option-a--managed-dev-script-recommended)
+   - [Option B — run services manually](#option-b--run-services-manually)
+   - [Option C — Docker Compose](#option-c--docker-compose-gateway--frontend--postgres)
+6. [Port map](#port-map)
+7. [Configuration](#configuration)
+8. [Tests](#tests)
+9. [CI/CD](#cicd) — 🚧 *in progress*
+   - [Continuous integration](#continuous-integration---live) — ✅ live
+   - [Continuous deployment](#continuous-deployment---not-yet-implemented) — 🔜 planned
+10. [Persistence and local data](#persistence-and-local-data)
+11. [Known limitations](#known-limitations)
+12. [Roadmap](#roadmap)
+13. [License](#license)
+
+---
 
 ## What ORVYNE includes
 
@@ -30,6 +50,8 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 - **VELARIS** (`Velaris-From-Inspiration-to-Jewellery-Design-main/`) — jewellery design/trends and GLB mesh generation.
 - **Luna Stylist** (`luna-stylist-main/`) — standalone Luna project (optional; gateway Luna chat uses WYA's Luna router).
 - **ar-vr** (`ar-vr/`) — FastAPI gateway, coordination DB, React/Three.js frontend, tests, and local dev scripts.
+
+---
 
 ## Architecture
 
@@ -48,6 +70,8 @@ Design principles:
 - **One user boundary.** ORVYNE JWT identity scopes gateway state; downstream credentials are linked/coordinated through the gateway.
 - **Honest integration.** Downstream failures are surfaced as errors; missing previews/meshes are not faked.
 
+---
+
 ## Current capabilities
 
 - ORVYNE account register/login/session restore/logout and per-service health reporting.
@@ -59,6 +83,8 @@ Design principles:
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
+
+---
 
 ## Repository layout
 
@@ -72,6 +98,8 @@ ORVYNE/
 ├── luna-stylist-main/                             # standalone Luna project
 └── .github/workflows/ci.yml                       # CI (CD in progress)
 ```
+
+---
 
 ## Quick start (local)
 
@@ -149,6 +177,8 @@ docker compose up --build
 
 This starts Postgres, the gateway, and the frontend container. BATISSE/WYA/TryOn/VELARIS are still external services by default (`host.docker.internal` URLs can be overridden via env).
 
+---
+
 ## Port map
 
 | Service | Default port | Notes |
@@ -160,6 +190,8 @@ This starts Postgres, the gateway, and the frontend container. BATISSE/WYA/TryOn
 | TryOn | 9003 | try-on previews |
 | VELARIS | 9004 | jewellery design/mesh |
 | Luna standalone | 8002 | optional, not required by gateway |
+
+---
 
 ## Configuration
 
@@ -183,6 +215,8 @@ Notes:
 - `DATABASE_URL` is relative to the gateway launch directory unless absolute.
 - Frontend uses `VITE_API_URL` when the gateway is not at `http://127.0.0.1:8001`.
 
+---
+
 ## Tests
 
 Gateway (from `ar-vr/`):
@@ -204,6 +238,8 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 ```bash
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
+
+---
 
 ## CI/CD
 
@@ -252,11 +288,15 @@ Planned CD work:
 4. Staging deploy on merge, production deploy on tagged release, with required approval.
 5. Pin secrets (`INTEGRATION_JWT_SECRET`, DB credentials) in GitHub Environments; never in the repo.
 
+---
+
 ## Persistence and local data
 
 - `ar-vr` uses a coordination SQLite DB (`arvr_integration.db` by default) for users, links, navigation, furniture, inventory, looks, world/avatar/NPC state, and related metadata.
 - Downstream projects keep their own databases/storage.
 - SQLite files are local runtime data. Do not delete them as "build output" unless you intentionally want a reset.
+
+---
 
 ## Known limitations
 
@@ -267,6 +307,8 @@ Planned CD work:
 - **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry.
 - **No real-time multiplayer.** NPCs are scheduled simulations.
 
+---
+
 ## Roadmap
 
 1. Finish CD: image publishing, E2E in CI, staging/production deploys (see [CI/CD](#cicd)).
@@ -275,6 +317,8 @@ Planned CD work:
 4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
 5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
 6. Evaluate opt-in shared presence/multiplayer with privacy controls.
+
+---
 
 ## License
 

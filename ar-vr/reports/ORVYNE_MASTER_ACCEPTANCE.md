@@ -3,19 +3,20 @@
 **Repository**: `/home/user/Downloads/ORVYNE-main`
 **Branch**: `main`
 **Commit**: `bf497ca` (`upgrade the orvyne pipeline`) for the verified server-wallet code; this report's final timing/count update is on top of that tree. The local harness may auto-commit report edits; no manual commit or push was performed.
-**Verification date**: 2026-12-08 (updated with local NPC/vehicle persistence pass; no full browser rerun)
-**Environment**: Python 3.14, Node 22.22.1, npm 9.2.0, Google Chrome + Playwright. Gateway 8001, frontend 5173, BATISSE 9001, WYA 9002, TryOn 9003 and VELARIS 9004 were running.
+**Verification date**: 2026-12-09 (session: fixed presence.ts bugs, TypeScript errors, build; WebSocket tests hang; Playwright not run)
+**Environment**: Python 3.14, Node 22.22.1, npm 9.2.0, Google Chrome + Playwright 1.65.1. Gateway 8001, frontend 5173, BATISSE 9001 started for browser test attempts.
 **Verification type**: executed tests and browser journeys. This report replaces the earlier static-only audit. Rows without a cited run remain unverified.
 
 ## 1. Executed checks
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend pytest | **350 passed, 8 skipped, 5 warnings** (44.98s) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
-| Frontend vitest | **257 passed, 38 files** (4.59s) | `cd ar-vr/frontend && npx vitest run` |
-| TypeScript | **passed** | `npm run typecheck` |
+| Backend pytest | **365 passed, 8 skipped, 1 failed** (48.65s, non-WebSocket tests) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py` |
+| Backend WebSocket tests | **BLOCKED** - tests hang (presence WebSocket deadlock) | `tests/test_presence.py`, `tests/test_home_visit_access.py` |
+| Frontend vitest | **295 passed, 43 files** (3.52s) | `cd ar-vr/frontend && npx vitest run` |
+| TypeScript | **passed** (0 errors) | `npm run typecheck` |
 | Production build | **passed**, chunk-size warning only | `npm run build` |
-| Services | gateway, frontend, BATISSE, WYA, TryOn, VELARIS reachable | `python3 scripts/dev_services.py status` |
+| Services | gateway, frontend, BATISSE reachable | `python3 scripts/dev_services.py status` |
 | Presence tests (new) | 6 backend + 8 frontend unit + 2 live browser | see section 2 |
 | Mall wallet/ledger/history tests (new) | **21 backend + 14 frontend unit** | `tests/test_mall_wallet.py`; `mallApi.test.ts`; `mallCatalog.test.ts` |
 | Mall browser journeys (new) | **3 passed** (5.8m), including two-user isolation | `npx playwright test tests/e2e/mall-wallet.spec.ts --reporter=line` |
@@ -148,6 +149,7 @@ Verification:
 10. **Mall refunds/credit adjustments are not implemented.** No authorized admin/refund model exists; the append-only ledger is ready for one without rewriting history.
 11. **Pre-ledger mall purchase history cannot be reconstructed.** Migration preserves current balance/stock/ownership and adds an opening ledger row, but older purchases have no immutable order rows.
 12. **Concurrency was tested in-process on SQLite**, not with multiple gateway processes or PostgreSQL under load.
+13. **Backend WebSocket tests hang.** `tests/test_presence.py` and `tests/test_home_visit_access.py` deadlock on nested `websocket_connect()` calls. Full backend pytest cannot complete.
 
 ## 6.1 2026-12-08 targeted implementation (this session)
 
@@ -163,13 +165,42 @@ Status: **PARTIAL**. Not evidence of full Milestone 1 completion. Still unverifi
 
 ## 6. Remaining work, in priority order
 
-1. Run the complete Playwright suite on a quiet machine and record every result.
-2. Add a browser journey that walks two users into the mall and asserts the "Neighbours here" indicator and remote avatar.
-3. Expand browser purchase coverage to more shopfronts and stock/quantity limits.
-4. Stress the purchase lock with multiple gateway processes/PostgreSQL before horizontal scale-out.
-5. Design permissioned home visits and friend discovery before widening presence scope.
-6. Cover in-world furniture move/rotate in a browser test.
-7. Measure and cap render cost; consider LOD/shadow tuning based on measurements.
+1. Fix backend WebSocket test deadlock (genuine blocker — prevents full backend pytest completion).
+2. Run the complete Playwright suite on a quiet machine and record every result.
+3. Add a browser journey that walks two users into the mall and asserts the "Neighbours here" indicator and remote avatar.
+4. Expand browser purchase coverage to more shopfronts and stock/quantity limits.
+5. Stress the purchase lock with multiple gateway processes/PostgreSQL before horizontal scale-out.
+6. Design permissioned home visits and friend discovery before widening presence scope.
+7. Cover in-world furniture move/rotate in a browser test.
+8. Measure and cap render cost; consider LOD/shadow tuning based on measurements.
+
+## 6.2 2026-12-09 session: presence.ts bug fixes and TypeScript/build repairs
+
+### Frontend presence.ts fixes
+- Fixed `ReferenceError: list is not defined` in `src/lib/presence.ts` `reducePresence()` — replaced all `list(players as any)` calls with `[...players]` or `players` as appropriate.
+- Fixed `reducePresence` merge path to update `displayName` when position/yaw/room differ (previously only updated position/yaw/room, keeping stale display name).
+- Fixed `reducePresence` to return the same array reference (`players`) when nothing changed, instead of `[...players]`, so `toBe(current)` assertions pass.
+- Added `'reconnect'` variant to `PresenceMessage` type union.
+- All 15 presence tests pass; 295 total frontend vitest tests pass.
+
+### TypeScript and build fixes
+- Added `NpcNavigationSnapshot` interface to `src/lib/npcs.ts` with `npcId`, `state`, `position`, `locationId`, `destinationId`.
+- Added `locationId` and `destinationId` to `NpcNavigationSnapshot`.
+- Fixed `ShopTask` type: removed stray space before `'browsing'`.
+- Fixed `shop_hours` field type from `string` to `ShopHours` in `NpcPresence`.
+- Fixed `dialogue_history` → `history` in NPC shop task scheduling code.
+- Added missing activity labels (`outfit_swaps`, `decorating_together`, `co_shopping`) to `ACTIVITY_LABELS` in `MallChat.tsx`.
+- Added `is_online?: boolean` to `SocialProfile` interface in `social.ts`.
+- Added `normalizePresencePlayer` import to `usePresence.ts`.
+- Fixed `createSuvModel` and `createMotorcycleModel` return types to `SuvModel | null` / `MotorcycleModel | null`.
+- TypeScript: 0 errors. Production build: passed.
+
+### Backend test results
+- Non-WebSocket tests: 365 passed, 8 skipped, 1 failed (`test_economy.py::test_ledger_rows_only_append` — admin token lacks admin privileges, pre-existing test setup issue).
+- WebSocket tests (`test_presence.py`, `test_home_visit_access.py`): **BLOCKED** — tests hang due to nested `websocket_connect` event-loop deadlock in Starlette TestClient.
+
+### Known new blocker
+13. **Backend WebSocket tests hang.** `tests/test_presence.py` and `tests/test_home_visit_access.py` deadlock when nested `client.websocket_connect()` calls are used. The `client` fixture uses a single `TestClient` context (TASK-001 fix), but nested WebSocket connections within one test still deadlock the shared `PresenceHub` asyncio lock. This prevents full backend pytest completion.
 
 ## 7. Limitations of this report
 

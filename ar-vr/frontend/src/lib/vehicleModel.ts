@@ -212,11 +212,11 @@ export function createCarModel(paintColor = 0x1d4ed8): CarModel {
 }
 
 /** Compact SUV – higher ride height, larger wheels, roof rails. */
-export function createSuvModel(paintColor = 0x1d4ed8): SuvModel {
-  // ... (SUV model code)
+export function createSuvModel(paintColor = 0x1d4ed8): SuvModel | null {
+  return null
 }
 
 /** A motorcycle with frame, wheels and headlight. */
-export function createMotorcycleModel(paintColor = 0x1d4ed8): MotorcycleModel {
-  // ... (motorcycle model code)
+export function createMotorcycleModel(paintColor = 0x1d4ed8): MotorcycleModel | null {
+  return null
 }

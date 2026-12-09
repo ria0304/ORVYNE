@@ -30,6 +30,9 @@ const ACTIVITY_LABELS: Record<PresenceActivityKind, string> = {
   dance_circle: 'Dance circle',
   fountain_photo: 'Fountain photo',
   high_five: 'High five',
+  outfit_swaps: 'Outfit swaps',
+  decorating_together: 'Decorating together',
+  co_shopping: 'Co-shopping',
 }
 
 const buttonStyle = {

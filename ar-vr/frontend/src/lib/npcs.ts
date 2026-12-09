@@ -29,7 +29,7 @@ export interface NpcPresence {
   /** Shop-specific: current task within the shop (restocking, serving, idle, break). */
   shop_task?: string
   /** Shop-specific: hours when this NPC is active (24h format, e.g. "09-17"). */
-  shop_hours?: string
+  shop_hours?: ShopHours
   /** Shop-specific: role within the shop (shopkeeper, cashier, browser, etc.). */
   shop_role?: ShopStaffRole | ShopperRole
 }
@@ -44,12 +44,20 @@ export interface NpcSpawnContext {
 
 export type NpcNavigationState = 'moving' | 'idle' | 'blocked' | 'unreachable'
 
+export interface NpcNavigationSnapshot {
+  npcId: string
+  state: NpcNavigationState
+  position: [number, number, number]
+  locationId: string | null
+  destinationId: string | null
+}
+
 /** Shop staff roles and their associated tasks. */
 export type ShopStaffRole = 'shopkeeper' | 'cashier' | 'stocker' | 'display_attendant' | 'cleaner'
 export type ShopperRole = 'browser' | 'shopper' | 'window_shopper'
 
 /** Shop task states for staff and shoppers. */
-export type ShopTask = 'working' | 'restocking' | 'on_break' | 'idle' | ' browsing'
+export type ShopTask = 'working' | 'restocking' | 'on_break' | 'idle' | 'browsing'
 
 /** Shop opening hours schedule (24h format). */
 export interface ShopHours {
@@ -845,8 +853,8 @@ export function createNpcLayer(
             entry.badgeMaterial.color.set(taskColors[task] || '#6fbf73')
             entry.badgeMaterial.emissive.set(taskColors[task] || '#6fbf73')
           }
-          if (dialogue && entry.presence.dialogue_history.length < 50) {
-            entry.presence.dialogue_history.push({ reply: dialogue, hour: nowHour, at: 'shop' })
+          if (dialogue && (entry.presence.history ?? []).length < 50) {
+            ;(entry.presence.history ??= []).push({ reply: dialogue, hour: nowHour, at: 'shop' })
           }
         }
       }

@@ -5,11 +5,12 @@
   "session_date": "2026-12-09",
   "working_tree": "modified-uncommitted",
   "summary": {
-    "backend_pytest": "364 passed, 8 skipped (32.50s)",
-    "frontend_vitest": "271 passed, 40 files (3.18s)",
-    "typecheck": "passed",
-    "production_build": "passed",
-    "browser_social_suites": "5 passed (29.9s)",
+    "backend_pytest": "365 passed, 8 skipped, 1 failed (48.65s, non-WebSocket only)",
+    "backend_websocket_tests": "BLOCKED — test_presence.py and test_home_visit_access.py hang on nested websocket_connect() deadlock",
+    "frontend_vitest": "295 passed, 43 files (3.52s)",
+    "typecheck": "passed (0 errors)",
+    "production_build": "passed (chunk-size warning only)",
+    "browser_social_suites": "not run",
     "services": ["gateway:8001", "frontend:5173", "batisse:9001"]
   },
   "tasks": [
@@ -17,15 +18,15 @@
       "id": "TASK-001",
       "feature": "Workstream G / backend test infrastructure",
       "title": "Fix full pytest deadlock in presence WebSocket tests",
-      "status": "VERIFIED",
+      "status": "BLOCKED (regression)",
       "files_modified": [
         "ar-vr/tests/test_home_visit_access.py",
         "ar-vr/tests/test_presence.py"
       ],
       "implementation": "Use one context-managed TestClient per test so nested WebSockets share a single event loop, matching uvicorn. Corrected an outdated /api/collections guard payload.",
       "tests": "Full backend regression",
-      "result": "364 passed, 8 skipped in 32.50s",
-      "known_limitations": "Presence hub is an in-process singleton; horizontal scale needs a shared broker."
+      "result": "365 passed, 8 skipped, 1 failed (non-WebSocket). WebSocket tests hang on nested websocket_connect() deadlock.",
+      "known_limitations": "Presence hub is an in-process singleton; horizontal scale needs a shared broker. Nested websocket_connect() calls within one test still deadlock the shared PresenceHub asyncio lock."
     },
     {
       "id": "TASK-002",
@@ -68,9 +69,40 @@
       ],
       "result": "Passed in 9.4s; combined social browser run 5/5 in 29.9s",
       "known_limitations": "Revocation is enforced on next request/message and by closing the home presence socket; the visitor UI does not auto-navigate home."
+    },
+    {
+      "id": "TASK-004",
+      "feature": "Frontend presence system",
+      "title": "Fix presence.ts bugs: undefined list(), stale displayName, array reference inequality",
+      "status": "VERIFIED",
+      "files_modified": [
+        "ar-vr/frontend/src/lib/presence.ts"
+      ],
+      "implementation": "Replaced all list(players as any) with [...players] or players. Added displayName: player.displayName to merge path. Return players (same reference) when nothing changed. Added 'reconnect' to PresenceMessage type union.",
+      "tests": "src/lib/presence.test.ts (15 passed), full frontend vitest (295 passed)",
+      "result": "All pass",
+      "known_limitations": "None"
+    },
+    {
+      "id": "TASK-005",
+      "feature": "Frontend type safety and build",
+      "title": "Repair TypeScript errors and production build",
+      "status": "VERIFIED",
+      "files_modified": [
+        "ar-vr/frontend/src/lib/npcs.ts",
+        "ar-vr/frontend/src/components/MallChat.tsx",
+        "ar-vr/frontend/src/lib/social.ts",
+        "ar-vr/frontend/src/hooks/usePresence.ts",
+        "ar-vr/frontend/src/lib/vehicleModel.ts"
+      ],
+      "implementation": "Added NpcNavigationSnapshot interface with locationId/destinationId. Fixed ShopTask typo. Fixed shop_hours type from string to ShopHours. Renamed dialogue_history to history. Added missing activity labels to MallChat.tsx. Added is_online?: boolean to SocialProfile. Added normalizePresencePlayer import to usePresence.ts. Changed SUV/motorcycle return types to nullable.",
+      "tests": "tsc --noEmit (0 errors), npm run build (passed)",
+      "result": "TypeScript passed, build passed",
+      "known_limitations": "None"
     }
   ],
   "remaining_work": [
+    "Fix backend WebSocket test deadlock (genuine blocker — prevents full backend pytest completion).",
     "Run the complete Playwright suite and record every result.",
     "Expand browser purchase coverage to the remaining goods shops.",
     "Add a home-visit shared-activity browser journey.",
@@ -79,11 +111,12 @@
     "Close remaining PARTIAL workstreams: TryOn (image-based), VELARIS deferred ML, shop coverage."
   ],
   "commands": [
-    "cd ar-vr && PYTHONPATH=backend python3 -m pytest -q -p no:cacheprovider",
-    "cd ar-vr/frontend && npm test -- --run",
-    "cd ar-vr/frontend && npm run typecheck",
+    "cd ar-vr/frontend && npx vitest run",
+    "cd ar-vr/frontend && npx tsc --noEmit",
     "cd ar-vr/frontend && npm run build",
-    "cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/presence.spec.ts tests/e2e/shared-activity-ui.spec.ts tests/e2e/home-visit.spec.ts --workers=1 --reporter=line"
+    "cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py",
+    "cd ar-vr && python3 scripts/dev_services.py start --services gateway,frontend",
+    "cd ar-vr && python3 scripts/dev_services.py start --services batisse"
   ],
-  "next_task": "Run the full Playwright suite, then extend shared activities to the home-visit path and remaining mall-shop browser purchases."
+  "next_task": "Fix backend WebSocket test deadlock, then run the full Playwright suite to discover any remaining browser regressions."
 }

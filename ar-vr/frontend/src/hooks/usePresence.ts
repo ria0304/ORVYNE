@@ -4,6 +4,7 @@ import { BASE_URL, getToken } from '../lib/api'
 import {
   appendPresenceSocial,
   describeActivityError,
+  normalizePresencePlayer,
   normalizePresenceSocial,
   presenceWebSocketUrl,
   reducePresence,

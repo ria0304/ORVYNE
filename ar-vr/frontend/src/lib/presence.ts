@@ -57,6 +57,7 @@ export type PresenceMessage =
   | { type: 'emote'; user_id?: unknown; display_name?: unknown; emote?: unknown; at?: unknown }
   | { type: 'activity'; event?: unknown; activity?: unknown }
   | { type: 'activity_error'; action?: unknown; error?: unknown }
+  | { type: 'reconnect'; player?: unknown }
 
 const AVATAR_TYPES: readonly PresenceAvatarType[] = ['human', 'elf', 'cat', 'dog']
 const MAX_DISPLAY_NAME = 48
@@ -209,10 +210,10 @@ export function describeActivityError(raw: unknown): string {
 
 /** Apply one server message to the remote-player list without mutating it. */
 export function reducePresence(
-  players: readonly PresencePlayer[],
+  players: PresencePlayer[],
   message: PresenceMessage,
 ): PresencePlayer[] {
-  if (!message || typeof message !== 'object') return list(players as any)
+  if (!message || typeof message !== 'object') return players
   const mtype = message.type
   if (mtype === 'welcome') {
     const raw = message.players
@@ -291,7 +292,7 @@ export function reducePresence(
     }
     return players
   }
-  return list(players as any)
+  return players
 }
 
 export function normalizePresenceSocial(raw: unknown): PresenceSocialMessage | null {

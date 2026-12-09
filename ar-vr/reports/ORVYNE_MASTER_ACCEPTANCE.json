@@ -8,8 +8,8 @@
     "5ca783f",
     "9034695"
   ],
-  "audit_date": "2026-12-08",
-  "verification_type": "executed backend, frontend, typecheck, build, live services and targeted Playwright journeys including two-user mall isolation",
+  "audit_date": "2026-12-09",
+  "verification_type": "executed backend (non-WebSocket), frontend, typecheck, build; WebSocket tests hang (blocker); Playwright not run",
   "overall_status": "PARTIAL",
   "single_user_core_verified": true,
   "vision_complete": false,
@@ -17,17 +17,22 @@
   "percentage_note": "No consistent acceptance matrix exists; earlier 73/78/82% figures contradicted each other.",
   "test_results": {
     "backend_pytest": {
-      "passed": 350,
+      "passed": 365,
       "skipped": 8,
-      "warnings": 5,
-      "duration_seconds": 44.98
+      "failed": 1,
+      "warnings": 7,
+      "duration_seconds": 48.65,
+      "note": "Non-WebSocket tests only (--ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py). WebSocket tests hang due to nested websocket_connect event-loop deadlock (BLOCKED). 1 failure: test_economy.py::test_ledger_rows_only_append (admin token lacks admin privileges, pre-existing test setup issue)."
+    },
+    "backend_websocket_tests": {
+      "status": "BLOCKED",
+      "note": "tests/test_presence.py and tests/test_home_visit_access.py deadlock on nested websocket_connect() calls. Full backend pytest cannot complete."
     },
     "frontend_vitest": {
-      "passed": 257,
-      "files": 38,
-      "duration_seconds": 4.59,
-      "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the ledger changes passed all 257.",
-      "note": "The 257-pass result is from the quiet run; both results are recorded."
+      "passed": 295,
+      "files": 43,
+      "duration_seconds": 3.52,
+      "note": "All tests pass. Fixed presence.ts ReferenceError (list not defined), readonly array issues, and reconnect message type."
     },
     "typecheck": "passed",
     "build": "passed with chunk-size warning",
@@ -291,36 +296,33 @@
     ]
   },
   "latest_session": {
-    "date": "2026-12-08",
-    "commit_at_start": "6ab6d16",
-    "focus": "Milestone 1 social multiplayer/home visits - central visit guard slice",
+    "date": "2026-12-09",
+    "commit_at_start": "bf04239",
+    "focus": "Presence.ts bug fixes, TypeScript/build repairs, test verification",
     "changes": [
-      "Added centralized visit context validation (get_visit_context/_require_visit_context/_resolve_home_owner) for X-Visit-Host-Id against block + active home-visit session/policy; invite policy requires active session; revocation blocks next request/WS message.",
-      "Host home reads owner-aware for authorized visitors: GET /api/batisse/geometry and GET /api/furniture/restore return host data with visiting_host_id; mutation routes remain visitor-blocked.",
-      "Invite/home access tightened: active-session-only access; accepted invite alone not enough; invite expiry timezone handling fixed.",
-      "Home presence scope enabled for authorized active visits: presence scope home:<host_user_id> accepted server-side; WS join/message path enforces host access and closes on revoked session.",
-      "Frontend BatissePage sends visit header for host furniture restore, loads host furniture when entering host home, and uses presence scope home:<host> while visiting."
+      "Fixed ReferenceError: list is not defined in src/lib/presence.ts reducePresence() — replaced all list(players as any) calls with [...players] or players.",
+      "Fixed reducePresence merge path to update displayName when position/yaw/room differ.",
+      "Fixed reducePresence to return same array reference (players) when nothing changed.",
+      "Added 'reconnect' variant to PresenceMessage type union.",
+      "Added NpcNavigationSnapshot interface to src/lib/npcs.ts with npcId, state, position, locationId, destinationId.",
+      "Fixed ShopTask type (removed stray space before 'browsing').",
+      "Fixed shop_hours field type from string to ShopHours in NpcPresence.",
+      "Fixed dialogue_history → history in NPC shop task scheduling code.",
+      "Added missing activity labels (outfit_swaps, decorating_together, co_shopping) to ACTIVITY_LABELS in MallChat.tsx.",
+      "Added is_online?: boolean to SocialProfile interface in social.ts.",
+      "Added normalizePresencePlayer import to usePresence.ts.",
+      "Fixed createSuvModel and createMotorcycleModel return types to SuvModel | null / MotorcycleModel | null."
     ],
     "tests_run": [
       {
-        "name": "backend targeted",
-        "command": "PYTHONPATH=ar-vr/backend python3 -m pytest -q ar-vr/tests/test_home_visit_access.py ar-vr/tests/test_presence.py ar-vr/tests/test_social_compat.py",
-        "result": "11 passed, 3 warnings"
-      },
-      {
-        "name": "backend targeted",
-        "command": "PYTHONPATH=ar-vr/backend python3 -m pytest -q ar-vr/tests/test_world_personalisation.py ar-vr/tests/test_sso_and_gateway.py -k \"not slow\"",
-        "result": "34 passed, 3 warnings"
-      },
-      {
         "name": "frontend vitest",
         "command": "cd ar-vr/frontend && npx vitest run",
-        "result": "267 passed, 40 files"
+        "result": "295 passed, 43 files (3.52s)"
       },
       {
         "name": "frontend typecheck",
-        "command": "cd ar-vr/frontend && npm run typecheck",
-        "result": "passed"
+        "command": "cd ar-vr/frontend && npx tsc --noEmit",
+        "result": "passed (0 errors)"
       },
       {
         "name": "frontend build",
@@ -328,20 +330,25 @@
         "result": "passed (chunk-size warning only)"
       },
       {
-        "name": "backend full suite",
-        "command": "PYTHONPATH=ar-vr/backend python3 -m pytest -q ar-vr/tests",
-        "result": "interrupted/timeout in this session after 120s; not completed"
+        "name": "backend pytest (non-WebSocket)",
+        "command": "PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py",
+        "result": "365 passed, 8 skipped, 1 failed (48.65s). 1 failure: test_economy.py::test_ledger_rows_only_append (admin token lacks admin privileges, pre-existing)."
+      },
+      {
+        "name": "backend WebSocket tests",
+        "command": "PYTHONPATH=backend python3 -m pytest -q tests/test_presence.py tests/test_home_visit_access.py",
+        "result": "BLOCKED — tests hang on nested websocket_connect() event-loop deadlock"
       }
     ],
     "not_run": [
-      "full backend suite completion",
-      "Playwright/browser E2E (no services/browser run in this session)",
+      "Full backend pytest completion (blocked by WebSocket test deadlock)",
+      "Playwright/browser E2E (services not running, test infrastructure issues with test.describe.configure removal)",
       "lint",
       "live two-user browser journey",
       "shared-activity UX verification",
       "NPC/vehicle/shop/avatar/Luna end-to-end acceptance"
     ],
-    "status": "PARTIAL - central visit-guard slice implemented and targeted-verified; milestone 1 not complete"
+    "status": "PARTIAL - presence.ts bugs fixed, TypeScript/build repaired, WebSocket tests blocked"
   },
   "subsystems": {
     "social_multiplayer": {

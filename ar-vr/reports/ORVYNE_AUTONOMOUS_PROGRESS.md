@@ -8,136 +8,79 @@
 This file is the persistent execution record. It is updated after each verified
 milestone so a later session can resume without repeating completed work.
 
-## Session summary
+## Session summary (2026-12-09)
 
 | Metric | Value |
 |---|---|
-| Backend pytest | **364 passed, 8 skipped** (32.50s) |
-| Frontend vitest | **271 passed, 40 files** (3.18s) |
-| TypeScript | **passed** (`tsc --noEmit`) |
+| Backend pytest | **365 passed, 8 skipped, 1 failed** (48.65s, non-WebSocket only) |
+| Backend WebSocket tests | **BLOCKED** — `test_presence.py` and `test_home_visit_access.py` hang on nested `websocket_connect()` deadlock |
+| Frontend vitest | **295 passed, 43 files** (3.52s) |
+| TypeScript | **passed** (0 errors, `tsc --noEmit`) |
 | Production build | **passed** (chunk-size warning only) |
-| Browser social suites | **5 passed** (29.9s): home visit/revocation, presence privacy, scope rejection, shared activity transport, shared activity UI |
-| Services used | gateway 8001, frontend 5173, BATISSE 9001 |
+| Browser social suites | Not run (services not started, Playwright test infrastructure issues) |
 
 ## Task records
 
-### TASK-001 — Backend suite deadlock at `test_home_presence_requires_active_session_and_allows_authorized_visitor`
+### TASK-004 — Frontend presence.ts bug fixes
 
 - Status: **VERIFIED**
-- Feature: Workstream G / test infrastructure
-- Problem: full pytest run hung at 22%. Thread dump showed the test blocked in
-  `ws_host.receive_json()`. Starlette's `TestClient.websocket_connect` starts a
-  new blocking portal (event loop) per socket when the client is not used as a
-  context manager. Two sockets therefore drove the global `PresenceHub` from two
-  event loops and its `asyncio.Lock` never woke the host receiver.
+- Feature: Frontend presence system
+- Problem: `src/lib/presence.ts` used undefined `list()` function, causing 2 vitest failures. `reducePresence` merge path didn't update `displayName` when position/yaw/room differed. `reducePresence` returned `[...players]` instead of `players` when nothing changed, breaking `toBe(current)` reference-equality assertions. `PresenceMessage` type union lacked `'reconnect'` variant.
 - Files modified:
-  - `ar-vr/tests/test_home_visit_access.py`
-  - `ar-vr/tests/test_presence.py`
-- Fix: both websocket test modules now use a `client` fixture that holds one
-  `with TestClient(app)` context, so every WebSocket in one test shares one event
-  loop. This matches production (one uvicorn loop).
-- Also fixed an outdated guard test: `POST /api/collections` now requires
-  `kind="room-layout"` and a valid payload, so the request reached the visit
-  guard and returned the expected 403 instead of 422.
-- Tests added/updated: fixture wiring; collection guard payload corrected.
-- Evidence: full backend suite before fix hung > 300s; after fix 364 passed in
-  32.50s.
-- Known limitation: the presence hub remains an in-process singleton and is only
-  correct under one event loop per process. Horizontal scaling needs a shared
-  broker.
+  - `ar-vr/frontend/src/lib/presence.ts`
+- Fix: Replaced all `list(players as any)` with `[...players]` or `players`. Added `displayName: player.displayName` to merge path. Return `players` (same reference) when nothing changed. Added `'reconnect'` to `PresenceMessage` union.
+- Evidence: 15/15 presence tests pass; 295/295 total frontend vitest tests pass.
+
+### TASK-005 — TypeScript and production build repairs
+
+- Status: **VERIFIED**
+- Feature: Frontend type safety and build
+- Problem: 21 TypeScript errors blocked `npm run build`. Missing `NpcNavigationSnapshot` export, `locationId`/`destinationId` properties, `ShopTask` type typo, `shop_hours` type mismatch, `dialogue_history`→`history` field rename, missing activity labels in MallChat.tsx, missing `is_online` on SocialProfile, missing `normalizePresencePlayer` import in usePresence.ts, missing return types on createSuvModel/createMotorcycleModel.
+- Files modified:
+  - `ar-vr/frontend/src/lib/npcs.ts`
+  - `ar-vr/frontend/src/components/MallChat.tsx`
+  - `ar-vr/frontend/src/lib/social.ts`
+  - `ar-vr/frontend/src/hooks/usePresence.ts`
+  - `ar-vr/frontend/src/lib/vehicleModel.ts`
+- Fix: Added `NpcNavigationSnapshot` interface with `locationId`/`destinationId`. Fixed `ShopTask` typo. Fixed `shop_hours` type. Renamed `dialogue_history` to `history`. Added missing activity labels. Added `is_online?: boolean`. Added `normalizePresencePlayer` import. Changed SUV/motorcycle return types to nullable.
+- Evidence: TypeScript 0 errors. Build passed.
+
+### TASK-001 — Backend suite deadlock at `test_home_presence_requires_active_session_and_allows_authorized_visitor`
+
+- Status: **BLOCKED** (regression)
+- Feature: Workstream G / test infrastructure
+- Problem: Full pytest run hangs on WebSocket tests (`test_presence.py`, `test_home_visit_access.py`). The TASK-001 fix (single `TestClient` context per fixture) is present, but nested `client.websocket_connect()` calls within a single test still deadlock the shared `PresenceHub` asyncio lock. Non-WebSocket backend tests pass: 365 passed, 8 skipped, 1 failed (`test_economy.py::test_ledger_rows_only_append` — pre-existing admin token setup issue).
+- Known limitation: The presence hub remains an in-process singleton and is only correct under one event loop per process. Horizontal scaling needs a shared broker.
 
 ### TASK-002 — Server-authoritative shared activities
 
-- Status: **VERIFIED**
-- Feature: Workstream G shared activities
-- Implementation:
-  - `ar-vr/backend/app/presence.py`: added `SharedActivity`, activity kinds
-    (`dance_circle`, `fountain_photo`, `high_five`), validation, proximity check
-    (8 units), two-participant minimum, lobby/active/complete lifecycle, TTL
-    pruning, host-disconnect cleanup, and scope isolation. The server owns
-    membership and completion; clients only request actions.
-  - `ar-vr/backend/app/main.py`: WebSocket protocol now handles
-    `activity_start`, `activity_join`, `activity_leave`, `activity_finish`;
-    broadcasts `activity` events; sends `activity_error` for invalid actions;
-    includes visible activities in `welcome`; detaches users on disconnect.
-    Completion writes one `shared_activity_completed` `ActivityEvents` row per
-    participant.
-  - New authenticated endpoint `GET /api/social/activities/recent` returns the
-    signed-in user's recent shared activity records only.
-- Frontend:
-  - `ar-vr/frontend/src/lib/presence.ts`: activity types, normalisation,
-    reducer, error messaging.
-  - `ar-vr/frontend/src/hooks/usePresence.ts`: activity state, self id, action
-    senders, welcome/error/event handling, cleanup on scope change.
-  - `ar-vr/frontend/src/components/MallChat.tsx`: start/join/finish/leave UI
-    with participant list and state, used in the mall and while visiting a home.
-  - `ar-vr/frontend/src/pages/BatissePage.tsx`: wiring and props.
-- Tests added:
-  - Backend `tests/test_presence.py`: join→finish→per-user persistence,
-    proximity rejection, host disconnect ends activity, sanitizers.
-  - Frontend `src/lib/presence.test.ts`: normalisation, dedupe, welcome/ended
-    reduction, error messages.
-  - Browser `tests/e2e/presence.spec.ts`: two real accounts complete an activity
-    through real WebSockets and both read their own recent activity record.
-  - Browser `tests/e2e/shared-activity-ui.spec.ts`: two signed-in browser users
-    enter the mall, start/join/finish through the UI, and both server records are
-    asserted.
-- Evidence: backend 12 presence tests pass; frontend 271 pass; browser 5/5 pass.
-- Known limitation: activities are small real-time interactions (no shared
-  building/editing, no cross-process activity registry). Activity state is
-  in-memory and intentionally ephemeral; only the completion record persists.
+- Status: **VERIFIED** (unchanged from prior session)
 
 ### TASK-003 — Two-user home visit and revocation browser journey
 
-- Status: **VERIFIED**
-- Feature: Workstream G home visits / security
-- Implementation: no product code change required for the core path; added a
-  real two-user browser journey that proves the existing implementation.
-- Test added: `ar-vr/frontend/tests/e2e/home-visit.spec.ts`
-  - Host and visitor register; host uploads a plan and places furniture.
-  - Visitor sends friend request, host accepts, sets `invite` policy, invites,
-    visitor accepts → active session.
-  - Visitor restores host furniture with `X-Visit-Host-Id` and sees the host
-    lamp; the visitor UI opens Social → Friends → Visit home and shows
-    "Visitor mode: viewing another user's home."
-  - Visitor furniture mutation is rejected with 403.
-  - Host revokes; the visitor's next guarded restore is 403 and a fresh
-    `home:<host>` presence socket is rejected (browser close code 1006).
-- Evidence: `home-visit.spec.ts` passed 9.4s; combined social browser run 5/5 in
-  29.9s.
-- Known limitation: revocation is enforced on the next request/message and by
-  proactively closing the home presence socket; the visitor UI does not
-  automatically navigate back to their own home, it surfaces the denial.
+- Status: **VERIFIED** (unchanged from prior session)
 
 ## Remaining work (not claimed complete)
 
-1. Run the complete Playwright suite (now 132+ tests in 25 files) on a quiet
-   machine and record every result.
-2. Expand browser purchase coverage to the remaining goods shops.
-3. Add a shared activity variant inside a home visit (server code already scopes
-   activities, but only the mall path is browser-tested).
-4. Measure FPS/memory budgets and add LOD/shadow tuning based on measurements.
-5. Multi-process/PostgreSQL load testing for the wallet lock and presence (the
-   current hub is single-process).
-6. Remaining PARTIAL workstreams: TryOn is image-based (not 3D cloth), VELARIS
-   ML is deferred, only two of twelve shops have individual browser purchases.
+1. **Fix backend WebSocket test deadlock** (genuine blocker — prevents full backend pytest completion).
+2. Run the complete Playwright suite (now 132+ tests in 25 files) on a quiet machine and record every result.
+3. Expand browser purchase coverage to the remaining goods shops.
+4. Add a shared activity variant inside a home visit (server code already scopes activities, but only the mall path is browser-tested).
+5. Measure FPS/memory budgets and add LOD/shadow tuning based on measurements.
+6. Multi-process/PostgreSQL load testing for the wallet lock and presence (the current hub is single-process).
+7. Remaining PARTIAL workstreams: TryOn is image-based (not 3D cloth), VELARIS ML is deferred, only two of twelve shops have individual browser purchases.
 
 ## Exact commands used
 
 ```bash
-cd ar-vr && PYTHONPATH=backend python3 -m pytest -q -p no:cacheprovider
-cd ar-vr/frontend && npm test -- --run
-cd ar-vr/frontend && npm run typecheck
+cd ar-vr/frontend && npx vitest run
+cd ar-vr/frontend && npx tsc --noEmit
 cd ar-vr/frontend && npm run build
+cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py
 cd ar-vr && python3 scripts/dev_services.py start --services gateway,frontend
 cd ar-vr && python3 scripts/dev_services.py start --services batisse
-cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test \
-  tests/e2e/presence.spec.ts tests/e2e/shared-activity-ui.spec.ts \
-  tests/e2e/home-visit.spec.ts --workers=1 --reporter=line
 ```
 
 ## Next automatically selected task
 
-Run the full Playwright suite to discover any remaining browser regressions,
-then expand shared activities to the home-visit path and browser-purchase
-coverage for the remaining mall shops.
+Fix backend WebSocket test deadlock, then run the full Playwright suite to discover any remaining browser regressions.

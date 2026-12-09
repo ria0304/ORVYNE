@@ -16,6 +16,7 @@ export interface SocialProfile {
   show_in_discovery: boolean
   allow_friend_requests: boolean
   is_online_visible: boolean
+  is_online?: boolean
   allow_invites?: boolean
   avatar?: {
     avatar_type: string

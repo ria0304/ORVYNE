@@ -3,6 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
+import { buildGarmentMeshes, layerIndexFor, visiblePieces, type AttachPoint } from './garmentFit'
+import { captureRestPose, fitGlbToHeight, isSafeGlbUrl, poseSkinnedRig, verifyRig, type RigReport } from './avatarRig'
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 
 const MAX_TEXTURE_BYTES = 10 * 1024 * 1024
 const MAX_TEXTURE_ATTEMPTS = 3
@@ -27,6 +30,8 @@ const pendingGlbLoads = new Map<string, Promise<GLTALoadResult>>()
 
 export interface AvatarOutfitPiece {
   kind: GarmentKind
+  /** Outfit slot, so jewellery lands on the right joint (ring/bracelet on the hand). */
+  slot?: string
   color?: string
   name?: string
   /** Optional URL to a garment image (from TryOn upload or WYA catalog). */
@@ -42,8 +47,18 @@ export interface AvatarMotion {
   onGround?: boolean
 }
 
+/** Which body is drawn and whether its skeleton passed verification. */
+export interface AvatarRigStatus {
+  source: 'parametric' | 'glb'
+  ok: boolean
+  reason: string | null
+  report: RigReport
+}
+
 export interface AvatarPresence {
   mesh: THREE.Group
+  /** Current rig status. A GLB with an unusable skeleton falls back to the parametric body with a reason. */
+  rigStatus(): AvatarRigStatus
   setAppearance(props: AvatarProps, outfit?: AvatarOutfitPiece[]): void
   animate(dt: number, motion: AvatarMotion): void
   dispose(): void
@@ -198,6 +213,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const hairGroup = new THREE.Group()
   const outfitGroup = new THREE.Group()
   outfitGroup.name = 'avatar-outfit'
+  body.name = 'avatar-body'
   body.add(accessories, faceGroup, hairGroup, outfitGroup)
   meshRoot.add(body)
 
@@ -234,6 +250,72 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
 
   let outfitGeneration = 0
   let phase = 0
+
+  // Garment parts ride on the joint named in userData.attach so they follow the animation.
+  const attachParent = (point: AttachPoint): THREE.Object3D =>
+    point === 'arm-left' ? arms[0] : point === 'arm-right' ? arms[1] : point === 'leg-left' ? legs[0] : point === 'leg-right' ? legs[1] : outfitGroup
+  const attachedParts: THREE.Object3D[] = []
+  const clearAttached = () => {
+    for (const part of attachedParts) { part.removeFromParent(); disposeObject(part) }
+    attachedParts.length = 0
+  }
+  const addOutfitPart = (part: THREE.Object3D) => {
+    const parent = attachParent((part.userData.attach as AttachPoint) ?? 'body')
+    parent.add(part)
+    if (parent !== outfitGroup) attachedParts.push(part)
+  }
+
+  // Optional uploaded GLB body. Drawn only when its skeleton verifies; otherwise the parametric body stays.
+  let glbUrl: string | null = null
+  let glbRoot: THREE.Object3D | null = null
+  let glbReport: RigReport | null = null
+  let glbRest = new Map<THREE.Object3D, THREE.Euler>()
+  let glbRejected: string | null = null
+  let glbBaseY = 0
+  let glbGeneration = 0
+  const setProceduralBodyVisible = (visible: boolean) => {
+    const walk = (node: THREE.Object3D) => {
+      if (node === outfitGroup || node === accessories || node === glbRoot || node.name.startsWith('garment-')) return
+      if ((node as THREE.Mesh).isMesh) node.visible = visible
+      node.children.forEach(walk)
+    }
+    walk(meshRoot)
+  }
+  const dropGlb = () => {
+    if (glbRoot) { glbRoot.removeFromParent(); disposeObject(glbRoot) }
+    glbRoot = null; glbReport = null; glbRest = new Map(); glbBaseY = 0
+    setProceduralBodyVisible(true)
+  }
+  const syncGlb = (nextSpec: AvatarModelSpec | null) => {
+    const wanted = nextSpec?.glb_url && isSafeGlbUrl(nextSpec.glb_url) ? nextSpec.glb_url : null
+    if (wanted === glbUrl) return
+    glbUrl = wanted
+    glbRejected = null
+    dropGlb()
+    const generation = ++glbGeneration
+    if (!wanted) return
+    void loadGLB(wanted).then(result => {
+      if (generation !== glbGeneration || !result.scene) {
+        if (!result.scene && generation === glbGeneration) glbRejected = result.error ?? 'The GLB could not be loaded.'
+        return
+      }
+      const candidate = cloneSkinned(result.scene) as THREE.Object3D
+      const report = verifyRig(candidate)
+      if (!report.ok) { glbRejected = report.reason; disposeObject(candidate); return }
+      fitGlbToHeight(candidate, nextSpec?.body.height_m ?? 1.72)
+      candidate.name = 'avatar-glb-body'
+      candidate.traverse(object => {
+        const item = object as THREE.Mesh
+        if (item.isMesh) { item.castShadow = true; item.receiveShadow = true }
+      })
+      meshRoot.add(candidate)
+      glbRoot = candidate
+      glbReport = report
+      glbBaseY = candidate.position.y
+      glbRest = captureRestPose(report.joints)
+      setProceduralBodyVisible(false)
+    })
+  }
 
   const buildFace = () => {
     disposeContents(faceGroup)
@@ -313,10 +395,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     buildFace()
     buildHair()
 
+    syncGlb(nextSpec)
+    clearAttached()
     disposeContents(outfitGroup)
     const generation = ++outfitGeneration
-    for (const piece of outfit.slice(0, 4)) {
-      const kind = piece.kind || garmentKind(String(piece.name ?? ''))
+    const layered = visiblePieces(outfit.slice(0, 10).map(piece => ({ ...piece, kind: piece.kind || garmentKind(String(piece.name ?? '')) })))
+    for (const piece of layered) {
+      const kind = piece.kind
+      const layer = layerIndexFor(kind)
       const hasImage = !!piece.image_url && piece.image_url.trim().length > 0
       const hasAsset = !!piece.asset_url && piece.asset_url.trim().length > 0
       const baseColor = piece.color ? colorFromName(piece.color) : new THREE.Color(0xffffff)
@@ -354,49 +440,11 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           const texMaterial = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
           texMaterial.map = texture
           texMaterial.needsUpdate = true
-          if (kind === 'shoes') {
-            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), texMaterial.clone(), side * 0.1, 0.06, 0.05))
-          } else if (kind === 'bottom' || kind === 'skirt') {
-            outfitGroup.add(mesh(
-              kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-              texMaterial.clone(),
-              0,
-              0.55,
-              0,
-            ))
-          } else if (kind === 'bag') {
-            outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), texMaterial.clone(), 0.32, 0.92, 0))
-          } else if (kind === 'accessory') {
-            outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), texMaterial.clone(), 0, 1.42, 0.12))
-          } else {
-            outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), texMaterial.clone(), 0, 0.96, 0))
-            if (kind === 'outer' || kind === 'dress') {
-              for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), texMaterial.clone(), side * 0.27, 1.02, 0))
-            }
-          }
+          for (const part of buildGarmentMeshes(kind, texMaterial, layer, piece.slot)) addOutfitPart(part)
         })
       } else {
-        // No image or asset: use kind-based geometry with solid color
-        if (kind === 'shoes') {
-          for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.BoxGeometry(0.16, 0.1, 0.26), material.clone(), side * 0.1, 0.06, 0.05))
-        } else if (kind === 'bottom' || kind === 'skirt') {
-          outfitGroup.add(mesh(
-            kind === 'skirt' ? new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14) : new THREE.BoxGeometry(0.38, 0.4, 0.24),
-            material.clone(),
-            0,
-            0.55,
-            0,
-          ))
-        } else if (kind === 'bag') {
-          outfitGroup.add(mesh(new THREE.BoxGeometry(0.22, 0.22, 0.12), material.clone(), 0.32, 0.92, 0))
-        } else if (kind === 'accessory') {
-          outfitGroup.add(mesh(new THREE.TorusGeometry(0.08, 0.014, 8, 20), material.clone(), 0, 1.42, 0.12))
-        } else {
-          outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.21, 0.4, 6, 16), material.clone(), 0, 0.96, 0))
-          if (kind === 'outer' || kind === 'dress') {
-            for (const side of [-1, 1]) outfitGroup.add(mesh(new THREE.CapsuleGeometry(0.07, 0.38, 4, 8), material.clone(), side * 0.27, 1.02, 0))
-          }
-        }
+        // No image or asset: layer-aware kind-based geometry with solid colour.
+        for (const part of buildGarmentMeshes(kind, material, layer, piece.slot)) addOutfitPart(part)
       }
     }
   }
@@ -415,14 +463,28 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     body.position.y = motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
     body.rotation.z = moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
+    if (glbRoot && glbReport) {
+      poseSkinnedRig(glbReport.joints, glbRest, swing, !onGround)
+      glbRoot.position.y = glbBaseY + body.position.y
+    }
+  }
+
+  const rigStatus = (): AvatarRigStatus => {
+    if (glbRoot && glbReport) return { source: 'glb', ok: true, reason: null, report: glbReport }
+    const report = verifyRig(meshRoot)
+    return { source: 'parametric', ok: report.ok, reason: glbRejected ?? report.reason, report }
   }
 
   setAppearance(initial, initialOutfit)
   return {
     mesh: meshRoot,
+    rigStatus,
     setAppearance,
     animate,
     dispose: () => {
+      glbGeneration += 1
+      clearAttached()
+      if (glbRoot) disposeObject(glbRoot)
       const geometries = new Set<THREE.BufferGeometry>()
       const materials = new Set<THREE.Material>([skin, primary, secondary, dark, hairMat, eyeMat, shoeMat])
       meshRoot.traverse(object => {

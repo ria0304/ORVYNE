@@ -456,18 +456,8 @@ class PresenceHub:
     async def _is_muted_between(self, muter_id: str, muted_id: str, scope: str = "all") -> bool:
         """Check if muted_id is muted by muter_id within the given scope."""
         q = self._db_query_user_mute(muter_id, muted_id) if hasattr(self, '_db_query_user_mute') else None
-        # In-memory check: look up user_mutes stored per-scope
-        if scope == "all":
-            for (bid, bscope), _ in self._mute_cache.get(muter_id, {}).items():
-                if bscope == "all" or bscope == scope:
-                    if muted_id in self._mute_cache.get(muter_id, {}).get((bid, bscope), set()):
-                        return True
-        else:
-            mutes = self._mute_cache.get(muter_id, {})
-            for (bid, bscope), muted_set in mutes.items():
-                if bid == muted_id and (bscope == scope or bscope == "all"):
-                    return True
-        return False
+        muted = self._get_muted_ids(muter_id, scope)
+        return muted_id in muted
 
 
 
@@ -480,11 +470,11 @@ def broadcast(
         mtype = message.get("type")
         sender_id = message.get("user_id")
         filtered: List[Tuple[str, Any]] = []
-        for user_id, websocket in recipients:
+        for user_id, websocket in await self.recipients(exclude=exclude, scope=scope):
             player = self._players.get(user_id)
             if player is None: continue
             if mtype in ("chat", "emote") and sender_id:
-                muted = _get_muted_ids(sender_id, scope or "all")
+                muted = self._get_muted_ids(sender_id, scope or "all")
                 if user_id in muted:
                     continue
             filtered.append((user_id, websocket))

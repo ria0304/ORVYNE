@@ -286,3 +286,54 @@ def normalize_spec(value: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(value.get("palette"), dict):
         return None
     return value
+
+
+MAX_GLB_URL_CHARS = 8 * 1024 * 1024
+_GLB_DATA_PREFIXES = ("data:model/gltf-binary;base64,", "data:application/octet-stream;base64,")
+
+
+def validate_glb_url(value: Any) -> str:
+    """Accept only https, a same-origin path or a bounded base64 GLB data URL. Raises ValueError otherwise."""
+    if not isinstance(value, str):
+        raise ValueError("glb_url must be a string")
+    url = value.strip()
+    if not url or len(url) > MAX_GLB_URL_CHARS:
+        raise ValueError("glb_url is empty or too large")
+    if ".." in url or "\\" in url or any(ch.isspace() for ch in url):
+        raise ValueError("glb_url must not contain path traversal or whitespace")
+    lowered = url.lower()
+    if lowered.startswith("https://") or (url.startswith("/") and not url.startswith("//")):
+        return url
+    if lowered.startswith(_GLB_DATA_PREFIXES):
+        return url
+    raise ValueError("glb_url must be https, a local path, or a base64 GLB data URL")
+
+
+def _glb_only_spec(seed: str) -> Dict[str, Any]:
+    """A complete, schema-valid spec for a user who uploaded a GLB but never a photo: neutral proportions, seeded palette."""
+    fallback = _fallback_spec("uploaded GLB avatar; no photograph", seed)
+    spec: Dict[str, Any] = {
+        "schema": SPEC_SCHEMA,
+        "method": "uploaded-glb",
+        "generated_from": "glb",
+        "model_format": "glb",
+        "body": dict(fallback["proportions"]),
+        "palette": fallback["palette"],
+        "hair": fallback["hair"],
+        "outfit": fallback["outfit"],
+        "source": fallback["source"],
+        "limitations": list(LIMITATIONS),
+        "fallback_reason": fallback["fallback_reason"],
+    }
+    spec["fingerprint"] = hashlib.sha256((json.dumps(spec, sort_keys=True) + seed).encode("utf-8")).hexdigest()[:24]
+    return spec
+
+
+def with_glb_url(spec: Optional[Dict[str, Any]], glb_url: Optional[str], seed: str = "") -> Dict[str, Any]:
+    """Return a spec carrying (or no longer carrying) an uploaded GLB body. Never invents a photo-derived body."""
+    base = dict(spec) if isinstance(spec, dict) else _glb_only_spec(seed)
+    if glb_url:
+        base["glb_url"] = glb_url
+    else:
+        base.pop("glb_url", None)
+    return base

@@ -529,6 +529,11 @@ class Friendship(Base):
     )
 
 
+def set_friends(db: Any, a: str, b: str) -> None:
+    ua, ub = (a, b) if a < b else (b, a)
+    db.merge(Friendship(user_a_id=ua, user_b_id=ub))
+
+
 class UserBlock(Base):
     __tablename__ = "user_blocks"
 

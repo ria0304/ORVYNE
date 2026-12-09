@@ -1,7 +1,6 @@
 {
   "repository": "ORVYNE-main",
   "branch": "main",
-<<<<<<< Updated upstream
   "commit": "bf497ca",
   "previous_commits": [
     "e6e36dc",
@@ -16,29 +15,91 @@
   "vision_complete": false,
   "percentage": null,
   "percentage_note": "No consistent acceptance matrix exists; earlier 73/78/82% figures contradicted each other.",
-=======
-  "commit": "52957ee upgrade the orvyne pipeline",
-  "audit_date": "2026-12-07",
-  "agent": "opencode/nemotron-3.5-lightning-free",
-  "overall_status": "78% complete",
-  "architecture": {
-    "gateway_port": 8001,
-    "batisse_port": 9001,
-    "wya_port": 9002,
-    "tryon_port": 9003,
-    "velaris_port": 9004,
-    "frontend_port": 5173,
-    "coordination_db": "arvr_integration.db"
-  },
-  "service_health": {
-    "gateway": "ok",
-    "database": "ok",
-    "batisse": "ok",
-    "wya": "ok",
-    "tryon": "ok",
-    "velaris": "ok"
-  },
->>>>>>> Stashed changes
+  "test_results": {
+    "backend_pytest": {
+      "passed": 350,
+      "skipped": 8,
+      "warnings": 5,
+      "duration_seconds": 44.98
+    },
+    "frontend_vitest": {
+      "passed": 257,
+      "files": 38,
+      "duration_seconds": 4.59,
+      "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the ledger changes passed all 257.",
+      "note": "The 257-pass result is from the quiet run; both results are recorded."
+    },
+    "typecheck": "passed",
+    "build": "passed with chunk-size warning",
+    "new_tests": {
+      "avatar_regressions": 4,
+      "presence_backend": 6,
+      "presence_frontend_unit": 8,
+      "presence_live_browser": 2,
+      "mall_wallet_backend": 21,
+      "mall_wallet_frontend_unit": 14,
+      "mall_wallet_live_browser": 3
+    },
+    "service_health": {
+      "gateway_8001": "ok",
+      "frontend_5173": "ok",
+      "batisse_9001": "ok",
+      "wya_9002": "ready",
+      "tryon_9003": "ok",
+      "velaris_9004": "healthy"
+    },
+    "playwright_results": {
+      "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 130 tests in 23 files)",
+      "sso_home": {
+        "passed": 9,
+        "failed": 0,
+        "duration": "1.3m"
+      },
+      "orvyne_journeys": {
+        "passed": 8,
+        "failed": 0,
+        "duration": "1.8m"
+      },
+      "presence": {
+        "passed": 2,
+        "failed": 0,
+        "duration": "8.1s"
+      },
+      "targeted_combined": {
+        "specs": [
+          "orvyne-journeys",
+          "world-controls",
+          "vehicle",
+          "mall",
+          "presence"
+        ],
+        "workers": 2,
+        "passed": 20,
+        "failed": 2,
+        "skipped": 1,
+        "did_not_run": 3,
+        "duration": "6.1m",
+        "failures": [
+          "vehicle.spec.ts: action timeout in keyboard.down at 60s while walking; no vehicle assertion failed",
+          "world-controls.spec.ts: inventory fill click timeout at 90s; no inventory assertion failed"
+        ]
+      },
+      "world_controls_alone": {
+        "passed": 10,
+        "failed": 1,
+        "did_not_run": 3,
+        "duration": "5.2m",
+        "failure": "inventory fill click timeout at 90s"
+      },
+      "note": "Multi-second main-thread/action stalls were observed under high machine load. The two earlier targeted failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets.",
+      "mall_wallet": {
+        "passed": 3,
+        "failed": 0,
+        "duration": "5.8m",
+        "note": "Includes two-user wallet, stock, ownership and purchase-history isolation."
+      }
+    }
+  }
   "test_results": {
     "backend_pytest": {
       "passed": 350,
@@ -74,7 +135,6 @@
     "velaris_9004": "healthy"
   },
   "playwright_results": {
-<<<<<<< Updated upstream
     "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 130 tests in 23 files)",
     "sso_home": {
       "passed": 9,

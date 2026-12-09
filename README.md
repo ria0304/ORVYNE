@@ -359,7 +359,6 @@ Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent t
 
 ## CI/CD
 
-<<<<<<< Updated upstream
 **Status: 🚧 In Progress** — CI is running; CD is planned.
 
 ### Continuous integration — ✅ live
@@ -370,10 +369,12 @@ Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Triggers on ev
 flowchart LR
     PR["Push / PR to main"] --> BT["backend-tests<br/>Python 3.12 · gateway pytest"]
     PR --> FC["frontend-checks<br/>Node 22 · tsc · vitest · build"]
-    PR --> DC["docker-compose-validate<br/>docker compose config"]
+    PR --> DD["docker-build-and-smoke<br/>Docker build · compose up · health check"]
+    PR --> PT["playwright-e2e<br/>Playwright with one retry"]
     BT --> OK{"All green?"}
     FC --> OK
-    DC --> OK
+    DD --> OK
+    PT --> OK
     OK -->|yes| MERGE["Safe to merge"]
     OK -->|no| FIX["Fix before merge"]
 ```
@@ -382,15 +383,14 @@ flowchart LR
 |---|---|---|
 | `backend-tests` | `ar-vr/` | Installs gateway deps, runs `pytest -q` with `ORVYNE_ENV=test` and a CI-only JWT secret |
 | `frontend-checks` | `ar-vr/frontend/` | `npm ci`, `tsc --noEmit`, `vitest` unit tests, production build |
-| `docker-compose-validate` | `ar-vr/` | `docker compose config -q` — validates the compose file only; it does **not** build images or start containers |
+| `docker-build-and-smoke` | `ar-vr/` | Builds Docker images, starts compose stack, verifies gateway health returns 200 |
+| `playwright-e2e` | `ar-vr/` | Starts gateway, frontend & BATISSE with `dev_services.py`, runs Playwright suite with one retry |
 
 Run the same checks locally before pushing: see [Tests](#tests).
 
 **What CI does not cover yet**
 
-- Playwright E2E specs (`ar-vr/frontend/tests/e2e/`) are not run in CI.
-- `batisse/`, `WYA-*/`, `TryOn-main/`, and `Velaris-*/` have their own tests, but CI only exercises the `ar-vr` gateway and frontend.
-- Docker images are not built or smoke-tested in CI.
+- Downstream service test suites (`batisse/`, `WYA-*/`, `TryOn-main/`, `Velaris-*/`) are not exercised in root CI.
 - No linting/formatting gate, dependency audit, or coverage reporting.
 
 ### Continuous deployment — 🔜 not yet implemented

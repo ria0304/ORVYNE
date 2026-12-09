@@ -124,3 +124,43 @@ test('free-form in-world questions use the configured Luna chat provider', async
   expect(chatBody?.message).toBe('What should I wear to dinner?')
   expect(chatBody?.intent).toBeUndefined()
 })
+
+const COMMANDS = ['follow', 'stay', 'closer', 'wardrobe', 'studio', 'come_home', 'go_shopping', 'find_match', 'help', 'status']
+
+for (const cmd of COMMANDS) {
+  test(`Luna command "${cmd}" executes successfully`, async ({ page, request }) => {
+    const token = await createAccount(request)
+    let chatBody: { message: string; intent?: string } | null = null
+
+    await page.route(`**/api/luna/chat`, async route => {
+      chatBody = route.request().postDataJSON()
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          reply: `Mock fixture: ${cmd} command executed.`,
+          mode: 'mock',
+          source: 'mock-fixture',
+          intent: cmd,
+          fixture_id: `${cmd}-command`,
+          warnings: ['Mock fixture response; no live provider was contacted.'],
+        }),
+      })
+    })
+
+    await openSignedIn(page, token, '/batisse')
+    await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
+    await page.getByRole('button', { name: 'Walk inside' }).click()
+
+    await page.keyboard.press('KeyL')
+    const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
+    await expect(prompt).toBeVisible()
+
+    await prompt.getByRole('textbox').fill(cmd)
+    await prompt.getByRole('textbox').press('Enter')
+
+    await expect(page.getByText(`[Mock fixture] Mock fixture: ${cmd} command executed.`)).toBeVisible({ timeout: 30000 })
+    expect(chatBody?.message).toBe(cmd)
+    expect(chatBody?.intent).toBe(cmd)
+  })
+}

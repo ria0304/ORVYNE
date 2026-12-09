@@ -1642,8 +1642,10 @@ def social_list_mutes(auth_user_id: str = Depends(get_current_user)) -> Dict[str
 
 @app.post("/api/social/report", tags=["social"], summary="Report a user for moderation review")
 @limiter.limit("5/minute")
-def social_report_user(body: ReportUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-
+def social_report_user(
+    request: Request, body: ReportUserBody, auth_user_id: str = Depends(get_current_user)
+) -> Dict[str, Any]:
+    if body.target_user_id == auth_user_id:
         raise HTTPException(status_code=422, detail="Cannot report yourself")
     db = database.get_db_session()
     try:

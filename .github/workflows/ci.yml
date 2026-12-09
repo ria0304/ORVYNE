@@ -59,3 +59,88 @@ jobs:
           POSTGRES_PASSWORD: ci-placeholder-password
           INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
         run: docker compose config -q
+
+  docker-build-and-smoke:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+      - name: Log in to DockerHub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push gateway image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./backend
+          push: false
+          tags: orvyne/gateway:ci
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v5
+        with:
+          context: ./frontend
+          push: false
+          tags: orvyne/frontend:ci
+      - name: Start docker compose stack
+        env:
+          POSTGRES_PASSWORD: ci-placeholder-password
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: docker compose up -d --build
+      - name: Wait for gateway health
+        timeout-minutes: 5
+        run: |
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8001/api/health > /dev/null 2>&1; then
+              echo "Gateway is healthy"
+              exit 0
+            fi
+            echo "Waiting for gateway... ($i)"
+            sleep 2
+          done
+          echo "Gateway did not become healthy"
+          exit 1
+      - name: Stop docker compose stack
+        run: docker compose down
+
+  playwright-e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ar-vr
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ar-vr/frontend/package-lock.json
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Start services with dev_services.py
+        env:
+          ORVYNE_ENV: development
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+        run: |
+          python3 scripts/dev_services.py start --services gateway,batisse,frontend --all
+      - name: Run Playwright E2E suite with one retry
+        env:
+          ORVYNE_ENV: development
+          INTEGRATION_JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+          E2E_GATEWAY: http://127.0.0.1:8001
+          E2E_BASE_URL: http://127.0.0.1:5173
+        run: npx playwright test --config=frontend/playwright.config.ts --retries=1
+      - name: Stop services
+        run: python3 scripts/dev_services.py stop --services gateway,batisse,frontend

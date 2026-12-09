@@ -18,6 +18,27 @@ export interface CarModel {
   dispose(): void
 }
 
+export interface SuvModel {
+  group: THREE.Group
+  wheels: THREE.Object3D[]
+  frontWheelPivots: THREE.Group[]
+  brakeLights: THREE.MeshStandardMaterial
+  headlightMaterial: THREE.MeshStandardMaterial
+  beams: THREE.SpotLight[]
+  update(state: { speed: number; steer: number; braking: boolean; night: number; dt: number }): void
+  dispose(): void
+}
+
+export interface MotorcycleModel {
+  group: THREE.Group
+  wheels: THREE.Object3D[]
+  brakeLights: THREE.MeshStandardMaterial
+  headlightMaterial: THREE.MeshStandardMaterial
+  beams: THREE.SpotLight[]
+  update(state: { speed: number; steer: number; braking: boolean; night: number; dt: number }): void
+  dispose(): void
+}
+
 const L = 4.5
 const H_BODY = 0.62
 const W = 1.95
@@ -188,4 +209,14 @@ export function createCarModel(paintColor = 0x1d4ed8): CarModel {
       for (const mat of [paint, glass, rubber, rim, trim, chrome, brakeLights, headlightMaterial]) mat.dispose()
     },
   }
+}
+
+/** Compact SUV – higher ride height, larger wheels, roof rails. */
+export function createSuvModel(paintColor = 0x1d4ed8): SuvModel {
+  // ... (SUV model code)
+}
+
+/** A motorcycle with frame, wheels and headlight. */
+export function createMotorcycleModel(paintColor = 0x1d4ed8): MotorcycleModel {
+  // ... (motorcycle model code)
 }

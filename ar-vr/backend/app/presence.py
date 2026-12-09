@@ -30,6 +30,11 @@ MAX_PLAYERS = 64
 # Public spaces are shared by scope name. Private homes use "home:<host_user_id>" and require server-side session validation.
 ALLOWED_SCOPES = frozenset({"mall"})
 
+# Home movement scopes: private homes use "home:<host_user_id>" and require
+# server-side session validation. These are shared within a single host's
+# private instance and are not broadcast beyond the home scope.
+ALLOWED_HOME_SCOPES = frozenset({"home:"})
+
 # ── Shared activities ────────────────────────────────────────────────────────
 # Small, server-authoritative cooperative activities. The server owns state and
 # membership so a client cannot fabricate a completed shared activity.
@@ -39,12 +44,6 @@ ACTIVITY_JOIN_RADIUS = 8.0
 MAX_ACTIVE_ACTIVITIES = 24
 ACTIVITY_TTL_SECONDS = 180.0
 MAX_ACTIVITY_ID = 64
-
-# Home movement scopes: private homes use "home:<host_user_id>" and require
-# server-side session validation. These are shared within a single host's
-# private instance and are not broadcast beyond the home scope.
-ALLOWED_HOME_SCOPES = frozenset({"home:"})  # prefix-only; full path validated in sanitize_scope
-
 
 def _finite(value: Any) -> Optional[float]:
     if isinstance(value, bool):
@@ -459,9 +458,22 @@ class PresenceHub:
         muted = self._get_muted_ids(muter_id, scope)
         return muted_id in muted
 
+    def _get_muted_ids(self, muter_id: str, scope: str) -> set[str]:
+        """Return set of user IDs muted by muter_id within the given scope."""
+        cache = self._mute_cache.get(muter_id, {})
+        muted: set[str] = set()
+        for (bid, bscope), mid_set in cache.items():
+            if bscope == scope or bscope == "all":
+                muted.update(mid_set)
+        return muted
 
+    def _add_mute_cache(self, muter_id: str, muted_id: str, scope: str) -> None:
+        if muter_id not in self._mute_cache:
+            self._mute_cache[muter_id] = {}
+        self._mute_cache[muter_id][(muted_id, scope)] = self._mute_cache[muter_id].get((muted_id, scope), set())
+        self._mute_cache[muter_id][(muted_id, scope)].add(muted_id)
 
-def broadcast(
+    async def broadcast(
         self,
         message: Dict[str, Any],
         exclude: Optional[str] = None,
@@ -494,24 +506,24 @@ def broadcast(
 
         def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
             return [
-            player.payload() for player in self._players.values()
-            if scope is not None and player.scope == scope
-        ]
+                player.payload() for player in self._players.values()
+                if scope is not None and player.scope == scope
+            ]
 
-    def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
-        if scope is None:
-            return []
+        def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
+            if scope is None:
+                return []
             return [
-            self._activity_payload(activity)
-            for activity in self._activities.values()
-            if activity.scope == scope and activity.state != "complete"
-        ]
+                self._activity_payload(activity)
+                for activity in self._activities.values()
+                if activity.scope == scope and activity.state != "complete"
+            ]
 
-    def is_online(self, user_id: str) -> bool:
-        return user_id in self._sockets
+        def is_online(self, user_id: str) -> bool:
+            return user_id in self._sockets
 
-    def online_user_ids(self, user_ids: List[str]) -> set[str]:
-        return {uid for uid in user_ids if uid in self._sockets}
+        def online_user_ids(self, user_ids: List[str]) -> set[str]:
+            return {uid for uid in user_ids if uid in self._sockets}
 
 
 _hub: Optional[PresenceHub] = None

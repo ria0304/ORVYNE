@@ -300,6 +300,23 @@ export function snapTurnStep(x: number, ready: boolean): { delta: number; ready:
 
 const FEET_OFFSET = new THREE.Vector3()
 
+/** Check if the player is near a vehicle and return interaction info. */
+export function vehicleInRange(playerPos: THREE.Vector3, vehicles: readonly { position: [number, number, number]; vehicle_id: string }[], range = 8): { inRange: boolean; vehicleId: string; distance: number } | null {
+  for (const v of vehicles) {
+    const dx = v.position[0] - playerPos.x
+    const dz = v.position[2] - playerPos.z
+    const d = Math.hypot(dx, dz)
+    if (d <= range) return { inRange: true, vehicleId: v.vehicle_id, distance: d }
+  }
+  return null
+}
+
+/** Prompt text for vehicle interaction. */
+export function vehicleInteractionText(vehicleId: string, parked: boolean): string {
+  if (parked) return 'Press E to enter vehicle'
+  return 'Press E to exit vehicle'
+}
+
 export function xrFeetFromRig(
   rigPosition: THREE.Vector3,
   headLocalPosition: THREE.Vector3,

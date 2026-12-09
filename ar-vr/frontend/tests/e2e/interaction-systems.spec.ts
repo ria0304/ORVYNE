@@ -603,6 +603,7 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     const position = page.getByRole('status', { name: 'Player position' })
     const before = await position.innerText()
     const beforeBrowse = browseCount()
+    const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
     await page.keyboard.press('KeyE')
 
     const workspace = page.getByRole('dialog', { name: 'Station workspace' })
@@ -612,9 +613,7 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     await expect(page.locator('canvas').first()).toBeVisible()
     await expect(prompt).toHaveCount(0)
 
-    const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
     await page.keyboard.press('Digit3')
-    await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
     await page.keyboard.press('KeyM')
     await expect(page.getByRole('region', { name: 'Minimap' })).toBeVisible()
 
@@ -644,6 +643,8 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     await expect(page.getByRole('region', { name: 'Selected garment', exact: true })).toContainText('White Tee')
     await expect(prompt).toBeVisible()
     await expect(position).toHaveText(before)
+    // Digit3 was pressed while the workspace owned the keyboard: the hotbar selection did not change.
+    await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
 
     const beforeReopen = browseCount()
     await page.keyboard.press('KeyE')

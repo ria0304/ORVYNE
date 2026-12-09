@@ -2434,7 +2434,7 @@ class TryOnBody(BaseModel):
         return validate_tryon_garment_url(value)
 
 
-@app.post("/api/tryon/generate", tags=["tryon"], summary="Generate an image-based try-on preview")
+@app.post("/api/tryon/generate", tags=["tryon"], summary="Generate an image-based try-on preview (deprecated: stand-in body)", deprecated=True)
 async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Image-based try-on on TryOn's stand-in body (not a 3D cloth simulation)."""
     if not body.garment_image_url.strip():
@@ -4454,6 +4454,9 @@ def _generate_and_store_avatar(db, user_id: str, image_data_url: str) -> Dict[st
     if row is None:
         row = database.AvatarProfiles(user_id=user_id)
         db.add(row)
+    previous = avatar_generation.normalize_spec(row.model_spec)
+    if previous and previous.get("glb_url"):
+        spec = avatar_generation.with_glb_url(spec, previous["glb_url"], user_id)  # a regenerated photo spec keeps an uploaded GLB
     row.model_spec = json.dumps(spec, sort_keys=True)
     row.generation_status = avatar_generation.GENERATION_STATUS
     row.model_format = avatar_generation.MODEL_FORMAT
@@ -4529,6 +4532,47 @@ def avatar_model_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str,
             "generated_at": row.generated_at.isoformat() if getattr(row, "generated_at", None) else None,
             "has_full_body_image": bool(row.full_body_image),
         }
+    finally:
+        db.close()
+
+
+class AvatarGlbBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    glb_url: str | None = None
+
+
+@app.put("/api/avatar/glb", tags=["identity"], summary="Use (or remove) an uploaded GLB as the avatar body")
+def avatar_glb_put(body: AvatarGlbBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Store a GLB reference on the avatar spec. The browser verifies the skeleton before drawing it and falls back to
+    the built-in body if it is unusable; the gateway only validates the URL shape."""
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot modify avatar while visiting another home")
+    try:
+        url = avatar_generation.validate_glb_url(body.glb_url) if body.glb_url else None
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            row = database.AvatarProfiles(user_id=auth_user_id)
+            db.add(row)
+        spec = avatar_generation.with_glb_url(avatar_generation.normalize_spec(row.model_spec), url, auth_user_id)
+        row.model_spec = json.dumps(spec, sort_keys=True)
+        if not row.generation_status or row.generation_status == "none":
+            row.generation_status = avatar_generation.GENERATION_STATUS
+        if not row.model_format:
+            row.model_format = avatar_generation.MODEL_FORMAT
+        db.commit()
+        _record_activity(auth_user_id, "avatar_customised", {"glb": bool(url)}, db=db)
+        return {"success": True, "model_spec": spec, "has_glb": bool(url)}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save GLB avatar: {str(e)[:100]}")
     finally:
         db.close()
 

@@ -271,13 +271,15 @@ export function reducePresence(
   if (mtype === 'leave') {
     const userId = text(message.user_id, 128)
     if (!userId) return players
-    return [...players].filter((p) => p.userId !== userId)
+    const filtered = [...players].filter((p) => p.userId !== userId)
+    if (filtered.length === players.length) return players
+    return filtered
   }
   if (mtype === 'reconnect') {
     // Reconnect recovery: restore the player from the known snapshot.
     // The message should contain a full player snapshot.
     const player = normalizePresencePlayer(message.player)
-    if (!player) return [...players]
+    if (!player) return players
     const index = players.findIndex((existing) => existing.userId === player.userId)
     if (index !== -1) {
       const next = [...players]
@@ -287,7 +289,7 @@ export function reducePresence(
     if (players.length < MAX_PLAYERS) {
       return [...players, player]
     }
-    return [...players]
+    return players
   }
   return list(players as any)
 }

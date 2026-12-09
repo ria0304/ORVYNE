@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import type { AvatarProps } from './AvatarCustomisation'
+import { avatarBodyKey } from '../lib/avatarIdentity'
 
 /** A small live Three.js preview of the actual in-world avatar mesh. */
 export function AvatarPreview({
@@ -85,13 +86,14 @@ export function AvatarPreview({
     }
     // The avatar is rebuilt when the identity or outfit changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [avatarProps.type, avatarProps.primary, avatarProps.secondary, avatarProps.modelSpec?.fingerprint, avatarOutfit?.map(p => `${p.kind}:${p.color}`).join('|')])
+  }, [avatarProps.type, avatarProps.primary, avatarProps.secondary, avatarBodyKey(avatarProps), avatarOutfit?.map(p => `${p.kind}:${p.color}`).join('|')])
 
   return (
     <div
       ref={hostRef}
       role="img"
       aria-label="Live 3D avatar preview"
+      data-avatar-body={avatarBodyKey(avatarProps)}
       style={{ height, width: '100%', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--ory-line-strong)' }}
     />
   )

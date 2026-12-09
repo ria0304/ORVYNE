@@ -12,7 +12,7 @@ import { AvatarPreview } from '../components/AvatarPreview'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
 import { avatarOutfitPieces, wyaGarmentToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
-import { buildFitting } from '../lib/tryOnFitting'
+import { buildFitting, STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import type { WardrobeItem as WyaWardrobeItem } from '../lib/wardrobe3d'
 
 
@@ -144,7 +144,7 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
         <div>
           <span className="ory-editorial-kicker">TryOn · Virtual fitting room</span>
           <h1>See the piece on your avatar.</h1>
-          <p className="ory-editorial-lede">TryOn fits garments onto your saved ORVYNE avatar. The 3D view shows colour and garment type on your avatar (not cloth simulation); the photo preview below comes from the TryOn service when available.</p>
+          <p className="ory-editorial-lede">TryOn fits garments onto your saved ORVYNE avatar. The 3D view shows colour and garment type on the same saved avatar you use at home, on the street and in the mall (not cloth simulation).</p>
         </div>
         <div className="ory-editorial-meta">
           <strong>TryOn preview</strong>
@@ -171,7 +171,7 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
             </div>
           )}
           <div className="ory-editorial-actions" style={{ marginTop: 12 }}>
-            <button className="ory-btn" onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate photo preview →'}</button>
+            {STAND_IN_PREVIEW_ENABLED && <button className="ory-btn" onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate photo preview →'}</button>}
             {selected && (
               <button className="ory-btn ory-btn--ghost" onClick={() => { const item = wyaGarmentToOutfitItem({ item_id: String(selected.id ?? selected.item_id ?? ''), name: selected.name, category: selected.category, color: selected.color, image_url: selected.image_url } as WyaWardrobeItem); if (item) onEquipOutfit(item) }}>Wear on my avatar</button>
             )}
@@ -190,7 +190,7 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
             {fitting.status === 'worn' && `You are wearing ${fitting.candidate?.name ?? 'this garment'}.`}
           </p>
         </section>
-        {resultUrl && (
+        {STAND_IN_PREVIEW_ENABLED && resultUrl && (
           <section className="ory-editorial-panel ory-editorial-panel--wide">
             <h2>Photo preview</h2>
             <img src={resultUrl} alt="Generated TryOn photo preview" style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--ory-radius-md)', marginTop: 'var(--ory-space-4)' }} />

@@ -161,6 +161,7 @@ export function avatarOutfitPieces(items: AvatarOutfitItem[]): AvatarOutfitPiece
                   : 'top'
       return {
         kind,
+        slot: item.slot,
         color: item.color,
         name: item.name,
         image_url: item.preview_url,

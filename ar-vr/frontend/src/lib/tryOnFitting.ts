@@ -14,6 +14,13 @@ import {
  * The preview outfit is built with `upsertAvatarOutfitItem`, the exact rule equipping uses, so what the fitting
  * room shows is what "Wear" saves.
  */
+/**
+ * Phase 2.1: TryOn's stand-in mannequin photo is retired from the UI. Garments are fitted on the player's saved
+ * avatar, the same body used at home, on the street and in the mall. The gateway endpoint and the BatissePage
+ * helpers remain only until the downstream stand-in path is deleted; flip this to re-enable the old preview.
+ */
+export const STAND_IN_PREVIEW_ENABLED = false
+
 export type FittingStatus = 'none' | 'trying' | 'worn'
 
 export interface Fitting {

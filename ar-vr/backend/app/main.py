@@ -1336,7 +1336,59 @@ def social_list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[s
                 friends.append(pub)
         return {"friends": friends}
     finally:
-        db.close()
+        db.close
+
+
+@app.get("/api/social/suggestions", tags=["social"], summary="Get friend suggestions for the current user")
+def social_list_suggestions(limit: int = Query(default=10, ge=1, le=50), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        # Get users who have sent friend requests but aren't yet mutual friends
+        requested = db.query(database.FriendRequest).filter(
+            database.FriendRequest.receiver_id == auth_user_id,
+            database.FriendRequest.status == "pending"
+        ).all()
+        requested_senders = set(r.sender_id for r in requested)
+
+        # Get users who received requests from auth_user but not yet accepted
+        sent_requests = db.query(database.FriendRequest).filter(
+            database.FriendRequest.sender_id == auth_user_id,
+            database.FriendRequest.status == "pending"
+        ).all()
+        sent_receivers = set(r.receiver_id for r in sent_requests)
+
+        # Get users already friends
+        existing_friends = set()
+        rows = db.query(database.Friendship).filter(
+            (database.Friendship.user_a_id == auth_user_id) | (database.Friendship.user_b_id == auth_user_id)
+        ).all()
+        for r in rows:
+            other = r.user_b_id if r.user_a_id == auth_user_id else r.user_a_id
+            existing_friends.add(other)
+
+        # Build suggestions: users who have mutual connection or sent request
+        # Exclude already friends, self, and pending request participants
+        all_users = db.query(database.Account).filter(database.Account.is_active == True).all()
+        suggestions = []
+        for user in all_users:
+            user_id = user.id
+            if user_id == auth_user_id:
+                continue
+            if user_id in existing_friends:
+                continue
+            if user_id in requested_senders or user_id in sent_receivers:
+                continue
+            # Check if they have mutual friends with anyone already known
+            # Simple approach: just include active users not already connected
+            pub = _account_public(db, user_id)
+            if pub:
+                suggestions.append(pub)
+            if len(suggestions) >= limit:
+                break
+
+        return {"suggestions": suggestions}
+    finally:
+        db.close
 
 
 @app.post("/api/social/friends/request", tags=["social"], summary="Send a friend request (compat)")
@@ -2121,7 +2173,22 @@ def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cur
     except mall.MallError as e:
         _raise_mall_error(e)
     finally:
-        db.close()
+        db.close
+
+
+@app.post("/api/economy/weekly-claim", tags=["economy"], summary="Claim a weekly social credit reward")
+def economy_weekly_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        this_week = datetime.now(timezone.utc).strftime("%Y-%W")
+        key = body.idempotency_key or f"weekly:{auth_user_id}:{this_week}"
+        amount = 100
+        result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_weekly", description="Weekly visit reward", idempotency_key=key, details={"week": this_week})
+        return {"success": True, "amount": amount, "week": this_week, **result}
+    except mall.MallError as e:
+        _raise_mall_error(e)
+    finally:
+        db.close
 
 
 @app.post("/api/economy/admin/adjust-credits", tags=["economy"], summary="Admin credit adjustment/refund (append-only ledger)")
@@ -4070,6 +4137,11 @@ def collection_restore(
             integration = database.IntegrationMetadata(user_id=auth_user_id, room_assignments={})
             db.add(integration)
         integration.room_assignments = assignments
+
+        if payload.material_overrides:
+            integration.material_overrides = json.loads(
+                json.dumps(payload.material_overrides)
+            ) if isinstance(payload.material_overrides, str) else dict(payload.material_overrides)
 
         harmony_service.recompute_all_rooms(db, auth_user_id)
         db.commit()

@@ -84,6 +84,26 @@ export function geometryWithExteriorExit(geometry: any): any | null {
  * windows so rooms are actually connected. Returns null when the geometry is
  * not in metres (scale not yet confirmed), because the dimensions would be wrong.
  */
+function wallColorMaterial(wall: any) {
+  if (wall.color) {
+    const hex = String(wall.color).replace('#', '')
+    const rgb = parseInt(hex, 16)
+    if (!isNaN(rgb)) return new THREE.MeshStandardMaterial({ color: rgb })
+  }
+  if (wall.material) {
+    const m = wall.material.toLowerCase()
+    if (m === 'wood') return new THREE.MeshStandardMaterial({ color: 0x8b4513, roughness: 0.9, metalness: 0.3 })
+    if (m === 'stone') return new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.95, metalness: 0.1 })
+    if (m === 'concrete') return new THREE.MeshStandardMaterial({ color: 0x95a5a6, roughness: 0.85, metalness: 0.05 })
+    if (m === 'brick') return new THREE.MeshStandardMaterial({ color: 0xa0522d, roughness: 0.9, metalness: 0.2 })
+    if (m === 'metal') return new THREE.MeshStandardMaterial({ color: 0x7f8c8d, roughness: 0.5, metalness: 0.8 })
+    if (m === 'glass') return new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.7, metalness: 0.0 })
+    if (m === 'fabric') return new THREE.MeshStandardMaterial({ color: 0xf0e68c, roughness: 0.7, metalness: 0.1 })
+    if (m === 'default') return new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.85, metalness: 0.05 })
+  }
+  return new THREE.MeshStandardMaterial({ color: 0xd9d4cb, roughness: 0.85, metalness: 0.05 })
+}
+
 export function createHomeFromGeometry(geometry: any): {
   group: THREE.Group
   rooms: SpatialRoom[]
@@ -97,7 +117,6 @@ export function createHomeFromGeometry(geometry: any): {
   const spatial = deriveSpatialModel(prepared)
   if (!spatial || !spatial.rooms.length) return null
   const group = new THREE.Group()
-  const wallMat = mat(0xd9d4cb)
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x9bd1ff, transparent: true, opacity: 0.35 })
   const windowRooms = new Map<string, string[]>()
   for (const portal of spatial.portals) {
@@ -129,9 +148,10 @@ export function createHomeFromGeometry(geometry: any): {
       const ang = -Math.atan2(ey - sy, ex - sx)
       const th = Number(wall.thickness) || 0.15
       const h = Number(wall.height) || wallH
+      const wMat = wallColorMaterial(wall)
       const piece = (a: number, b: number, bottom: number, top: number) => {
         if (b - a < 0.01 || top - bottom < 0.01) return
-        const m = new THREE.Mesh(new THREE.BoxGeometry(b - a, top - bottom, th), wallMat)
+        const m = new THREE.Mesh(new THREE.BoxGeometry(b - a, top - bottom, th), wMat)
         const t = (a + b) / 2 / len
         m.position.set(sx + (ex - sx) * t, y0 + (bottom + top) / 2, sy + (ey - sy) * t)
         m.rotation.y = ang

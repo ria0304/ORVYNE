@@ -99,6 +99,10 @@ export async function listFriends() {
   return api<{ friends: SocialProfile[] }>('/api/social/friends')
 }
 
+export async function listSuggestions() {
+  return api<{ suggestions: SocialProfile[] }>('/api/social/suggestions')
+}
+
 export async function sendFriendRequest(payload: { user_id?: string; username?: string; message?: string }) {
   return api('/api/social/friend-requests', { method: 'POST', body: JSON.stringify(payload) })
 }
@@ -225,6 +229,7 @@ export async function acceptTrade(tradeId: string) { return api('/api/economy/tr
 export async function declineTrade(tradeId: string) { return api('/api/economy/trades/decline', { method: 'POST', body: JSON.stringify({ trade_id: tradeId }) }) }
 export async function cancelTrade(tradeId: string) { return api('/api/economy/trades/cancel', { method: 'POST', body: JSON.stringify({ trade_id: tradeId }) }) }
 export async function dailyClaim(idempotencyKey?: string) { return api('/api/economy/daily-claim', { method: 'POST', body: JSON.stringify({ idempotency_key: idempotencyKey }) }) }
+export async function weeklyClaim(idempotencyKey?: string) { return api('/api/economy/weekly-claim', { method: 'POST', body: JSON.stringify({ idempotency_key: idempotencyKey }) }) }
 export async function adminAdjustCredits(payload: { user_id: string; amount: number; reason: string; kind?: 'admin_adjustment'|'refund'; idempotency_key?: string }) {
   return api('/api/economy/admin/adjust-credits', { method: 'POST', body: JSON.stringify(payload) })
 }

@@ -517,8 +517,8 @@ def broadcast(
             if removed and dead_scope is not None:
                 await self.broadcast({"type": "leave", "user_id": user_id}, scope=dead_scope)
 
-    def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
-        return [
+        def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
+            return [
             player.payload() for player in self._players.values()
             if scope is not None and player.scope == scope
         ]
@@ -526,7 +526,7 @@ def broadcast(
     def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
         if scope is None:
             return []
-        return [
+            return [
             self._activity_payload(activity)
             for activity in self._activities.values()
             if activity.scope == scope and activity.state != "complete"

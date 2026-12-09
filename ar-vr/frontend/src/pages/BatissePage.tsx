@@ -58,6 +58,7 @@ import { StationWorkspace } from '../components/StationWorkspace'
 import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
+import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
 import {
   isValidVelarisForm,
@@ -3558,12 +3559,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               )}
               <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
                 <button style={chip(false)} onClick={() => void scanGarment(selectedGarment)}>Classify fabric (WYA)</button>
-                <button style={chip(false)} onClick={() => void generateTryOnPreview(selectedGarment)}>Try on (TryOn)</button>
+                {STAND_IN_PREVIEW_ENABLED && <button style={chip(false)} onClick={() => void generateTryOnPreview(selectedGarment)}>Try on (TryOn)</button>}
                 <button style={chip(false)} onClick={() => void generateJewelleryDesign()}>Generate jewellery (VELARIS)</button>
                 <button style={chip(false)} onClick={() => selectGarment(null)}>Put back</button>
               </div>
               {scanResult && <pre aria-label="Fabric classification" style={{ whiteSpace: 'pre-wrap', fontSize: '0.8rem', marginTop: 8 }}>{JSON.stringify(scanResult, null, 2)}</pre>}
-              {tryOnImage && <img src={tryOnImage} alt="Try-on result" style={{ width: '100%', maxWidth: 320, borderRadius: 8, marginTop: 8 }} />}
+              {STAND_IN_PREVIEW_ENABLED && tryOnImage && <img src={tryOnImage} alt="Try-on result" style={{ width: '100%', maxWidth: 320, borderRadius: 8, marginTop: 8 }} />}
             </div>
           )}
           {currentRoom && (

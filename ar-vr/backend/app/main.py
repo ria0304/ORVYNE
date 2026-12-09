@@ -2703,6 +2703,143 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
     return result
 
 
+# ── VELARIS — Jewellery type classification (with local fallback) ───────────
+
+_JEWELRY_TYPE_KEYWORDS = {
+    "ring": ["ring", "band", "wedding", "engagement"],
+    "necklace": ["necklace", "chain", "pendant", "choker"],
+    "bracelet": ["bracelet", "bangle", "cuff"],
+    "earrings": ["earring", "stud", "hoop", "drop"],
+}
+
+
+def _classify_type_from_text(text: str) -> str:
+    """Keyword-based jewelry type classification fallback."""
+    lowered = (text or "").lower()
+    for jtype, keywords in _JEWELRY_TYPE_KEYWORDS.items():
+        if any(kw in lowered for kw in keywords):
+            return jtype
+    return "ring"
+
+
+@app.post("/api/velaris/classify-type", tags=["velaris"], summary="Classify jewellery type (with local fallback)")
+async def velaris_classify_type(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Classify a jewellery design type from sketch/photo.
+
+    Tries the VELARIS backend first (uses trained type classifier if available).
+    Falls back to keyword-based classification from the image description or
+    filename when the backend classifier is unavailable.
+    """
+    image_desc = req.get("image_description") or req.get("filename") or req.get("name") or ""
+    try:
+        result = await get_velaris_service().classify_type(req)
+        if isinstance(result, dict) and "error" not in result:
+            _record_activity(auth_user_id, "velaris_classify_type", {"source": "velaris", "type": str(result.get("type", ""))[:40]})
+            return result
+    except Exception:
+        pass  # fall through to local fallback
+    predicted = _classify_type_from_text(image_desc)
+    _record_activity(auth_user_id, "velaris_classify_type", {"source": "local", "type": predicted})
+    return {
+        "type": predicted,
+        "confidence": 0.5,
+        "method": "keyword_fallback",
+        "note": "Trained type classifier unavailable; classified from text keywords.",
+    }
+
+
+# ── VELARIS — Similar design search (with local fallback) ───────────────────
+
+@app.post("/api/velaris/find-similar", tags=["velaris"], summary="Find similar jewellery designs (with local fallback)")
+async def velaris_find_similar(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Find similar jewellery designs.
+
+    Tries the VELARIS backend first (uses trained similarity index if available).
+    Falls back to returning the user's own saved designs when the backend
+    similarity search is unavailable.
+    """
+    try:
+        result = await get_velaris_service().find_similar(req)
+        if isinstance(result, dict) and "error" not in result:
+            _record_activity(auth_user_id, "velaris_find_similar", {"source": "velaris"})
+            return result
+    except Exception:
+        pass  # fall through to local fallback
+
+    # Local fallback: return user's own saved designs as "similar"
+    db = database.get_db_session()
+    try:
+        designs = db.query(database.DesignSaves).filter_by(user_id=auth_user_id).order_by(
+            database.DesignSaves.generated_at.desc()
+        ).limit(5).all()
+        similar = [
+            {
+                "design_id": d.design_id,
+                "jewelry_type": d.jewelry_type,
+                "gemstone": d.gemstone,
+                "metal": d.metal,
+                "carat": d.carat,
+                "shape": d.shape,
+                "similarity": 1.0,
+                "source": "local_fallback",
+            }
+            for d in designs
+        ]
+        _record_activity(auth_user_id, "velaris_find_similar", {"source": "local", "count": len(similar)})
+        return {"similar": similar, "method": "local_fallback", "note": "Trained similarity index unavailable; returning your own saved designs."}
+    finally:
+        db.close()
+
+
+# ── VELARIS — Jewellery advisor (with local fallback) ───────────────────────
+
+@app.post("/api/jewellery-advisor", tags=["jewellery"], summary="Jewellery advice (with local fallback)")
+async def jewellery_advisor(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Get gemstone recommendations and gifting advice.
+
+    Tries the VELARIS backend first. Falls back to local advice based on
+    gemstone/metal preferences when the backend advisor is unavailable.
+    """
+    try:
+        result = await get_velaris_service().jewellery_advisor(req)
+        if isinstance(result, dict) and "error" not in result:
+            _record_activity(auth_user_id, "velaris_advisor", {"source": "velaris"})
+            return result
+    except Exception:
+        pass  # fall through to local fallback
+
+    gemstone = (req.get("gemstone") or "diamond").lower()
+    metal = (req.get("metal") or "yellow gold").lower()
+    occasion = (req.get("occasion") or "general").lower()
+
+    local_advice = {
+        "diamond": "Timeless and versatile — suitable for any occasion.",
+        "ruby": "Passionate and bold — ideal for anniversaries and romantic gifts.",
+        "sapphire": "Wise and loyal — perfect for September birthdays and engagements.",
+        "emerald": "Rich and vibrant — a classic choice for May birthdays.",
+        "pearl": "Elegant and understated — wonderful for weddings and formal events.",
+        "moissanite": "Brilliant and durable — an excellent diamond alternative.",
+    }.get(gemstone, "A beautiful choice for any jewellery collection.")
+
+    metal_advice = {
+        "yellow gold": "Warm and traditional — pairs well with most gemstones.",
+        "white gold": "Modern and sleek — enhances the brilliance of clear stones.",
+        "rose gold": "Romantic and trendy — complements all skin tones.",
+        "platinum": "Luxurious and durable — the premium choice for heirloom pieces.",
+        "sterling silver": "Accessible and versatile — great for everyday wear.",
+    }.get(metal, "A fine metal choice for jewellery.")
+
+    _record_activity(auth_user_id, "velaris_advisor", {"source": "local", "gemstone": gemstone, "metal": metal})
+    return {
+        "advice": f"{local_advice} {metal_advice} Consider this {gemstone} in {metal} for a {occasion} piece.",
+        "gemstone": gemstone,
+        "metal": metal,
+        "occasion": occasion,
+        "method": "local_fallback",
+        "note": "VELARIS advisor unavailable; providing local recommendations.",
+    }
+
+
 # ── Luna — AI fashion stylist chatbot ──────────────────────────────────────────
 
 

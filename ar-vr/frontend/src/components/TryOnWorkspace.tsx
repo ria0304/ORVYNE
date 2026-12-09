@@ -3,7 +3,8 @@ import type { WardrobeItem } from '../lib/wardrobe3d'
 import type { CompareLook } from '../lib/tryOnCompare'
 import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
 import { avatarOutfitPieces } from '../lib/avatarOutfit'
-import { buildFitting } from '../lib/tryOnFitting'
+import { buildFitting, STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
+import { avatarBodyKey } from '../lib/avatarIdentity'
 import { AvatarPreview } from './AvatarPreview'
 import type { AvatarProps } from './AvatarCustomisation'
 
@@ -117,6 +118,7 @@ export function TryOnWorkspace({
   const canFit = !!avatarProps && !!avatarOutfit
   const busy = previewState === 'generating'
   const canGenerate = !!selected?.image_url && !busy
+  const standIn = STAND_IN_PREVIEW_ENABLED
 
   return (
     <div aria-label="TryOn fitting workspace" style={stackStyle}>
@@ -137,7 +139,7 @@ export function TryOnWorkspace({
 
       {!loading && !error && !!items?.length && (
         <>
-          <p style={hintStyle}>Select a garment with a photo, then generate a fitting preview.</p>
+          <p style={hintStyle}>{standIn ? 'Select a garment with a photo, then generate a fitting preview.' : 'Select a garment to see it on your avatar.'}</p>
           <div role="list" aria-label="TryOn garments" style={listStyle}>
             {items.map(item => {
               const isSelected = item.item_id === selectedId
@@ -153,7 +155,7 @@ export function TryOnWorkspace({
                   >
                     <strong>{itemName(item)}</strong>
                     {meta && <span style={hintStyle}>{meta}</span>}
-                    {!item.image_url && <span style={hintStyle}>No photo available</span>}
+                    {standIn && !item.image_url && <span style={hintStyle}>No photo available</span>}
                   </button>
                 </div>
               )
@@ -163,14 +165,14 @@ export function TryOnWorkspace({
       )}
 
       {canFit && (
-        <div role="region" aria-label="Fit on your avatar" style={stackStyle} data-testid="tryon-avatar-fit" data-fit-status={fitting.status}>
+        <div role="region" aria-label="Fit on your avatar" style={stackStyle} data-testid="tryon-avatar-fit" data-fit-status={fitting.status} data-avatar-body={avatarBodyKey(avatarProps!)}>
           <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={280} />
           <p style={hintStyle}>
             {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
             {fitting.status === 'trying' && `Trying ${fitting.candidate?.name ?? 'garment'} on your saved avatar${fitting.displaced.length ? `, replacing ${fitting.displaced.map(d => d.name || d.slot).join(' and ')}` : ''}. Not saved yet.`}
             {fitting.status === 'worn' && `You are wearing ${fitting.candidate?.name ?? 'this garment'}.`}
           </p>
-          <p style={hintStyle}>Colour and garment type on your avatar, not a cloth simulation. The photo preview below comes from the TryOn service.</p>
+          <p style={hintStyle}>Fitted on your own saved avatar, the same body you have at home, on the street and in the mall. Colour and garment type, not a cloth simulation.</p>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button
               type="button"
@@ -195,13 +197,15 @@ export function TryOnWorkspace({
           <>
             <strong>{itemName(selected)}</strong>
             {itemMeta(selected) && <div style={hintStyle}>{itemMeta(selected)}</div>}
-            {!selected.image_url && <p style={hintStyle}>This garment has no photo, so TryOn cannot use it.</p>}
+            {standIn && !selected.image_url && <p style={hintStyle}>This garment has no photo, so TryOn cannot use it.</p>}
           </>
         ) : (
-          <p style={hintStyle}>No garment selected. Choose one above before generating.</p>
+          <p style={hintStyle}>{standIn ? 'No garment selected. Choose one above before generating.' : 'No garment selected. Choose one above to see it on your avatar.'}</p>
         )}
       </div>
 
+      {standIn && (
+        <>
       <button
         type="button"
         aria-label="Generate TryOn preview"
@@ -250,6 +254,8 @@ export function TryOnWorkspace({
             ))}
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   )

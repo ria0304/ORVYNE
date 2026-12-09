@@ -28,7 +28,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Header, UploadFile, Query, WebSocket, WebSocketDisconnect
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, Response
 from slowapi.middleware import SlowAPIMiddleware
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, text
@@ -2599,6 +2599,50 @@ async def tryon_status(auth_user_id: str = Depends(get_current_user)) -> Dict[st
         return {"source": "tryon", "pipeline": "image-based", **await get_tryon_service().get_tryon_status()}
     except Exception as e:
         raise downstream_error("TryOn", e)
+
+
+@app.get("/api/tryon/garment-3d/{garment_id}", tags=["tryon"], summary="Generate a 3D garment mesh for avatar fitting")
+async def tryon_garment_3d(garment_id: str, auth_user_id: str = Depends(get_current_user)):
+    """Generate a procedural 3D GLB mesh for a TryOn garment record.
+
+    The mesh is built from the garment's category, color and fabric using
+    procedural geometry. It is not a cloth simulation and does not use the
+    garment photo; it provides an identifiable 3D approximation suitable
+    for avatar fitting. The result can be used as the ``asset_url`` on an
+    AvatarOutfitItem with source ``tryon``.
+    """
+    tryon_id = await get_tryon_user_id(auth_user_id)
+    svc = get_tryon_service()
+    try:
+        garment = await svc.get_garment_asset(garment_id, tryon_id)
+    except Exception as e:
+        raise downstream_error("TryOn", e)
+
+    if not isinstance(garment, dict):
+        raise HTTPException(status_code=404, detail="Garment not found")
+
+    # Build 3D GLB mesh from garment record
+    item = {
+        "category": garment.get("category", "top"),
+        "color": garment.get("color", "#000000"),
+        "fabric": garment.get("fabric"),
+        "name": garment.get("name", "garment"),
+    }
+
+    try:
+        glb_bytes, fidelity, detail = garment_geometry.build_garment_glb(item)
+    except Exception as e:
+        logger.error("3D garment generation failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"3D garment generation failed: {str(e)[:200]}")
+
+    return Response(
+        content=glb_bytes,
+        media_type="model/gltf-binary",
+        headers={
+            "X-Fidelity": fidelity,
+            "X-Garment-Kind": detail.get("kind", ""),
+        },
+    )
 
 
 # ── VELARIS — Jewellery boutique ──────────────────────────────────────────────

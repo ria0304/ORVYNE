@@ -249,8 +249,9 @@ def test_non_admin_gets_403():
     assert resp.status_code == 403, f"Expected 403 for non-admin, got {resp.status_code}"
 
 
-def test_ledger_rows_only_append():
+def test_ledger_rows_only_append(monkeypatch):
     """Ledger rows should only append, not overwrite."""
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "admin-user")
     c = auth_client
     a = "user-ledger"
     b = "user-receiver"

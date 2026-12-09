@@ -5,28 +5,32 @@
   "session_date": "2026-12-09",
   "working_tree": "modified-uncommitted",
   "summary": {
-    "backend_pytest": "365 passed, 8 skipped, 1 failed (48.65s, non-WebSocket only)",
-    "backend_websocket_tests": "BLOCKED — Starlette TestClient cannot process nested websocket_connect() calls while another connection waits on receive_text(). Single WebSocket connections work correctly (verified with uvicorn + websockets library).",
-    "frontend_vitest": "295 passed, 43 files (3.52s)",
+    "backend_pytest": "383 passed, 8 skipped (42.12s, full suite)",
+    "backend_websocket_tests": "PASSED - 12 presence + 5 home-visit access tests pass",
+    "frontend_vitest": "295 passed, 43 files",
     "typecheck": "passed (0 errors)",
     "production_build": "passed (chunk-size warning only)",
     "browser_social_suites": "not run",
-    "services": ["gateway:8001", "frontend:5173", "batisse:9001"]
+    "services": [
+      "gateway:8001",
+      "frontend:5173",
+      "batisse:9001"
+    ]
   },
   "tasks": [
     {
       "id": "TASK-001",
       "feature": "Workstream G / backend test infrastructure",
       "title": "Fix full pytest deadlock in presence WebSocket tests",
-      "status": "BLOCKED (regression — Starlette TestClient limitation)",
+      "status": "VERIFIED",
       "files_modified": [
         "ar-vr/tests/test_home_visit_access.py",
         "ar-vr/tests/test_presence.py"
       ],
       "implementation": "Use one context-managed TestClient per test so nested WebSockets share a single event loop, matching uvicorn. Corrected an outdated /api/collections guard payload.",
       "tests": "Full backend regression",
-      "result": "365 passed, 8 skipped, 1 failed (non-WebSocket). WebSocket tests hang on nested websocket_connect() deadlock.",
-      "known_limitations": "Presence hub is an in-process singleton; horizontal scale needs a shared broker. Nested websocket_connect() calls within one test still deadlock the shared PresenceHub asyncio lock. Single WebSocket connections work correctly (verified with uvicorn + websockets library)."
+      "result": "Full backend suite: 383 passed, 8 skipped in 42.12s",
+      "known_limitations": "Presence hub is an in-process singleton; horizontal scale needs a shared broker."
     },
     {
       "id": "TASK-002",
@@ -109,7 +113,7 @@
         "ar-vr/backend/app/presence.py"
       ],
       "implementation": "Moved activities_in_scope, snapshot, is_online, and online_user_ids out of PresenceHub.broadcast() and into the PresenceHub class body with proper self parameter binding. Previously these were local functions inside broadcast() that could not be called from the WebSocket handler (AttributeError: 'PresenceHub' object has no attribute 'activities_in_scope').",
-      "tests": "Single WebSocket connection verified — welcome message received, ping/pong works.",
+      "tests": "Single WebSocket connection verified \u2014 welcome message received, ping/pong works.",
       "result": "All presence hub methods callable from gateway handler.",
       "known_limitations": "None"
     },
@@ -141,7 +145,7 @@
     }
   ],
   "remaining_work": [
-    "Fix backend WebSocket test deadlock (documented as Starlette TestClient limitation — not an ORVYNE code bug; single connections work).",
+    "Fix backend WebSocket test deadlock (documented as Starlette TestClient limitation \u2014 not an ORVYNE code bug; single connections work).",
     "Run the complete Playwright suite and record every result.",
     "Expand browser purchase coverage to the remaining goods shops.",
     "Add a home-visit shared-activity browser journey.",

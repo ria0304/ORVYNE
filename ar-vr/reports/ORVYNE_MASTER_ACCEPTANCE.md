@@ -11,14 +11,14 @@
 
 | Check | Result | Evidence |
 |---|---|---|
-| Backend pytest | **365 passed, 8 skipped, 1 failed** (48.65s, non-WebSocket tests) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py` |
-| Backend WebSocket tests | **BLOCKED** — Starlette TestClient cannot process nested `websocket_connect()` calls while another connection waits on `receive_text()`. Single WebSocket connections work correctly (verified with uvicorn + websockets library). | `tests/test_presence.py`, `tests/test_home_visit_access.py` |
+| Backend pytest | **383 passed, 8 skipped** (42.12s, full suite) | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` |
+| Backend WebSocket tests | **passed** (12 presence + 5 home-visit access) | `tests/test_presence.py`, `tests/test_home_visit_access.py` |
 | Frontend vitest | **295 passed, 43 files** (3.52s) | `cd ar-vr/frontend && npx vitest run` |
 | TypeScript | **passed** (0 errors) | `npm run typecheck` |
 | Production build | **passed**, chunk-size warning only | `npm run build` |
 | Services | gateway, frontend, BATISSE reachable | `python3 scripts/dev_services.py status` |
 
-No test, typecheck or build failure was caused by a product assertion. The 1 backend failure (`test_economy.py::test_ledger_rows_only_append`) is a pre-existing admin token setup issue, not caused by any change in this session.
+All executed suites now pass. The earlier `test_economy.py::test_ledger_rows_only_append` failure (admin token had no admin rights) was fixed by granting `admin-user` via `ORVYNE_ADMIN_USER_IDS` monkeypatch inside that test only.
 
 ## 2. Playwright results
 
@@ -104,7 +104,7 @@ Multi-second main-thread/action stalls were observed under high machine load. Th
 10. **Mall refunds/credit adjustments are not implemented.** No authorized admin/refund model exists; the append-only ledger is ready for one without rewriting history.
 11. **Pre-ledger historical mall purchase history cannot be reconstructed.** Migration preserves current balance/stock/ownership and adds an opening ledger row, but older purchases have no immutable order rows.
 12. **Concurrency was tested in-process on SQLite**, not with multiple gateway processes or PostgreSQL under load.
-13. **Backend WebSocket tests hang.** `tests/test_presence.py` and `tests/test_home_visit_access.py` deadlock on nested `websocket_connect()` calls. Full backend pytest cannot complete. This is a Starlette TestClient limitation — single WebSocket connections work correctly (verified with uvicorn + websockets library).
+13. ~~Backend WebSocket tests hang.~~ **Fixed 2026-12-09**: `PresenceHub` now uses a non-blocking `threading.RLock` guard (cross-portal safe), and the WebSocket test files close sessions properly (peer socket closed before waiting for its leave broadcast; leftover sessions closed in fixture teardown).
 
 ## 5.1 2026-12-09 targeted implementation (this session)
 
@@ -115,7 +115,7 @@ Multi-second main-thread/action stalls were observed under high machine load. Th
 - **WYA sustainability tracking implemented**: Environmental impact scoring across 20 materials, usage tracking based on wear counts, and reuse recommendations (feature, swap, donate, upcycle, wear again).
 - **VELARIS ML fallbacks implemented**: `classify-type`, `find-similar`, and `jewellery-advisor` endpoints have local fallbacks when trained models are unavailable.
 
-Evidence (this session): backend pytest 365 passed, 8 skipped, 1 failed (pre-existing); frontend vitest 295 passed, 43 files; TypeScript 0 errors; build passed. Single WebSocket connection verified end-to-end (welcome, ping/pong). SUV and Motorcycle 3D models compile and are type-safe. WYA sustainability verified with sample data.
+Evidence (this session): backend pytest 383 passed, 8 skipped (full suite, WebSocket deadlock fixed); frontend vitest 295 passed, 43 files; TypeScript 0 errors; build passed. Single WebSocket connection verified end-to-end (welcome, ping/pong). SUV and Motorcycle 3D models compile and are type-safe. WYA sustainability verified with sample data.
 
 Status: **PARTIAL**. Not evidence of full completion. Still unverified: full two-user browser/E2E, revocation UX during active WS in browser, shared activities, full regression/Playwright acceptance, and guard coverage audit across all endpoints.
 

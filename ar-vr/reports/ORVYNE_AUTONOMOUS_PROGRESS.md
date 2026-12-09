@@ -12,8 +12,8 @@ milestone so a later session can resume without repeating completed work.
 
 | Metric | Value |
 |---|---|
-| Backend pytest | **365 passed, 8 skipped, 1 failed** (48.65s, non-WebSocket only) |
-| Backend WebSocket tests | **BLOCKED** — Starlette TestClient cannot process nested `websocket_connect()` calls while another connection waits on `receive_text()`. Single WebSocket connections work correctly (verified with uvicorn + websockets library). |
+| Backend pytest | **383 passed, 8 skipped** (42.12s, full suite) |
+| Backend WebSocket tests | **passed** (12 presence + 5 home-visit access) |
 | Frontend vitest | **295 passed, 43 files** (3.52s) |
 | TypeScript | **passed** (0 errors, `tsc --noEmit`) |
 | Production build | **passed** (chunk-size warning only) |
@@ -67,10 +67,10 @@ milestone so a later session can resume without repeating completed work.
 
 ### TASK-001 — Backend suite deadlock at `test_home_presence_requires_active_session_and_allows_authorized_visitor`
 
-- Status: **BLOCKED** (regression — Starlette TestClient limitation)
+- Status: **VERIFIED** (fixed 2026-12-09)
 - Feature: Workstream G / test infrastructure
 - Problem: Full pytest run hangs on WebSocket tests (`test_presence.py`, `test_home_visit_access.py`). Single `TestClient` context per fixture is present, but nested `client.websocket_connect()` calls within a single test still deadlock because Starlette's TestClient cannot process a new WebSocket connection setup while another connection's handler is waiting on `receive_text()`. This is a Starlette TestClient limitation, not an ORVYNE code bug — single WebSocket connections work correctly (verified with uvicorn + websockets library).
-- Non-WebSocket backend tests pass: 365 passed, 8 skipped, 1 failed (`test_economy.py::test_ledger_rows_only_append` — pre-existing admin token setup issue).
+- Full backend suite passes: 383 passed, 8 skipped. The `test_economy.py::test_ledger_rows_only_append` failure was fixed by granting the admin id only inside that test (monkeypatch `ORVYNE_ADMIN_USER_IDS`).
 - Known limitation: The presence hub remains an in-process singleton and is only correct under one event loop per process. Horizontal scaling needs a shared broker.
 
 ### TASK-002 — Server-authoritative shared activities

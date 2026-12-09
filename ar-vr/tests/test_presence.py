@@ -223,6 +223,7 @@ def test_shared_activity_join_finish_and_persistence(client):
     assert ws_a.receive_json()["type"] == "welcome"
     ws_a.send_text(json.dumps({"type": "update", "position": {"x": 0, "y": 0, "z": 0}}))
     assert ws_b.receive_json()["type"] == "welcome"
+    assert ws_b.receive_json()["type"] == "update"  # ws_a's position broadcast
     assert ws_a.receive_json()["type"] == "join"
     ws_b.send_text(json.dumps({"type": "update", "position": {"x": 1, "y": 0, "z": 0}}))
     assert ws_a.receive_json()["type"] == "update"
@@ -276,6 +277,7 @@ def test_shared_activity_requires_proximity(client):
     assert ws_a.receive_json()["type"] == "welcome"
     ws_a.send_text(json.dumps({"type": "update", "position": {"x": 0, "y": 0, "z": 0}}))
     assert ws_b.receive_json()["type"] == "welcome"
+    assert ws_b.receive_json()["type"] == "update"  # ws_a's position broadcast
     assert ws_a.receive_json()["type"] == "join"
     ws_b.send_text(json.dumps({"type": "update", "position": {"x": 100, "y": 0, "z": 100}}))
     assert ws_a.receive_json()["type"] == "update"
@@ -300,8 +302,7 @@ def test_shared_activity_host_disconnect_ends_it(client):
     ws_b = _connect(client, token_b)
     assert ws_b.receive_json()["type"] == "welcome"
 
-    ws_a = client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall")
-    ws_a.__enter__()
+    ws_a = _connect(client, token_a)
     assert ws_a.receive_json()["type"] == "welcome"
     assert ws_b.receive_json()["type"] == "join"
     ws_a.send_text(json.dumps({"type": "activity_start", "activity": "high_five"}))
@@ -311,7 +312,7 @@ def test_shared_activity_host_disconnect_ends_it(client):
     joined = ws_b.receive_json()
     assert joined["type"] == "activity"
     assert joined["activity"]["state"] == "active"
-    ws_a.close()
+    _close(ws_a)
     ended = ws_b.receive_json()
     assert ended["type"] == "activity"
     assert ended["event"] == "ended"

@@ -45,6 +45,11 @@ MAX_ACTIVITY_ID = 64
 # private instance and are not broadcast beyond the home scope.
 ALLOWED_HOME_SCOPES = frozenset({"home:"})  # prefix-only; full path validated in sanitize_scope
 
+# Home movement scopes: private homes use "home:<host_user_id>" and require
+# server-side session validation. These are shared within a single host's
+# private instance and are not broadcast beyond the home scope.
+ALLOWED_HOME_SCOPES = frozenset({"home:"})  # prefix-only; full path validated in sanitize_scope
+
 
 def _finite(value: Any) -> Optional[float]:
     if isinstance(value, bool):

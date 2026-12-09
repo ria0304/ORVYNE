@@ -1,6 +1,7 @@
 {
   "repository": "ORVYNE-main",
   "branch": "main",
+<<<<<<< Updated upstream
   "commit": "bf497ca",
   "previous_commits": [
     "e6e36dc",
@@ -15,6 +16,29 @@
   "vision_complete": false,
   "percentage": null,
   "percentage_note": "No consistent acceptance matrix exists; earlier 73/78/82% figures contradicted each other.",
+=======
+  "commit": "52957ee upgrade the orvyne pipeline",
+  "audit_date": "2026-12-07",
+  "agent": "opencode/nemotron-3.5-lightning-free",
+  "overall_status": "78% complete",
+  "architecture": {
+    "gateway_port": 8001,
+    "batisse_port": 9001,
+    "wya_port": 9002,
+    "tryon_port": 9003,
+    "velaris_port": 9004,
+    "frontend_port": 5173,
+    "coordination_db": "arvr_integration.db"
+  },
+  "service_health": {
+    "gateway": "ok",
+    "database": "ok",
+    "batisse": "ok",
+    "wya": "ok",
+    "tryon": "ok",
+    "velaris": "ok"
+  },
+>>>>>>> Stashed changes
   "test_results": {
     "backend_pytest": {
       "passed": 350,
@@ -50,6 +74,7 @@
     "velaris_9004": "healthy"
   },
   "playwright_results": {
+<<<<<<< Updated upstream
     "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 130 tests in 23 files)",
     "sso_home": {
       "passed": 9,
@@ -99,6 +124,13 @@
       "duration": "5.8m",
       "note": "Includes two-user wallet, stock, ownership and purchase-history isolation."
     }
+=======
+    "total": 125,
+    "passed": 8,
+    "failed": 31,
+    "skipped": 1,
+    "did_not_run": 89
+>>>>>>> Stashed changes
   },
   "changes": [
     "Fixed avatar texture/GLB promise settlement, duplicate pending loads, stale async results, duplicate pending arrays, GLB hierarchy flattening and premature texture disposal.",

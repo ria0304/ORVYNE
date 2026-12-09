@@ -178,9 +178,15 @@ function loadGLB(url: string): Promise<GLTALoadResult> {
         url,
         (gltf: any) => {
           try {
+<<<<<<< Updated upstream
             const scene = gltf.scene as THREE.Group | undefined
             const mesh = scene?.children?.find((child: any) => child.isMesh) as THREE.Mesh | undefined
             finish({ success: true, scene, mesh })
+=======
+            const scene = gltf.scene
+            // Preserve the complete GLTF scene hierarchy rather than selecting a single mesh
+            resolve({ success: true, scene })
+>>>>>>> Stashed changes
           } catch (e) {
             finish({ success: false, error: `GLB parsing failed: ${String(e)}` })
           }
@@ -248,7 +254,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     return leg
   })
 
+<<<<<<< Updated upstream
   let outfitGeneration = 0
+=======
+>>>>>>> Stashed changes
   let phase = 0
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.

@@ -180,6 +180,22 @@ describe('createNpcLayer', () => {
     expect(layer.navigationState('obstacle-walker')).toBe('idle')
   })
 
+  it('settles at the final waypoint when the player is standing on it', () => {
+    const room: SpatialRoom = { room_id: 'r', polygon: [[-3,-3],[3,-3],[3,3],[-3,3]], center: { x: 0, z: 0 }, width: 6, depth: 6, floorId: 'ground', elevation: 0 }
+    const start = presence('player-walker', '#22c55e', [-2, 0, 0], 'r')
+    const goal = presence('player-walker', '#22c55e', [0, 0, 0], 'r')
+    const layer = createNpcLayer([start], [], [room])
+    const npc = layer.group.getObjectByName('npc-player-walker') as THREE.Group
+    layer.updatePresences([goal], [], [room], [])
+    // The player stands exactly on the room centre, which is the NPC's target.
+    const player = [{ ax: 0, az: 0, bx: 0, bz: 0, r: 0.3 }]
+    for (let i = 0; i < 120; i++) layer.update(0.1, i / 10, player)
+    expect(layer.navigationState('player-walker')).toBe('idle')
+    expect(layer.currentRoomId('player-walker')).toBe('r')
+    expect(Math.hypot(npc.position.x, npc.position.z)).toBeGreaterThanOrEqual(0.5)
+    layer.dispose()
+  })
+
   it('routes around tagged furniture without crossing its collision boundary', () => {
     const room: SpatialRoom = { room_id: 'r', polygon: [[-3,-3],[3,-3],[3,3],[-3,3]], center: { x: 0, z: 0 }, width: 6, depth: 6, floorId: 'ground', elevation: 0 }
     const furniture: WallCollider[] = [

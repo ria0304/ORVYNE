@@ -8,16 +8,21 @@ import {
   type LunaChatResponse,
 } from '../lib/lunaChat'
 import { Card, buttonStyle } from '../components/ui'
-import { AvatarCustomisation, type AvatarColors, type AvatarProps, type AvatarType } from '../components/AvatarCustomisation'
+import { AvatarPreview } from '../components/AvatarPreview'
+import type { AvatarProps } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
-import type { Dispatch, SetStateAction } from 'react'
+import { avatarOutfitPieces, wyaGarmentToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { buildFitting } from '../lib/tryOnFitting'
+import type { WardrobeItem as WyaWardrobeItem } from '../lib/wardrobe3d'
+
 
 const fail = (toast: Notify, label: string) => (e: unknown) =>
   toast(`${label}${e instanceof Error && e.message ? ` (${e.message})` : ''}`)
 
 const pre = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.8rem', background: 'var(--ory-panel)', padding: '0.75rem', borderRadius: 8, marginTop: '1rem', maxHeight: 320, overflow: 'auto' } as const
 
-type WardrobeItem = { id?: string | number; name?: string; category?: string; color?: string; image_url?: string; sustainability_score?: number; fabric?: string; brand?: string }
+type WardrobeListItem = { id?: string | number; name?: string; category?: string; color?: string; image_url?: string; sustainability_score?: number; fabric?: string; brand?: string; item_id?: string }
+type WardrobeItem = WardrobeListItem
 
 export function WyaPage({ toast }: { toast: Notify }) {
   const [items, setItems] = useState<WardrobeItem[] | null>(null)
@@ -90,90 +95,106 @@ export function WyaPage({ toast }: { toast: Notify }) {
   )
 }
 
-export function TryOnPage({ toast, avatarType, setAvatarType, avatarColors, setAvatarColors, avatarProps: _avatarProps, setAvatarProps }: {
+export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onClearOutfitSlot }: {
   toast: Notify
-  avatarType: AvatarType
-  setAvatarType: Dispatch<SetStateAction<AvatarType>>
-  avatarColors: AvatarColors
-  setAvatarColors: Dispatch<SetStateAction<AvatarColors>>
   avatarProps: AvatarProps
-  setAvatarProps: Dispatch<SetStateAction<AvatarProps>>
+  avatarOutfit: AvatarOutfitItem[]
+  onEquipOutfit: (item: AvatarOutfitItem) => void
+  onClearOutfitSlot: (slot: AvatarOutfitSlot) => void
 }) {
   const [garments, setGarments] = useState<WardrobeItem[]>([])
-  const [garmentUrl, setGarmentUrl] = useState('')
-  const [category, setCategory] = useState('top')
-  const [stand, setStand] = useState('feminine')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const [resultUrl, setResultUrl] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [browseError, setBrowseError] = useState<string | null>(null)
+  const [previewError, setPreviewError] = useState<string | null>(null)
 
-  const loadWardrobe = () =>
+  const loadWardrobe = () => {
+    setLoading(true)
+    setBrowseError(null)
     api('/api/wardrobe/browse', { method: 'POST' })
-      .then(data => setGarments((data?.items ?? []).filter((i: WardrobeItem) => i.image_url)))
-      .catch(fail(toast, 'Could not load your WYA wardrobe'))
+      .then(data => setGarments(((data?.items ?? []) as WardrobeItem[]).filter(i => i.image_url)))
+      .catch(e => { const msg = e instanceof Error && e.message ? e.message : 'Could not load your WYA wardrobe'; setBrowseError(msg); toast(msg) })
+      .finally(() => setLoading(false))
+  }
+
+  useEffect(() => { void loadWardrobe() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selected = garments.find(g => String(g.id ?? '') === selectedId) ?? null
+  const garmentUrl = selected?.image_url ?? ''
 
   const generate = () => {
+    if (!garmentUrl) return
     setBusy(true)
     setResultUrl(null)
-    api('/api/tryon/generate', { method: 'POST', body: JSON.stringify({ garment_image_url: garmentUrl, category, avatar: stand }) })
-      .then(data => (data?.url ? setResultUrl(data.url) : toast('TryOn returned no image')))
-      .catch(fail(toast, 'Try-on failed'))
+    setPreviewError(null)
+    api('/api/tryon/generate', { method: 'POST', body: JSON.stringify({ garment_image_url: garmentUrl, category: selected?.category ?? 'top' }) })
+      .then(data => (data?.url ? setResultUrl(data.url) : setPreviewError('TryOn returned no image')))
+      .catch(e => { const msg = e instanceof Error && e.message ? e.message : 'Try-on failed'; setPreviewError(msg); toast(msg) })
       .finally(() => setBusy(false))
   }
+
+  const fitting = buildFitting(avatarOutfit, selected ? { item_id: String(selected.id ?? selected.item_id ?? ''), name: selected.name ?? 'Garment', category: selected.category, color: selected.color, image_url: selected.image_url } : null)
+  const fittingPieces = avatarOutfitPieces(fitting.outfit)
 
   return (
     <div className="ory-editorial" data-domain="tryon">
       <header className="ory-editorial-masthead">
         <div>
           <span className="ory-editorial-kicker">TryOn · Virtual fitting room</span>
-          <h1>See the piece before it joins your world.</h1>
-          <p className="ory-editorial-lede">Image-based previews dress the garment onto TryOn’s stand-in body. It is a visual fitting aid, not a 3D cloth simulation.</p>
+          <h1>See the piece on your avatar.</h1>
+          <p className="ory-editorial-lede">TryOn fits garments onto your saved ORVYNE avatar. The 3D view shows colour and garment type on your avatar (not cloth simulation); the photo preview below comes from the TryOn service when available.</p>
         </div>
         <div className="ory-editorial-meta">
           <strong>TryOn preview</strong>
           <span>Garment from WYA</span>
-          <span>Stand-in body, not biometrics</span>
+          <span>Your saved avatar</span>
         </div>
       </header>
       <div className="ory-editorial-grid">
         <section className="ory-editorial-panel">
           <h2>Fitting room</h2>
-          <p>Choose a garment from your WYA wardrobe or paste an image URL.</p>
+          <p>Choose a garment from your WYA wardrobe.</p>
           <div className="ory-editorial-actions">
-            <button className="ory-btn" onClick={() => void loadWardrobe()}>Pick from my WYA wardrobe →</button>
+            <button className="ory-btn" onClick={() => void loadWardrobe()}>Refresh wardrobe →</button>
           </div>
-          <div className="ory-editorial-form">
-            {garments.length > 0 && (
-              <select aria-label="Garment" className="ory-editorial-input" value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)}>
+          {loading && <p className="ory-editorial-note">Loading WYA garments…</p>}
+          {browseError && <p role="alert" className="ory-editorial-note" style={{ color: 'var(--ory-danger)' }}>{browseError}</p>}
+          {!loading && !browseError && garments.length === 0 && <p className="ory-editorial-note">No garments in WYA yet. Add items in WYA first.</p>}
+          {garments.length > 0 && (
+            <div className="ory-editorial-form">
+              <select aria-label="Garment" className="ory-editorial-input" value={selectedId ?? ''} onChange={e => { setSelectedId(e.target.value || null); setResultUrl(null); setPreviewError(null) }}>
                 <option value="">Choose a garment…</option>
-                {garments.map((g, i) => <option key={g.id ?? i} value={g.image_url}>{g.name ?? 'Item'}</option>)}
+                {garments.map((g, i) => <option key={g.id ?? i} value={String(g.id ?? '')}>{g.name ?? 'Item'}</option>)}
               </select>
-            )}
-            <input aria-label="Garment image URL" className="ory-editorial-input" placeholder="…or paste a garment image URL" value={garmentUrl} onChange={e => setGarmentUrl(e.target.value)} />
-            <select aria-label="Category" className="ory-editorial-input" value={category} onChange={e => setCategory(e.target.value)}>
-              <option value="top">Top</option><option value="dress">Dress</option><option value="jacket">Jacket</option><option value="bottom">Bottom</option>
-            </select>
-            <select aria-label="Stand-in body" className="ory-editorial-input" value={stand} onChange={e => setStand(e.target.value)}>
-              <option value="feminine">Feminine</option><option value="masculine">Masculine</option>
-            </select>
-            <div className="ory-editorial-actions">
-              <button className="ory-btn" onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate Try-On →'}</button>
             </div>
+          )}
+          <div className="ory-editorial-actions" style={{ marginTop: 12 }}>
+            <button className="ory-btn" onClick={generate} disabled={busy || !garmentUrl}>{busy ? 'Generating…' : 'Generate photo preview →'}</button>
+            {selected && (
+              <button className="ory-btn ory-btn--ghost" onClick={() => { const item = wyaGarmentToOutfitItem({ item_id: String(selected.id ?? selected.item_id ?? ''), name: selected.name, category: selected.category, color: selected.color, image_url: selected.image_url } as WyaWardrobeItem); if (item) onEquipOutfit(item) }}>Wear on my avatar</button>
+            )}
+            {fitting.status === 'worn' && fitting.candidate && (
+              <button className="ory-btn ory-btn--ghost" onClick={() => onClearOutfitSlot(fitting.candidate!.slot)}>Take off</button>
+            )}
           </div>
+          {previewError && <p role="alert" className="ory-editorial-note" style={{ color: 'var(--ory-danger)' }}>{previewError}</p>}
         </section>
         <section className="ory-editorial-panel">
-          <AvatarCustomisation
-            avatarType={avatarType}
-            setAvatarType={setAvatarType}
-            avatarColors={avatarColors}
-            setAvatarColors={setAvatarColors}
-            setAvatarProps={setAvatarProps}
-            fullBodyImage={_avatarProps.fullBodyImage}
-          />
+          <h2>Your avatar</h2>
+          <AvatarPreview avatarProps={avatarProps} avatarOutfit={fittingPieces} height={320} />
+          <p className="ory-editorial-note" style={{ marginTop: 8 }}>
+            {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
+            {fitting.status === 'trying' && `Trying ${fitting.candidate?.name ?? 'garment'} on your saved avatar. Not saved until you choose “Wear on my avatar”.`}
+            {fitting.status === 'worn' && `You are wearing ${fitting.candidate?.name ?? 'this garment'}.`}
+          </p>
         </section>
         {resultUrl && (
           <section className="ory-editorial-panel ory-editorial-panel--wide">
-            <h2>Preview</h2>
-            <img src={resultUrl} alt="Generated try-on result" style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--ory-radius-md)', marginTop: 'var(--ory-space-4)' }} />
+            <h2>Photo preview</h2>
+            <img src={resultUrl} alt="Generated TryOn photo preview" style={{ width: '100%', maxWidth: 420, borderRadius: 'var(--ory-radius-md)', marginTop: 'var(--ory-space-4)' }} />
+            <p className="ory-editorial-note" style={{ marginTop: 8 }}>Photo preview from the TryOn service. The 3D avatar above is your saved ORVYNE avatar.</p>
           </section>
         )}
       </div>

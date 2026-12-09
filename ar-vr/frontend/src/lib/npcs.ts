@@ -83,6 +83,10 @@ interface NpcEntry {
 }
 
 const NPC_RADIUS = 0.25
+// A walker that is already at its final waypoint but cannot close the last
+// half-metre because another actor (the player) is standing on it should settle
+// there instead of freezing forever in the "blocked" state.
+const NPC_ARRIVAL_RADIUS = 0.9
 
 export function nearestNpc(
   position: { x: number; z: number },
@@ -652,6 +656,26 @@ export function createNpcLayer(
             candidate = makeCandidate(1) ?? makeCandidate(-1)
           }
           if (!candidate) {
+            // The final waypoint is often the room centre, which is exactly
+            // where the player is standing. When the only thing in the way is
+            // that dynamic actor and the remaining path is clear of walls and
+            // furniture, treat the walker as arrived rather than stuck.
+            const settledAtGoal = !conflictingNpcId
+              && entry.waypoints.length <= 1
+              && distance <= NPC_ARRIVAL_RADIUS
+              && segmentClear(entry.mesh.position, goal, activeContext.colliders ?? [])
+            if (settledAtGoal) {
+              entry.navigationState = 'idle'
+              entry.crowdBlocked = false
+              entry.blockedSince = undefined
+              entry.currentRoomId = entry.destinationId
+              entry.mesh.position.y = entry.target.y + Math.sin(elapsed * 1.6 + entry.phase) * 0.004
+              entry.arms[0].rotation.x = 0
+              entry.arms[1].rotation.x = 0
+              entry.legs[0].rotation.x = 0
+              entry.legs[1].rotation.x = 0
+              continue
+            }
             entry.navigationState = 'blocked'
             entry.crowdBlocked = !!conflictingNpcId
             entry.blockedSince = entry.blockedSince ?? elapsed

@@ -284,12 +284,10 @@ function Shell() {
               element={
                 <TryOnPage
                   toast={toast}
-                  avatarType={avatarType}
-                  setAvatarType={setAvatarType}
-                  avatarColors={avatarColors}
-                  setAvatarColors={setAvatarColors}
                   avatarProps={avatarProps}
-                  setAvatarProps={setAvatarProps}
+                  avatarOutfit={avatarOutfit}
+                  onEquipOutfit={item => void equipOutfitItem(item)}
+                  onClearOutfitSlot={slot => void clearOutfitSlot(slot)}
                 />
               }
             />

@@ -279,8 +279,9 @@ def test_shared_activity_host_disconnect_ends_it(client):
             activity = ws_b.receive_json()
             activity_id = activity["activity"]["activity_id"]
             ws_b.send_text(json.dumps({"type": "activity_join", "activity_id": activity_id}))
-            assert ws_b.receive_json()["type"] == "activity"
-            assert ws_b.receive_json()["type"] == "activity"  # host sees the join broadcast too
+            joined = ws_b.receive_json()
+            assert joined["type"] == "activity"
+            assert joined["activity"]["state"] == "active"
         ended = ws_b.receive_json()
         assert ended["type"] == "activity"
         assert ended["event"] == "ended"

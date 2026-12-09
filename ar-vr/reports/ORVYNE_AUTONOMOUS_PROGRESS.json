@@ -1,0 +1,89 @@
+{
+  "repository": "ria0304/ORVYNE",
+  "branch": "main",
+  "base_commit": "02ec26d6226eacc2fd543a020162e8fde59c383a",
+  "session_date": "2026-12-09",
+  "working_tree": "modified-uncommitted",
+  "summary": {
+    "backend_pytest": "364 passed, 8 skipped (32.50s)",
+    "frontend_vitest": "271 passed, 40 files (3.18s)",
+    "typecheck": "passed",
+    "production_build": "passed",
+    "browser_social_suites": "5 passed (29.9s)",
+    "services": ["gateway:8001", "frontend:5173", "batisse:9001"]
+  },
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "feature": "Workstream G / backend test infrastructure",
+      "title": "Fix full pytest deadlock in presence WebSocket tests",
+      "status": "VERIFIED",
+      "files_modified": [
+        "ar-vr/tests/test_home_visit_access.py",
+        "ar-vr/tests/test_presence.py"
+      ],
+      "implementation": "Use one context-managed TestClient per test so nested WebSockets share a single event loop, matching uvicorn. Corrected an outdated /api/collections guard payload.",
+      "tests": "Full backend regression",
+      "result": "364 passed, 8 skipped in 32.50s",
+      "known_limitations": "Presence hub is an in-process singleton; horizontal scale needs a shared broker."
+    },
+    {
+      "id": "TASK-002",
+      "feature": "Workstream G shared activities",
+      "title": "Server-authoritative shared activities with UI, persistence and browser proof",
+      "status": "VERIFIED",
+      "files_modified": [
+        "ar-vr/backend/app/presence.py",
+        "ar-vr/backend/app/main.py",
+        "ar-vr/frontend/src/lib/presence.ts",
+        "ar-vr/frontend/src/hooks/usePresence.ts",
+        "ar-vr/frontend/src/components/MallChat.tsx",
+        "ar-vr/frontend/src/pages/BatissePage.tsx",
+        "ar-vr/frontend/src/lib/presence.test.ts",
+        "ar-vr/tests/test_presence.py",
+        "ar-vr/frontend/tests/e2e/presence.spec.ts",
+        "ar-vr/frontend/tests/e2e/shared-activity-ui.spec.ts"
+      ],
+      "implementation": "Server owns activity kind/scope/proximity/membership/lifecycle (lobby/active/complete), TTL, disconnect cleanup and per-participant completion records. WebSocket protocol plus GET /api/social/activities/recent. Frontend hook and mall/home UI.",
+      "tests": [
+        "tests/test_presence.py (12 passed)",
+        "src/lib/presence.test.ts (activity cases pass)",
+        "tests/e2e/presence.spec.ts shared activity transport",
+        "tests/e2e/shared-activity-ui.spec.ts two-user UI journey"
+      ],
+      "result": "All pass; browser 5/5 combined",
+      "known_limitations": "Activities are ephemeral in-memory mini-interactions; only completion records persist. No shared editing. Single-process hub."
+    },
+    {
+      "id": "TASK-003",
+      "feature": "Workstream G home visits and revocation",
+      "title": "Two-user browser proof: invited visit, host home rendering, mutation guard, revocation",
+      "status": "VERIFIED",
+      "files_modified": [
+        "ar-vr/frontend/tests/e2e/home-visit.spec.ts"
+      ],
+      "implementation": "No core change; added a real two-account Playwright journey through the Social UI and guarded REST/WS endpoints.",
+      "tests": [
+        "tests/e2e/home-visit.spec.ts"
+      ],
+      "result": "Passed in 9.4s; combined social browser run 5/5 in 29.9s",
+      "known_limitations": "Revocation is enforced on next request/message and by closing the home presence socket; the visitor UI does not auto-navigate home."
+    }
+  ],
+  "remaining_work": [
+    "Run the complete Playwright suite and record every result.",
+    "Expand browser purchase coverage to the remaining goods shops.",
+    "Add a home-visit shared-activity browser journey.",
+    "Measure and budget FPS/memory; add LOD/shadow tuning.",
+    "Multi-process/PostgreSQL load testing for wallet and presence.",
+    "Close remaining PARTIAL workstreams: TryOn (image-based), VELARIS deferred ML, shop coverage."
+  ],
+  "commands": [
+    "cd ar-vr && PYTHONPATH=backend python3 -m pytest -q -p no:cacheprovider",
+    "cd ar-vr/frontend && npm test -- --run",
+    "cd ar-vr/frontend && npm run typecheck",
+    "cd ar-vr/frontend && npm run build",
+    "cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/presence.spec.ts tests/e2e/shared-activity-ui.spec.ts tests/e2e/home-visit.spec.ts --workers=1 --reporter=line"
+  ],
+  "next_task": "Run the full Playwright suite, then extend shared activities to the home-visit path and remaining mall-shop browser purchases."
+}

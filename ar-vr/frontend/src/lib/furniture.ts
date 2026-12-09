@@ -5,6 +5,8 @@ export type FurnitureType =
   | 'fitting-room' | 'lamp' | 'plant' | 'rug' | 'table' | 'painting' | 'display case'
   | 'workbench' | 'decorative workshop'
   | 'outfit mannequin' | 'atelier pedestal' | 'atrium planter' | 'framed memory' | 'luna dock'
+  | 'armchair' | 'dining table' | 'bookshelf' | 'desk' | 'dresser' | 'chair'
+  | 'bathtub' | 'shower' | 'toilet' | 'sink' | 'wardrobe closet'
 
 export interface FurnitureItem {
   id: string
@@ -73,6 +75,17 @@ export const FURNITURE_SPECS: Record<FurnitureType, Spec> = {
   'atrium planter': { shape: 'sphere', radius: 0.45, color: 0x16a34a },
   'framed memory': { shape: 'plane', size: [1.2, 0.9], color: 0x1e293b, rotatable: true },
   'luna dock': { shape: 'box', size: [0.9, 0.25, 0.9], color: 0x38bdf8, rotatable: true },
+  armchair: { shape: 'box', size: [2, 0.8, 2], color: 0x8b5a6b, rotatable: true },
+  'dining table': { shape: 'box', size: [4, 0.7, 2], color: 0xdeb887, rotatable: true },
+  bookshelf: { shape: 'box', size: [2, 2.5, 0.3], color: 0x5d4037, rotatable: true },
+  desk: { shape: 'box', size: [2.5, 0.75, 1.2], color: 0x8b5a2b, rotatable: true },
+  dresser: { shape: 'box', size: [1.8, 1.1, 0.5], color: 0x8b5a6b, rotatable: true },
+  chair: { shape: 'box', size: [0.6, 0.5, 0.6], color: 0x8b5a6b },
+  bathtub: { shape: 'box', size: [2, 0.6, 1], color: 0x5d4037 },
+  shower: { shape: 'box', size: [1, 2, 1], color: 0x5d4037 },
+  toilet: { shape: 'box', size: [1.5, 0.5, 1], color: 0x5d4037 },
+  sink: { shape: 'box', size: [0.8, 0.3, 0.5], color: 0x8b5a6b },
+  'wardrobe closet': { shape: 'box', size: [1.5, 2.5, 0.5], color: 0x4a3b5e },
 }
 
 /** Emoji used by the hotbar. */
@@ -81,6 +94,8 @@ export const FURNITURE_ICONS: Record<FurnitureType, string> = {
   wardrobe: '👗', 'fitting-room': '🚪', lamp: '💡', plant: '🪴', rug: '🟥', table: '🪑',
   painting: '🖼️', 'display case': '💎', workbench: '🛠️', 'decorative workshop': '🧰',
   'outfit mannequin': '👗', 'atelier pedestal': '💍', 'atrium planter': '🌿', 'framed memory': '🖼️', 'luna dock': '🔋',
+  armchair: '🪑', 'dining table': '🍽️', bookshelf: '📚', desk: '✏️', dresser: '💄', chair: '💺',
+  bathtub: '🛁', shower: '🚿', toilet: '🚰', sink: '🚰', 'wardrobe closet': '👗',
 }
 
 let nextId = 0
@@ -122,12 +137,13 @@ const ROOM_RULES: RoomRule[] = [
   { keywords: ['living', 'sitting'], items: [['sofa', [-2, 0.5, -2]], ['coffee table', [0, 0.25, 0]], ['rug', [0, 0.01, 0]], ['table', [2.5, 0.25, 2]]] },
   { keywords: ['bed'], items: [['bed', [0, 1, 0]], ['nightstand', [-3, 0.75, 2]], ['lamp', [0.5, 1.75, 0.5]], ['plant', [-0.5, 0.3, -0.5]], ['painting', [0, 1.5, 0.5]]] },
   { keywords: ['kitchen', 'cook'], items: [['counter', [0, 0.25, -3]]] },
-  { keywords: ['bath'], items: [['vanity', [0, 0.4, -2]]] },
-  { keywords: ['wardrobe', 'closet'], items: [['wardrobe', [-3, 1.25, 0]]] },
+  { keywords: ['bath'], items: [['vanity', [0, 0.4, -2]], ['bathtub', [0, 0, -1]], ['shower', [0, 0, -2]], ['toilet', [0.5, 0, -1]], ['sink', [-0.5, 0, -1]]] },
+  { keywords: ['wardrobe', 'closet'], items: [['wardrobe', [-3, 1.25, 0]], ['wardrobe closet', [-3, 1.25, 0]]] },
   { keywords: ['fitting', 'tryon', 'try-on'], items: [['fitting-room', [0, 1.25, 0]]] },
   { keywords: ['jewel', 'studio', 'boutique'], items: [['display case', [0, 0.5, 0]]] },
-  { keywords: ['kitchen', 'cook', 'studio', 'office', 'study', 'boutique'], items: [['workbench', [2.5, 0.45, -2]]] },
-  { keywords: ['living', 'sitting', 'bed', 'wardrobe', 'closet'], items: [['decorative workshop', [3, 0.55, 2]]] },
+  { keywords: ['kitchen', 'cook', 'studio', 'office', 'study', 'boutique'], items: [['workbench', [2.5, 0.45, -2]], ['sink', [1, 0.25, -3]]] },
+  { keywords: ['living', 'sitting', 'bed', 'wardrobe', 'closet'], items: [['decorative workshop', [3, 0.55, 2]], ['armchair', [1, 0, -2]], ['bookshelf', [-1, 0, -2]]] },
+  { keywords: ['dining'], items: [['dining table', [0, 0.35, 0]], ['chair', [-2, 0, 0]], ['chair', [2, 0, 0]]] },
 ]
 
 /** Build furniture for each room from its name/function. */

@@ -33,12 +33,17 @@ ALLOWED_SCOPES = frozenset({"mall"})
 # ── Shared activities ────────────────────────────────────────────────────────
 # Small, server-authoritative cooperative activities. The server owns state and
 # membership so a client cannot fabricate a completed shared activity.
-ACTIVITY_TYPES = frozenset({"dance_circle", "fountain_photo", "high_five"})
+ACTIVITY_TYPES = frozenset({"dance_circle", "fountain_photo", "high_five", "outfit_swaps", "decorating_together", "co_shopping"})
 ACTIVITY_MIN_PARTICIPANTS = 2
 ACTIVITY_JOIN_RADIUS = 8.0
 MAX_ACTIVE_ACTIVITIES = 24
 ACTIVITY_TTL_SECONDS = 180.0
 MAX_ACTIVITY_ID = 64
+
+# Home movement scopes: private homes use "home:<host_user_id>" and require
+# server-side session validation. These are shared within a single host's
+# private instance and are not broadcast beyond the home scope.
+ALLOWED_HOME_SCOPES = frozenset({"home:"})  # prefix-only; full path validated in sanitize_scope
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -447,19 +452,65 @@ class PresenceHub:
             pass
         return True
 
-    async def broadcast(
+    async def _is_muted_between(self, muter_id: str, muted_id: str, scope: str = "all") -> bool:
+        """Check if muted_id is muted by muter_id within the given scope."""
+        q = self._db_query_user_mute(muter_id, muted_id) if hasattr(self, '_db_query_user_mute') else None
+        # In-memory check: look up user_mutes stored per-scope
+        if scope == "all":
+            for (bid, bscope), _ in self._mute_cache.get(muter_id, {}).items():
+                if bscope == "all" or bscope == scope:
+                    if muted_id in self._mute_cache.get(muter_id, {}).get((bid, bscope), set()):
+                        return True
+        else:
+            mutes = self._mute_cache.get(muter_id, {})
+            for (bid, bscope), muted_set in mutes.items():
+                if bid == muted_id and (bscope == scope or bscope == "all"):
+                    return True
+        return False
+
+# In-memory mute cache: {muter_id: { (blocked_id, scope): set_of_muted_ids }}
+self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
+
+def _get_muted_ids(muter_id: str, scope: str) -> set[str]:
+    """Return set of user IDs muted by muter_id within the given scope."""
+    cache = _mute_cache.get(muter_id, {})
+    muted: set[str] = set()
+    for (bid, bscope), mid_set in cache.items():
+        if bscope == scope or bscope == "all":
+            muted.update(mid_set)
+    return muted
+
+def _add_mute_cache(self, muter_id: str, muted_id: str, scope: str) -> None:
+        if muter_id not in self._mute_cache:
+            self._mute_cache[muter_id] = {}
+        self._mute_cache[muter_id][(muted_id, scope)] = self._mute_cache[muter_id].get((muted_id, scope), set())
+        self._mute_cache[muter_id][(muted_id, scope)].add(muted_id)
+
+def broadcast(
         self,
         message: Dict[str, Any],
         exclude: Optional[str] = None,
         scope: Optional[str] = None,
     ) -> None:
-        recipients = await self.recipients(exclude=exclude, scope=scope)
-        dead: List[Tuple[str, Optional[str]]] = []
+        mtype = message.get("type")
+        sender_id = message.get("user_id")
+        filtered: List[Tuple[str, Any]] = []
         for user_id, websocket in recipients:
+            player = self._players.get(user_id)
+            if player is None: continue
+            if mtype in ("chat", "emote") and sender_id:
+                muted = _get_muted_ids(sender_id, scope or "all")
+                if user_id in muted:
+                    continue
+            filtered.append((user_id, websocket))
+            # Default: include user if not scope-filtered out
+        dead: List[Tuple[str, Optional[str]]] = []
+        for user_id, websocket in filtered:
+            player = self._players.get(user_id)
+            if player is None: continue
             try:
                 await websocket.send_json(message)
             except Exception:
-                player = self._players.get(user_id)
                 dead.append((user_id, player.scope if player is not None else None))
         for user_id, dead_scope in dead:
             removed, _ = await self.leave(user_id)

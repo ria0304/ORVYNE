@@ -643,6 +643,10 @@ function Inspector({ element, geometry, onUpdateRoom, onUpdateWall, onDelete, mp
             <span className="text-muted">Area</span>
             <span className="font-mono text-xs">{mpp != null ? (polygonAreaAbs(room.polygon) * mpp * mpp).toFixed(2) + ' m²' : room.area.toFixed(2) + ' px²'}</span>
           </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted">Color</span>
+            <Input value={room.color ?? ''} onChange={(e) => onUpdateRoom(room.id, { color: e.target.value || undefined })} className="w-24" />
+          </div>
         </>
       )}
       {element.type === 'wall' && wall && (
@@ -662,6 +666,14 @@ function Inspector({ element, geometry, onUpdateRoom, onUpdateWall, onDelete, mp
           <div className="flex items-center justify-between text-sm">
             <span className="text-muted">Exterior</span>
             <input type="checkbox" checked={wall.exterior} onChange={(e) => onUpdateWall(wall.id, { exterior: e.target.checked })} className="form-checkbox" />
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted">Color</span>
+            <Input value={wall.color ?? ''} onChange={(e) => onUpdateWall(wall.id, { color: e.target.value || undefined })} className="w-24" />
+          </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted">Material</span>
+            <Input value={wall.material ?? ''} onChange={(e) => onUpdateWall(wall.id, { material: e.target.value || undefined })} className="w-24" />
           </div>
         </>
       )}

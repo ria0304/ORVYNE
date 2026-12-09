@@ -18,7 +18,7 @@ export interface PresencePlayer {
 export const PRESENCE_EMOTES = ['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const
 export type PresenceEmote = typeof PRESENCE_EMOTES[number]
 
-export const PRESENCE_ACTIVITIES = ['dance_circle', 'fountain_photo', 'high_five'] as const
+export const PRESENCE_ACTIVITIES = ['dance_circle', 'fountain_photo', 'high_five', 'outfit_swaps', 'decorating_together', 'co_shopping'] as const
 export type PresenceActivityKind = typeof PRESENCE_ACTIVITIES[number]
 
 export interface PresenceActivityParticipant {
@@ -212,40 +212,83 @@ export function reducePresence(
   players: readonly PresencePlayer[],
   message: PresenceMessage,
 ): PresencePlayer[] {
-  if (!message || typeof message !== 'object') return players as PresencePlayer[]
-  if (message.type === 'welcome') {
-    const raw = Array.isArray(message.players) ? message.players : []
-    const next: PresencePlayer[] = []
-    const seen = new Set<string>()
-    for (const item of raw) {
-      const player = normalizePresencePlayer(item)
-      if (!player || seen.has(player.userId)) continue
-      seen.add(player.userId)
-      next.push(player)
-      if (next.length >= MAX_PLAYERS) break
+  if (!message || typeof message !== 'object') return list(players as any)
+  const mtype = message.type
+  if (mtype === 'welcome') {
+    const raw = message.players
+    if (Array.isArray(raw)) {
+      const next: PresencePlayer[] = []
+      const seen = new Set<string>()
+      for (const item of raw) {
+        const player = normalizePresencePlayer(item)
+        if (!player || seen.has(player.userId)) continue
+        seen.add(player.userId)
+        next.push(player)
+        if (next.length >= MAX_PLAYERS) break
+      }
+      return next
     }
-    return next
+    return list(players as any)
   }
-  if (message.type === 'join' || message.type === 'update') {
+  if (mtype === 'join' || mtype === 'update') {
     const player = normalizePresencePlayer(message.player)
-    if (!player) return players as PresencePlayer[]
-    const index = players.findIndex(existing => existing.userId === player.userId)
+    if (!player) return list(players as any)
+    const index = players.findIndex((existing) => existing.userId === player.userId)
     if (index === -1) {
-      if (players.length >= MAX_PLAYERS) return players as PresencePlayer[]
+      if (players.length >= MAX_PLAYERS) return list(players as any)
       return [...players, player]
     }
-    if (JSON.stringify(players[index]) === JSON.stringify(player)) return players as PresencePlayer[]
-    const next = players.slice()
+    // Reconciliation: if position/yaw/room differ, merge authoritative values.
+    const existing = players[index]
+    if (
+      existing.position.x !== player.position.x ||
+      existing.position.y !== player.position.y ||
+      existing.position.z !== player.position.z ||
+      existing.yaw !== player.yaw ||
+      existing.room !== player.room
+    ) {
+      const merged: PresencePlayer = {
+        ...existing,
+        position: {
+          ...existing.position,
+          x: player.position.x,
+          y: player.position.y,
+          z: player.position.z,
+        },
+        yaw: player.yaw,
+        room: player.room,
+      }
+      const next = list(players as any)
+      next[index] = merged
+      return next
+    }
+    if (JSON.stringify(existing) === JSON.stringify(player)) return list(players as any)
+    const next = list(players as any)
     next[index] = player
     return next
   }
-  if (message.type === 'leave') {
+  if (mtype === 'leave') {
     const userId = text(message.user_id, 128)
-    if (!userId) return players as PresencePlayer[]
-    const next = players.filter(player => player.userId !== userId)
-    return next.length === players.length ? players as PresencePlayer[] : next
+    if (!userId) return list(players as any)
+    return list(players as any).filter((p) => p.userId !== userId)
   }
-  return players as PresencePlayer[]
+  if (mtype === 'reconnect') {
+    // Reconnect recovery: restore the player from the known snapshot.
+    // The message should contain a full player snapshot.
+    const player = normalizePresencePlayer(message.player)
+    if (!player) return list(players as any)
+    const index = players.findIndex((existing) => existing.userId === player.userId)
+    if (index !== -1) {
+      const next = list(players as any)
+      next[index] = player
+      return next
+    }
+    if (players.length < MAX_PLAYERS) {
+      return [...players, player]
+    }
+    return list(players as any)
+  }
+  return list(players as any)
 }
 
 export function normalizePresenceSocial(raw: unknown): PresenceSocialMessage | null {

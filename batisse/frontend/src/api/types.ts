@@ -26,6 +26,7 @@ export interface Room {
   confidence: number
   label_text?: string | null
   color?: string | null
+  material?: string | null
   area: number
   width: number
   depth: number
@@ -38,6 +39,7 @@ export interface Wall {
   height: number
   exterior: boolean
   color?: string | null
+  material?: string | null
   room_ids: string[]
   source: Provenance
   confidence: number
@@ -68,6 +70,7 @@ export interface Floor {
   walls: Wall[]
   openings: Opening[]
   footprint: Pt[][]
+  material?: string | null
 }
 export interface Issue {
   severity: 'error' | 'warning' | 'info'

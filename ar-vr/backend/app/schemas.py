@@ -360,6 +360,7 @@ class DesignCollectionPayload(BaseModel):
     visited_rooms: list[Any] = Field(default_factory=list, max_length=200)
     weather: Literal["clear", "cloudy", "rain"] = "clear"
     saved_at: Optional[str] = Field(default=None, max_length=64)
+    material_overrides: dict[str, Any] = Field(default_factory=dict)
 
 
 class DesignCollectionSaveBody(BaseModel):

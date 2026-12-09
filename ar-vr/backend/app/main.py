@@ -49,7 +49,7 @@ from . import luna_proactive as luna_proactive_mod
 from . import mall
 from . import progression_service
 from . import presence
-from .rate_limiter import client_key, init_rate_limiter
+from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
     AvatarGenerateBody,
@@ -1588,9 +1588,9 @@ def social_list_mutes(auth_user_id: str = Depends(get_current_user)) -> Dict[str
         db.close()
 
 
-@app.post("/api/social/report", tags=["social"], summary="Report a user for moderation review")
+@app.post("/api/social/report", tags=["social"], summary="Report a user for moderation review", dependencies=[Depends(limiter.limit("5/minute"))])
 def social_report_user(body: ReportUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if body.target_user_id == auth_user_id:
+
         raise HTTPException(status_code=422, detail="Cannot report yourself")
     db = database.get_db_session()
     try:

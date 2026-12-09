@@ -144,6 +144,14 @@ def _merge_collinear(segs: list[tuple[Pt, Pt]], tol: float) -> list[tuple[Pt, Pt
     return segs
 
 
+def _wall_material_from_existing(wall_id: str, existing_walls: dict[str, Wall]) -> tuple[Optional[str], Optional[str]]:
+    """Get color and material from an existing wall by ID, if it exists."""
+    existing = existing_walls.get(wall_id)
+    if existing and (existing.color or existing.material):
+        return existing.color, existing.material
+    return None, None
+
+
 def derive_walls(floor: Floor, units: str) -> list[Wall]:
     """Derive wall segments from room boundaries. Shared boundaries become one wall."""
     tol = snap_tolerance(units)
@@ -165,11 +173,13 @@ def derive_walls(floor: Floor, units: str) -> list[Wall]:
     segs = [s for s in segs if math.hypot(s[1][0] - s[0][0], s[1][1] - s[0][1]) > tol]
 
     room_polys = [(r.id, Polygon(ring)) for r, ring in zip(rooms, rings)]
+    existing_walls = {w.id: w for w in floor.walls}
     walls: list[Wall] = []
     for n, (a, b) in enumerate(sorted(segs), start=1):
         seg = LineString([a, b])
         mid = seg.interpolate(0.5, normalized=True)
         owners = [rid for rid, poly in room_polys if poly.exterior.distance(mid) <= tol * 1.5]
+        color, material = _wall_material_from_existing(f"wall-{n}", existing_walls)
         walls.append(
             Wall(
                 id=f"wall-{n}",
@@ -181,6 +191,8 @@ def derive_walls(floor: Floor, units: str) -> list[Wall]:
                 room_ids=sorted(owners),
                 source="derived",
                 length=float(seg.length),
+                color=color,
+                material=material,
             )
         )
     return walls

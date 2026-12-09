@@ -85,11 +85,11 @@ export function usePresence({
   }, [])
   const sendChat = useCallback((body: string) => {
     const message = body.trim().slice(0, 280)
-    return message ? sendJson({ type: 'chat', text: message }) : false
-  }, [sendJson])
+    return message ? sendJson({ type: 'chat', user_id: selfId, text: message }) : false
+  }, [sendJson, selfId])
   const sendEmote = useCallback((emote: PresenceEmote) => {
-    return sendJson({ type: 'emote', emote })
-  }, [sendJson])
+    return sendJson({ type: 'emote', user_id: selfId, emote })
+  }, [sendJson, selfId])
   const startActivity = useCallback((kind: PresenceActivityKind) => {
     return sendJson({ type: 'activity_start', activity: kind })
   }, [sendJson])
@@ -182,6 +182,12 @@ export function usePresence({
             if (typeof rawId === 'string' && rawId) setSelfId(rawId)
           }
           setActivity(current => reducePresenceActivity(current, message))
+        }
+        if (message.type === 'reconnect') {
+          const player = normalizePresencePlayer(message.player)
+          if (player) setSelfId(player.userId)
+          setPlayers(current => reducePresence(current, message))
+          return
         }
         setPlayers(current => reducePresence(current, message))
       }

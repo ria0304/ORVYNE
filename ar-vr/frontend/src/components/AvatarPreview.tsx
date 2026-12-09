@@ -70,6 +70,13 @@ export function AvatarPreview({
       const dt = Math.min(0.05, clock.getDelta())
       frame += 1
       avatar.animate(dt, { moving: Math.floor(frame / 150) % 2 === 1, speed: 0.7, onGround: true })
+      if (frame % 30 === 1) {
+        // Surfaced for the browser: which body is drawn and whether its skeleton verified.
+        const rig = avatar.rigStatus()
+        host.setAttribute('data-rig-ok', String(rig.ok))
+        host.setAttribute('data-rig-source', rig.source)
+        if (rig.reason) host.setAttribute('data-rig-reason', rig.reason); else host.removeAttribute('data-rig-reason')
+      }
       renderer.render(scene, camera)
       raf = requestAnimationFrame(tick)
     }

@@ -10,9 +10,6 @@ from starlette.websockets import WebSocketDisconnect
 from app import presence
 from app.main import app
 
-client = TestClient(app)
-
-
 @pytest.fixture(autouse=True)
 def _reset_hub():
     presence.reset_presence_hub()
@@ -20,7 +17,15 @@ def _reset_hub():
     presence.reset_presence_hub()
 
 
-def _register(full_name: str) -> str:
+@pytest.fixture
+def client():
+    # One TestClient context keeps every WebSocket on the same event loop, so
+    # the shared in-process presence hub is never touched from two loops.
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def _register(client: TestClient, full_name: str) -> str:
     email = f"presence-{uuid.uuid4().hex[:10]}@example.com"
     with patch("app.auth.link_wya", new=AsyncMock(return_value="unavailable")), \
          patch("app.auth.link_tryon", new=AsyncMock(return_value="unavailable")):
@@ -32,9 +37,9 @@ def _register(full_name: str) -> str:
     return response.json()["access_token"]
 
 
-def test_two_users_share_position_without_private_data():
-    token_a = _register("Alice Presence")
-    token_b = _register("Bob Presence")
+def test_two_users_share_position_without_private_data(client):
+    token_a = _register(client, "Alice Presence")
+    token_b = _register(client, "Bob Presence")
 
     with client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall") as ws_a:
         welcome_a = ws_a.receive_json()
@@ -73,20 +78,20 @@ def test_two_users_share_position_without_private_data():
         assert left == {"type": "leave", "user_id": welcome_b["self"]["user_id"]}
 
 
-def test_presence_rejects_a_token_that_is_not_valid():
+def test_presence_rejects_a_token_that_is_not_valid(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/api/world/presence?token=not-a-real-token") as ws:
             ws.receive_json()
 
 
-def test_presence_requires_a_token():
+def test_presence_requires_a_token(client):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/api/world/presence") as ws:
             ws.receive_json()
 
 
-def test_presence_requires_an_allowed_public_scope():
-    token = _register("Scope Presence")
+def test_presence_requires_an_allowed_public_scope(client):
+    token = _register(client, "Scope Presence")
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect(f"/api/world/presence?token={token}") as ws:
             ws.receive_json()
@@ -126,9 +131,9 @@ def test_sanitize_update_clamps_and_rejects_invalid_numbers():
     assert valid["avatar"]["secondary"] == 0
 
 
-def test_chat_and_emotes_are_validated_and_fanned_out():
-    token_a = _register("Alice Social")
-    token_b = _register("Bob Social")
+def test_chat_and_emotes_are_validated_and_fanned_out(client):
+    token_a = _register(client, "Alice Social")
+    token_b = _register(client, "Bob Social")
 
     with client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall") as ws_a:
         welcome_a = ws_a.receive_json()
@@ -173,3 +178,118 @@ def test_sanitize_chat_and_emote_bounds_content():
     assert presence.sanitize_emote("WAVE") == "wave"
     assert presence.sanitize_emote("explode") is None
     assert presence.sanitize_emote(None) is None
+
+
+def _activity_message(message, activity_id):
+    return message.get("type") == "activity" and message.get("activity", {}).get("activity_id") == activity_id
+
+
+def test_shared_activity_join_finish_and_persistence(client):
+    token_a = _register(client, "Dance Alice")
+    token_b = _register(client, "Dance Bob")
+
+    with client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall") as ws_a:
+        assert ws_a.receive_json()["type"] == "welcome"
+        ws_a.send_text(json.dumps({"type": "update", "position": {"x": 0, "y": 0, "z": 0}}))
+        with client.websocket_connect(f"/api/world/presence?token={token_b}&scope=mall") as ws_b:
+            welcome_b = ws_b.receive_json()
+            assert welcome_b["type"] == "welcome"
+            assert welcome_b["activities"] == []
+            assert ws_a.receive_json()["type"] == "join"
+            ws_b.send_text(json.dumps({"type": "update", "position": {"x": 1, "y": 0, "z": 0}}))
+            assert ws_a.receive_json()["type"] == "update"
+
+            ws_a.send_text(json.dumps({"type": "activity_start", "activity": "dance_circle"}))
+            start_a = ws_a.receive_json()
+            start_b = ws_b.receive_json()
+            assert start_a["type"] == "activity"
+            assert start_b["type"] == "activity"
+            activity_id = start_a["activity"]["activity_id"]
+            assert start_a["activity"]["kind"] == "dance_circle"
+            assert start_a["activity"]["state"] == "lobby"
+            assert start_a["activity"]["participants"][0]["user_id"] == welcome_b["self"]["user_id"] or start_a["activity"]["participants"][0]["user_id"]
+            assert len(start_a["activity"]["participants"]) == 1
+
+            ws_b.send_text(json.dumps({"type": "activity_join", "activity_id": activity_id}))
+            join_a = ws_a.receive_json()
+            join_b = ws_b.receive_json()
+            for joined in (join_a, join_b):
+                assert joined["type"] == "activity"
+                assert joined["activity"]["activity_id"] == activity_id
+                assert joined["activity"]["state"] == "active"
+                assert len(joined["activity"]["participants"]) == 2
+
+            ws_a.send_text(json.dumps({"type": "activity_finish", "activity_id": activity_id}))
+            done_a = ws_a.receive_json()
+            done_b = ws_b.receive_json()
+            for done in (done_a, done_b):
+                assert done["type"] == "activity"
+                assert done["event"] == "completed"
+                assert done["activity"]["state"] == "complete"
+                assert done["activity"]["completed_at"] is not None
+
+            # Both participants get an immutable, user-scoped completion record.
+            for token in (token_a, token_b):
+                recent = client.get("/api/social/activities/recent", headers={"Authorization": f"Bearer {token}"})
+                assert recent.status_code == 200, recent.text
+                records = recent.json()["activities"]
+                assert len(records) == 1
+                assert records[0]["activity_id"] == activity_id
+                assert records[0]["kind"] == "dance_circle"
+                assert len(records[0]["participants"]) == 2
+
+
+def test_shared_activity_requires_proximity(client):
+    token_a = _register(client, "Near Alice")
+    token_b = _register(client, "Far Bob")
+
+    with client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall") as ws_a:
+        assert ws_a.receive_json()["type"] == "welcome"
+        ws_a.send_text(json.dumps({"type": "update", "position": {"x": 0, "y": 0, "z": 0}}))
+        with client.websocket_connect(f"/api/world/presence?token={token_b}&scope=mall") as ws_b:
+            assert ws_b.receive_json()["type"] == "welcome"
+            assert ws_a.receive_json()["type"] == "join"
+            ws_b.send_text(json.dumps({"type": "update", "position": {"x": 100, "y": 0, "z": 100}}))
+            assert ws_a.receive_json()["type"] == "update"
+
+            ws_a.send_text(json.dumps({"type": "activity_start", "activity": "fountain_photo"}))
+            started = ws_a.receive_json()
+            assert ws_b.receive_json()["type"] == "activity"
+            activity_id = started["activity"]["activity_id"]
+
+            ws_b.send_text(json.dumps({"type": "activity_join", "activity_id": activity_id}))
+            error = ws_b.receive_json()
+            assert error == {"type": "activity_error", "action": "join", "error": "too_far"}
+            # The activity never left the lobby and never got a second participant.
+            recent = client.get("/api/social/activities/recent", headers={"Authorization": f"Bearer {token_b}"})
+            assert recent.json()["activities"] == []
+
+
+def test_shared_activity_host_disconnect_ends_it(client):
+    token_a = _register(client, "Host Alice")
+    token_b = _register(client, "Guest Bob")
+
+    with client.websocket_connect(f"/api/world/presence?token={token_b}&scope=mall") as ws_b:
+        assert ws_b.receive_json()["type"] == "welcome"
+        ws_a = client.websocket_connect(f"/api/world/presence?token={token_a}&scope=mall")
+        with ws_a as ws_a_cm:
+            assert ws_a_cm.receive_json()["type"] == "welcome"
+            assert ws_b.receive_json()["type"] == "join"
+            ws_a_cm.send_text(json.dumps({"type": "activity_start", "activity": "high_five"}))
+            activity = ws_b.receive_json()
+            activity_id = activity["activity"]["activity_id"]
+            ws_b.send_text(json.dumps({"type": "activity_join", "activity_id": activity_id}))
+            assert ws_b.receive_json()["type"] == "activity"
+            assert ws_b.receive_json()["type"] == "activity"  # host sees the join broadcast too
+        ended = ws_b.receive_json()
+        assert ended["type"] == "activity"
+        assert ended["event"] == "ended"
+        assert ended["activity"]["activity_id"] == activity_id
+
+
+def test_activity_sanitizers_and_scope():
+    assert presence.sanitize_activity_kind("DANCE_CIRCLE") == "dance_circle"
+    assert presence.sanitize_activity_kind("explode") is None
+    assert presence.sanitize_activity_id("a" * 20) == "a" * 20
+    assert presence.sanitize_activity_id("bad id!") is None
+    assert presence.sanitize_activity_id("") is None

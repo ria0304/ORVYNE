@@ -121,3 +121,96 @@ test('presence rejects a missing or private scope', async ({ page, request }) =>
   // Closing before the WebSocket upgrade completes is surfaced as 1006 by browsers.
   expect(closed).toEqual([1006, 1006])
 })
+
+test('two users complete a server-authoritative shared activity', async ({ page, request }) => {
+  const a = await createAccount(request, 'Activity Alice')
+  const b = await createAccount(request, 'Activity Bob')
+  await page.goto('/')
+
+  const result = await page.evaluate(async ({ gateway, tokenA, tokenB }) => {
+    const url = (token: string) =>
+      `${gateway.replace(/^http/, 'ws')}/api/world/presence?token=${encodeURIComponent(token)}&scope=mall`
+    const open = (target: string) => new Promise<WebSocket>((resolve, reject) => {
+      const ws = new WebSocket(target)
+      const timer = setTimeout(() => reject(new Error('socket open timed out')), 10000)
+      ws.onopen = () => { clearTimeout(timer); resolve(ws) }
+      ws.onerror = () => { clearTimeout(timer); reject(new Error('socket failed')) }
+    })
+    const watch = (ws: WebSocket) => {
+      const queue: any[] = []
+      const waiters: Array<(value: any) => void> = []
+      ws.onmessage = event => {
+        const message = JSON.parse(String(event.data))
+        const waiter = waiters.shift()
+        if (waiter) waiter(message)
+        else queue.push(message)
+      }
+      return () => new Promise<any>((resolve, reject) => {
+        const queued = queue.shift()
+        if (queued) { resolve(queued); return }
+        const timer = setTimeout(() => reject(new Error('message timed out')), 10000)
+        waiters.push(value => { clearTimeout(timer); resolve(value) })
+      })
+    }
+    const waitFor = async (next: () => Promise<any>, predicate: (message: any) => boolean) => {
+      for (let attempt = 0; attempt < 30; attempt += 1) {
+        const message = await next()
+        if (predicate(message)) return message
+      }
+      throw new Error('expected message was not observed')
+    }
+
+    const socketA = await open(url(tokenA))
+    const nextA = watch(socketA)
+    const welcomeA = await nextA()
+    socketA.send(JSON.stringify({ type: 'update', position: { x: 2, y: 0, z: 2 }, room: 'mall-ground' }))
+
+    const socketB = await open(url(tokenB))
+    const nextB = watch(socketB)
+    const welcomeB = await nextB()
+    socketB.send(JSON.stringify({ type: 'update', position: { x: 3, y: 0, z: 2 }, room: 'mall-ground' }))
+    await waitFor(nextA, message => message.type === 'join' && message.player?.user_id === welcomeB.self.user_id)
+    await waitFor(nextA, message => message.type === 'update' && message.player?.user_id === welcomeB.self.user_id)
+
+    socketA.send(JSON.stringify({ type: 'activity_start', activity: 'dance_circle' }))
+    const startA = await waitFor(nextA, message => message.type === 'activity')
+    const startB = await waitFor(nextB, message => message.type === 'activity')
+    const activityId = startA.activity.activity_id
+    if (startB.activity.activity_id !== activityId) throw new Error('activity ids diverged')
+
+    socketB.send(JSON.stringify({ type: 'activity_join', activity_id: activityId }))
+    const joinA = await waitFor(nextA, message => message.type === 'activity' && message.activity?.state === 'active')
+    const joinB = await waitFor(nextB, message => message.type === 'activity' && message.activity?.state === 'active')
+    if (joinA.activity.participants.length !== 2 || joinB.activity.participants.length !== 2) {
+      throw new Error('activity did not accept both participants')
+    }
+
+    socketA.send(JSON.stringify({ type: 'activity_finish', activity_id: activityId }))
+    const doneA = await waitFor(nextA, message => message.type === 'activity' && message.event === 'completed')
+    const doneB = await waitFor(nextB, message => message.type === 'activity' && message.event === 'completed')
+    socketA.close()
+    socketB.close()
+    return { welcomeA, welcomeB, startA, startB, joinA, joinB, doneA, doneB }
+  }, { gateway: GATEWAY, tokenA: a.token, tokenB: b.token })
+
+  expect(result.startA.activity.kind).toBe('dance_circle')
+  expect(result.startA.activity.state).toBe('lobby')
+  expect(result.joinA.activity.state).toBe('active')
+  expect(result.joinA.activity.participants.map((p: any) => p.user_id).sort()).toEqual(
+    [result.welcomeA.self.user_id, result.welcomeB.self.user_id].sort(),
+  )
+  expect(result.doneA.activity.state).toBe('complete')
+  expect(result.doneB.activity.state).toBe('complete')
+  expect(result.doneA.activity.completed_at).not.toBeNull()
+
+  for (const token of [a.token, b.token]) {
+    const recent = await request.get(`${GATEWAY}/api/social/activities/recent`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(recent.ok()).toBe(true)
+    const records = (await recent.json()).activities
+    expect(records).toHaveLength(1)
+    expect(records[0]).toMatchObject({ activity_id: result.startA.activity.activity_id, kind: 'dance_circle' })
+    expect(records[0].participants).toHaveLength(2)
+  }
+})

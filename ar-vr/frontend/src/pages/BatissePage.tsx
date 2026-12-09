@@ -716,7 +716,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const presenceEnabled = mallLevel !== null || Boolean(visitingHostId)
   const {
     players: remotePlayers, messages: socialMessages, connected: presenceConnected,
-    sendChat, sendEmote,
+    selfId: presenceSelfId, activity: sharedActivity, activityError: sharedActivityError,
+    sendChat, sendEmote, startActivity, joinActivity, leaveActivity, finishActivity,
+    clearActivityError,
   } = usePresence({
     playerRef,
     avatar: presenceAvatar,
@@ -2998,9 +3000,17 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             {(mallLevel !== null || visitingHostId) && (
               <MallChat
                 messages={socialMessages}
+                activity={sharedActivity}
+                selfId={presenceSelfId}
+                activityError={sharedActivityError}
                 connected={presenceConnected}
                 onSendChat={sendChat}
                 onSendEmote={sendEmote}
+                onStartActivity={startActivity}
+                onJoinActivity={joinActivity}
+                onLeaveActivity={leaveActivity}
+                onFinishActivity={finishActivity}
+                onClearActivityError={clearActivityError}
               />
             )}
             {mallLevel !== null && (

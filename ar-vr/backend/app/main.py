@@ -425,7 +425,12 @@ async def world_presence(
         return
 
     try:
-        await websocket.send_json({"type": "welcome", "self": self_payload, "players": others})
+        await websocket.send_json({
+            "type": "welcome",
+            "self": self_payload,
+            "players": others,
+            "activities": hub.activities_in_scope(safe_scope),
+        })
         await hub.broadcast({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope)
         while True:
             text = await websocket.receive_text()
@@ -478,6 +483,60 @@ async def world_presence(
                         "at": time.time(),
                     }, scope=safe_scope)
                 continue
+            if kind == "activity_start":
+                payload, error = await hub.start_activity(user_id, message.get("activity"), safe_scope)
+                if payload is not None:
+                    await hub.broadcast({
+                        "type": "activity", "event": "started", "activity": payload,
+                    }, scope=safe_scope)
+                elif error and error not in ("invalid_kind", "not_in_scope"):
+                    await websocket.send_json({"type": "activity_error", "action": "start", "error": error})
+                continue
+            if kind == "activity_join":
+                payload, error = await hub.join_activity(user_id, message.get("activity_id"))
+                if payload is not None:
+                    event = "started" if (payload.get("state") == "active" and payload.get("started_at")) else "joined"
+                    await hub.broadcast({
+                        "type": "activity", "event": event, "activity": payload,
+                    }, scope=safe_scope)
+                elif error and error not in ("invalid_activity", "not_in_scope"):
+                    await websocket.send_json({"type": "activity_error", "action": "join", "error": error})
+                continue
+            if kind == "activity_leave":
+                payload, error = await hub.leave_activity(user_id, message.get("activity_id"))
+                if payload is not None:
+                    await hub.broadcast({
+                        "type": "activity", "event": error or "left", "activity": payload,
+                    }, scope=safe_scope)
+                elif error and error not in ("invalid_activity", "not_in_scope"):
+                    await websocket.send_json({"type": "activity_error", "action": "leave", "error": error})
+                continue
+            if kind == "activity_finish":
+                payload, error, newly_completed = await hub.finish_activity(user_id, message.get("activity_id"))
+                if payload is not None:
+                    await hub.broadcast({
+                        "type": "activity", "event": "completed", "activity": payload,
+                    }, scope=safe_scope)
+                    participant_ids = [
+                        str(p.get("user_id") or "")
+                        for p in payload.get("participants", [])
+                        if isinstance(p, dict) and p.get("user_id")
+                    ]
+                    if newly_completed:
+                        for participant_id in participant_ids:
+                            _record_activity(
+                                participant_id,
+                                "shared_activity_completed",
+                                {
+                                    "activity_id": payload.get("activity_id"),
+                                    "kind": payload.get("kind"),
+                                    "participants": participant_ids,
+                                },
+                                dedupe_key=f"shared-{payload.get('activity_id')}-{participant_id}",
+                            )
+                elif error and error not in ("invalid_activity", "not_in_scope"):
+                    await websocket.send_json({"type": "activity_error", "action": "finish", "error": error})
+                continue
             if kind != "update":
                 continue
             player = await hub.update(user_id, message)
@@ -490,6 +549,11 @@ async def world_presence(
     except Exception:
         logger.debug("world presence socket closed unexpectedly", exc_info=True)
     finally:
+        activity_updates = await hub.detach_user_activities(user_id)
+        for activity_scope, activity_payload, activity_event in activity_updates:
+            await hub.broadcast({
+                "type": "activity", "event": activity_event, "activity": activity_payload,
+            }, scope=activity_scope)
         removed, left_scope = await hub.leave(user_id, websocket)
         if removed and left_scope is not None:
             await hub.broadcast({"type": "leave", "user_id": user_id}, scope=left_scope)
@@ -1657,6 +1721,29 @@ def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_curren
         # Accepted invite is not enough when policy is invite-only.
         allowed = host_user_id == auth_user_id or (has_active if policy == "invite" else _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active))
         return {"allowed": allowed, "policy": policy, "has_active_session": has_active}
+    finally:
+        db.close()
+
+
+@app.get("/api/social/activities/recent", tags=["social"], summary="Recent completed shared activities")
+def social_recent_shared_activities(limit: int = Query(default=10, ge=1, le=50), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.ActivityEvents).filter(
+            database.ActivityEvents.user_id == auth_user_id,
+            database.ActivityEvents.kind == "shared_activity_completed",
+        ).order_by(database.ActivityEvents.id.desc()).limit(limit).all()
+        activities = []
+        for row in rows:
+            detail = row.detail if isinstance(row.detail, dict) else {}
+            activities.append({
+                "event_id": row.event_id,
+                "activity_id": detail.get("activity_id"),
+                "kind": detail.get("kind"),
+                "participants": detail.get("participants") if isinstance(detail.get("participants"), list) else [],
+                "completed_at": row.created_at.isoformat() if row.created_at else None,
+            })
+        return {"activities": activities}
     finally:
         db.close()
 

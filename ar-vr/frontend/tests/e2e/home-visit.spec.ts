@@ -1,0 +1,142 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+
+/**
+ * Two real users: a visitor is invited, accepts, loads the host home, and then
+ * the host revokes the session. The visitor's next guarded request must fail.
+ */
+const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
+const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
+const password = 'correct-horse-1'
+
+test.describe.configure({ timeout: 300_000 })
+
+async function register(request: APIRequestContext, name: string) {
+  const email = `home-visit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
+  const res = await request.post(`${GATEWAY}/api/auth/register`, {
+    data: { email, password, full_name: name },
+  })
+  expect(res.status()).toBe(201)
+  const body = await res.json()
+  const id = body.user?.id ?? body.user_id ?? ''
+  expect(id).toBeTruthy()
+  return { token: body.access_token as string, id, headers: { Authorization: `Bearer ${body.access_token}` } }
+}
+
+async function visitHostHomeUi(page: Page, hostName: string) {
+  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
+  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
+  await expect(page.getByRole('button', { name: 'Walk inside' })).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Walk inside' }).click()
+  await expect(page.locator('canvas').first()).toBeVisible()
+  await page.keyboard.press('KeyQ')
+  await expect(page.getByRole('dialog', { name: 'Lifestyle Action Wheel' })).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: '👥 Social' }).click()
+  await expect(page.getByRole('dialog', { name: 'Social hub' })).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: 'Friends', exact: true }).click()
+  await expect(page.getByText(hostName).first()).toBeVisible({ timeout: 15000 })
+  await expect(page.getByRole('button', { name: 'Visit home' })).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: 'Visit home' }).click()
+  await expect(page.getByText("Visitor mode: viewing another user's home.")).toBeVisible({ timeout: 90000 })
+}
+
+test('invited visitor loads the host home and loses access on revocation', async ({ browser, request }) => {
+  const host = await register(request, 'Host Home E2E')
+  const visitor = await register(request, 'Visitor Home E2E')
+
+  const upload = await request.post(`${GATEWAY}/api/batisse/upload`, {
+    headers: host.headers,
+    multipart: { file: { name: 'plan.png', mimeType: 'image/png', buffer: readFileSync(PLAN) } },
+  })
+  expect(upload.ok()).toBe(true)
+  const uploaded = await upload.json()
+  if (!uploaded.ready_for_3d) {
+    const scaled = await request.post(`${GATEWAY}/api/batisse/scale-from-longest-wall`, {
+      headers: host.headers,
+      data: { length: 10, unit: 'm' },
+    })
+    expect(scaled.ok()).toBe(true)
+  }
+
+  const placed = await request.post(`${GATEWAY}/api/furniture/save`, {
+    headers: host.headers,
+    data: { furniture_type: 'lamp', room_id: 'living', position_x: 1, position_y: 0, position_z: 2, rotation_y: 0 },
+  })
+  expect(placed.ok()).toBe(true)
+  const furnitureId = (await placed.json()).furniture_id as string
+
+  const friendReq = await request.post(`${GATEWAY}/api/social/friend-requests`, {
+    headers: visitor.headers,
+    data: { user_id: host.id },
+  })
+  expect(friendReq.ok()).toBe(true)
+  const requestId = (await friendReq.json()).request_id
+  const accepted = await request.post(`${GATEWAY}/api/social/friend-requests/accept`, {
+    headers: host.headers,
+    data: { request_id: requestId },
+  })
+  expect(accepted.ok()).toBe(true)
+  const policy = await request.put(`${GATEWAY}/api/social/me/profile`, {
+    headers: host.headers,
+    data: { home_visit_policy: 'invite' },
+  })
+  expect(policy.ok()).toBe(true)
+  const invite = await request.post(`${GATEWAY}/api/social/home-invites`, {
+    headers: host.headers,
+    data: { invitee_user_id: visitor.id },
+  })
+  expect(invite.ok()).toBe(true)
+  const inviteId = (await invite.json()).invite_id
+  const inviteAccepted = await request.post(`${GATEWAY}/api/social/home-invites/accept`, {
+    headers: visitor.headers,
+    data: { invite_id: inviteId },
+  })
+  expect(inviteAccepted.ok()).toBe(true)
+  const sessionId = (await inviteAccepted.json()).session_id as string
+
+  const guestRestore = await request.get(`${GATEWAY}/api/furniture/restore`, {
+    headers: { ...visitor.headers, 'X-Visit-Host-Id': host.id },
+  })
+  expect(guestRestore.ok()).toBe(true)
+  const restored = await guestRestore.json()
+  expect(restored.visiting_host_id).toBe(host.id)
+  expect(restored.furniture.some((item: any) => item.furniture_id === furnitureId)).toBe(true)
+
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.addInitScript(value => localStorage.setItem('orvyne_token', value), visitor.token)
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30000 })
+  await visitHostHomeUi(page, 'Host Home E2E')
+
+  const mutation = await page.request.post(`${GATEWAY}/api/furniture/save`, {
+    headers: { ...visitor.headers, 'X-Visit-Host-Id': host.id },
+    data: { furniture_type: 'table', room_id: 'living', position_x: 0, position_y: 0, position_z: 0, rotation_y: 0 },
+  })
+  expect(mutation.status()).toBe(403)
+
+  const revoke = await request.post(`${GATEWAY}/api/social/home-visits/revoke`, {
+    headers: host.headers,
+    data: { session_id: sessionId },
+  })
+  expect(revoke.ok()).toBe(true)
+
+  const denied = await page.request.get(`${GATEWAY}/api/furniture/restore`, {
+    headers: { ...visitor.headers, 'X-Visit-Host-Id': host.id },
+  })
+  expect(denied.status()).toBe(403)
+
+  const homeSocket = await page.evaluate(async ({ gateway, token, hostId }) => {
+    const url = `${gateway.replace(/^http/, 'ws')}/api/world/presence?token=${encodeURIComponent(token)}&scope=${encodeURIComponent(`home:${hostId}`)}`
+    return await new Promise<number>((resolve, reject) => {
+      const ws = new WebSocket(url)
+      const timer = setTimeout(() => reject(new Error('home socket was not closed')), 10000)
+      ws.onclose = event => { clearTimeout(timer); resolve(event.code) }
+      ws.onerror = () => { /* close follows */ }
+    })
+  }, { gateway: GATEWAY, token: visitor.token, hostId: host.id })
+  expect(homeSocket).toBe(1006)
+
+  await context.close()
+})

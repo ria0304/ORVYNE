@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   appendPresenceSocial,
+  describeActivityError,
+  normalizePresenceActivity,
   normalizePresencePlayer,
   normalizePresenceSocial,
   presenceWebSocketUrl,
   reducePresence,
+  reducePresenceActivity,
   type PresencePlayer,
   type PresenceSocialMessage,
 } from './presence'
@@ -140,5 +143,62 @@ describe('presenceWebSocketUrl', () => {
     expect(presenceWebSocketUrl('', 'token')).toBeNull()
     expect(presenceWebSocketUrl('not a url', 'token')).toBeNull()
     expect(presenceWebSocketUrl('http://127.0.0.1:8001', 'token', null)).toBeNull()
+  })
+})
+
+
+describe('shared presence activities', () => {
+  const raw = {
+    activity_id: 'abc123',
+    kind: 'dance_circle',
+    host_user_id: 'host-1',
+    state: 'lobby',
+    participants: [
+      { user_id: 'host-1', display_name: 'Ava', joined_at: 10 },
+      { user_id: 'host-1', display_name: 'duplicate', joined_at: 11 },
+    ],
+    min_participants: 2,
+    started_at: null,
+    completed_at: null,
+  }
+
+  it('normalizes a server activity and deduplicates participants', () => {
+    const activity = normalizePresenceActivity(raw)
+    expect(activity).not.toBeNull()
+    expect(activity).toMatchObject({
+      activityId: 'abc123',
+      kind: 'dance_circle',
+      hostUserId: 'host-1',
+      state: 'lobby',
+      minParticipants: 2,
+    })
+    expect(activity!.participants).toEqual([
+      { userId: 'host-1', displayName: 'Ava', joinedAt: 10 },
+    ])
+  })
+
+  it('rejects unknown activity kinds and malformed payloads', () => {
+    expect(normalizePresenceActivity({ ...raw, kind: 'explode' })).toBeNull()
+    expect(normalizePresenceActivity({ ...raw, activity_id: '' })).toBeNull()
+    expect(normalizePresenceActivity(null)).toBeNull()
+  })
+
+  it('selects an activity from welcome and clears it when the server says it ended', () => {
+    const fromWelcome = reducePresenceActivity(null, { type: 'welcome', activities: [raw] })
+    expect(fromWelcome?.activityId).toBe('abc123')
+    expect(reducePresenceActivity(fromWelcome, {
+      type: 'activity', event: 'ended', activity: raw,
+    })).toBeNull()
+    const active = reducePresenceActivity(fromWelcome, {
+      type: 'activity', event: 'started', activity: { ...raw, state: 'active', started_at: 20 },
+    })
+    expect(active?.state).toBe('active')
+    expect(reducePresenceActivity(active, { type: 'update', player: null })).toBe(active)
+  })
+
+  it('describes activity errors without leaking server details', () => {
+    expect(describeActivityError('too_far')).toContain('closer')
+    expect(describeActivityError('needs_participants')).toContain('two')
+    expect(describeActivityError('something-else')).toBe('That activity could not be updated.')
   })
 })

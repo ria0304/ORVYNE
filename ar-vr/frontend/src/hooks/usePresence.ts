@@ -3,9 +3,13 @@ import type { MutableRefObject } from 'react'
 import { BASE_URL, getToken } from '../lib/api'
 import {
   appendPresenceSocial,
+  describeActivityError,
   normalizePresenceSocial,
   presenceWebSocketUrl,
   reducePresence,
+  reducePresenceActivity,
+  type PresenceActivity,
+  type PresenceActivityKind,
   type PresenceAvatar,
   type PresenceEmote,
   type PresenceMessage,
@@ -30,8 +34,16 @@ export interface PresenceState {
   players: PresencePlayer[]
   messages: PresenceSocialMessage[]
   connected: boolean
+  selfId: string | null
+  activity: PresenceActivity | null
+  activityError: string
   sendChat: (text: string) => boolean
   sendEmote: (emote: PresenceEmote) => boolean
+  startActivity: (kind: PresenceActivityKind) => boolean
+  joinActivity: (activityId: string) => boolean
+  leaveActivity: (activityId: string) => boolean
+  finishActivity: (activityId: string) => boolean
+  clearActivityError: () => void
 }
 
 /**
@@ -50,6 +62,9 @@ export function usePresence({
   const [players, setPlayers] = useState<PresencePlayer[]>([])
   const [messages, setMessages] = useState<PresenceSocialMessage[]>([])
   const [connected, setConnected] = useState(false)
+  const [selfId, setSelfId] = useState<string | null>(null)
+  const [activity, setActivity] = useState<PresenceActivity | null>(null)
+  const [activityError, setActivityError] = useState('')
   const socketRef = useRef<WebSocket | null>(null)
   const avatarRef = useRef(avatar)
   const displayNameRef = useRef(displayName ?? '')
@@ -75,6 +90,19 @@ export function usePresence({
   const sendEmote = useCallback((emote: PresenceEmote) => {
     return sendJson({ type: 'emote', emote })
   }, [sendJson])
+  const startActivity = useCallback((kind: PresenceActivityKind) => {
+    return sendJson({ type: 'activity_start', activity: kind })
+  }, [sendJson])
+  const joinActivity = useCallback((activityId: string) => {
+    return sendJson({ type: 'activity_join', activity_id: activityId })
+  }, [sendJson])
+  const leaveActivity = useCallback((activityId: string) => {
+    return sendJson({ type: 'activity_leave', activity_id: activityId })
+  }, [sendJson])
+  const finishActivity = useCallback((activityId: string) => {
+    return sendJson({ type: 'activity_finish', activity_id: activityId })
+  }, [sendJson])
+  const clearActivityError = useCallback(() => setActivityError(''), [])
 
   useEffect(() => {
     if (!enabled) return
@@ -138,6 +166,23 @@ export function usePresence({
           if (social) setMessages(current => appendPresenceSocial(current, social))
           return
         }
+        if (message.type === 'activity_error') {
+          setActivityError(describeActivityError(message.error))
+          return
+        }
+        if (message.type === 'activity') {
+          setActivityError('')
+          setActivity(current => reducePresenceActivity(current, message))
+          return
+        }
+        if (message.type === 'welcome') {
+          const self = message.self
+          if (self && typeof self === 'object') {
+            const rawId = (self as Record<string, unknown>).user_id
+            if (typeof rawId === 'string' && rawId) setSelfId(rawId)
+          }
+          setActivity(current => reducePresenceActivity(current, message))
+        }
         setPlayers(current => reducePresence(current, message))
       }
       socket.onclose = () => {
@@ -174,8 +219,14 @@ export function usePresence({
       setPlayers([])
       setMessages([])
       setConnected(false)
+      setActivity(null)
+      setActivityError('')
     }
   }, [enabled, playerRef, scope, sendIntervalMs])
 
-  return { players, messages, connected, sendChat, sendEmote }
+  return {
+    players, messages, connected, selfId, activity, activityError,
+    sendChat, sendEmote, startActivity, joinActivity, leaveActivity, finishActivity,
+    clearActivityError,
+  }
 }

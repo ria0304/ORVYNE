@@ -12,6 +12,7 @@ import asyncio
 import json
 import math
 import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -28,6 +29,16 @@ EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
 MAX_PLAYERS = 64
 # Public spaces are shared by scope name. Private homes use "home:<host_user_id>" and require server-side session validation.
 ALLOWED_SCOPES = frozenset({"mall"})
+
+# ── Shared activities ────────────────────────────────────────────────────────
+# Small, server-authoritative cooperative activities. The server owns state and
+# membership so a client cannot fabricate a completed shared activity.
+ACTIVITY_TYPES = frozenset({"dance_circle", "fountain_photo", "high_five"})
+ACTIVITY_MIN_PARTICIPANTS = 2
+ACTIVITY_JOIN_RADIUS = 8.0
+MAX_ACTIVE_ACTIVITIES = 24
+ACTIVITY_TTL_SECONDS = 180.0
+MAX_ACTIVITY_ID = 64
 
 
 def _finite(value: Any) -> Optional[float]:
@@ -119,6 +130,26 @@ def sanitize_emote(raw: Any) -> Optional[str]:
     return emote if emote in EMOTES else None
 
 
+def sanitize_activity_kind(raw: Any) -> Optional[str]:
+    kind = _clean_text(raw, 32).lower()
+    return kind if kind in ACTIVITY_TYPES else None
+
+
+def sanitize_activity_id(raw: Any) -> Optional[str]:
+    value = _clean_text(raw, MAX_ACTIVITY_ID)
+    if not value or len(value) > MAX_ACTIVITY_ID:
+        return None
+    if not all(ch.isalnum() or ch in "-_" for ch in value):
+        return None
+    return value
+
+
+def _distance(a: Dict[str, float], b: Dict[str, float]) -> float:
+    return math.sqrt(
+        (a["x"] - b["x"]) ** 2 + (a["y"] - b["y"]) ** 2 + (a["z"] - b["z"]) ** 2
+    )
+
+
 def parse_client_message(text: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(text, str) or len(text.encode("utf-8")) > MAX_MESSAGE_BYTES:
         return None
@@ -151,13 +182,191 @@ class PresencePlayer:
         }
 
 
+@dataclass
+class SharedActivity:
+    """Server-owned cooperative activity shared by nearby users in one scope."""
+
+    activity_id: str
+    kind: str
+    scope: str
+    host_user_id: str
+    participants: Dict[str, float] = field(default_factory=dict)
+    state: str = "lobby"
+    created_at: float = field(default_factory=time.time)
+    started_at: Optional[float] = None
+    completed_at: Optional[float] = None
+
+    @property
+    def min_participants(self) -> int:
+        return ACTIVITY_MIN_PARTICIPANTS
+
+
 class PresenceHub:
     """In-memory, single-process fan-out. Sockets are keyed by authenticated user."""
 
     def __init__(self) -> None:
         self._players: Dict[str, PresencePlayer] = {}
         self._sockets: Dict[str, Any] = {}
+        self._activities: Dict[str, SharedActivity] = {}
         self._lock = asyncio.Lock()
+
+    def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:
+        participants = []
+        for uid, joined_at in activity.participants.items():
+            player = self._players.get(uid)
+            participants.append({
+                "user_id": uid,
+                "display_name": (player.display_name if player else "") or "Neighbour",
+                "joined_at": joined_at,
+            })
+        return {
+            "activity_id": activity.activity_id,
+            "kind": activity.kind,
+            "host_user_id": activity.host_user_id,
+            "state": activity.state,
+            "participants": participants,
+            "min_participants": activity.min_participants,
+            "created_at": activity.created_at,
+            "started_at": activity.started_at,
+            "completed_at": activity.completed_at,
+        }
+
+    def _prune_activities(self, now: float) -> None:
+        expired = [
+            aid for aid, activity in self._activities.items()
+            if now - activity.created_at > ACTIVITY_TTL_SECONDS
+        ]
+        for aid in expired:
+            self._activities.pop(aid, None)
+
+    def _activity_for_user(self, user_id: str, scope: str) -> Optional[SharedActivity]:
+        for activity in self._activities.values():
+            if activity.scope == scope and user_id in activity.participants and activity.state != "complete":
+                return activity
+        return None
+
+    async def start_activity(
+        self, user_id: str, kind: str, scope: str
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        safe_kind = sanitize_activity_kind(kind)
+        if safe_kind is None:
+            return None, "invalid_kind"
+        async with self._lock:
+            now = time.time()
+            self._prune_activities(now)
+            player = self._players.get(user_id)
+            if player is None or user_id not in self._sockets or player.scope != scope:
+                return None, "not_in_scope"
+            existing = self._activity_for_user(user_id, scope)
+            if existing is not None:
+                if existing.kind == safe_kind:
+                    return self._activity_payload(existing), "existing"
+                return None, "already_active"
+            if sum(1 for a in self._activities.values() if a.scope == scope and a.state != "complete") >= MAX_ACTIVE_ACTIVITIES:
+                return None, "too_many_activities"
+            activity = SharedActivity(
+                activity_id=uuid.uuid4().hex,
+                kind=safe_kind,
+                scope=scope,
+                host_user_id=user_id,
+                participants={user_id: now},
+                created_at=now,
+            )
+            self._activities[activity.activity_id] = activity
+            return self._activity_payload(activity), None
+
+    async def join_activity(
+        self, user_id: str, activity_id: str
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        safe_id = sanitize_activity_id(activity_id)
+        if safe_id is None:
+            return None, "invalid_activity"
+        async with self._lock:
+            now = time.time()
+            self._prune_activities(now)
+            activity = self._activities.get(safe_id)
+            if activity is None:
+                return None, "not_found"
+            player = self._players.get(user_id)
+            if player is None or user_id not in self._sockets or player.scope != activity.scope:
+                return None, "not_in_scope"
+            if activity.state == "complete":
+                return None, "completed"
+            if user_id in activity.participants:
+                return self._activity_payload(activity), "already_joined"
+            others = [
+                self._players[uid] for uid in activity.participants
+                if uid in self._players
+            ]
+            if not any(_distance(player.position, other.position) <= ACTIVITY_JOIN_RADIUS for other in others):
+                return None, "too_far"
+            if len(activity.participants) >= MAX_PLAYERS:
+                return None, "activity_full"
+            activity.participants[user_id] = now
+            if activity.state == "lobby" and len(activity.participants) >= activity.min_participants:
+                activity.state = "active"
+                activity.started_at = now
+            return self._activity_payload(activity), None
+
+    async def leave_activity(
+        self, user_id: str, activity_id: str
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        safe_id = sanitize_activity_id(activity_id)
+        if safe_id is None:
+            return None, "invalid_activity"
+        async with self._lock:
+            activity = self._activities.get(safe_id)
+            if activity is None or user_id not in activity.participants:
+                return None, "not_found"
+            if activity.host_user_id == user_id:
+                self._activities.pop(safe_id, None)
+                return self._activity_payload(activity), "ended"
+            activity.participants.pop(user_id, None)
+            if activity.state == "active" and len(activity.participants) < activity.min_participants:
+                activity.state = "lobby"
+                activity.started_at = None
+            return self._activity_payload(activity), "left"
+
+    async def finish_activity(
+        self, user_id: str, activity_id: str
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str], bool]:
+        safe_id = sanitize_activity_id(activity_id)
+        if safe_id is None:
+            return None, "invalid_activity", False
+        async with self._lock:
+            activity = self._activities.get(safe_id)
+            if activity is None:
+                return None, "not_found", False
+            if user_id not in activity.participants:
+                return None, "not_a_participant", False
+            if activity.state != "active":
+                return None, "not_active", False
+            if len(activity.participants) < activity.min_participants:
+                return None, "needs_participants", False
+            activity.state = "complete"
+            activity.completed_at = time.time()
+            payload = self._activity_payload(activity)
+            self._activities.pop(safe_id, None)
+            return payload, None, True
+
+    async def detach_user_activities(self, user_id: str) -> List[Tuple[str, Dict[str, Any], str]]:
+        """Remove a disconnecting user from activities and return broadcasts to send."""
+        async with self._lock:
+            updates: List[Tuple[str, Dict[str, Any], str]] = []
+            for aid, activity in list(self._activities.items()):
+                if user_id not in activity.participants:
+                    continue
+                if activity.host_user_id == user_id:
+                    payload = self._activity_payload(activity)
+                    self._activities.pop(aid, None)
+                    updates.append((activity.scope, payload, "ended"))
+                    continue
+                activity.participants.pop(user_id, None)
+                if activity.state == "active" and len(activity.participants) < activity.min_participants:
+                    activity.state = "lobby"
+                    activity.started_at = None
+                updates.append((activity.scope, self._activity_payload(activity), "left"))
+            return updates
 
     async def join(
         self,
@@ -261,6 +470,15 @@ class PresenceHub:
         return [
             player.payload() for player in self._players.values()
             if scope is not None and player.scope == scope
+        ]
+
+    def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
+        if scope is None:
+            return []
+        return [
+            self._activity_payload(activity)
+            for activity in self._activities.values()
+            if activity.scope == scope and activity.state != "complete"
         ]
 
 

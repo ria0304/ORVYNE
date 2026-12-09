@@ -18,6 +18,26 @@ export interface PresencePlayer {
 export const PRESENCE_EMOTES = ['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const
 export type PresenceEmote = typeof PRESENCE_EMOTES[number]
 
+export const PRESENCE_ACTIVITIES = ['dance_circle', 'fountain_photo', 'high_five'] as const
+export type PresenceActivityKind = typeof PRESENCE_ACTIVITIES[number]
+
+export interface PresenceActivityParticipant {
+  userId: string
+  displayName: string
+  joinedAt: number
+}
+
+export interface PresenceActivity {
+  activityId: string
+  kind: PresenceActivityKind
+  hostUserId: string
+  state: 'lobby' | 'active' | 'complete'
+  participants: PresenceActivityParticipant[]
+  minParticipants: number
+  startedAt: number | null
+  completedAt: number | null
+}
+
 export interface PresenceSocialMessage {
   id: string
   kind: 'chat' | 'emote'
@@ -29,12 +49,14 @@ export interface PresenceSocialMessage {
 }
 
 export type PresenceMessage =
-  | { type: 'welcome'; self?: unknown; players?: unknown }
+  | { type: 'welcome'; self?: unknown; players?: unknown; activities?: unknown }
   | { type: 'join'; player?: unknown }
   | { type: 'update'; player?: unknown }
   | { type: 'leave'; user_id?: unknown }
   | { type: 'chat'; user_id?: unknown; display_name?: unknown; text?: unknown; at?: unknown }
   | { type: 'emote'; user_id?: unknown; display_name?: unknown; emote?: unknown; at?: unknown }
+  | { type: 'activity'; event?: unknown; activity?: unknown }
+  | { type: 'activity_error'; action?: unknown; error?: unknown }
 
 const AVATAR_TYPES: readonly PresenceAvatarType[] = ['human', 'elf', 'cat', 'dog']
 const MAX_DISPLAY_NAME = 48
@@ -97,6 +119,91 @@ export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
     yaw: clamp(yaw, -Math.PI * 4, Math.PI * 4),
     room: room || null,
     avatar: normalizePresenceAvatar(record.avatar),
+  }
+}
+
+export function normalizePresenceActivity(raw: unknown): PresenceActivity | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const activityId = text(record.activity_id ?? record.activityId, 64)
+  if (!activityId) return null
+  const kind = PRESENCE_ACTIVITIES.includes(record.kind as PresenceActivityKind)
+    ? record.kind as PresenceActivityKind
+    : null
+  if (!kind) return null
+  const hostUserId = text(record.host_user_id ?? record.hostUserId, 128)
+  if (!hostUserId) return null
+  const state = record.state === 'active' || record.state === 'complete' ? record.state : 'lobby'
+  const rawParticipants = Array.isArray(record.participants) ? record.participants : []
+  const participants: PresenceActivityParticipant[] = []
+  const seen = new Set<string>()
+  for (const item of rawParticipants) {
+    if (!item || typeof item !== 'object') continue
+    const participant = item as Record<string, unknown>
+    const userId = text(participant.user_id ?? participant.userId, 128)
+    if (!userId || seen.has(userId)) continue
+    seen.add(userId)
+    participants.push({
+      userId,
+      displayName: text(participant.display_name ?? participant.displayName, MAX_DISPLAY_NAME) || 'Neighbour',
+      joinedAt: finite(participant.joined_at ?? participant.joinedAt) ?? 0,
+    })
+    if (participants.length >= MAX_PLAYERS) break
+  }
+  const minParticipants = Math.max(2, Math.min(MAX_PLAYERS, Math.round(finite(record.min_participants) ?? 2)))
+  return {
+    activityId,
+    kind,
+    hostUserId,
+    state,
+    participants,
+    minParticipants,
+    startedAt: finite(record.started_at ?? record.startedAt),
+    completedAt: finite(record.completed_at ?? record.completedAt),
+  }
+}
+
+/** Select the shared activity to display for a message, or null when it ended. */
+export function reducePresenceActivity(
+  current: PresenceActivity | null,
+  message: PresenceMessage,
+): PresenceActivity | null {
+  if (!message || typeof message !== 'object') return current
+  if (message.type === 'welcome') {
+    const activities = Array.isArray(message.activities) ? message.activities : []
+    for (const item of activities) {
+      const activity = normalizePresenceActivity(item)
+      if (activity) return activity
+    }
+    return null
+  }
+  if (message.type === 'activity') {
+    if (message.event === 'ended') return null
+    return normalizePresenceActivity(message.activity) ?? current
+  }
+  return current
+}
+
+export function describeActivityError(raw: unknown): string {
+  switch (text(raw, 32)) {
+    case 'too_far':
+      return 'Move closer to the other player to join.'
+    case 'not_active':
+      return 'At least two neighbours need to join first.'
+    case 'needs_participants':
+      return 'At least two neighbours are needed.'
+    case 'completed':
+      return 'That activity has already finished.'
+    case 'not_found':
+      return 'That activity is no longer available.'
+    case 'already_active':
+      return 'Finish your current activity first.'
+    case 'too_many_activities':
+      return 'The area has too many active activities right now.'
+    case 'not_a_participant':
+      return 'Only participants can finish this activity.'
+    default:
+      return 'That activity could not be updated.'
   }
 }
 

@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react'
 import {
+  PRESENCE_ACTIVITIES,
   PRESENCE_EMOTES,
+  type PresenceActivity,
+  type PresenceActivityKind,
   type PresenceEmote,
   type PresenceSocialMessage,
 } from '../lib/presence'
@@ -23,6 +26,12 @@ const EMOTE_VERBS: Record<PresenceEmote, string> = {
   laugh: 'laughs',
 }
 
+const ACTIVITY_LABELS: Record<PresenceActivityKind, string> = {
+  dance_circle: 'Dance circle',
+  fountain_photo: 'Fountain photo',
+  high_five: 'High five',
+}
+
 const buttonStyle = {
   padding: '3px 8px',
   borderRadius: 999,
@@ -35,14 +44,30 @@ const buttonStyle = {
 
 export function MallChat({
   messages,
+  activity,
+  selfId,
+  activityError,
   connected,
   onSendChat,
   onSendEmote,
+  onStartActivity,
+  onJoinActivity,
+  onLeaveActivity,
+  onFinishActivity,
+  onClearActivityError,
 }: {
   messages: PresenceSocialMessage[]
+  activity: PresenceActivity | null
+  selfId: string | null
+  activityError: string
   connected: boolean
   onSendChat: (text: string) => boolean
   onSendEmote: (emote: PresenceEmote) => boolean
+  onStartActivity: (kind: PresenceActivityKind) => boolean
+  onJoinActivity: (activityId: string) => boolean
+  onLeaveActivity: (activityId: string) => boolean
+  onFinishActivity: (activityId: string) => boolean
+  onClearActivityError: () => void
 }) {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -90,7 +115,64 @@ export function MallChat({
         {!connected && <span style={{ opacity: 0.65 }}> · connecting</span>}
       </summary>
       <div style={{ padding: '0 10px 10px', display: 'grid', gap: 7 }}>
-        <p style={{ margin: 0, opacity: 0.75, fontSize: '0.68rem' }}>Shared public mall space. Messages/emotes are visible to nearby signed-in users in the mall.</p>
+        <p style={{ margin: 0, opacity: 0.75, fontSize: '0.68rem' }}>Shared public space. Messages/emotes and activities are visible to nearby signed-in users.</p>
+        <section
+          data-testid="mall-activity"
+          data-state={activity?.state ?? 'idle'}
+          aria-label="Shared activity"
+          style={{ display: 'grid', gap: 5, padding: 7, borderRadius: 8, border: '1px solid var(--ory-line-strong)', background: 'rgba(255,255,255,0.03)' }}
+        >
+          {!activity ? (
+            <>
+              <span style={{ fontWeight: 600 }}>Shared activities</span>
+              <div role="group" aria-label="Start a shared activity" style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {PRESENCE_ACTIVITIES.map(kind => (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-label={`Start ${ACTIVITY_LABELS[kind]}`}
+                    disabled={!connected}
+                    onClick={() => {
+                      onClearActivityError()
+                      if (!onStartActivity(kind)) setError('Chat is reconnecting. Try again in a moment.')
+                    }}
+                    style={{ ...buttonStyle, opacity: connected ? 1 : 0.55 }}
+                  >
+                    Start {ACTIVITY_LABELS[kind]}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <span style={{ fontWeight: 600 }}>{ACTIVITY_LABELS[activity.kind]} · {activity.state === 'active' ? 'in progress' : activity.state}</span>
+              <span style={{ opacity: 0.8 }}>
+                {activity.participants.map(p => p.displayName).join(', ') || 'Nobody yet'} · {activity.participants.length}/{activity.minParticipants}
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                {!activity.participants.some(p => p.userId === selfId) && activity.state !== 'complete' && (
+                  <button type="button" onClick={() => { onClearActivityError(); if (!onJoinActivity(activity.activityId)) setError('Chat is reconnecting. Try again in a moment.') }} style={buttonStyle}>
+                    Join activity
+                  </button>
+                )}
+                {activity.participants.some(p => p.userId === selfId) && activity.state === 'active' && (
+                  <button type="button" aria-label="Finish shared activity" onClick={() => onFinishActivity(activity.activityId)} style={buttonStyle}>
+                    Finish activity
+                  </button>
+                )}
+                {activity.participants.some(p => p.userId === selfId) && (
+                  <button type="button" aria-label="Leave shared activity" onClick={() => onLeaveActivity(activity.activityId)} style={buttonStyle}>
+                    Leave
+                  </button>
+                )}
+                {activity.state === 'lobby' && activity.participants.some(p => p.userId === selfId) && (
+                  <span style={{ opacity: 0.75 }}>Waiting for another neighbour…</span>
+                )}
+              </div>
+            </>
+          )}
+          {activityError && <span role="alert" style={{ color: 'var(--ory-gold)' }}>{activityError}</span>}
+        </section>
         <div
           role="log"
           aria-label="Mall chat messages"

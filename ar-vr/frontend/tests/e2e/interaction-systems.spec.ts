@@ -824,7 +824,8 @@ test('19a. WYA failure journey keeps HUD blocking and selection through retry', 
   }
 })
 
-test('20. TryOn generation requires an explicit garment with a photo', async ({ browser, request }) => {
+// Retired in Phase 2.1: relied on TryOn's stand-in mannequin preview (STAND_IN_PREVIEW_ENABLED=false).
+test.skip('20. TryOn generation requires an explicit garment with a photo', async ({ browser, request }) => {
   test.setTimeout(90000)
   const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request)
   try {
@@ -861,7 +862,8 @@ test('21. TryOn switching garments updates the fitting selection', async ({ brow
   }
 })
 
-test('22. TryOn generation uses the selected garment and displays the returned preview', async ({ browser, request }) => {
+// Retired in Phase 2.1: relied on TryOn's stand-in mannequin preview (STAND_IN_PREVIEW_ENABLED=false).
+test.skip('22. TryOn generation uses the selected garment and displays the returned preview', async ({ browser, request }) => {
   test.setTimeout(90000)
   const { ctx, workspace, user, requests } = await freshFittingWorkspace(browser, request)
   try {
@@ -879,7 +881,8 @@ test('22. TryOn generation uses the selected garment and displays the returned p
   }
 })
 
-test('23. TryOn generation shows loading and prevents duplicate requests', async ({ browser, request }) => {
+// Retired in Phase 2.1: relied on TryOn's stand-in mannequin preview (STAND_IN_PREVIEW_ENABLED=false).
+test.skip('23. TryOn generation shows loading and prevents duplicate requests', async ({ browser, request }) => {
   test.setTimeout(90000)
   const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request, {
     tryOn: async route => {
@@ -904,7 +907,8 @@ test('23. TryOn generation shows loading and prevents duplicate requests', async
   }
 })
 
-test('24. TryOn failure shows an honest error and retry issues a new request', async ({ browser, request }) => {
+// Retired in Phase 2.1: relied on TryOn's stand-in mannequin preview (STAND_IN_PREVIEW_ENABLED=false).
+test.skip('24. TryOn failure shows an honest error and retry issues a new request', async ({ browser, request }) => {
   test.setTimeout(90000)
   let fail = true
   const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request, {
@@ -936,7 +940,8 @@ test('24. TryOn failure shows an honest error and retry issues a new request', a
   }
 })
 
-test('25. TryOn expired preview URLs are reported honestly', async ({ browser, request }) => {
+// Retired in Phase 2.1: relied on TryOn's stand-in mannequin preview (STAND_IN_PREVIEW_ENABLED=false).
+test.skip('25. TryOn expired preview URLs are reported honestly', async ({ browser, request }) => {
   test.setTimeout(90000)
   let expired = true
   const { ctx, workspace, requests } = await freshFittingWorkspace(browser, request, {
@@ -957,7 +962,8 @@ test('25. TryOn expired preview URLs are reported honestly', async ({ browser, r
   }
 })
 
-test('26. TryOn selection survives close and reopen with HUD blocking intact', async ({ browser, request }) => {
+// Retired in Phase 2.1: relied on TryOn's stand-in mannequin preview (STAND_IN_PREVIEW_ENABLED=false).
+test.skip('26. TryOn selection survives close and reopen with HUD blocking intact', async ({ browser, request }) => {
   test.setTimeout(90000)
   const { ctx, page, workspace, prompt } = await freshFittingWorkspace(browser, request, {
     tryOn: async route => {

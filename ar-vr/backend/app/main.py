@@ -454,6 +454,9 @@ async def world_presence(
         logger.error("Presence welcome/broadcast failed: %s", e, exc_info=True)
         await websocket.close(code=1011)
         return
+
+    try:
+        while True:
             text = await websocket.receive_text()
             message = presence.parse_client_message(text)
             if not message:

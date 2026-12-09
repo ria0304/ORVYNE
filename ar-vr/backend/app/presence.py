@@ -207,17 +207,19 @@ class SharedActivity:
 
 
 class _CrossThreadLock:
-    """asyncio.Lock wrapper with async context manager protocol.
+    """threading.RLock wrapper with async context manager protocol.
 
-    PresenceHub is single-process; asyncio.Lock is correct for the uvicorn
-    event loop. Lock-protected sections contain no awaits, so no re-entrancy
-    issues arise.
+    PresenceHub is shared across Starlette TestClient blocking portals (each
+    WebSocket connection runs its own event loop in a separate thread).
+    asyncio.Lock is bound to a single event loop and deadlocks across portals.
+    Lock-protected sections contain no awaits, so a thread lock is safe.
     """
     def __init__(self) -> None:
-        self._lock = asyncio.Lock()
+        self._lock = threading.RLock()
 
     async def __aenter__(self):
-        await self._lock.acquire()
+        while not self._lock.acquire(blocking=False):
+            await asyncio.sleep(0)
         return self
 
     async def __aexit__(self, exc_type, exc, tb):

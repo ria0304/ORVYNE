@@ -677,6 +677,8 @@ class GarmentRepresentations(Base):
 
     WYA remains authoritative for the garment itself. This table stores only
     the generated asset reference, source fingerprint and fidelity report.
+    Additional sustainability fields track environmental impact, usage patterns,
+    and end-of-life guidance for each garment.
     """
 
     __tablename__ = "garment_representations"
@@ -695,6 +697,12 @@ class GarmentRepresentations(Base):
     detail = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    environmental_impact = Column(JSON, nullable=True, default=dict)
+    times_worn = Column(Integer, nullable=False, default=0)
+    last_worn_at = Column(DateTime(timezone=True), nullable=True)
+    material_impact = Column(JSON, nullable=True, default=dict)
+    end_of_life_guidance = Column(JSON, nullable=True, default=dict)
 
     __table_args__ = (Index("ux_garment_representation", "user_id", "item_id", unique=True),)
 

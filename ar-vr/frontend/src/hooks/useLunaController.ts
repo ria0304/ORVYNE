@@ -50,6 +50,18 @@ export interface LunaControllerActions {
   onFindMatch?: () => Promise<LunaCommandResult> | LunaCommandResult
 }
 
+/**
+ * Navigate the user to their personal home via the gateway API.
+ * Resets the player state to the starter home position.
+ */
+async function defaultOnComeHome(): Promise<LunaCommandResult> {
+  const result = await api<{ success: boolean; user_id: string; position: any; room_id: string }>('/api/luna/come_home', { method: 'POST' })
+  if (result.success) {
+    return { ok: true, message: 'Heading home.' }
+  }
+  return { ok: false, message: 'Could not navigate home.' }
+}
+
 export function useLunaController(actions: LunaControllerActions = {}) {
   const actionsRef = useRef(actions)
   actionsRef.current = actions
@@ -306,11 +318,8 @@ export function useLunaController(actions: LunaControllerActions = {}) {
         }
 
         case 'come_home': {
-          if (!actionsRef.current.onComeHome) {
-            const message = 'I can guide you home from the world view, but home navigation is not available here.'
-            setFeedback(message); speak(message); result = { ok: false, message }; break
-          }
-          const r = await actionsRef.current.onComeHome()
+          const onComeHome = actionsRef.current.onComeHome || defaultOnComeHome
+          const r = await onComeHome()
           const message = r.message || (r.ok ? 'Heading home.' : 'I could not take you home.')
           setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }

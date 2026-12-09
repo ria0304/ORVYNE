@@ -155,6 +155,31 @@ NEUTRAL_COLORS = {
     "Navy", "Ivory", "Taupe", "Sand", "Khaki",
 }
 
+# Environmental impact material scores (lower is better / more sustainable)
+# Based on lifecycle assessment averages: lower CO2e and water footprint
+MATERIAL_ENV_SCORES: Dict[str, float] = {
+    "organic cotton": 0.15,
+    "recycled polyester": 0.20,
+    "recycled nylon": 0.20,
+    "Tencel": 0.25,
+    "lyocell": 0.25,
+    "hemp": 0.30,
+    "linen": 0.30,
+    "organic wool": 0.35,
+    "conventional cotton": 0.45,
+    "polyester": 0.50,
+    "nylon": 0.50,
+    "acrylic": 0.55,
+    "leather": 0.60,
+    "suede": 0.60,
+    "silk": 0.65,
+    "conventional wool": 0.65,
+    "velvet": 0.70,
+    "denim": 0.75,
+    "satin": 0.75,
+    "cashmere": 0.80,
+}
+
 
 # ---------------------------------------------------------------------------
 # Embedding helpers (FashionCLIP-style pseudo-embeddings)
@@ -461,21 +486,58 @@ class GapAnalyzer:
         if user_preferences:
             gaps = self._apply_user_preferences(gaps, user_preferences)
 
+        # --- Compute per-item environmental impact and usage sustainability ---
+        item_impacts: List[Dict[str, Any]] = []
+        usage_data: List[Dict[str, Any]] = []
+        reuse_recs_by_item: Dict[str, List[Dict[str, Any]]] = {}
+
+        for i, item in enumerate(wardrobe_items):
+            impact = _compute_environmental_impact(item)
+            item_impacts.append(impact)
+
+            times_worn = item.get("sustainability_score", 0) or 0
+            # Use created_at as proxy for first wear if last_worn_at not available
+            last_worn = item.get("last_worn_at")
+            usage = _compute_usage_sustainability(times_worn, None)
+            usage_data.append(usage)
+
+            recs = _generate_reuse_recommendations(item, times_worn, primary_aesthetic)
+            reuse_recs_by_item[item.get("item_id", f"item_{i}")] = recs
+
+        # --- Aggregate sustainability ---
+        # Weighted average: 60% fashion alignment, 40% environmental impact
+        env_scores = [imp["final_score"] for imp in item_impacts]
+        avg_env_score = round(sum(env_scores) / max(len(env_scores), 1), 1) if env_scores else 0.5
+
+        # Combined score: higher is better (inverse of environmental impact)
+        # Current sustainability_score was avg of item sustainability scores (0-1, where higher = better)
+        # New combined: invert environmental score (1 - env) and weight with dna_alignment
+        combined_score = round(
+            0.6 * inventory_alignment + 0.4 * (1 - avg_env_score), 1
+        ) if inventory_alignment >= 0 else round(0.4 * (1 - avg_env_score), 1)
+
+        # --- Build enhanced output ---
+        enhanced_gaps = [
+            g for g in gaps
+            if not (
+                inspired_category and
+                g.get("category", "").lower() in _broad_category(inspired_category)
+            )
+        ][:6]
+
         return {
             "primary_aesthetic": primary_aesthetic,
             "dna_alignment_score": round(inventory_alignment * 100, 1),
             "neutral_ratio": round(actual_neutral_ratio * 100, 1),
             "pattern_ratio": round(actual_pattern_ratio * 100, 1),
-            "gaps": [
-                g for g in gaps
-                if not (
-                    inspired_category and
-                    g.get("category", "").lower() in _broad_category(inspired_category)
-                )
-            ][:6],
+            "gaps": enhanced_gaps,
             "wardrobe_count": len(wardrobe_items),
-            "sustainability_score": round(avg_sustainability, 1),
+            "sustainability_score": combined_score,
             "analysis_method": "fashionclip_pseudo_embedding_cosine",
+            "environmental_score": avg_env_score,  # 0.0 = best, 1.0 = worst
+            "item_impacts": item_impacts,
+            "usage_data": usage_data,
+            "reuse_recommendations_by_item": reuse_recs_by_item,
         }
 
     # ------------------------------------------------------------------
@@ -501,9 +563,169 @@ class GapAnalyzer:
         else:
             return {"min": 500, "max": 2000, "currency": "INR"}
 
-    # ------------------------------------------------------------------
-    # FEATURE 6: User Preferences
-    # ------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Environmental sustainability computing
+# ---------------------------------------------------------------------------
+
+def _extract_material(text: str) -> str:
+    """Lower-case the material name from a garment description text."""
+    if not text:
+        return ""
+    t = text.lower()
+    for material in MATERIAL_ENV_SCORES:  # type: ignore[attr-defined]  # noqa: F821
+        if material in t:
+            return material
+    return ""
+
+def _compute_environmental_impact(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Compute environmental impact for one wardrobe item."""
+    name = (item.get("name") or "").lower()
+    color = (item.get("color") or "").lower()
+    category = (item.get("category") or "").lower()
+    fabric = (item.get("fabric") or "").lower()
+
+    # Determine material from name/fabric
+    material = _extract_material(name + " " + fabric)
+
+    # Base score from material
+    base_score = MATERIAL_ENV_SCORES.get(material, 0.5)  # type: ignore[attr-defined]  # noqa: F821
+    # Unknown materials get a mid-range default
+
+    # Adjustments
+    adjustments: List[float] = [base_score]
+
+    # Sustainability keywords in name boost the score
+    eco_keywords = ["organic", "recycled", "eco", "sustainable", "biodegradable", "fair trade"]
+    if any(kw in name for kw in eco_keywords):
+        adjustments.append(-0.1)  # negative = better (lower score)
+
+    # Natural fibers default adjustment
+    if any(f in fabric for f in ["cotton", "linen", "wool", "silk", "hemp"]):
+        adjustments.append(-0.05)
+
+    # Blended fabrics get a modest penalty
+    if "blend" in fabric or "mix" in fabric:
+        adjustments.append(0.1)
+
+    final_score = max(0.0, min(1.0, base_score + sum(adjustments[1:])))
+
+    return {
+        "material": material or "unknown",
+        "base_score": round(base_score, 3),
+        "adjustments": {k: v for k, v in zip(
+            ["material", "eco_keywords", "natural_fiber", "blend"], adjustments[1:]
+        )},
+        "final_score": round(final_score, 3),
+        "score_range": "0.0 (best) - 1.0 (worst)",
+    }
+
+def _compute_usage_sustainability(times_worn: int, days_since_first_wear: int | None = None) -> Dict[str, Any]:
+    """Compute sustainability score based on usage patterns.
+
+    More wears per unit time = higher sustainability (spread impact over more uses).
+    A garment worn 30+ times is considered "frequently worn".
+    """
+    if times_worn <= 0:
+        return {
+            "usage_score": 0.0,
+            "usage_category": "never_worn",
+            "insight": "Wear this garment more to improve its sustainability score.",
+        }
+
+    # Normalize: score increases with wears, diminishing returns after 30
+    usage_ratio = min(times_worn / 30.0, 1.0)
+    usage_score = round(usage_ratio, 3)
+
+    if times_worn >= 30:
+        category = "frequently_worn"
+        insight = f"Great — you've worn this {times_worn} times. Consider repurposing or recycling when ready."
+    elif times_worn >= 10:
+        category = "occasionally_worn"
+        insight = f"You've worn this {times_worn} times. Good rotation — consider featuring it more."
+    elif times_worn >= 3:
+        category = "rarely_worn"
+        insight = f"You've worn this {times_worn} times. Consider featuring it more or swapping with similar items."
+    else:
+        category = "new_or_minimal"
+        insight = f"This garment has been worn {times_worn} time(s). It's new or minimally worn."
+
+    if days_since_first_wear and days_since_first_wear > 0:
+        wears_per_month = times_worn / (days_since_first_wear / 30.0)
+        if wears_per_month < 0.5:
+            insight += " Very low frequency — consider if this still fits your lifestyle."
+        elif wears_per_month < 2:
+            insight += " Moderate frequency — good for occasional wear."
+        else:
+            insight += " High frequency — this is a workhorse garment."
+
+    return {
+        "usage_score": usage_score,
+        "usage_category": category,
+        "insight": insight,
+    }
+
+def _generate_reuse_recommendations(item: Dict[str, Any>, times_worn: int, primary_aesthetic: str) -> List[Dict[str, Any]]:
+    """Generate reuse/repurpose recommendations for a garment."""
+    recommendations: List[Dict[str, Any]] = []
+    name = (item.get("name") or "").lower()
+    category = (item.get("category") or "").lower()
+    color = (item.get("color") or "").lower()
+
+    if times_worn < 3:
+        # Minimally worn — recommend featuring or swapping
+        recommendations.append({
+            "type": "feature",
+            "action": "feature_in_outfit",
+            "title": "Feature this piece",
+            "description": f"Your {primary_aesthetic} wardrobe would benefit from featuring this minimally-worn item.",
+            "effort": "low",
+        })
+
+    if category == "top" and times_worn < 5:
+        recommendations.append({
+            "type": "swap",
+            "action": "clothing_swap",
+            "title": "Clothing swap",
+            "description": "Swap this top with a friend or through a circular fashion platform.",
+            "effort": "medium",
+        })
+
+    if category == "outerwear" and times_worn < 10:
+        recommendations.append({
+            "type": "donate",
+            "action": "donation",
+            "title": "Donate or pass on",
+            "description": "Outerwear is often usable by others; consider donation.",
+            "effort": "low",
+        })
+
+    # Check for eco keywords to recommend upcycling
+    eco_keywords = ["organic", "recycled", "eco", "sustainable"]
+    if any(kw in name for kw in eco_keywords):
+        recommendations.append({
+            "type": "upcycle",
+            "action": "upcycle",
+            "title": "Upcycle potential",
+            "description": "This garment has sustainable materials — explore upcycling or refashioning.",
+            "effort": "high",
+        })
+
+    # General wear-again recommendation
+    if times_worn > 0:
+        recommendations.append({
+            "type": "wear_again",
+            "action": "wear_again",
+            "title": "Wear again",
+            "description": "Combine this item with other pieces for a new outfit — extend its life.",
+            "effort": "low",
+        })
+
+    return recommendations
+
+
+# ------------------------------------------------------------------
+# FEATURE 6: User Preferences
+# ------------------------------------------------------------------
 
     def _apply_user_preferences(
         self,

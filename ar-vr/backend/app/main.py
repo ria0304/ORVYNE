@@ -432,11 +432,17 @@ async def world_presence(
         await websocket.close(code=1013)
         return
 
+    # Add friend information to welcome payloads
+    self_payload_with_friend = {**self_payload, "is_friend": _are_friends(db, user_id, user_id)}
+    others_with_friend = [
+        {**player, "is_friend": _are_friends(db, user_id, player["user_id"])} for player in others
+    ]
+
     try:
         await websocket.send_json({
             "type": "welcome",
-            "self": self_payload,
-            "players": others,
+            "self": self_payload_with_friend,
+            "players": others_with_friend,
             "activities": hub.activities_in_scope(safe_scope),
         })
         await hub.broadcast({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope)
@@ -569,8 +575,9 @@ async def world_presence(
                 continue
             player = await hub.update(user_id, message)
             if player is not None:
+                player_with_friend = {**player, "is_friend": _are_friends(db, user_id, player["user_id"])}
                 await hub.broadcast(
-                    {"type": "update", "player": player}, exclude=user_id, scope=safe_scope
+                    {"type": "update", "player": player_with_friend}, exclude=user_id, scope=safe_scope
                 )
     except WebSocketDisconnect:
         pass
@@ -857,6 +864,11 @@ class NavigationBody(BaseModel):
     room_id: str | None = Field(default=None, max_length=255)
 
 
+class HomeNavigationBody(BaseModel):
+    """Body for Luna 'come home' navigation."""
+    pass
+
+
 def _finite(*vals: float) -> bool:
     return all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in vals)
 
@@ -916,6 +928,61 @@ async def put_navigation_state(body: NavigationBody, request: Request, auth_user
         # Ignore position saves while client is in visitor mode; don't corrupt host/visitor state.
         return {"success": True, "user_id": auth_user_id, "ignored": True}
     return {"success": True, "user_id": auth_user_id, **_save_player(auth_user_id, body)}
+
+
+@app.post("/api/luna/come_home", tags=["luna"], summary="Navigate user to their personal home")
+async def come_home(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Navigate the user to their assigned home room and reset position to the starter home."""
+    db = database.get_db_session()
+    try:
+        # Ensure the user has a house assignment; create starter home if not
+        ha = db.query(database.HouseAssignments).filter_by(user_id=auth_user_id).first()
+        if ha is None:
+            # Assign deterministic starter home
+            lot = home_generation.assign_lot(auth_user_id)
+            ha = database.HouseAssignments(
+                user_id=auth_user_id,
+                lot_index=lot["lot_index"],
+                street=lot["street"],
+                address=lot["address"],
+                house_seed=lot["house_seed"],
+                source="starter",
+                detail={},
+            )
+            db.add(ha)
+            db.commit()
+            db.refresh(ha)
+
+        # Set player state to the home position (centre of the starter home lot)
+        home_pos_x = 4.0  # centre of 8m wide home
+        home_pos_z = 0.0  # centre of 5m deep home
+        home_rot_y = 0.0  # face positive z
+
+        ps = db.query(database.PlayerState).filter_by(user_id=auth_user_id).first()
+        if ps is None:
+            ps = database.PlayerState(user_id=auth_user_id)
+            db.add(ps)
+        ps.pos_x = home_pos_x
+        ps.pos_y = 1.6  # eye level
+        ps.pos_z = home_pos_z
+        ps.rot_y = home_rot_y
+        ps.current_room = "home"
+        db.commit()
+        db.refresh(ps)
+
+        result = _player_to_dict(ps)
+        result["house_assignment"] = {
+            "address": ha.address,
+            "lot_index": ha.lot_index,
+            "street": ha.street,
+        }
+        return {"success": True, "user_id": auth_user_id, **result}
+    except Exception as e:
+        db.rollback()
+        logger.error("come_home navigation failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}")
+    finally:
+        db.close()
 
 
 # Legacy path-style routes. The {user_id} segment is ignored: the signed-in

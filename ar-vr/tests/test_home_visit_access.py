@@ -1,10 +1,18 @@
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, config, database
+from app import auth, config, database, presence
 from app.main import app
 from auth_support import ensure_account
+
+
+@pytest.fixture(autouse=True)
+def _reset_presence_hub():
+    presence.reset_presence_hub()
+    yield
+    presence.reset_presence_hub()
 
 
 def _headers(user_id: str) -> dict[str, str]:
@@ -145,13 +153,12 @@ def test_home_presence_requires_active_session_and_allows_authorized_visitor():
             ws.receive_json()
 
 def test_public_home_presence_allows_friend_policy_without_active_session():
-    # Friends/public policy should allow WS presence without an invite-session (policy allows), but invite policy must not.
+    # Friends/public policy allows home presence without an invite-session.
     client = _client()
-    host = "host-public-presence"
-    visitor = "visitor-public-presence"
+    host = "host-public-presence-ok"
+    visitor = "visitor-public-presence-ok"
     for uid in (host, visitor):
         assert client.get('/api/social/me/profile', headers=_headers(uid)).status_code == 200
-    # make friends, keep friends policy
     req = client.post('/api/social/friend-requests', headers=_headers(visitor), json={'user_id': host})
     rid = req.json()['request_id']
     assert client.post('/api/social/friend-requests/accept', headers=_headers(host), json={'request_id': rid}).status_code == 200
@@ -164,9 +171,30 @@ def test_public_home_presence_allows_friend_policy_without_active_session():
         with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws_visitor:
             assert ws_visitor.receive_json()['type'] == 'welcome'
             assert ws_host.receive_json()['type'] == 'join'
-            ws_visitor.send_text('{"type":"chat","text":"hello"}')
+            ws_visitor.send_text('{"type":"update","position":{"x":1,"y":0,"z":2},"yaw":0.5,"room":"living"}')
             msg = ws_host.receive_json()
-            assert msg['type'] == 'chat'
-            assert msg['text'] == 'hello'
+            assert msg['type'] == 'update'
+            assert msg['player']['position']['x'] == 1.0
+        left = ws_host.receive_json()
+        assert left['type'] == 'leave'
+
+
+def test_visitor_mutation_guards_cover_sensitive_endpoints():
+    client = _client()
+    host = "host-guard"
+    visitor = "visitor-guard"
+    for uid in (host, visitor):
+        assert client.get('/api/social/me/profile', headers=_headers(uid)).status_code == 200
+    req = client.post('/api/social/friend-requests', headers=_headers(visitor), json={'user_id': host})
+    rid = req.json()['request_id']
+    assert client.post('/api/social/friend-requests/accept', headers=_headers(host), json={'request_id': rid}).status_code == 200
+    # public/friends access allowed
+    assert client.put('/api/social/me/profile', headers=_headers(host), json={'home_visit_policy': 'friends'}).status_code == 200
+    vh = {'X-Visit-Host-Id': host}
+    # visitor must not mutate host state via visit header
+    assert client.post('/api/batisse/scale-reference', headers={**_headers(visitor), **vh}, json={'p1':[0,0],'p2':[1,0],'length':3.0,'unit':'m'}).status_code == 403
+    assert client.put('/api/identity/avatar', headers={**_headers(visitor), **vh}, json={'display_name':'x','avatar_type':'human','primary_color':'#6c5ce7','secondary_color':'#a29bfe'}).status_code == 403
+    assert client.put('/api/identity/outfit', headers={**_headers(visitor), **vh}, json={'items':[]}).status_code == 403
+    assert client.post('/api/collections', headers={**_headers(visitor), **vh}, json={'name':'x','kind':'snapshot','payload':{'name':'x','furniture':[],'room_assignments':{},'visited_rooms':[]}}).status_code == 403
 
 

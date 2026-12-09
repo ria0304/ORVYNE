@@ -1614,7 +1614,7 @@ def social_active_home_visits(auth_user_id: str = Depends(get_current_user)) -> 
 
 
 @app.post("/api/social/home-visits/revoke", tags=["social"], summary="Revoke/end a home visit session (host or visitor)")
-def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
         sess = db.query(database.HomeVisitSession).filter_by(session_id=body.session_id).first()
@@ -1624,17 +1624,25 @@ def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str = Depe
             raise HTTPException(status_code=403, detail="Not allowed")
         sess.status = "revoked"
         sess.ended_at = datetime.now(timezone.utc)
+        visitor_id = sess.visitor_user_id
+        host_id = sess.host_user_id
         if sess.host_user_id == auth_user_id:
             _create_notification(db, sess.visitor_user_id, "home_visit_revoked", "Home visit ended", "The host ended the visit.", {"session_id": sess.session_id})
         else:
             _create_notification(db, sess.host_user_id, "home_visit_ended", "Visitor left", "The visitor ended the visit.", {"session_id": sess.session_id})
         db.commit()
-        return {"success": True}
     except HTTPException:
         db.rollback()
         raise
     finally:
         db.close()
+    # Proactively close the visitor's home-presence socket so revocation is immediate.
+    try:
+        hub = presence.get_presence_hub()
+        await hub.close_user(visitor_id, code=1008, scope=f'home:{host_id}')
+    except Exception:
+        pass
+    return {"success": True}
 
 
 @app.get("/api/social/home-access/{host_user_id}", tags=["social"], summary="Check if I can access a host's home")
@@ -3457,8 +3465,11 @@ def collections_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str,
 )
 def collection_save(
     collection: DesignCollectionSaveBody,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot save collections while visiting a host home")
     payload = collection.payload.model_dump(mode="json")
     if len(json.dumps(payload)) > 200_000:
         raise HTTPException(status_code=422, detail="Collection snapshot is too large")
@@ -3495,8 +3506,11 @@ def collection_save(
 )
 def collection_delete(
     collection_id: str,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot delete collections while visiting a host home")
     db = database.get_db_session()
     try:
         row = db.query(database.DesignCollections).filter_by(
@@ -3648,8 +3662,11 @@ def captures_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, An
 )
 def capture_save(
     capture: CaptureSaveBody,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot save captures while visiting a host home")
     prefix = "data:image/png;base64,"
     if not capture.data_url.startswith(prefix):
         raise HTTPException(status_code=422, detail="Capture must be a PNG data URL")
@@ -3729,8 +3746,11 @@ def capture_image(
 )
 def capture_delete(
     capture_id: str,
+    request: Request,
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot delete captures while visiting a host home")
     db = database.get_db_session()
     try:
         row = db.query(database.Captures).filter_by(
@@ -3971,7 +3991,9 @@ def _generate_and_store_avatar(db, user_id: str, image_data_url: str) -> Dict[st
 
 
 @app.post("/api/avatar/generate", tags=["identity"], summary="Generate a 3D humanoid avatar from the user's photograph")
-def avatar_generate(body: AvatarGenerateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def avatar_generate(body: AvatarGenerateBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot generate avatar while visiting another home")
     """Analyse a photograph into a versioned 3D model spec.
 
     Honest scope: this derives colours and proportions and builds a genuine
@@ -4157,7 +4179,9 @@ def avatar_outfit_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str
 
 
 @app.put("/api/identity/outfit", response_model=AvatarOutfitResponse, tags=["identity"], summary="Save the signed-in user's worn clothing and jewellery")
-def avatar_outfit_put(body: AvatarOutfitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def avatar_outfit_put(body: AvatarOutfitBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot modify outfit while visiting another home")
     db = database.get_db_session()
     try:
         db.query(database.AvatarEquippedItems).filter_by(user_id=auth_user_id).delete(synchronize_session=False)
@@ -4176,7 +4200,9 @@ def avatar_outfit_put(body: AvatarOutfitBody, auth_user_id: str = Depends(get_cu
 
 
 @app.delete("/api/identity/outfit/{slot}", tags=["identity"], summary="Remove one worn clothing or jewellery slot")
-def avatar_outfit_delete(slot: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def avatar_outfit_delete(slot: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot modify outfit while visiting another home")
     if slot not in _AVATAR_OUTFIT_SLOTS:
         raise HTTPException(status_code=422, detail="Unknown avatar outfit slot")
     db = database.get_db_session()

@@ -226,6 +226,18 @@ class PresenceHub:
                 if uid != exclude and (player := self._players.get(uid)) is not None and player.scope == scope
             ]
 
+    async def close_user(self, user_id: str, code: int = 1008, scope: Optional[str] = None) -> bool:
+        async with self._lock:
+            ws = self._sockets.get(user_id)
+            player = self._players.get(user_id)
+            if ws is None or (scope is not None and (player is None or player.scope != scope)):
+                return False
+        try:
+            await ws.close(code=code)
+        except Exception:
+            pass
+        return True
+
     async def broadcast(
         self,
         message: Dict[str, Any],

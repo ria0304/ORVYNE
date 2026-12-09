@@ -228,14 +228,14 @@ export function reducePresence(
       }
       return next
     }
-    return list(players as any)
+    return players
   }
   if (mtype === 'join' || mtype === 'update') {
     const player = normalizePresencePlayer(message.player)
-    if (!player) return list(players as any)
+    if (!player) return players
     const index = players.findIndex((existing) => existing.userId === player.userId)
     if (index === -1) {
-      if (players.length >= MAX_PLAYERS) return list(players as any)
+      if (players.length >= MAX_PLAYERS) return players
       return [...players, player]
     }
     // Reconciliation: if position/yaw/room differ, merge authoritative values.
@@ -249,6 +249,7 @@ export function reducePresence(
     ) {
       const merged: PresencePlayer = {
         ...existing,
+        displayName: player.displayName,
         position: {
           ...existing.position,
           x: player.position.x,
@@ -258,35 +259,35 @@ export function reducePresence(
         yaw: player.yaw,
         room: player.room,
       }
-      const next = list(players as any)
+      const next = [...players]
       next[index] = merged
       return next
     }
-    if (JSON.stringify(existing) === JSON.stringify(player)) return list(players as any)
-    const next = list(players as any)
+    if (JSON.stringify(existing) === JSON.stringify(player)) return players
+    const next = [...players]
     next[index] = player
     return next
   }
   if (mtype === 'leave') {
     const userId = text(message.user_id, 128)
-    if (!userId) return list(players as any)
-    return list(players as any).filter((p) => p.userId !== userId)
+    if (!userId) return players
+    return [...players].filter((p) => p.userId !== userId)
   }
   if (mtype === 'reconnect') {
     // Reconnect recovery: restore the player from the known snapshot.
     // The message should contain a full player snapshot.
     const player = normalizePresencePlayer(message.player)
-    if (!player) return list(players as any)
+    if (!player) return [...players]
     const index = players.findIndex((existing) => existing.userId === player.userId)
     if (index !== -1) {
-      const next = list(players as any)
+      const next = [...players]
       next[index] = player
       return next
     }
     if (players.length < MAX_PLAYERS) {
       return [...players, player]
     }
-    return list(players as any)
+    return [...players]
   }
   return list(players as any)
 }

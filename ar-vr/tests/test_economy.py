@@ -27,6 +27,17 @@ user_token_2 = _make_token("user-456")
 two_user_client = TestClient(app, headers={"Authorization": f"Bearer {user_token_2}"})
 
 
+# ── Helper: set users as friends ───────────────────────────────────────────
+def set_friends(db, a: str, b: str) -> None:
+    """Mark two users as friends by adding a Friendship record."""
+    from app import database as db_module
+    # Ensure friendship is bidirectional-free (store with sorted IDs)
+    ua, ub = (a, b) if a < b else (b, a)
+    existing = db_module.Friendship.user_a_id == ua and db_module.Friendship.user_b_id == ub
+    if not existing:
+        db.add(db_module.Friendship(user_a_id=ua, user_b_id=ub))
+
+
 # ── Gift/Trade Tests ──────────────────────────────────────────────────────
 
 def test_gift_idempotency_key():
@@ -36,8 +47,15 @@ def test_gift_idempotency_key():
     b = "user-beta"
     ensure_account(a)
     ensure_account(b)
-    # Make them friends
-    # Note: In real usage, friendship is established separately; here we just test idempotency
+
+    # Set up friendship
+    from app import database
+    db = database.get_db_session()
+    try:
+        set_friends(db, a, b)
+        db.commit()
+    finally:
+        db.close()
 
     # First gift of 5 credits
     resp = c.post(
@@ -64,11 +82,18 @@ def test_gift_insufficient_balance():
     b = "user-receiver"
     ensure_account(a)
     ensure_account(b)
+    # Set up friendship
+    from app import database
+    db = database.get_db_session()
+    try:
+        set_friends(db, a, b)
+        db.commit()
+    finally:
+        db.close()
     token_a = _make_token(a)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
 
     # Set sender balance to 3
-    from app import database
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(id=a).first()
@@ -106,6 +131,7 @@ def test_gift_other_user_item():
     b = "user-item-receiver"
     ensure_account(a)
     ensure_account(b)
+    # Do NOT set up friendship - sender doesn't own item
     token_a = _make_token(a)
     token_b = _make_token(b)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
@@ -125,6 +151,14 @@ def test_trade_expired():
     b = "user-trade-b"
     ensure_account(a)
     ensure_account(b)
+    # Set up friendship for trade
+    from app import database
+    db = database.get_db_session()
+    try:
+        set_friends(db, a, b)
+        db.commit()
+    finally:
+        db.close()
     token_a = _make_token(a)
     token_b = _make_token(b)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
@@ -160,6 +194,14 @@ def test_trade_double_claim_denied():
     b = "user-trade-d"
     ensure_account(a)
     ensure_account(b)
+    # Set up friendship for trade
+    from app import database
+    db = database.get_db_session()
+    try:
+        set_friends(db, a, b)
+        db.commit()
+    finally:
+        db.close()
     token_a = _make_token(a)
     token_b = _make_token(b)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
@@ -195,6 +237,13 @@ def test_daily_double_claim():
     c = auth_client
     a = "user-daily"
     ensure_account(a)
+    # Set up any needed relationships
+    from app import database
+    db = database.get_db_session()
+    # Set up any needed relationships
+    from app import database
+    db = database.get_db_session()
+        db.close()
     token_a = _make_token(a)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
 
@@ -221,8 +270,6 @@ def test_daily_double_claim():
             MallTransactions.kind == "earn_daily"
         ).all()
         assert len(rows) == 1, f"Expected 1 daily ledger row, got {len(rows)}"
-    finally:
-        db.close()
 
 
 def test_non_admin_gets_403():
@@ -230,8 +277,15 @@ def test_non_admin_gets_403():
     c = auth_client
     a = "user-nonadmin"
     ensure_account(a)
-    # Also need an admin account
+    # Also set up admin account
     ensure_account("admin-user")
+    # Set up friendship if needed
+    from app import database
+    db = database.get_db_session()
+    try:
+        # Admin adjustment doesn't require friendship
+    finally:
+        db.close()
     token_a = _make_token(a)
     token_admin = _make_token("admin-user")
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
@@ -254,6 +308,12 @@ def test_ledger_rows_only_append():
     ensure_account(b)
     # Also set up admin
     ensure_account("admin-user")
+    from app import database
+    db = database.get_db_session()
+    try:
+        # No friendship needed for admin adjustment
+    finally:
+        db.close()
     token_a = _make_token(a)
     token_admin = _make_token("admin-user")
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
@@ -312,12 +372,19 @@ def test_social_report_user_valid():
     b = "user-report-valid-2"
     ensure_account(a)
     ensure_account(b)
+    # Set up friendship if needed by the report route
+    from app import database
+    db = database.get_db_session()
+    try:
+        # Report doesn't require friendship, just accounts
+    finally:
+        db.close()
     token_a = _make_token(a)
     token_b = _make_token(b)
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
     client_b = TestClient(app, headers={"Authorization": f"Bearer {token_b}"})
 
-    # User b makes a report about user a
+    # User a makes a report about user b
     resp = client_a.post(
         "/api/social/report",
         json={"target_user_id": b},

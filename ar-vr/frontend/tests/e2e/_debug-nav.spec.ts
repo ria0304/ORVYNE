@@ -15,8 +15,8 @@ test('debug nav', async ({ page, request }) => {
   await page.route('**/api/batisse/geometry', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ready_for_3d: true, geometry: GEOMETRY }) }))
   await page.route('**/api/npcs**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ npcs: [{ npc_id: 'traveler', name: 'Traveler', role: 'guide', color: '#22c55e', room_id: 'room-a', activity: 'walking', dialogue: 'On my way.', offset: [0,0,0], enabled: true, history: [] }] }) }))
   const errs: string[] = []
-  page.on('pageerror', e => { errs.push(e.message); console.log('PAGEERROR', e.message) })
-  page.on('console', m => { if (m.type() === 'error') console.log('CONSOLE', m.text()) })
+  page.on('pageerror', e => { errs.push(e.message); console.log('PAGEERROR', e.message, '\nSTACK', e.stack) })
+  page.on('console', async m => { if (m.type() === 'error') { try { const vals = await Promise.all(m.args().map(a => a.jsonValue())); console.log('CONSOLE', ...vals) } catch { console.log('CONSOLE', m.text()) } } })
   await page.goto('/batisse')
   await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
   const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })

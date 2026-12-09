@@ -3,25 +3,40 @@ import type { Notify } from '../hooks/useToast'
 import {
   acceptFriendRequest,
   acceptHomeInvite,
+  acceptTrade,
+  adminAdjustCredits,
   blockUser,
   cancelFriendRequest,
+  cancelTrade,
   createHomeInvite,
+  createTrade,
+  dailyClaim,
   declineFriendRequest,
   declineHomeInvite,
+  declineTrade,
   getMySocialProfile,
   getHomeAccess,
+  giftCredits,
   listActiveHomeVisits,
   listBlocks,
   listFriendRequests,
   listFriends,
+  listGifts,
   listHomeInvites,
+  listModerationReports,
+  listMutes,
   listNotifications,
+  listTrades,
   markNotificationRead,
+  muteUser,
   removeFriend,
+  reportUser,
+  resolveModerationReport,
   revokeHomeVisit,
   searchSocialUsers,
   sendFriendRequest,
   unblockUser,
+  unmuteUser,
   updateMySocialProfile,
   cancelHomeInvite,
   type FriendRequestItem,
@@ -55,7 +70,7 @@ const btn = (active = false): React.CSSProperties => ({
   cursor: 'pointer',
 })
 
-type Tab = 'profile' | 'friends' | 'requests' | 'invites' | 'notifications' | 'blocks' | 'search'
+type Tab = 'profile' | 'friends' | 'requests' | 'invites' | 'notifications' | 'blocks' | 'search' | 'economy' | 'moderation'
 
 export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify; onClose: () => void; onVisitHostHome?: (hostUserId: string) => void }) {
   const [tab, setTab] = useState<Tab>('profile')
@@ -66,9 +81,18 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
   const [sessions, setSessions] = useState<HomeVisitSessionItem[]>([])
   const [notes, setNotes] = useState<NotificationItem[]>([])
   const [blocks, setBlocks] = useState<SocialProfile[]>([])
+  const [mutes, setMutes] = useState<any[]>([])
+  const [gifts, setGifts] = useState<any[]>([])
+  const [trades, setTrades] = useState<any[]>([])
+  const [reports, setReports] = useState<any[]>([])
   const [q, setQ] = useState('')
   const [results, setResults] = useState<SocialProfile[]>([])
   const [busy, setBusy] = useState(false)
+  const [giftAmount, setGiftAmount] = useState('25')
+  const [giftTarget, setGiftTarget] = useState('')
+  const [reportReason, setReportReason] = useState('')
+  const [reportTarget, setReportTarget] = useState('')
+  const [reportCategory, setReportCategory] = useState<'harassment'|'spam'|'inappropriate'|'impersonation'|'other'>('other')
   const [profileDraft, setProfileDraft] = useState({
     display_name: '',
     bio: '',
@@ -83,7 +107,7 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
   const reload = async () => {
     setBusy(true)
     try {
-      const [m, f, r, i, n, b, sv] = await Promise.all([
+      const [m, f, r, i, n, b, sv, mu, gf, tr] = await Promise.all([
         getMySocialProfile(),
         listFriends(),
         listFriendRequests(),
@@ -91,6 +115,9 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
         listNotifications(false),
         listBlocks(),
         listActiveHomeVisits(),
+        listMutes().catch(() => ({ muted: [] })),
+        listGifts().catch(() => ({ gifts: [] })),
+        listTrades().catch(() => ({ trades: [] })),
       ])
       setMe(m)
       setFriends(f.friends)
@@ -99,6 +126,9 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
       setNotes(n.notifications)
       setBlocks(b.blocked)
       setSessions(sv.sessions)
+      setMutes(mu.muted || [])
+      setGifts(gf.gifts || [])
+      setTrades(tr.trades || [])
       setProfileDraft({
         display_name: m.display_name || '',
         bio: m.bio || '',
@@ -158,7 +188,7 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 10 }}>
-          {(['profile', 'friends', 'requests', 'invites', 'notifications', 'blocks', 'search'] as Tab[]).map(t => (
+          {(['profile', 'friends', 'requests', 'invites', 'notifications', 'blocks', 'search', 'economy', ...( (me as any)?.is_admin ? ['moderation'] : [])] as Tab[]).map(t => (
             <button key={t} type="button" onClick={() => setTab(t)} style={btn(tab === t)}>
               {t === 'notifications' ? `Notifications${unreadCount > 0 ? ` (${unreadCount})` : ''}` : t[0].toUpperCase() + t.slice(1)}
             </button>
@@ -336,7 +366,7 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
             {results.map(u => (
               <div key={u.user_id} style={{ padding: 8, border: '1px solid rgba(244,239,230,0.12)', borderRadius: 8, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                 <div>
-                  <div>{u.display_name || u.username || u.user_id}</div>
+                  <div>{u.display_name || u.username || u.user_id} {u.is_online ? <span style={{ color: '#8f8' }}>● online</span> : <span style={small}>offline</span>}</div>
                   <div style={small}>@{u.username || '—'} · {u.status || 'No status'}</div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -348,7 +378,46 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                   ) : (
                     <button type="button" style={btn()} onClick={async () => { try { await sendFriendRequest({ user_id: u.user_id }); toast('Request sent'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Add friend</button>
                   )}
+                  <button type="button" style={btn()} onClick={async () => { try { await muteUser(u.user_id, 'all'); toast('Muted'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Mute</button>
                   <button type="button" style={btn()} onClick={async () => { try { await blockUser(u.user_id); toast('Blocked'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Block</button>
+                  <button type="button" style={btn()} onClick={async () => { const reason = window.prompt('Reason for report (optional)') || ''; try { await reportUser({ target_user_id: u.user_id, category: 'other', reason }); toast('Report submitted') } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Report</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {tab === 'economy' && (
+          <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>
+            <div style={{ display:'flex', gap:8, flexWrap:'wrap', alignItems:'end' }}>
+              <label style={small}>Gift credits to friend user id
+                <input value={giftTarget} onChange={e=>setGiftTarget(e.target.value)} placeholder="user id" style={{ display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid var(--ory-gold)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
+              </label>
+              <label style={small}>Amount
+                <input value={giftAmount} onChange={e=>setGiftAmount(e.target.value)} type="number" min={1} style={{ width:100, display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid var(--ory-gold)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
+              </label>
+              <button type="button" style={btn(true)} onClick={async ()=>{ try { await giftCredits(giftTarget.trim(), Number(giftAmount||0), '', `gift:${Date.now()}`); toast('Gift sent'); await reload() } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Send gift</button>
+              <button type="button" style={btn()} onClick={async ()=>{ try { await dailyClaim(`daily-ui:${new Date().toISOString().slice(0,10)}`); toast('Daily reward claimed'); } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Claim daily reward</button>
+            </div>
+            <div><h4 style={{margin:'0 0 6px'}}>Gifts</h4>{gifts.length===0?<p style={small}>No gifts yet.</p>:gifts.slice(0,20).map(g=>(<div key={g.gift_id} style={{...small, padding:6, border:'1px solid rgba(244,239,230,0.12)', borderRadius:8, marginBottom:4}}>{g.kind} {g.amount||''} {g.product_id||''} · {g.sender_id===me?.user_id?'sent':'received'} · {g.status}</div>))}</div>
+            <div><h4 style={{margin:'0 0 6px'}}>Trades</h4>{trades.length===0?<p style={small}>No trades yet.</p>:trades.slice(0,20).map(t=>(<div key={t.trade_id} style={{padding:6, border:'1px solid rgba(244,239,230,0.12)', borderRadius:8, marginBottom:4, display:'flex', justifyContent:'space-between', gap:8, flexWrap:'wrap'}}><div style={small}>{t.trade_id.slice(0,8)}… {t.status} · offer {t.offer_credits}cr / req {t.request_credits}cr</div><div style={{display:'flex',gap:6}}>{t.status==='pending' && t.receiver_id===me?.user_id && <><button type='button' style={btn(true)} onClick={async()=>{try{await acceptTrade(t.trade_id); toast('Trade accepted'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Accept</button><button type='button' style={btn()} onClick={async()=>{try{await declineTrade(t.trade_id); toast('Declined'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Decline</button></>}{t.status==='pending' && t.sender_id===me?.user_id && <button type='button' style={btn()} onClick={async()=>{try{await cancelTrade(t.trade_id); toast('Cancelled'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Cancel</button>}</div></div>))}</div>
+            <div><h4 style={{margin:'0 0 6px'}}>Muted users</h4>{mutes.length===0?<p style={small}>No muted users.</p>:mutes.map(m=>(<div key={m.user_id+':'+(m.scope||'all')} style={{display:'flex',justifyContent:'space-between',gap:8,padding:6,border:'1px solid rgba(244,239,230,0.12)', borderRadius:8, marginBottom:4}}><span style={small}>{m.display_name||m.username||m.user_id} ({m.scope||'all'})</span><button type='button' style={btn()} onClick={async()=>{try{await unmuteUser(m.user_id,(m.scope as any)||'all'); toast('Unmuted'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Unmute</button></div>))}</div>
+          </div>
+        )}
+
+        {tab === 'moderation' && (
+          <div style={{ marginTop: 12, display: 'grid', gap: 8 }}>
+            <div style={{display:'flex', gap:8, flexWrap:'wrap'}}>
+              <button type="button" style={btn(true)} onClick={async()=>{ try { const r = await listModerationReports('open'); setReports(r.reports||[]) } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Load open reports</button>
+            </div>
+            {reports.length===0 ? <p style={small}>No reports loaded.</p> : reports.map((r:any)=>(
+              <div key={r.report_id} style={{padding:8, border:'1px solid rgba(244,239,230,0.12)', borderRadius:8}}>
+                <div style={small}><strong>{r.status}</strong> · {r.category} · target @{r.target?.username||r.target?.user_id} · reporter @{r.reporter?.username||r.reporter?.user_id}</div>
+                <div style={small}>{r.reason || '(no reason)'}</div>
+                <div style={{display:'flex', gap:6, marginTop:6, flexWrap:'wrap'}}>
+                  <button type='button' style={btn()} onClick={async()=>{try{await resolveModerationReport(r.report_id,{status:'reviewing'}); toast('Marked reviewing'); const rr=await listModerationReports('open'); setReports(rr.reports||[])}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Reviewing</button>
+                  <button type='button' style={btn()} onClick={async()=>{try{await resolveModerationReport(r.report_id,{status:'resolved', resolution_note:'Resolved by admin'}); toast('Resolved'); const rr=await listModerationReports('open'); setReports(rr.reports||[])}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Resolve</button>
+                  <button type='button' style={btn()} onClick={async()=>{try{await resolveModerationReport(r.report_id,{status:'dismissed', resolution_note:'Dismissed'}); toast('Dismissed'); const rr=await listModerationReports('open'); setReports(rr.reports||[])}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Dismiss</button>
                 </div>
               </div>
             ))}

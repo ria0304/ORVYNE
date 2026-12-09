@@ -135,8 +135,8 @@ export function createFashionStreet(plan: Pick<CityPlan, 'lots' | 'blocks'>, rng
     const w = Math.min(f.width - 1, 14)
     const brand = BRANDS[(i * 5 + Math.floor(rng() * 3)) % BRANDS.length]
     const neon = NEON[i % NEON.length]
-    const MAX_SHOPS = 28
-const shop = isShopFront(f) && shopCount < MAX_SHOPS
+    const MAX_SHOPS = 36
+  const shop = isShopFront(f) && shopCount < MAX_SHOPS
     if (shop) {
       const built = buildStreetShop(f, shopCount, brand, neon, rng, shopStations[shopCount % shopStations.length])
       shopCount++

@@ -429,6 +429,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const remoteAvatars = new Map<string, {
       avatar: ReturnType<typeof createAvatar>
       key: string
+      targetX: number
+      targetY: number
+      targetZ: number
+      targetYaw: number
       lastX: number
       lastZ: number
       hasLast: boolean
@@ -448,8 +452,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
             secondary: player.avatar.secondary,
           })
           remote.mesh.name = `remote-avatar-${player.userId}`
+          remote.mesh.position.set(player.position.x, player.position.y, player.position.z)
+          remote.mesh.rotation.y = player.yaw
           remoteLayer.add(remote.mesh)
-          entry = { avatar: remote, key, lastX: player.position.x, lastZ: player.position.z, hasLast: false }
+          entry = { avatar: remote, key, targetX: player.position.x, targetY: player.position.y, targetZ: player.position.z, targetYaw: player.yaw, lastX: player.position.x, lastZ: player.position.z, hasLast: false }
           remoteAvatars.set(player.userId, entry)
         } else if (entry.key !== key) {
           entry.avatar.setAppearance({
@@ -459,14 +465,23 @@ export function ThreeViewer(props: ThreeViewerProps) {
           })
           entry.key = key
         }
+        entry.targetX = player.position.x
+        entry.targetY = player.position.y
+        entry.targetZ = player.position.z
+        entry.targetYaw = player.yaw
         const remoteMesh = entry.avatar.mesh
         remoteMesh.visible = true
-        remoteMesh.position.set(player.position.x, player.position.y, player.position.z)
-        remoteMesh.rotation.y = player.yaw
-        const moved = entry.hasLast && Math.hypot(player.position.x - entry.lastX, player.position.z - entry.lastZ) > 0.002
+        // Smooth interpolation/reconciliation toward the latest authoritative snapshot.
+        const alpha = 1 - Math.exp(-Math.min(delta, 0.1) * 12)
+        remoteMesh.position.x += (entry.targetX - remoteMesh.position.x) * alpha
+        remoteMesh.position.y += (entry.targetY - remoteMesh.position.y) * alpha
+        remoteMesh.position.z += (entry.targetZ - remoteMesh.position.z) * alpha
+        const yawDelta = Math.atan2(Math.sin(entry.targetYaw - remoteMesh.rotation.y), Math.cos(entry.targetYaw - remoteMesh.rotation.y))
+        remoteMesh.rotation.y += yawDelta * alpha
+        const moved = Math.hypot(entry.targetX - entry.lastX, entry.targetZ - entry.lastZ) > 0.002 || Math.hypot(entry.targetX - remoteMesh.position.x, entry.targetZ - remoteMesh.position.z) > 0.01
         entry.avatar.animate(delta, { speed: 0.6, moving: moved, onGround: true })
-        entry.lastX = player.position.x
-        entry.lastZ = player.position.z
+        entry.lastX = remoteMesh.position.x
+        entry.lastZ = remoteMesh.position.z
         entry.hasLast = true
       }
       for (const [userId, entry] of remoteAvatars) {

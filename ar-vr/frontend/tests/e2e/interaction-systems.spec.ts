@@ -366,7 +366,7 @@ test('7. Luna interaction opens with L', async () => {
 
 test('8. Luna follow/stay commands change the real controller state', async () => {
   const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
-  await prompt.getByRole('button', { name: 'follow', exact: true }).click()
+  await prompt.getByRole('button', { name: 'follow', exact: true }).click({ timeout: 12000 })
   await expect(page.getByText('Luna is following you').first()).toBeVisible()
   await expect.poll(async () => {
     const res = await page.request.get(`${GATEWAY}/api/luna/state/get_state`, { headers: auth(token) })

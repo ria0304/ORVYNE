@@ -481,6 +481,12 @@ class PresenceHub:
             if activity.scope == scope and activity.state != "complete"
         ]
 
+    def is_online(self, user_id: str) -> bool:
+        return user_id in self._sockets
+
+    def online_user_ids(self, user_ids: List[str]) -> set[str]:
+        return {uid for uid in user_ids if uid in self._sockets}
+
 
 _hub: Optional[PresenceHub] = None
 

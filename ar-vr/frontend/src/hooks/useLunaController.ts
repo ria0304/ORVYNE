@@ -44,7 +44,15 @@ const clampBattery = (value: number) => Math.max(0, Math.min(100, Math.round(val
  * backend and roll back locally when the write fails, so the HUD never claims
  * a command succeeded when it did not.
  */
-export function useLunaController() {
+export interface LunaControllerActions {
+  onComeHome?: () => Promise<LunaCommandResult> | LunaCommandResult
+  onGoShopping?: () => Promise<LunaCommandResult> | LunaCommandResult
+  onFindMatch?: () => Promise<LunaCommandResult> | LunaCommandResult
+}
+
+export function useLunaController(actions: LunaControllerActions = {}) {
+  const actionsRef = useRef(actions)
+  actionsRef.current = actions
   const speechSynthRef = useRef<SpeechSynthesis | null>(null)
   const [lunaState, setLunaState] = useState<LunaState>(INITIAL)
   const [feedback, setFeedback] = useState('')
@@ -152,9 +160,9 @@ export function useLunaController() {
   const generateHelpText = useCallback(() => `Hello! I'm Luna, your virtual companion. I can:
     • Follow you around the home or stay where I am.
     • Show your wardrobe items from WYA.
+    • Take you home ("come home"), head to shops ("go shopping"), or suggest an outfit match ("find a match").
     • Answer other questions through the configured Luna chat provider.
-    • Tell you my status. Try "status" or "help".
-    • I cannot navigate to rooms yet: pathfinding is not implemented.`, [])
+    • Tell you my status. Try "status" or "help".`, [])
 
   const setFollowing = useCallback(async (following: boolean): Promise<LunaCommandResult> => {
     const result = await commit(
@@ -295,6 +303,36 @@ export function useLunaController() {
           speak(message)
           result = { ok: true, message }
           break
+        }
+
+        case 'come_home': {
+          if (!actionsRef.current.onComeHome) {
+            const message = 'I can guide you home from the world view, but home navigation is not available here.'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const r = await actionsRef.current.onComeHome()
+          const message = r.message || (r.ok ? 'Heading home.' : 'I could not take you home.')
+          setFeedback(message); speak(message); result = { ok: r.ok, message }; break
+        }
+
+        case 'go_shopping': {
+          if (!actionsRef.current.onGoShopping) {
+            const message = 'Shopping navigation is not available right now.'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const r = await actionsRef.current.onGoShopping()
+          const message = r.message || (r.ok ? 'Heading to the shops.' : 'I could not take you shopping.')
+          setFeedback(message); speak(message); result = { ok: r.ok, message }; break
+        }
+
+        case 'find_match': {
+          if (!actionsRef.current.onFindMatch) {
+            const message = 'I can help match outfits from WYA once wardrobe context is available.'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const r = await actionsRef.current.onFindMatch()
+          const message = r.message || (r.ok ? 'I found a match.' : 'I could not find a match.')
+          setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }
 
         default: {

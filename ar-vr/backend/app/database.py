@@ -558,6 +558,77 @@ class Notification(Base):
         Index("ix_notification_user_read", "user_id", "read_at"),
     )
 
+class UserMute(Base):
+    __tablename__ = "user_mutes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    muter_id = Column(String(64), nullable=False, index=True)
+    muted_id = Column(String(64), nullable=False, index=True)
+    scope = Column(String(32), nullable=False, default="all")  # all|chat
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_user_mute_pair", "muter_id", "muted_id", "scope", unique=True),)
+
+
+class UserReport(Base):
+    __tablename__ = "user_reports"
+
+    id = Column(Integer, primary_key=True, index=True)
+    report_id = Column(String(64), nullable=False, unique=True, index=True)
+    reporter_id = Column(String(64), nullable=False, index=True)
+    target_user_id = Column(String(64), nullable=False, index=True)
+    category = Column(String(64), nullable=False, default="other")
+    reason = Column(Text, nullable=False, default="")
+    context = Column(JSON, nullable=False, default=dict)
+    status = Column(String(32), nullable=False, default="open")  # open|reviewing|resolved|dismissed
+    resolution_note = Column(Text, nullable=False, default="")
+    resolved_by = Column(String(64), nullable=True)
+    resolved_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_user_report_status_created", "status", "created_at"),
+        Index("ix_user_report_target_status", "target_user_id", "status"),
+    )
+
+
+class GiftTransfer(Base):
+    __tablename__ = "gift_transfers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    gift_id = Column(String(64), nullable=False, unique=True, index=True)
+    sender_id = Column(String(64), nullable=False, index=True)
+    receiver_id = Column(String(64), nullable=False, index=True)
+    kind = Column(String(32), nullable=False)  # credits|item
+    amount = Column(Integer, nullable=False, default=0)
+    product_id = Column(String(120), nullable=True)
+    note = Column(String(240), nullable=False, default="")
+    status = Column(String(32), nullable=False, default="completed")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class TradeOffer(Base):
+    __tablename__ = "trade_offers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    trade_id = Column(String(64), nullable=False, unique=True, index=True)
+    sender_id = Column(String(64), nullable=False, index=True)
+    receiver_id = Column(String(64), nullable=False, index=True)
+    offer_credits = Column(Integer, nullable=False, default=0)
+    offer_items = Column(JSON, nullable=False, default=list)
+    request_credits = Column(Integer, nullable=False, default=0)
+    request_items = Column(JSON, nullable=False, default=list)
+    note = Column(String(240), nullable=False, default="")
+    status = Column(String(32), nullable=False, default="pending")  # pending|accepted|declined|cancelled
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_trade_receiver_status", "receiver_id", "status"),
+        Index("ix_trade_sender_status", "sender_id", "status"),
+    )
+
 
 class HomeVisitInvite(Base):
     __tablename__ = "home_visit_invites"

@@ -621,6 +621,73 @@ class HomeVisitRevokeBody(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
 
 
+class MuteUserBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    user_id: str = Field(min_length=1, max_length=64)
+    scope: Literal["all", "chat"] = "all"
+
+
+class ReportUserBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    target_user_id: str = Field(min_length=1, max_length=64)
+    category: Literal["harassment", "spam", "inappropriate", "impersonation", "other"] = "other"
+    reason: str = Field(default="", max_length=1000)
+    context: dict[str, Any] = Field(default_factory=dict)
+
+
+class ReportResolveBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    status: Literal["reviewing", "resolved", "dismissed"]
+    resolution_note: str = Field(default="", max_length=1000)
+
+
+class GiftSendBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    receiver_user_id: str = Field(min_length=1, max_length=64)
+    kind: Literal["credits", "item"]
+    amount: int = Field(default=0, ge=0, le=100000)
+    product_id: Optional[str] = Field(default=None, max_length=120)
+    note: str = Field(default="", max_length=240)
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+
+class TradeOfferBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    receiver_user_id: str = Field(min_length=1, max_length=64)
+    offer_credits: int = Field(default=0, ge=0, le=100000)
+    offer_items: list[MallPurchaseItem] = Field(default_factory=list, max_length=20)
+    request_credits: int = Field(default=0, ge=0, le=100000)
+    request_items: list[MallPurchaseItem] = Field(default_factory=list, max_length=20)
+    note: str = Field(default="", max_length=240)
+
+
+class TradeActionBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    trade_id: str = Field(min_length=1, max_length=64)
+
+
+class CreditAdjustmentBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    user_id: str = Field(min_length=1, max_length=64)
+    amount: int = Field(..., ge=-100000, le=100000)
+    reason: str = Field(min_length=1, max_length=240)
+    kind: Literal["admin_adjustment", "refund"] = "admin_adjustment"
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+
+class DailyEarnBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    idempotency_key: Optional[str] = Field(default=None, max_length=128)
+
+
 class HarmonyRoomInput(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

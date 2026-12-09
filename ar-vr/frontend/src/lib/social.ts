@@ -190,3 +190,41 @@ export async function getHomeStarterFor(hostUserId: string) {
 export async function getHomeBatisseGeometryFor(hostUserId: string) {
   return api<any>(`/api/home/batisse-geometry/${encodeURIComponent(hostUserId)}`)
 }
+
+export async function muteUser(userId: string, scope: 'all' | 'chat' = 'all') {
+  return api('/api/social/mute', { method: 'POST', body: JSON.stringify({ user_id: userId, scope }) })
+}
+export async function unmuteUser(userId: string, scope: 'all' | 'chat' = 'all') {
+  return api('/api/social/unmute', { method: 'POST', body: JSON.stringify({ user_id: userId, scope }) })
+}
+export async function listMutes() {
+  return api<{ muted: Array<SocialProfile & { scope?: string }> }>('/api/social/mutes')
+}
+export async function reportUser(payload: { target_user_id: string; category: 'harassment'|'spam'|'inappropriate'|'impersonation'|'other'; reason?: string; context?: Record<string, unknown> }) {
+  return api<{ success: boolean; report_id: string; status: string }>('/api/social/report', { method: 'POST', body: JSON.stringify(payload) })
+}
+export async function listModerationReports(status?: string) {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : ''
+  return api<{ reports: any[] }>(`/api/moderation/reports${qs}`)
+}
+export async function resolveModerationReport(reportId: string, payload: { status: 'reviewing'|'resolved'|'dismissed'; resolution_note?: string }) {
+  return api(`/api/moderation/reports/${encodeURIComponent(reportId)}/resolve`, { method: 'POST', body: JSON.stringify(payload) })
+}
+export async function giftCredits(receiverUserId: string, amount: number, note = '', idempotencyKey?: string) {
+  return api('/api/economy/gift', { method: 'POST', body: JSON.stringify({ receiver_user_id: receiverUserId, kind: 'credits', amount, note, idempotency_key: idempotencyKey }) })
+}
+export async function giftItem(receiverUserId: string, productId: string, note = '', idempotencyKey?: string) {
+  return api('/api/economy/gift', { method: 'POST', body: JSON.stringify({ receiver_user_id: receiverUserId, kind: 'item', product_id: productId, note, idempotency_key: idempotencyKey }) })
+}
+export async function listGifts() { return api<{ gifts: any[] }>('/api/economy/gifts') }
+export async function createTrade(payload: { receiver_user_id: string; offer_credits?: number; offer_items?: Array<{product_id:string;qty:number}>; request_credits?: number; request_items?: Array<{product_id:string;qty:number}>; note?: string }) {
+  return api('/api/economy/trades', { method: 'POST', body: JSON.stringify(payload) })
+}
+export async function listTrades() { return api<{ trades: any[] }>('/api/economy/trades') }
+export async function acceptTrade(tradeId: string) { return api('/api/economy/trades/accept', { method: 'POST', body: JSON.stringify({ trade_id: tradeId }) }) }
+export async function declineTrade(tradeId: string) { return api('/api/economy/trades/decline', { method: 'POST', body: JSON.stringify({ trade_id: tradeId }) }) }
+export async function cancelTrade(tradeId: string) { return api('/api/economy/trades/cancel', { method: 'POST', body: JSON.stringify({ trade_id: tradeId }) }) }
+export async function dailyClaim(idempotencyKey?: string) { return api('/api/economy/daily-claim', { method: 'POST', body: JSON.stringify({ idempotency_key: idempotencyKey }) }) }
+export async function adminAdjustCredits(payload: { user_id: string; amount: number; reason: string; kind?: 'admin_adjustment'|'refund'; idempotency_key?: string }) {
+  return api('/api/economy/admin/adjust-credits', { method: 'POST', body: JSON.stringify(payload) })
+}

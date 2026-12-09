@@ -70,6 +70,14 @@ from .schemas import (
     InventoryStateBody,
     MallPurchaseBody,
     LunaChatBody,
+    MuteUserBody,
+    ReportUserBody,
+    ReportResolveBody,
+    GiftSendBody,
+    TradeOfferBody,
+    TradeActionBody,
+    CreditAdjustmentBody,
+    DailyEarnBody,
     LunaExpression,
     LunaStateUpdate,
     MemoryCreateBody,
@@ -464,24 +472,44 @@ async def world_presence(
             if kind == "chat":
                 text = presence.sanitize_chat(message.get("text"))
                 if text is not None:
-                    await hub.broadcast({
-                        "type": "chat",
-                        "user_id": user_id,
-                        "display_name": display_name or "Neighbour",
-                        "text": text,
-                        "at": time.time(),
-                    }, scope=safe_scope)
+                    recipients = await hub.recipients(scope=safe_scope)
+                    dead = []
+                    for rid, ws in recipients:
+                        db2 = database.get_db_session()
+                        try:
+                            if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
+                                continue
+                        finally:
+                            db2.close()
+                        try:
+                            await ws.send_json({"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()})
+                        except Exception:
+                            dead.append(rid)
+                    for rid in dead:
+                        removed_d, ds = await hub.leave(rid)
+                        if removed_d and ds is not None:
+                            await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
                 continue
             if kind == "emote":
                 emote = presence.sanitize_emote(message.get("emote"))
                 if emote is not None:
-                    await hub.broadcast({
-                        "type": "emote",
-                        "user_id": user_id,
-                        "display_name": display_name or "Neighbour",
-                        "emote": emote,
-                        "at": time.time(),
-                    }, scope=safe_scope)
+                    recipients = await hub.recipients(scope=safe_scope)
+                    dead = []
+                    for rid, ws in recipients:
+                        db2 = database.get_db_session()
+                        try:
+                            if _is_blocked(db2, rid, user_id) or _is_muted(db2, rid, user_id, "chat"):
+                                continue
+                        finally:
+                            db2.close()
+                        try:
+                            await ws.send_json({"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()})
+                        except Exception:
+                            dead.append(rid)
+                    for rid in dead:
+                        removed_d, ds = await hub.leave(rid)
+                        if removed_d and ds is not None:
+                            await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
                 continue
             if kind == "activity_start":
                 payload, error = await hub.start_activity(user_id, message.get("activity"), safe_scope)
@@ -927,6 +955,16 @@ def _profile_row(db: Any, user_id: str) -> Any:
     return row
 
 
+def _is_admin_user(user_id: str) -> bool:
+    admins = {x.strip() for x in str(getattr(config, "ADMIN_USER_IDS", "") or os.getenv("ORVYNE_ADMIN_USER_IDS", "")).split(",") if x.strip()}
+    return user_id in admins
+
+
+def _require_admin(user_id: str) -> None:
+    if not _is_admin_user(user_id):
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+
 def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
     acc = db.query(database.Account).filter_by(id=user_id, is_active=True).first()
     if not acc:
@@ -937,6 +975,11 @@ def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
         (database.Friendship.user_a_id == user_id) | (database.Friendship.user_b_id == user_id)
     ).count()
     display_name = (prof.display_name if prof and prof.display_name else "") or (acc.full_name or "") or (acc.username or acc.email)
+    online_visible = bool(prof.is_online_visible) if prof else True
+    try:
+        is_online = bool(presence.get_presence_hub().is_online(user_id)) if online_visible else False
+    except Exception:
+        is_online = False
     return {
         "user_id": acc.id,
         "username": acc.username or "",
@@ -950,7 +993,9 @@ def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
         "home_visit_policy": (prof.home_visit_policy if prof else "friends") or "friends",
         "show_in_discovery": bool(prof.show_in_discovery) if prof else True,
         "allow_friend_requests": bool(prof.allow_friend_requests) if prof else True,
-        "is_online_visible": bool(prof.is_online_visible) if prof else True,
+        "is_online_visible": online_visible,
+        "is_online": is_online,
+        "is_admin": _is_admin_user(acc.id),
         "avatar": {
             "avatar_type": (avatar.avatar_type if avatar else "human"),
             "primary_color": (avatar.primary_color if avatar else "#6c5ce7"),
@@ -965,6 +1010,13 @@ def _is_blocked(db: Any, a: str, b: str) -> bool:
         ((database.UserBlock.blocker_id == a) & (database.UserBlock.blocked_id == b)) |
         ((database.UserBlock.blocker_id == b) & (database.UserBlock.blocked_id == a))
     ).first() is not None
+
+
+def _is_muted(db: Any, muter_id: str, muted_id: str, scope: str = "all") -> bool:
+    q = db.query(database.UserMute).filter_by(muter_id=muter_id, muted_id=muted_id)
+    if scope != "all":
+        q = q.filter(database.UserMute.scope.in_([scope, "all"]))
+    return q.first() is not None
 
 
 def _are_friends(db: Any, a: str, b: str) -> bool:
@@ -1490,6 +1542,130 @@ def social_list_blocks(auth_user_id: str = Depends(get_current_user)) -> Dict[st
         db.close()
 
 
+@app.post("/api/social/mute", tags=["social"], summary="Mute a user")
+def social_mute_user(body: MuteUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if body.user_id == auth_user_id:
+        raise HTTPException(status_code=422, detail="Cannot mute yourself")
+    db = database.get_db_session()
+    try:
+        exists = db.query(database.UserMute).filter_by(muter_id=auth_user_id, muted_id=body.user_id, scope=body.scope).first()
+        if not exists:
+            db.add(database.UserMute(muter_id=auth_user_id, muted_id=body.user_id, scope=body.scope))
+            db.commit()
+        return {"success": True}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to mute: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/social/unmute", tags=["social"], summary="Unmute a user")
+def social_unmute_user(body: MuteUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.UserMute).filter_by(muter_id=auth_user_id, muted_id=body.user_id, scope=body.scope).first()
+        if row:
+            db.delete(row)
+            db.commit()
+        return {"success": True}
+    finally:
+        db.close()
+
+
+@app.get("/api/social/mutes", tags=["social"], summary="List muted users")
+def social_list_mutes(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.UserMute).filter_by(muter_id=auth_user_id).all()
+        out = []
+        for r in rows:
+            pub = _account_public(db, r.muted_id) or {"user_id": r.muted_id}
+            pub["scope"] = r.scope
+            out.append(pub)
+        return {"muted": out}
+    finally:
+        db.close()
+
+
+@app.post("/api/social/report", tags=["social"], summary="Report a user for moderation review")
+def social_report_user(body: ReportUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if body.target_user_id == auth_user_id:
+        raise HTTPException(status_code=422, detail="Cannot report yourself")
+    db = database.get_db_session()
+    try:
+        target = db.query(database.Account).filter_by(id=body.target_user_id, is_active=True).first()
+        if not target:
+            raise HTTPException(status_code=404, detail="User not found")
+        report = database.UserReport(
+            report_id=uuid.uuid4().hex,
+            reporter_id=auth_user_id,
+            target_user_id=body.target_user_id,
+            category=body.category,
+            reason=(body.reason or "").strip()[:1000],
+            context=dict(body.context or {}),
+            status="open",
+        )
+        db.add(report)
+        db.commit()
+        return {"success": True, "report_id": report.report_id, "status": report.status}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to submit report: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/moderation/reports", tags=["moderation"], summary="List moderation reports (admin)")
+def moderation_list_reports(status: Optional[str] = None, limit: int = Query(default=50, ge=1, le=200), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        q = db.query(database.UserReport)
+        if status:
+            q = q.filter_by(status=status)
+        rows = q.order_by(database.UserReport.id.desc()).limit(limit).all()
+        return {"reports": [{
+            "report_id": r.report_id,
+            "reporter": _account_public(db, r.reporter_id) or {"user_id": r.reporter_id},
+            "target": _account_public(db, r.target_user_id) or {"user_id": r.target_user_id},
+            "category": r.category,
+            "reason": r.reason,
+            "context": r.context or {},
+            "status": r.status,
+            "resolution_note": r.resolution_note,
+            "resolved_by": r.resolved_by,
+            "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
+            "created_at": r.created_at.isoformat() if r.created_at else None,
+        } for r in rows]}
+    finally:
+        db.close()
+
+
+@app.post("/api/moderation/reports/{report_id}/resolve", tags=["moderation"], summary="Resolve a moderation report (admin)")
+def moderation_resolve_report(report_id: str, body: ReportResolveBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        row = db.query(database.UserReport).filter_by(report_id=report_id).first()
+        if not row:
+            raise HTTPException(status_code=404, detail="Report not found")
+        row.status = body.status
+        row.resolution_note = (body.resolution_note or "")[:1000]
+        row.resolved_by = auth_user_id
+        row.resolved_at = datetime.now(timezone.utc) if body.status in ("resolved", "dismissed") else None
+        db.commit()
+        return {"success": True, "report_id": row.report_id, "status": row.status}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
 @app.get("/api/social/notifications", tags=["social"], summary="List notifications")
 def social_list_notifications(unread_only: bool = False, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -1744,6 +1920,223 @@ def social_recent_shared_activities(limit: int = Query(default=10, ge=1, le=50),
                 "completed_at": row.created_at.isoformat() if row.created_at else None,
             })
         return {"activities": activities}
+    finally:
+        db.close()
+
+
+# ── Economy: gifting, trading, earn paths, admin adjustments ─────────────
+
+@app.post("/api/economy/gift", tags=["economy"], summary="Gift credits or an owned mall item to a friend")
+def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        receiver = db.query(database.Account).filter_by(id=body.receiver_user_id, is_active=True).first()
+        if not receiver:
+            raise HTTPException(status_code=404, detail="Recipient not found")
+        if _is_blocked(db, auth_user_id, body.receiver_user_id):
+            raise HTTPException(status_code=403, detail="Cannot gift due to block")
+        if not _are_friends(db, auth_user_id, body.receiver_user_id):
+            raise HTTPException(status_code=403, detail="Gifts are limited to friends")
+        gift_id = uuid.uuid4().hex
+        idem = body.idempotency_key or f"gift:{gift_id}"
+        if body.kind == "credits":
+            if body.amount < 1:
+                raise HTTPException(status_code=422, detail="Credit gift amount must be >= 1")
+            transfer = mall.transfer_credits(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, amount=body.amount, kind="gift_sent", description=f"Gift to {body.receiver_user_id}", idempotency_key=idem, details={"gift_kind":"credits"})
+            db2 = database.get_db_session()
+            try:
+                db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="credits", amount=body.amount, note=(body.note or "")[:240], status="completed"))
+                _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"{body.amount} ORV credits", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "credits", "amount": body.amount})
+                db2.commit()
+            finally:
+                db2.close()
+            return {"success": True, "gift_id": gift_id, "kind": "credits", "amount": body.amount, **transfer}
+        # item
+        if not body.product_id:
+            raise HTTPException(status_code=422, detail="product_id is required for item gifts")
+        transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1)
+        db2 = database.get_db_session()
+        try:
+            db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))
+            _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"Item: {body.product_id}", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "item", "product_id": body.product_id})
+            db2.commit()
+        finally:
+            db2.close()
+        return {"success": True, "gift_id": gift_id, "kind": "item", "product_id": body.product_id, **transfer}
+    except HTTPException:
+        raise
+    except mall.MallError as e:
+        _raise_mall_error(e)
+    finally:
+        db.close()
+
+
+@app.get("/api/economy/gifts", tags=["economy"], summary="List sent/received gifts")
+def economy_list_gifts(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.GiftTransfer).filter((database.GiftTransfer.sender_id == auth_user_id) | (database.GiftTransfer.receiver_id == auth_user_id)).order_by(database.GiftTransfer.id.desc()).limit(100).all()
+        return {"gifts": [{
+            "gift_id": r.gift_id, "sender_id": r.sender_id, "receiver_id": r.receiver_id, "kind": r.kind, "amount": r.amount,
+            "product_id": r.product_id, "note": r.note, "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
+            "sender": _account_public(db, r.sender_id), "receiver": _account_public(db, r.receiver_id),
+        } for r in rows]}
+    finally:
+        db.close()
+
+
+@app.post("/api/economy/trades", tags=["economy"], summary="Create a trade offer for a friend")
+def economy_create_trade(body: TradeOfferBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        if body.receiver_user_id == auth_user_id:
+            raise HTTPException(status_code=422, detail="Cannot trade with yourself")
+        if not _are_friends(db, auth_user_id, body.receiver_user_id):
+            raise HTTPException(status_code=403, detail="Trades are limited to friends")
+        if _is_blocked(db, auth_user_id, body.receiver_user_id):
+            raise HTTPException(status_code=403, detail="Cannot trade due to block")
+        if body.offer_credits == 0 and body.request_credits == 0 and not body.offer_items and not body.request_items:
+            raise HTTPException(status_code=422, detail="Trade must include credits or items")
+        trade = database.TradeOffer(
+            trade_id=uuid.uuid4().hex,
+            sender_id=auth_user_id,
+            receiver_id=body.receiver_user_id,
+            offer_credits=body.offer_credits,
+            offer_items=[i.model_dump() for i in body.offer_items],
+            request_credits=body.request_credits,
+            request_items=[i.model_dump() for i in body.request_items],
+            note=(body.note or "")[:240],
+            status="pending",
+        )
+        db.add(trade)
+        db.flush()
+        _create_notification(db, body.receiver_user_id, "trade_offer", "New trade offer", body.note or "", {"trade_id": trade.trade_id, "sender_id": auth_user_id})
+        db.commit()
+        return {"success": True, "trade_id": trade.trade_id}
+    except HTTPException:
+        db.rollback(); raise
+    except Exception as e:
+        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create trade: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/economy/trades", tags=["economy"], summary="List trade offers")
+def economy_list_trades(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.TradeOffer).filter((database.TradeOffer.sender_id == auth_user_id) | (database.TradeOffer.receiver_id == auth_user_id)).order_by(database.TradeOffer.id.desc()).limit(100).all()
+        def pack(r):
+            return {
+                "trade_id": r.trade_id, "sender_id": r.sender_id, "receiver_id": r.receiver_id,
+                "offer_credits": r.offer_credits, "offer_items": r.offer_items or [], "request_credits": r.request_credits, "request_items": r.request_items or [],
+                "note": r.note, "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
+                "sender": _account_public(db, r.sender_id), "receiver": _account_public(db, r.receiver_id),
+            }
+        return {"trades": [pack(r) for r in rows]}
+    finally:
+        db.close()
+
+
+@app.post("/api/economy/trades/accept", tags=["economy"], summary="Accept a trade offer")
+def economy_accept_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id, receiver_id=auth_user_id, status="pending").first()
+        if not trade:
+            raise HTTPException(status_code=404, detail="Trade not found")
+        sender_id = trade.sender_id
+        receiver_id = trade.receiver_id
+        # Credits: sender pays offer_credits to receiver, receiver pays request_credits to sender
+        if trade.offer_credits > 0:
+            mall.transfer_credits(db, sender_id=sender_id, receiver_id=receiver_id, amount=int(trade.offer_credits), kind="trade_credit", description=f"Trade {trade.trade_id} offer credits", idempotency_key=f"trade:{trade.trade_id}:offer_credits", details={"trade_id": trade.trade_id})
+        if trade.request_credits > 0:
+            mall.transfer_credits(db, sender_id=receiver_id, receiver_id=sender_id, amount=int(trade.request_credits), kind="trade_credit", description=f"Trade {trade.trade_id} request credits", idempotency_key=f"trade:{trade.trade_id}:request_credits", details={"trade_id": trade.trade_id})
+        # Items: exchange ownership
+        for it in (trade.offer_items or []):
+            pid = str((it or {}).get("product_id") or ""); qty = int((it or {}).get("qty") or 1)
+            if pid:
+                mall.transfer_owned_item(db, sender_id=sender_id, receiver_id=receiver_id, product_id=pid, qty=max(1, min(99, qty)))
+        for it in (trade.request_items or []):
+            pid = str((it or {}).get("product_id") or ""); qty = int((it or {}).get("qty") or 1)
+            if pid:
+                mall.transfer_owned_item(db, sender_id=receiver_id, receiver_id=sender_id, product_id=pid, qty=max(1, min(99, qty)))
+        db2 = database.get_db_session()
+        try:
+            tr = db2.query(database.TradeOffer).filter_by(trade_id=body.trade_id).first()
+            if tr:
+                tr.status = "accepted"
+                tr.updated_at = datetime.now(timezone.utc)
+            _create_notification(db2, sender_id, "trade_accepted", "Trade accepted", "", {"trade_id": body.trade_id})
+            db2.commit()
+        finally:
+            db2.close()
+        return {"success": True, "trade_id": body.trade_id, "status": "accepted"}
+    except HTTPException:
+        raise
+    except mall.MallError as e:
+        _raise_mall_error(e)
+    finally:
+        db.close()
+
+
+@app.post("/api/economy/trades/decline", tags=["economy"], summary="Decline a trade offer")
+def economy_decline_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id, receiver_id=auth_user_id, status="pending").first()
+        if not trade:
+            raise HTTPException(status_code=404, detail="Trade not found")
+        trade.status = "declined"
+        db.commit()
+        return {"success": True}
+    finally:
+        db.close()
+
+
+@app.post("/api/economy/trades/cancel", tags=["economy"], summary="Cancel a trade offer")
+def economy_cancel_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id, sender_id=auth_user_id, status="pending").first()
+        if not trade:
+            raise HTTPException(status_code=404, detail="Trade not found")
+        trade.status = "cancelled"
+        db.commit()
+        return {"success": True}
+    finally:
+        db.close()
+
+
+@app.post("/api/economy/daily-claim", tags=["economy"], summary="Claim a daily social/visit credit reward")
+def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        key = body.idempotency_key or f"daily:{auth_user_id}:{today}"
+        amount = 25
+        result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_daily", description="Daily visit reward", idempotency_key=key, details={"date": today})
+        return {"success": True, "amount": amount, "date": today, **result}
+    except mall.MallError as e:
+        _raise_mall_error(e)
+    finally:
+        db.close()
+
+
+@app.post("/api/economy/admin/adjust-credits", tags=["economy"], summary="Admin credit adjustment/refund (append-only ledger)")
+def economy_admin_adjust_credits(body: CreditAdjustmentBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        target = db.query(database.Account).filter_by(id=body.user_id, is_active=True).first()
+        if not target:
+            raise HTTPException(status_code=404, detail="User not found")
+        kind = body.kind
+        desc = f"{kind}: {body.reason}".strip()
+        result = mall.apply_credit_delta(db, body.user_id, amount=body.amount, kind=kind, description=desc, idempotency_key=body.idempotency_key, details={"reason": body.reason, "admin_user_id": auth_user_id})
+        return {"success": True, "user_id": body.user_id, "amount": body.amount, "kind": kind, **result}
+    except mall.MallError as e:
+        _raise_mall_error(e)
     finally:
         db.close()
 

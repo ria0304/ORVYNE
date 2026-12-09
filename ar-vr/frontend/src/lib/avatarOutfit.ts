@@ -144,17 +144,27 @@ export function velarisDesignToOutfitItem(design: VelarisDesignSummary): AvatarO
   }
 }
 
+const SLOT_ORDER: Record<AvatarOutfitSlot, number> = {
+  bottom: 0, dress: 1, top: 2, outer: 3, shoes: 4, bag: 5, necklace: 6, earrings: 7, bracelet: 8, ring: 9,
+}
+
 export function avatarOutfitPieces(items: AvatarOutfitItem[]): AvatarOutfitPiece[] {
-  return items.map(item => {
-    if (JEWELLERY_SLOTS.includes(item.slot)) {
-      return { kind: 'accessory', color: item.color, name: item.name }
-    }
-    const kind = item.slot === 'bottom' ? 'bottom'
-      : item.slot === 'shoes' ? 'shoes'
-        : item.slot === 'bag' ? 'bag'
-          : item.slot === 'outer' ? 'outer'
-            : item.slot === 'dress' ? 'dress'
-              : 'top'
-    return { kind, color: item.color, name: item.name }
-  })
+  return [...items]
+    .sort((a, b) => (SLOT_ORDER[a.slot] ?? 99) - (SLOT_ORDER[b.slot] ?? 99))
+    .map(item => {
+      const kind = JEWELLERY_SLOTS.includes(item.slot) ? 'accessory'
+        : item.slot === 'bottom' ? 'bottom'
+          : item.slot === 'shoes' ? 'shoes'
+            : item.slot === 'bag' ? 'bag'
+              : item.slot === 'outer' ? 'outer'
+                : item.slot === 'dress' ? 'dress'
+                  : 'top'
+      return {
+        kind,
+        color: item.color,
+        name: item.name,
+        image_url: item.preview_url,
+        asset_url: item.asset_url,
+      }
+    })
 }

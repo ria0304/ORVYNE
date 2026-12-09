@@ -393,7 +393,46 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // The controller is the single source of truth for Luna, including the in-world robot.
   const {
     lunaState, feedback: lunaFeedback, busy: lunaBusy, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone,
-  } = useLunaController()
+  } = useLunaController({
+    onComeHome: async () => {
+      if (visitingHostId) {
+        setVisitingHostId(null)
+        return { ok: true, message: 'Leaving the visit and heading home.' }
+      }
+      if (mallLevel !== null) {
+        setMallLevel(null)
+        playerRef.current.position.set(3, 0, 3)
+        playerRef.current.yaw = 0
+        playerRef.current.velocityY = 0
+        return { ok: true, message: 'Taking you home.' }
+      }
+      playerRef.current.position.set(0, 0, 0)
+      playerRef.current.velocityY = 0
+      return { ok: true, message: 'You are home.' }
+    },
+    onGoShopping: async () => {
+      if (visitingHostId) {
+        return { ok: false, message: 'Finish your home visit first, then I can take you shopping.' }
+      }
+      playerRef.current.position.set(25, 0, 25)
+      playerRef.current.velocityY = 0
+      return { ok: true, message: 'Heading toward the mall shops. Step inside to start shopping.' }
+    },
+    onFindMatch: async () => {
+      try {
+        const recs = await api<any>('/api/wardrobe/outfit-recommendations', { method: 'POST', body: JSON.stringify({}) })
+        const list = Array.isArray(recs?.recommendations) ? recs.recommendations : Array.isArray(recs) ? recs : []
+        const first = list[0]
+        if (!first) return { ok: false, message: 'I could not find an outfit match in your wardrobe yet.' }
+        const name = first.name || first.title || (Array.isArray(first.items) ? first.items.map((i:any)=>i?.name).filter(Boolean).slice(0,3).join(', ') : null)
+        return { ok: true, message: name ? `Try this match: ${name}.` : 'I found an outfit recommendation in WYA.' }
+      } catch (e) {
+        return { ok: false, message: `I could not fetch outfit matches: ${e instanceof Error ? e.message : 'unknown error'}.` }
+      }
+    },
+  })
+
+  const handleLunaCommand = useCallback(async (cmd: string) => executeCommand(cmd), [executeCommand])
 
   const hud = useHUD()
   const { user: journeyUser } = useAuth()
@@ -3148,7 +3187,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               />
             )}
             {hud.panel === 'luna' && (
-              <LunaPrompt onSend={cmd => void executeCommand(cmd)} onClose={hud.closePanel} feedback={lunaFeedback} busy={lunaBusy} />
+              <LunaPrompt onSend={cmd => void handleLunaCommand(cmd)} onClose={hud.closePanel} feedback={lunaFeedback} busy={lunaBusy} />
             )}
             {hud.panel === 'world' && (
               <WorldOverview
@@ -3412,18 +3451,20 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           </>
         )}
       </div>
-      <Hotbar
-        selectedSlot={hud.selectedSlot}
-        setSelectedSlot={hud.setSelectedSlot}
-        inventory={hud.inventory}
-        setInventory={hud.setInventory}
-      />
-      {!hud.isPaused && !hud.activeStation && (hud.panel === null || hud.panel === 'luna') && (
+      {!activeShopId && !hud.activeStation && !hud.isPaused && hud.panel === null && (
+        <Hotbar
+          selectedSlot={hud.selectedSlot}
+          setSelectedSlot={hud.setSelectedSlot}
+          inventory={hud.inventory}
+          setInventory={hud.setInventory}
+        />
+      )}
+      {!hud.isPaused && !hud.activeStation && !activeShopId && (hud.panel === null || hud.panel === 'luna') && (
         <LunaHUD
           luna={lunaState}
           feedback={lunaFeedback}
           busy={lunaBusy}
-          onCommand={cmd => void executeCommand(cmd)}
+          onCommand={cmd => void handleLunaCommand(cmd)}
           activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
           onOpenSocial={() => hud.togglePanel('social')}
         />

@@ -85,8 +85,14 @@ const itemMeta = (item: WardrobeItem) => [
   item.fabric,
   item.brand,
   typeof item.price === 'number' ? `$${item.price}` : null,
-  sustainabilityLabel(item.sustainability_score),
 ].filter(Boolean).join(' · ')
+
+const sustainabilityHint = (score?: number) => {
+  if (typeof score !== 'number' || !Number.isFinite(score)) return null
+  if (score >= 75) return 'Lower impact choice — great for repeat wear.'
+  if (score >= 45) return 'Moderate impact — consider pairing with long-life staples.'
+  return 'Higher impact — balance with sustainable pieces or rewear often.'
+}
 
 export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip, avatarProps, avatarOutfit }: WardrobeWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
@@ -158,6 +164,11 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
             <div role="region" aria-label="Workspace selected garment" style={detailStyle}>
               <strong>{itemName(selected)}</strong>
               {itemMeta(selected) && <div style={metaStyle}>{itemMeta(selected)}</div>}
+              {typeof selected.sustainability_score === 'number' && Number.isFinite(selected.sustainability_score) && (
+                <div style={{ ...metaStyle, marginTop: 4, color: selected.sustainability_score >= 75 ? '#86efac' : selected.sustainability_score >= 45 ? '#fcd34d' : '#fca5a5' }}>
+                  Sustainability: {selected.sustainability_score}/100 · {sustainabilityHint(selected.sustainability_score)}
+                </div>
+              )}
               {selected.representation && (
                 <div style={metaStyle}>
                   3D representation: {selected.representation.fidelity_label}

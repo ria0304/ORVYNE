@@ -21,6 +21,13 @@ describe('parseLunaCommand', () => {
     expect(parseLunaCommand('take me to the jewellery studio')).toBe('studio')
   })
 
+  it('maps navigation and outfit-match commands', () => {
+    expect(parseLunaCommand('come home')).toBe('come_home')
+    expect(parseLunaCommand('take me home please')).toBe('come_home')
+    expect(parseLunaCommand('go shopping')).toBe('go_shopping')
+    expect(parseLunaCommand('find a match')).toBe('find_match')
+  })
+
   it('keeps unsupported movement requests distinct from actual commands', () => {
     expect(parseLunaCommand('can you come closer')).toBe('closer')
     expect(parseLunaCommand('gibberish')).toBe('unknown')

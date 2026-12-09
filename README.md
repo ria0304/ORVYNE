@@ -8,13 +8,19 @@
 <img src="https://img.shields.io/badge/Frontend-React%2019%20%2B%20TypeScript-blue?style=flat-square&logo=react" />
 <img src="https://img.shields.io/badge/Backend-FastAPI-green?style=flat-square&logo=fastapi" />
 <img src="https://img.shields.io/badge/3D-Three.js-orange?style=flat-square&logo=three.js" />
-<img src="https://img.shields.io/badge/Coordination-SQLite-lightgrey?style=flat-square&logo=sqlite" />
+<img src="https://img.shields.io/badge/Coordination-SQLite%20%7C%20Postgres-lightgrey?style=flat-square&logo=postgresql" />
+<a href="https://github.com/ria0304/ORVYNE/actions/workflows/ci.yml"><img src="https://github.com/ria0304/ORVYNE/actions/workflows/ci.yml/badge.svg" alt="ORVYNE CI" /></a>
+<img src="https://img.shields.io/badge/Status-In%20Progress-orange?style=flat-square" />
 
 </div>
 
 ORVYNE turns a real floor plan into a walkable 3D home and connects that home to wardrobe, try-on, jewellery, and Luna assistant workflows. The repository is a monorepo of independent projects; **`ar-vr/`** is the integration gateway and unified frontend that coordinates them behind one ORVYNE account.
 
-> **Status:** in active development. Core home/world flows, gateway auth, station workspaces, and gateway-stubbed browser coverage are in place. Live downstream generation depends on the corresponding services being available and configured.
+> **Status: 🚧 In Progress.** Core home/world flows, gateway auth, station workspaces, and gateway-stubbed browser coverage are in place. **CI is live; CD is not yet wired up** (see [CI/CD](#cicd)). Live downstream generation depends on the corresponding services being available and configured.
+
+## Table of contents
+
+[What ORVYNE includes](#what-orvyne-includes) · [Architecture](#architecture) · [Current capabilities](#current-capabilities) · [Repository layout](#repository-layout) · [Quick start](#quick-start-local) · [Port map](#port-map) · [Configuration](#configuration) · [Tests](#tests) · [CI/CD](#cicd) · [Persistence](#persistence-and-local-data) · [Known limitations](#known-limitations) · [Roadmap](#roadmap) · [License](#license)
 
 ## What ORVYNE includes
 
@@ -50,7 +56,7 @@ Design principles:
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
 - Luna HUD/chat state with explicit mock/live mode handling.
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, and avatar/outfit persistence.
-- Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions workflow (`.github/workflows/ci.yml`).
+- Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
 
@@ -64,7 +70,7 @@ ORVYNE/
 ├── TryOn-main/                                    # virtual try-on service
 ├── Velaris-From-Inspiration-to-Jewellery-Design-main/  # jewellery service
 ├── luna-stylist-main/                             # standalone Luna project
-└── .github/workflows/ci.yml                       # CI
+└── .github/workflows/ci.yml                       # CI (CD in progress)
 ```
 
 ## Quick start (local)
@@ -199,7 +205,52 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-CI runs gateway pytest, frontend typecheck/unit/build, and docker-compose validation on pushes/PRs to `main` (see `.github/workflows/ci.yml`).
+## CI/CD
+
+**Status: 🚧 In Progress** — CI is running; CD is planned.
+
+### Continuous integration — ✅ live
+
+Workflow: [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Triggers on every push and pull request to `main`.
+
+```mermaid
+flowchart LR
+    PR["Push / PR to main"] --> BT["backend-tests<br/>Python 3.12 · gateway pytest"]
+    PR --> FC["frontend-checks<br/>Node 22 · tsc · vitest · build"]
+    PR --> DC["docker-compose-validate<br/>docker compose config"]
+    BT --> OK{"All green?"}
+    FC --> OK
+    DC --> OK
+    OK -->|yes| MERGE["Safe to merge"]
+    OK -->|no| FIX["Fix before merge"]
+```
+
+| Job | Runs in | What it checks |
+|---|---|---|
+| `backend-tests` | `ar-vr/` | Installs gateway deps, runs `pytest -q` with `ORVYNE_ENV=test` and a CI-only JWT secret |
+| `frontend-checks` | `ar-vr/frontend/` | `npm ci`, `tsc --noEmit`, `vitest` unit tests, production build |
+| `docker-compose-validate` | `ar-vr/` | `docker compose config -q` — validates the compose file only; it does **not** build images or start containers |
+
+Run the same checks locally before pushing: see [Tests](#tests).
+
+**What CI does not cover yet**
+
+- Playwright E2E specs (`ar-vr/frontend/tests/e2e/`) are not run in CI.
+- `batisse/`, `WYA-*/`, `TryOn-main/`, and `Velaris-*/` have their own tests, but CI only exercises the `ar-vr` gateway and frontend.
+- Docker images are not built or smoke-tested in CI.
+- No linting/formatting gate, dependency audit, or coverage reporting.
+
+### Continuous deployment — 🔜 not yet implemented
+
+There is currently **no automated deployment for ORVYNE as a whole**. Two sub-projects ship their own AWS deploy workflows (`WYA-*/.github/workflows/deploy.yml`, `luna-stylist-main/.github/workflows/deploy.yml`), but GitHub only executes workflows located in the repository-root `.github/workflows/`, so those files will not run from this monorepo as-is. They need to be moved to the root (with `paths:` filters and a `working-directory`) or the projects deployed from their own repos.
+
+Planned CD work:
+
+1. Build and publish gateway + frontend images (GHCR) on merge to `main`.
+2. Run Playwright E2E against a compose stack in CI.
+3. Extend CI to BATISSE, WYA, TryOn, and VELARIS test suites with per-project path filters.
+4. Staging deploy on merge, production deploy on tagged release, with required approval.
+5. Pin secrets (`INTEGRATION_JWT_SECRET`, DB credentials) in GitHub Environments; never in the repo.
 
 ## Persistence and local data
 
@@ -218,11 +269,12 @@ CI runs gateway pytest, frontend typecheck/unit/build, and docker-compose valida
 
 ## Roadmap
 
-1. Re-run and record a clean full regression with live WYA/TryOn/VELARIS where available.
-2. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
-3. Improve avatar fidelity and consistency across home/street/mall/TryOn.
-4. Expand Luna proactive/navigation behavior with clear safety and source labeling.
-5. Evaluate opt-in shared presence/multiplayer with privacy controls.
+1. Finish CD: image publishing, E2E in CI, staging/production deploys (see [CI/CD](#cicd)).
+2. Re-run and record a clean full regression with live WYA/TryOn/VELARIS where available.
+3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
+4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
+5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
+6. Evaluate opt-in shared presence/multiplayer with privacy controls.
 
 ## License
 

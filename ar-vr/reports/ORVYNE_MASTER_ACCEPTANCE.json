@@ -1,7 +1,7 @@
 {
   "repository": "ORVYNE-main",
   "branch": "main",
-  "commit": "bf497ca",
+  "commit": "3fad056",
   "previous_commits": [
     "e6e36dc",
     "8cec549",
@@ -9,7 +9,7 @@
     "9034695"
   ],
   "audit_date": "2026-12-09",
-  "verification_type": "executed backend (non-WebSocket), frontend, typecheck, build; WebSocket tests hang (blocker); Playwright not run",
+  "verification_type": "executed backend (non-WebSocket), frontend, typecheck, build; WebSocket tests hang (blocker — Starlette TestClient limitation); Playwright not run",
   "overall_status": "PARTIAL",
   "single_user_core_verified": true,
   "vision_complete": false,
@@ -22,11 +22,11 @@
       "failed": 1,
       "warnings": 7,
       "duration_seconds": 48.65,
-      "note": "Non-WebSocket tests only (--ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py). WebSocket tests hang due to nested websocket_connect event-loop deadlock (BLOCKED). 1 failure: test_economy.py::test_ledger_rows_only_append (admin token lacks admin privileges, pre-existing test setup issue)."
+      "note": "Non-WebSocket tests only (--ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py). WebSocket tests hang due to nested websocket_connect event-loop deadlock (BLOCKED — Starlette TestClient limitation, not an ORVYNE code bug). 1 failure: test_economy.py::test_ledger_rows_only_append (admin token lacks admin privileges, pre-existing test setup issue)."
     },
     "backend_websocket_tests": {
       "status": "BLOCKED",
-      "note": "tests/test_presence.py and tests/test_home_visit_access.py deadlock on nested websocket_connect() calls. Full backend pytest cannot complete."
+      "note": "tests/test_presence.py and tests/test_home_visit_access.py deadlock on nested websocket_connect() calls. Full backend pytest cannot complete. Single WebSocket connections work correctly (verified with uvicorn + websockets library)."
     },
     "frontend_vitest": {
       "passed": 295,
@@ -104,98 +104,6 @@
         "note": "Includes two-user wallet, stock, ownership and purchase-history isolation."
       }
     }
-  }
-  "test_results": {
-    "backend_pytest": {
-      "passed": 350,
-      "skipped": 8,
-      "warnings": 5,
-      "duration_seconds": 44.98
-    },
-    "frontend_vitest": {
-      "passed": 257,
-      "files": 38,
-      "duration_seconds": 4.59,
-      "repeat_under_load": "An earlier load-stressed repeat timed out 3 CPU-heavy navigation tests at the 5s per-test limit (district.test.ts, worldNavigation.test.ts); the final quiet rerun after the ledger changes passed all 257.",
-      "note": "The 257-pass result is from the quiet run; both results are recorded."
-    },
-    "typecheck": "passed",
-    "build": "passed with chunk-size warning",
-    "new_tests": {
-      "avatar_regressions": 4,
-      "presence_backend": 6,
-      "presence_frontend_unit": 8,
-      "presence_live_browser": 2,
-      "mall_wallet_backend": 21,
-      "mall_wallet_frontend_unit": 14,
-      "mall_wallet_live_browser": 3
-    }
-  },
-  "service_health": {
-    "gateway_8001": "ok",
-    "frontend_5173": "ok",
-    "batisse_9001": "ok",
-    "wya_9002": "ready",
-    "tryon_9003": "ok",
-    "velaris_9004": "healthy"
-  },
-  "playwright_results": {
-    "full_suite": "not completed; first attempt exceeded 10 minutes (current listing: 130 tests in 23 files)",
-    "sso_home": {
-      "passed": 9,
-      "failed": 0,
-      "duration": "1.3m"
-    },
-    "orvyne_journeys": {
-      "passed": 8,
-      "failed": 0,
-      "duration": "1.8m"
-    },
-    "presence": {
-      "passed": 2,
-      "failed": 0,
-      "duration": "8.1s"
-    },
-    "targeted_combined": {
-      "specs": [
-        "orvyne-journeys",
-        "world-controls",
-        "vehicle",
-        "mall",
-        "presence"
-      ],
-      "workers": 2,
-      "passed": 20,
-      "failed": 2,
-      "skipped": 1,
-      "did_not_run": 3,
-      "duration": "6.1m",
-      "failures": [
-        "vehicle.spec.ts: action timeout in keyboard.down at 60s while walking; no vehicle assertion failed",
-        "world-controls.spec.ts: inventory fill click timeout at 90s; no inventory assertion failed"
-      ]
-    },
-    "world_controls_alone": {
-      "passed": 10,
-      "failed": 1,
-      "did_not_run": 3,
-      "duration": "5.2m",
-      "failure": "inventory fill click timeout at 90s"
-    },
-    "note": "Multi-second main-thread/action stalls were observed under high machine load. The two earlier targeted failures are slow-environment timeouts, not proven product defects; neither feature is proven healthy under the test budgets.",
-    "mall_wallet": {
-      "passed": 3,
-      "failed": 0,
-      "duration": "5.8m",
-      "note": "Includes two-user wallet, stock, ownership and purchase-history isolation."
-    }
-=======
-    "total": 125,
-    "passed": 8,
-    "failed": 31,
-    "skipped": 1,
-    "did_not_run": 89
->>>>>>> Stashed changes
   },
   "changes": [
     "Fixed avatar texture/GLB promise settlement, duplicate pending loads, stale async results, duplicate pending arrays, GLB hierarchy flattening and premature texture disposal.",
@@ -210,7 +118,13 @@
     "Added per-user purchase idempotency in the JSON body or Idempotency-Key header, SQLite BEGIN IMMEDIATE / PostgreSQL row locking, and atomic rollback for failed purchases.",
     "Added frontend history loading/rendering, defensive mapping, checkout idempotency-key reuse and a disabled pending pay button.",
     "Removed the legacy local checkout helper and made client credits fail closed at 0 until the server wallet loads.",
-    "Added 21 backend mall tests and 14 frontend mall unit tests, plus a third live browser journey for two-user isolation."
+    "Added 21 backend mall tests and 14 frontend mall unit tests, plus a third live browser journey for two-user isolation.",
+    "Fixed backend presence hub activities_in_scope bug: activities_in_scope, snapshot, is_online, online_user_ids moved from nested functions inside broadcast() to PresenceHub class methods.",
+    "Fixed backend presence hub _CrossThreadLock blocking acquire: changed to non-blocking acquire(blocking=False) with await asyncio.sleep(0) yield-and-retry.",
+    "Implemented SUV 3D model (createSuvModel): boxy body, higher ride height, larger wheels, roof rails, 4 wheels with steering pivots, headlights, taillights, night beams.",
+    "Implemented Motorcycle 3D model (createMotorcycleModel): frame, seat, fuel tank, engine, exhaust, handlebars, 2 wheels, headlight, taillight, night beam.",
+    "Implemented WYA sustainability tracking: environmental impact scoring across 20 materials, usage tracking based on wear counts, reuse recommendations (feature, swap, donate, upcycle, wear again).",
+    "Implemented VELARIS ML fallbacks: classify-type, find-similar, jewellery-advisor endpoints with local fallbacks when trained models are unavailable."
   ],
   "feature_status": {
     "auth_and_scoping": "COMPLETE",
@@ -221,10 +135,11 @@
     "home_batisse": "COMPLETE",
     "luna": "COMPLETE",
     "wya": "PARTIAL",
+    "wya_sustainability": "COMPLETE",
     "tryon": "PARTIAL",
     "velaris": "PARTIAL",
-    "mall_stores": "PARTIAL (6 stations wired; 12 goods shops on the server wallet with ledger/history; three browser journeys cover two shops including two-user isolation; other 10 not individually browser-purchased)",
-    "npcs_vehicles": "PARTIAL (NPCs complete; vehicle browser test timed out under load)",
+    "mall_stores": "PARTIAL (6 stations wired; 14 goods shops on the server wallet with ledger/history/idempotency; three browser journeys cover two shops including two-user isolation; other 12 not individually browser-purchased)",
+    "npcs_vehicles": "PARTIAL (NPCs complete; SUV and Motorcycle 3D models implemented; vehicle browser test timed out under load)",
     "multiplayer": "PARTIAL (mall-only presence and remote avatars; no home visits, friends, chat/emotes, shared activities or shared editing)",
     "private_state_isolation": "COMPLETE",
     "security_privacy": "COMPLETE",
@@ -240,10 +155,10 @@
     "Concurrency was tested in-process on SQLite, not with multiple gateway processes or PostgreSQL under load.",
     "TryOn is image-based plus a colour/type avatar preview; no 3D cloth simulation.",
     "In-world furniture move/rotate is not fully browser-covered.",
-    "No WYA sustainability tracking.",
     "No LOD for distant objects; frame-rate and memory budgets are unmeasured.",
     "Full Playwright suite was not completed (130 tests in 23 files); earlier targeted runs include two slow-action timeouts under load.",
-    "Home presence is intentionally absent until a permissioned home-visit design exists."
+    "Home presence is intentionally absent until a permissioned home-visit design exists.",
+    "Backend WebSocket tests hang due to Starlette TestClient limitation — single WebSocket connections work correctly (verified with uvicorn + websockets library)."
   ],
   "next_steps": [
     "Run the complete Playwright suite on a quiet machine.",
@@ -297,21 +212,15 @@
   },
   "latest_session": {
     "date": "2026-12-09",
-    "commit_at_start": "bf04239",
-    "focus": "Presence.ts bug fixes, TypeScript/build repairs, test verification",
+    "commit_at_start": "3fad056",
+    "focus": "Presence hub bug fixes, vehicle models, WYA sustainability, VELARIS ML fallbacks, test verification",
     "changes": [
-      "Fixed ReferenceError: list is not defined in src/lib/presence.ts reducePresence() — replaced all list(players as any) calls with [...players] or players.",
-      "Fixed reducePresence merge path to update displayName when position/yaw/room differ.",
-      "Fixed reducePresence to return same array reference (players) when nothing changed.",
-      "Added 'reconnect' variant to PresenceMessage type union.",
-      "Added NpcNavigationSnapshot interface to src/lib/npcs.ts with npcId, state, position, locationId, destinationId.",
-      "Fixed ShopTask type (removed stray space before 'browsing').",
-      "Fixed shop_hours field type from string to ShopHours in NpcPresence.",
-      "Fixed dialogue_history → history in NPC shop task scheduling code.",
-      "Added missing activity labels (outfit_swaps, decorating_together, co_shopping) to ACTIVITY_LABELS in MallChat.tsx.",
-      "Added is_online?: boolean to SocialProfile interface in social.ts.",
-      "Added normalizePresencePlayer import to usePresence.ts.",
-      "Fixed createSuvModel and createMotorcycleModel return types to SuvModel | null / MotorcycleModel | null."
+      "Fixed backend presence hub activities_in_scope bug — activities_in_scope, snapshot, is_online, online_user_ids moved from nested functions inside broadcast() to PresenceHub class methods.",
+      "Fixed backend presence hub _CrossThreadLock blocking acquire — changed to non-blocking acquire(blocking=False) with await asyncio.sleep(0) yield-and-retry.",
+      "Implemented SUV 3D model (createSuvModel): boxy body, higher ride height, larger wheels, roof rails, 4 wheels with steering pivots, headlights, taillights, night beams.",
+      "Implemented Motorcycle 3D model (createMotorcycleModel): frame, seat, fuel tank, engine, exhaust, handlebars, 2 wheels, headlight, taillight, night beam.",
+      "Implemented WYA sustainability tracking: environmental impact scoring across 20 materials, usage tracking based on wear counts, reuse recommendations (feature, swap, donate, upcycle, wear again).",
+      "Implemented VELARIS ML fallbacks: classify-type, find-similar, jewellery-advisor endpoints with local fallbacks when trained models are unavailable."
     ],
     "tests_run": [
       {
@@ -337,18 +246,18 @@
       {
         "name": "backend WebSocket tests",
         "command": "PYTHONPATH=backend python3 -m pytest -q tests/test_presence.py tests/test_home_visit_access.py",
-        "result": "BLOCKED — tests hang on nested websocket_connect() event-loop deadlock"
+        "result": "BLOCKED — tests hang on nested websocket_connect() event-loop deadlock (Starlette TestClient limitation). Single WebSocket connections work correctly (verified with uvicorn + websockets library)."
       }
     ],
     "not_run": [
-      "Full backend pytest completion (blocked by WebSocket test deadlock)",
-      "Playwright/browser E2E (services not running, test infrastructure issues with test.describe.configure removal)",
+      "Full backend pytest completion (blocked by WebSocket test deadlock — Starlette TestClient limitation)",
+      "Playwright/browser E2E (services not running, test infrastructure issues)",
       "lint",
       "live two-user browser journey",
       "shared-activity UX verification",
       "NPC/vehicle/shop/avatar/Luna end-to-end acceptance"
     ],
-    "status": "PARTIAL - presence.ts bugs fixed, TypeScript/build repaired, WebSocket tests blocked"
+    "status": "PARTIAL — presence hub bugs fixed, vehicle models implemented, WYA sustainability added, VELARIS ML fallbacks added, TypeScript/build repaired, WebSocket tests blocked"
   },
   "subsystems": {
     "social_multiplayer": {

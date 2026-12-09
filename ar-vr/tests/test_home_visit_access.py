@@ -25,15 +25,34 @@ def _headers(user_id: str) -> dict[str, str]:
 def client():
     # One TestClient context keeps every WebSocket on the same event loop, so
     # the shared in-process presence hub is never touched from two loops.
+    _OPEN_SESSIONS.clear()
     with TestClient(app) as test_client:
         yield test_client
+        # Close sessions a test left open before the portal shuts down;
+        # otherwise teardown joins a handler that never exits.
+        while _OPEN_SESSIONS:
+            try:
+                _OPEN_SESSIONS.pop().__exit__(None, None, None)
+            except Exception:
+                pass
+
+
+_OPEN_SESSIONS = []
 
 
 def _connect(client: TestClient, token: str, scope: str = "mall"):
     """Establish a WebSocket connection and return the session object."""
     ws = client.websocket_connect(f"/api/world/presence?token={token}&scope={scope}")
     ws.__enter__()
+    _OPEN_SESSIONS.append(ws)
     return ws
+
+
+def _close(ws) -> None:
+    """Close a session opened by _connect (safe to call once)."""
+    if ws in _OPEN_SESSIONS:
+        _OPEN_SESSIONS.remove(ws)
+    ws.__exit__(None, None, None)
 
 
 def test_host_starter_home_requires_permission(client):
@@ -148,6 +167,7 @@ def test_home_presence_requires_active_session_and_allows_authorized_visitor(cli
     assert msg['type'] == 'update'
     assert msg['player']['position']['x'] == 1.0
 
+    _close(ws_visitor)
     left = ws_host.receive_json()
     assert left['type'] == 'leave'
 
@@ -185,6 +205,7 @@ def test_public_home_presence_allows_friend_policy_without_active_session(client
     msg = ws_host.receive_json()
     assert msg['type'] == 'update'
     assert msg['player']['position']['x'] == 1.0
+    _close(ws_visitor)
     left = ws_host.receive_json()
     assert left['type'] == 'leave'
 

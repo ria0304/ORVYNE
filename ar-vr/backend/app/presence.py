@@ -525,26 +525,26 @@ class PresenceHub:
             if removed and dead_scope is not None:
                 await self.broadcast({"type": "leave", "user_id": user_id}, scope=dead_scope)
 
-        def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
-            return [
-                player.payload() for player in self._players.values()
-                if scope is not None and player.scope == scope
-            ]
+    def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
+        return [
+            player.payload() for player in self._players.values()
+            if scope is not None and player.scope == scope
+        ]
 
-        def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
-            if scope is None:
-                return []
-            return [
-                self._activity_payload(activity)
-                for activity in self._activities.values()
-                if activity.scope == scope and activity.state != "complete"
-            ]
+    def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
+        if scope is None:
+            return []
+        return [
+            self._activity_payload(activity)
+            for activity in self._activities.values()
+            if activity.scope == scope and activity.state != "complete"
+        ]
 
-        def is_online(self, user_id: str) -> bool:
-            return user_id in self._sockets
+    def is_online(self, user_id: str) -> bool:
+        return user_id in self._sockets
 
-        def online_user_ids(self, user_ids: List[str]) -> set[str]:
-            return {uid for uid in user_ids if uid in self._sockets}
+    def online_user_ids(self, user_ids: List[str]) -> set[str]:
+        return {uid for uid in user_ids if uid in self._sockets}
 
 
 _hub: Optional[PresenceHub] = None

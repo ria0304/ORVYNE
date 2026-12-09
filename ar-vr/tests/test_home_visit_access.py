@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from app import auth, config, database, presence
 from app.main import app
@@ -28,6 +29,13 @@ def client():
         yield test_client
 
 
+def _connect(client: TestClient, token: str, scope: str = "mall"):
+    """Establish a WebSocket connection and return the session object."""
+    ws = client.websocket_connect(f"/api/world/presence?token={token}&scope={scope}")
+    ws.__enter__()
+    return ws
+
+
 def test_host_starter_home_requires_permission(client):
     alice = "alice-home-access"
     bob = "bob-home-access"
@@ -46,7 +54,7 @@ def test_host_starter_home_requires_permission(client):
     rid = req.json().get('request_id')
     assert rid
     acc = client.post('/api/social/friend-requests/accept', headers=_headers(alice), json={'request_id': rid})
-    assert acc.status_code == 200, acc.text
+    assert acc.status_code == 200, req.text
 
     ok = client.get(f'/api/home/starter/for/{alice}', headers=_headers(bob))
     assert ok.status_code == 200, ok.text
@@ -102,6 +110,7 @@ def test_visitor_cannot_mutate_host_furniture_and_revocation_blocks_access(clien
     denied = client.get('/api/furniture/restore', headers={**_headers(visitor), 'X-Visit-Host-Id': host})
     assert denied.status_code == 403
 
+
 def test_home_presence_requires_active_session_and_allows_authorized_visitor(client):
     host = "host-presence"
     visitor = "visitor-presence"
@@ -124,34 +133,33 @@ def test_home_presence_requires_active_session_and_allows_authorized_visitor(cli
     token_visitor = auth.create_access_token(visitor)
     token_stranger = auth.create_access_token(stranger)
 
-    with client.websocket_connect(f"/api/world/presence?token={token_host}&scope=home:{host}") as ws_host:
-        welcome = ws_host.receive_json()
-        assert welcome['type'] == 'welcome'
-        with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws_visitor:
-            welcome_v = ws_visitor.receive_json()
-            assert welcome_v['type'] == 'welcome'
-            joined = ws_host.receive_json()
-            assert joined['type'] == 'join'
-            ws_visitor.send_text('{"type":"update","position":{"x":1,"y":0,"z":2},"yaw":0.5,"room":"living"}')
-            msg = ws_host.receive_json()
-            assert msg['type'] == 'update'
-            assert msg['player']['position']['x'] == 1.0
+    # Establish both connections before exchanging messages
+    ws_host = _connect(client, token_host, f"home:{host}")
+    ws_visitor = _connect(client, token_visitor, f"home:{host}")
 
-        left = ws_host.receive_json()
-        assert left['type'] == 'leave'
+    welcome = ws_host.receive_json()
+    assert welcome['type'] == 'welcome'
+    welcome_v = ws_visitor.receive_json()
+    assert welcome_v['type'] == 'welcome'
+    joined = ws_host.receive_json()
+    assert joined['type'] == 'join'
+    ws_visitor.send_text('{"type":"update","position":{"x":1,"y":0,"z":2},"yaw":0.5,"room":"living"}')
+    msg = ws_host.receive_json()
+    assert msg['type'] == 'update'
+    assert msg['player']['position']['x'] == 1.0
+
+    left = ws_host.receive_json()
+    assert left['type'] == 'leave'
 
     # stranger cannot join
-    import pytest
-    from starlette.websockets import WebSocketDisconnect
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/api/world/presence?token={token_stranger}&scope=home:{host}") as ws:
-            ws.receive_json()
+        _connect(client, token_stranger, f"home:{host}")
 
     # revoke blocks access
     assert client.post('/api/social/home-visits/revoke', headers=_headers(host), json={'session_id': session_id}).status_code == 200
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws:
-            ws.receive_json()
+        _connect(client, token_visitor, f"home:{host}")
+
 
 def test_public_home_presence_allows_friend_policy_without_active_session(client):
     # Friends/public policy allows home presence without an invite-session.
@@ -166,17 +174,19 @@ def test_public_home_presence_allows_friend_policy_without_active_session(client
 
     token_host = auth.create_access_token(host)
     token_visitor = auth.create_access_token(visitor)
-    with client.websocket_connect(f"/api/world/presence?token={token_host}&scope=home:{host}") as ws_host:
-        assert ws_host.receive_json()['type'] == 'welcome'
-        with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws_visitor:
-            assert ws_visitor.receive_json()['type'] == 'welcome'
-            assert ws_host.receive_json()['type'] == 'join'
-            ws_visitor.send_text('{"type":"update","position":{"x":1,"y":0,"z":2},"yaw":0.5,"room":"living"}')
-            msg = ws_host.receive_json()
-            assert msg['type'] == 'update'
-            assert msg['player']['position']['x'] == 1.0
-        left = ws_host.receive_json()
-        assert left['type'] == 'leave'
+
+    ws_host = _connect(client, token_host, f"home:{host}")
+    ws_visitor = _connect(client, token_visitor, f"home:{host}")
+
+    assert ws_host.receive_json()['type'] == 'welcome'
+    assert ws_visitor.receive_json()['type'] == 'welcome'
+    assert ws_host.receive_json()['type'] == 'join'
+    ws_visitor.send_text('{"type":"update","position":{"x":1,"y":0,"z":2},"yaw":0.5,"room":"living"}')
+    msg = ws_host.receive_json()
+    assert msg['type'] == 'update'
+    assert msg['player']['position']['x'] == 1.0
+    left = ws_host.receive_json()
+    assert left['type'] == 'leave'
 
 
 def test_visitor_mutation_guards_cover_sensitive_endpoints(client):
@@ -195,5 +205,3 @@ def test_visitor_mutation_guards_cover_sensitive_endpoints(client):
     assert client.put('/api/identity/avatar', headers={**_headers(visitor), **vh}, json={'display_name':'x','avatar_type':'human','primary_color':'#6c5ce7','secondary_color':'#a29bfe'}).status_code == 403
     assert client.put('/api/identity/outfit', headers={**_headers(visitor), **vh}, json={'items':[]}).status_code == 403
     assert client.post('/api/collections', headers={**_headers(visitor), **vh}, json={'name':'x','kind':'room-layout','payload':{}}).status_code == 403
-
-

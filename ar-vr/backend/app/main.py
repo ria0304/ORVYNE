@@ -431,6 +431,10 @@ async def world_presence(
     except RuntimeError:
         await websocket.close(code=1013)
         return
+    except Exception as e:
+        logger.error("Presence join failed: %s", e, exc_info=True)
+        await websocket.close(code=1011)
+        return
 
     # Add friend information to welcome payloads
     self_payload_with_friend = {**self_payload, "is_friend": _are_friends(db, user_id, user_id)}
@@ -446,7 +450,10 @@ async def world_presence(
             "activities": hub.activities_in_scope(safe_scope),
         })
         await hub.broadcast({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope)
-        while True:
+    except Exception as e:
+        logger.error("Presence welcome/broadcast failed: %s", e, exc_info=True)
+        await websocket.close(code=1011)
+        return
             text = await websocket.receive_text()
             message = presence.parse_client_message(text)
             if not message:

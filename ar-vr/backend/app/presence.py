@@ -8,6 +8,7 @@ it is broadcast, so one client cannot corrupt or flood another client's world.
 """
 from __future__ import annotations
 
+import threading
 import asyncio
 import json
 import math
@@ -205,6 +206,24 @@ class SharedActivity:
         return ACTIVITY_MIN_PARTICIPANTS
 
 
+class _CrossThreadLock:
+    """asyncio.Lock wrapper with async context manager protocol.
+
+    PresenceHub is single-process; asyncio.Lock is correct for the uvicorn
+    event loop. Lock-protected sections contain no awaits, so no re-entrancy
+    issues arise.
+    """
+    def __init__(self) -> None:
+        self._lock = asyncio.Lock()
+
+    async def __aenter__(self):
+        await self._lock.acquire()
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self._lock.release()
+
+
 class PresenceHub:
     """In-memory, single-process fan-out. Sockets are keyed by authenticated user."""
 
@@ -212,7 +231,7 @@ class PresenceHub:
         self._players: Dict[str, PresencePlayer] = {}
         self._sockets: Dict[str, Any] = {}
         self._activities: Dict[str, SharedActivity] = {}
-        self._lock = asyncio.Lock()
+        self._lock = _CrossThreadLock()
         self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
 
     def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:

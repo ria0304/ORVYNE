@@ -139,3 +139,38 @@ def test_starter_home_is_deterministic_and_persistent(isolated_client):
     assert other["assignment"]["address"].endswith("Orvyne Lane")
     # Both accounts must still resolve to their own row (not a shared global house).
     assert other["geometry"]["source"] == "starter-fallback"
+
+
+def test_glb_avatar_url_is_validated_stored_and_removable(isolated_client):
+    headers = auth_headers("avatar-glb-u1")
+    ok = isolated_client.put("/api/avatar/glb", headers=headers, json={"glb_url": "https://cdn.example/me.glb"})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["has_glb"] is True
+    assert ok.json()["model_spec"]["glb_url"] == "https://cdn.example/me.glb"
+    assert ok.json()["model_spec"]["schema"] == "orvyne.avatar/1"
+    got = isolated_client.get("/api/avatar/model", headers=headers).json()
+    assert got["model_spec"]["glb_url"] == "https://cdn.example/me.glb"
+    other = isolated_client.get("/api/avatar/model", headers=auth_headers("avatar-glb-u2")).json()
+    assert other["model_spec"] is None
+
+    removed = isolated_client.put("/api/avatar/glb", headers=headers, json={"glb_url": None})
+    assert removed.status_code == 200
+    assert "glb_url" not in removed.json()["model_spec"]
+
+
+@pytest.mark.parametrize("bad", ["http://insecure.example/a.glb", "javascript:alert(1)", "https://x.example/../../a.glb", "//evil.example/a.glb", "file:///etc/passwd", "https://x.example/a b.glb"])
+def test_glb_avatar_url_rejects_unsafe_values(isolated_client, bad):
+    res = isolated_client.put("/api/avatar/glb", headers=auth_headers("avatar-glb-u3"), json={"glb_url": bad})
+    assert res.status_code == 422
+
+
+def test_glb_avatar_requires_authentication(isolated_client):
+    assert isolated_client.put("/api/avatar/glb", json={"glb_url": "https://cdn.example/me.glb"}).status_code == 401
+
+
+def test_photo_regeneration_keeps_an_uploaded_glb(isolated_client):
+    headers = auth_headers("avatar-glb-u4")
+    isolated_client.put("/api/avatar/glb", headers=headers, json={"glb_url": "https://cdn.example/keep.glb"})
+    res = isolated_client.post("/api/avatar/generate", headers=headers, json={"full_body_image": photo_data_url()})
+    assert res.status_code == 200, res.text
+    assert res.json()["model_spec"]["glb_url"] == "https://cdn.example/keep.glb"

@@ -433,19 +433,29 @@ async def world_presence(
             if not message:
                 continue
             kind = message.get("type")
-            if kind == "ping":
-                await websocket.send_json({"type": "pong"})
-                continue
             if safe_scope.startswith("home:"):
                 host_user_id = safe_scope[5:]
                 if host_user_id != user_id:
                     db = database.get_db_session()
                     try:
-                        if _active_home_visit_session(db, host_user_id, user_id) is None:
+                        if _is_blocked(db, user_id, host_user_id) or _is_blocked(db, host_user_id, user_id):
+                            await websocket.close(code=1008)
+                            return
+                        has_active = _active_home_visit_session(db, host_user_id, user_id) is not None
+                        prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+                        policy = (prof.home_visit_policy if prof else "friends") or "friends"
+                        if policy == "invite":
+                            allowed = has_active
+                        else:
+                            allowed = _home_visit_allowed(db, host_user_id, user_id, has_accepted_invite=has_active)
+                        if not allowed:
                             await websocket.close(code=1008)
                             return
                     finally:
                         db.close()
+            if kind == "ping":
+                await websocket.send_json({"type": "pong"})
+                continue
             if kind == "chat":
                 text = presence.sanitize_chat(message.get("text"))
                 if text is not None:
@@ -617,14 +627,13 @@ async def home_batisse_geometry_for_host(host_user_id: str, auth_user_id: str = 
         return await batisse_get_geometry_default(auth_user_id)
     db = database.get_db_session()
     try:
-        if _is_blocked(db, auth_user_id, host_user_id):
+        if _is_blocked(db, auth_user_id, host_user_id) or _is_blocked(db, host_user_id, auth_user_id):
             raise HTTPException(status_code=403, detail="Access denied")
-        has_active = db.query(database.HomeVisitSession).filter(
-            database.HomeVisitSession.host_user_id == host_user_id,
-            database.HomeVisitSession.visitor_user_id == auth_user_id,
-            database.HomeVisitSession.status == "active",
-        ).first() is not None
-        if not _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active):
+        has_active = _active_home_visit_session(db, host_user_id, auth_user_id) is not None
+        prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+        policy = (prof.home_visit_policy if prof else "friends") or "friends"
+        allowed = has_active if policy == "invite" else _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active)
+        if not allowed:
             raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
         project_id = _linked_project_id(host_user_id)
         if project_id is None:
@@ -661,7 +670,10 @@ class ScaleReferenceBody(BaseModel):
 
 
 @app.post("/api/batisse/scale-reference", tags=["batisse"], summary="Set the real-world scale of the user's plan")
-async def batisse_set_scale_reference(body: ScaleReferenceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def batisse_set_scale_reference(body: ScaleReferenceBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot modify home scale while visiting another home")
     project_id = _require_project(auth_user_id)
     try:
         return await get_batisse_service().set_scale_reference(project_id, body.p1, body.p2, body.length, body.unit)
@@ -3893,7 +3905,9 @@ def _validate_full_body_image_data_url(value: str | None) -> str | None:
 
 
 @app.put("/api/identity/avatar", tags=["identity"], summary="Save the signed-in user's avatar identity")
-def avatar_profile_put(body: AvatarProfileBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def avatar_profile_put(body: AvatarProfileBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot modify avatar while visiting another home")
     db = database.get_db_session()
     try:
         row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()

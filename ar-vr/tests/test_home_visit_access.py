@@ -144,3 +144,29 @@ def test_home_presence_requires_active_session_and_allows_authorized_visitor():
         with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws:
             ws.receive_json()
 
+def test_public_home_presence_allows_friend_policy_without_active_session():
+    # Friends/public policy should allow WS presence without an invite-session (policy allows), but invite policy must not.
+    client = _client()
+    host = "host-public-presence"
+    visitor = "visitor-public-presence"
+    for uid in (host, visitor):
+        assert client.get('/api/social/me/profile', headers=_headers(uid)).status_code == 200
+    # make friends, keep friends policy
+    req = client.post('/api/social/friend-requests', headers=_headers(visitor), json={'user_id': host})
+    rid = req.json()['request_id']
+    assert client.post('/api/social/friend-requests/accept', headers=_headers(host), json={'request_id': rid}).status_code == 200
+    assert client.put('/api/social/me/profile', headers=_headers(host), json={'home_visit_policy': 'friends'}).status_code == 200
+
+    token_host = auth.create_access_token(host)
+    token_visitor = auth.create_access_token(visitor)
+    with client.websocket_connect(f"/api/world/presence?token={token_host}&scope=home:{host}") as ws_host:
+        assert ws_host.receive_json()['type'] == 'welcome'
+        with client.websocket_connect(f"/api/world/presence?token={token_visitor}&scope=home:{host}") as ws_visitor:
+            assert ws_visitor.receive_json()['type'] == 'welcome'
+            assert ws_host.receive_json()['type'] == 'join'
+            ws_visitor.send_text('{"type":"chat","text":"hello"}')
+            msg = ws_host.receive_json()
+            assert msg['type'] == 'chat'
+            assert msg['text'] == 'hello'
+
+

@@ -45,11 +45,6 @@ MAX_ACTIVITY_ID = 64
 # private instance and are not broadcast beyond the home scope.
 ALLOWED_HOME_SCOPES = frozenset({"home:"})  # prefix-only; full path validated in sanitize_scope
 
-# Home movement scopes: private homes use "home:<host_user_id>" and require
-# server-side session validation. These are shared within a single host's
-# private instance and are not broadcast beyond the home scope.
-ALLOWED_HOME_SCOPES = frozenset({"home:"})  # prefix-only; full path validated in sanitize_scope
-
 
 def _finite(value: Any) -> Optional[float]:
     if isinstance(value, bool):
@@ -219,6 +214,7 @@ class PresenceHub:
         self._sockets: Dict[str, Any] = {}
         self._activities: Dict[str, SharedActivity] = {}
         self._lock = asyncio.Lock()
+        self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
 
     def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:
         participants = []
@@ -473,23 +469,7 @@ class PresenceHub:
                     return True
         return False
 
-# In-memory mute cache: {muter_id: { (blocked_id, scope): set_of_muted_ids }}
-self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
 
-def _get_muted_ids(muter_id: str, scope: str) -> set[str]:
-    """Return set of user IDs muted by muter_id within the given scope."""
-    cache = _mute_cache.get(muter_id, {})
-    muted: set[str] = set()
-    for (bid, bscope), mid_set in cache.items():
-        if bscope == scope or bscope == "all":
-            muted.update(mid_set)
-    return muted
-
-def _add_mute_cache(self, muter_id: str, muted_id: str, scope: str) -> None:
-        if muter_id not in self._mute_cache:
-            self._mute_cache[muter_id] = {}
-        self._mute_cache[muter_id][(muted_id, scope)] = self._mute_cache[muter_id].get((muted_id, scope), set())
-        self._mute_cache[muter_id][(muted_id, scope)].add(muted_id)
 
 def broadcast(
         self,

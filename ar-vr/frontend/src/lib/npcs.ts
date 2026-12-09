@@ -24,6 +24,14 @@ export interface NpcPresence {
   position?: [number, number, number]
   history?: NpcDialogueEntry[]
   destination_id?: VenueId
+  /** Shop-specific: which shop this NPC is assigned to (street-shop-N). */
+  shop_assignment?: string
+  /** Shop-specific: current task within the shop (restocking, serving, idle, break). */
+  shop_task?: string
+  /** Shop-specific: hours when this NPC is active (24h format, e.g. "09-17"). */
+  shop_hours?: string
+  /** Shop-specific: role within the shop (shopkeeper, cashier, browser, etc.). */
+  shop_role?: ShopStaffRole | ShopperRole
 }
 
 export interface NpcSpawnContext {
@@ -35,12 +43,19 @@ export interface NpcSpawnContext {
 }
 
 export type NpcNavigationState = 'moving' | 'idle' | 'blocked' | 'unreachable'
-export interface NpcNavigationSnapshot {
-  npcId: string
-  state: NpcNavigationState
-  locationId: string
-  destinationId: string
-  position: [number, number, number]
+
+/** Shop staff roles and their associated tasks. */
+export type ShopStaffRole = 'shopkeeper' | 'cashier' | 'stocker' | 'display_attendant' | 'cleaner'
+export type ShopperRole = 'browser' | 'shopper' | 'window_shopper'
+
+/** Shop task states for staff and shoppers. */
+export type ShopTask = 'working' | 'restocking' | 'on_break' | 'idle' | ' browsing'
+
+/** Shop opening hours schedule (24h format). */
+export interface ShopHours {
+  opens: number  // 0-23
+  closes: number // 0-23
+  is_open_now(opensAt: number, closesAt: number): boolean
 }
 
 export interface NpcLayer {
@@ -410,8 +425,22 @@ function roleBadgeColor(role: string) {
     case 'maker': return '#e0a96d'
     case 'gardener': return '#86efac'
     case 'reader': return '#93c5fd'
+    case 'shopkeeper': return '#8b5a2b'
+    case 'cashier': return '#dc2626'
+    case 'stocker': return '#65a30d'
+    case 'display_attendant': return '#d97706'
+    case 'cleaner': return '#059669'
+    case 'browser': return '#7f1d1d'
+    case 'shopper': return '#be185d'
+    case 'window_shopper': return '#ea580c'
     default: return '#c4b5fd'
   }
+}
+
+function shopHoursIsOpen(nowHour: number, opens: number, closes: number): boolean {
+  if (opens < closes) return nowHour >= opens && nowHour < closes
+  // Overnight shift (e.g. 22 to 06): open now OR now before close
+  return nowHour >= opens || nowHour < closes
 }
 
 function buildEntry(
@@ -749,6 +778,76 @@ export function createNpcLayer(
           entry.legs[0].rotation.x = 0
           entry.legs[1].rotation.x = 0
           entry.head.rotation.y = Math.sin(elapsed * 0.8 + entry.phase) * 0.12
+        }
+
+        // ── Shop-specific behaviour scheduling ───────────────────────────────────────
+        const shopAssignment = entry.presence.shop_assignment
+        if (shopAssignment) {
+          const nowHour = new Date().getHours()
+          const hours = entry.presence.shop_hours
+          const isShopOpen = hours && shopHoursIsOpen(nowHour, hours.opens, hours.closes)
+          const taskDuration = 60 // seconds per task cycle
+
+          // Cycle through shop tasks based on elapsed time
+          const taskPhase = (elapsed / taskDuration) % 4
+          let task: ShopTask = 'idle'
+          let dialogue: string | undefined
+
+          if (!isShopOpen) {
+            task = 'idle'
+            dialogue = 'Shop closed for the day.'
+          } else {
+            switch (Math.floor(taskPhase)) {
+              case 0:
+                task = 'working'
+                // Staff: serve customers, restock; Shoppers: browse
+                if (entry.presence.role?.startsWith('staff')) {
+                  dialogue = 'Welcome to our shop! Let me know if you need help.'
+                } else {
+                  dialogue = 'Looking for something specific?'
+                }
+                break
+              case 1:
+                task = 'restocking'
+                if (entry.presence.role?.startsWith('staff')) {
+                  dialogue = 'Time to restock the displays.'
+                } else {
+                  dialogue = 'Just browsing, thank you.'
+                }
+                break
+              case 2:
+                task = 'on_break'
+                if (entry.presence.role?.startsWith('staff')) {
+                  dialogue = 'Taking a quick break. Back in a moment.'
+                } else {
+                  dialogue = 'Enjoy your visit!'
+                }
+                break
+              case 3:
+                task = 'idle'
+                if (entry.presence.role?.startsWith('staff')) {
+                  dialogue = 'Another great day at the shop.'
+                } else {
+                  dialogue = 'Have a wonderful day!'
+                }
+                break
+            }
+          }
+
+          // Update badge/outfit to reflect current task
+          const taskColors: Record<ShopTask, string> = {
+            working: '#f59e0b', restocking: '#65a30d', on_break: '#fbbf24', idle: '#8b5a2b', browsing: '#7f1d1d'
+          }
+          if (entry.outfitMaterial) {
+            entry.outfitMaterial.color.set(taskColors[task] || '#6fbf73')
+          }
+          if (entry.badgeMaterial) {
+            entry.badgeMaterial.color.set(taskColors[task] || '#6fbf73')
+            entry.badgeMaterial.emissive.set(taskColors[task] || '#6fbf73')
+          }
+          if (dialogue && entry.presence.dialogue_history.length < 50) {
+            entry.presence.dialogue_history.push({ reply: dialogue, hour: nowHour, at: 'shop' })
+          }
         }
       }
     },

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
 import { api } from '../lib/api'
-import { generateAvatar, normalizeAvatarModel, type AvatarModelSpec } from '../lib/avatarModel'
+import { generateAvatar, normalizeAvatarModel, saveGlbAvatar, type AvatarModelSpec } from '../lib/avatarModel'
+import { isSafeGlbUrl } from '../lib/avatarRig'
 import type { AvatarColors, AvatarProps, AvatarType } from '../components/AvatarCustomisation'
 import type { AvatarOutfitPiece } from '../lib/avatar'
 import { AvatarPreview } from '../components/AvatarPreview'
@@ -47,6 +48,7 @@ export function AvatarStudio({
   const [spec, setSpec] = useState<AvatarModelSpec | null>(avatarProps.modelSpec ?? null)
   const [status, setStatus] = useState<'idle' | 'reading' | 'generating' | 'ready' | 'error'>(avatarProps.modelSpec ? 'ready' : 'idle')
   const [error, setError] = useState<string | null>(null)
+  const [glbInput, setGlbInput] = useState(avatarProps.modelSpec?.glb_url ?? '')
 
   useEffect(() => {
     api<{ model_spec?: unknown }>('/api/avatar/model')
@@ -131,6 +133,22 @@ export function AvatarStudio({
     }
   }
 
+  const applyGlb = async (url: string | null) => {
+    if (url !== null && !isSafeGlbUrl(url.trim())) { setError('Use an https:// link, a local path, or a base64 GLB. The skeleton is checked before it is drawn.'); return }
+    try {
+      setError(null)
+      const next = await saveGlbAvatar(url === null ? null : url.trim())
+      if (next) {
+        setSpec(next)
+        setAvatarProps(prev => ({ ...prev, modelSpec: next }))
+      }
+      if (url === null) setGlbInput('')
+      toast(url === null ? 'Back to the built-in body' : 'GLB body saved. It is used only if its skeleton verifies.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save the GLB avatar')
+    }
+  }
+
   const swatches = spec ? [
     ['Skin', spec.palette.skin], ['Hair', spec.palette.hair], ['Top', spec.palette.top],
     ['Bottom', spec.palette.bottom], ['Accent', spec.palette.accent],
@@ -154,6 +172,19 @@ export function AvatarStudio({
             {status === 'generating' ? 'Generating 3D mesh…' : spec ? 'Regenerate avatar' : 'Generate 3D avatar'}
           </button>
           <button style={buttonStyle('var(--ory-line-strong)')} onClick={() => void saveReference()} disabled={!photo}>Store photo privately</button>
+        </div>
+        <label htmlFor="avatar-studio-glb" style={{ display: 'block', margin: '1rem 0 0.4rem' }}>Or use a GLB body (rigged, https link)</label>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <input
+            id="avatar-studio-glb"
+            type="url"
+            value={glbInput}
+            placeholder="https://…/avatar.glb"
+            onChange={e => setGlbInput(e.target.value)}
+            style={{ flex: 1, minWidth: 180, padding: '0.5rem', background: 'var(--ory-panel)', border: '1px solid var(--ory-line-strong)', borderRadius: 6, color: 'var(--ory-text)' }}
+          />
+          <button style={buttonStyle('var(--ory-velaris)')} onClick={() => void applyGlb(glbInput)} disabled={!glbInput.trim()}>Use GLB</button>
+          {spec?.glb_url && <button style={buttonStyle('var(--ory-line-strong)')} onClick={() => void applyGlb(null)}>Remove GLB</button>}
         </div>
         {status === 'generating' && (
           <p role="status" style={{ color: 'var(--ory-velaris)' }}>

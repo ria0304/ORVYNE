@@ -202,7 +202,7 @@
 | Garment upload and discovery | COMPLETE | /api/uploads + /api/garments with X-User-Id |
 | Garment categorisation | COMPLETE | TryOn backend categories (top/dress/jacket/bottom) |
 | Clothing visualisation | COMPLETE | Image-based preview generation |
-| Avatar-based fitting | UNVERIFIED | Image-based on TryOn stand-in body; not 3D simulation |
+| Avatar-based fitting | PARTIAL | Phase 2.1 (2026-12-09): garments fit on the saved avatar in 3D (colour and garment type, not cloth simulation). The stand-in photo preview is switched off in the UI (`STAND_IN_PREVIEW_ENABLED=false`); gateway endpoint and TryOn service path still exist. Browser run pending |
 | Garment positioning | PARTIAL | Static positioning via category |
 | Layering | NOT IMPLEMENTED | Image-based only; no cloth layers |
 | Outfit composition | PARTIAL | Outfit items stored but not composed visually |
@@ -216,7 +216,7 @@
 | Requirement | Status | Details |
 |---|---|---|
 | Consistent avatar across experiences | PARTIAL | 2026-12-07: WYA, TryOn and VELARIS workspaces all draw the same saved `avatarProps` and outfit via `AvatarPreview` and the shared `tryOnFitting` logic (WYA previously showed no avatar). Unit test checks all three produce identical pieces. The photo preview from the TryOn service is still a separate image. Not browser-verified |
-| Avoid different mannequin | PARTIAL | TryOn uses its own stand-in body |
+| Avoid different mannequin | PARTIAL | Phase 2.1: UI no longer offers the stand-in mannequin. `lib/avatarIdentity.ts` gives every surface one body key (`data-avatar-body`); unit-tested. Remote presence avatars still omit the saved body spec. Playwright `same-body.spec.ts` written, not yet run |
 | Preserve garment metadata | COMPLETE | item_id, category, colour, source_url stored |
 | Seamless mall→fitting→world transition | PARTIAL | Gateway routing works; UI flow needs work |
 

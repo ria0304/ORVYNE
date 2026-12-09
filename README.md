@@ -20,25 +20,61 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 ## Table of contents
 
-1. [What ORVYNE includes](#what-orvyne-includes)
-2. [Architecture](#architecture)
-3. [Current capabilities](#current-capabilities)
-4. [Repository layout](#repository-layout)
-5. [Quick start (local)](#quick-start-local)
+1. [What is ORVYNE?](#what-is-orvyne)
+   - [The idea in one journey](#the-idea-in-one-journey)
+   - [Who it is for](#who-it-is-for)
+   - [What makes it different](#what-makes-it-different)
+2. [What ORVYNE includes](#what-orvyne-includes)
+3. [Architecture](#architecture)
+   - [System layers](#system-layers)
+4. [Current capabilities](#current-capabilities)
+5. [Repository layout](#repository-layout)
+6. [Quick start (local)](#quick-start-local)
    - [Prerequisites](#prerequisites)
    - [Option A — managed dev script (recommended)](#option-a--managed-dev-script-recommended)
    - [Option B — run services manually](#option-b--run-services-manually)
    - [Option C — Docker Compose](#option-c--docker-compose-gateway--frontend--postgres)
-6. [Port map](#port-map)
-7. [Configuration](#configuration)
-8. [Tests](#tests)
-9. [CI/CD](#cicd) — 🚧 *in progress*
-   - [Continuous integration](#continuous-integration---live) — ✅ live
-   - [Continuous deployment](#continuous-deployment---not-yet-implemented) — 🔜 planned
-10. [Persistence and local data](#persistence-and-local-data)
-11. [Known limitations](#known-limitations)
-12. [Roadmap](#roadmap)
-13. [License](#license)
+7. [Port map](#port-map)
+8. [Configuration](#configuration)
+9. [Tests](#tests)
+10. [CI/CD](#cicd) — 🚧 *in progress*
+    - [Continuous integration](#continuous-integration---live) — ✅ live
+    - [Continuous deployment](#continuous-deployment---not-yet-implemented) — 🔜 planned
+11. [Persistence and local data](#persistence-and-local-data)
+12. [Known limitations](#known-limitations)
+13. [Roadmap](#roadmap)
+14. [License](#license)
+
+---
+
+## What is ORVYNE?
+
+**ORVYNE is a personal virtual world that starts from your real home.** You upload a floor plan, and ORVYNE converts it into a walkable 3D version of your space. Around that home it builds a fashion-and-lifestyle universe: your wardrobe, a fitting room, a jewellery studio, a street and mall to explore, and **Luna**, an AI assistant that lives in the world with you.
+
+It is not one app. It is **six independent projects stitched together by one gateway**, so a single ORVYNE account carries you from "my floor plan" to "my wardrobe on my avatar in my home".
+
+### The idea in one journey
+
+| Step | You do | ORVYNE uses |
+|---|---|---|
+| 1 | Sign up and upload a floor plan | Gateway auth + **BATISSE** |
+| 2 | Walk through your generated 3D home | React / Three.js frontend |
+| 3 | Fill your wardrobe and get outfit suggestions | **WYA** |
+| 4 | Preview garments on a mannequin or avatar | **TryOn** |
+| 5 | Design and display jewellery | **VELARIS** |
+| 6 | Ask for help, navigation or styling advice | **Luna** |
+| 7 | Explore the street and mall, craft, meet friends | World simulation, NPCs, social layer |
+
+### Who it is for
+
+- **Fashion and interior enthusiasts** who want to plan outfits and spaces in one place.
+- **Developers** studying how to integrate several independent services (computer vision, generative design, LLM assistant, 3D) behind one authenticated product.
+
+### What makes it different
+
+- **Your own home is the starting point,** not a generic lobby.
+- **Services stay independent.** Each project keeps its own API, database and logic; the gateway coordinates and does not merge them.
+- **Honest integration.** If a downstream service is down or has no result, ORVYNE shows the error; it does not fake previews or meshes.
 
 ---
 
@@ -69,6 +105,58 @@ Design principles:
 - **Independent services.** Each project keeps its own API, storage, and business logic.
 - **One user boundary.** ORVYNE JWT identity scopes gateway state; downstream credentials are linked/coordinated through the gateway.
 - **Honest integration.** Downstream failures are surfaced as errors; missing previews/meshes are not faked.
+
+### System layers
+
+The same system, viewed as layers: what the user touches, what coordinates, what does the work, and where data lives.
+
+```mermaid
+flowchart TB
+    subgraph L1["1 · Experience layer — ar-vr/frontend (React 19 + Three.js)"]
+        direction LR
+        H["3D home<br/>and world"]
+        WS["Station workspaces<br/>Wardrobe · Try-on · Jewellery"]
+        LH["Luna HUD<br/>and chat"]
+        SO["Mall · Crafting<br/>Social · Avatar studio"]
+    end
+
+    subgraph L2["2 · Coordination layer — ar-vr/backend (FastAPI gateway :8001)"]
+        direction LR
+        AU["Auth<br/>ORVYNE JWT"]
+        RL["Rate limiting<br/>and request context"]
+        AD["Service adapters<br/>BATISSE · WYA · TryOn · VELARIS"]
+        GS["Gateway state services<br/>world · NPCs · inventory · looks<br/>social · crafting · progression · Luna"]
+    end
+
+    subgraph L3["3 · Domain services — independent projects"]
+        direction LR
+        B["BATISSE :9001<br/>floor plan to geometry"]
+        W["WYA :9002<br/>wardrobe and Luna provider"]
+        T["TryOn :9003<br/>virtual fitting"]
+        V["VELARIS :9004<br/>jewellery design and GLB"]
+    end
+
+    subgraph L4["4 · Data layer"]
+        direction LR
+        CDB[("Coordination DB<br/>SQLite dev · Postgres compose")]
+        DDB[("Per-service<br/>databases and storage")]
+    end
+
+    L1 -->|"HTTPS + Bearer JWT"| L2
+    AD -->|"HTTP, errors passed through"| L3
+    GS --> CDB
+    B --> DDB
+    W --> DDB
+    T --> DDB
+    V --> DDB
+```
+
+**Reading the diagram**
+
+- **Layer 1 → 2:** the browser only ever talks to the gateway, never directly to a downstream service.
+- **Layer 2 → 3:** adapters translate ORVYNE requests into each service's own API and report timeouts or failures honestly.
+- **Layer 2 → 4:** the gateway writes only to the coordination DB (users, links, navigation, furniture, inventory, looks, world, avatar, NPC state).
+- **Layer 3 → 4:** each domain service owns its own storage; ORVYNE never merges them.
 
 ---
 

@@ -1,4 +1,5 @@
 import { api } from './api'
+import { isSafeGlbUrl } from './avatarRig'
 
 export interface AvatarModelSpec {
   schema: string
@@ -19,6 +20,8 @@ export interface AvatarModelSpec {
   limitations: string[]
   fingerprint?: string
   fallback_reason?: string
+  /** Optional uploaded GLB body. Used only when its skeleton passes `verifyRig`. */
+  glb_url?: string
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
@@ -66,6 +69,7 @@ export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {
     limitations: Array.isArray(row.limitations) ? row.limitations.filter((x): x is string => typeof x === 'string') : [],
     fingerprint: typeof row.fingerprint === 'string' ? row.fingerprint : undefined,
     fallback_reason: typeof row.fallback_reason === 'string' ? row.fallback_reason : undefined,
+    glb_url: isSafeGlbUrl(row.glb_url) ? row.glb_url : undefined,
   }
 }
 
@@ -91,5 +95,14 @@ export async function generateAvatar(photoDataUrl?: string): Promise<AvatarGener
 
 export async function loadAvatarModel(): Promise<AvatarModelSpec | null> {
   const result = await api<{ model_spec?: unknown }>('/api/avatar/model')
+  return normalizeAvatarModel(result?.model_spec)
+}
+
+/** Use (or, with null, remove) an uploaded GLB as the avatar body. The browser verifies the skeleton before drawing it. */
+export async function saveGlbAvatar(glbUrl: string | null): Promise<AvatarModelSpec | null> {
+  const result = await api<{ model_spec?: unknown }>('/api/avatar/glb', {
+    method: 'PUT',
+    body: JSON.stringify({ glb_url: glbUrl }),
+  })
   return normalizeAvatarModel(result?.model_spec)
 }

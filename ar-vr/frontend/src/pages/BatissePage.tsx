@@ -50,6 +50,7 @@ import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { JourneyBar } from '../components/JourneyBar'
 import { mallZone, setLunaWorldZone } from '../lib/lunaChat'
+import { LUNA_DEFAULT_PROFILE, normalizeLunaProfile, type LunaProfile } from '../lib/luna'
 import { useAuth } from '../lib/auth'
 import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
 import { LunaHUD } from '../components/LunaHUD'
@@ -390,6 +391,61 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [mode, showOnboarding])
   const [pendingCaptureDelete, setPendingCaptureDelete] = useState<string | null>(null)
   const [lunaAuto, setLunaAuto] = useState(true)
+  // Luna's persisted identity (one robot per account) plus a client-side summon signal.
+  const [lunaProfile, setLunaProfile] = useState<LunaProfile>(LUNA_DEFAULT_PROFILE)
+  const [lunaCompanionNote, setLunaCompanionNote] = useState('')
+  const [lunaSummonToken, setLunaSummonToken] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    api<Record<string, unknown>>('/api/luna/companion')
+      .then(data => {
+        if (!alive || !data) return
+        setLunaProfile(normalizeLunaProfile({
+          name: data.name as string,
+          theme: data.theme as LunaProfile['theme'],
+          accessory: data.accessory as LunaProfile['accessory'],
+          shellColor: data.shell_color as string,
+          eyeColor: data.eye_color as string,
+          accentColor: data.accent_color as string,
+        }))
+      })
+      .catch(() => {
+        if (alive) setLunaCompanionNote('Luna appearance is unavailable; using local defaults.')
+      })
+    return () => { alive = false }
+  }, [])
+
+  const updateLunaProfile = useCallback(async (patch: Partial<LunaProfile>) => {
+    const previous = lunaProfile
+    const next = normalizeLunaProfile({ ...previous, ...patch })
+    setLunaProfile(next)
+    try {
+      const saved = await api<Record<string, unknown>>('/api/luna/companion', {
+        method: 'PUT',
+        body: JSON.stringify({
+          name: next.name,
+          shell_color: next.shellColor,
+          eye_color: next.eyeColor,
+          accent_color: next.accentColor,
+          theme: next.theme,
+          accessory: next.accessory,
+        }),
+      })
+      setLunaProfile(normalizeLunaProfile({
+        name: saved.name as string,
+        theme: saved.theme as LunaProfile['theme'],
+        accessory: saved.accessory as LunaProfile['accessory'],
+        shellColor: saved.shell_color as string,
+        eyeColor: saved.eye_color as string,
+        accentColor: saved.accent_color as string,
+      }))
+      setLunaCompanionNote('')
+    } catch (e) {
+      setLunaProfile(previous)
+      setLunaCompanionNote(`Luna appearance could not be saved: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }, [lunaProfile])
 
   // The controller is the single source of truth for Luna, including the in-world robot.
   const {
@@ -430,6 +486,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       } catch (e) {
         return { ok: false, message: `I could not fetch outfit matches: ${e instanceof Error ? e.message : 'unknown error'}.` }
       }
+    },
+    onComeCloser: async () => {
+      if (mode !== 'walk' || !model) {
+        return { ok: false, message: 'I can only walk over to you in the world view. Open your home and call me again.' }
+      }
+      setLunaSummonToken(token => token + 1)
+      return { ok: true, message: 'Coming over to you.' }
     },
   })
 
@@ -2992,6 +3055,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             wind={wind}
             lunaExpression={lunaState.currentExpression}
             lunaFollowing={lunaState.isFollowing}
+            lunaAppearance={lunaProfile}
+            lunaSummonToken={lunaSummonToken}
             lunaBattery={lunaState.battery}
             lunaState={lunaState}
             paused={hud.isPaused}
@@ -3545,9 +3610,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         expression={lunaState.currentExpression}
         following={lunaState.isFollowing}
         auto={lunaAuto}
+        profile={lunaProfile}
+        note={lunaCompanionNote}
         onToggleFollowing={() => void toggleFollowing()}
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
+        onUpdateProfile={patch => void updateLunaProfile(patch)}
       />
 
       {error && <p style={{ color: 'var(--ory-danger)' }}>{error}</p>}

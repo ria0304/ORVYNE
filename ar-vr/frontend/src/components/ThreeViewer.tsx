@@ -16,7 +16,7 @@ import type { AvatarProps } from './AvatarCustomisation'
 import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, type PlacementMode } from '../lib/building'
 import { createFurniture, disposeFurniture, FURNITURE_SPECS, restingY, type FurnitureItem } from '../lib/furniture'
 import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } from '../lib/crafting'
-import { createLuna, type LunaState } from '../lib/luna'
+import { createLuna, type LunaAppearance, type LunaState } from '../lib/luna'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
 import { createRealism, type Realism } from '../lib/realism'
@@ -66,6 +66,10 @@ export interface ThreeViewerProps {
   wind?: number
   lunaExpression: LunaExpression
   lunaFollowing: boolean
+  /** Persisted cosmetic identity of the signed-in user's Luna. */
+  lunaAppearance?: LunaAppearance
+  /** Increment to summon Luna to the player ("come here"). */
+  lunaSummonToken?: number
   /** Current battery level (0-100). */
   lunaBattery?: number
   /** Current Luna state, owned by the controller. */
@@ -367,6 +371,16 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const cityBounds = { minX: -cityReach, maxX: cityReach, minZ: -cityReach, maxZ: cityReach }
     const walkOptions: PlayerOptions = { canJump: true, canSprint: true, canCrouch: true }
     const worldColliders = [...(live.current.colliders ?? []), ...district.colliders, ...cityCollidersRef.current]
+    // Luna's navigation mesh is rebuilt only when furniture changes; walls are static per scene.
+    let lunaColliderSource: FurnitureItem[] | null = null
+    let lunaColliderCache: WallCollider[] = []
+    const lunaNavigationColliders = () => {
+      if (lunaColliderSource !== live.current.furniture) {
+        lunaColliderSource = live.current.furniture
+        lunaColliderCache = [...worldColliders, ...furnitureColliders(live.current.furniture)]
+      }
+      return lunaColliderCache
+    }
     let wasRidingCruiser = false
     let cruiserStuckSeconds = 0
 
@@ -413,7 +427,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     previewGroup.current = preview
     scene.add(preview)
 
-    const luna = createLuna()
+    const luna = createLuna(live.current.lunaAppearance)
     if (typeof live.current.lunaBattery === 'number' && Number.isFinite(live.current.lunaBattery)) {
       luna.setBattery(live.current.lunaBattery)
     }
@@ -727,6 +741,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let lastReportedBattery = Math.round(luna.getBattery())
     let lastSpeechText = ''
     let lastSpeechActive = false
+    let lastLunaAppearanceKey = ''
+    let lastSummonToken = live.current.lunaSummonToken ?? 0
     let lastMode: 'orbit' | 'walk' = live.current.mode
     let lastPerspective: 'first' | 'third' = live.current.perspective
     let transitionRemaining = 0
@@ -882,27 +898,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
           smoothTarget.copy(pose.target)
         }
 
-        // Detect walking - Luna only animates travel when she is actually following.
-        const input = p.inputRef.current
-        const speed = movementBlocked ? 0 : (input.forward || input.backward) ? 0.8 : (input.left || input.right) ? 0.4 : 0
-        const isWalking = speed > 0 && p.lunaFollowing
-
-        // Walking animation
-        if (isWalking) {
-          walkTimer += dt * 4 // cycle faster for walking
-          luna.animateWalking(dt, speed * 0.3, walkTimer)
-        } else {
-          // Idle/standing
-          luna.animateIdle(dt, elapsed)
-        }
-
-        // Turn animation if player facing different direction
-        const playerYaw = player.yaw
-        const lunaYaw = luna.mesh.rotation.y
-        if (Math.abs(playerYaw - lunaYaw) > 0.02) {
-          luna.animateTurn(dt, lunaYaw, playerYaw, elapsed)
-        }
-
       } else {
         controls.update()
         luna.animateIdle(dt, elapsed)
@@ -1007,9 +1002,28 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
 
       luna.setExpression(p.lunaState?.currentExpression ?? p.lunaExpression)
+      const appearanceKey = `${p.lunaAppearance?.shellColor ?? ''}|${p.lunaAppearance?.eyeColor ?? ''}|${p.lunaAppearance?.accentColor ?? ''}|${p.lunaAppearance?.accessory ?? ''}`
+      if (appearanceKey !== lastLunaAppearanceKey) {
+        lastLunaAppearanceKey = appearanceKey
+        luna.setAppearance(p.lunaAppearance)
+      }
+      const summonToken = p.lunaSummonToken ?? 0
+      if (summonToken !== lastSummonToken) {
+        lastSummonToken = summonToken
+        luna.summon()
+      }
       const dock = p.furniture.find(item => item.type === 'luna dock')
-      if (p.lunaFollowing) {
-        luna.follow(player, dt, elapsed)
+      if (p.lunaFollowing || luna.isSummoned()) {
+        const follow = luna.follow(player, dt, elapsed, lunaNavigationColliders())
+        if (follow.moved > 1e-3) {
+          walkTimer += dt * 4
+          luna.animateWalking(dt, Math.min(1, follow.moved / Math.max(dt, 1e-4) / 4), walkTimer)
+        } else {
+          luna.animateIdle(dt, elapsed)
+          if (Math.abs(player.yaw - luna.mesh.rotation.y) > 0.02) {
+            luna.animateTurn(dt, luna.mesh.rotation.y, player.yaw, elapsed)
+          }
+        }
       } else if (dock) {
         const dx = dock.mesh.position.x - luna.mesh.position.x
         const dz = dock.mesh.position.z - luna.mesh.position.z
@@ -1021,6 +1035,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
         } else {
           luna.setBattery(Math.min(100, luna.getBattery() + dt * 2))
         }
+        luna.animateIdle(dt, elapsed)
+      } else {
+        luna.animateIdle(dt, elapsed)
       }
 
       // Warm interior lamp glow based on time of day & weather
@@ -1049,9 +1066,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
       }
       const speechText = p.lunaState?.speechText ?? ''
       const speechActive = p.lunaState?.speechActive ?? false
-      if ((speechText && speechText !== lastSpeechText) || (speechActive && !lastSpeechActive)) luna.doReaction()
-      lastSpeechText = speechText
-      lastSpeechActive = speechActive
+      if (speechText !== lastSpeechText || speechActive !== lastSpeechActive) {
+        if (speechActive || speechText) luna.doReaction()
+        luna.setSpeech(speechActive, speechText)
+        lastSpeechText = speechText
+        lastSpeechActive = speechActive
+      }
       luna.animateReaction(dt)
 
       // Battery simulation - drains slowly when active, then reported to the HUD.

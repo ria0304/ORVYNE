@@ -17,27 +17,84 @@ export interface LunaState {
 }
 
 /** Cosmetic identity of one user's Luna. Persisted by the gateway. */
+export type LunaAccessory = 'none' | 'antenna' | 'visor' | 'halo'
+export type LunaTheme = 'companion' | 'aurora' | 'ember' | 'mint' | 'midnight'
+
 export interface LunaAppearance {
   shellColor: string
   eyeColor: string
   accentColor: string
+  accessory: LunaAccessory
+}
+
+/** A saved appearance plus the identity fields shown in the companion panel. */
+export interface LunaProfile extends LunaAppearance {
+  name: string
+  theme: LunaTheme
+}
+
+export const LUNA_ACCESSORIES: LunaAccessory[] = ['none', 'antenna', 'visor', 'halo']
+
+export const LUNA_THEME_PRESETS: Record<LunaTheme, { label: string; shellColor: string; eyeColor: string; accentColor: string }> = {
+  companion: { label: 'Companion', shellColor: '#4a3d67', eyeColor: '#00ffcc', accentColor: '#5d5185' },
+  aurora: { label: 'Aurora', shellColor: '#2f4858', eyeColor: '#7dd3fc', accentColor: '#33658a' },
+  ember: { label: 'Ember', shellColor: '#5c2f2f', eyeColor: '#fbbf24', accentColor: '#8a4b2f' },
+  mint: { label: 'Mint', shellColor: '#2f5c4a', eyeColor: '#a7f3d0', accentColor: '#3f7a61' },
+  midnight: { label: 'Midnight', shellColor: '#232338', eyeColor: '#c4b5fd', accentColor: '#3b3b5c' },
 }
 
 export const LUNA_DEFAULT_APPEARANCE: LunaAppearance = {
   shellColor: '#4a3d67',
   eyeColor: '#00ffcc',
   accentColor: '#5d5185',
+  accessory: 'none',
+}
+
+export const LUNA_DEFAULT_PROFILE: LunaProfile = {
+  name: 'Luna',
+  theme: 'companion',
+  ...LUNA_DEFAULT_APPEARANCE,
 }
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
+const validColor = (value: unknown): string | null => (typeof value === 'string' && HEX_COLOR.test(value.trim()) ? value.trim().toLowerCase() : null)
+
+const validAccessory = (value: unknown): LunaAccessory | null =>
+  (typeof value === 'string' && (LUNA_ACCESSORIES as string[]).includes(value) ? value as LunaAccessory : null)
+
+const validTheme = (value: unknown): LunaTheme | null =>
+  (typeof value === 'string' && value in LUNA_THEME_PRESETS ? value as LunaTheme : null)
+
+/** Merge a partial patch into a complete palette; invalid fields keep their current value. */
+function mergeLunaAppearance(current: LunaAppearance, patch?: Partial<LunaAppearance> | null): LunaAppearance {
+  if (!patch) return current
+  return {
+    shellColor: validColor(patch.shellColor) ?? current.shellColor,
+    eyeColor: validColor(patch.eyeColor) ?? current.eyeColor,
+    accentColor: validColor(patch.accentColor) ?? current.accentColor,
+    accessory: validAccessory(patch.accessory) ?? current.accessory,
+  }
+}
+
 /** Accept partial/remote input but always return a complete, valid palette. */
 export function normalizeLunaAppearance(appearance?: Partial<LunaAppearance> | null): LunaAppearance {
-  const pick = (value: unknown, fallback: string) => (typeof value === 'string' && HEX_COLOR.test(value.trim()) ? value.trim().toLowerCase() : fallback)
+  const pick = (value: unknown, fallback: string) => validColor(value) ?? fallback
   return {
     shellColor: pick(appearance?.shellColor, LUNA_DEFAULT_APPEARANCE.shellColor),
     eyeColor: pick(appearance?.eyeColor, LUNA_DEFAULT_APPEARANCE.eyeColor),
     accentColor: pick(appearance?.accentColor, LUNA_DEFAULT_APPEARANCE.accentColor),
+    accessory: validAccessory(appearance?.accessory) ?? LUNA_DEFAULT_APPEARANCE.accessory,
+  }
+}
+
+/** Normalise a full profile coming from the gateway or local storage. */
+export function normalizeLunaProfile(profile?: Partial<LunaProfile> | null): LunaProfile {
+  const appearance = normalizeLunaAppearance(profile)
+  return {
+    ...appearance,
+    name: typeof profile?.name === 'string' && profile.name.trim() ? profile.name.trim().slice(0, 40) : LUNA_DEFAULT_PROFILE.name,
+    theme: validTheme(profile?.theme) ?? LUNA_DEFAULT_PROFILE.theme,
   }
 }
 
@@ -54,6 +111,31 @@ export const LUNA_SCALE = 0.45
 export const LUNA_HOVER = 0.5
 
 const shortestAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle))
+
+/**
+ * Word-wrap Luna's speech for the in-world bubble. Pure so it can be tested
+ * without a canvas; keeps at most `maxLines` lines and marks truncation.
+ */
+export function wrapSpeechText(text: string, maxCharsPerLine = 34, maxLines = 3): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const all: string[] = []
+  let line = ''
+  for (const word of words) {
+    const candidate = line ? `${line} ${word}` : word
+    if (candidate.length <= maxCharsPerLine || !line) line = candidate
+    else {
+      all.push(line)
+      line = word
+    }
+  }
+  if (line) all.push(line)
+  if (all.length <= maxLines) return all
+  const kept = all.slice(0, maxLines)
+  const last = kept[maxLines - 1]
+  kept[maxLines - 1] = `${last.slice(0, Math.max(0, maxCharsPerLine - 1))}…`
+  return kept
+}
 
 export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
   let appearance = normalizeLunaAppearance(initialAppearance)
@@ -125,6 +207,19 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
   const rightFoot = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), jointMaterial)
   rightFoot.position.set(0.10, 0, 0.02)
 
+  // Optional cosmetic accessories, toggled by the saved profile.
+  const antenna = new THREE.Group()
+  const antennaStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.16, 6), jointMaterial)
+  antennaStem.position.y = 1.28
+  const antennaTip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 10, 10), eyeMaterial)
+  antennaTip.position.y = 1.38
+  antenna.add(antennaStem, antennaTip)
+  const visor = new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.018, 8, 24, Math.PI), jointMaterial)
+  visor.position.set(0, 1.12, 0.12)
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.012, 8, 24), eyeMaterial)
+  halo.rotation.x = Math.PI / 2
+  halo.position.y = 1.36
+
   const mesh = new THREE.Group()
   mesh.name = 'luna'
   mesh.position.y = LUNA_HOVER
@@ -133,7 +228,25 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
   mesh.add(
     headOuter, leftEye, leftEyeReflector, rightEye, rightEyeReflector, headRing,
     chest, chettpod, leftArm, rightArm, leftLeg, rightLeg, leftFoot, rightFoot,
+    antenna, visor, halo,
   )
+
+  // In-world speech bubble. Browser only: unit tests run without a DOM.
+  let bubble: THREE.Sprite | null = null
+  let bubbleContext: CanvasRenderingContext2D | null = null
+  let bubbleTexture: THREE.CanvasTexture | null = null
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas')
+    canvas.width = 512
+    canvas.height = 160
+    bubbleContext = canvas.getContext('2d')
+    bubbleTexture = new THREE.CanvasTexture(canvas)
+    bubble = new THREE.Sprite(new THREE.SpriteMaterial({ map: bubbleTexture, transparent: true, depthWrite: false }))
+    bubble.scale.set(2.3, 0.72, 1)
+    bubble.position.set(0, 1.72, 0)
+    bubble.visible = false
+    mesh.add(bubble)
+  }
 
   let eyeBlinkTimer = 0
   let reactionTimer = -1
@@ -145,6 +258,63 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
   let stuckSeconds = 0
   let summoned = false
   const followTargetPoint = { x: 0, z: 0 }
+
+  function applyAccessory() {
+    antenna.visible = appearance.accessory === 'antenna'
+    visor.visible = appearance.accessory === 'visor'
+    halo.visible = appearance.accessory === 'halo'
+  }
+
+  function drawSpeechBubble(text: string) {
+    if (!bubbleContext || !bubbleTexture) return
+    const ctx = bubbleContext
+    const w = 512
+    const h = 160
+    ctx.clearRect(0, 0, w, h)
+    const lines = wrapSpeechText(text)
+    if (!lines.length) return
+    const boxH = 26 + lines.length * 28
+    const x = 10
+    const y = h - boxH - 16
+    const bw = w - 20
+    const r = 18
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.lineTo(x + bw - r, y)
+    ctx.quadraticCurveTo(x + bw, y, x + bw, y + r)
+    ctx.lineTo(x + bw, y + boxH - r)
+    ctx.quadraticCurveTo(x + bw, y + boxH, x + bw - r, y + boxH)
+    ctx.lineTo(x + r, y + boxH)
+    ctx.quadraticCurveTo(x, y + boxH, x, y + boxH - r)
+    ctx.lineTo(x, y + r)
+    ctx.quadraticCurveTo(x, y, x + r, y)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(10, 12, 20, 0.92)'
+    ctx.fill()
+    ctx.lineWidth = 4
+    ctx.strokeStyle = appearance.accentColor
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(w / 2 - 12, y + boxH)
+    ctx.lineTo(w / 2, y + boxH + 14)
+    ctx.lineTo(w / 2 + 12, y + boxH)
+    ctx.closePath()
+    ctx.fillStyle = 'rgba(10, 12, 20, 0.92)'
+    ctx.fill()
+    ctx.fillStyle = '#f4f1e8'
+    ctx.font = '600 24px Inter, system-ui, sans-serif'
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'top'
+    lines.forEach((line, i) => ctx.fillText(line, 26, y + 12 + i * 28))
+    bubbleTexture.needsUpdate = true
+  }
+
+  function setSpeech(active: boolean, text: string) {
+    if (!bubble) return
+    const visible = active && !!text.trim()
+    bubble.visible = visible
+    if (visible) drawSpeechBubble(text)
+  }
 
   function applyEyeColor() {
     const hex = currentExpression && currentExpression !== 'idle' ? COLORS[currentExpression] : appearance.eyeColor
@@ -256,23 +426,28 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
   }
 
   function setExpression(expression: LunaExpression) {
+    if (currentExpression === expression) return
     currentExpression = expression
     applyEyeColor()
   }
 
   function setAppearance(next: Partial<LunaAppearance> | null | undefined) {
-    appearance = normalizeLunaAppearance(next)
+    appearance = mergeLunaAppearance(appearance, next)
     material.color.set(appearance.shellColor)
     material.emissive.set(appearance.shellColor)
     jointMaterial.color.set(appearance.accentColor)
     jointMaterial.emissive.set(appearance.accentColor)
+    applyAccessory()
     applyEyeColor()
   }
+
+  applyAccessory()
 
   return {
     mesh,
     setExpression,
     setAppearance,
+    setSpeech,
     getAppearance(): LunaAppearance { return { ...appearance } },
     follow,
     summon,
@@ -300,6 +475,8 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
         if (Array.isArray(materialValue)) materialValue.forEach(m => m.dispose())
         else materialValue.dispose()
       })
+      bubbleTexture?.dispose()
+      if (bubble) (bubble.material as THREE.SpriteMaterial).dispose()
     },
   }
 }

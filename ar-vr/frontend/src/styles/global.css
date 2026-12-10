@@ -1398,6 +1398,38 @@ textarea.ory-input:focus {
   background: var(--ory-gold-soft);
   color: var(--ory-gold-bright);
 }
+.ory-luna-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--ory-radius-pill);
+  border: 1px solid var(--ory-line);
+  background: rgba(255, 255, 255, 0.02);
+}
+.ory-luna-swatch-label {
+  color: var(--ory-muted);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.ory-luna-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+}
+.ory-luna-swatch[data-active='true'] {
+  outline: 2px solid var(--ory-gold-bright);
+  outline-offset: 1px;
+}
+.ory-luna-swatch-note {
+  color: var(--ory-warn);
+  font-size: 0.68rem;
+  flex-basis: 100%;
+}
 
 /* Sections inside the drawer */
 .ory-studio-section {

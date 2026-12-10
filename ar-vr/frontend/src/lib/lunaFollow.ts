@@ -15,9 +15,9 @@ export const LUNA_RADIUS = 0.18
 export const LUNA_FOLLOW_DISTANCE = 1.15
 /** Closer stop distance when explicitly summoned. */
 export const LUNA_SUMMON_DISTANCE = 0.7
-export const LUNA_FOLLOW_SPEED = 4.2
+export const LUNA_FOLLOW_SPEED = 7
 /** Beyond this distance Luna is considered lost and is recovered near her owner. */
-export const LUNA_RECOVERY_DISTANCE = 10
+export const LUNA_RECOVERY_DISTANCE = 14
 export const LUNA_STUCK_SECONDS = 2.2
 export const LUNA_SUMMON_STUCK_SECONDS = 1.4
 

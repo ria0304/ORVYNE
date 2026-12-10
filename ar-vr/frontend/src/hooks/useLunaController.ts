@@ -48,6 +48,8 @@ export interface LunaControllerActions {
   onComeHome?: () => Promise<LunaCommandResult> | LunaCommandResult
   onGoShopping?: () => Promise<LunaCommandResult> | LunaCommandResult
   onFindMatch?: () => Promise<LunaCommandResult> | LunaCommandResult
+  /** Bring the in-world robot closer to the player. Omitted where no 3D world is mounted. */
+  onComeCloser?: () => Promise<LunaCommandResult> | LunaCommandResult
 }
 
 /**
@@ -264,13 +266,19 @@ export function useLunaController(actions: LunaControllerActions = {}) {
           break
 
         case 'closer': {
-          const current = stateRef.current
-          const message = current.isFollowing
-            ? `I'm already following you from my current position (${current.zone || 'unknown'}).`
-            : 'I cannot walk over to you: pathfinding is not implemented, so I have not moved.'
+          const onComeCloser = actionsRef.current.onComeCloser
+          if (!onComeCloser) {
+            const message = 'I cannot walk over to you here. Open the world view and call me again.'
+            setFeedback(message)
+            speak(message)
+            result = { ok: false, message }
+            break
+          }
+          const r = await onComeCloser()
+          const message = r.message || (r.ok ? 'Coming over to you.' : 'I could not get to you.')
           setFeedback(message)
           speak(message)
-          result = { ok: current.isFollowing, message }
+          result = { ok: r.ok, message }
           break
         }
 

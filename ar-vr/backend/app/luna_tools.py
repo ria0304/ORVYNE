@@ -290,6 +290,25 @@ async def _tool_get_looks(user_id: str, db, args: dict[str, Any], wya_token: Opt
         return ToolResult(ok=False, tool="get_looks", error=str(exc)[:160])
 
 
+async def _tool_get_pets(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from . import pet_service
+    pets = pet_service.list_pets(db, user_id)
+    return ToolResult(
+        ok=True,
+        tool="get_pets",
+        data={"pets": pets, "max_pets": pet_service.MAX_PETS},
+    )
+
+
+async def _tool_get_reminders(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from . import luna_reminders
+    return ToolResult(
+        ok=True,
+        tool="get_reminders",
+        data={"reminders": luna_reminders.list_reminders(db, user_id)},
+    )
+
+
 # State-changing tools require confirmation.
 
 async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
@@ -599,6 +618,28 @@ _read_only_tools = [
             category="wardrobe",
         ),
         _tool_get_looks,
+    ),
+    (
+        "get_pets",
+        ToolSpec(
+            name="get_pets",
+            description="Retrieve the user's adopted pets with their needs, mood and care cooldowns.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="home",
+        ),
+        _tool_get_pets,
+    ),
+    (
+        "get_reminders",
+        ToolSpec(
+            name="get_reminders",
+            description="Retrieve the user's pending personal reminders with due times.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="memory",
+        ),
+        _tool_get_reminders,
     ),
 ]
 

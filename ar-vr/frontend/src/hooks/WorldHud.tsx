@@ -1098,7 +1098,7 @@ export function LunaPrompt({ onSend, onClose, feedback, busy = false }: {
   return (
     <form ref={dialogRef} role="dialog" aria-modal="true" aria-busy={busy} aria-label="Talk to Luna" tabIndex={-1} style={{ ...panel, position: 'absolute', bottom: 70, left: '50%', transform: 'translateX(-50%)', padding: '0.6rem', width: 'min(420px, 92%)' }}
       onSubmit={e => { e.preventDefault(); if (!busy && text.trim()) { onSend(text.trim()); setText(''); onClose() } }}>
-      <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: 'var(--ory-muted)' }}>Luna: try follow, stay, come closer, status, help…</label>
+      <label htmlFor="luna-command" style={{ fontSize: '0.75rem', color: 'var(--ory-muted)' }}>Luna: try follow, stay, come closer, status, help, or “remind me to…”</label>
       <input id="luna-command" ref={inputRef} value={text} disabled={busy} onChange={e => setText(e.target.value)} placeholder="Ask or tell Luna"
         style={{ width: '100%', boxSizing: 'border-box', marginTop: 4, padding: '0.5rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }} />
       <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>

@@ -37,6 +37,10 @@ export interface LunaFollowInput {
   /** The owner called Luna: aim closer and recover sooner. */
   summoned?: boolean
   radius?: number
+  /** Top speed for this mover (pets move slower than Luna). */
+  maxSpeed?: number
+  /** Override the comfortable stop distance (pets settle closer than Luna). */
+  stopDistance?: number
 }
 
 export interface LunaFollowResult {
@@ -109,7 +113,7 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
   const dx = target.x - position.x
   const dz = target.z - position.z
   const distance = Math.hypot(dx, dz)
-  const stopDistance = input.summoned ? LUNA_SUMMON_DISTANCE : LUNA_FOLLOW_DISTANCE
+  const stopDistance = input.stopDistance ?? (input.summoned ? LUNA_SUMMON_DISTANCE : LUNA_FOLLOW_DISTANCE)
   const stuckLimit = input.summoned ? LUNA_SUMMON_STUCK_SECONDS : LUNA_STUCK_SECONDS
 
   if (distance > LUNA_RECOVERY_DISTANCE || stuckSeconds > stuckLimit) {
@@ -128,7 +132,7 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
     return { position: { x: position.x, z: position.z }, moved: 0, distance, stuckSeconds: 0, recovered: false, arrived: distance <= stopDistance }
   }
 
-  const speed = Math.min(LUNA_FOLLOW_SPEED, Math.max(1.2, distance * 2.4))
+  const speed = Math.min(input.maxSpeed ?? LUNA_FOLLOW_SPEED, Math.max(1.2, distance * 2.4))
   const stride = speed * dt
   const baseAngle = Math.atan2(dx, dz)
   const angleOffsets = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, Math.PI]

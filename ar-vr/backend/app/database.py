@@ -235,6 +235,69 @@ class LunaCompanion(BaseModelMixin, Base):
     )
 
 
+class Pets(BaseModelMixin, Base):
+    """An adopted companion animal owned by exactly one ORVYNE user.
+
+    Needs are stored as JSON and decayed from ``last_cared_at`` by the pet
+    service on read, so a pet keeps living while its owner is away without a
+    background worker. Care cooldowns are per action in ``cooldowns``.
+    """
+
+    __tablename__ = "pets"
+
+    user_id = Column(String(64), nullable=False, index=True)
+    pet_id = Column(String(64), nullable=False)
+    species = Column(String(16), nullable=False)  # dog | cat | bird
+    name = Column(String(40), nullable=False)
+    coat_color = Column(String(7), nullable=False, default="#c9a96e")
+    accessory = Column(String(24), nullable=False, default="none")
+    needs = Column(JSON, nullable=False, default=dict)
+    cooldowns = Column(JSON, nullable=False, default=dict)
+    last_cared_at = Column(DateTime(timezone=True), nullable=False, server_default=func.now())
+
+    __table_args__ = (
+        Index("ux_pets_user_pet", "user_id", "pet_id", unique=True),
+    )
+
+
+class PetEvents(Base):
+    """Append-only history of pet adoption and care actions."""
+
+    __tablename__ = "pet_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    pet_id = Column(String(64), nullable=False)
+    action = Column(String(24), nullable=False)
+    detail = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ix_pet_events_user_pet", "user_id", "pet_id"),
+    )
+
+
+class LunaReminders(BaseModelMixin, Base):
+    """A personal reminder owned by one ORVYNE user and delivered by Luna.
+
+    Reminders are part of Luna's relationship with her owner, not a global
+    chat log: every query is scoped by ``user_id``.
+    """
+
+    __tablename__ = "luna_reminders"
+
+    user_id = Column(String(64), nullable=False, index=True)
+    reminder_id = Column(String(64), nullable=False)
+    text = Column(String(200), nullable=False)
+    due_at = Column(DateTime(timezone=True), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ux_luna_reminders_user_reminder", "user_id", "reminder_id", unique=True),
+        Index("ix_luna_reminders_user_due", "user_id", "due_at"),
+    )
+
+
 class FurnitureSaves(BaseModelMixin, Base):
     """Saved furniture placements per user.
 

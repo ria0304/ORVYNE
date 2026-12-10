@@ -17,6 +17,10 @@ import { placementCandidateFromPlayer, placementKey, type PlacementCandidate, ty
 import { createFurniture, disposeFurniture, FURNITURE_SPECS, restingY, type FurnitureItem } from '../lib/furniture'
 import { createResourceNodeMesh, updateResourceNodeMesh, type ResourceNode } from '../lib/crafting'
 import { createLuna, type LunaAppearance, type LunaState } from '../lib/luna'
+import { createPet } from '../lib/petModel'
+import { createPetBehaviour, stepPetBehaviour, type PetBehaviourState } from '../lib/petBehaviour'
+import { recoverySpot } from '../lib/lunaFollow'
+import type { PetPresence } from '../lib/pets'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
 import { createRealism, type Realism } from '../lib/realism'
@@ -70,6 +74,8 @@ export interface ThreeViewerProps {
   lunaAppearance?: LunaAppearance
   /** Increment to summon Luna to the player ("come here"). */
   lunaSummonToken?: number
+  /** The signed-in user's adopted pets, rendered as living companions in the home. */
+  pets?: PetPresence[]
   /** Current battery level (0-100). */
   lunaBattery?: number
   /** Current Luna state, owned by the controller. */
@@ -516,6 +522,78 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const realism: Realism = createRealism({ renderer, scene, camera, width, height, sun: sunLight, ambient: ambientLight })
     const orbitPose = { position: camera.position.clone(), target: center.clone() }
 
+    // ── Pet companions: local behaviour, AI-independent, one mesh per pet id ──
+    const petLayer = new THREE.Group()
+    petLayer.name = 'pet-companions'
+    scene.add(petLayer)
+    interface PetEntity { model: ReturnType<typeof createPet>; state: PetBehaviourState; key: string }
+    const petEntities = new Map<string, PetEntity>()
+    let lastPetLunaReaction = -10
+    const syncPets = (dt: number, time: number, owner: THREE.Vector3) => {
+      const incoming = live.current.pets ?? []
+      const seen = new Set<string>()
+      const colliders = lunaNavigationColliders()
+      const restSpots = live.current.furniture
+        .filter(item => item.type === 'pet bed' || item.type === 'bed' || item.type === 'armchair' || item.type === 'sofa')
+        .map(item => ({ x: item.mesh.position.x, z: item.mesh.position.z }))
+      for (const pet of incoming) {
+        if (!pet || typeof pet.petId !== 'string' || seen.has(pet.petId)) continue
+        seen.add(pet.petId)
+        const key = `${pet.species}:${pet.coatColor}:${pet.accessory}`
+        let entity = petEntities.get(pet.petId)
+        if (!entity) {
+          const model = createPet({ species: pet.species, coatColor: pet.coatColor, accessory: pet.accessory })
+          const spawn = recoverySpot({ x: center.x, z: center.z }, colliders, 0.14, 0)
+          model.group.position.set(spawn.x, 0, spawn.z)
+          petLayer.add(model.group)
+          entity = { model, state: createPetBehaviour(spawn.x, spawn.z), key }
+          petEntities.set(pet.petId, entity)
+        } else if (entity.key !== key) {
+          entity.model.setAppearance({ species: pet.species, coatColor: pet.coatColor, accessory: pet.accessory })
+          entity.key = key
+        }
+        const current = entity
+        const nearestRest = restSpots.length
+          ? restSpots.reduce((best, spot) => (
+            Math.hypot(spot.x - current.state.x, spot.z - current.state.z)
+              < Math.hypot(best.x - current.state.x, best.z - current.state.z) ? spot : best
+          ))
+          : null
+        const result = stepPetBehaviour(pet.petId, current.state, {
+          owner: { x: owner.x, z: owner.z },
+          anchor: { x: center.x, z: center.z },
+          colliders,
+          dt,
+          time,
+          mood: pet.mood,
+          restingSpot: pet.mood === 'sleepy' ? nearestRest : null,
+        })
+        current.state = result.state
+        const group = current.model.group
+        const beforeX = group.position.x
+        const beforeZ = group.position.z
+        group.position.x = result.state.x
+        group.position.z = result.state.z
+        const movedX = group.position.x - beforeX
+        const movedZ = group.position.z - beforeZ
+        if (Math.hypot(movedX, movedZ) > 1e-4) {
+          const desiredYaw = Math.atan2(movedX, movedZ)
+          group.rotation.y += Math.atan2(Math.sin(desiredYaw - group.rotation.y), Math.cos(desiredYaw - group.rotation.y)) * Math.min(1, 8 * dt)
+        }
+        current.model.animate(dt, { moving: result.moved > 1e-3, mood: pet.mood })
+        if (time - lastPetLunaReaction > 8 && Math.hypot(group.position.x - luna.mesh.position.x, group.position.z - luna.mesh.position.z) < 1.6) {
+          lastPetLunaReaction = time
+          luna.doReaction()
+        }
+      }
+      for (const [petId, entity] of petEntities) {
+        if (seen.has(petId)) continue
+        petLayer.remove(entity.model.group)
+        entity.model.dispose()
+        petEntities.delete(petId)
+      }
+    }
+
     live.current.onCaptureReady?.(() => {
       try {
         renderer.render(scene, camera)
@@ -758,7 +836,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const portalSides = new Map<string, number>()
     const portalLastCrossed = new Map<string, number>()
     const animate = () => {
-  if (live.current.paused || live.current.uiOpen) return
+  // Only an explicit pause freezes the simulation. Open HUD panels block
+  // player movement (see movementBlocked) but the world - NPCs included -
+  // keeps running so live panels still update.
+  if (live.current.paused) return
   const rawDt = clock.getDelta()
   const dt = Math.min(rawDt, 0.1)
   elapsed += dt
@@ -1084,6 +1165,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         p.onBatteryChange(lastReportedBattery)
       }
 
+      syncPets(dt, elapsed, player.position)
       city.update({ timeOfDay, weather: p.weather, season: p.season ?? 'spring', dt, elapsed, player: { x: player.position.x, z: player.position.z }, npcs: (npcLayerRef.current?.snapshots() ?? []).map(n => ({ x: n.position[0], z: n.position[2] })) })
       mall.update({ elapsed, daylight: daylightAt(timeOfDay) })
       if (p.mode === 'walk' && !renderer.xr.isPresenting) {
@@ -1160,6 +1242,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
       mall.dispose()
       scene.fog = null
       disposeObject(beaconGroup)
+      for (const entity of petEntities.values()) {
+        petLayer.remove(entity.model.group)
+        entity.model.dispose()
+      }
+      petEntities.clear()
+      scene.remove(petLayer)
       luna.dispose()
       for (const entry of remoteAvatars.values()) entry.avatar.dispose()
       remoteAvatars.clear()

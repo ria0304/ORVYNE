@@ -48,7 +48,9 @@ from . import luna_memory
 from . import luna_intent
 from . import luna_tools
 from . import luna_proactive as luna_proactive_mod
+from . import luna_reminders
 from . import mall
+from . import pet_service
 from . import progression_service
 from . import presence
 from .rate_limiter import client_key, init_rate_limiter, limiter
@@ -86,6 +88,10 @@ from .schemas import (
     MemoryCreateBody,
     MemoryUpdateBody,
     MemoryOptOutBody,
+    PetAdoptBody,
+    PetUpdateBody,
+    PetCareBody,
+    ReminderCreateBody,
     ProactiveConfigBody,
     RoomFunctionAssignmentBody,
     CraftActionBody,
@@ -3527,6 +3533,61 @@ async def luna_update_companion(
         db.close()
 
 
+# ── Luna reminders ───────────────────────────────────────────────────────
+
+@app.get("/api/luna/reminders", tags=["luna"], summary="List the authenticated user's reminders")
+async def luna_list_reminders(
+    include_completed: bool = False,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"reminders": luna_reminders.list_reminders(db, auth_user_id, include_completed=include_completed)}
+    finally:
+        db.close()
+
+
+@app.post("/api/luna/reminders", status_code=201, tags=["luna"], summary="Create a personal reminder")
+async def luna_create_reminder(body: ReminderCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        reminder = luna_reminders.create(db, auth_user_id, body.text, body.due_at)
+        _record_activity(auth_user_id, "luna_reminder_created", {"reminder_id": reminder["reminder_id"]})
+        return reminder
+    except luna_reminders.ReminderError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to create reminder: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/luna/reminders/{reminder_id}/complete", tags=["luna"], summary="Mark a reminder complete")
+async def luna_complete_reminder(reminder_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return luna_reminders.complete(db, auth_user_id, reminder_id)
+    except luna_reminders.ReminderError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    finally:
+        db.close()
+
+
+@app.delete("/api/luna/reminders/{reminder_id}", tags=["luna"], summary="Delete a reminder")
+async def luna_delete_reminder(reminder_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return luna_reminders.delete(db, auth_user_id, reminder_id)
+    except luna_reminders.ReminderError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    finally:
+        db.close()
+
+
 # ── Luna state ───────────────────────────────────────────────────────────
 
 _LUNA_EXPRESSIONS = {"idle", "happy", "thinking", "walking", "sleepy"}
@@ -3674,6 +3735,70 @@ async def luna_set_state(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to update Luna state: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+# ── Pets ──────────────────────────────────────────────────────────────────────
+
+@app.get("/api/pets", tags=["pets"], summary="List the authenticated user's pets")
+async def list_pets(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return the caller's pets with server-computed needs and cooldowns."""
+    db = database.get_db_session()
+    try:
+        return {"pets": pet_service.list_pets(db, auth_user_id), "max_pets": pet_service.MAX_PETS}
+    finally:
+        db.close()
+
+
+@app.post("/api/pets/adopt", status_code=201, tags=["pets"], summary="Adopt a companion animal")
+async def adopt_pet(body: PetAdoptBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        pet = pet_service.adopt(db, auth_user_id, body.species, body.name, body.coat_color)
+        _record_activity(auth_user_id, "pet_adopted", {"species": pet["species"], "pet_id": pet["pet_id"]})
+        return pet
+    except pet_service.PetError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to adopt pet: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.put("/api/pets/{pet_id}", tags=["pets"], summary="Rename or customise a pet")
+async def update_pet(pet_id: str, body: PetUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return pet_service.update_pet(
+            db, auth_user_id, pet_id,
+            name=body.name, coat_color=body.coat_color, accessory=body.accessory,
+        )
+    except pet_service.PetError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to update pet: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/pets/{pet_id}/care", tags=["pets"], summary="Feed, play with, groom, rest, walk or train a pet")
+async def care_for_pet(pet_id: str, body: PetCareBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        pet = pet_service.care(db, auth_user_id, pet_id, body.action)
+        _record_activity(auth_user_id, "pet_cared", {"action": body.action, "pet_id": pet_id})
+        return pet
+    except pet_service.PetError as e:
+        db.rollback()
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to care for pet: {str(e)[:100]}")
     finally:
         db.close()
 

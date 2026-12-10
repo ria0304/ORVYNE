@@ -265,3 +265,34 @@ def test_api_execute_read_only_tool(isolated_client, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["ok"] is True
     assert r.json()["data"]["room"] == "bedroom"
+
+
+def test_pets_and_reminders_tools_are_registered():
+    names = {t.name for t in list_tools()}
+    assert {"get_pets", "get_reminders"} <= names
+
+
+def test_get_pets_and_reminders_are_user_scoped(monkeypatch, tmp_path):
+    import asyncio
+    from datetime import datetime, timedelta, timezone
+    from app import luna_reminders, pet_service
+
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        pet_service.adopt(db, "tools-user", "dog", "Biscuit")
+        pet_service.adopt(db, "other-user", "cat", "Mochi")
+        luna_reminders.create(db, "tools-user", "Stretch", datetime.now(timezone.utc) + timedelta(minutes=5))
+
+        pets = asyncio.run(execute_tool("get_pets", "tools-user", db, {}))
+        assert pets.ok is True
+        assert [p["name"] for p in pets.data["pets"]] == ["Biscuit"]
+
+        reminders = asyncio.run(execute_tool("get_reminders", "tools-user", db, {}))
+        assert reminders.ok is True
+        assert [r["text"] for r in reminders.data["reminders"]] == ["Stretch"]
+
+        other = asyncio.run(execute_tool("get_pets", "other-user", db, {}))
+        assert [p["name"] for p in other.data["pets"]] == ["Mochi"]
+        assert asyncio.run(execute_tool("get_reminders", "other-user", db, {})).data["reminders"] == []
+    finally:
+        db.close()

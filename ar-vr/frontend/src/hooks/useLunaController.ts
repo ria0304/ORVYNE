@@ -3,6 +3,7 @@ import { api } from '../lib/api'
 import type { LunaExpression } from '../lib/environment'
 import type { LunaState } from '../lib/luna'
 import { parseLunaCommand } from '../lib/lunaCommands'
+import { isReminderRequest, parseReminderCommand } from '../lib/lunaReminders'
 import { askLuna, lunaSourceLabel } from '../lib/lunaChat'
 
 export type { LunaState } from '../lib/luna'
@@ -50,6 +51,8 @@ export interface LunaControllerActions {
   onFindMatch?: () => Promise<LunaCommandResult> | LunaCommandResult
   /** Bring the in-world robot closer to the player. Omitted where no 3D world is mounted. */
   onComeCloser?: () => Promise<LunaCommandResult> | LunaCommandResult
+  /** Persist a parsed "remind me" request. Omitted where reminders are not available. */
+  onCreateReminder?: (text: string, dueAt: Date) => Promise<LunaCommandResult> | LunaCommandResult
 }
 
 /**
@@ -353,6 +356,30 @@ export function useLunaController(actions: LunaControllerActions = {}) {
         }
 
         default: {
+          const reminder = parseReminderCommand(cmd)
+          if (reminder) {
+            const onCreateReminder = actionsRef.current.onCreateReminder
+            if (!onCreateReminder) {
+              const message = 'I cannot save reminders here.'
+              setFeedback(message)
+              speak(message)
+              result = { ok: false, message }
+              break
+            }
+            const r = await onCreateReminder(reminder.text, reminder.dueAt)
+            const message = r.message || (r.ok ? 'Reminder saved.' : 'I could not save that reminder.')
+            setFeedback(message)
+            speak(message)
+            result = { ok: r.ok, message }
+            break
+          }
+          if (isReminderRequest(cmd)) {
+            const message = 'Tell me when, for example: "remind me to water the plants in 10 minutes" or "remind me at 18:30 to cook dinner".'
+            setFeedback(message)
+            speak(message)
+            result = { ok: false, message }
+            break
+          }
           try {
             const chat = await askLuna(cmd.trim())
             const label = lunaSourceLabel(chat.mode, chat.source)

@@ -8,6 +8,7 @@ These schemas define common types used across all integration adapters:
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any, Literal, Optional
 
 import math
@@ -153,6 +154,68 @@ class LunaCompanionUpdate(BaseModel):
         cleaned = " ".join(value.split())
         if not cleaned:
             raise ValueError("name must contain at least one visible character")
+        return cleaned
+
+
+PetSpecies = Literal["dog", "cat", "bird"]
+PetCareAction = Literal["feed", "play", "groom", "rest", "walk", "train"]
+PetAccessory = Literal["none", "collar", "bandana", "hat"]
+
+
+class PetAdoptBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    species: PetSpecies
+    name: str = Field(min_length=1, max_length=40)
+    coat_color: Optional[str] = Field(default=None, pattern=_HEX_COLOR_PATTERN)
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("name must contain at least one visible character")
+        return cleaned
+
+
+class PetUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    coat_color: Optional[str] = Field(default=None, pattern=_HEX_COLOR_PATTERN)
+    accessory: Optional[PetAccessory] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("name must contain at least one visible character")
+        return cleaned
+
+
+class PetCareBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: PetCareAction
+
+
+class ReminderCreateBody(BaseModel):
+    """A personal Luna reminder. ``due_at`` is an ISO-8601 timestamp."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=200)
+    due_at: datetime
+
+    @field_validator("text")
+    @classmethod
+    def _text_not_blank(cls, value: str) -> str:
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("text must contain at least one visible character")
         return cleaned
 
 

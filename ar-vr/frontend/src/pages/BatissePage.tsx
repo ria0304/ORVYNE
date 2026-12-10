@@ -45,16 +45,23 @@ import {
 
 import { CreationsPanel } from '../components/CreationsPanel'
 import { GalleryPanel } from '../components/GalleryPanel'
+import { PetsPanel } from '../components/PetsPanel'
 import { SocialPanel } from '../components/SocialPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
 import { JourneyBar } from '../components/JourneyBar'
 import { mallZone, setLunaWorldZone } from '../lib/lunaChat'
 import { LUNA_DEFAULT_PROFILE, normalizeLunaProfile, type LunaProfile } from '../lib/luna'
+import {
+  normalizePet, normalizePets, petPresence,
+  type Pet, type PetAccessory, type PetCareAction, type PetSpecies,
+} from '../lib/pets'
+import { describeDue, dueReminders, normalizeReminder, normalizeReminders, type LunaReminder } from '../lib/lunaReminders'
 import { useAuth } from '../lib/auth'
 import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
+import { LunaRemindersPanel } from '../components/LunaRemindersPanel'
 import { StationWorkspace } from '../components/StationWorkspace'
 import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
@@ -447,9 +454,148 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [lunaProfile])
 
+  // Pets: one server-authoritative list, mirrored into the 3D home.
+  const [pets, setPets] = useState<Pet[]>([])
+  const [maxPets, setMaxPets] = useState(2)
+  const [petsBusy, setPetsBusy] = useState(false)
+  const [petsNote, setPetsNote] = useState('')
+  const [petsLoadedAt, setPetsLoadedAt] = useState(() => Date.now())
+
+  const loadPets = useCallback(async () => {
+    try {
+      const data = await api<{ pets?: unknown; max_pets?: number }>('/api/pets')
+      setPets(normalizePets(data?.pets))
+      if (typeof data?.max_pets === 'number') setMaxPets(data.max_pets)
+      setPetsLoadedAt(Date.now())
+      setPetsNote('')
+    } catch {
+      setPetsNote('Your pets are unavailable right now.')
+    }
+  }, [])
+  useEffect(() => { void loadPets() }, [loadPets])
+
+  const adoptPet = useCallback(async (species: PetSpecies, name: string) => {
+    setPetsBusy(true)
+    try {
+      const raw = await api<unknown>('/api/pets/adopt', { method: 'POST', body: JSON.stringify({ species, name }) })
+      const pet = normalizePet(raw)
+      if (pet) setPets(prev => [...prev, pet])
+      setPetsLoadedAt(Date.now())
+      setPetsNote('')
+    } catch (e) {
+      setPetsNote(`Could not adopt: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setPetsBusy(false)
+    }
+  }, [])
+
+  const careForPet = useCallback(async (petId: string, action: PetCareAction) => {
+    setPetsBusy(true)
+    try {
+      const raw = await api<unknown>(`/api/pets/${encodeURIComponent(petId)}/care`, {
+        method: 'POST',
+        body: JSON.stringify({ action }),
+      })
+      const pet = normalizePet(raw)
+      if (pet) setPets(prev => prev.map(item => (item.petId === petId ? pet : item)))
+      setPetsLoadedAt(Date.now())
+      setPetsNote('')
+    } catch (e) {
+      setPetsNote(`Could not care for your pet: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setPetsBusy(false)
+    }
+  }, [])
+
+  const updatePet = useCallback(async (petId: string, patch: { name?: string; accessory?: PetAccessory; coatColor?: string }) => {
+    setPetsBusy(true)
+    try {
+      const raw = await api<unknown>(`/api/pets/${encodeURIComponent(petId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.accessory !== undefined ? { accessory: patch.accessory } : {}),
+          ...(patch.coatColor !== undefined ? { coat_color: patch.coatColor } : {}),
+        }),
+      })
+      const pet = normalizePet(raw)
+      if (pet) setPets(prev => prev.map(item => (item.petId === petId ? pet : item)))
+      setPetsLoadedAt(Date.now())
+      setPetsNote('')
+    } catch (e) {
+      setPetsNote(`Could not update your pet: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setPetsBusy(false)
+    }
+  }, [])
+
+  // Luna's personal reminders: server-owned, announced locally when due.
+  const [reminders, setReminders] = useState<LunaReminder[]>([])
+  const [remindersBusy, setRemindersBusy] = useState(false)
+  const [remindersNote, setRemindersNote] = useState('')
+
+  const loadReminders = useCallback(async () => {
+    try {
+      const data = await api<{ reminders?: unknown }>('/api/luna/reminders')
+      setReminders(normalizeReminders(data?.reminders))
+      setRemindersNote('')
+    } catch {
+      setRemindersNote('Reminders are unavailable right now.')
+    }
+  }, [])
+  useEffect(() => { void loadReminders() }, [loadReminders])
+
+  const createReminder = useCallback(async (text: string, dueAt: Date) => {
+    setRemindersBusy(true)
+    try {
+      const raw = await api<unknown>('/api/luna/reminders', {
+        method: 'POST',
+        body: JSON.stringify({ text, due_at: dueAt.toISOString() }),
+      })
+      const reminder = normalizeReminder(raw)
+      if (reminder) {
+        setReminders(prev => [...prev, reminder].sort((a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()))
+      }
+      setRemindersNote('')
+      return { ok: true, message: `I will remind you to ${text} ${describeDue(dueAt)}.` }
+    } catch (e) {
+      const message = `I could not save that reminder: ${e instanceof Error ? e.message : String(e)}`
+      setRemindersNote(message)
+      return { ok: false, message }
+    } finally {
+      setRemindersBusy(false)
+    }
+  }, [])
+
+  const completeReminder = useCallback(async (reminderId: string) => {
+    setRemindersBusy(true)
+    try {
+      await api(`/api/luna/reminders/${encodeURIComponent(reminderId)}/complete`, { method: 'POST' })
+      setReminders(prev => prev.filter(reminder => reminder.reminderId !== reminderId))
+      setRemindersNote('')
+    } catch (e) {
+      setRemindersNote(`Could not complete the reminder: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setRemindersBusy(false)
+    }
+  }, [])
+
+  const deleteReminder = useCallback(async (reminderId: string) => {
+    setRemindersBusy(true)
+    try {
+      await api(`/api/luna/reminders/${encodeURIComponent(reminderId)}`, { method: 'DELETE' })
+      setReminders(prev => prev.filter(reminder => reminder.reminderId !== reminderId))
+      setRemindersNote('')
+    } catch (e) {
+      setRemindersNote(`Could not delete the reminder: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setRemindersBusy(false)
+    }
+  }, [])
+
   // The controller is the single source of truth for Luna, including the in-world robot.
   const {
-    lunaState, feedback: lunaFeedback, busy: lunaBusy, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone,
+    lunaState, feedback: lunaFeedback, busy: lunaBusy, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone, speak,
   } = useLunaController({
     onComeHome: async () => {
       if (visitingHostId) {
@@ -494,9 +640,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       setLunaSummonToken(token => token + 1)
       return { ok: true, message: 'Coming over to you.' }
     },
+    onCreateReminder: createReminder,
   })
 
   const handleLunaCommand = useCallback(async (cmd: string) => executeCommand(cmd), [executeCommand])
+
+  // Announce due reminders once each through Luna's speech channel.
+  const announcedRemindersRef = useRef<Set<string>>(new Set())
+  useEffect(() => {
+    const check = () => {
+      const due = dueReminders(reminders, new Date(), announcedRemindersRef.current)
+      const next = due[0]
+      if (!next) return
+      announcedRemindersRef.current.add(next.reminderId)
+      speak(`Reminder: ${next.text}`)
+    }
+    check()
+    const timer = setInterval(check, 15000)
+    return () => clearInterval(timer)
+  }, [reminders, speak])
 
   const hud = useHUD()
   const { user: journeyUser } = useAuth()
@@ -3057,6 +3219,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             lunaFollowing={lunaState.isFollowing}
             lunaAppearance={lunaProfile}
             lunaSummonToken={lunaSummonToken}
+            pets={pets.map(petPresence)}
             lunaBattery={lunaState.battery}
             lunaState={lunaState}
             paused={hud.isPaused}
@@ -3357,6 +3520,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onClose={hud.closePanel}
               />
             )}
+            {hud.panel === 'pets' && (
+              <PetsPanel
+                pets={pets}
+                maxPets={maxPets}
+                busy={petsBusy}
+                note={petsNote}
+                loadedAt={petsLoadedAt}
+                onAdopt={adoptPet}
+                onCare={careForPet}
+                onUpdate={updatePet}
+                onClose={hud.closePanel}
+              />
+            )}
             {hud.isPaused && (
               <PauseMenu
                 settings={hud.settings}
@@ -3565,6 +3741,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           onCommand={cmd => void handleLunaCommand(cmd)}
           activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
           onOpenSocial={() => hud.togglePanel('social')}
+          onOpenPets={() => hud.togglePanel('pets')}
         />
       )}
       {hud.panel === 'social' && <SocialPanel toast={toast} onClose={hud.closePanel} onVisitHostHome={(hostId) => void visitHostStarterHome(hostId)} />}
@@ -3616,6 +3793,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         onSetExpression={e => { setLunaAuto(false); void setExpression(e) }}
         onToggleAuto={() => setLunaAuto(a => !a)}
         onUpdateProfile={patch => void updateLunaProfile(patch)}
+      />
+      <LunaRemindersPanel
+        reminders={reminders}
+        busy={remindersBusy}
+        note={remindersNote}
+        onComplete={reminderId => void completeReminder(reminderId)}
+        onDelete={reminderId => void deleteReminder(reminderId)}
       />
 
       {error && <p style={{ color: 'var(--ory-danger)' }}>{error}</p>}

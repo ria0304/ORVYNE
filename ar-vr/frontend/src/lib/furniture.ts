@@ -7,6 +7,7 @@ export type FurnitureType =
   | 'outfit mannequin' | 'atelier pedestal' | 'atrium planter' | 'framed memory' | 'luna dock'
   | 'armchair' | 'dining table' | 'bookshelf' | 'desk' | 'dresser' | 'chair'
   | 'bathtub' | 'shower' | 'toilet' | 'sink' | 'wardrobe closet'
+  | 'pet bed' | 'pet bowl'
 
 export interface FurnitureItem {
   id: string
@@ -86,6 +87,8 @@ export const FURNITURE_SPECS: Record<FurnitureType, Spec> = {
   toilet: { shape: 'box', size: [1.5, 0.5, 1], color: 0x5d4037 },
   sink: { shape: 'box', size: [0.8, 0.3, 0.5], color: 0x8b5a6b },
   'wardrobe closet': { shape: 'box', size: [1.5, 2.5, 0.5], color: 0x4a3b5e },
+  'pet bed': { shape: 'box', size: [1.1, 0.22, 0.9], color: 0xb7798b, rotatable: true },
+  'pet bowl': { shape: 'sphere', radius: 0.18, color: 0x8fb3c9 },
 }
 
 /** Emoji used by the hotbar. */
@@ -96,6 +99,7 @@ export const FURNITURE_ICONS: Record<FurnitureType, string> = {
   'outfit mannequin': '👗', 'atelier pedestal': '💍', 'atrium planter': '🌿', 'framed memory': '🖼️', 'luna dock': '🔋',
   armchair: '🪑', 'dining table': '🍽️', bookshelf: '📚', desk: '✏️', dresser: '💄', chair: '💺',
   bathtub: '🛁', shower: '🚿', toilet: '🚰', sink: '🚰', 'wardrobe closet': '👗',
+  'pet bed': '🛏️', 'pet bowl': '🥣',
 }
 
 let nextId = 0

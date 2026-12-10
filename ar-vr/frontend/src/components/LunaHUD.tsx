@@ -26,13 +26,14 @@ const BatteryBar = ({ level }: { level: number }) => {
   )
 }
 
-export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial, inert = false }: {
+export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial, onOpenPets, inert = false }: {
   luna: LunaState | null
   feedback?: string
   busy?: boolean
   onCommand?: (command: string) => void
   activeCommission?: Commission | null
   onOpenSocial?: () => void
+  onOpenPets?: () => void
   /** Keep telemetry visible but let a dialog above it receive pointer events. */
   inert?: boolean
 }) {
@@ -101,6 +102,11 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
         {SpeechRecognitionCtor && (
           <button type="button" disabled={busy || listening} onClick={startVoice} aria-label="Luna voice command" data-listening={listening}>
             {listening ? 'Listening…' : 'Voice'}
+          </button>
+        )}
+        {onOpenPets && (
+          <button type="button" disabled={busy} onClick={onOpenPets} aria-label="Open pets">
+            Pets
           </button>
         )}
         {onOpenSocial && (

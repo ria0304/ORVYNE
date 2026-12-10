@@ -165,14 +165,19 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
   }
 }
 
-/** Companion follow target: slightly beside and behind the owner's facing. */
+/**
+ * Companion follow target: the owner's position with a small side/behind bias
+ * so Luna settles beside them rather than directly in front of the camera.
+ * The stop distance is measured to this point, so the bias is intentionally
+ * small compared with `LUNA_FOLLOW_DISTANCE`.
+ */
 export function followTarget(
   player: { x: number; z: number; yaw: number },
   out: LunaPlanarPoint = { x: 0, z: 0 },
 ): LunaPlanarPoint {
   const cos = Math.cos(player.yaw)
   const sin = Math.sin(player.yaw)
-  out.x = player.x + cos * 0.9 + sin * 0.75
-  out.z = player.z - sin * 0.9 + cos * 0.75
+  out.x = player.x + cos * 0.35 + sin * 0.25
+  out.z = player.z - sin * 0.35 + cos * 0.25
   return out
 }

@@ -309,8 +309,9 @@ test.describe('complete look save and restore', () => {
     await card.getByRole('button', { name: 'White Tee' }).click()
     await card.getByRole('button', { name: 'Classify fabric (WYA)' }).click()
     await expect(page.getByLabel('Fabric classification')).toContainText('cotton')
-    await card.getByRole('button', { name: 'Try on (TryOn)' }).click()
-    await expect(page.getByRole('img', { name: 'Try-on result' })).toBeVisible()
+    // The stand-in TryOn photo preview is retired (STAND_IN_PREVIEW_ENABLED=false);
+    // garments are fitted on the saved 3D avatar instead.
+    await expect(card.getByRole('button', { name: 'Try on (TryOn)' })).toHaveCount(0)
     await card.getByRole('button', { name: 'Generate jewellery (VELARIS)' }).click()
 
     const saved = page.getByRole('region', { name: 'Saved looks' })
@@ -320,27 +321,27 @@ test.describe('complete look save and restore', () => {
     const look = saved.getByRole('group', { name: 'Saved look Full look' })
     await expect(look).toBeVisible()
     await expect(look).toContainText('Fabric: cotton')
-    await expect(look).toContainText('TryOn preview')
     await expect(look).toContainText('Jewellery: ring · diamond')
     expect(meshBodies.at(-1)).toMatchObject({ jewelry_type: 'ring', gemstone: 'diamond' })
     expect(meshBodies.at(-1)).not.toHaveProperty('mesh_url')
     expect(savedBody?.items?.map((item: any) => item.kind)).toEqual([
-      'wya_garment', 'fabric_scan', 'tryon_preview', 'velaris_design',
+      'wya_garment', 'fabric_scan', 'velaris_design',
     ])
     expect(JSON.stringify(savedBody)).not.toContain('data:model/')
     await context.close()
   })
 
-  test('reports expired previews and failed mesh regeneration honestly', async ({ browser, request }) => {
+  test('reports failed mesh regeneration honestly', async ({ browser, request }) => {
     const token = await registerUser(request)
     const context = await browser.newContext()
     const page = await context.newPage()
-    const { looks } = await openStubbedBatisse(page, token)
+    await openStubbedBatisse(page, token)
 
     const card = page.getByRole('region', { name: 'Wardrobe' })
     await card.getByRole('button', { name: 'White Tee' }).click()
     await card.getByRole('button', { name: 'Classify fabric (WYA)' }).click()
-    await card.getByRole('button', { name: 'Try on (TryOn)' }).click()
+    // The stand-in TryOn photo preview is retired (STAND_IN_PREVIEW_ENABLED=false).
+    await expect(card.getByRole('button', { name: 'Try on (TryOn)' })).toHaveCount(0)
     await card.getByRole('button', { name: 'Generate jewellery (VELARIS)' }).click()
     const saved = page.getByRole('region', { name: 'Saved looks' })
     await saved.getByLabel('Look name').fill('Stale look')
@@ -351,19 +352,12 @@ test.describe('complete look save and restore', () => {
     await page.route('**/api/velaris/mesh', route => route.fulfill({
       status: 503, contentType: 'application/json', body: JSON.stringify({ detail: 'VELARIS unavailable' }),
     }))
-    for (const look of looks) {
-      for (const item of look?.items ?? []) {
-        if (item?.kind === 'tryon_preview') item.url = EXPIRED_IMAGE
-      }
-    }
     await saved.getByRole('button', { name: 'Refresh saved looks' }).click()
     await expect(saved).toContainText('Garment: White Tee')
     await saved.getByRole('group', { name: 'Saved look Stale look' }).getByRole('button', { name: 'Restore' }).click()
 
     await expect(page.getByRole('region', { name: 'Selected garment' })).toContainText('White Tee')
     await expect(page.getByLabel('Fabric classification')).toContainText('cotton')
-    await expect(page.getByRole('img', { name: 'Try-on result' })).toHaveCount(0)
-    await expect(page.getByRole('status').filter({ hasText: /saved TryOn preview is no longer available/ })).toBeVisible()
     await expect(page.getByRole('status').filter({ hasText: /jewellery mesh could not be regenerated/ })).toBeVisible()
     await context.close()
   })

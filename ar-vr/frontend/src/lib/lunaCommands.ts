@@ -22,7 +22,7 @@ const stripPoliteness = (value: string) => {
 }
 
 export const normalizeLunaCommand = (text: string) => stripPoliteness(
-  text.toLowerCase().trim().replace(/[?!.,;:]+$/g, '').replace(/\s+/g, ' '),
+  text.toLowerCase().trim().replace(/_/g, ' ').replace(/[?!.,;:]+$/g, '').replace(/\s+/g, ' '),
 )
 
 export function parseLunaCommand(text: string): LunaCommandIntent {
@@ -30,9 +30,9 @@ export function parseLunaCommand(text: string): LunaCommandIntent {
   if (!value) return 'unknown'
   if (/^(?:follow|follow me|following|start following|start following me)$/.test(value)) return 'follow'
   if (/^(?:stay|stay here|stop|stop following|stop following me|wait here)$/.test(value)) return 'stay'
-  if (value === 'come closer') return 'closer'
+  if (/^(?:come closer|closer)$/.test(value)) return 'closer'
   if (/^(?:wardrobe|open wardrobe|open my wardrobe|show wardrobe|show my wardrobe|list wardrobe)$/.test(value)) return 'wardrobe'
-  if (/^(?:go to studio|take me to studio|go to the studio|(?:go to|take me to) (?:the )?(?:jewelry|jewellery) studio)$/.test(value)) return 'studio'
+  if (/^(?:studio|go to studio|take me to studio|go to the studio|(?:go to|take me to) (?:the )?(?:jewelry|jewellery) studio)$/.test(value)) return 'studio'
   if (/^(?:come home|go home|take me home|bring me home|head home)$/.test(value)) return 'come_home'
   if (/^(?:go shopping|take me shopping|let's go shopping|lets go shopping|shop|shopping)$/.test(value)) return 'go_shopping'
   if (/^(?:find a match|find match|match this|find an outfit|find outfit match|match my outfit)$/.test(value)) return 'find_match'

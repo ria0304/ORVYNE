@@ -5,4 +5,3 @@ test.describe('Minimal test', () => {
     expect(true).toBe(true)
   })
 })
-})

@@ -37,6 +37,7 @@ from . import config
 from . import database  # noqa: F401
 from . import avatar_generation
 from . import home_generation
+from . import home_glb_export
 from . import crafting_service
 from . import commission_service
 from . import harmony_service
@@ -820,14 +821,49 @@ _NOT_IMPLEMENTED_GLB = ("BATISSE has no server-side GLB export (its viewer expor
                         "Build the scene from GET /api/batisse/geometry instead.")
 
 
-@app.post("/api/batisse/export-glb", tags=["batisse"], summary="Not implemented")
-async def batisse_export_glb_default(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_NOT_IMPLEMENTED_GLB)
+def _glb_response(glb: bytes, report: Dict[str, Any]) -> Response:
+    return Response(
+        content=glb,
+        media_type="model/gltf-binary",
+        headers={
+            "Content-Disposition": 'attachment; filename="orvyne-home.glb"',
+            "X-Export-Walls": str(report.get("walls", 0)),
+            "X-Export-Floor-Slabs": str(report.get("floor_slabs", 0)),
+            "X-Export-Floors": str(report.get("floors", 0)),
+        },
+    )
 
 
-@app.post("/api/batisse/projects/{project_id}/geometry/export-glb", tags=["batisse"], summary="Not implemented")
-async def batisse_export_glb(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_NOT_IMPLEMENTED_GLB)
+@app.post("/api/batisse/export-glb", tags=["batisse"], summary="Export the signed-in user's home geometry as GLB")
+async def batisse_export_glb_default(request: Request, auth_user_id: str = Depends(get_current_user)) -> Response:
+    owner_id, _visit = _resolve_home_owner(request, auth_user_id)
+    project_id = _linked_project_id(owner_id)
+    if project_id is None:
+        raise HTTPException(status_code=404, detail="No BATISSE home yet: upload a floor plan first")
+    try:
+        geometry = await get_batisse_service().get_geometry(project_id)
+    except Exception as e:
+        raise downstream_error("BATISSE", e)
+    try:
+        glb, report = home_glb_export.geometry_to_glb(geometry)
+    except home_glb_export.ExportError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return _glb_response(glb, report)
+
+
+@app.post("/api/batisse/projects/{project_id}/geometry/export-glb", tags=["batisse"], summary="Export a project's geometry as GLB")
+async def batisse_export_glb(project_id: int, auth_user_id: str = Depends(get_current_user)) -> Response:
+    if project_id != _linked_project_id(auth_user_id):
+        raise HTTPException(status_code=403, detail="That BATISSE project does not belong to you")
+    try:
+        geometry = await get_batisse_service().get_geometry(project_id)
+    except Exception as e:
+        raise downstream_error("BATISSE", e)
+    try:
+        glb, report = home_glb_export.geometry_to_glb(geometry)
+    except home_glb_export.ExportError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    return _glb_response(glb, report)
 
 
 _ROOM_EDIT_501 = "Room editing is not implemented in the gateway; BATISSE edits geometry as a whole (PUT /geometry)."

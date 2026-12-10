@@ -26,13 +26,15 @@ const BatteryBar = ({ level }: { level: number }) => {
   )
 }
 
-export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial }: {
+export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial, inert = false }: {
   luna: LunaState | null
   feedback?: string
   busy?: boolean
   onCommand?: (command: string) => void
   activeCommission?: Commission | null
   onOpenSocial?: () => void
+  /** Keep telemetry visible but let a dialog above it receive pointer events. */
+  inert?: boolean
 }) {
   const [listening, setListening] = useState(false)
   if (!luna) return null
@@ -72,7 +74,7 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
         : luna.currentExpression === 'walking' ? 'Walking' : 'Idle'
 
   return (
-    <div role="region" aria-label="Luna companion" aria-busy={busy} className="ory-luna-hud">
+    <div role="region" aria-label="Luna companion" aria-busy={busy} className="ory-luna-hud" style={inert ? { pointerEvents: 'none' } : undefined}>
       <div className="ory-luna-status-wrap">
         <div role="status" aria-live="polite" aria-label="Luna status" className="ory-luna-status" data-helping={luna.interactionStatus === 'providing_help'}>
           {luna.speechActive ? 'Speaking…' : luna.interactionStatus === 'providing_help' ? 'Helping' : 'Idle'}

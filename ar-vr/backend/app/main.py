@@ -3489,6 +3489,44 @@ async def luna_execute_tool(
         db.close()
 
 
+# ── Luna companion identity ──────────────────────────────────────────────
+
+@app.get("/api/luna/companion", tags=["luna"], summary="Get the authenticated user's Luna companion")
+async def luna_get_companion(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return the caller's single Luna, provisioning it on first use.
+
+    Identity is separate from transient state: this endpoint never returns
+    another user's companion and never creates a second one for the caller.
+    """
+    db = database.get_db_session()
+    try:
+        row = luna_companion.get_or_create(db, auth_user_id)
+        return luna_companion.companion_to_dict(row)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to load Luna companion: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.put("/api/luna/companion", tags=["luna"], summary="Update the authenticated user's Luna companion")
+async def luna_update_companion(
+    body: LunaCompanionUpdate,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Persist validated cosmetic changes (name, colours, theme, accessory)."""
+    db = database.get_db_session()
+    try:
+        row = luna_companion.get_or_create(db, auth_user_id)
+        row = luna_companion.apply_update(db, row, body.model_dump(exclude_none=True))
+        return luna_companion.companion_to_dict(row)
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to update Luna companion: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
 # ── Luna state ───────────────────────────────────────────────────────────
 
 _LUNA_EXPRESSIONS = {"idle", "happy", "thinking", "walking", "sleepy"}

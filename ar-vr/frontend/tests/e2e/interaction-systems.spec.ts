@@ -623,7 +623,9 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
 
     await workspace.getByRole('button', { name: 'Select White Tee' }).click()
     await expect(workspace.getByRole('button', { name: 'Select White Tee' })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByRole('region', { name: 'Selected garment', exact: true })).toContainText('White Tee')
+    // The Home studio drawer is closed while walking, so assert its content
+    // directly rather than requiring it to be visible.
+    await expect(page.locator('[role="region"][aria-label="Selected garment"]')).toContainText('White Tee')
 
     await page.keyboard.press('KeyI')
     await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
@@ -640,7 +642,9 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
 
     await page.getByRole('button', { name: 'Close station workspace' }).click()
     await expect(workspace).toHaveCount(0)
-    await expect(page.getByRole('region', { name: 'Selected garment', exact: true })).toContainText('White Tee')
+    // The Home studio drawer is closed while walking, so assert its content
+    // directly rather than requiring it to be visible.
+    await expect(page.locator('[role="region"][aria-label="Selected garment"]')).toContainText('White Tee')
     await expect(prompt).toBeVisible()
     await expect(position).toHaveText(before)
     // Digit3 was pressed while the workspace owned the keyboard: the hotbar selection did not change.

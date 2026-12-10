@@ -1,165 +1,45 @@
 {
-  "repository": "ria0304/ORVYNE",
+  "repository": "ORVYNE (local)",
   "branch": "main",
-  "base_commit": "02ec26d6226eacc2fd543a020162e8fde59c383a",
-  "session_date": "2026-12-09",
-  "working_tree": "modified-uncommitted",
+  "local_head_before_sprint": "dd38ecaf5b93f22e5517a2f36a96a6a7a6184f86",
+  "sprint_commit": "346bcaf0dd14453fd4161c775817effab55e9ae8",
+  "date": "2026-12-09",
+  "working_tree": "clean",
+  "github_operations_performed": false,
   "summary": {
-    "backend_pytest": "383 passed, 8 skipped (42.12s, full suite)",
-    "backend_websocket_tests": "PASSED - 12 presence + 5 home-visit access tests pass",
-    "frontend_vitest": "295 passed, 43 files",
-    "typecheck": "passed (0 errors)",
-    "production_build": "passed (chunk-size warning only)",
-    "browser_social_suites": "not run",
-    "services": [
-      "gateway:8001",
-      "frontend:5173",
-      "batisse:9001"
-    ]
+    "backend_pytest": "372 passed, 8 skipped, 0 failed",
+    "backend_websocket_tests": "BLOCKED - Starlette TestClient nested websocket_connect deadlock",
+    "frontend_vitest": "296 passed, 43 files",
+    "typecheck": "passed",
+    "production_build": "passed",
+    "playwright_full_last_run": "118 passed, 2 failed, 12 skipped, 20 did not run (152 total)"
   },
   "tasks": [
-    {
-      "id": "TASK-001",
-      "feature": "Workstream G / backend test infrastructure",
-      "title": "Fix full pytest deadlock in presence WebSocket tests",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/tests/test_home_visit_access.py",
-        "ar-vr/tests/test_presence.py"
-      ],
-      "implementation": "Use one context-managed TestClient per test so nested WebSockets share a single event loop, matching uvicorn. Corrected an outdated /api/collections guard payload.",
-      "tests": "Full backend regression",
-      "result": "Full backend suite: 383 passed, 8 skipped in 42.12s",
-      "known_limitations": "Presence hub is an in-process singleton; horizontal scale needs a shared broker."
-    },
-    {
-      "id": "TASK-002",
-      "feature": "Workstream G shared activities",
-      "title": "Server-authoritative shared activities with UI, persistence and browser proof",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/backend/app/presence.py",
-        "ar-vr/backend/app/main.py",
-        "ar-vr/frontend/src/lib/presence.ts",
-        "ar-vr/frontend/src/hooks/usePresence.ts",
-        "ar-vr/frontend/src/components/MallChat.tsx",
-        "ar-vr/frontend/src/pages/BatissePage.tsx",
-        "ar-vr/frontend/src/lib/presence.test.ts",
-        "ar-vr/tests/test_presence.py",
-        "ar-vr/frontend/tests/e2e/presence.spec.ts",
-        "ar-vr/frontend/tests/e2e/shared-activity-ui.spec.ts"
-      ],
-      "implementation": "Server owns activity kind/scope/proximity/membership/lifecycle (lobby/active/complete), TTL, disconnect cleanup and per-participant completion records. WebSocket protocol plus GET /api/social/activities/recent. Frontend hook and mall/home UI.",
-      "tests": [
-        "tests/test_presence.py (12 passed)",
-        "src/lib/presence.test.ts (activity cases pass)",
-        "tests/e2e/presence.spec.ts shared activity transport",
-        "tests/e2e/shared-activity-ui.spec.ts two-user UI journey"
-      ],
-      "result": "All pass; browser 5/5 combined",
-      "known_limitations": "Activities are ephemeral in-memory mini-interactions; only completion records persist. No shared editing. Single-process hub."
-    },
-    {
-      "id": "TASK-003",
-      "feature": "Workstream G home visits and revocation",
-      "title": "Two-user browser proof: invited visit, host home rendering, mutation guard, revocation",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/frontend/tests/e2e/home-visit.spec.ts"
-      ],
-      "implementation": "No core change; added a real two-account Playwright journey through the Social UI and guarded REST/WS endpoints.",
-      "tests": [
-        "tests/e2e/home-visit.spec.ts"
-      ],
-      "result": "Passed in 9.4s; combined social browser run 5/5 in 29.9s",
-      "known_limitations": "Revocation is enforced on next request/message and by closing the home presence socket; the visitor UI does not auto-navigate home."
-    },
-    {
-      "id": "TASK-004",
-      "feature": "Frontend presence system",
-      "title": "Fix presence.ts bugs: undefined list(), stale displayName, array reference inequality",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/frontend/src/lib/presence.ts"
-      ],
-      "implementation": "Replaced all list(players as any) with [...players] or players. Added displayName: player.displayName to merge path. Return players (same reference) when nothing changed. Added 'reconnect' to PresenceMessage type union.",
-      "tests": "src/lib/presence.test.ts (15 passed), full frontend vitest (295 passed)",
-      "result": "All pass",
-      "known_limitations": "None"
-    },
-    {
-      "id": "TASK-005",
-      "feature": "Frontend type safety and build",
-      "title": "Repair TypeScript errors and production build",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/frontend/src/lib/npcs.ts",
-        "ar-vr/frontend/src/components/MallChat.tsx",
-        "ar-vr/frontend/src/lib/social.ts",
-        "ar-vr/frontend/src/hooks/usePresence.ts",
-        "ar-vr/frontend/src/lib/vehicleModel.ts"
-      ],
-      "implementation": "Added NpcNavigationSnapshot interface with locationId/destinationId. Fixed ShopTask typo. Fixed shop_hours type from string to ShopHours. Renamed dialogue_history to history. Added missing activity labels to MallChat.tsx. Added is_online?: boolean to SocialProfile. Added normalizePresencePlayer import to usePresence.ts. Changed SUV/motorcycle return types to nullable.",
-      "tests": "tsc --noEmit (0 errors), npm run build (passed)",
-      "result": "TypeScript passed, build passed",
-      "known_limitations": "None"
-    },
-    {
-      "id": "TASK-006",
-      "feature": "Backend presence hub",
-      "title": "Fix activities_in_scope defined as nested function inside broadcast()",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/backend/app/presence.py"
-      ],
-      "implementation": "Moved activities_in_scope, snapshot, is_online, and online_user_ids out of PresenceHub.broadcast() and into the PresenceHub class body with proper self parameter binding. Previously these were local functions inside broadcast() that could not be called from the WebSocket handler (AttributeError: 'PresenceHub' object has no attribute 'activities_in_scope').",
-      "tests": "Single WebSocket connection verified \u2014 welcome message received, ping/pong works.",
-      "result": "All presence hub methods callable from gateway handler.",
-      "known_limitations": "None"
-    },
-    {
-      "id": "TASK-007",
-      "feature": "Backend presence hub lock",
-      "title": "Fix _CrossThreadLock blocking acquire freezing the event loop",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/backend/app/presence.py"
-      ],
-      "implementation": "Changed __aenter__ to use non-blocking acquire(blocking=False) with await asyncio.sleep(0) yield-and-retry, so the holding task can run and release the lock without freezing the asyncio event loop.",
-      "tests": "Single WebSocket connections work; presence hub methods are callable from the gateway handler.",
-      "result": "Lock no longer freezes event loop when contended.",
-      "known_limitations": "None"
-    },
-    {
-      "id": "TASK-008",
-      "feature": "Vehicle models",
-      "title": "Implement SUV and Motorcycle 3D models",
-      "status": "VERIFIED",
-      "files_modified": [
-        "ar-vr/frontend/src/lib/vehicleModel.ts"
-      ],
-      "implementation": "Implemented full 3D procedural models for both SUV (boxy body, higher ride height, larger wheels, roof rails, 4 wheels with steering pivots) and Motorcycle (frame, seat, fuel tank, engine, exhaust, handlebars, 2 wheels, headlight). Both implement the full SuvModel/MotorcycleModel interface with update() and dispose() methods matching the existing CarModel pattern.",
-      "tests": "TypeScript 0 errors, build passed.",
-      "result": "Models ready for use in ThreeViewer.",
-      "known_limitations": "Not yet integrated into ThreeViewer vehicle selection UI."
-    }
+    { "id": "TASK-201", "title": "BATISSE upload 500 (Wall.material)", "status": "VERIFIED", "files": ["batisse/backend/app/geometry/schema.py"], "evidence": "upload returns 3 rooms" },
+    { "id": "TASK-202", "title": "/api/identity/progress 500 (missing migration columns)", "status": "VERIFIED", "files": ["ar-vr/backend/app/database.py"], "evidence": "endpoint 200; gamification journey passes" },
+    { "id": "TASK-203", "title": "Email leak via public username", "status": "VERIFIED", "files": ["ar-vr/backend/app/auth.py", "ar-vr/backend/app/database.py"], "evidence": "public profile has no email; legacy usernames redacted" },
+    { "id": "TASK-204", "title": "Presence hub WebSocket bugs (nested methods, blocking lock)", "status": "VERIFIED", "files": ["ar-vr/backend/app/presence.py", "ar-vr/backend/app/main.py"], "evidence": "socket flows verified against uvicorn" },
+    { "id": "TASK-205", "title": "Luna HUD intercepts prompt clicks", "status": "VERIFIED", "files": ["ar-vr/frontend/src/components/LunaHUD.tsx", "ar-vr/frontend/src/pages/BatissePage.tsx"], "evidence": "interaction-systems test 8 passes" },
+    { "id": "TASK-206", "title": "Luna canonical command tokens", "status": "VERIFIED", "files": ["ar-vr/frontend/src/lib/lunaCommands.ts", "ar-vr/frontend/src/lib/lunaCommands.test.ts"], "evidence": "12/12 luna-chat, 6 unit tests" },
+    { "id": "TASK-207", "title": "Server-side BATISSE GLB export", "status": "VERIFIED", "files": ["ar-vr/backend/app/home_glb_export.py", "ar-vr/backend/app/main.py", "ar-vr/tests/test_home_glb_export.py"], "evidence": "6 backend tests incl. trimesh round-trip" },
+    { "id": "TASK-208", "title": "Two-user multiplayer browser journey", "status": "VERIFIED", "files": ["ar-vr/frontend/tests/e2e/multiplayer.spec.ts"], "evidence": "5/5 Playwright tests" },
+    { "id": "TASK-209", "title": "Wardrobe-hangers mesh-failure test update", "status": "VERIFIED", "files": ["ar-vr/frontend/tests/e2e/wardrobe-hangers.spec.ts"], "evidence": "re-verified passed (7.6s)" },
+    { "id": "TASK-210", "title": "Full Playwright suite", "status": "PARTIAL", "files": [], "evidence": "118/152 passed; interaction-systems:13 remains" }
   ],
-  "remaining_work": [
-    "Fix backend WebSocket test deadlock (documented as Starlette TestClient limitation \u2014 not an ORVYNE code bug; single connections work).",
-    "Run the complete Playwright suite and record every result.",
-    "Expand browser purchase coverage to the remaining goods shops.",
-    "Add a home-visit shared-activity browser journey.",
-    "Measure and budget FPS/memory; add LOD/shadow tuning.",
-    "Multi-process/PostgreSQL load testing for wallet and presence.",
-    "Close remaining PARTIAL workstreams: TryOn (image-based), VELARIS deferred ML, shop coverage."
+  "remaining_blockers": [
+    "WebSocket pytest deadlock (Starlette TestClient)",
+    "interaction-systems.spec.ts:13 WYA station prompt in stateful serial test",
+    "Full WYA browser wardrobe journey not green",
+    "TryOn is not cloth simulation",
+    "VELARIS trained ML models deferred",
+    "Performance/LOD unmeasured",
+    "PresenceHub single-process"
   ],
   "commands": [
+    "cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py",
     "cd ar-vr/frontend && npx vitest run",
     "cd ar-vr/frontend && npx tsc --noEmit",
     "cd ar-vr/frontend && npm run build",
-    "cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py",
-    "cd ar-vr && python3 scripts/dev_services.py start --services gateway,frontend",
-    "cd ar-vr && python3 scripts/dev_services.py start --services batisse"
-  ],
-  "next_task": "Fix backend WebSocket test deadlock (documented as Starlette TestClient limitation), then run the full Playwright suite to discover any remaining browser regressions."
+    "cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2"
+  ]
 }

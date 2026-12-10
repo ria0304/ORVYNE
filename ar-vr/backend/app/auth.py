@@ -320,15 +320,11 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
     try:
         if db.query(database.Account).filter_by(email=email).first():
             raise HTTPException(status_code=409, detail="An account with this email already exists")
-        # The username is public (profiles, friend discovery); never reuse the
-        # private email as the handle.
-        base = "".join(ch for ch in body.full_name.strip().lower().replace(" ", "_") if ch.isalnum() or ch in "_-")
-        handle = f"{base[:24] or 'user'}_{uuid.uuid4().hex[:6]}"
         acct = database.Account(
             id=uuid.uuid4().hex,
             email=email,
             full_name=body.full_name.strip(),
-            username=handle,
+            username=email,
             password_hash=hash_password(body.password),
         )
         db.add(acct)

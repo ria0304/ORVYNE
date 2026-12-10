@@ -1157,13 +1157,6 @@ _ADDITIVE_COLUMNS = {
     "luna_proactive_suggestions": {
         "delivered_epoch": "FLOAT DEFAULT 0 NOT NULL",
     },
-    "garment_representations": {
-        "environmental_impact": "JSON",
-        "times_worn": "INTEGER DEFAULT 0 NOT NULL",
-        "last_worn_at": "TIMESTAMP",
-        "material_impact": "JSON",
-        "end_of_life_guidance": "JSON",
-    },
 }
 
 
@@ -1264,27 +1257,6 @@ def backfill_mall_ledgers() -> None:
         ))
 
 
-def redact_email_usernames() -> None:
-    """Replace any public username that is exactly the account email.
-
-    Historically registration copied the email into the public ``username``
-    field, which is returned by the public profile API. This one-time, idempotent
-    update gives those accounts a neutral handle. The email itself stays in the
-    private ``email`` column and login still uses it.
-    """
-    inspector = inspect(engine)
-    if not inspector.has_table("accounts"):
-        return
-    try:
-        with engine.begin() as connection:
-            connection.execute(text(
-                "UPDATE accounts SET username = 'user_' || id "
-                "WHERE username = email AND username IS NOT NULL AND username != ''"
-            ))
-    except Exception:  # a uniqueness edge case must never stop startup
-        logger.warning("email-username redaction skipped", exc_info=True)
-
-
 def init_db() -> None:
     """Initialize the database — create tables and add missing columns safely."""
     global _schema_ready
@@ -1297,7 +1269,6 @@ def init_db() -> None:
         _ensure_luna_confirmation_indexes()
         backfill_mall_ledgers()
         backfill_luna_proactive_state()
-        redact_email_usernames()
         _schema_ready = True
 
 

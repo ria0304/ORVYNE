@@ -309,9 +309,8 @@ test.describe('complete look save and restore', () => {
     await card.getByRole('button', { name: 'White Tee' }).click()
     await card.getByRole('button', { name: 'Classify fabric (WYA)' }).click()
     await expect(page.getByLabel('Fabric classification')).toContainText('cotton')
-    // The stand-in TryOn photo preview is retired (STAND_IN_PREVIEW_ENABLED=false);
-    // garments are fitted on the saved 3D avatar instead.
-    await expect(card.getByRole('button', { name: 'Try on (TryOn)' })).toHaveCount(0)
+    await card.getByRole('button', { name: 'Try on (TryOn)' }).click()
+    await expect(page.getByRole('img', { name: 'Try-on result' })).toBeVisible()
     await card.getByRole('button', { name: 'Generate jewellery (VELARIS)' }).click()
 
     const saved = page.getByRole('region', { name: 'Saved looks' })
@@ -321,11 +320,12 @@ test.describe('complete look save and restore', () => {
     const look = saved.getByRole('group', { name: 'Saved look Full look' })
     await expect(look).toBeVisible()
     await expect(look).toContainText('Fabric: cotton')
+    await expect(look).toContainText('TryOn preview')
     await expect(look).toContainText('Jewellery: ring · diamond')
     expect(meshBodies.at(-1)).toMatchObject({ jewelry_type: 'ring', gemstone: 'diamond' })
     expect(meshBodies.at(-1)).not.toHaveProperty('mesh_url')
     expect(savedBody?.items?.map((item: any) => item.kind)).toEqual([
-      'wya_garment', 'fabric_scan', 'velaris_design',
+      'wya_garment', 'fabric_scan', 'tryon_preview', 'velaris_design',
     ])
     expect(JSON.stringify(savedBody)).not.toContain('data:model/')
     await context.close()

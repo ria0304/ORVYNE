@@ -206,13 +206,14 @@ test('removal is refused when every inventory slot is full', async () => {
 test('Esc pauses: movement stops, settings work, Resume continues', async () => {
   await page.keyboard.press('F3')
   const coords = page.getByRole('status', { name: 'Coordinates' })
-  const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
   await page.keyboard.press('Escape')
   const paused = page.getByRole('dialog', { name: 'Paused' })
   await expect(paused).toBeVisible()
   await expect(page.getByRole('button', { name: 'Luna follow' })).toHaveCount(0)
 
+  const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
   await page.keyboard.press('Digit3')
+  await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
   await page.keyboard.press('KeyM')
   await expect(page.getByRole('region', { name: 'Minimap' })).toBeVisible()
   await page.keyboard.press('F3')
@@ -230,8 +231,6 @@ test('Esc pauses: movement stops, settings work, Resume continues', async () => 
   await paused.getByRole('button', { name: 'Resume' }).click()
   await expect(paused).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Luna follow' })).toBeVisible()
-  // Digit3 was pressed while paused: the hotbar selection did not change.
-  await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
 
   await page.keyboard.down('KeyW')
   try {

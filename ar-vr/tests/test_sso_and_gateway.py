@@ -284,9 +284,8 @@ def test_batisse_empty_upload_rejected_and_unimplemented_routes_stay_501():
         _, _, r = _register()
         h = _auth(r.json()["access_token"])
         assert client.post("/api/batisse/upload", headers=h, files={"file": ("p.png", b"", "image/png")}).status_code == 422
-        # GLB export is implemented now: no linked home means 404, not 501.
-        assert client.post("/api/batisse/export-glb", headers=h).status_code == 404
-        for method, path in [("post", "/api/batisse/rooms"), ("post", "/api/batisse/rooms/connect")]:
+        for method, path in [("post", "/api/batisse/export-glb"), ("post", "/api/batisse/rooms"),
+                             ("post", "/api/batisse/rooms/connect")]:
             assert getattr(client, method)(path, headers=h).status_code == 501, path
         assert client.post("/api/room/interact/r1/open", headers=h).status_code == 200
 

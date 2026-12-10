@@ -84,7 +84,6 @@ class Wall(BaseModel):
     height: float = Field(gt=0)  # meters
     exterior: bool = False
     color: Optional[str] = None  # hex color override
-    material: Optional[str] = None  # material override (e.g. wallpaper name)
     room_ids: list[str] = Field(default_factory=list)
     source: Provenance = "derived"
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)

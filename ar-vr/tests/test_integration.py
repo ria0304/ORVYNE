@@ -98,9 +98,9 @@ class TestBatisseEndpoints:
         assert response.status_code == 404  # no home uploaded yet
 
     def test_batisse_export_glb_requires_id(self):
-        """BATISSE GLB export is implemented; without a home it reports 404."""
+        """BATISSE GLB export endpoint requires project ID."""
         response = auth_client.post("/api/batisse/export-glb")
-        assert response.status_code == 404  # no BATISSE home linked to this user yet
+        assert response.status_code == 501  # BATISSE has no server-side GLB export
 
 
 # ── WYA endpoints ────────────────────────────────────────────────────────────

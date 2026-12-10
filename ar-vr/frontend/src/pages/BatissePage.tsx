@@ -3465,7 +3465,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           luna={lunaState}
           feedback={lunaFeedback}
           busy={lunaBusy}
-          inert={hud.panel === 'luna'}
           onCommand={cmd => void handleLunaCommand(cmd)}
           activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
           onOpenSocial={() => hud.togglePanel('social')}

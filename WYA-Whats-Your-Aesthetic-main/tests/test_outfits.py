@@ -84,6 +84,22 @@ class TestOutfitCRUD:
         }, headers=auth_headers)
         assert res.status_code == 200
 
+    def test_daily_drop_round_trips_item_ids_and_flag(self, client, auth_headers):
+        """A Daily Drop saved with item_ids/is_daily comes back with them."""
+        res = client.post("/api/outfits", json={
+            "name": "Daily Drop",
+            "vibe": "fresh",
+            "item_ids": ["test-item-001"],
+            "is_daily": True,
+        }, headers=auth_headers)
+        assert res.status_code == 200
+        outfit_id = res.json()["id"]
+        outfits = client.get("/api/outfits", headers=auth_headers).json()
+        created = next(o for o in outfits if o["id"] == outfit_id)
+        assert created["is_daily"] is True
+        assert created["is_manual"] is False
+        assert created["item_ids"] == ["test-item-001"]
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # AI ENDPOINT RATE LIMITING

@@ -56,7 +56,11 @@ async def save_outfit(data: OutfitCreate, user: UserProfile = Depends(get_curren
             (user.user_id, *data.item_ids),
         ).fetchall()
         by_id = {row["item_id"]: dict(row) for row in rows}
-        items = [by_id[i] for i in data.item_ids if i in by_id]
+        # Keep ids even if the wardrobe row is gone, so nothing is silently dropped.
+        items = [
+            by_id.get(i) or {"item_id": i, "name": "", "category": "", "color": "", "image_url": None}
+            for i in data.item_ids
+        ]
     if not items and data.image_urls:
         items = [
             {"item_id": f"manual-{index}", "name": "Manual item", "category": "", "color": "", "image_url": url}

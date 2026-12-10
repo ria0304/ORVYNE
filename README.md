@@ -323,37 +323,12 @@ npm run build
 
 Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 
-<<<<<<< Updated upstream
 ```bash
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
-=======
-The final clean regression was run after the latest integration-hardening pass. Earlier milestone tables below remain historical and are not results for the current tree.
 
-The current tree also includes gateway request correlation IDs, a strict database health probe, private asset cache headers, bounded WYA token expiry fallback, strict TryOn upload/static-path validation with a gateway retry path for rejected URLs, WebGL and context-loss fallbacks, season/wind/time-driven lighting and rain, a stable animated avatar, room-safe hourly NPCs with private conversation history, in-world inhabitant picking and disabled-NPC refusal, occlusion-aware picking with single-kind selection, floor-scoped portal holes, UI/pause-aware movement, shadow-map disposal, an initial bundle that no longer preloads `three`, the N23 resource collection/crafting/progression loop with hardened server-authoritative validation, per-user persistent avatar clothing and jewellery, explicit mock/live Luna chat with source-labelled transcript and bounded structured context, lazy VELARIS ML readiness reporting, and honest BATISSE OCR availability fields.
-
-| Check | Result |
-|---|---|
-| Gateway pytest suite | 225 passed, 8 skipped, 5 warnings |
-| WYA pytest suite | 68 passed |
-| Standalone Luna pytest suite | 12 passed |
-| TryOn backend pytest suite | 129 passed |
-| BATISSE backend pytest suite | 48 passed, 1 skipped |
-| BATISSE frontend typecheck/unit/build | passed; 8 unit tests |
-| Frontend TypeScript check | passed |
-| Frontend unit tests (`npm test`) | 101 passed (20 files) |
-| Frontend production build | passed; large `three` chunk warning remains, but the initial HTML no longer preloads it |
-| Full Playwright suite | 125 tests, 123 passed, 2 skipped because downstream services were temporarily unavailable; clean final run used `--workers=2` in `14.2m` |
-| Targeted Playwright suites | world overview/NPC journey `1 passed`; doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed-response case `1 passed` in isolation |
-| Targeted gateway regressions | world personalisation `5 passed`; full gateway suite `225 passed` |
-| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
-| VELARIS smoke/health | `4 passed`; managed start became healthy with all four `ml_status` values `deferred` |
-| CI workflow | *disabled locally* |
-
-A serial no-retry full Playwright run recorded one 90-second VELARIS navigation timeout; that case passed in isolation and in the clean final full run with one retry. No assertion or test case was weakened. WYA-dependent checks skip or report an honest failure when WYA is not linked or reachable. Gateway-stubbed station tests prove frontend routing, state and error handling; they do not prove live WYA, TryOn or VELARIS generation.
-
-Optional live probes run only with `ORVYNE_LIVE_SMOKE=1`. Credential-dependent tests skip unless the relevant `ORVYNE_LIVE_WYA_EMAIL`, `ORVYNE_LIVE_WYA_PASSWORD`, `ORVYNE_LIVE_TRYON_USER_ID`, `ORVYNE_LIVE_TRYON_GARMENT_URL`, `ORVYNE_LIVE_VELARIS_PROMPT`, `ORVYNE_LIVE_GATEWAY_EMAIL` and `ORVYNE_LIVE_GATEWAY_PASSWORD` values are provided. A skipped live test is never counted as live verification. With `ORVYNE_LIVE_SMOKE=1` and no credentials in this environment, the optional suite reported `1 passed, 7 skipped`; the passing check was BATISSE health reachability, not live generation.
->>>>>>> Stashed changes
+Current verified test results, gaps and known limitations are recorded in
+[`ar-vr/reports/ORVYNE_IMPLEMENTATION_STATUS.md`](ar-vr/reports/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 ---
 
@@ -404,11 +379,6 @@ Planned CD work:
 3. Extend CI to BATISSE, WYA, TryOn, and VELARIS test suites with per-project path filters.
 4. Staging deploy on merge, production deploy on tagged release, with required approval.
 5. Pin secrets (`INTEGRATION_JWT_SECRET`, DB credentials) in GitHub Environments; never in the repo.
-=======
-- **Status:** IN PROGRESS. The integrated home, wardrobe, fitting room, jewellery and Luna journeys work. The open items are listed under [Known limitations](#known-limitations).
-- **Last full regression:** gateway 323 passed, 8 skipped; frontend 215 unit tests passed; Playwright 123 of 125 passed, 2 skipped (downstream services available).
-- **Next gate:** all five skipped tests running with WYA live, and CI re-enabled, before the tree is called ready.
->>>>>>> Stashed changes
 
 ---
 

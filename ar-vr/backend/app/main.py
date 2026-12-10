@@ -42,6 +42,7 @@ from . import crafting_service
 from . import commission_service
 from . import harmony_service
 from . import luna_service
+from . import luna_companion
 from . import luna_context
 from . import luna_memory
 from . import luna_intent
@@ -80,6 +81,7 @@ from .schemas import (
     CreditAdjustmentBody,
     DailyEarnBody,
     LunaExpression,
+    LunaCompanionUpdate,
     LunaStateUpdate,
     MemoryCreateBody,
     MemoryUpdateBody,

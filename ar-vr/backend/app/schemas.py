@@ -124,6 +124,39 @@ class LunaStateUpdate(BaseModel):
     speech_text: Optional[str] = Field(default=None, max_length=500)
 
 
+LunaCompanionTheme = Literal["companion", "aurora", "ember", "mint", "midnight"]
+LunaCompanionAccessory = Literal["none", "antenna", "visor", "halo"]
+_HEX_COLOR_PATTERN = r"^#[0-9a-fA-F]{6}$"
+
+
+class LunaCompanionUpdate(BaseModel):
+    """Cosmetic update to the authenticated user's single Luna.
+
+    Unknown fields are rejected so a client cannot smuggle owner or timestamp
+    changes through the update body.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, min_length=1, max_length=40)
+    shell_color: Optional[str] = Field(default=None, pattern=_HEX_COLOR_PATTERN)
+    eye_color: Optional[str] = Field(default=None, pattern=_HEX_COLOR_PATTERN)
+    accent_color: Optional[str] = Field(default=None, pattern=_HEX_COLOR_PATTERN)
+    theme: Optional[LunaCompanionTheme] = None
+    accessory: Optional[LunaCompanionAccessory] = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        cleaned = " ".join(value.split())
+        if not cleaned:
+            raise ValueError("name must contain at least one visible character")
+        return cleaned
+
+
+
 # ── Luna context / memory / proactive / tool schemas ───────────────────
 
 class LunaChatBody(BaseModel):

@@ -211,6 +211,30 @@ class LunaState(BaseModelMixin, Base):
     __table_args__ = ()
 
 
+class LunaCompanion(BaseModelMixin, Base):
+    """One persistent Luna robot identity per ORVYNE user.
+
+    This is Luna's *identity* (name and cosmetic configuration), separate from
+    ``LunaState`` (transient behaviour such as following, expression, battery).
+    The unique index on ``user_id`` guarantees a user can never be provisioned
+    a second companion, even under concurrent first requests.
+    """
+
+    __tablename__ = "luna_companions"
+
+    user_id = Column(String(64), nullable=False)
+    name = Column(String(40), nullable=False, default="Luna")
+    shell_color = Column(String(7), nullable=False, default="#4a3d67")
+    eye_color = Column(String(7), nullable=False, default="#00ffcc")
+    accent_color = Column(String(7), nullable=False, default="#5d5185")
+    theme = Column(String(24), nullable=False, default="companion")
+    accessory = Column(String(24), nullable=False, default="none")
+
+    __table_args__ = (
+        Index("ux_luna_companion_user", "user_id", unique=True),
+    )
+
+
 class FurnitureSaves(BaseModelMixin, Base):
     """Saved furniture placements per user.
 

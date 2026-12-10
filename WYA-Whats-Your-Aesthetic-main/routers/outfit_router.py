@@ -31,6 +31,10 @@ async def get_outfits(user: UserProfile = Depends(get_current_user)):
         result.append({
             "id": outfit['outfit_id'], "name": outfit['name'],
             "vibe": outfit['vibe'], "items": items,
+            "item_ids": [str(it.get("item_id")) for it in items if isinstance(it, dict) and it.get("item_id")],
+            "is_daily": bool(outfit['is_daily']),
+            "is_manual": not bool(outfit['is_daily']),
+            "worn_at": outfit['last_worn'],
             "created_date": outfit['created_date'],
             "worn_count": outfit['worn_count'], "last_worn": outfit['last_worn']
         })
@@ -42,12 +46,28 @@ async def save_outfit(data: OutfitCreate, user: UserProfile = Depends(get_curren
     outfit_id = str(uuid.uuid4())
     conn = get_db()
     now = datetime.utcnow().isoformat()
+    items = [item.dict() for item in data.items]
+    # The client may send only wardrobe ids (Daily Drop) or raw images
+    # (manual outfits); resolve them so the outfit round-trips.
+    if not items and data.item_ids:
+        placeholders = ",".join("?" for _ in data.item_ids)
+        rows = conn.execute(
+            f"SELECT item_id, name, category, color, image_url FROM wardrobe_items WHERE user_id = ? AND item_id IN ({placeholders})",
+            (user.user_id, *data.item_ids),
+        ).fetchall()
+        by_id = {row["item_id"]: dict(row) for row in rows}
+        items = [by_id[i] for i in data.item_ids if i in by_id]
+    if not items and data.image_urls:
+        items = [
+            {"item_id": f"manual-{index}", "name": "Manual item", "category": "", "color": "", "image_url": url}
+            for index, url in enumerate(data.image_urls)
+        ]
     conn.execute(
         """INSERT INTO saved_outfits
-           (outfit_id, user_id, name, vibe, items_json, created_date)
-           VALUES (?,?,?,?,?,?)""",
+           (outfit_id, user_id, name, vibe, items_json, is_daily, created_date)
+           VALUES (?,?,?,?,?,?,?)""",
         (outfit_id, user.user_id, data.name, data.vibe,
-         json.dumps([item.dict() for item in data.items]),
+         json.dumps(items), 1 if data.is_daily else 0,
          data.created_date or now)
     )
     conn.commit()

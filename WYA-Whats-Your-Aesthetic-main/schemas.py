@@ -88,6 +88,10 @@ class OutfitCreate(BaseModel):
     name: str
     vibe: Optional[str] = ""
     items: List[OutfitItem] = []
+    item_ids: Optional[List[str]] = []
+    image_urls: Optional[List[str]] = []
+    is_daily: Optional[bool] = False
+    is_manual: Optional[bool] = False
     created_date: Optional[str] = None
 
 

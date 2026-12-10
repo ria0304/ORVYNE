@@ -228,7 +228,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id", "X-Visit-Host-Id"],
     expose_headers=["X-Request-Id"],
     max_age=3600,
 )
@@ -732,9 +732,9 @@ async def batisse_get_geometry_default(request: Request, auth_user_id: str = Dep
 
 
 @app.get("/api/home/batisse-geometry/{host_user_id}", tags=["home"], summary="View a host's BATISSE geometry if allowed")
-async def home_batisse_geometry_for_host(host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+async def home_batisse_geometry_for_host(request: Request, host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     if host_user_id == auth_user_id:
-        return await batisse_get_geometry_default(auth_user_id)
+        return await batisse_get_geometry_default(request, auth_user_id)
     db = database.get_db_session()
     try:
         if _is_blocked(db, auth_user_id, host_user_id) or _is_blocked(db, host_user_id, auth_user_id):
@@ -1087,7 +1087,17 @@ def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
     friends_count = db.query(database.Friendship).filter(
         (database.Friendship.user_a_id == user_id) | (database.Friendship.user_b_id == user_id)
     ).count()
-    display_name = (prof.display_name if prof and prof.display_name else "") or (acc.full_name or "") or (acc.username or acc.email)
+    # The email is private: never let it surface as a public handle or display name,
+    # even for legacy rows that stored it in ``username``.
+    email = (acc.email or "").strip().lower()
+    raw_username = (acc.username or "").strip()
+    public_username = "" if (not raw_username or "@" in raw_username or raw_username.lower() == email) else raw_username
+    display_name = (
+        (prof.display_name if prof and prof.display_name else "")
+        or (acc.full_name or "")
+        or public_username
+        or f"Resident {str(acc.id)[:6]}"
+    )
     online_visible = bool(prof.is_online_visible) if prof else True
     try:
         is_online = bool(presence.get_presence_hub().is_online(user_id)) if online_visible else False
@@ -1095,7 +1105,7 @@ def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
         is_online = False
     return {
         "user_id": acc.id,
-        "username": acc.username or "",
+        "username": public_username,
         "display_name": display_name,
         "email": None,  # never expose email publicly
         "bio": (prof.bio if prof else "") or "",
@@ -1449,7 +1459,7 @@ def social_list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[s
                 friends.append(pub)
         return {"friends": friends}
     finally:
-        db.close
+        db.close()
 
 
 @app.get("/api/social/suggestions", tags=["social"], summary="Get friend suggestions for the current user")
@@ -1501,7 +1511,7 @@ def social_list_suggestions(limit: int = Query(default=10, ge=1, le=50), auth_us
 
         return {"suggestions": suggestions}
     finally:
-        db.close
+        db.close()
 
 
 @app.post("/api/social/friends/request", tags=["social"], summary="Send a friend request (compat)")
@@ -2210,38 +2220,13 @@ def economy_list_trades(auth_user_id: str = Depends(get_current_user)) -> Dict[s
 def economy_accept_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id, receiver_id=auth_user_id, status="pending").first()
-        if not trade:
-            raise HTTPException(status_code=404, detail="Trade not found")
-        sender_id = trade.sender_id
-        receiver_id = trade.receiver_id
-        # Credits: sender pays offer_credits to receiver, receiver pays request_credits to sender
-        if trade.offer_credits > 0:
-            mall.transfer_credits(db, sender_id=sender_id, receiver_id=receiver_id, amount=int(trade.offer_credits), kind="trade_credit", description=f"Trade {trade.trade_id} offer credits", idempotency_key=f"trade:{trade.trade_id}:offer_credits", details={"trade_id": trade.trade_id})
-        if trade.request_credits > 0:
-            mall.transfer_credits(db, sender_id=receiver_id, receiver_id=sender_id, amount=int(trade.request_credits), kind="trade_credit", description=f"Trade {trade.trade_id} request credits", idempotency_key=f"trade:{trade.trade_id}:request_credits", details={"trade_id": trade.trade_id})
-        # Items: exchange ownership
-        for it in (trade.offer_items or []):
-            pid = str((it or {}).get("product_id") or ""); qty = int((it or {}).get("qty") or 1)
-            if pid:
-                mall.transfer_owned_item(db, sender_id=sender_id, receiver_id=receiver_id, product_id=pid, qty=max(1, min(99, qty)))
-        for it in (trade.request_items or []):
-            pid = str((it or {}).get("product_id") or ""); qty = int((it or {}).get("qty") or 1)
-            if pid:
-                mall.transfer_owned_item(db, sender_id=receiver_id, receiver_id=sender_id, product_id=pid, qty=max(1, min(99, qty)))
-        db2 = database.get_db_session()
-        try:
-            tr = db2.query(database.TradeOffer).filter_by(trade_id=body.trade_id).first()
-            if tr:
-                tr.status = "accepted"
-                tr.updated_at = datetime.now(timezone.utc)
-            _create_notification(db2, sender_id, "trade_accepted", "Trade accepted", "", {"trade_id": body.trade_id})
-            db2.commit()
-        finally:
-            db2.close()
-        return {"success": True, "trade_id": body.trade_id, "status": "accepted"}
-    except HTTPException:
-        raise
+        result = mall.execute_trade(db, trade_id=body.trade_id, receiver_id=auth_user_id)
+        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id).first()
+        if trade is not None:
+            _create_notification(db, trade.sender_id, "trade_accepted", "Trade accepted", "", {"trade_id": body.trade_id})
+            db.commit()
+        return {"success": True, "trade_id": body.trade_id, "status": "accepted",
+                "sender_wallet": result["sender_wallet"], "receiver_wallet": result["receiver_wallet"]}
     except mall.MallError as e:
         _raise_mall_error(e)
     finally:
@@ -2280,15 +2265,17 @@ def economy_cancel_trade(body: TradeActionBody, auth_user_id: str = Depends(get_
 def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
+        # The idempotency key is derived server-side: a client-supplied key would
+        # let the same reward be claimed repeatedly under fresh keys.
         today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        key = body.idempotency_key or f"daily:{auth_user_id}:{today}"
+        key = f"daily:{auth_user_id}:{today}"
         amount = 25
         result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_daily", description="Daily visit reward", idempotency_key=key, details={"date": today})
         return {"success": True, "amount": amount, "date": today, **result}
     except mall.MallError as e:
         _raise_mall_error(e)
     finally:
-        db.close
+        db.close()
 
 
 @app.post("/api/economy/weekly-claim", tags=["economy"], summary="Claim a weekly social credit reward")
@@ -2296,14 +2283,14 @@ def economy_weekly_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_cu
     db = database.get_db_session()
     try:
         this_week = datetime.now(timezone.utc).strftime("%Y-%W")
-        key = body.idempotency_key or f"weekly:{auth_user_id}:{this_week}"
+        key = f"weekly:{auth_user_id}:{this_week}"
         amount = 100
         result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_weekly", description="Weekly visit reward", idempotency_key=key, details={"week": this_week})
         return {"success": True, "amount": amount, "week": this_week, **result}
     except mall.MallError as e:
         _raise_mall_error(e)
     finally:
-        db.close
+        db.close()
 
 
 @app.post("/api/economy/admin/adjust-credits", tags=["economy"], summary="Admin credit adjustment/refund (append-only ledger)")
@@ -2693,18 +2680,74 @@ async def tryon_garment_3d(garment_id: str, auth_user_id: str = Depends(get_curr
 
 # ── VELARIS — Jewellery boutique ──────────────────────────────────────────────
 
+def _persist_design_save(db: Any, user_id: str, design: Dict[str, Any], req: Dict[str, Any]) -> None:
+    """Mirror a generated VELARIS design into the gateway's per-user design saves."""
+    spec = design.get("spec") if isinstance(design.get("spec"), dict) else {}
+    design_id = str(design.get("id") or "").strip()[:255]
+    if not design_id:
+        return
+    row = db.query(database.DesignSaves).filter_by(user_id=user_id, design_id=design_id).first()
+    if row is None:
+        row = database.DesignSaves(user_id=user_id, design_id=design_id, times_generated=0)
+        db.add(row)
+    try:
+        carat = float(spec.get("carat") or req.get("carat") or 0) or None
+    except (TypeError, ValueError):
+        carat = None
+    row.jewelry_type = str(spec.get("type") or req.get("jewelry_type") or "")[:50] or None
+    row.gemstone = str(spec.get("stone") or req.get("gemstone") or "")[:50] or None
+    row.metal = str(spec.get("metal") or req.get("metal") or "")[:50] or None
+    row.shape = str(spec.get("shape") or req.get("shape") or "")[:50] or None
+    row.carat = carat
+    row.times_generated = int(row.times_generated or 0) + 1
+    db.commit()
+
+
 @app.post("/api/jewellery/generate-design", tags=["jewellery"], summary="Generate a jewellery design via VELARIS AI")
 async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     try:
         design = await get_velaris_service().generate_design(req)
         if not isinstance(design, dict) or not design:
             raise HTTPException(status_code=502, detail="VELARIS returned an invalid design response")
+        db = database.get_db_session()
+        try:
+            _persist_design_save(db, auth_user_id, design, req)
+        except Exception as exc:
+            db.rollback()
+            logger.warning("Failed to persist jewellery design save: %s", exc)
+        finally:
+            db.close()
         _record_activity(auth_user_id, "velaris_design_generated", {"source": "velaris"})
         return design
     except HTTPException:
         raise
     except Exception as e:
         raise downstream_error("VELARIS", e)
+
+
+@app.get("/api/jewellery/saved-designs", tags=["jewellery"], summary="List the signed-in user's saved jewellery designs")
+def jewellery_saved_designs(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        rows = (
+            db.query(database.DesignSaves)
+            .filter_by(user_id=auth_user_id)
+            .order_by(database.DesignSaves.generated_at.desc())
+            .limit(100)
+            .all()
+        )
+        return {"designs": [{
+            "design_id": r.design_id,
+            "jewelry_type": r.jewelry_type,
+            "gemstone": r.gemstone,
+            "metal": r.metal,
+            "carat": r.carat,
+            "shape": r.shape,
+            "generated_at": r.generated_at.isoformat() if r.generated_at else None,
+            "times_generated": int(r.times_generated or 0),
+        } for r in rows]}
+    finally:
+        db.close()
 
 
 @app.get("/api/jewellery/designs", tags=["jewellery"], summary="VELARIS design trends")
@@ -2779,7 +2822,9 @@ async def velaris_classify_type(req: dict, auth_user_id: str = Depends(get_curre
     image_desc = req.get("image_description") or req.get("filename") or req.get("name") or ""
     try:
         result = await get_velaris_service().classify_type(req)
-        if isinstance(result, dict) and "error" not in result:
+        # VELARIS answers 200 with available=false when its checkpoint is missing;
+        # that is not a classification and must fall through to the local path.
+        if isinstance(result, dict) and "error" not in result and result.get("available") is not False and result.get("type"):
             _record_activity(auth_user_id, "velaris_classify_type", {"source": "velaris", "type": str(result.get("type", ""))[:40]})
             return result
     except Exception:
@@ -3069,13 +3114,14 @@ async def luna_history(auth_user_id: str = Depends(get_current_user)) -> Dict[st
     if config.LUNA_CHAT_MODE == "mock":
         db = database.get_db_session()
         try:
-            rows = (
+            # Newest 24 turns, returned oldest-first for display.
+            rows = list(reversed(
                 db.query(database.LunaMessage)
                 .filter_by(user_id=auth_user_id)
-                .order_by(database.LunaMessage.id.asc())
+                .order_by(database.LunaMessage.id.desc())
                 .limit(24)
                 .all()
-            )
+            ))
             return {
                 "messages": [
                     {
@@ -3152,11 +3198,23 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
             "memory": payload["memory"],
         }
 
+    hist_db = database.get_db_session()
+    try:
+        hist_rows = (
+            hist_db.query(database.LunaMessage)
+            .filter_by(user_id=auth_user_id)
+            .order_by(database.LunaMessage.id.desc())
+            .limit(12)
+            .all()
+        )
+        history = [{"role": row.role, "content": row.text} for row in reversed(hist_rows)]
+    finally:
+        hist_db.close()
     wya_payload = {
         "message": body.message,
         "intent": resolved_intent,
         "context": _luna_world_context(auth_user_id),
-        "history": [{"role": m["role"], "content": m["content"]} for m in payload["memory"]["memories"]],
+        "history": history,
     }
     if body.zone:
         wya_payload["context"] = {**wya_payload["context"], "zone": body.zone}
@@ -4395,6 +4453,12 @@ def collection_restore(
             if clean and len(clean) <= 120:
                 assignments[clean] = function
 
+        # Keep per-item metadata (framed-memory/mannequin bindings) that the
+        # layout snapshot does not carry instead of resetting it on restore.
+        prior_world_state = {
+            row.furniture_id: row.world_state
+            for row in db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id).all()
+        }
         db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id).delete(synchronize_session=False)
         seen: set[str] = set()
         for item in payload.furniture:
@@ -4411,7 +4475,7 @@ def collection_restore(
                 position_y=item.position_y,
                 position_z=item.position_z,
                 rotation_y=item.rotation_y,
-                world_state={"placed_by_user": True},
+                world_state=prior_world_state.get(fid) or {"placed_by_user": True},
             ))
 
         inventory = db.query(database.InventoryStates).filter_by(user_id=auth_user_id).first()
@@ -5244,13 +5308,13 @@ def commissions_claim(
         db.close()
 
 
-def _vehicle_session_payload(row: Any | None, *, vehicle_id: str = "personal-cruiser") -> Dict[str, Any]:
+def _vehicle_session_payload(row: Any | None, *, vehicle_id: str = "personal-cruiser", user_id: str | None = None) -> Dict[str, Any]:
     if row is None:
-        return {"vehicle_id": vehicle_id, "owner_user_id": None, "driver_user_id": None, "parked": True}
+        return {"vehicle_id": vehicle_id, "owner_user_id": user_id, "driver_user_id": None, "parked": True}
     return {
         "vehicle_id": row.vehicle_id,
-        "owner_user_id": row.owner_user_id,
-        "driver_user_id": row.driver_user_id,
+        "owner_user_id": row.user_id,
+        "driver_user_id": None if row.parked else row.user_id,
         "parked": bool(row.parked),
         "position": row.position or None,
         "yaw": float(row.yaw or 0.0),
@@ -5258,23 +5322,23 @@ def _vehicle_session_payload(row: Any | None, *, vehicle_id: str = "personal-cru
     }
 
 
+def _vehicle_session_for(db: Any, user_id: str, vehicle_id: str) -> Any:
+    row = db.query(database.UserVehicleSessions).filter_by(user_id=user_id, vehicle_id=vehicle_id).first()
+    if row is None:
+        row = database.UserVehicleSessions(user_id=user_id, vehicle_id=vehicle_id, parked=True, position={}, yaw=0.0)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
+
+
 @app.get("/api/vehicles/{vehicle_id}/session", tags=["world"], summary="Get vehicle ownership/driver session")
 def vehicle_session_get(vehicle_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        vid = "personal-cruiser" if vehicle_id != "personal-cruiser" else vehicle_id
-        row = db.query(database.VehicleSessions).filter_by(vehicle_id=vid).first()
-        if row is None:
-            row = database.VehicleSessions(vehicle_id=vid, owner_user_id=auth_user_id, driver_user_id=None, parked=True, position={}, yaw=0.0)
-            db.add(row)
-            db.commit(); db.refresh(row)
-        # personal cruiser is always user-owned
-        if vid == "personal-cruiser" and row.owner_user_id != auth_user_id:
-            row.owner_user_id = auth_user_id
-            row.driver_user_id = None
-            row.parked = True
-            db.commit(); db.refresh(row)
-        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid)}
+        vid = "personal-cruiser"
+        row = _vehicle_session_for(db, auth_user_id, vid)
+        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
     finally:
         db.close()
 
@@ -5284,37 +5348,21 @@ def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id
     db = database.get_db_session()
     try:
         vid = "personal-cruiser"
-        row = db.query(database.VehicleSessions).filter_by(vehicle_id=vid).first()
-        if row is None:
-            row = database.VehicleSessions(vehicle_id=vid, owner_user_id=auth_user_id, driver_user_id=None, parked=True, position={}, yaw=0.0)
-            db.add(row); db.flush()
-        # ownership check for personal cruiser
-        if row.owner_user_id not in (None, auth_user_id):
-            row.owner_user_id = auth_user_id
-            row.driver_user_id = None
-            row.parked = True
-        row.owner_user_id = auth_user_id
+        row = _vehicle_session_for(db, auth_user_id, vid)
         action = body.action
         if action == "enter":
-            if row.driver_user_id and row.driver_user_id != auth_user_id:
-                raise HTTPException(status_code=409, detail="Vehicle is already in use")
-            row.driver_user_id = auth_user_id
             row.parked = False
         elif action in ("exit", "release"):
-            if row.driver_user_id and row.driver_user_id != auth_user_id:
-                raise HTTPException(status_code=403, detail="Only the active driver can release this vehicle")
-            row.driver_user_id = None
             row.parked = True
         elif action == "heartbeat":
-            if row.driver_user_id != auth_user_id:
+            if row.parked:
                 raise HTTPException(status_code=403, detail="Not the active driver")
-            row.parked = False
         if body.position and len(body.position) == 3:
             row.position = [float(body.position[0]), float(body.position[1]), float(body.position[2])]
         if body.yaw is not None:
             row.yaw = float(body.yaw)
         db.commit(); db.refresh(row)
-        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid)}
+        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
     finally:
         db.close()
 

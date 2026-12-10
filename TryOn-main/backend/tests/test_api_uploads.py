@@ -123,3 +123,13 @@ def test_tryon_rejects_blank_garment_url(client, user_headers):
         headers=user_headers,
     )
     assert resp.status_code == 422 or resp.status_code == 400
+
+
+def test_tryon_accepts_same_origin_absolute_garment_url(client, user_headers):
+    """Absolute URLs from our own origin are resolved (missing file -> 404, not 400)."""
+    resp = client.post(
+        "/api/tryon",
+        json={"garmentImageUrl": "http://testserver/static/uploads/does-not-exist.png"},
+        headers=user_headers,
+    )
+    assert resp.status_code == 404

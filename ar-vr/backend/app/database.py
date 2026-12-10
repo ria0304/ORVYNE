@@ -84,6 +84,7 @@ class IntegrationMetadata(BaseModelMixin, Base):
     user_id = Column(String(255), unique=True, index=True, nullable=False)  # Central user identifier
     batisse_project_id = Column(Integer, nullable=True, index=True)  # Linked BATISSE project
     room_assignments = Column(JSON, nullable=True, default=dict)  # room_id → function mapping
+    material_overrides = Column(JSON, nullable=True, default=dict)  # furniture/room material overrides
     __table_args__ = (
         Index("ix_metadata_user_id", "user_id"),
     )
@@ -368,7 +369,7 @@ class WorldStates(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 class VehicleSessions(Base):
-    """Active driver/ownership session for a world vehicle."""
+    """Legacy global vehicle session table (superseded by UserVehicleSessions)."""
 
     __tablename__ = "vehicle_sessions"
 
@@ -380,6 +381,24 @@ class VehicleSessions(Base):
     position = Column(JSON, nullable=False, default=dict)
     yaw = Column(Float, nullable=False, default=0.0)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class UserVehicleSessions(Base):
+    """Per-user vehicle session: each user owns their own instance of a vehicle."""
+
+    __tablename__ = "user_vehicle_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    vehicle_id = Column(String(64), nullable=False, index=True)
+    parked = Column(Boolean, nullable=False, default=True)
+    position = Column(JSON, nullable=False, default=dict)
+    yaw = Column(Float, nullable=False, default=0.0)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "vehicle_id", name="ux_user_vehicle_session"),
+    )
 
 
 class DesignCollections(Base):
@@ -455,7 +474,7 @@ class Account(Base):
     password_hash = Column(String(512), nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
-    is_active = Column(Boolean, nullable=False, default=True, server_default=text("1"))
+    is_active = Column(Boolean, nullable=False, default=True, server_default=text("true"))
     token_version = Column(Integer, nullable=False, default=0, server_default=text("0"))
 
 
@@ -1137,7 +1156,7 @@ _ADDITIVE_COLUMNS = {
     },
     "accounts": {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",
-        "is_active": "BOOLEAN DEFAULT 1 NOT NULL",
+        "is_active": "BOOLEAN DEFAULT TRUE NOT NULL",
         "token_version": "INTEGER DEFAULT 0 NOT NULL",
     },
     "npc_states": {
@@ -1163,6 +1182,9 @@ _ADDITIVE_COLUMNS = {
         "last_worn_at": "TIMESTAMP",
         "material_impact": "JSON",
         "end_of_life_guidance": "JSON",
+    },
+    "integration_metadata": {
+        "material_overrides": "JSON",
     },
 }
 

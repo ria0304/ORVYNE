@@ -49,6 +49,16 @@ function ExportBridge({ onReady }: { onReady: (fn: () => void) => void }) {
   return null
 }
 
+function CameraRig({ mode }: { mode: 'perspective' | 'top' }) {
+  const { camera } = useThree()
+  useEffect(() => {
+    if (mode === 'top') camera.position.set(0, 30, 0.01)
+    else camera.position.set(10, 10, 10)
+    camera.lookAt(0, 0, 0)
+  }, [mode, camera])
+  return null
+}
+
 function ScenePointer() {
   const { camera, scene, raycaster, gl } = useThree()
   const { setSelection } = useGeometryEditor()
@@ -198,8 +208,9 @@ export function DollhouseViewer({
           />
         )}
         <ScenePointer />
-        <ExportBridge onReady={setExportFn} />
-        <BuildingModel geometry={geometry} selectedElement={selectedElement} showWalls={showWalls} showFloors={showFloors} />
+        <CameraRig mode={viewMode} />
+        <ExportBridge onReady={fn => setExportFn(() => fn)} />
+        <BuildingModel geometry={geometry} selectedElement={selectedElement} showWalls={showWalls} showFloors={showFloors} showRoof={showRoof} />
         {showFurniture && <FurnitureLayer transformMode={furnitureTransformMode} onTransformEnd={onFurnitureTransformEnd ?? (() => {})} />}
         <Grid args={[40, 40]} cellColor={0xdcd9cf} sectionColor={0xdcd9cf} />
       </Canvas>

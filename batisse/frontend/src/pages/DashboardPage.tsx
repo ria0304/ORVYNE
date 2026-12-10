@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Button } from '../components/common/Button'
 import { CardBody, CardHeader, CardTitle } from '../components/common/Card'
@@ -12,13 +12,17 @@ import { useAppStore } from '../store/useAppStore'
 export default function DashboardPage() {
   const navigate = useNavigate()
   const { projects } = useAppStore()
-  const { createProject, deleteProject } = useProjects()
+  const { createProject, deleteProject, loadProjects } = useProjects()
   const formRef = useRef<HTMLFormElement>(null)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+
+  useEffect(() => {
+    loadProjects().catch(() => setError('Projects could not be loaded. Is the backend running?'))
+  }, [loadProjects])
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -302,10 +302,12 @@ export function LunaPage({ toast }: { toast: Notify }) {
     Promise.all([
       getLunaMemoryOptOut().catch(() => null),
       getLunaProactive().catch(() => null),
-    ]).then(([optOut, proactive]) => {
+      listLunaMemory({ limit: 20 }).catch(() => null),
+    ]).then(([optOut, proactive, memory]) => {
       if (!active) return
       if (optOut) setMemoryOptOut(optOut)
       if (proactive) setSuggestions(proactive.suggestions ?? [])
+      if (memory?.memories) setMemories(memory.memories)
     }).catch(() => {})
     return () => { active = false }
   }, [])

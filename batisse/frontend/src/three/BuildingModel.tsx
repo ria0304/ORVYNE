@@ -104,9 +104,9 @@ function buildWallMesh(wall: Wall, wallHeight: number, openings: Opening[]): THR
     shape.closePath()
 
     const geo = new THREE.ExtrudeGeometry(shape, { depth: wallHeight, bevelEnabled: false })
-    geo.translate(0, wallHeight / 2, 0)
-    // Map shape X,Y to 3D X,Z
+    // Map shape X,Y to 3D X,Z; the extrusion then points down -Y, so lift it back up.
     geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2))
+    geo.translate(0, wallHeight, 0)
 
     const mesh = new THREE.Mesh(geo, wall.color ? new THREE.MeshStandardMaterial({ color: new THREE.Color(wall.color), roughness: 0.85, metalness: 0.05 }) : wallMaterial())
     mesh.castShadow = true
@@ -142,45 +142,18 @@ function buildRoomFloor(room: Room): THREE.Mesh | null {
 }
 
 function buildOpeningMesh(op: Opening, wall: Wall): THREE.Mesh | null {
-  // Visual frame around the opening (glass/door plane) — placed in the wall plane
-  const segLen = dist(wall.start, wall.end)
-  if (segLen < EPS) return null
-  const dir: [number, number] = normalize([
-    (wall.end[0] - wall.start[0]) / segLen,
-    (wall.end[1] - wall.start[1]) / segLen,
-  ])
+  // A glass/door panel spanning the opening, placed in the host wall plane.
   const normal = wallNormal(wall.start, wall.end)
-  const center = op.position
-  const halfW = op.width / 2
-
-  const a = [
-    center[0] - dir[0] * halfW + normal[0] * (wall.thickness / 2 + 0.002),
-    center[1] - dir[1] * halfW + normal[1] * (wall.thickness / 2 + 0.002),
-  ]
-  const b = [
-    center[0] + dir[0] * halfW + normal[0] * (wall.thickness / 2 + 0.002),
-    center[1] + dir[1] * halfW + normal[1] * (wall.thickness / 2 + 0.002),
-  ]
-  const c = [b[0], b[1]]
-  const d = [a[0], a[1]]
-
-  const shape = new THREE.Shape()
-  shape.moveTo(a[0], a[1])
-  shape.lineTo(b[0], b[1])
-  shape.lineTo(c[0], c[1])
-  shape.lineTo(d[0], d[1])
-  shape.closePath()
-
-  const geo = new THREE.ShapeGeometry(shape)
-  geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2))
-  geo.translate(0, op.sill_height, 0)
-
+  const angle = Math.atan2(normal[0], normal[1])
+  const geo = new THREE.PlaneGeometry(op.width, op.height)
   const mesh = new THREE.Mesh(geo, openingMaterial())
+  mesh.position.set(op.position[0], op.sill_height + op.height / 2, op.position[1])
+  mesh.rotation.y = angle
   mesh.userData = { type: 'opening', id: op.id }
   return mesh
 }
 
-export function BuildingModel({ geometry, selectedElement, showWalls = true, showFloors = true }: { geometry: FloorPlanGeometry; selectedElement?: Selection; showWalls?: boolean; showFloors?: boolean }) {
+export function BuildingModel({ geometry, selectedElement, showWalls = true, showFloors = true, showRoof = false }: { geometry: FloorPlanGeometry; selectedElement?: Selection; showWalls?: boolean; showFloors?: boolean; showRoof?: boolean }) {
   const group = useMemo(() => {
     const g = new THREE.Group()
     const floor = geometry.floors[0]
@@ -197,7 +170,6 @@ export function BuildingModel({ geometry, selectedElement, showWalls = true, sho
 
       const geo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false })
       geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2))
-      geo.translate(0, -slabThickness, 0)
 
       const mesh = new THREE.Mesh(geo, slabMaterial())
       mesh.receiveShadow = true
@@ -241,15 +213,26 @@ export function BuildingModel({ geometry, selectedElement, showWalls = true, sho
       g.add(mesh)
     }
 
-    // --- Grid helper ---
-    const grid = new THREE.GridHelper(40, 40, 0xdcd9cf, 0xdcd9cf)
-    grid.material.transparent = true
-    grid.material.opacity = 0.3
-    grid.position.y = -0.01
-    g.add(grid)
+    // --- Ceiling / roof slabs ---
+    if (showRoof) {
+      for (const ring of floor.footprint) {
+        if (ring.length < 3) continue
+        const shape = new THREE.Shape()
+        shape.moveTo(ring[0][0], ring[0][1])
+        for (let i = 1; i < ring.length; i++) shape.lineTo(ring[i][0], ring[i][1])
+        shape.closePath()
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: slabThickness, bevelEnabled: false })
+        geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2))
+        geo.translate(0, wallHeight + slabThickness, 0)
+        const mesh = new THREE.Mesh(geo, slabMaterial())
+        mesh.castShadow = true
+        mesh.receiveShadow = true
+        g.add(mesh)
+      }
+    }
 
     return g
-  }, [geometry, selectedElement, showWalls, showFloors])
+  }, [geometry, selectedElement, showWalls, showFloors, showRoof])
 
   return <primitive object={group} />
 }

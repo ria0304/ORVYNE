@@ -175,135 +175,123 @@ class LunaContextEngine:
 
     async def _fetch_user(self) -> ContextSlice:
         db = self.db
-        try:
-            avatar = db.query(database.AvatarProfiles).filter_by(user_id=self.user_id).first()
-            equipped = (
-                db.query(database.AvatarEquippedItems)
-                .filter_by(user_id=self.user_id)
-                .limit(12)
-                .all()
-            )
-            avatar_value = None
-            if avatar is not None:
-                avatar_value = {
-                    "display_name": avatar.display_name,
-                    "avatar_type": avatar.avatar_type,
-                    "primary_color": avatar.primary_color,
-                    "secondary_color": avatar.secondary_color,
-                }
-            equipped_value = [
-                {
-                    "slot": row.slot,
-                    "name": row.name,
-                    "category": row.category,
-                    "color": row.color,
-                    "source": row.source,
-                }
-                for row in equipped
-            ]
-            value = {"avatar": avatar_value or {}, "equipped": equipped_value}
-            status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value else RetrievalStatus.EMPTY
-            return ContextSlice(value, status, ContextSource.GATEWAY_DB)
-        finally:
-            db.close()
+        avatar = db.query(database.AvatarProfiles).filter_by(user_id=self.user_id).first()
+        equipped = (
+            db.query(database.AvatarEquippedItems)
+            .filter_by(user_id=self.user_id)
+            .limit(12)
+            .all()
+        )
+        avatar_value = None
+        if avatar is not None:
+            avatar_value = {
+                "display_name": avatar.display_name,
+                "avatar_type": avatar.avatar_type,
+                "primary_color": avatar.primary_color,
+                "secondary_color": avatar.secondary_color,
+            }
+        equipped_value = [
+            {
+                "slot": row.slot,
+                "name": row.name,
+                "category": row.category,
+                "color": row.color,
+                "source": row.source,
+            }
+            for row in equipped
+        ]
+        value = {"avatar": avatar_value or {}, "equipped": equipped_value}
+        status = RetrievalStatus.AVAILABLE if avatar_value or equipped_value else RetrievalStatus.EMPTY
+        return ContextSlice(value, status, ContextSource.GATEWAY_DB)
 
     async def _fetch_world(self) -> ContextSlice:
         db = self.db
-        try:
-            player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
-            world = db.query(database.WorldStates).filter_by(user_id=self.user_id).first()
-            value = {
-                "location": {
-                    "x": getattr(player, "pos_x", None),
-                    "y": getattr(player, "pos_y", None),
-                    "z": getattr(player, "pos_z", None),
-                } if player else None,
-                "room": getattr(player, "current_room", None),
-                "district": None,
-                "weather": getattr(world, "weather", None),
-                "simulated_time": getattr(world, "time_of_day", None),
-                "season": getattr(world, "season", None),
-                "movement_state": None,
-            }
-            has_data = player is not None or world is not None
-            return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
-        finally:
-            db.close()
+        player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
+        world = db.query(database.WorldStates).filter_by(user_id=self.user_id).first()
+        value = {
+            "location": {
+                "x": getattr(player, "pos_x", None),
+                "y": getattr(player, "pos_y", None),
+                "z": getattr(player, "pos_z", None),
+            } if player else None,
+            "room": getattr(player, "current_room", None),
+            "district": None,
+            "weather": getattr(world, "weather", None),
+            "simulated_time": getattr(world, "time_of_day", None),
+            "season": getattr(world, "season", None),
+            "movement_state": None,
+        }
+        has_data = player is not None or world is not None
+        return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
 
     async def _fetch_activity(self) -> ContextSlice:
         db = self.db
-        try:
-            jobs = (
-                db.query(database.CraftingJob)
-                .filter_by(user_id=self.user_id)
-                .order_by(database.CraftingJob.created_at.desc())
-                .limit(6)
-                .all()
-            )
-            activity = (
-                db.query(database.ActivityEvents)
-                .filter_by(user_id=self.user_id)
-                .order_by(database.ActivityEvents.created_at.desc())
-                .limit(6)
-                .all()
-            )
-            value = {
-                "current_activity": None,
-                "active_application": None,
-                "interaction_target": None,
-                "crafting": [
-                    {
-                        "job_id": row.job_id,
-                        "recipe": row.recipe_id,
-                        "status": row.status,
-                        "output": row.output_item_id,
-                    }
-                    for row in jobs
-                ],
-                "recent_activity": [
-                    {"kind": row.kind, "detail": row.detail, "created_at": row.created_at.isoformat() if row.created_at else None}
-                    for row in activity
-                ],
-            }
-            return _slice_available(value, ContextSource.GATEWAY_DB)
-        finally:
-            db.close()
+        jobs = (
+            db.query(database.CraftingJob)
+            .filter_by(user_id=self.user_id)
+            .order_by(database.CraftingJob.created_at.desc())
+            .limit(6)
+            .all()
+        )
+        activity = (
+            db.query(database.ActivityEvents)
+            .filter_by(user_id=self.user_id)
+            .order_by(database.ActivityEvents.created_at.desc())
+            .limit(6)
+            .all()
+        )
+        value = {
+            "current_activity": None,
+            "active_application": None,
+            "interaction_target": None,
+            "crafting": [
+                {
+                    "job_id": row.job_id,
+                    "recipe": row.recipe_id,
+                    "status": row.status,
+                    "output": row.output_item_id,
+                }
+                for row in jobs
+            ],
+            "recent_activity": [
+                {"kind": row.kind, "detail": row.detail, "created_at": row.created_at.isoformat() if row.created_at else None}
+                for row in activity
+            ],
+        }
+        return _slice_available(value, ContextSource.GATEWAY_DB)
 
     async def _fetch_home(self) -> ContextSlice:
         db = self.db
+        player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
+        furniture = (
+            db.query(database.FurnitureSaves)
+            .filter_by(user_id=self.user_id)
+            .limit(LUNA_CONTEXT_MAX_FURNITURE)
+            .all()
+        )
+        room_functions: dict[str, str] = {}
         try:
-            player = db.query(database.PlayerState).filter_by(user_id=self.user_id).first()
-            furniture = (
-                db.query(database.FurnitureSaves)
-                .filter_by(user_id=self.user_id)
-                .limit(LUNA_CONTEXT_MAX_FURNITURE)
-                .all()
-            )
-            room_functions: dict[str, str] = {}
-            try:
-                meta = db.query(database.IntegrationMetadata).filter_by(user_id=self.user_id).first()
-                if meta and isinstance(getattr(meta, "room_assignments", None), dict):
-                    room_functions = dict(meta.room_assignments)
-            except Exception:
-                room_functions = {}
-            value = {
-                "current_room": getattr(player, "current_room", None),
-                "room_functions": room_functions,
-                "furniture": [
-                    {
-                        "furniture_id": row.furniture_id,
-                        "furniture_type": row.furniture_type,
-                        "room_id": row.room_id,
-                        "position": {"x": row.position_x, "y": row.position_y, "z": row.position_z},
-                        "rotation_y": row.rotation_y,
-                    }
-                    for row in furniture
-                ],
-            }
-            has_data = bool(room_functions or furniture)
-            return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
-        finally:
-            db.close()
+            meta = db.query(database.IntegrationMetadata).filter_by(user_id=self.user_id).first()
+            if meta and isinstance(getattr(meta, "room_assignments", None), dict):
+                room_functions = dict(meta.room_assignments)
+        except Exception:
+            room_functions = {}
+        value = {
+            "current_room": getattr(player, "current_room", None),
+            "room_functions": room_functions,
+            "furniture": [
+                {
+                    "furniture_id": row.furniture_id,
+                    "furniture_type": row.furniture_type,
+                    "room_id": row.room_id,
+                    "position": {"x": row.position_x, "y": row.position_y, "z": row.position_z},
+                    "rotation_y": row.rotation_y,
+                }
+                for row in furniture
+            ],
+        }
+        has_data = bool(room_functions or furniture)
+        return _slice_available(value, ContextSource.GATEWAY_DB) if has_data else _slice_available({}, ContextSource.GATEWAY_DB)
 
     async def _fetch_wardrobe(self) -> ContextSlice:
         if not self.wya_token:
@@ -348,84 +336,78 @@ class LunaContextEngine:
 
     async def _fetch_jewellery(self) -> ContextSlice:
         db = self.db
-        try:
-            designs = (
-                db.query(database.DesignSaves)
-                .filter_by(user_id=self.user_id)
-                .order_by(database.DesignSaves.generated_at.desc())
-                .limit(12)
-                .all()
-            )
-            equipped = (
-                db.query(database.AvatarEquippedItems)
-                .filter_by(user_id=self.user_id, category="jewellery")
-                .limit(12)
-                .all()
-            )
-            value = {
-                "saved_designs": [
-                    {
-                        "design_id": row.design_id,
-                        "jewelry_type": row.jewelry_type,
-                        "gemstone": row.gemstone,
-                        "metal": row.metal,
-                        "carat": row.carat,
-                        "shape": row.shape,
-                        "generated_at": row.generated_at.isoformat() if row.generated_at else None,
-                    }
-                    for row in designs
-                ],
-                "equipped_items": [
-                    {"slot": row.slot, "name": row.name, "category": row.category}
-                    for row in equipped
-                ],
-            }
-            has_data = bool(designs or equipped)
-            return _slice_available(value, ContextSource.VELARIS) if has_data else _slice_available(value, ContextSource.VELARIS)
-        finally:
-            db.close()
+        designs = (
+            db.query(database.DesignSaves)
+            .filter_by(user_id=self.user_id)
+            .order_by(database.DesignSaves.generated_at.desc())
+            .limit(12)
+            .all()
+        )
+        equipped = (
+            db.query(database.AvatarEquippedItems)
+            .filter_by(user_id=self.user_id, category="jewellery")
+            .limit(12)
+            .all()
+        )
+        value = {
+            "saved_designs": [
+                {
+                    "design_id": row.design_id,
+                    "jewelry_type": row.jewelry_type,
+                    "gemstone": row.gemstone,
+                    "metal": row.metal,
+                    "carat": row.carat,
+                    "shape": row.shape,
+                    "generated_at": row.generated_at.isoformat() if row.generated_at else None,
+                }
+                for row in designs
+            ],
+            "equipped_items": [
+                {"slot": row.slot, "name": row.name, "category": row.category}
+                for row in equipped
+            ],
+        }
+        has_data = bool(designs or equipped)
+        return _slice_available(value, ContextSource.VELARIS) if has_data else _slice_available(value, ContextSource.VELARIS)
 
     async def _fetch_core(self) -> ContextSlice:
         db = self.db
-        try:
-            inventory = db.query(database.InventoryStates).filter_by(user_id=self.user_id).first()
-            slots = inventory.slots if inventory and isinstance(inventory.slots, list) else []
-            inventory_items = []
-            for entry in slots[:LUNA_CONTEXT_MAX_INVENTORY]:
-                if isinstance(entry, dict) and entry.get("label"):
-                    inventory_items.append({
-                        "label": str(entry.get("label"))[:120],
-                        "category": str(entry.get("category") or "materials")[:40],
-                        "quantity": entry.get("quantity", 1),
-                    })
-            npcs = (
-                db.query(database.NpcStates)
-                .filter_by(user_id=self.user_id)
-                .order_by(database.NpcStates.last_interaction.desc().nullslast())
-                .limit(12)
-                .all()
-            )
-            value = {
-                "inventory": inventory_items,
-                "achievements": [],
-                "npc_interactions": [
-                    {
-                        "npc_id": row.npc_id,
-                        "last_dialogue": row.last_dialogue,
-                        "interaction_count": row.interaction_count,
-                        "last_interaction": row.last_interaction.isoformat() if row.last_interaction else None,
-                    }
-                    for row in npcs
-                ],
-            }
-            return _slice_available(value, ContextSource.GATEWAY_DB)
-        finally:
-            db.close()
+        inventory = db.query(database.InventoryStates).filter_by(user_id=self.user_id).first()
+        slots = inventory.slots if inventory and isinstance(inventory.slots, list) else []
+        inventory_items = []
+        for entry in slots[:LUNA_CONTEXT_MAX_INVENTORY]:
+            if isinstance(entry, dict) and entry.get("label"):
+                inventory_items.append({
+                    "label": str(entry.get("label"))[:120],
+                    "category": str(entry.get("category") or "materials")[:40],
+                    "quantity": entry.get("quantity", 1),
+                })
+        npcs = (
+            db.query(database.NpcStates)
+            .filter_by(user_id=self.user_id)
+            .order_by(database.NpcStates.last_interaction.desc().nullslast())
+            .limit(12)
+            .all()
+        )
+        value = {
+            "inventory": inventory_items,
+            "achievements": [],
+            "npc_interactions": [
+                {
+                    "npc_id": row.npc_id,
+                    "last_dialogue": row.last_dialogue,
+                    "interaction_count": row.interaction_count,
+                    "last_interaction": row.last_interaction.isoformat() if row.last_interaction else None,
+                }
+                for row in npcs
+            ],
+        }
+        return _slice_available(value, ContextSource.GATEWAY_DB)
 
     async def _fetch_memory(self) -> ContextSlice:
         from .luna_memory import list_memory
         try:
-            facts = list_memory(self.db, self.user_id, limit=12)
+            facts = list_memory(self.db, self.user_id, limit=12).memories
             value = {
                 "relevant_facts": [
                     {
@@ -434,7 +416,7 @@ class LunaContextEngine:
                         "content": row.content,
                         "source": row.source,
                         "importance": row.importance,
-                        "created_at": row.created_at.isoformat() if row.created_at else None,
+                        "created_at": row.created_at or None,
                     }
                     for row in facts
                 ],

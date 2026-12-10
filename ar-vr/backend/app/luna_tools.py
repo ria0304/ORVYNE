@@ -12,6 +12,7 @@ call existing backend services and APIs only.
 from __future__ import annotations
 
 import hashlib
+import json
 import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -356,7 +357,7 @@ async def _tool_outfit_upload(
             # Try to classify the garment using WYA's fabric/colour/classification
             # If the service doesn't support image classification, it will return
             # an error that we gracefully fall back from.
-            classification = await svc.scan_fabric(image_data)
+            classification = await svc.scan_fabric(wya_token, image_data)
             garment_metadata = {
                 "category": classification.get("category", category or "top"),
                 "colour": classification.get("colour", colour),
@@ -384,20 +385,23 @@ async def _tool_outfit_upload(
             svc = get_wya_service()
             # Use WYA's add_wardrobe_item endpoint: POST /api/wardrobe with form data
             # Fields: name (required), category (required), color, fabric, image_url, price, brand, sustainability_score
+            # WYA's wardrobe endpoint takes form fields (no file upload); the
+            # image is kept as its data/URL string so it is actually preserved.
             form_data = {
                 'name': final_category or 'Garment',
                 'category': final_category or 'top',
                 'color': final_colour or '',
                 'fabric': final_fabric or '',
-                'image_url': image_data if image_type == 'url' else '',
+                'image_url': image_data if image_type in ('url', 'base64') else '',
                 'price': 0.0,
                 'brand': 'Luna Upload',
                 'sustainability_score': 0,
             }
-            # Build multipart form data with the image file
-            files = {'image': (final_category or 'garment.jpg', image_data, 'image/' + image_type)}
-            data = {k: (None, v) for k, v in form_data.items()}
-            resp = await svc.client.post(f"{svc.base_url}/api/wardrobe", data=data, files=files)
+            resp = await svc.client.post(
+                f"{svc.base_url}/api/wardrobe",
+                data=form_data,
+                headers={"Authorization": f"Bearer {wya_token}"},
+            )
             resp.raise_for_status()
             saved_garment = resp.json()
         except Exception as e:
@@ -439,12 +443,16 @@ async def _tool_outfit_upload(
         "garment_id": garment_id,
         "category": final_category,
         "colour": final_colour,
-        "image_preserved": True,
+        # The image is preserved only when WYA stored the image_url.
+        "image_preserved": bool(saved_garment) and image_type in ('url', 'base64'),
     }
     if saved_garment:
         result_data["wya_garment_id"] = saved_garment.get("garment_id")
         result_data["wya_item_id"] = saved_garment.get("item_id")
         result_data["wya_name"] = saved_garment.get("name")
+
+    if not saved_garment and garment_id is None:
+        return ToolResult(ok=False, tool="outfit_upload", error="Garment could not be saved to the wardrobe or memory")
 
     return ToolResult(
         ok=True,

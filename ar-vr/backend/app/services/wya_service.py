@@ -18,6 +18,7 @@ from ..schemas import (
     RoomFunction,
 )
 from .health import health_response_ok
+from .http_client import LoopBoundClient
 
 # WYA backend base URL
 from ..config import WYA_BASE_URL as WYA_BASE
@@ -36,7 +37,7 @@ class WYAService:
 
     def __init__(self, base_url: str | None = None):
         self.base_url = base_url or WYA_BASE
-        self.client = httpx.AsyncClient(timeout=60.0, event_hooks={"request": [_forward_client_ip]})
+        self.client = LoopBoundClient(timeout=60.0, event_hooks={"request": [_forward_client_ip]})
 
     async def __aenter__(self):
         return self

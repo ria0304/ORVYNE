@@ -1500,23 +1500,49 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [])
 
   const inventoryLoadStartedRef = useRef(false)
+  // Never PUT a local fallback over the server copy: if the initial GET fails,
+  // saving stays disabled until the server can be read again.
+  const inventorySyncRef = useRef<'pending' | 'ready' | 'blocked'>('pending')
+  const inventoryFallbackRef = useRef<string | null>(null)
+  const latestInventoryRef = useRef('')
+
   useEffect(() => {
     if (inventoryLoadStartedRef.current) return
     inventoryLoadStartedRef.current = true
-    api<{ saved?: boolean; slots?: unknown; storage?: unknown }>('/api/inventory/state')
-      .then(data => {
-        if (data?.saved) hud.replaceInventory(data.slots, data.storage)
-        else hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
-        setInventorySaveStatus('Saved')
-      })
-      .catch(() => {
-        hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
-        setInventorySaveStatus('Using local inventory')
-      })
+    let retryTimer: number | undefined
+    const load = () => {
+      api<{ saved?: boolean; slots?: unknown; storage?: unknown }>('/api/inventory/state')
+        .then(data => {
+          const locallyEdited =
+            inventorySyncRef.current === 'blocked' &&
+            inventoryFallbackRef.current !== null &&
+            latestInventoryRef.current !== '' &&
+            latestInventoryRef.current !== inventoryFallbackRef.current
+          if (locallyEdited) return // keep both sides intact; a reload reconciles
+          if (data?.saved) hud.replaceInventory(data.slots, data.storage)
+          else hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
+          inventorySyncRef.current = 'ready'
+          setInventorySaveStatus('Saved')
+        })
+        .catch(() => {
+          if (inventorySyncRef.current !== 'blocked') {
+            const slots = starterInventory()
+            const storage = emptySlots(STORAGE_SIZE)
+            hud.replaceInventory(slots, storage)
+            inventoryFallbackRef.current = JSON.stringify({ slots, storage })
+            inventorySyncRef.current = 'blocked'
+          }
+          setInventorySaveStatus('Local only')
+          retryTimer = window.setTimeout(load, 15000)
+        })
+    }
+    load()
+    return () => { if (retryTimer) window.clearTimeout(retryTimer) }
   }, [hud.replaceInventory])
 
   useEffect(() => {
-    if (!hud.inventoryLoaded) return
+    latestInventoryRef.current = JSON.stringify({ slots: hud.inventory, storage: hud.storage })
+    if (!hud.inventoryLoaded || inventorySyncRef.current !== 'ready') return
     if (visitingHostIdRef.current) { setInventorySaveStatus('Visitor mode'); return }
     setInventorySaveStatus('Saving…')
     const timer = window.setTimeout(() => {
@@ -1831,7 +1857,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         // fall through to starter
       }
       const starter = await api<{ ready_for_3d?: boolean; geometry?: any; assignment?: HomeAssignment; visiting_host_id?: string }>(`/api/home/starter/for/${encodeURIComponent(hostUserId)}`)
-      if (starter?.assignment) setHomeAssignment(starter.assignment)
+      // Do not adopt the host's assignment: it would replace the visitor's own home address.
       const built = starter?.ready_for_3d ? createHomeFromGeometry(starter.geometry) : null
       if (built) {
         installHome(built.group, SceneType.GEOMETRY_DERIVED, built.rooms, built.colliders, built.portals)
@@ -2828,6 +2854,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     background: active ? 'rgba(201,169,110,0.26)' : 'rgba(244,239,230,0.06)',
     color: 'var(--ory-ivory)', cursor: 'pointer', backdropFilter: 'blur(10px)',
   })
+  // HUD panels render in walk mode only; opening one from orbit switches modes so the click never dead-ends.
+  const openHudPanel = (name: 'world' | 'creations' | 'gallery') => {
+    if (mode !== 'walk') setMode('walk')
+    hud.togglePanel(name)
+  }
 
   return (
     <div className="ory-world" data-mode={mode} data-drawer={homeDrawerOpen}>
@@ -2888,13 +2919,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         <button style={chip(false)} onClick={() => setPerspective(p => (p === 'first' ? 'third' : 'first'))}>
           Perspective: {perspective}
         </button>
-        <button style={chip(false)} onClick={() => hud.togglePanel('world')} aria-label="Open world overview">
+        <button style={chip(false)} onClick={() => openHudPanel('world')} aria-label="Open world overview">
           World overview (O)
         </button>
-        <button style={chip(false)} onClick={() => hud.togglePanel('creations')} aria-label="Open saved creations">
+        <button style={chip(false)} onClick={() => openHudPanel('creations')} aria-label="Open saved creations">
           Creations (P)
         </button>
-        <button style={chip(false)} onClick={() => hud.togglePanel('gallery')} aria-label="Open saved gallery">
+        <button style={chip(false)} onClick={() => openHudPanel('gallery')} aria-label="Open saved gallery">
           Gallery (G)
         </button>
         <select

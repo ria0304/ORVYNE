@@ -170,7 +170,12 @@ def list_memory(
     offset: int = 0,
 ) -> MemoryListResponse:
     """List memories for the authenticated user, newest first."""
-    query = db.query(database.LunaMemory).filter_by(user_id=user_id)
+    # The opt-out flag lives in the same table but is a control, not a memory:
+    # it is only reachable through the dedicated opt-out endpoints.
+    query = db.query(database.LunaMemory).filter(
+        database.LunaMemory.user_id == user_id,
+        database.LunaMemory.memory_id != _MEMORY_ENABLED_KEY,
+    )
     if category:
         query = query.filter_by(category=category)
     if approved_only:
@@ -191,6 +196,8 @@ def update_memory(
     request: MemoryUpdateRequest,
 ) -> Optional[MemoryResponse]:
     """Correct/update a memory owned by the user. Never lets one user touch another's."""
+    if memory_id == _MEMORY_ENABLED_KEY:
+        return None
     row = (
         db.query(database.LunaMemory)
         .filter_by(user_id=user_id, memory_id=memory_id)
@@ -221,6 +228,8 @@ def update_memory(
 
 def delete_memory(db: Session, user_id: str, memory_id: str) -> bool:
     """Delete one memory owned by the user."""
+    if memory_id == _MEMORY_ENABLED_KEY:
+        return False
     row = (
         db.query(database.LunaMemory)
         .filter_by(user_id=user_id, memory_id=memory_id)

@@ -32,7 +32,8 @@ def capabilities(mode: str, provider: str) -> Dict[str, Any]:
         "provider": provider if mode == "live" else "fixture",
         "source": "wya-luna-router" if mode == "live" else "mock-fixture",
         "intents": list(LUNA_INTENTS),
-        "conversation_history": mode == "live",
+        # Both modes persist turns in the gateway; live also proxies WYA history.
+        "conversation_history": True,
         "authenticated": True,
     }
 

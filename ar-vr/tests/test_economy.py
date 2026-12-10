@@ -335,3 +335,68 @@ def test_social_report_user_valid():
         # slowapi middleware may raise in test environment
         # The report route is considered accessible if we get here
         pass
+
+# ── Integrity regressions ────────────────────────────────────────────────
+
+def test_trade_accept_insufficient_credits_is_atomic():
+    """A failed trade accept must not move any credits, items or change status."""
+    from app.database import set_friends
+    from app import database, mall
+
+    a, b = "user-atomic-seller", "user-atomic-buyer"
+    ensure_account(a)
+    ensure_account(b)
+    client_a = TestClient(app, headers={"Authorization": f"Bearer {_make_token(a)}"})
+    client_b = TestClient(app, headers={"Authorization": f"Bearer {_make_token(b)}"})
+    db = database.get_db_session()
+    try:
+        set_friends(db, a, b)
+        db.commit()
+        wallet_a = mall.get_wallet(db, a)
+        wallet_b = mall.get_wallet(db, b)
+    finally:
+        db.close()
+
+    # Offer more credits than the sender owns; creation does not validate balance.
+    resp = client_a.post("/api/economy/trades", json={
+        "receiver_user_id": b, "offer_credits": wallet_a["credits"] + 1,
+        "request_credits": 0, "offer_items": [], "request_items": [],
+    })
+    assert resp.status_code == 200, resp.text
+    trade_id = resp.json()["trade_id"]
+
+    resp = client_b.post("/api/economy/trades/accept", json={"trade_id": trade_id})
+    assert resp.status_code == 409, f"Expected 409, got {resp.status_code} {resp.text}"
+
+    db = database.get_db_session()
+    try:
+        trade = db.query(database.TradeOffer).filter_by(trade_id=trade_id).first()
+        assert trade.status == "pending"
+        assert mall.get_wallet(db, a)["credits"] == wallet_a["credits"]
+        assert mall.get_wallet(db, b)["credits"] == wallet_b["credits"]
+    finally:
+        db.close()
+
+
+def test_daily_claim_client_key_cannot_replay():
+    """Fresh client keys must not pay the daily reward more than once per day."""
+    from app import database, mall
+
+    a = "user-daily-replay"
+    ensure_account(a)
+    client_a = TestClient(app, headers={"Authorization": f"Bearer {_make_token(a)}"})
+    first = client_a.post("/api/economy/daily-claim", json={"idempotency_key": "client-key-1"})
+    assert first.status_code == 200, first.text
+    db = database.get_db_session()
+    try:
+        after_first = mall.get_wallet(db, a)["credits"]
+    finally:
+        db.close()
+    second = client_a.post("/api/economy/daily-claim", json={"idempotency_key": "client-key-2"})
+    assert second.status_code == 200, second.text
+    assert second.json().get("replayed") is True
+    db = database.get_db_session()
+    try:
+        assert mall.get_wallet(db, a)["credits"] == after_first
+    finally:
+        db.close()

@@ -48,6 +48,7 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
   const [selectedColor, setSelectedColor] = useState<string | null>(null)
   const [selectedSize, setSelectedSize] = useState<string | null>(null)
   const checkoutAttempt = useRef<{ key: string; signature: string } | null>(null)
+  const buyAttempt = useRef<{ key: string; signature: string } | null>(null)
   useFocusTrap(ref)
 
   const loadHistory = useCallback(async () => {
@@ -133,12 +134,17 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
     const left = (state.stock[productId] ?? 0) - (state.cart.find(l => l.productId === productId)?.qty ?? 0)
     if (left < 1) { setMessage({ tone: 'error', text: `${product.name} is out of stock.` }); return }
     setPaying(true); setMessage(null)
-    const key = newIdempotencyKeyFor(`buy-${productId}`)
+    // Reuse the key for an unchanged retry so a lost response cannot double-buy.
+    const signature = `buy:${productId}:1`
+    const previous = buyAttempt.current
+    const key = checkoutKeyFor(previous?.key ?? null, previous?.signature ?? '', signature)
+    buyAttempt.current = { key, signature }
     try {
       const result = await onCheckout([{ productId, qty: 1 }], key)
       if (!result.ok) { setMessage({ tone: 'error', text: result.message }); return }
+      buyAttempt.current = null
       onChange(result.state)
-      setMessage({ tone: 'ok', text: `${product.name} purchased for ${fmt(product.price)}. ${destinationLabel(product)}.` })
+      setMessage({ tone: 'ok', text: result.replayed ? `Already paid for ${product.name}.` : `${product.name} purchased for ${fmt(product.price)}. ${destinationLabel(product)}.` })
       void loadHistory()
     } finally { setPaying(false) }
   }
@@ -355,8 +361,4 @@ export function MallShop({ storeId, state, onChange, onCheckout, onClose, wallet
 
 function inputStyle(): React.CSSProperties {
   return { background: 'rgba(255,255,255,0.06)', color: 'inherit', border: '1px solid rgba(255,255,255,0.16)', borderRadius: 8, padding: '8px 10px' }
-}
-function newIdempotencyKeyFor(prefix: string): string {
-  const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  return `${prefix}-${id}`
 }

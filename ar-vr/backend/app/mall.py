@@ -678,3 +678,104 @@ def transfer_owned_item(
         db.commit()
         return {"success": True, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
 
+
+def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]:
+    """Accept a pending trade atomically.
+
+    Credits, goods and the trade status are all written in one transaction, so a
+    failure can never leave a half-applied exchange, and two concurrent accepts
+    cannot both succeed (the trade row is re-read under the write lock).
+    """
+    with _PURCHASE_LOCK:
+        peek = (
+            db.query(database.TradeOffer)
+            .filter_by(trade_id=trade_id, receiver_id=receiver_id, status="pending")
+            .first()
+        )
+        if peek is None:
+            raise MallError(404, "Trade not found", "trade-not-found")
+        sender_id = peek.sender_id
+        # Create any missing wallets before the write transaction starts; wallet
+        # creation commits on its own and would otherwise end the shared transaction.
+        get_wallet(db, receiver_id)
+        get_wallet(db, sender_id)
+        _begin_write_transaction(db)
+        trade = (
+            db.query(database.TradeOffer)
+            .filter_by(trade_id=trade_id, receiver_id=receiver_id, status="pending")
+            .with_for_update()
+            .first()
+        )
+        if trade is None:
+            db.rollback()
+            raise MallError(404, "Trade not found", "trade-not-found")
+        sender = _locked_wallet(db, sender_id)
+        receiver = _locked_wallet(db, receiver_id)
+        sstate = sanitise_wallet(sender.credits, sender.stock, sender.owned)
+        rstate = sanitise_wallet(receiver.credits, receiver.stock, receiver.owned)
+        offer_credits = int(trade.offer_credits or 0)
+        request_credits = int(trade.request_credits or 0)
+        if sstate["credits"] < offer_credits:
+            db.rollback()
+            raise MallError(409, "The sender no longer has enough credits.", "insufficient-credits")
+        if rstate["credits"] < request_credits:
+            db.rollback()
+            raise MallError(409, "You do not have enough credits for this trade.", "insufficient-credits")
+        sowned = dict(sstate["owned"])
+        rowned = dict(rstate["owned"])
+
+        def _move_items(owner: dict[str, int], counterpart: dict[str, int], items: Any) -> None:
+            for raw in items or []:
+                item = raw if isinstance(raw, dict) else {}
+                pid = str(item.get("product_id") or "")
+                if not pid:
+                    continue
+                qty = max(1, min(99, int(item.get("qty") or 1)))
+                product = PRODUCTS.get(pid)
+                if product is None:
+                    raise MallError(422, "Unknown product.", "unknown-product")
+                if int(owner.get(pid, 0)) < qty:
+                    raise MallError(409, "A party no longer owns enough of that item.", "insufficient-owned")
+                if int(counterpart.get(pid, 0)) + qty > product["stock"]:
+                    raise MallError(409, "A party cannot hold more of that item.", "owned-limit")
+                owner[pid] = int(owner.get(pid, 0)) - qty
+                if owner[pid] <= 0:
+                    owner.pop(pid, None)
+                counterpart[pid] = int(counterpart.get(pid, 0)) + qty
+
+        try:
+            _move_items(sowned, rowned, trade.offer_items)
+            _move_items(rowned, sowned, trade.request_items)
+        except MallError:
+            db.rollback()
+            raise
+        sender.credits = sstate["credits"]
+        receiver.credits = rstate["credits"]
+        if offer_credits > 0:
+            sender.credits -= offer_credits
+            receiver.credits += offer_credits
+            db.add(_ledger_row(sender, kind="trade_credit", amount=-offer_credits, balance_after=sender.credits, description=f"Trade {trade_id} offer credits", idempotency_key=f"trade:{trade_id}:offer_credits", details={"trade_id": trade_id, "counterparty": receiver_id, "direction": "out"}))
+            db.add(_ledger_row(receiver, kind="trade_credit", amount=offer_credits, balance_after=receiver.credits, description=f"Trade {trade_id} offer credits", idempotency_key=f"trade:{trade_id}:offer_credits:recv", details={"trade_id": trade_id, "counterparty": sender_id, "direction": "in"}))
+        if request_credits > 0:
+            receiver.credits -= request_credits
+            sender.credits += request_credits
+            db.add(_ledger_row(receiver, kind="trade_credit", amount=-request_credits, balance_after=receiver.credits, description=f"Trade {trade_id} request credits", idempotency_key=f"trade:{trade_id}:request_credits", details={"trade_id": trade_id, "counterparty": sender_id, "direction": "out"}))
+            db.add(_ledger_row(sender, kind="trade_credit", amount=request_credits, balance_after=sender.credits, description=f"Trade {trade_id} request credits", idempotency_key=f"trade:{trade_id}:request_credits:recv", details={"trade_id": trade_id, "counterparty": receiver_id, "direction": "in"}))
+        if sender.credits > MAX_CREDITS or receiver.credits > MAX_CREDITS:
+            db.rollback()
+            raise MallError(409, "Credit balance limit exceeded.", "credit-limit")
+        sender.owned = sowned
+        receiver.owned = rowned
+        sender.version = int(sender.version or 0) + 1
+        receiver.version = int(receiver.version or 0) + 1
+        trade.status = "accepted"
+        trade.updated_at = datetime.now(timezone.utc)
+        db.flush()
+        db.commit()
+        return {
+            "trade_id": trade_id,
+            "status": "accepted",
+            "sender_wallet": _row_payload(sender),
+            "receiver_wallet": _row_payload(receiver),
+        }
+

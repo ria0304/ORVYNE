@@ -52,3 +52,16 @@ def test_vehicle_session_claim_and_release_is_user_scoped():
     assert exit_a.status_code == 200
     assert exit_a.json()['session']['parked'] is True
 
+
+
+def test_vehicle_sessions_are_isolated_between_users():
+    ha = _auth('vehicle-iso-a')
+    hb = _auth('vehicle-iso-b')
+    assert client.post('/api/vehicles/personal-cruiser/session', headers=ha, json={'action': 'enter', 'position': [1, 0, 2]}).status_code == 200
+    assert client.post('/api/vehicles/personal-cruiser/session', headers=hb, json={'action': 'enter'}).status_code == 200
+    a_state = client.get('/api/vehicles/personal-cruiser/session', headers=ha).json()['session']
+    b_state = client.get('/api/vehicles/personal-cruiser/session', headers=hb).json()['session']
+    assert a_state['driver_user_id'] == 'vehicle-iso-a'
+    assert b_state['driver_user_id'] == 'vehicle-iso-b'
+    assert client.post('/api/vehicles/personal-cruiser/session', headers=ha, json={'action': 'exit'}).status_code == 200
+    assert client.get('/api/vehicles/personal-cruiser/session', headers=hb).json()['session']['driver_user_id'] == 'vehicle-iso-b'

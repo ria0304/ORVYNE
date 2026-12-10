@@ -145,11 +145,15 @@ async def get_aesthetic_aura(user: UserProfile = Depends(get_current_user)):
         colors[color] = colors.get(color, 0) + 1
 
     top_colors = sorted(colors.items(), key=lambda x: x[1], reverse=True)[:4]
+    from services.color_matcher import ColorMatcher
+    from services.data_loader import COLOR_DICTIONARY
     color_hexes = []
     for color_name, _ in top_colors:
-        from services.color_matcher import ColorMatcher
-        rgb = ColorMatcher.get_color_properties((128, 128, 128))
-        color_hexes.append(f"#{rgb.get('hue', 0):02x}{rgb.get('saturation', 0):02x}{rgb.get('value', 0):02x}")
+        rgb = COLOR_DICTIONARY.get(str(color_name).title()) or COLOR_DICTIONARY.get(str(color_name).lower())
+        if rgb is None:
+            rgb = (128, 128, 128)
+        r, g, b = (max(0, min(255, int(v))) for v in rgb[:3])
+        color_hexes.append(f"#{r:02x}{g:02x}{b:02x}")
 
     categories = {}
     for item in wardrobe_items:

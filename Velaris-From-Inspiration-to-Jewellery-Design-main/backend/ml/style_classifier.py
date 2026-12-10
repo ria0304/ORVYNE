@@ -133,7 +133,7 @@ class JewelryStyleClassifier:
             probs_sum = None
             for angle in [0, 90, 180, 270]:
                 transformed = self._rotate_image(image, angle)
-                tensor = _TRANSFORM(transformed).unsqueeze(0)
+                tensor = _BASE_TRANSFORM(transformed).unsqueeze(0)
                 with torch.no_grad():
                     logits = self.model(tensor)
                     probs = torch.softmax(logits, dim=1).squeeze(0)
@@ -143,7 +143,7 @@ class JewelryStyleClassifier:
                     probs_sum = probs_sum + probs
             # Also include horizontal flip
             flipped = self._flip_image(image)
-            tensor = _TRANSFORM(flipped).unsqueeze(0)
+            tensor = _BASE_TRANSFORM(flipped).unsqueeze(0)
             with torch.no_grad():
                 logits = self.model(tensor)
                 probs = torch.softmax(logits, dim=1).squeeze(0)
@@ -154,7 +154,7 @@ class JewelryStyleClassifier:
             avg_probs = probs_sum / 5.0
         else:
             # Single inference without TTA
-            tensor = _TRANSFORM(image).unsqueeze(0)
+            tensor = _BASE_TRANSFORM(image).unsqueeze(0)
             with torch.no_grad():
                 logits = self.model(tensor)
                 avg_probs = torch.softmax(logits, dim=1).squeeze(0)

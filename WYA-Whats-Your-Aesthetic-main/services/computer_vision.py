@@ -734,8 +734,9 @@ class LocalComputerVision:
         hex_color = "#{:02x}{:02x}{:02x}".format(r, g, b)
 
         # ── Secondary color (2nd largest cluster, if distinct enough) ──
+        # Note: do not reset _last_shoe_subtype here; identify_garment() sets it
+        # and this method runs afterwards in the same analysis.
         self._last_secondary_color: Optional[str] = None
-        self._last_shoe_subtype: str = "Shoes"
         if SKLEARN_AVAILABLE:
             try:
                 counts_sorted = np.argsort(np.bincount(km.labels_))[::-1]

@@ -122,3 +122,16 @@ def test_relevance_threshold_filters(db_session):
     suggs = engine.eligible(_ctx(crafting=[{"recipe": "shelf", "status": "running"}]))
     for s in suggs:
         assert s.relevance >= RELEVANCE_THRESHOLD
+
+
+def test_reenabling_a_category_clears_dismissal(db_session):
+    from app import database
+    from app.luna_proactive import set_proactive_config
+    db_session.add(database.DesignSaves(user_id="u1", design_id="d1", jewelry_type="ring"))
+    db_session.commit()
+    engine = ProactiveEngine("u1", db_session)
+    engine.dismiss("unfinished_design")
+    set_proactive_config(db_session, "u1", categories={"unfinished_design": False})
+    assert not any(s.category == "unfinished_design" for s in ProactiveEngine("u1", db_session).eligible(_ctx(jewellery_designs=[{"design_id": "d1"}])))
+    set_proactive_config(db_session, "u1", categories={"unfinished_design": True})
+    assert any(s.category == "unfinished_design" for s in ProactiveEngine("u1", db_session).eligible(_ctx(jewellery_designs=[{"design_id": "d1"}])))

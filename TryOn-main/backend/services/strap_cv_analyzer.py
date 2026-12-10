@@ -27,8 +27,12 @@ def color_distance(c1: Tuple[int, int, int], c2: Tuple[int, int, int]) -> float:
 
 class PythonStrapCVAnalyzer:
     """
-    Precision Computer Vision & Heuristic Analyzer for Garment Strap Extraction,
-    Neckline Characterization, and 3D Back Topology Estimation.
+    Heuristic garment-metadata analyzer for strap extraction, neckline
+    characterization and back-topology estimation.
+
+    It parses the garment URL/preset name; it does not decode pixels. Results
+    are labelled ``method: url_text_heuristic`` and must not be presented as
+    computer-vision measurements.
     """
 
     @classmethod
@@ -197,6 +201,7 @@ class PythonStrapCVAnalyzer:
         debug_mask_data_url = f"data:image/svg+xml;base64,{base64.b64encode(debug_svg.encode('utf-8')).decode('utf-8')}"
 
         return {
+            "method": "url_text_heuristic",
             "strapType": strap_type,
             "strapTypeLabel": strap_label,
             "backStyle": back_style,

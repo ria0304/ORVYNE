@@ -311,22 +311,31 @@ export async function buildCanonicalGarmentMesh(
     const bodyRx = bodyDims.rx + airGap;
     const bodyRz = bodyDims.rz + airGap;
 
+    // Narrow rows (straps, waist darts, hem tapers) wrap a narrower arc; the
+    // widest row spans the full wrap. This keeps the mesh inside the actual
+    // garment silhouette instead of extruding a fixed cylinder strip.
+    const rowSpan = Math.min(1, rowWidth / garmentW);
+    const rowWrapAngle = maxWrapAngle * Math.max(0.12, rowSpan);
+    // Offset asymmetric rows so their centre stays centred on the body.
+    const rowCentreOffset =
+      ((leftX + rightX) / 2 - (bounds.minX + bounds.maxX) / 2) / garmentW;
+
     // Sample this row horizontally with proper angular wrapping
     for (let uIdx = 0; uIdx <= uSegments; uIdx++) {
       const uFrac = uIdx / uSegments; // 0 (left edge) to 1 (right edge)
-      
+
       // Map garment horizontal position to wrap angle
-      // uFrac = 0 → angle = -maxWrapAngle (left side)
-      // uFrac = 0.5 → angle = 0 (front center)
-      // uFrac = 1 → angle = +maxWrapAngle (right side)
-      const angle = (uFrac - 0.5) * maxWrapAngle * 2;
+      // uFrac = 0 → left edge, uFrac = 1 → right edge, centred on the row.
+      const angle = rowCentreOffset * maxWrapAngle * 2 + (uFrac - 0.5) * rowWrapAngle * 2;
 
       // Position on cylindrical surface following body curvature
       const x = Math.sin(angle) * bodyRx;
       const z = Math.cos(angle) * bodyRz;
 
       positions.push(x, y, z);
-      uvs.push(uFrac, vFrac);
+      // Texture coordinates follow the real pixel sampled for this column.
+      const imgX = leftX + uFrac * (rightX - leftX);
+      uvs.push(imgX / width, vFrac);
     }
   }
 

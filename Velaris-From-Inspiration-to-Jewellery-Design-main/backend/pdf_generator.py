@@ -416,7 +416,25 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
     story.append(Spacer(1, 0.1*inch))
     
     story.append(PageBreak())
-    
+
+    # Prepare the DXF handoff first, so the PDF text never claims an attachment
+    # that could not actually be produced.
+    dxf_entities: str | None = None
+    dxf_name = ""
+    try:
+        import pypdf  # noqa: F401  (needed to attach the DXF)
+        from .cad import render_cad_svg, to_dxf_entities
+        _spec = design_data.get('spec', {})
+        _, _cad_poly = render_cad_svg(
+            _spec.get('type', 'Ring'), _spec.get('metal', '18K Yellow Gold'),
+            _spec.get('stone', 'Diamond'), _spec.get('shape', 'Round'),
+            _spec.get('stoneSize', '1.0 carat'), _spec.get('setting', 'Prong'),
+            _spec.get('bandWidth'), 'front', 'cad')
+        dxf_name = sanitize_filename(design_data.get('name', 'Velaris_Design')).replace('.pdf', '.dxf')
+        dxf_entities = to_dxf_entities(_cad_poly)
+    except Exception:
+        dxf_entities = None
+
     # === CAD DATA (true mm dimensions, shared across all 3 views) ===
     story.append(Paragraph("CAD DATA — MANUFACTURING HANDOFF", section_style))
     story.append(Spacer(1, 0.1*inch))
@@ -428,10 +446,15 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
             f"{cad_params.get('stone_h_mm')} mm, {cad_params.get('carat')} ct"
             f" &nbsp;·&nbsp; <b>Weight:</b> ~{cad_params.get('est_total_wt_g')} g total "
             f"({cad_params.get('est_metal_wt_g')} g metal)", body_style))
+        if dxf_entities:
+            story.append(Paragraph(
+                "A DXF file with these true-scale entities (BAND circle, STONE circle, label) "
+                "is attached to this PDF — open the attachments panel in your PDF reader "
+                "to send it to Rhino/Matrix/CNC.", body_style))
         story.append(Paragraph(
-            "A DXF file with these true-scale entities (BAND circle, STONE circle, label) "
-            "is attached to this PDF — open the attachments panel in your PDF reader "
-            "to send it to Rhino/Matrix/CNC.", body_style))
+            "<b>Concept design only.</b> Dimensions and weights are estimates, not "
+            "manufacturing-certified specifications. A jeweller must validate the "
+            "geometry before any production.", body_style))
     else:
         story.append(Paragraph("Parametric CAD data unavailable for this design.", body_style))
     story.append(Spacer(1, 0.15*inch))
@@ -462,19 +485,12 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
     pdf_data = buffer.getvalue()
     buffer.close()
 
-    # Attach DXF handoff file (non-fatal if it fails)
-    try:
-        from .cad import render_cad_svg, to_dxf_entities
-        spec = design_data.get('spec', {})
-        _, p = render_cad_svg(
-            spec.get('type', 'Ring'), spec.get('metal', '18K Yellow Gold'),
-            spec.get('stone', 'Diamond'), spec.get('shape', 'Round'),
-            spec.get('stoneSize', '1.0 carat'), spec.get('setting', 'Prong'),
-            spec.get('bandWidth'), 'front', 'cad')
-        dxf_name = sanitize_filename(design_data.get('name', 'Velaris_Design')).replace('.pdf', '.dxf')
-        pdf_data = _attach_dxf(pdf_data, to_dxf_entities(p), dxf_name)
-    except Exception:
-        pass
+    # Attach the DXF handoff prepared above (non-fatal if it fails)
+    if dxf_entities:
+        try:
+            pdf_data = _attach_dxf(pdf_data, dxf_entities, dxf_name)
+        except Exception as exc:  # pragma: no cover - pypdf presence checked above
+            print(f"[pdf_generator] DXF attachment failed: {exc}")
 
     return base64.b64encode(pdf_data).decode('utf-8'), filename
 

@@ -124,6 +124,15 @@ def set_proactive_config(db: Session, user_id: str, enabled: Optional[bool] = No
             merged.update(row.per_category)
         merged.update(categories)
         row.per_category = merged
+        # Re-enabling a category clears a previous dismissal, as documented.
+        State = database.LunaProactiveState
+        for category, is_enabled in categories.items():
+            if is_enabled and category in SUGGESTION_CATEGORIES:
+                db.execute(
+                    update(State)
+                    .where(State.user_id == user_id, State.category == category)
+                    .values(dismissed_at=None)
+                )
     db.commit()
     db.refresh(row)
     return _config_from_row(row)

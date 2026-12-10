@@ -62,7 +62,7 @@ export const AnalysisPanel: React.FC<AnalysisPanelProps> = ({
             </span>
             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-mono uppercase tracking-wider bg-[#FFF0F4] text-[#E97A9A] border border-[#F3D3DB]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#E97A9A]"></span>
-              {backendEngine === 'python_fastapi' || isPythonAvailable ? 'Python CV Engine' : 'Client CV Engine'}
+              {backendEngine === 'python_fastapi' || isPythonAvailable ? 'Heuristic Analyzer' : 'Client Heuristic'}
             </span>
           </div>
           <h3 className="text-sm sm:text-base font-bold tracking-wide uppercase text-[#2F2A2E] mt-0.5">

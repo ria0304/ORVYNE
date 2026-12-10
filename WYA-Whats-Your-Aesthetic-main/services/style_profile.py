@@ -156,6 +156,25 @@ class StyleProfile:
         Compare current and previous style profiles to track evolution.
         Stores snapshot in database if db_conn and user_id provided.
         """
+        # Always store the snapshot (also the first one), so later saves have a baseline.
+        if db_conn and user_id:
+            try:
+                db_conn.execute("""
+                    INSERT INTO style_evolution 
+                    (user_id, styles, color_preference, comfort_level, silhouette, snapshot_date)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                """, (
+                    user_id,
+                    json.dumps(current_profile.get("style_vibes", [])),
+                    json.dumps(current_profile.get("color_preference_colors", [])),
+                    str(current_profile.get("comfort_level", 5)),
+                    current_profile.get("silhouette_preference", "Unknown"),
+                    datetime.now().isoformat()
+                ))
+                db_conn.commit()
+            except Exception as e:
+                logger.warning(f"Failed to save evolution snapshot: {e}")
+
         if not previous_profile:
             return {
                 "has_changed": False,
@@ -238,25 +257,6 @@ class StyleProfile:
                 evolution_summary.append(f"Added vibes: {', '.join(added_vibes)}")
             if removed_vibes:
                 evolution_summary.append(f"Dropped vibes: {', '.join(removed_vibes)}")
-
-        # 6. Save snapshot to database
-        if db_conn and user_id:
-            try:
-                db_conn.execute("""
-                    INSERT INTO style_evolution 
-                    (user_id, styles, color_preference, comfort_level, silhouette, snapshot_date)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, (
-                    user_id,
-                    json.dumps(current_profile.get("style_vibes", [])),
-                    json.dumps(current_profile.get("color_preference_colors", [])),
-                    str(current_profile.get("comfort_level", 5)),
-                    current_profile.get("silhouette_preference", "Unknown"),
-                    datetime.now().isoformat()
-                ))
-                db_conn.commit()
-            except Exception as e:
-                logger.warning(f"Failed to save evolution snapshot: {e}")
 
         return {
             "has_changed": len(changes) > 0,
@@ -382,12 +382,21 @@ class StyleProfile:
                 "current": snapshots[0] if snapshots else None
             }
 
+        def _styles_of(snapshot: Dict[str, Any]) -> List[str]:
+            styles = snapshot.get("styles", [])
+            if isinstance(styles, str):
+                try:
+                    styles = json.loads(styles)
+                except Exception:
+                    styles = [styles]
+            return [str(style) for style in styles] if isinstance(styles, list) else []
+
         trajectory = []
-        current_archetype = snapshots[-1].get("styles", ["Unknown"])[0] if snapshots[-1].get("styles") else "Unknown"
-        first_archetype = snapshots[0].get("styles", ["Unknown"])[0] if snapshots[0].get("styles") else "Unknown"
+        current_archetype = (_styles_of(snapshots[-1]) or ["Unknown"])[0]
+        first_archetype = (_styles_of(snapshots[0]) or ["Unknown"])[0]
 
         for i, snapshot in enumerate(snapshots):
-            styles = snapshot.get("styles", [])
+            styles = _styles_of(snapshot)
             trajectory.append({
                 "timestamp": snapshot.get("snapshot_date", ""),
                 "archetype": styles[0] if styles else "Unknown",

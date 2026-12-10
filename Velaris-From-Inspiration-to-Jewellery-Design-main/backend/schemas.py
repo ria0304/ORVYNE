@@ -148,6 +148,7 @@ class TrendsResponse(BaseModel):
     trendingStyles: List[GrowthStyle]
     seasonalGemstones: List[SeasonalGem]
     styleComparisons: List[StyleComparison]
+    source: str = "openrouter-live"  # or "static-fallback" when the model is unavailable
 
 
 # ---------------------------------------------------------------------------

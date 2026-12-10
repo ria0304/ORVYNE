@@ -19,6 +19,7 @@ export function floorMaterial() {
     color: FLOOR_COLOR,
     roughness: 0.9,
     metalness: 0.0,
+    side: THREE.DoubleSide,
   })
 }
 
@@ -29,6 +30,7 @@ export function openingMaterial() {
     metalness: 0.0,
     transparent: true,
     opacity: 0.6,
+    side: THREE.DoubleSide,
   })
 }
 

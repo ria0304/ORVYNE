@@ -10,7 +10,7 @@ import io
 import re
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from PIL import Image
 
 from auth import get_current_user
@@ -40,12 +40,13 @@ def get_status():
 @router.post("", response_model=TryOnResult)
 async def create_tryon(
     payload: TryOnRequest,
+    request: Request,
     user: models.User = Depends(get_current_user),
 ):
     if payload.garment_image_url is None:
         raise HTTPException(status_code=400, detail="garmentImageUrl is required")
 
-    garment_bytes = await _load_local_or_remote(payload.garment_image_url)
+    garment_bytes = await _load_local_or_remote(payload.garment_image_url, request)
     try:
         garment_image = Image.open(io.BytesIO(garment_bytes))
     except Exception:
@@ -63,7 +64,7 @@ async def create_tryon(
     return TryOnResult(url=f"/static/tryon_results/{result_path.name}")
 
 
-async def _load_local_or_remote(url: str) -> bytes:
+async def _load_local_or_remote(url: str, request: Request | None = None) -> bytes:
     """Garment images live under our own /static mounts; resolve those from
     disk directly instead of round-tripping through HTTP to ourselves."""
     from config import CUTOUTS_DIR, UPLOADS_DIR, WARPED_DIR
@@ -74,8 +75,14 @@ async def _load_local_or_remote(url: str) -> bytes:
         "/static/warped/": WARPED_DIR,
     }
     parsed = urlsplit(url)
-    if parsed.scheme or parsed.netloc or parsed.query or parsed.fragment:
+    if parsed.query or parsed.fragment:
         raise HTTPException(status_code=400, detail="Unrecognized garment image URL")
+    if parsed.netloc:
+        # The frontend hands back absolute URLs (API origin + /static/...).
+        # Accept only our own origin; never fetch anything remotely.
+        own_host = request.headers.get("host", "") if request is not None else ""
+        if parsed.scheme not in ("http", "https") or not own_host or parsed.netloc != own_host:
+            raise HTTPException(status_code=400, detail="Unrecognized garment image URL")
 
     for prefix, directory in static_map.items():
         if not parsed.path.startswith(prefix):

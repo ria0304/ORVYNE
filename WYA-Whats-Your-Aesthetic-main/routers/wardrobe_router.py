@@ -11,6 +11,24 @@ from ai_model import FashionAIModel
 from logger import get_logger
 
 router = APIRouter(prefix="/api/wardrobe", tags=["wardrobe"])
+
+MAX_IMAGE_BASE64_LENGTH = 8 * 1024 * 1024  # ~6 MB decoded image
+
+
+def _validate_image_url(image_url: Optional[str]) -> Optional[str]:
+    """Reject oversized or non-image payloads before they are stored in SQLite."""
+    if image_url is None:
+        return None
+    if len(image_url) > MAX_IMAGE_BASE64_LENGTH:
+        raise HTTPException(413, "Image is too large (max 8 MB encoded)")
+    if image_url and not (
+        image_url.startswith("data:image/")
+        or image_url.startswith("http://")
+        or image_url.startswith("https://")
+    ):
+        raise HTTPException(422, "image_url must be a data: image URL or an http(s) URL")
+    return image_url
+
 logger = get_logger(__name__)
 
 
@@ -43,6 +61,7 @@ async def add_wardrobe_item(
     sustainability_score: int = Form(0),
     user: UserProfile = Depends(get_current_user)
 ):
+    image_url = _validate_image_url(image_url)
     item_id = str(uuid.uuid4())
     conn = get_db()
     try:
@@ -119,12 +138,15 @@ async def wear_item(item_id: str, data: Dict[str, Any] = None, user: UserProfile
         temperature = data.get('temperature', None) if data else None
         time_of_day = data.get('time_of_day', None) if data else None
 
-        conn.execute(
+        cursor = conn.execute(
             """UPDATE wardrobe_items 
                SET wear_count = wear_count + 1, last_worn = ? 
                WHERE item_id = ? AND user_id = ?""",
             (worn_at, item_id, user.user_id)
         )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(404, "Wardrobe item not found")
         conn.commit()
 
         from database import log_wear
@@ -133,6 +155,8 @@ async def wear_item(item_id: str, data: Dict[str, Any] = None, user: UserProfile
 
         logger.info("Item worn — user=%s item=%s", user.user_id[:8], item_id[:8])
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Wear item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
         raise HTTPException(500, "Failed to log wear")
@@ -153,6 +177,7 @@ async def update_wardrobe_item(
     sustainability_score: Optional[int] = Form(None),
     user: UserProfile = Depends(get_current_user)
 ):
+    image_url = _validate_image_url(image_url)
     conn = get_db()
     try:
         fields, values = [], []
@@ -176,11 +201,16 @@ async def update_wardrobe_item(
         if fields:
             sql = f"UPDATE wardrobe_items SET {', '.join(fields)} WHERE item_id = ? AND user_id = ?"
             values += [item_id, user.user_id]
-            conn.execute(sql, tuple(values))
+            cursor = conn.execute(sql, tuple(values))
+            if cursor.rowcount == 0:
+                conn.rollback()
+                raise HTTPException(404, "Wardrobe item not found")
             conn.commit()
             logger.info("Wardrobe item updated — user=%s item=%s fields=%s", user.user_id[:8], item_id[:8], fields)
 
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Update wardrobe item failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
         raise HTTPException(500, "Failed to update item")
@@ -312,13 +342,18 @@ async def get_archive(user: UserProfile = Depends(get_current_user)):
 async def permanent_delete_archive(item_id: str, user: UserProfile = Depends(get_current_user)):
     conn = get_db()
     try:
-        conn.execute(
+        cursor = conn.execute(
             "DELETE FROM wardrobe_archive WHERE item_id = ? AND user_id = ?",
             (item_id, user.user_id)
         )
+        if cursor.rowcount == 0:
+            conn.rollback()
+            raise HTTPException(404, "Archived item not found")
         conn.commit()
         logger.info("Archive item permanently deleted — user=%s item=%s", user.user_id[:8], item_id[:8])
         return {"success": True}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Archive delete failed — user=%s item=%s error=%s", user.user_id[:8], item_id[:8], e)
         raise HTTPException(500, "Failed to delete archive item")

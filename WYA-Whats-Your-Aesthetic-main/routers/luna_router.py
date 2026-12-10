@@ -14,10 +14,19 @@ from routers.ai_router import compute_gap_analysis
 
 logger = logging.getLogger("uvicorn.error")
 
+# The Luna reply helper lives in the sibling luna-stylist project. Resolve it
+# when the monorepo layout is present, but never fail to boot without it: a
+# standalone WYA deployment still serves the wardrobe and reports Luna as
+# unavailable instead of crashing at import time.
+get_llm_reply = None
 _LUNA_STYLIST_SERVER = Path(__file__).resolve().parents[2] / "luna-stylist-main" / "server"
-if str(_LUNA_STYLIST_SERVER) not in sys.path:
-    sys.path.insert(0, str(_LUNA_STYLIST_SERVER))
-from smart_reply import get_llm_reply
+if _LUNA_STYLIST_SERVER.is_dir():
+    if str(_LUNA_STYLIST_SERVER) not in sys.path:
+        sys.path.insert(0, str(_LUNA_STYLIST_SERVER))
+    try:
+        from smart_reply import get_llm_reply  # type: ignore[no-redef]
+    except ImportError:
+        get_llm_reply = None
 
 router = APIRouter(prefix="/api/luna", tags=["Luna AI Orchestrator"])
 
@@ -155,6 +164,8 @@ async def handle_luna_chat(payload: LunaChatRequest, current_user: UserProfile =
         items = _wardrobe_items(user_id)
         history = _conversation_messages(user_id)
         context = _sanitize_context(payload.context)
+        if get_llm_reply is None:
+            raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Luna's language model helper is unavailable in this deployment")
         try:
             reply = await get_llm_reply(
                 payload.message,

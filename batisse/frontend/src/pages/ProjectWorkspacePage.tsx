@@ -100,10 +100,12 @@ export default function ProjectWorkspacePage() {
   const handleProcess = async () => {
     const upload = uploads[0]
     if (!upload) return
+    const hasGeometry = Boolean(geometry?.floors?.some((f) => f.rooms.length > 0))
+    if (hasGeometry && !window.confirm('This project already has a floor plan. Re-running detection replaces it. Continue?')) return
     setError(null)
     setProcessing(true)
     try {
-      const res = await processUpload(id, upload.id, 0, false)
+      const res = await processUpload(id, upload.id, 0, hasGeometry)
       setReport(res.report)
       setActiveTab('processing')
     } catch (err) {

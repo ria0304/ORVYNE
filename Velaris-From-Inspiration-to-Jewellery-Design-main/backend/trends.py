@@ -47,6 +47,6 @@ def client_trends() -> TrendsResponse:
         raw_json, _ = call_openrouter_with_fallback(
             messages, schema_name="jewelry_trends", json_schema=TRENDS_JSON_SCHEMA
         )
-        return TrendsResponse.model_validate(raw_json)
+        return TrendsResponse.model_validate({**raw_json, "source": "openrouter-live"})
     except (HTTPException, ValidationError):
-        return _STATIC_FALLBACK
+        return _STATIC_FALLBACK.model_copy(update={"source": "static-fallback"})

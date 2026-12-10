@@ -8,6 +8,8 @@ than a guess. Does not rely exclusively on brittle keyword matching.
 
 from __future__ import annotations
 
+import math
+
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -154,7 +156,7 @@ def _context_signal_score(ctx: IntentContext, signals: list[tuple[str, float]]) 
     total = 0.0
     for dotted, weight in signals:
         parts = dotted.split(".")
-        node: Any = getattr(ctx, parts[0], {}) if len(parts) == 1 else None
+        node: Any = getattr(ctx, parts[0], None)
         if node is None:
             continue
         value = node
@@ -210,9 +212,9 @@ def detect_intent(ctx: IntentContext) -> IntentResult:
     # Normalise to a 0..1 confidence for the top intent.
     top_intent = max(scores, key=scores.get)
     top_score = scores[top_intent]
-    total_score = sum(scores.values())
-    confidence = top_score / total_score if total_score > 0 else 0.0
-    confidence = min(confidence, 0.99)
+    # Saturating evidence: one weak keyword must not read as certain just
+    # because nothing else matched.
+    confidence = min(0.99, 1.0 - math.exp(-top_score / 0.5)) if top_score > 0 else 0.0
 
     # If the top signal is purely generic "help"/"hi", bias toward conversation.
     if top_score == 0.0:

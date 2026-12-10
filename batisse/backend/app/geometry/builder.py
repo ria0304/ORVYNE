@@ -300,6 +300,46 @@ def validate_floor(floor: Floor, units: str) -> list[Issue]:
     return issues
 
 
+def _wall_key(wall: Wall) -> tuple[tuple[float, float], tuple[float, float]]:
+    a, b = tuple(wall.start), tuple(wall.end)
+    return (a, b) if a <= b else (b, a)
+
+
+def _same_wall(a: Wall, b: Wall, tol: float) -> bool:
+    ka, kb = _wall_key(a), _wall_key(b)
+    return (
+        math.dist(ka[0], kb[0]) <= tol and math.dist(ka[1], kb[1]) <= tol
+    ) or (
+        math.dist(ka[0], kb[1]) <= tol and math.dist(ka[1], kb[0]) <= tol
+    )
+
+
+def merge_wall_edits(derived: list[Wall], previous: list[Wall], tol: float) -> list[Wall]:
+    """Carry user edits (thickness/height/material, manual walls) across a rebuild.
+
+    Room outlines are authoritative for wall positions, but the editor lets the
+    user change per-wall properties and draw extra walls; those must not be
+    discarded every time the geometry is rebuilt.
+    """
+    merged: list[Wall] = []
+    for wall in derived:
+        old = next((w for w in previous if _same_wall(w, wall, tol)), None)
+        if old is not None:
+            wall.thickness = old.thickness
+            wall.height = old.height
+            wall.exterior = old.exterior
+            wall.color = old.color or wall.color
+            wall.material = old.material or wall.material
+        merged.append(wall)
+    for old in previous:
+        if old.source != "manual":
+            continue
+        if any(_same_wall(old, wall, tol) for wall in merged):
+            continue
+        merged.append(old.model_copy(deep=True))
+    return merged
+
+
 # ---------------------------------------------------------------- public API
 
 def rebuild(geometry: FloorPlanGeometry) -> FloorPlanGeometry:
@@ -313,7 +353,8 @@ def rebuild(geometry: FloorPlanGeometry) -> FloorPlanGeometry:
         for r in floor.rooms:
             _update_room_metrics(r)
         issues.extend(validate_floor(floor, g.units))
-        floor.walls = derive_walls(floor, g.units)
+        previous_walls = list(floor.walls)
+        floor.walls = merge_wall_edits(derive_walls(floor, g.units), previous_walls, snap_tolerance(g.units))
         issues.extend(attach_openings(floor, g.units))
         floor.footprint = _footprint(floor, g.units)
         if floor.rooms:

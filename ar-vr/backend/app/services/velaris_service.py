@@ -165,11 +165,11 @@ class VelarisService:
         """Find similar jewellery designs via VELARIS."""
         if self.client is None:
             async with httpx.AsyncClient(timeout=60.0) as client:
-                response = await client.post(f"{self.base_url}/api/similar", json=req)
+                response = await client.post(f"{self.base_url}/api/find-similar", json=req)
                 response.raise_for_status()
                 return response.json()
         else:
-            response = await self.client.post(f"{self.base_url}/api/similar", json=req)
+            response = await self.client.post(f"{self.base_url}/api/find-similar", json=req)
             response.raise_for_status()
             return response.json()
 
@@ -187,12 +187,14 @@ class VelarisService:
             except Exception as e:
                 return {"error": f"Design generation failed: {str(e)[:100]}", "status_code": 502}
 
-        # Extract design parameters with validation
-        gemstone = (design_req.get("gemstone") or design.get("gemstone") or "diamond").lower()
-        metal = (design_req.get("metal") or design.get("metal") or "yellow gold").lower()
-        carat = self._validate_carat(design_req.get("carat") or design.get("carat") or 1.0)
-        shape = (design_req.get("shape") or design.get("shape") or "round").lower()
-        jewelry_type = (design_req.get("jewelry_type") or design.get("jewelry_type") or "ring").lower()
+        # Extract design parameters with validation. VELARIS nests the design
+        # attributes under ``spec`` (type/metal/stone/shape/stoneSize).
+        spec = design.get("spec") if isinstance(design.get("spec"), dict) else {}
+        gemstone = str(design_req.get("gemstone") or spec.get("stone") or design.get("gemstone") or "diamond").lower()
+        metal = str(design_req.get("metal") or spec.get("metal") or design.get("metal") or "yellow gold").lower()
+        carat = self._validate_carat(design_req.get("carat") or spec.get("carat") or design.get("carat") or 1.0)
+        shape = str(design_req.get("shape") or spec.get("shape") or design.get("shape") or "round").lower()
+        jewelry_type = str(design_req.get("jewelry_type") or spec.get("type") or design.get("jewelry_type") or "ring").lower()
 
         # Validate jewelry type
         valid_types = ["ring", "necklace", "pendant", "earrings", "bracelet"]

@@ -742,7 +742,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const portalSides = new Map<string, number>()
     const portalLastCrossed = new Map<string, number>()
     const animate = () => {
-  if (props.paused || props.uiOpen) return
+  if (live.current.paused || live.current.uiOpen) return
   const rawDt = clock.getDelta()
   const dt = Math.min(rawDt, 0.1)
   elapsed += dt

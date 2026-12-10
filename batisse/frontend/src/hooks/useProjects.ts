@@ -26,9 +26,17 @@ export function useProjects() {
       const [project, uploads] = await Promise.all([api.getProject(id), api.listUploads(id)])
       setCurrentProject(project)
       setUploads(uploads)
+      // Load this project's saved geometry so a restart or project switch never
+      // shows (or saves) the previous project's plan.
+      try {
+        const res = await api.getGeometry(id)
+        setGeometry(res.geometry)
+      } catch {
+        setGeometry(null)
+      }
       return project
     },
-    [setCurrentProject, setUploads],
+    [setCurrentProject, setUploads, setGeometry],
   )
 
   const deleteProject = useCallback(

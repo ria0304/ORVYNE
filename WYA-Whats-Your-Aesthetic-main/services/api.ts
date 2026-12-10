@@ -165,8 +165,8 @@ export const api = {
   },
 
   archive: {
-    getAll: async () => apiFetch('/api/archive', {}),
-    permanentDelete: async (id: string) => apiFetch(`/api/archive/${id}`, { method: 'DELETE' }),
+    getAll: async () => apiFetch('/api/wardrobe/archive', {}),
+    permanentDelete: async (id: string) => apiFetch(`/api/wardrobe/archive/${id}`, { method: 'DELETE' }),
   },
 
   ai: {

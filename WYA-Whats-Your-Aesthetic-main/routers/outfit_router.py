@@ -58,10 +58,14 @@ async def save_outfit(data: OutfitCreate, user: UserProfile = Depends(get_curren
 @router.delete("/{outfit_id}")
 async def delete_outfit(outfit_id: str, user: UserProfile = Depends(get_current_user)):
     conn = get_db()
-    conn.execute(
+    cursor = conn.execute(
         "DELETE FROM saved_outfits WHERE outfit_id = ? AND user_id = ?",
         (outfit_id, user.user_id)
     )
+    if cursor.rowcount == 0:
+        conn.rollback()
+        conn.close()
+        raise HTTPException(404, "Outfit not found")
     conn.commit()
     conn.close()
     return {"success": True}

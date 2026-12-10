@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { api, BASE_URL } from './lib/api'
 import { AuthProvider, useAuth } from './lib/auth'
@@ -126,6 +126,7 @@ function Shell() {
   const [avatarColors, setAvatarColors] = useState<AvatarColors>({ primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarProps, setAvatarProps] = useState<AvatarProps>({ type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarReady, setAvatarReady] = useState(false)
+  const avatarDisplayNameRef = useRef('')
   const [avatarOutfit, setAvatarOutfit] = useState<AvatarOutfitItem[]>([])
 
   useEffect(() => {
@@ -138,8 +139,14 @@ function Shell() {
 
   const applyOutfit = useCallback(async (items: AvatarOutfitItem[]) => {
     setAvatarOutfit(items)
+    // Shop previews are shown on the avatar but must never persist as worn
+    // items: only items the user actually owns/equipped are saved.
+    const previews = items.filter(item => item.metadata?.preview === true)
+    const persistable = items.filter(item => item.metadata?.preview !== true)
+    if (previews.length > 0 && persistable.length === 0) return
     try {
-      setAvatarOutfit(await saveAvatarOutfit(items))
+      const saved = await saveAvatarOutfit(persistable)
+      setAvatarOutfit(previews.length > 0 ? [...saved, ...previews] : saved)
     } catch {
       toast('Outfit could not be saved')
     }
@@ -163,6 +170,7 @@ function Shell() {
     let active = true
     api<{
       saved?: boolean
+      display_name?: string
       avatar_type?: string
       primary_color?: string
       secondary_color?: string
@@ -172,7 +180,9 @@ function Shell() {
       generation_status?: string
     }>('/api/identity/avatar')
       .then(profile => {
-        if (!active || !profile?.saved) return
+        if (!active) return
+        avatarDisplayNameRef.current = profile?.display_name ?? ''
+        if (!profile?.saved) { setAvatarReady(true); return }
         const type = (['human', 'elf', 'cat', 'dog'] as const).includes(profile.avatar_type as AvatarType)
           ? profile.avatar_type as AvatarType : 'human'
         const modelSpec = normalizeAvatarModel(profile.model_spec)
@@ -198,8 +208,9 @@ function Shell() {
           modelSpec,
         })
       })
+      // A failed load must not enable the auto-save below: it would write
+      // default avatar values over the user's saved identity.
       .catch(() => undefined)
-      .finally(() => { if (active) setAvatarReady(true) })
     return () => { active = false }
   }, [])
 
@@ -210,7 +221,7 @@ function Shell() {
       api('/api/identity/avatar', {
         method: 'PUT',
         body: JSON.stringify({
-          display_name: user?.email?.split('@')[0] ?? '',
+          display_name: avatarDisplayNameRef.current,
           avatar_type: avatarProps.type,
           primary_color: hex(avatarProps.primary),
           secondary_color: hex(avatarProps.secondary),
@@ -218,7 +229,7 @@ function Shell() {
       }).catch(() => undefined)
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [avatarReady, avatarProps.type, avatarProps.primary, avatarProps.secondary, user?.email])
+  }, [avatarReady, avatarProps.type, avatarProps.primary, avatarProps.secondary])
 
   useEffect(() => {
     const ctrl = new AbortController()

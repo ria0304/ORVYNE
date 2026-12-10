@@ -43,12 +43,16 @@ export function PlanEditor({ projectId }: { projectId: number }) {
   const appGeometry = useAppStore((s) => s.geometry)
   const { geometry, replaceGeometry, clearHistory } = useGeometryEditor()
 
+  // Sync only when the server geometry changes; reacting to the local working
+  // copy would revert every edit made in this editor.
+  const lastSyncedRef = useRef<FloorPlanGeometry | null>(null)
   useEffect(() => {
-    if (appGeometry && (!geometry || geometry !== appGeometry)) {
+    if (appGeometry && appGeometry !== lastSyncedRef.current) {
+      lastSyncedRef.current = appGeometry
       replaceGeometry(appGeometry)
       clearHistory()
     }
-  }, [appGeometry, geometry, replaceGeometry, clearHistory])
+  }, [appGeometry, replaceGeometry, clearHistory])
 
   if (!geometry || !currentProject) {
     return (
@@ -238,7 +242,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
     const g = JSON.parse(JSON.stringify(geometry))
     const f = g.floors[0] as Floor
     f.walls.push(newWall)
-    pushState(g)
+    pushState(geometry!)
     setGeometry(g)
   }, [geometry, floor, pushState, setGeometry])
 
@@ -254,7 +258,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
     } else if (selectedElement.type === 'room') {
       f.rooms = f.rooms.filter((r) => r.id !== selectedElement.id)
     }
-    pushState(g)
+    pushState(geometry!)
     setGeometry(g)
     clearSelection()
   }, [selectedElement, geometry, pushState, setGeometry, clearSelection])
@@ -266,7 +270,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
     if (!w) return
     Object.assign(w, updates)
     w.length = dist(w.start, w.end)
-    pushState(g)
+    pushState(geometry!)
     setGeometry(g)
   }, [geometry, pushState, setGeometry])
 
@@ -276,7 +280,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
       const r = f.rooms.find((r: Room) => r.id === roomId)
       if (r) {
         Object.assign(r, updates)
-        pushState(g)
+        pushState(geometry!)
         setGeometry(g)
         return
       }

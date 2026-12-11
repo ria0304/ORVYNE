@@ -1,0 +1,220 @@
+"""Distributed presence tests.
+
+Two PresenceHub instances share one coordination database, exactly as two
+gateway processes would. Bridges are pumped manually so delivery is
+deterministic. The optional Redis contract test is skipped until a broker and
+the redis package are available.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import time
+
+import pytest
+
+from app import presence
+from app.presence_store import DatabasePresenceStore, PresenceStoreUnavailable, RedisPresenceStore, SESSION_TTL_SECONDS
+
+
+class FakeSocket:
+    def __init__(self) -> None:
+        self.sent: list[dict] = []
+        self.closed: int | None = None
+
+    async def send_json(self, message: dict) -> None:
+        self.sent.append(message)
+
+    async def close(self, code: int = 1000) -> None:
+        self.closed = code
+
+    def drain(self) -> list[dict]:
+        items, self.sent = self.sent, []
+        return items
+
+
+def player_payload(user_id: str, x: float = 0.0, companion: dict | None = None) -> dict:
+    return {
+        "position": {"x": x, "y": 0, "z": 0},
+        "yaw": 0.25,
+        "room": "mall",
+        "display_name": user_id,
+        "avatar": {"type": "human", "primary": 1, "secondary": 2},
+        "companion": companion,
+    }
+
+
+def make_bridge(hub: presence.PresenceHub, store: DatabasePresenceStore) -> presence.PresenceBridge:
+    bridge = presence.PresenceBridge(hub, store, heartbeat_interval=10 ** 9)
+    bridge._cursor = store.max_event_id()
+    return bridge
+
+
+def test_presence_and_companion_cross_the_process_boundary(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        ws1, ws2 = FakeSocket(), FakeSocket()
+        await hub_a.join("user-one", ws1, display_name="One", scope="mall")
+        welcome_self, others = await hub_b.join("user-two", ws2, display_name="Two", scope="mall")
+        assert welcome_self["user_id"] == "user-two"
+        assert any(other["user_id"] == "user-one" for other in others), "shared store must seed the welcome snapshot"
+
+        bridge_a = make_bridge(hub_a, store)
+        bridge_b = make_bridge(hub_b, store)
+
+        companion = {"name": "Nova", "shell_color": "#112233", "eye_color": "#00ffcc", "accent_color": "#5d5185", "accessory": "halo", "mode": "following"}
+        updated = await hub_a.update("user-one", player_payload("user-one", x=5, companion=companion))
+        assert updated is not None
+        await hub_a.publish({"type": "update", "player": updated}, exclude="user-one", scope="mall", kind="update")
+
+        await bridge_b.pump(now=0)
+        messages = ws2.drain()
+        assert any(m.get("type") == "update" and m["player"]["user_id"] == "user-one" for m in messages)
+        update = next(m for m in messages if m.get("type") == "update")
+        assert update["player"]["companion"]["name"] == "Nova"
+        assert "memory" not in update["player"]["companion"]
+        assert update["player"]["position"]["x"] == 5
+
+        # The origin instance skips its own event (it already fanned out locally).
+        await bridge_a.pump(now=0)
+        assert ws1.drain() == []
+
+        # Reverse direction: two users on two processes both see each other.
+        reverse = await hub_b.update("user-two", player_payload("user-two", x=9))
+        await hub_b.publish({"type": "update", "player": reverse}, exclude="user-two", scope="mall", kind="update")
+        await bridge_a.pump(now=0)
+        assert any(m.get("type") == "update" and m["player"]["user_id"] == "user-two" for m in ws1.drain())
+
+        snapshot = hub_b.snapshot("mall")
+        assert {p["user_id"] for p in snapshot} == {"user-one", "user-two"}
+
+    asyncio.run(scenario())
+
+
+def test_leave_is_delivered_and_removes_the_remote_player(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        ws1, ws2 = FakeSocket(), FakeSocket()
+        await hub_a.join("user-one", ws1, scope="mall")
+        await hub_b.join("user-two", ws2, scope="mall")
+        bridge_b = make_bridge(hub_b, store)
+        await bridge_b.pump(now=0)
+
+        removed, scope, shared_closed = await hub_a.leave("user-one", ws1)
+        assert removed is True and scope == "mall" and shared_closed is True
+        await hub_a.publish_event("leave", scope, {"type": "leave", "user_id": "user-one"})
+
+        await bridge_b.pump(now=0)
+        assert {"type": "leave", "user_id": "user-one"} in ws2.drain()
+        assert "user-one" not in {p["user_id"] for p in hub_b.snapshot("mall")}
+
+    asyncio.run(scenario())
+
+
+def test_a_second_connection_replaces_the_first_across_processes(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        ws_old, ws_new = FakeSocket(), FakeSocket()
+        await hub_a.join("same-user", ws_old, scope="mall")
+        bridge_a = make_bridge(hub_a, store)
+
+        await hub_b.join("same-user", ws_new, scope="mall")
+        await bridge_a.pump(now=0)
+        assert ws_old.closed == 4001, "the old process must release a replaced connection"
+
+        sessions = store.list_sessions("mall")
+        assert len(sessions) == 1
+        assert sessions[0]["instance_id"] == "instance-b"
+
+        # The old socket's leave must not drop the new process's session.
+        removed, scope, shared_closed = await hub_a.leave("same-user", ws_old)
+        assert removed is True
+        assert shared_closed is False, "another instance owns the session now"
+
+    asyncio.run(scenario())
+
+
+def test_stale_sessions_are_pruned_with_an_explicit_clock(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub = presence.PresenceHub(instance_id="instance-a", store=store)
+        await hub.join("sleepy-user", FakeSocket(), scope="mall")
+        now = time.time()
+        assert [row["user_id"] for row in store.list_sessions("mall", now=now)] == ["sleepy-user"]
+        stale = now + SESSION_TTL_SECONDS + 5
+        closed = store.prune(now=stale)
+        assert [row["user_id"] for row in closed] == ["sleepy-user"]
+        assert store.list_sessions("mall", now=stale) == []
+        # Only one instance may close a stale session and announce it.
+        assert store.prune(now=stale) == []
+
+    asyncio.run(scenario())
+
+
+def test_home_scope_is_isolated_from_mall(db_session):
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        await hub_a.join("home-user", FakeSocket(), scope="home:host-1")
+        await hub_b.join("mall-user", FakeSocket(), scope="mall")
+        assert [p["user_id"] for p in hub_b.snapshot("mall")] == ["mall-user"]
+        assert hub_b.remote_players("home:host-1") == []
+
+    asyncio.run(scenario())
+
+
+def test_companion_privacy_is_enforced_before_the_hub():
+    assert presence.sanitize_companion({"visible": False, "name": "Nova"}) is None
+    sanitized = presence.sanitize_companion({
+        "name": "  Nova  ", "shell_color": "#AABBCC", "eye_color": "bad", "accessory": "jetpack",
+        "mode": "dancing", "memory": "private note", "speech_text": "secret",
+    })
+    assert sanitized == {
+        "name": "Nova", "shell_color": "#aabbcc", "eye_color": "#00ffcc",
+        "accent_color": "#5d5185", "accessory": "none", "mode": "following",
+    }
+    assert "memory" not in sanitized and "speech_text" not in sanitized
+
+
+def test_hub_works_without_a_shared_store():
+    async def scenario():
+        hub = presence.PresenceHub()
+        ws = FakeSocket()
+        self_payload, others = await hub.join("solo", ws, scope="mall")
+        assert self_payload["user_id"] == "solo"
+        assert others == []
+        await hub.publish({"type": "ping"}, scope="mall")
+        assert hub.metrics()["shared_store"] == "none"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.skipif(
+    not RedisPresenceStore().available(),
+    reason="redis package/broker not available; set REDIS_URL and install redis to run",
+)
+def test_redis_store_contract():
+    """Contract test that runs only against a real Redis broker."""
+    store = RedisPresenceStore()
+    assert store.available()
+    info = store.upsert_session(user_id="redis-user", scope="mall", instance_id="i1", display_name="R", state={"user_id": "redis-user"})
+    assert info["session_id"]
+    event_id = store.publish("mall", "i1", "update", {"message": {"type": "update"}})
+    events = store.read_events(0)
+    assert any(event["id"] == event_id for event in events)
+    assert store.close_session(user_id="redis-user", instance_id="i1") is True
+
+
+def test_redis_store_reports_unavailable_without_broker():
+    store = RedisPresenceStore()
+    if store.available():
+        pytest.skip("Redis is configured in this environment")
+    with pytest.raises(PresenceStoreUnavailable):
+        store.max_event_id()

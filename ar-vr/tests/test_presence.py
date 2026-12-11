@@ -3,12 +3,12 @@ import json
 import uuid
 from unittest.mock import AsyncMock, patch
 
+import httpx
 import pytest
-from fastapi.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
 
 from app import presence
 from app.main import app
+from ws_support import SocketRefused, live_server, open_socket
 
 
 @pytest.fixture(autouse=True)
@@ -20,21 +20,14 @@ def _reset_hub():
 
 @pytest.fixture
 def client():
-    # One TestClient context keeps every WebSocket on the same event loop, so
-    # the shared in-process presence hub is never touched from two loops.
-    _OPEN_SESSIONS.clear()
-    with TestClient(app) as test_client:
-        yield test_client
-        # Close sessions a test left open before the portal shuts down;
-        # otherwise teardown joins a handler that never exits.
-        while _OPEN_SESSIONS:
-            try:
-                _OPEN_SESSIONS.pop().__exit__(None, None, None)
-            except Exception:
-                pass
+    # A real uvicorn server: Starlette's TestClient nests one blocking portal per
+    # WebSocket and deadlocks with concurrent connections.
+    with live_server(app) as base:
+        with httpx.Client(base_url=base, timeout=30) as http_client:
+            yield http_client
 
 
-def _register(client: TestClient, full_name: str) -> str:
+def _register(client: httpx.Client, full_name: str) -> str:
     email = f"presence-{uuid.uuid4().hex[:10]}@example.com"
     with patch("app.auth.link_wya", new=AsyncMock(return_value="unavailable")), \
          patch("app.auth.link_tryon", new=AsyncMock(return_value="unavailable")):
@@ -46,22 +39,14 @@ def _register(client: TestClient, full_name: str) -> str:
     return response.json()["access_token"]
 
 
-_OPEN_SESSIONS = []
-
-
-def _connect(client: TestClient, token: str, scope: str = "mall"):
-    """Establish a WebSocket connection and return the session object."""
-    ws = client.websocket_connect(f"/api/world/presence?token={token}&scope={scope}")
-    ws.__enter__()
-    _OPEN_SESSIONS.append(ws)
-    return ws
+def _connect(client: httpx.Client, token: str, scope: str = "mall"):
+    """Establish a real WebSocket connection and return the session object."""
+    return open_socket(str(client.base_url), f"/api/world/presence?token={token}&scope={scope}")
 
 
 def _close(ws) -> None:
     """Close a session opened by _connect (safe to call once)."""
-    if ws in _OPEN_SESSIONS:
-        _OPEN_SESSIONS.remove(ws)
-    ws.__exit__(None, None, None)
+    ws.close()
 
 
 def test_two_users_share_position_without_private_data(client):
@@ -111,20 +96,20 @@ def test_two_users_share_position_without_private_data(client):
 
 
 def test_presence_rejects_a_token_that_is_not_valid(client):
-    with pytest.raises(WebSocketDisconnect):
+    with pytest.raises(SocketRefused):
         _connect(client, "not-a-real-token")
 
 
 def test_presence_requires_a_token(client):
-    with pytest.raises(WebSocketDisconnect):
+    with pytest.raises(SocketRefused):
         _connect(client, "")
 
 
 def test_presence_requires_an_allowed_public_scope(client):
     token = _register(client, "Scope Presence")
-    with pytest.raises(WebSocketDisconnect):
+    with pytest.raises(SocketRefused):
         _connect(client, token, scope="")
-    with pytest.raises(WebSocketDisconnect):
+    with pytest.raises(SocketRefused):
         _connect(client, token, scope="private-home")
 
 

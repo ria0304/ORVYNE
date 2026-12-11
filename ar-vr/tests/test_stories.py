@@ -1,0 +1,104 @@
+"""Phase 6 optional story and quest progression tests."""
+
+from __future__ import annotations
+
+import pytest
+import sqlalchemy
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, database
+from app.main import app
+from auth_support import ensure_account
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = sqlalchemy.create_engine(
+        f"sqlite:///{tmp_path / 'stories.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def auth_headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def test_catalog_lists_optional_stories(isolated_client):
+    headers = auth_headers("story-player")
+    response = isolated_client.get("/api/stories", headers=headers)
+    assert response.status_code == 200
+    stories = response.json()["stories"]
+    assert len(stories) >= 3
+    assert all(story["optional"] is True for story in stories)
+    assert {story["status"] for story in stories} == {"available"}
+
+
+def test_story_start_advance_complete_and_achievement(isolated_client):
+    headers = auth_headers("story-player")
+    started = isolated_client.post("/api/stories/harbour-ledger/start", headers=headers, json={"replay": False})
+    assert started.status_code == 200, started.text
+    assert started.json()["status"] == "active"
+    assert started.json()["current_objective"]["objective_id"] == "visit-archive"
+
+    wrong = isolated_client.post(
+        "/api/stories/harbour-ledger/advance",
+        headers=headers,
+        json={"objective_id": "inspect-desk"},
+    )
+    assert wrong.status_code == 409
+
+    advanced = isolated_client.post(
+        "/api/stories/harbour-ledger/advance",
+        headers=headers,
+        json={"objective_id": "visit-archive", "detail": {"landmark": "waterfront-archive"}},
+    )
+    assert advanced.status_code == 200, advanced.text
+    assert advanced.json()["objective_index"] == 1
+    assert advanced.json()["completed_objectives"] == ["visit-archive"]
+
+    detail = isolated_client.get("/api/stories/harbour-ledger", headers=headers).json()
+    objectives = [objective["objective_id"] for chapter in detail["chapters"] for objective in chapter["objectives"]]
+    for objective_id in objectives[1:]:
+        response = isolated_client.post(
+            "/api/stories/harbour-ledger/advance",
+            headers=headers,
+            json={"objective_id": objective_id},
+        )
+        assert response.status_code == 200, response.text
+
+    final = response.json()
+    assert final["status"] == "completed"
+    achievements = isolated_client.get("/api/stories/achievements", headers=headers).json()["achievements"]
+    assert any(item["achievement_id"] == "story:harbour-ledger" for item in achievements)
+
+
+def test_story_replay_resets_objectives(isolated_client):
+    headers = auth_headers("story-player")
+    isolated_client.post("/api/stories/mountain-trail/start", headers=headers, json={"replay": False})
+    isolated_client.post("/api/stories/mountain-trail/advance", headers=headers, json={"objective_id": "reach-trailhead"})
+    reset = isolated_client.post("/api/stories/mountain-trail/reset", headers=headers)
+    assert reset.status_code == 200
+    assert reset.json()["status"] == "available"
+    replay = isolated_client.post("/api/stories/mountain-trail/start", headers=headers, json={"replay": True})
+    assert replay.json()["objective_index"] == 0
+
+
+def test_story_progress_is_per_user(isolated_client):
+    owner = auth_headers("story-player")
+    other = auth_headers("story-other")
+    isolated_client.post("/api/stories/gallery-voices/start", headers=owner, json={"replay": False})
+    catalog = isolated_client.get("/api/stories", headers=other).json()["stories"]
+    gallery = next(story for story in catalog if story["story_id"] == "gallery-voices")
+    assert gallery["status"] == "available"

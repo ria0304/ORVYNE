@@ -219,6 +219,25 @@ class ReminderCreateBody(BaseModel):
         return cleaned
 
 
+MemorySource = Literal["activity", "capture", "purchase", "pet", "reminder", "achievement"]
+
+
+class MemoryFavouriteSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: MemorySource
+    title: str = Field(min_length=1, max_length=120)
+    at: Optional[str] = Field(default=None, max_length=40)
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class MemoryFavouriteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    memory_id: str = Field(min_length=3, max_length=140, pattern=r"^(activity|capture|purchase|pet|reminder|achievement):\S{1,120}$")
+    snapshot: MemoryFavouriteSnapshot
+
+
 
 # ── Luna context / memory / proactive / tool schemas ───────────────────
 

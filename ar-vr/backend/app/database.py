@@ -298,6 +298,25 @@ class LunaReminders(BaseModelMixin, Base):
     )
 
 
+class MemoryFavourites(BaseModelMixin, Base):
+    """A user's saved favourite ORVYNE memory.
+
+    The snapshot is a small, validated copy of the timeline entry so a
+    favourite remains meaningful even if the source row is later deleted.
+    Every query is scoped by ``user_id``.
+    """
+
+    __tablename__ = "memory_favourites"
+
+    user_id = Column(String(64), nullable=False, index=True)
+    memory_id = Column(String(140), nullable=False)
+    snapshot = Column(JSON, nullable=False, default=dict)
+
+    __table_args__ = (
+        Index("ux_memory_favourite_user_memory", "user_id", "memory_id", unique=True),
+    )
+
+
 class FurnitureSaves(BaseModelMixin, Base):
     """Saved furniture placements per user.
 
@@ -888,6 +907,9 @@ class NpcStates(Base):
     last_interaction = Column(DateTime(timezone=True), nullable=True)
     last_dialogue = Column(String(500), nullable=True)
     dialogue_history = Column(JSON, nullable=False, default=list)
+    familiarity = Column(Integer, nullable=False, default=0)
+    affinity = Column(Integer, nullable=False, default=0)
+    topics = Column(JSON, nullable=False, default=list)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (Index("ux_npc_state_user_npc", "user_id", "npc_id", unique=True),)
@@ -1248,6 +1270,9 @@ _ADDITIVE_COLUMNS = {
     },
     "npc_states": {
         "dialogue_history": "TEXT DEFAULT '[]' NOT NULL",
+        "familiarity": "INTEGER DEFAULT 0 NOT NULL",
+        "affinity": "INTEGER DEFAULT 0 NOT NULL",
+        "topics": "TEXT DEFAULT '[]' NOT NULL",
     },
     "avatar_profiles": {
         "full_body_image": "TEXT",
@@ -1280,6 +1305,8 @@ def _column_definition(table: str, name: str, definition: str) -> str:
     if table == "world_states" and name in ("door_states", "window_states") and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
     if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '[]'::json NOT NULL"
+    if table == "npc_states" and name == "topics" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"
     if table == "commissions" and name == "steps" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"

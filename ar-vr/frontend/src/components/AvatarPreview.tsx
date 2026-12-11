@@ -89,6 +89,7 @@ export function AvatarPreview({
       floor.geometry.dispose()
       ;(floor.material as THREE.Material).dispose()
       renderer.dispose()
+      renderer.forceContextLoss()
       renderer.domElement.remove()
     }
     // The avatar is rebuilt when the identity or outfit changes.

@@ -1255,6 +1255,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       avatar.dispose()
       avatarRef.current = null
       renderer.dispose()
+      renderer.forceContextLoss()
       if (canvas.parentNode === mount) mount.removeChild(canvas)
     }
   }, [model])

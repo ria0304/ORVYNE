@@ -309,6 +309,42 @@ async def _tool_get_reminders(user_id: str, db, args: dict[str, Any], wya_token:
     )
 
 
+async def _tool_get_recent_memories(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from . import memory_service
+    limit = min(max(int(args.get("limit", 8)), 1), 20)
+    entries = memory_service.collect_memories(db, user_id, limit=limit)
+    return ToolResult(
+        ok=True,
+        tool="get_recent_memories",
+        data={
+            "memories": [
+                {"source": entry["source"], "title": entry["title"], "at": entry["at"]}
+                for entry in entries
+            ],
+        },
+    )
+
+
+async def _tool_consult_agent(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from . import agents
+    name = args.get("agent")
+    if not isinstance(name, str) or not name.strip():
+        return ToolResult(ok=False, tool="consult_agent", error="agent is required")
+    try:
+        brief = await agents.build_brief(name, user_id, db, wya_token)
+    except agents.AgentError as exc:
+        return ToolResult(ok=False, tool="consult_agent", error=exc.detail)
+    return ToolResult(
+        ok=True,
+        tool="consult_agent",
+        data={
+            "agent": brief["agent"],
+            "highlights": brief["highlights"],
+            "unavailable": brief["unavailable"],
+        },
+    )
+
+
 # State-changing tools require confirmation.
 
 async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
@@ -640,6 +676,37 @@ _read_only_tools = [
             category="memory",
         ),
         _tool_get_reminders,
+    ),
+    (
+        "get_recent_memories",
+        ToolSpec(
+            name="get_recent_memories",
+            description="Retrieve a short recent slice of the user's personal ORVYNE timeline (activities, captures, purchases, pets, reminders, achievements).",
+            input_schema={
+                "type": "object",
+                "properties": {"limit": {"type": "integer", "minimum": 1, "maximum": 20, "default": 8}},
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.READ_ONLY,
+            category="memory",
+        ),
+        _tool_get_recent_memories,
+    ),
+    (
+        "consult_agent",
+        ToolSpec(
+            name="consult_agent",
+            description="Ask one specialised ORVYNE agent (fashion, architecture, jewellery, world, organiser) for a brief built from the user's authorised context.",
+            input_schema={
+                "type": "object",
+                "properties": {"agent": {"type": "string", "minLength": 1, "maxLength": 40}},
+                "required": ["agent"],
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.READ_ONLY,
+            category="home",
+        ),
+        _tool_consult_agent,
     ),
 ]
 

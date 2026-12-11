@@ -102,7 +102,7 @@ def get_all_designs() -> List[Dict[str, Any]]:
 
 def upsert_design(design: Dict[str, Any]) -> str:
     """Insert or replace a design. Returns the design id."""
-    design_id = design.get("id") or f"vel-{__import__('random').randint(100000, 999999)}"
+    design_id = design.get("id") or f"vel-{__import__('uuid').uuid4().hex[:12]}"
     design["id"] = design_id
     now = datetime.now(timezone.utc).isoformat()
 

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import type { Notify } from '../hooks/useToast'
 import {
   acceptFriendRequest,
@@ -175,10 +176,17 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
   }
 
   const unreadCount = useMemo(() => notes.filter(n => !n.read_at).length, [notes])
+  const sectionRef = useRef<HTMLElement>(null)
+  useFocusTrap(sectionRef)
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
 
   return (
     <div style={{ position: 'absolute', inset: 0, zIndex: 20, display: 'grid', placeItems: 'center', padding: 12, background: 'rgba(0,0,0,0.35)' }}>
-      <section role="dialog" aria-label="Social hub" style={cardStyle}>
+      <section ref={sectionRef} role="dialog" aria-modal="true" aria-label="Social hub" tabIndex={-1} style={cardStyle}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           <h3 style={{ margin: 0 }}>Social</h3>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>

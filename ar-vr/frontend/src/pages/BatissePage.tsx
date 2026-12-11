@@ -46,6 +46,8 @@ import {
 import { CreationsPanel } from '../components/CreationsPanel'
 import { GalleryPanel } from '../components/GalleryPanel'
 import { PetsPanel } from '../components/PetsPanel'
+import { MemoriesPanel } from '../components/MemoriesPanel'
+import { AgentsPanel } from '../components/AgentsPanel'
 import { SocialPanel } from '../components/SocialPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
@@ -57,6 +59,11 @@ import {
   type Pet, type PetAccessory, type PetCareAction, type PetSpecies,
 } from '../lib/pets'
 import { describeDue, dueReminders, normalizeReminder, normalizeReminders, type LunaReminder } from '../lib/lunaReminders'
+import {
+  normalizeFavourites, normalizeFavourite, normalizeMemories, snapshotFor,
+  type MemoryEntry, type MemoryFavourite, type MemorySource,
+} from '../lib/memories'
+import { normalizeAgentBrief, normalizeAgents, type AgentBrief, type AgentSummary } from '../lib/agents'
 import { useAuth } from '../lib/auth'
 import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
 import { LunaHUD } from '../components/LunaHUD'
@@ -369,12 +376,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [socialToast])
   useEffect(() => {
     if (!npcDialogue) return
-    const t = window.setTimeout(() => { setNpcDialogue(null); setActiveNpcId(null) }, 7000)
-    return () => window.clearTimeout(t)
-  }, [npcDialogue])
-  useEffect(() => {
-    if (!npcDialogue) return
-    const t = window.setTimeout(() => setNpcDialogue(null), 8000)
+    const t = window.setTimeout(() => { setNpcDialogue(null); setActiveNpcId(null) }, 8000)
     return () => window.clearTimeout(t)
   }, [npcDialogue])
   const [identityProgress, setIdentityProgress] = useState<IdentityProgress | null>(null)
@@ -590,6 +592,106 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       setRemindersNote(`Could not delete the reminder: ${e instanceof Error ? e.message : String(e)}`)
     } finally {
       setRemindersBusy(false)
+    }
+  }, [])
+
+  // ORVYNE Memories: a read-only aggregation of the user's own history.
+  const [memories, setMemories] = useState<MemoryEntry[]>([])
+  const [memoryFavourites, setMemoryFavourites] = useState<MemoryFavourite[]>([])
+  const [memorySources, setMemorySources] = useState<MemorySource[]>([])
+  const [memoriesBusy, setMemoriesBusy] = useState(false)
+  const [memoriesError, setMemoriesError] = useState<string | null>(null)
+
+  const loadMemories = useCallback(async (sources: MemorySource[]) => {
+    setMemoriesBusy(true)
+    try {
+      const query = sources.length ? `?sources=${encodeURIComponent(sources.join(','))}` : ''
+      const data = await api<{ memories?: unknown }>(`/api/memories/timeline${query}`)
+      setMemories(normalizeMemories(data?.memories))
+      setMemoriesError(null)
+    } catch (e) {
+      setMemoriesError(`Memories could not be loaded: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setMemoriesBusy(false)
+    }
+  }, [])
+
+  const loadMemoryFavourites = useCallback(async () => {
+    try {
+      const data = await api<{ favourites?: unknown }>('/api/memories/favourites')
+      setMemoryFavourites(normalizeFavourites(data?.favourites))
+    } catch {
+      /* the timeline error state already covers gateway failures */
+    }
+  }, [])
+
+  const toggleMemorySource = useCallback((source: MemorySource) => {
+    setMemorySources(prev => {
+      const next = prev.includes(source) ? prev.filter(item => item !== source) : [...prev, source]
+      void loadMemories(next)
+      return next
+    })
+  }, [loadMemories])
+
+  const favouriteMemory = useCallback(async (entry: MemoryEntry) => {
+    setMemoriesBusy(true)
+    try {
+      const saved = await api<unknown>('/api/memories/favourites', {
+        method: 'POST',
+        body: JSON.stringify({ memory_id: entry.memoryId, snapshot: snapshotFor(entry) }),
+      })
+      const favourite = normalizeFavourite(saved)
+      if (favourite) setMemoryFavourites(prev => [favourite, ...prev.filter(item => item.memoryId !== favourite.memoryId)])
+      setMemoriesError(null)
+    } catch (e) {
+      setMemoriesError(`Could not save the favourite: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setMemoriesBusy(false)
+    }
+  }, [])
+
+  const unfavouriteMemory = useCallback(async (memoryId: string) => {
+    setMemoriesBusy(true)
+    try {
+      await api(`/api/memories/favourites/${encodeURIComponent(memoryId)}`, { method: 'DELETE' })
+      setMemoryFavourites(prev => prev.filter(item => item.memoryId !== memoryId))
+      setMemoriesError(null)
+    } catch (e) {
+      setMemoriesError(`Could not remove the favourite: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setMemoriesBusy(false)
+    }
+  }, [])
+
+  // Specialised agents share one permission model; the gateway builds each brief.
+  const [agentList, setAgentList] = useState<AgentSummary[]>([])
+  const [agentBriefs, setAgentBriefs] = useState<Record<string, AgentBrief>>({})
+  const [agentActive, setAgentActive] = useState<string | null>(null)
+  const [agentBusyKey, setAgentBusyKey] = useState<string | null>(null)
+  const [agentError, setAgentError] = useState<string | null>(null)
+
+  const loadAgents = useCallback(async () => {
+    try {
+      const data = await api<{ agents?: unknown }>('/api/agents')
+      setAgentList(normalizeAgents(data?.agents))
+      setAgentError(null)
+    } catch (e) {
+      setAgentError(`Agents are unavailable: ${e instanceof Error ? e.message : String(e)}`)
+    }
+  }, [])
+
+  const requestAgentBrief = useCallback(async (key: string) => {
+    setAgentBusyKey(key)
+    setAgentActive(key)
+    try {
+      const raw = await api<unknown>(`/api/agents/${encodeURIComponent(key)}/brief`)
+      const brief = normalizeAgentBrief(raw)
+      if (brief) setAgentBriefs(prev => ({ ...prev, [key]: brief }))
+      setAgentError(null)
+    } catch (e) {
+      setAgentError(`Could not reach the ${key} agent: ${e instanceof Error ? e.message : String(e)}`)
+    } finally {
+      setAgentBusyKey(null)
     }
   }, [])
 
@@ -1252,12 +1354,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
     setActiveNpcId(npcId)
     try {
-      const result = await api<{ reply?: string; name?: string }>(
-        `/api/npcs/${encodeURIComponent(npcId)}/interact?hour=${encodeURIComponent(String(npcHour))}`,
+      const lunaNearby = lunaState.isFollowing ? '&luna_present=true' : ''
+      const result = await api<{ reply?: string; name?: string; tier?: string }>(
+        `/api/npcs/${encodeURIComponent(npcId)}/interact?hour=${encodeURIComponent(String(npcHour))}${lunaNearby}`,
         { method: 'POST' },
       )
       const label = result?.name || npc?.name || 'Neighbour'
-      setNpcDialogue(`${label}: ${result?.reply ?? 'They have nothing to say right now.'}`)
+      const tier = result?.tier ? ` · ${result.tier.charAt(0).toUpperCase()}${result.tier.slice(1)}` : ''
+      setNpcDialogue(`${label}${tier}: ${result?.reply ?? 'They have nothing to say right now.'}`)
       recordJourney({ type: 'npc-talked' })
       const [progress, npcs] = await Promise.all([
         api<IdentityProgress>('/api/identity/progress').catch(() => null),
@@ -1269,7 +1373,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       setNpcDialogue(`Conversation unavailable: ${errText(e)}`)
       setActiveNpcId(null)
     }
-  }, [npcHour, npcList, recordJourney])
+  }, [npcHour, npcList, recordJourney, lunaState.isFollowing])
+
+  const forgetNpc = useCallback(async (npcId: string) => {
+    try {
+      await api(`/api/npcs/${encodeURIComponent(npcId)}/relationship`, { method: 'DELETE' })
+      setNpcDialogue('I have forgotten our previous chats.')
+      setActiveNpcId(null)
+      const npcs = await api<{ npcs?: WorldNpc[] }>(`/api/npcs?hour=${encodeURIComponent(String(npcHour))}`).catch(() => null)
+      if (Array.isArray(npcs?.npcs)) setNpcList(npcs.npcs)
+    } catch (e) {
+      toast(`Conversation history could not be cleared: ${errText(e)}`)
+    }
+  }, [npcHour, toast])
 
   const pickNpc = useCallback((npcId: string | null) => {
     if (!npcId) return
@@ -3266,7 +3382,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         )}
         {npcDialogue && (
           <div role="status" aria-label="Neighbour conversation" style={{ position: 'absolute', bottom: 96, left: 12, maxWidth: 360, padding: '0.55rem 0.8rem', borderRadius: 10, background: 'var(--ory-glass-strong)', border: '1px solid rgba(96,165,250,0.45)', color: 'var(--ory-text)', fontSize: '0.78rem', zIndex: 12, boxShadow: 'var(--ory-shadow-lg)' }}>
-            {npcDialogue}
+            <span>{npcDialogue}</span>
+            {activeNpcId && (
+              <button type="button" onClick={() => void forgetNpc(activeNpcId)}
+                style={{ display: 'block', marginTop: 6, padding: '0.2rem 0.5rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'rgba(255,255,255,0.05)', color: 'var(--ory-muted)', cursor: 'pointer', fontSize: '0.66rem' }}>
+                Forget our chats
+              </button>
+            )}
           </div>
         )}
         {socialToast && (
@@ -3533,6 +3655,30 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onClose={hud.closePanel}
               />
             )}
+            {hud.panel === 'memories' && (
+              <MemoriesPanel
+                memories={memories}
+                favourites={memoryFavourites}
+                activeSources={memorySources}
+                busy={memoriesBusy}
+                error={memoriesError}
+                onToggleSource={toggleMemorySource}
+                onFavourite={entry => void favouriteMemory(entry)}
+                onUnfavourite={memoryId => void unfavouriteMemory(memoryId)}
+                onClose={hud.closePanel}
+              />
+            )}
+            {hud.panel === 'agents' && (
+              <AgentsPanel
+                agents={agentList}
+                briefs={agentBriefs}
+                activeAgent={agentActive}
+                busyKey={agentBusyKey}
+                error={agentError}
+                onRequestBrief={key => void requestAgentBrief(key)}
+                onClose={hud.closePanel}
+              />
+            )}
             {hud.isPaused && (
               <PauseMenu
                 settings={hud.settings}
@@ -3742,6 +3888,17 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           activeCommission={commissions.find(c => c.giver_kind === 'luna' && (c.status === 'active' || c.status === 'ready')) ?? null}
           onOpenSocial={() => hud.togglePanel('social')}
           onOpenPets={() => hud.togglePanel('pets')}
+          onOpenMemories={() => {
+            if (hud.panel !== 'memories') {
+              void loadMemories(memorySources)
+              void loadMemoryFavourites()
+            }
+            hud.togglePanel('memories')
+          }}
+          onOpenAgents={() => {
+            if (hud.panel !== 'agents' && agentList.length === 0) void loadAgents()
+            hud.togglePanel('agents')
+          }}
         />
       )}
       {hud.panel === 'social' && <SocialPanel toast={toast} onClose={hud.closePanel} onVisitHostHome={(hostId) => void visitHostStarterHome(hostId)} />}

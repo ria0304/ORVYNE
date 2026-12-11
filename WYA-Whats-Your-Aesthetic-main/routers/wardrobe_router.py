@@ -113,9 +113,16 @@ async def delete_wardrobe_item(item_id: str, user: UserProfile = Depends(get_cur
 
         try:
             import embedding_store
-            embedding_store.delete_index(user.user_id)
+            # Rebuild from the remaining items instead of wiping the whole user index.
+            remaining = [dict(r) for r in conn.execute(
+                "SELECT * FROM wardrobe_items WHERE user_id = ?", (user.user_id,)
+            ).fetchall()]
+            if remaining:
+                embedding_store.build_index(user.user_id, remaining)
+            else:
+                embedding_store.delete_index(user.user_id)
         except Exception as faiss_exc:
-            logger.warning("FAISS delete_index skipped — user=%s error=%s", user.user_id[:8], faiss_exc)
+            logger.warning("FAISS index update skipped — user=%s error=%s", user.user_id[:8], faiss_exc)
 
         logger.info("Wardrobe item deleted — user=%s item=%s", user.user_id[:8], item_id[:8])
         return {"success": True}

@@ -3,6 +3,7 @@ design flow, now routed through the OpenRouter fallback chain instead of
 a single hardcoded provider."""
 
 import random
+import uuid
 import re
 from datetime import datetime
 from typing import Dict, Optional, Tuple
@@ -486,7 +487,7 @@ def generate_design(req: DesignRequest) -> FinalDesignPackage:
     )
 
     return FinalDesignPackage(
-        id=f"vel-{random.randint(100000, 999999)}",
+        id=f"vel-{uuid.uuid4().hex[:12]}",
         name=raw_data.name,
         timestamp=datetime.now().strftime("%B %d, %Y"),
         inputType=req.inputType,

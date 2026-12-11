@@ -139,7 +139,7 @@ export default function Chat({ session, onLogout }: ChatProps) {
           const occasion = extractOccasion(text);
           const [weather, dna] = await Promise.all([
             wyaApi.getWeather().catch(() => ({ condition: 'unknown', temp: 0 })),
-            wyaApi.getStyleDna(session.userId).catch(() => ({ has_dna: false })),
+            wyaApi.getStyleDna(session.user_id).catch(() => ({ has_dna: false })),
           ]);
           const outfits = await wyaApi.getOutfitMatchContext({
             occasion,
@@ -184,7 +184,7 @@ export default function Chat({ session, onLogout }: ChatProps) {
 
       case 'style-explanation': {
         try {
-          const dna = await wyaApi.getStyleDna(session.userId);
+          const dna = await wyaApi.getStyleDna(session.user_id);
           
           if (!dna.has_dna || !dna.styles) {
             return {

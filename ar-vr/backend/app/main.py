@@ -36,6 +36,7 @@ from sqlalchemy import func, text
 from . import config
 from . import database  # noqa: F401
 from . import avatar_generation
+from . import agents
 from . import home_generation
 from . import home_glb_export
 from . import crafting_service
@@ -50,6 +51,8 @@ from . import luna_tools
 from . import luna_proactive as luna_proactive_mod
 from . import luna_reminders
 from . import mall
+from . import memory_service
+from . import npc_dialogue
 from . import pet_service
 from . import progression_service
 from . import presence
@@ -92,6 +95,7 @@ from .schemas import (
     PetUpdateBody,
     PetCareBody,
     ReminderCreateBody,
+    MemoryFavouriteBody,
     ProactiveConfigBody,
     RoomFunctionAssignmentBody,
     CraftActionBody,
@@ -3588,6 +3592,92 @@ async def luna_delete_reminder(reminder_id: str, auth_user_id: str = Depends(get
         db.close()
 
 
+# ── ORVYNE Memories ──────────────────────────────────────────────────────
+
+@app.get("/api/memories/timeline", tags=["memories"], summary="The authenticated user's personal ORVYNE timeline")
+async def memories_timeline(
+    sources: str | None = None,
+    limit: int = 40,
+    before: str | None = None,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Merge the user's own history from every owning system into one feed.
+
+    ``sources`` is a comma-separated subset of activity, capture, purchase, pet,
+    reminder, achievement. ``before`` is an ISO timestamp for pagination.
+    """
+    db = database.get_db_session()
+    try:
+        requested = [part for part in (sources or "").split(",") if part.strip()] or None
+        return {
+            "memories": memory_service.collect_memories(db, auth_user_id, requested, limit, before),
+            "sources": list(memory_service.MEMORY_SOURCES),
+        }
+    finally:
+        db.close()
+
+
+@app.get("/api/memories/favourites", tags=["memories"], summary="List saved favourite memories")
+async def memories_favourites_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"favourites": memory_service.list_favourites(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.post("/api/memories/favourites", status_code=201, tags=["memories"], summary="Save a favourite memory")
+async def memories_favourites_add(body: MemoryFavouriteBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return memory_service.add_favourite(db, auth_user_id, body.memory_id, body.snapshot.model_dump())
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=422, detail=str(e))
+    finally:
+        db.close()
+
+
+@app.delete("/api/memories/favourites/{memory_id}", tags=["memories"], summary="Remove a favourite memory")
+async def memories_favourites_remove(memory_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        removed = memory_service.remove_favourite(db, auth_user_id, memory_id)
+        if not removed:
+            raise HTTPException(status_code=404, detail="Favourite not found")
+        return {"success": True, "memory_id": memory_id}
+    finally:
+        db.close()
+
+
+# ── Coordinated personal agents ─────────────────────────────────────────
+
+@app.get("/api/agents", tags=["agents"], summary="List the coordinated personal agents")
+async def agents_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return {"agents": agents.list_agents()}
+
+
+@app.get("/api/agents/{name}/brief", tags=["agents"], summary="Build one agent's authorised brief")
+async def agents_brief(name: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Return one agent's deterministic brief.
+
+    The agent can only read the context domains and tools declared in its spec,
+    all scoped to the authenticated user. Unavailable dependencies are reported
+    as unavailable rather than filled in.
+    """
+    db = database.get_db_session()
+    try:
+        try:
+            wya_token = get_wya_token(auth_user_id)
+        except Exception:
+            wya_token = None
+        return await agents.build_brief(name, auth_user_id, db, wya_token)
+    except agents.AgentError as e:
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
+    finally:
+        db.close()
+
+
 # ── Luna state ───────────────────────────────────────────────────────────
 
 _LUNA_EXPRESSIONS = {"idle", "happy", "thinking", "walking", "sleepy"}
@@ -4918,6 +5008,77 @@ class NpcEnabledBody(BaseModel):
     enabled: bool = True
 
 
+# Personas are static character data; the relationship to the *user* is per-user state.
+NPC_PERSONAS = {
+    "lumi": {
+        "traits": ["gentle", "observant", "patient"],
+        "personality": {"warmth": 0.9, "curiosity": 0.5, "formality": 0.3, "energy": 0.6},
+        "interests": ["the garden", "the weather", "quiet mornings", "herb cuttings"],
+        "relationships": {
+            "orin": "Orin|an old friend from the reading circle",
+            "mia": "Mia|she supplies the flowers for the studio",
+            "noor": "Noor|she brings me tea on long afternoons",
+        },
+    },
+    "orin": {
+        "traits": ["thoughtful", "curious", "dry-witted"],
+        "personality": {"warmth": 0.7, "curiosity": 0.9, "formality": 0.5, "energy": 0.4},
+        "interests": ["books", "tea", "rainy days", "vinyl records"],
+        "relationships": {
+            "lumi": "Lumi|an old friend from the reading circle",
+            "mia": "Mia|she borrows my art books and never returns them on time",
+        },
+    },
+    "mia": {
+        "traits": ["energetic", "perfectionist", "warm"],
+        "personality": {"warmth": 0.8, "curiosity": 0.7, "formality": 0.2, "energy": 0.9},
+        "interests": ["fabric", "colour", "design sketches", "handmade gifts"],
+        "relationships": {
+            "juno": "Juno|we trade materials more often than we trade stories",
+            "sora": "Sora|she models my new pieces when I finish them",
+        },
+    },
+    "sora": {
+        "traits": ["chatty", "helpful", "stylish"],
+        "personality": {"warmth": 0.9, "curiosity": 0.6, "formality": 0.4, "energy": 0.8},
+        "interests": ["new arrivals", "shoes", "accessories", "mall events"],
+        "relationships": {
+            "juno": "Juno|she runs the shop and keeps us all in order",
+            "noor": "Noor|we share lunch breaks when the shops are quiet",
+        },
+    },
+    "theo": {
+        "traits": ["curious", "easygoing", "camera-happy"],
+        "personality": {"warmth": 0.7, "curiosity": 0.9, "formality": 0.2, "energy": 0.7},
+        "interests": ["photography", "street food", "hidden corners", "architecture"],
+        "relationships": {
+            "noor": "Noor|I am a regular at the café counter",
+        },
+    },
+    "noor": {
+        "traits": ["calm", "warm", "witty"],
+        "personality": {"warmth": 0.9, "curiosity": 0.4, "formality": 0.3, "energy": 0.6},
+        "interests": ["coffee", "rainy afternoons", "pastries", "quiet corners"],
+        "relationships": {
+            "lumi": "Lumi|she grows the herbs I use behind the counter",
+            "theo": "Theo|he orders the same thing and pretends it is a surprise",
+        },
+    },
+    "juno": {
+        "traits": ["sharp", "playful", "businesslike"],
+        "personality": {"warmth": 0.7, "curiosity": 0.6, "formality": 0.6, "energy": 0.7},
+        "interests": ["displays", "pricing", "collectors", "window design"],
+        "relationships": {
+            "mia": "Mia|my favourite local maker",
+            "sora": "Sora|my best shop assistant",
+        },
+    },
+}
+for _npc in NPC_CATALOG:
+    _npc.update(NPC_PERSONAS.get(_npc["npc_id"], {}))
+del _npc
+
+
 def _npc_state_row(db: Any, user_id: str, npc_id: str) -> Any:
     row = db.query(database.NpcStates).filter_by(user_id=user_id, npc_id=npc_id).first()
     if row is None:
@@ -4947,6 +5108,17 @@ def _npc_history(row: Any) -> list[Dict[str, Any]]:
         except (TypeError, ValueError):
             entries = []
     return [entry for entry in entries if isinstance(entry, dict)][-20:]
+
+
+def _npc_topics(row: Any) -> list[str]:
+    raw = getattr(row, "topics", None)
+    if isinstance(raw, list):
+        return [str(item) for item in raw][-6:]
+    try:
+        parsed = json.loads(raw or "[]")
+    except (TypeError, ValueError):
+        return []
+    return [str(item) for item in parsed][-6:] if isinstance(parsed, list) else []
 
 
 @app.get("/api/identity/avatar", tags=["identity"], summary="Restore the signed-in user's avatar identity")
@@ -5566,6 +5738,7 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
         for npc in NPC_CATALOG:
             state = states.get(npc["npc_id"])
             entry = _npc_schedule_entry(npc, current_hour)
+            familiarity = int(state.familiarity or 0) if state else 0
             result.append({
                 "npc_id": npc["npc_id"], "name": npc["name"], "role": npc["role"], "color": npc["color"],
                 "enabled": state.enabled if state else True,
@@ -5574,6 +5747,11 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
                 "interaction_count": state.interaction_count if state else 0,
                 "history": _npc_history(state) if state else [],
                 "hour": current_hour,
+                "familiarity": familiarity,
+                "affinity": int(state.affinity or 0) if state else 0,
+                "tier": npc_dialogue.familiarity_tier(familiarity),
+                "topics": _npc_topics(state) if state else [],
+                "persona": npc_dialogue.persona_summary(npc),
             })
         return {"success": True, "hour": current_hour, "npcs": result}
     finally:
@@ -5598,7 +5776,7 @@ def npc_set_enabled(npc_id: str, body: NpcEnabledBody, request: Request, auth_us
 
 
 @app.post("/api/npcs/{npc_id}/interact", tags=["npcs"], summary="Talk to one world inhabitant")
-def npc_interact(npc_id: str, hour: float | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = False, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     npc = next((item for item in NPC_CATALOG if item["npc_id"] == npc_id), None)
     if npc is None:
         raise HTTPException(status_code=404, detail="NPC not found")
@@ -5614,33 +5792,79 @@ def npc_interact(npc_id: str, hour: float | None = None, auth_user_id: str = Dep
         current_hour = min(24.0, max(0.0, current_hour))
         entry = _npc_schedule_entry(npc, current_hour)
         weather = world.weather if world else "clear"
-        role = str(npc.get("role") or "resident")
-        role_hint = {
-            "gardener": "If you need directions, the garden paths and courtyard are safest this hour.",
-            "reader": "If you want a tip, the study and lounge are quiet places to plan your next stop.",
-            "maker": "I can point you to the studio or wardrobe if you're styling a look.",
-            "shop_assistant": "I can help you find goods or point you to the right counter.",
-            "visitor": "I'm just exploring too - the plaza is usually busy and easy to navigate.",
-        }.get(role, "I can help you get oriented around the neighbourhood.")
-        reply = f"{entry['dialogue']} It is {weather} where I am. {role_hint}"
+        avatar_row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        avatar = {
+            "type": getattr(avatar_row, "avatar_type", None),
+            "primary": getattr(avatar_row, "primary_color", None),
+            "secondary": getattr(avatar_row, "secondary_color", None),
+        } if avatar_row else None
         history = _npc_history(row)
+        interaction_count = max(0, int(row.interaction_count or 0))
+        result = npc_dialogue.build_npc_reply(
+            npc,
+            hour=current_hour,
+            weather=str(weather or "clear"),
+            activity=str(entry["activity"]),
+            interaction_count=interaction_count,
+            familiarity=int(row.familiarity or 0),
+            affinity=int(row.affinity or 0),
+            topics=_npc_topics(row),
+            avatar=avatar,
+            luna_present=bool(luna_present),
+            history=history,
+            dialogue=str(entry.get("dialogue") or ""),
+        )
+        reply = result["reply"]
         history.append({
             "reply": reply,
+            "topic": result["topic"],
+            "tier": result["tier"],
             "activity": entry["activity"],
             "hour": current_hour,
             "at": datetime.now(timezone.utc).isoformat(),
         })
-        row.interaction_count += 1
+        row.interaction_count = interaction_count + 1
+        row.familiarity = result["familiarity"]
+        row.affinity = result["affinity"]
+        row.topics = result["topics"]
         row.last_dialogue = reply[:500]
         row.dialogue_history = history[-20:]
         row.last_interaction = datetime.now(timezone.utc)
         db.commit()
         _record_activity(auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db)
         return {
-            "success": True, "npc_id": npc_id, "name": npc["name"], "role": role, "reply": reply,
+            "success": True, "npc_id": npc_id, "name": npc["name"], "role": npc["role"], "reply": reply,
             "activity": entry["activity"], "hour": current_hour,
             "interaction_count": row.interaction_count, "history": row.dialogue_history,
+            "tier": result["tier"], "familiarity": row.familiarity, "affinity": row.affinity,
+            "topic": result["topic"],
         }
+    finally:
+        db.close()
+
+
+@app.delete("/api/npcs/{npc_id}/relationship", tags=["npcs"], summary="Forget your history with one inhabitant")
+def npc_forget_relationship(npc_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Owner-controlled privacy reset: clears familiarity, topics and dialogue history."""
+    visit_host = _require_visit_context(request, auth_user_id)
+    if visit_host:
+        raise HTTPException(status_code=403, detail="Cannot modify world state while visiting a host home")
+    if not any(npc["npc_id"] == npc_id for npc in NPC_CATALOG):
+        raise HTTPException(status_code=404, detail="NPC not found")
+    db = database.get_db_session()
+    try:
+        row = db.query(database.NpcStates).filter_by(user_id=auth_user_id, npc_id=npc_id).first()
+        if row is None:
+            return {"success": True, "npc_id": npc_id, "forgotten": False}
+        row.interaction_count = 0
+        row.familiarity = 0
+        row.affinity = 0
+        row.topics = []
+        row.dialogue_history = []
+        row.last_dialogue = None
+        row.last_interaction = None
+        db.commit()
+        return {"success": True, "npc_id": npc_id, "forgotten": True}
     finally:
         db.close()
 

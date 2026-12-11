@@ -40,7 +40,7 @@ test('Studio: explore, build, sell, follow a story and create an album', async (
   // Build a scene, transform it, undo, and save it as a creation.
   await page.getByRole('button', { name: 'World editor' }).click()
   await page.getByRole('button', { name: 'Add object' }).click()
-  await expect(page.getByRole('listitem', { name: 'Modern sofa' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'Modern sofa', exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'x+' }).click()
   await page.getByRole('button', { name: 'Undo' }).click()
   await page.getByLabel('Creation title').fill(`Studio scene ${Date.now()}`)

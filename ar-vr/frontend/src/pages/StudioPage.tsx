@@ -370,12 +370,13 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
                 </p>
               </div>
             )}
-            <div className="ory-studio-scene" role="list" aria-label="Scene hierarchy">
+            <div className="ory-studio-scene" role="listbox" aria-label="Scene hierarchy" aria-multiselectable="true">
               {editor.objects.map(object => (
                 <button
                   key={object.id}
                   type="button"
-                  role="listitem"
+                  role="option"
+                  aria-selected={editor.selection.includes(object.id)}
                   className={`ory-studio-object${editor.selection.includes(object.id) ? ' active' : ''}`}
                   onClick={() => setEditor(selectObject(editor, object.id, true))}
                 >

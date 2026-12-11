@@ -1,0 +1,301 @@
+"""Central AI/model readiness for ORVYNE.
+
+Inspects what is actually installed, configured and present for every optional
+ML capability. It never loads a model, never calls an external provider and
+never exposes a credential value - only whether a variable is set.
+
+Status semantics
+----------------
+``NOT_CONFIGURED``      dependencies exist but required configuration is absent
+``DEPENDENCY_MISSING``  a required Python package (or runtime) is not installed
+``CHECKPOINT_MISSING``  model weights / required model assets are absent
+``DATASET_MISSING``     a required dataset is absent
+``INFERENCE_UNVERIFIED`` everything required is present, but no successful
+                        inference has been performed here (never claim READY)
+``READY``               set only after a real compatible inference succeeded
+``INFERENCE_FAILED``    an inference was attempted and failed
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import logging
+import os
+import platform
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Dict, Iterable, List, Optional
+
+from . import config
+
+logger = logging.getLogger(__name__)
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+VELARIS_ROOT = REPO_ROOT / "Velaris-From-Inspiration-to-Jewellery-Design-main"
+TRYON_ROOT = REPO_ROOT / "TryOn-main"
+WYA_ROOT = REPO_ROOT / "WYA-Whats-Your-Aesthetic-main"
+
+STATUSES = (
+    "NOT_CONFIGURED",
+    "DEPENDENCY_MISSING",
+    "CHECKPOINT_MISSING",
+    "DATASET_MISSING",
+    "INFERENCE_UNVERIFIED",
+    "READY",
+    "INFERENCE_FAILED",
+)
+
+
+@dataclass(frozen=True)
+class Check:
+    """One probe result. ``detail`` must never contain a secret value."""
+
+    kind: str  # package | checkpoint | asset | dataset | env | gpu
+    name: str
+    ok: bool
+    required: bool = True
+    detail: str = ""
+
+    def public(self) -> Dict[str, Any]:
+        return {"kind": self.kind, "name": self.name, "ok": self.ok, "required": self.required, "detail": self.detail}
+
+
+@dataclass
+class Capability:
+    key: str
+    title: str
+    status: str
+    checks: List[Check]
+    next_step: str
+    inference_verified: bool = False
+    notes: List[str] = field(default_factory=list)
+
+    def public(self) -> Dict[str, Any]:
+        return {
+            "key": self.key,
+            "title": self.title,
+            "status": self.status,
+            "inference_verified": self.inference_verified,
+            "checks": [check.public() for check in self.checks],
+            "next_step": self.next_step,
+            "notes": list(self.notes),
+        }
+
+
+# ── probes ────────────────────────────────────────────────────────────────
+
+def package_check(name: str, required: bool = True) -> Check:
+    available = importlib.util.find_spec(name) is not None
+    return Check("package", name, available, required, "installed" if available else "not installed")
+
+
+def file_check(kind: str, name: str, path: Optional[Path | str], required: bool = True) -> Check:
+    target = Path(path).expanduser() if path else None
+    exists = bool(target and target.exists())
+    return Check(kind, name, exists, required, "present" if exists else "missing")
+
+
+def env_check(name: str, required: bool = True) -> Check:
+    """Presence only: the value is never read into the report or logs."""
+    present = bool(os.environ.get(name))
+    return Check("env", name, present, required, "configured" if present else "not configured")
+
+
+def gpu_check() -> Check:
+    try:
+        import torch  # noqa: local optional import
+        if torch.cuda.is_available():
+            return Check("gpu", "cuda", True, False, f"available: {torch.cuda.get_device_name(0)}")
+        return Check("gpu", "cuda", False, False, "unavailable; CPU only")
+    except Exception:
+        return Check("gpu", "cuda", False, False, "unavailable; torch not installed (CPU only)")
+
+
+def huggingface_weights_cached(name_fragment: str) -> Check:
+    """Look for cached weights by repo fragment without downloading anything."""
+    try:
+        from huggingface_hub import scan_cache_dir  # type: ignore
+        cache = scan_cache_dir()
+        found = any(name_fragment in repo.repo_id.lower() for repo in cache.repos)
+        return Check("checkpoint", f"hf:{name_fragment}", found, True, "cached" if found else "not cached")
+    except Exception:
+        return Check("checkpoint", f"hf:{name_fragment}", False, True, "cache could not be inspected")
+
+
+def resolve_status(checks: Iterable[Check], *, inference_verified: bool = False, inference_failed: bool = False) -> str:
+    if inference_failed:
+        return "INFERENCE_FAILED"
+    required = [check for check in checks if check.required]
+
+    def missing(kind: str) -> bool:
+        return any(not check.ok and check.kind == kind for check in required)
+
+    if missing("package"):
+        return "DEPENDENCY_MISSING"
+    if missing("checkpoint") or missing("asset"):
+        return "CHECKPOINT_MISSING"
+    if missing("dataset"):
+        return "DATASET_MISSING"
+    if missing("env"):
+        return "NOT_CONFIGURED"
+    if inference_verified:
+        return "READY"
+    return "INFERENCE_UNVERIFIED"
+
+
+# ── capabilities ─────────────────────────────────────────────────────────
+
+def velaris_classifiers() -> Capability:
+    checkpoints = VELARIS_ROOT / "backend" / "ml" / "checkpoints"
+    checks = [
+        package_check("torch"),
+        package_check("torchvision"),
+        package_check("PIL"),
+        file_check("checkpoint", "type_classifier", os.environ.get("TYPE_CLASSIFIER_CHECKPOINT", checkpoints / "type_classifier.pt")),
+        file_check("checkpoint", "style_classifier", os.environ.get("STYLE_CLASSIFIER_CHECKPOINT", checkpoints / "style_classifier.pt")),
+        file_check("checkpoint", "gemstone_detector", os.environ.get("GEMSTONE_DETECTOR_WEIGHTS", checkpoints / "gemstone_detector.pt")),
+        file_check("dataset", "velaris_training_data", VELARIS_ROOT / "ml_training" / "data"),
+        gpu_check(),
+    ]
+    return Capability(
+        key="velaris_classifiers",
+        title="VELARIS jewellery classifiers",
+        status=resolve_status(checks),
+        checks=checks,
+        next_step="Train or install the EfficientNet checkpoints into Velaris backend/ml/checkpoints, then run one real classification through the VELARIS service.",
+        notes=[
+            "Owned and executed by the VELARIS service; the gateway only reports readiness.",
+            "VELARIS falls back to deterministic heuristics when a model is unavailable.",
+        ],
+    )
+
+
+def catvton() -> Capability:
+    repo_dir = TRYON_ROOT / "backend" / "third_party" / "catvton"
+    standins = TRYON_ROOT / "backend" / "third_party" / "standin_models"
+    checks = [
+        package_check("torch"),
+        package_check("diffusers"),
+        package_check("transformers"),
+        package_check("PIL"),
+        file_check("asset", "catvton_repo", repo_dir),
+        file_check("asset", "standin_models", standins),
+        huggingface_weights_cached("catvton"),
+        gpu_check(),
+    ]
+    return Capability(
+        key="catvton",
+        title="CatVTON photorealistic try-on",
+        status=resolve_status(checks),
+        checks=checks,
+        next_step="Install diffusers, clone CatVTON into TryOn backend/third_party/catvton, cache zhengchong/CatVTON weights and copy the stand-in photos, then run one inference through the TryOn service.",
+        notes=[
+            "Owned and executed by the TryOn service; the gateway only reports readiness.",
+            "Image-based fitting continues to work without CatVTON.",
+        ],
+    )
+
+
+def avatar_reconstruction() -> Capability:
+    checkpoint = Path(os.environ.get("AVATAR_RECONSTRUCTION_CHECKPOINT", REPO_ROOT / "ar-vr" / "backend" / "models" / "avatar_reconstruction.pt"))
+    dataset = Path(os.environ.get("AVATAR_RECONSTRUCTION_DATASET", REPO_ROOT / "ar-vr" / "backend" / "data" / "avatar_reconstruction"))
+    checks = [
+        package_check("torch"),
+        package_check("trimesh"),
+        package_check("PIL"),
+        file_check("checkpoint", "reconstruction_model", checkpoint),
+        file_check("dataset", "reconstruction_dataset", dataset, required=False),
+        gpu_check(),
+    ]
+    return Capability(
+        key="avatar_reconstruction",
+        title="Photorealistic avatar reconstruction",
+        status=resolve_status(checks),
+        checks=checks,
+        next_step="Install a compatible trained reconstruction checkpoint and dataset, then run one reconstruction through the gateway pipeline.",
+        notes=[
+            "The current avatar is photo-derived and parametric - not a photorealistic reconstruction.",
+            "The pipeline validates and preprocesses images and refuses to create an avatar without a provider.",
+        ],
+    )
+
+
+def luna_ai() -> Capability:
+    mode = (config.LUNA_CHAT_MODE or "mock").lower()
+    checks = [
+        env_check("OPENROUTER_API_KEY", required=mode == "live"),
+        gpu_check(),
+    ]
+    capability = Capability(
+        key="luna_ai",
+        title="Luna conversational AI",
+        status=resolve_status(checks),
+        checks=checks,
+        next_step="Configure a live provider key (OPENROUTER_API_KEY) and LUNA_CHAT_MODE=live, then verify one real chat turn.",
+        notes=[
+            f"LUNA_CHAT_MODE={mode}",
+            "Mock fixtures are available and clearly labelled, but they are not inference.",
+            "Local command handling, movement and briefings work without any provider.",
+        ],
+    )
+    if mode != "live":
+        capability.status = "NOT_CONFIGURED"
+    return capability
+
+
+def velaris_beauty() -> Capability:
+    checks = [
+        package_check("PIL"),
+        env_check("HUGGINGFACE_API_KEY"),
+    ]
+    return Capability(
+        key="velaris_beauty",
+        title="VELARIS presentation renders (Hugging Face)",
+        status=resolve_status(checks),
+        checks=checks,
+        next_step="Set HUGGINGFACE_API_KEY and verify one render through the VELARIS service; procedural PIL boards already work without it.",
+        notes=["Optional enhancement; the procedural board and PDF do not depend on it."],
+    )
+
+
+CAPABILITY_BUILDERS = {
+    "velaris_classifiers": velaris_classifiers,
+    "catvton": catvton,
+    "avatar_reconstruction": avatar_reconstruction,
+    "luna_ai": luna_ai,
+    "velaris_beauty": velaris_beauty,
+}
+
+
+def environment_facts() -> Dict[str, Any]:
+    gpu = gpu_check()
+    return {
+        "python": sys.version.split()[0],
+        "platform": platform.platform(),
+        "cpu_count": os.cpu_count() or 1,
+        "gpu": {"available": gpu.ok, "detail": gpu.detail},
+        "checked_at": time.time(),
+    }
+
+
+def readiness_report() -> Dict[str, Any]:
+    capabilities = [builder() for builder in CAPABILITY_BUILDERS.values()]
+    return {
+        "environment": environment_facts(),
+        "statuses": list(STATUSES),
+        "capabilities": [capability.public() for capability in capabilities],
+        "summary": {
+            capability.key: capability.status for capability in capabilities
+        },
+        "secrets": "Only the presence of environment variables is reported; values are never read.",
+    }
+
+
+def get_capability(key: str) -> Optional[Dict[str, Any]]:
+    builder = CAPABILITY_BUILDERS.get(key)
+    if builder is None:
+        return None
+    return builder().public()

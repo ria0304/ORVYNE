@@ -13,7 +13,7 @@
 
 export type WorldEventSource = 'player' | 'npc' | 'world' | 'service' | 'system'
 
-export interface WorldEvent<P = Record<string, unknown>> {
+export interface WorldEvent<P extends Record<string, unknown> = Record<string, unknown>> {
   /** Unique per emitted event. */
   id: string
   /** Dot-separated kind, e.g. 'destination.entered', 'object.interacted'. */
@@ -28,7 +28,7 @@ export interface WorldEvent<P = Record<string, unknown>> {
   payload: P
 }
 
-export interface WorldEventInput<P = Record<string, unknown>> {
+export interface WorldEventInput<P extends Record<string, unknown> = Record<string, unknown>> {
   kind: string
   source?: WorldEventSource
   destinationId?: string | null
@@ -59,7 +59,7 @@ export class WorldEventBus {
 
   get last(): string | null { return this.lastEventId }
 
-  emit<P>(input: WorldEventInput<P>): WorldEvent<P> {
+  emit<P extends Record<string, unknown> = Record<string, unknown>>(input: WorldEventInput<P>): WorldEvent<P> {
     const event: WorldEvent<P> = {
       id: nextEventId(this.now()),
       kind: input.kind,

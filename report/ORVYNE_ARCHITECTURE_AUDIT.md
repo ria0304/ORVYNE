@@ -10,7 +10,7 @@ This document is the evidence base for the redesign. It records what exists, wha
 |---|---|---|
 | Gateway pytest | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` | **562 passed, 9 skipped** (91.9 s) |
 | Frontend unit (spot) | `npx vitest run src/lib/worldDestinations.test.ts` | 6 passed |
-| Frontend unit (reported) | `npm test` per `ar-vr/reports/ORVYNE_IMPLEMENTATION_STATUS.md` | 444 passed in 60 files |
+| Frontend unit (reported) | `npm test` per `report/ORVYNE_IMPLEMENTATION_STATUS.md` | 444 passed in 60 files |
 | TypeScript | `npm run typecheck` | passes |
 | Production build | `npm run build` | passes |
 

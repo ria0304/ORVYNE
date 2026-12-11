@@ -5,7 +5,7 @@
 
 ## Overall completion: 83% (evidence-backed)
 
-The prior 88.5% figure credited several PARTIAL capabilities as complete. The 83% figure uses a 100-point matrix where COMPLETE earns full weight, PARTIAL half, and BLOCKED/NOT IMPLEMENTED/UNVERIFIED zero (see `ar-vr/reports/ORVYNE_MASTER_ACCEPTANCE.md` for all 23 rows). At 75% credit for PARTIAL the figure is ≈88%, bracketing the baseline; 83% is the conservative number.
+The prior 88.5% figure credited several PARTIAL capabilities as complete. The 83% figure uses a 100-point matrix where COMPLETE earns full weight, PARTIAL half, and BLOCKED/NOT IMPLEMENTED/UNVERIFIED zero (see `report/ORVYNE_MASTER_ACCEPTANCE.md` for all 23 rows). At 75% credit for PARTIAL the figure is ≈88%, bracketing the baseline; 83% is the conservative number.
 
 ## Verified checks
 

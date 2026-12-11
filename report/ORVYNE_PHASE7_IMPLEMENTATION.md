@@ -93,10 +93,10 @@ interpolated value that understates tail latency. Expectations were updated to r
 ### Created
 - `ar-vr/frontend/src/components/EditorViewport.tsx`
 - `ar-vr/frontend/src/components/VenueExplorer.tsx`
-- `ar-vr/reports/ORVYNE_PHASE7_FEATURE_ROADMAP.md`
-- `ar-vr/reports/ORVYNE_PHASE7_IMPLEMENTATION.md`
-- `ar-vr/reports/ORVYNE_PHASE7_TEST_RESULTS.md`
-- `ar-vr/reports/ORVYNE_DEPENDENCY_READINESS.md`
+- `report/ORVYNE_PHASE7_FEATURE_ROADMAP.md`
+- `report/ORVYNE_PHASE7_IMPLEMENTATION.md`
+- `report/ORVYNE_PHASE7_TEST_RESULTS.md`
+- `report/ORVYNE_DEPENDENCY_READINESS.md`
 
 ### Modified
 - `ar-vr/frontend/src/pages/StudioPage.tsx` - editor viewport, gizmo modes, venue entry/overlay.
@@ -110,7 +110,7 @@ interpolated value that understates tail latency. Expectations were updated to r
 - `ar-vr/frontend/tests/e2e/studio.spec.ts` - editor-viewport and 3D-venue browser tests.
 - `ar-vr/frontend/tests/e2e/interaction-systems.spec.ts` - deterministic slow-inventory setup and
   hotbar assertion ordering.
-- `ar-vr/reports/ORVYNE_IMPLEMENTATION_STATUS.md` - refreshed status index.
+- `report/ORVYNE_IMPLEMENTATION_STATUS.md` - refreshed status index.
 
 ## 4. Database and API changes
 

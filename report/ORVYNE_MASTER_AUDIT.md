@@ -9,7 +9,7 @@
 - Architecture: FastAPI gateway (:8001), React 19 + Three.js frontend (:5173), BATISSE (:9001), WYA (:9002), TryOn (:9003), VELARIS (:9004), SQLite coordination database (Postgres in compose).
 - Backend modules: auth, home generation, world objects, destinations, presence/store/bridge, Luna (identity, state, context, tools, memory, reminders, briefing), pets, NPCs, crafting, mall, progression, creation studio, marketplace, albums, stories, agents, AI readiness and ML adapters, avatar generation and reconstruction.
 - Frontend modules: Three.js world viewer, venues, editor viewport, presence, Luna controller, input abstraction, cloth simulation and garment fit, streaming/LOD, performance instrumentation.
-- Existing reports under `ar-vr/reports/` and the root README.
+- Existing reports under `report/` and the root README.
 - Current tests: 562 gateway tests, 445 frontend unit tests, Playwright E2E specs.
 
 ## 2. Baseline test results

@@ -329,7 +329,7 @@ PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
 Current verified test results, gaps and known limitations are recorded in
-[`ar-vr/reports/ORVYNE_IMPLEMENTATION_STATUS.md`](ar-vr/reports/ORVYNE_IMPLEMENTATION_STATUS.md).
+[`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 ---
 

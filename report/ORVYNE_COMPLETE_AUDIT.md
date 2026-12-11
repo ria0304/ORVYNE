@@ -162,7 +162,7 @@ ORVYNE-main/
 - `batisse/package.json` and `batisse/package-lock.json` duplicated `batisse/frontend` (removed; frontend authoritative).
 - `TryOn-main/backend/models.py` is a byte-identical duplicate of `database/models.py`.
 - Four Luna intent engines (standalone client, standalone server, gateway, WYA-side provider) and two conversation stores (gateway `luna_messages`, WYA `conversation_memory`).
-- `ar-vr/reports/IMPLEMENTATION_MATRIX.md` is a stale 11-line fragment of the 705-line root matrix.
+- `report/IMPLEMENTATION_MATRIX.md` is a stale 11-line fragment of the 705-line root matrix.
 - `VELARIS/backend/huggingface_client.py` is dead code (never imported).
 - WYA `gap_analyzer.py` previously defined four helpers twice (later definitions won); duplicates removed.
 - Stray root `arvr_integration.db` (runtime data; retained, not deleted).

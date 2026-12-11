@@ -518,8 +518,14 @@ async def world_presence(
 
     db = database.get_db_session()
     companion_shared = True
+    my_pets: list[Dict[str, Any]] = []
     try:
         account = db.query(database.Account).filter_by(id=user_id).first()
+        pet_rows = db.query(database.Pets).filter_by(user_id=user_id).order_by(database.Pets.id.asc()).limit(2).all()
+        my_pets = [
+            {"species": row.species, "name": row.name, "coat_color": row.coat_color, "accessory": row.accessory}
+            for row in pet_rows
+        ]
         display_name = ((account.full_name if account else "") or "").strip()
         companion = db.query(database.LunaCompanion).filter_by(user_id=user_id).first()
         if companion is not None:
@@ -550,6 +556,11 @@ async def world_presence(
         logger.error("Presence join failed: %s", e, exc_info=True)
         await websocket.close(code=1011)
         return
+
+    # Remote Luna/pet state is server-enriched: pets come from the owner's rows,
+    # never from the client payload.
+    await hub.set_pets(user_id, my_pets)
+    self_payload["pets"] = my_pets
 
     # Add friend information to welcome payloads. The pre-accept session was
     # already closed, so use a short-lived session here instead of reusing it

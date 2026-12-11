@@ -34,6 +34,9 @@ MAX_YAW = math.pi * 4
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
 COMPANION_ACCESSORIES = frozenset({"none", "antenna", "visor", "halo"})
 COMPANION_MODES = frozenset({"following", "waiting", "docked"})
+PET_SPECIES = frozenset({"dog", "cat", "bird"})
+PET_ACCESSORIES = frozenset({"none", "collar", "bandana", "hat"})
+MAX_PETS_SHARED = 2
 EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_PLAYERS = 64
@@ -114,6 +117,29 @@ def sanitize_companion(raw: Any) -> Optional[Dict[str, Any]]:
         "accessory": accessory if accessory in COMPANION_ACCESSORIES else "none",
         "mode": mode if mode in COMPANION_MODES else "following",
     }
+
+
+def sanitize_pets(raw: Any) -> List[Dict[str, Any]]:
+    """Server-built pet summaries only: max two, no free-form private data."""
+    if not isinstance(raw, (list, tuple)):
+        return []
+    pets: List[Dict[str, Any]] = []
+    for item in raw[:MAX_PETS_SHARED]:
+        pet = item if isinstance(item, dict) else {}
+        species = pet.get("species")
+        if species not in PET_SPECIES:
+            continue
+        coat = _clean_text(pet.get("coat_color"), 16)
+        if not _HEX_COLOR.match(coat):
+            coat = "#c9a96e"
+        accessory = pet.get("accessory")
+        pets.append({
+            "species": species,
+            "name": _clean_text(pet.get("name"), MAX_COMPANION_NAME) or species.title(),
+            "coat_color": coat,
+            "accessory": accessory if accessory in PET_ACCESSORIES else "none",
+        })
+    return pets
 
 
 def sanitize_scope(raw: Any) -> Optional[str]:
@@ -210,6 +236,7 @@ class PresencePlayer:
     room: Optional[str] = None
     avatar: Dict[str, Any] = field(default_factory=lambda: sanitize_avatar(None))
     companion: Optional[Dict[str, Any]] = None
+    pets: List[Dict[str, Any]] = field(default_factory=list)
     scope: Optional[str] = None
     updated_at: float = field(default_factory=time.time)
 
@@ -222,6 +249,7 @@ class PresencePlayer:
             "room": self.room,
             "avatar": dict(self.avatar),
             "companion": dict(self.companion) if self.companion else None,
+            "pets": [dict(pet) for pet in self.pets],
         }
 
 
@@ -510,6 +538,15 @@ class PresenceHub:
                     activity.started_at = None
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
             return updates
+
+    async def set_pets(self, user_id: str, pets: Any) -> None:
+        """Attach the server-verified pet summaries; clients cannot set these."""
+        async with self._lock:
+            player = self._players.get(user_id)
+            if player is None:
+                return
+            player.pets = sanitize_pets(pets)
+            self._persist_session(player)
 
     async def join(
         self,

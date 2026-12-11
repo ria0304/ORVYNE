@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { EDITOR_ASSETS } from './editor'
 import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, venueDestinationIds } from './venues3d'
+import { DESTINATIONS } from './worldDestinations'
 
 describe('venue blueprints', () => {
-  it('defines eight polished venues with unique destinations', () => {
-    expect(VENUE_BLUEPRINTS).toHaveLength(8)
-    expect(new Set(venueDestinationIds()).size).toBe(8)
+  it('defines one polished venue for every catalogue destination', () => {
+    expect(VENUE_BLUEPRINTS).toHaveLength(DESTINATIONS.length)
+    expect(new Set(venueDestinationIds()).size).toBe(DESTINATIONS.length)
+    for (const destination of DESTINATIONS) {
+      expect(getVenueBlueprint(destination.id), `missing venue for ${destination.id}`).toBeDefined()
+    }
     for (const venue of VENUE_BLUEPRINTS) {
       expect(venue.size.width).toBeGreaterThan(10)
       expect(venue.size.depth).toBeGreaterThan(10)
@@ -16,7 +20,19 @@ describe('venue blueprints', () => {
       expect(venue.props.length).toBeGreaterThanOrEqual(10)
       expect(venue.interactives.length).toBeGreaterThanOrEqual(4)
       expect(new Set(venue.interactives.map(entry => entry.key)).size).toBe(venue.interactives.length)
+      expect(new Set(venue.props.map(entry => entry.assetId)).size).toBeGreaterThan(2)
+      for (const entry of venue.interactives) {
+        expect(entry.position.x).toBeGreaterThanOrEqual(-venue.size.width / 2)
+        expect(entry.position.x).toBeLessThanOrEqual(venue.size.width / 2)
+        expect(entry.position.z).toBeGreaterThanOrEqual(-venue.size.depth / 2)
+        expect(entry.position.z).toBeLessThanOrEqual(venue.size.depth / 2)
+      }
     }
+  })
+
+  it('gives every destination a distinct name and description', () => {
+    expect(new Set(VENUE_BLUEPRINTS.map(venue => venue.name)).size).toBe(VENUE_BLUEPRINTS.length)
+    expect(new Set(VENUE_BLUEPRINTS.map(venue => venue.description)).size).toBe(VENUE_BLUEPRINTS.length)
   })
 
   it('resolves blueprints by destination id', () => {

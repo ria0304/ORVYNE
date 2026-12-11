@@ -2284,6 +2284,41 @@ textarea.ory-input:focus {
   background: var(--ory-glass);
 }
 
+.ory-touch-joystick {
+  position: fixed;
+  left: 24px;
+  bottom: 96px;
+  z-index: 45;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  border: 1px solid var(--ory-line-strong);
+  background: rgba(10, 12, 16, 0.45);
+  backdrop-filter: blur(6px);
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+.ory-touch-joystick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(216, 185, 138, 0.55);
+  border: 1px solid var(--ory-gold);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+}
+.ory-touch-joystick-hint {
+  position: absolute;
+  bottom: 8px;
+  font-size: 0.6rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ory-muted);
+  pointer-events: none;
+}
+
 .ory-editor-viewport-wrap {
   position: relative;
   display: grid;

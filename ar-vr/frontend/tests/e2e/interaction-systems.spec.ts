@@ -168,7 +168,9 @@ async function placeFurnitureType(page: Page, type: string) {
       const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
       if ((await slots.count()) === 0) return 'consumed'
       const titles = await slots.evaluateAll(nodes => nodes.map(node => node.getAttribute('title')))
-      console.log('HOTBAR POLL', JSON.stringify({ before: hotbarBefore, titles }))
+      const furnitureCount = await count(page).innerText().catch(() => '?')
+      const statuses = await page.locator('[role="status"]').allInnerTexts().catch(() => [])
+      console.log('HOTBAR POLL', JSON.stringify({ before: hotbarBefore, titles, furnitureCount, statuses: statuses.slice(-4) }))
       return titles[0] ?? 'consumed'
     }).not.toBe(hotbarBefore)
   }

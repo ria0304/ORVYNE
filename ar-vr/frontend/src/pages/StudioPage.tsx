@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { api } from '../lib/api'
 import type { CaptureSummary } from '../lib/captures'
 import {
-  copySelection, createEditorState, deleteSelection, duplicateSelection, EDITOR_ASSETS,
+  applyObjectTransforms, copySelection, createEditorState, deleteSelection, duplicateSelection, EDITOR_ASSETS,
   fromSceneDocument, groupSelection, makeObject, pasteClipboard, redo, selectObject,
   toSceneDocument, togglePreview, transformSelection, undo, ungroupSelection, type EditorState,
 } from '../lib/editor'
+import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
 import {
   DESTINATIONS, DESTINATION_CATEGORIES, discoveryProgress, suggestDestinations,
   type DestinationCategory, type DestinationVisit,
@@ -48,6 +49,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
   const [ai, setAi] = useState<AiCapabilities | null>(null)
 
   const [editor, setEditor] = useState<EditorState>(() => createEditorState())
+  const [gizmo, setGizmo] = useState<GizmoMode>('translate')
   const [editingCreationId, setEditingCreationId] = useState<string | null>(null)
   const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
   const [creationKind, setCreationKind] = useState('environment')
@@ -335,6 +337,25 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
                 />
               </label>
             </div>
+            <div className="ory-studio-row" role="group" aria-label="Transform gizmo">
+              {(['translate', 'rotate', 'scale'] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`ory-btn${gizmo === mode ? '' : ' ory-btn--ghost'}`}
+                  aria-pressed={gizmo === mode}
+                  onClick={() => setGizmo(mode)}
+                >
+                  {mode === 'translate' ? 'Move' : mode === 'rotate' ? 'Rotate' : 'Scale'}
+                </button>
+              ))}
+            </div>
+            <EditorViewport
+              state={editor}
+              gizmo={gizmo}
+              onSelect={(id, additive) => setEditor(current => selectObject(current, id, additive))}
+              onTransform={transforms => setEditor(current => applyObjectTransforms(current, transforms))}
+            />
             <div className="ory-studio-row">
               <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(undo(editor))} disabled={!editor.past.length}>Undo</button>
               <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(redo(editor))} disabled={!editor.future.length}>Redo</button>

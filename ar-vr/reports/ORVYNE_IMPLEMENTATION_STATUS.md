@@ -1,13 +1,15 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1, Chrome + Playwright 1.65.1, gateway :8001, frontend :5173, BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-10 (Phase 4)
+**Last verification in this workspace**: 2026-12-11 (Phase 6)
 **Repository**: local monorepo only; no remote services, deployments or GitHub operations.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated report wins.
 
 | Report | Purpose |
 |---|---|
+| `ORVYNE_PHASE6_FEATURE_ROADMAP.md` | Phase 6 dependency-aware roadmap, acceptance criteria, Phase 7 recommendations |
+| `ORVYNE_PHASE6_IMPLEMENTATION.md` | What Phase 6 built, changed, secured and verified |
 | `ORVYNE_PHASE4_FEATURE_ROADMAP.md` | Phase 4 plan, dependency map, acceptance criteria |
 | `ORVYNE_PHASE4_IMPLEMENTATION.md` | What Phase 4 built, changed, secured and verified |
 | `ORVYNE_PHASE3_FEATURE_ROADMAP.md` / `ORVYNE_PHASE3_IMPLEMENTATION.md` | Phase 3 (living NPCs, memories timeline, agents) |
@@ -17,18 +19,21 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | `ORVYNE_AUTONOMOUS_PROGRESS.md` | Task progress of an earlier sprint |
 | `IMPLEMENTATION_MATRIX.md` | Subsystem audit updated with later evidence |
 
+> No Phase 5 report exists in this workspace; the index previously stopped at Phase 4. Phase 6 builds on the Phase 4 verified baseline and the current code.
+
 ---
 
-## Verified checks (Phase 4, 2026-12-10)
+## Verified checks (Phase 6, 2026-12-11)
 
 | Check | Result |
 |---|---|
-| Gateway pytest (excluding the two WebSocket deadlock files) | **486 passed, 8 skipped, 0 failed** (41.1 s) |
-| Frontend Vitest | **372 passed in 53 files** |
+| Gateway pytest (excluding the two WebSocket deadlock files) | **524 passed, 9 skipped, 0 failed** (120.4 s) |
+| Frontend Vitest | **406 passed in 57 files** |
 | TypeScript `tsc --noEmit` | **passed** |
-| Production build | **passed** (354 ms) |
-| Playwright `luna-chat` (incl. `briefing`) | **13 passed** |
-| Playwright: communities, careers, agents, memories, pets, luna-reminders, luna-companion | **10 passed** (59.4 s) |
+| Production build | **passed** (1.53 s) |
+| Playwright Studio journey (`studio.spec.ts`) | **1 passed** |
+| Playwright in-world objects (`world-objects.spec.ts`) | **1 passed** |
+| Playwright world-controls regression (`world-controls.spec.ts`) | **14 passed** |
 
 Commands:
 
@@ -40,9 +45,11 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 
 ## Not re-run in this session
 
-- The full Playwright suite (targeted specs were run).
-- FPS/memory profiling and LOD work.
-- Live WYA/TryOn/VELARIS generation beyond health checks and the flows the targeted specs exercise.
+- The full Playwright suite (only Studio, world-objects and world-controls were run).
+- The flaky WYA wardrobe browser journey (`interaction-systems.spec.ts:578`).
+- FPS/memory profiling of the expanded world.
+- Live WYA/TryOn/VELARIS generation beyond health checks; the AI experience live model path was not exercised.
+- Manual multi-process presence verification beyond the automated cross-process tests.
 
 ## Cumulative product capabilities
 
@@ -52,19 +59,27 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 - **Society**: friends, invitations, permissioned home visits with revocation, presence, chat/emotes, mall activities, and persistent communities with roles, privacy, moderation and a shared wall.
 - **Progression**: five mastery pillars plus six career tracks and skills driven by real activity, with idempotent in-world credit and XP rewards.
 - **Continuity**: unified ORVYNE Memories timeline across six source systems with filters, pagination and bounded favourites.
+- **Phase 6 creation & experience layer**: persistent interactive world objects; 23-destination discovery catalogue; user-generated environment/building/object documents with immutable versions, collaborators, grouping and an editor core; virtual-credit marketplace with moderation, wishlists, ratings, reviews, ownership records, blocking and content reports; four optional replayable stories with achievements; private/friends/public photo albums over existing captures; honest AI experience generation boundary.
 
 ## Known gaps and limitations
 
-1. **WebSocket pytest deadlock** in `test_presence.py` and `test_home_visit_access.py` (Starlette `TestClient` nested connections); product sockets were previously verified against uvicorn.
-2. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
-3. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
-4. **Multiplayer** is partial: mall presence, friends/visits, chat/emotes and shared mall activities exist; remote Luna/pets, home movement sync and shared editing do not.
-5. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.
-6. **Careers** have two templates per track and small rewards; reputation is displayed but has no economic effect yet.
-7. **Luna briefing** is on demand (no push) and has no events section because events are not built.
-8. **NPC dialogue** is persona-composed, not LLM-generated; NPC-to-NPC relationships are static notes.
-9. **Agents** are deterministic read-only advisers; live model orchestration is unverified.
-10. **Companions/pets** are owner-only in 3D; pet needs decay on read; reminders are announced only while the tab is open.
-11. **Performance** is unmeasured (no FPS/memory budget) and there is no geometry LOD.
-12. **PresenceHub** is single-process (needs a broker to scale horizontally).
-13. **Luna follow** is collider-aware steering with recovery, not full navmesh pathfinding.
+1. **VELARIS ML classifiers and CatVTON** are blocked by missing trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
+2. **Photorealistic avatars** are blocked by the absence of a compatible trained reconstruction model and required data.
+3. **Distributed presence**: automated cross-process tests passed this session (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
+4. **Remote Luna and pet companions** still require correct companion state in the distributed presence protocol; not verified.
+5. **WYA wardrobe browser journey**: the flaky `interaction-systems.spec.ts:578` journey remains tracked until repeatable browser-test success is demonstrated.
+6. **WebSocket pytest deadlock** in `test_presence.py` and `test_home_visit_access.py` (Starlette `TestClient` nested connections); both files were excluded. Product sockets were previously verified against uvicorn.
+7. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
+8. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
+9. **Multiplayer** is partial: mall presence, friends/visits, chat/emotes and shared mall activities exist; remote Luna/pets, home movement sync and shared editing do not.
+10. **Phase 6 3D scenes**: the destination catalogue is not yet bound to new 3D venues; the editor has no Three.js viewport; marketplace previews are metadata; stories have no 3D triggers; streaming/LOD policy is not yet wired into the renderer.
+11. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
+12. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.
+13. **Careers** have two templates per track and small rewards; reputation is displayed but has no economic effect yet.
+14. **Luna briefing** is on demand (no push) and has no events section because events are not built.
+15. **NPC dialogue** is persona-composed, not LLM-generated; NPC-to-NPC relationships are static notes.
+16. **Agents** are deterministic read-only advisers; live model orchestration is unverified.
+17. **Companions/pets** are owner-only in 3D; pet needs decay on read; reminders are announced only while the tab is open.
+18. **Performance** has no FPS/memory budget and no geometry LOD in the renderer; Phase 6 added the streaming policy module only.
+19. **Luna follow** is collider-aware steering with recovery, not full navmesh pathfinding.
+20. **Cross-platform**: responsive desktop/mobile-browser layout exists, but touch gestures and controller support are not implemented.

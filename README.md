@@ -169,6 +169,7 @@ flowchart TB
 - Luna HUD/chat state with explicit mock/live mode handling.
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, and avatar/outfit persistence.
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
+- ORVYNE Studio (Phase 6): persistent interactive world objects, a destination discovery catalogue, a scene-document world editor with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
 
@@ -405,7 +406,7 @@ Planned CD work:
 
 1. Finish CD: image publishing, E2E in CI, staging/production deploys (see [CI/CD](#cicd)).
 2. Re-run and record a clean full regression with live WYA/TryOn/VELARIS where available.
-3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
+3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows; bind the Studio destination catalogue to real 3D venues.
 4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
 5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
 6. Evaluate opt-in shared presence/multiplayer with privacy controls.

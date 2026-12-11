@@ -15,6 +15,7 @@ listed.
 from __future__ import annotations
 
 import json
+import math
 import re
 import uuid
 from typing import Any, Dict, Iterable, Optional
@@ -89,7 +90,7 @@ def _finite_number(value: Any, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise StudioError(422, f"{field} must be a number")
     number = float(value)
-    if number != number or number in (float("inf"), float("-inf")):
+    if not math.isfinite(number):
         raise StudioError(422, f"{field} must be finite")
     return number
 

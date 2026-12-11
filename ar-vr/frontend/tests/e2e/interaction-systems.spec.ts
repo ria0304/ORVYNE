@@ -137,6 +137,14 @@ async function freshWalkablePage(
   return { ctx, page, user, browseCount: () => browseCount }
 }
 
+const STATION_LABELS: Partial<Record<string, string>> = {
+  wardrobe: 'WYA Wardrobe',
+  'fitting-room': 'TryOn Fitting Room',
+  'display case': 'VELARIS Jewellery Display',
+  workbench: 'Crafting Workbench',
+  'decorative workshop': 'Decorative Workshop',
+}
+
 async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.press('KeyI')
   await page.getByRole('button', { name: `Add ${type} to slot` }).click()
@@ -148,6 +156,19 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.press('KeyF')
   // Prove the item was really placed before any test relies on it being nearby.
   await expect(count(page)).not.toHaveText(before)
+
+  // Quick placement puts the item in front of the player, but another object can
+  // be nearer. Walk toward it until its station is the closest interaction.
+  const stationLabel = STATION_LABELS[type]
+  if (!stationLabel) return
+  const prompt = page.getByRole('status', { name: 'Station prompt' })
+  if ((await prompt.textContent().catch(() => ''))?.includes(stationLabel)) return
+  await page.keyboard.down('KeyW')
+  try {
+    await expect(prompt).toContainText(stationLabel, { timeout: 15000 })
+  } finally {
+    await page.keyboard.up('KeyW')
+  }
 }
 
 async function openWardrobeStation(page: Page) {

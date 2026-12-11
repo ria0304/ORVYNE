@@ -50,6 +50,8 @@ const errorStyle: CSSProperties = {
   background: 'rgba(127, 29, 29, 0.2)',
   color: 'var(--ory-danger)',
 }
+const itemName = (item: WardrobeItem) => item.name ?? item.item_id
+const itemMeta = (item: WardrobeItem) => [item.category, item.color, item.fabric, item.brand].filter(Boolean).join(" · ")
 const retryStyle: CSSProperties = {
   marginTop: 8,
   padding: '0.35rem 0.65rem',

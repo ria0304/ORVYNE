@@ -128,7 +128,8 @@ export function normalizePresenceCompanion(raw: unknown): PresenceCompanion | nu
 export function normalizePresencePets(raw: unknown): PresencePet[] {
   if (!Array.isArray(raw)) return []
   const pets: PresencePet[] = []
-  for (const item of raw.slice(0, 2)) {
+  for (const item of raw) {
+    if (pets.length >= 2) break
     if (!item || typeof item !== 'object') continue
     const record = item as Record<string, unknown>
     const species = PET_SPECIES.includes(record.species as typeof PET_SPECIES[number]) ? record.species as PresencePet['species'] : null

@@ -19,6 +19,8 @@ const player = (id: string, x = 0): PresencePlayer => ({
   yaw: 0,
   room: null,
   avatar: { type: 'human', primary: 0x111111, secondary: 0x222222 },
+  companion: null,
+  pets: [],
 })
 
 describe('normalizePresencePlayer', () => {
@@ -38,7 +40,26 @@ describe('normalizePresencePlayer', () => {
       yaw: 0.5,
       room: 'mall',
       avatar: { type: 'elf', primary: 10, secondary: 20 },
+      companion: null,
+      pets: [],
     })
+  })
+
+  it('normalises remote Luna and pet state without trusting raw shapes', () => {
+    const result = normalizePresencePlayer({
+      user_id: 'abc',
+      position: { x: 0, y: 0, z: 0 },
+      companion: { name: 'Nova', mode: 'following', accessory: 'halo' },
+      pets: [
+        { species: 'dog', name: 'Biscuit', coat_color: '#aabbcc', accessory: 'collar' },
+        { species: 'dragon', name: 'Nope' },
+        { species: 'cat', name: 'Miso' },
+      ],
+    })
+    expect(result?.companion).toEqual({ name: 'Nova', mode: 'following', accessory: 'halo' })
+    expect(result?.pets).toHaveLength(2)
+    expect(result?.pets[0]).toEqual({ species: 'dog', name: 'Biscuit', coatColor: '#aabbcc', accessory: 'collar' })
+    expect(result?.pets[1].species).toBe('cat')
   })
 
   it('rejects payloads without an id or numeric position', () => {

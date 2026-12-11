@@ -386,7 +386,14 @@ def list_creations(
             if row.creation_id not in seen:
                 rows.append(row)
                 seen.add(row.creation_id)
-    return [_creation_payload(db, row, include_data=False) for row in rows]
+    payloads = []
+    for row in rows:
+        payload = _creation_payload(db, row, include_data=False)
+        # The caller's own role lets the UI distinguish an owned layout from a
+        # shared one and decide whether it may be edited.
+        payload["role"] = _role(db, row, user_id)
+        payloads.append(payload)
+    return payloads
 
 
 def get_creation(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
@@ -406,9 +413,12 @@ def update_creation(
     visibility: Optional[str] = None,
     note: str = "",
     venue_id: Optional[str] = None,
+    base_version: Optional[int] = None,
 ) -> Dict[str, Any]:
     row = _creation_row(db, creation_id)
     _require_role(db, row, user_id, ("owner", "editor"))
+    if base_version is not None and int(base_version) != int(row.current_version or 1):
+        raise StudioError(409, f"Creation was updated by someone else (now version {row.current_version}); reload before saving")
     changed = False
     if venue_id is not None:
         row.venue_id = _clean_text(venue_id, 80) or None
@@ -430,21 +440,22 @@ def update_creation(
             row.moderation_status = "unreviewed"
         changed = True
     if data is not None:
-        scene = validate_scene(data)
-        row.data = scene
-        row.current_version = int(row.current_version or 1) + 1
+        row.data = validate_scene(data)
         row.moderation_status = "unreviewed"
-        db.add(database.CreationVersions(
-            creation_id=row.creation_id,
-            version=row.current_version,
-            data=scene,
-            note=_clean_text(note, 240) or "Saved edit",
-            created_by=user_id,
-        ))
-        _prune_versions(db, row.creation_id)
         changed = True
     if not changed:
         raise StudioError(422, "No changes were supplied")
+    # Every successful save is a version, so version history is complete and
+    # optimistic-concurrency checks cover title/visibility edits too.
+    row.current_version = int(row.current_version or 1) + 1
+    db.add(database.CreationVersions(
+        creation_id=row.creation_id,
+        version=row.current_version,
+        data=dict(row.data or {}),
+        note=_clean_text(note, 240) or "Saved edit",
+        created_by=user_id,
+    ))
+    _prune_versions(db, row.creation_id)
     db.commit()
     db.refresh(row)
     return _creation_payload(db, row)

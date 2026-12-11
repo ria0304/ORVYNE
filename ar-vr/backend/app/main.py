@@ -6657,6 +6657,7 @@ async def creation_update(creation_id: str, body: CreationUpdateBody, auth_user_
         return creation_studio.update_creation(
             db, auth_user_id, creation_id, title=body.title, description=body.description,
             data=body.data, visibility=body.visibility, note=body.note, venue_id=body.venue_id,
+            base_version=body.base_version,
         )
     finally:
         db.close()

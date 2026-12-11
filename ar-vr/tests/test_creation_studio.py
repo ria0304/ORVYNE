@@ -289,3 +289,31 @@ def test_venue_creations_are_filtered_and_user_scoped(isolated_client):
     others = isolated_client.get("/api/creations?venue_id=orvyne-museum", headers=other).json()["creations"]
     assert others == []
     assert isolated_client.get(f"/api/creations/{museum['creation_id']}", headers=other).status_code == 403
+
+    invited = isolated_client.post(
+        f"/api/creations/{museum['creation_id']}/collaborators",
+        headers=owner,
+        json={"user_id": "creator-b", "role": "editor"},
+    )
+    assert invited.status_code == 200, invited.text
+    assert listed[0]["role"] == "owner"
+    shared = isolated_client.get("/api/creations?venue_id=orvyne-museum", headers=other).json()["creations"]
+    assert [item["creation_id"] for item in shared] == [museum["creation_id"]]
+    assert shared[0]["role"] == "editor"
+
+
+def test_stale_editor_cannot_overwrite_a_newer_version(isolated_client):
+    owner = auth_headers("creator-a")
+    creation = create(isolated_client, owner)
+    cid = creation["creation_id"]
+    first = isolated_client.put(f"/api/creations/{cid}", headers=owner, json={"description": "first save", "base_version": 1})
+    assert first.status_code == 200, first.text
+    assert first.json()["current_version"] == 2
+
+    stale = isolated_client.put(f"/api/creations/{cid}", headers=owner, json={"description": "stale save", "base_version": 1})
+    assert stale.status_code == 409
+    assert "version 2" in stale.json()["detail"]
+
+    fresh = isolated_client.put(f"/api/creations/{cid}", headers=owner, json={"description": "fresh save", "base_version": 2})
+    assert fresh.status_code == 200
+    assert fresh.json()["current_version"] == 3

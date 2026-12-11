@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgeList, ellipseCollision, relaxCloth } from './clothSimulation'
+import { bendingList, CLOTH_QUALITY_PRESETS, edgeList, ellipseCollision, relaxCloth } from './clothSimulation'
 
 function grid(size: number, spacing = 0.1) {
   const vertices: number[] = []
@@ -79,5 +79,48 @@ describe('cloth simulation', () => {
     const copy = [...vertices]
     relaxCloth(vertices, indices, { steps: 10 })
     expect(vertices).toEqual(copy)
+  })
+
+  it('derives bending constraints from shared triangle edges', () => {
+    const { indices } = grid(3)
+    const pairs = bendingList(indices)
+    expect(pairs.length).toBeGreaterThan(0)
+    expect(pairs.length % 2).toBe(0)
+    for (let i = 0; i < pairs.length; i += 2) expect(pairs[i]).not.toBe(pairs[i + 1])
+  })
+
+  it('bending stiffness resists folding under gravity', () => {
+    const { vertices, indices } = grid(4)
+    const flat: number[] = []
+    for (let i = 0; i < vertices.length; i += 3) flat.push(vertices[i], 0, vertices[i + 1])
+    const pinned = (_i: number, p: { z: number }) => p.z === 0
+    const soft = relaxCloth(flat, indices, { isPinned: pinned, steps: 50, bendingStiffness: 0 })
+    const stiff = relaxCloth(flat, indices, { isPinned: pinned, steps: 50, bendingStiffness: 0.9 })
+    const averageY = (result: Float32Array) => {
+      let sum = 0
+      for (let i = 0; i < result.length / 3; i++) sum += result[i * 3 + 1]
+      return sum / (result.length / 3)
+    }
+    expect(averageY(stiff)).toBeGreaterThan(averageY(soft))
+  })
+
+  it('wind pushes free vertices along the wind direction', () => {
+    const { vertices, indices } = grid(3)
+    const flat: number[] = []
+    for (let i = 0; i < vertices.length; i += 3) flat.push(vertices[i], 0, vertices[i + 1])
+    const pinned = (_i: number, p: { z: number }) => p.z === 0
+    const calm = relaxCloth(flat, indices, { isPinned: pinned, steps: 30 })
+    const windy = relaxCloth(flat, indices, { isPinned: pinned, steps: 30, wind: { x: 0, y: 0, z: 8 } })
+    const farZ = (result: Float32Array) => result[(result.length / 3 - 1) * 3 + 2]
+    expect(farZ(windy)).toBeGreaterThan(farZ(calm))
+  })
+
+  it('quality presets trade iterations for stability', () => {
+    expect(CLOTH_QUALITY_PRESETS.high.steps).toBeGreaterThan(CLOTH_QUALITY_PRESETS.low.steps)
+    expect(CLOTH_QUALITY_PRESETS.high.iterations).toBeGreaterThan(CLOTH_QUALITY_PRESETS.low.iterations)
+    const { vertices, indices } = grid(3)
+    const low = relaxCloth(vertices, indices, { quality: 'low' })
+    const high = relaxCloth(vertices, indices, { quality: 'high' })
+    expect(Array.from(low)).not.toEqual(Array.from(high))
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyGamepadToCamera, classifyTouchGesture, gamepadCameraDelta, readGamepad, type GamepadState } from './input'
+import { applyGamepadToCamera, classifyTouchGesture, gamepadButtonPressed, gamepadCameraDelta, gamepadFirstPersonIntent, readGamepad, type GamepadState } from './input'
 
 const pad = (overrides: Partial<Gamepad> = {}): Gamepad => ({
   id: 'Test Pad',
@@ -89,6 +89,38 @@ describe('touch gestures', () => {
 
   it('returns null when nothing moved', () => {
     expect(classifyTouchGesture([{ id: 1, x: 1, y: 1 }], [{ id: 1, x: 1, y: 1 }])).toBeNull()
+  })
+})
+
+describe('first-person gamepad intent', () => {
+  it('returns no intent when disconnected', () => {
+    const state = readGamepad([])
+    expect(gamepadFirstPersonIntent(state, 0.016)).toEqual({ forward: 0, strafe: 0, yaw: 0, pitch: 0 })
+  })
+
+  it('maps the left stick to movement and the right stick to look', () => {
+    const state = readGamepad([pad({ axes: [0.5, -1, 1, -1] })])
+    const intent = gamepadFirstPersonIntent(state, 1 / 60, 2.8)
+    expect(intent.forward).toBeGreaterThan(0)
+    expect(intent.strafe).toBeGreaterThan(0)
+    expect(intent.yaw).toBeLessThan(0)
+    expect(intent.pitch).toBeGreaterThan(0)
+  })
+
+  it('clamps long frames and boosts with the right trigger', () => {
+    const axes = [0, -1, 0, 0]
+    const buttons = Array.from({ length: 8 }, (_, index) => ({ pressed: false, touched: false, value: index === 7 ? 1 : 0 }))
+    const normal = gamepadFirstPersonIntent(readGamepad([pad({ axes })]), 1)
+    const boosted = gamepadFirstPersonIntent(readGamepad([pad({ axes, buttons: buttons as unknown as GamepadButton[] })]), 1)
+    expect(normal.forward).toBeCloseTo(2.8 * 0.1, 5)
+    expect(boosted.forward).toBeCloseTo(2.8 * 1.8 * 0.1, 5)
+  })
+
+  it('edge-triggers buttons instead of repeating while held', () => {
+    const held = readGamepad([pad({ buttons: [{ pressed: true, touched: true, value: 1 }] as unknown as GamepadButton[] })])
+    expect(gamepadButtonPressed(held, 0, [])).toBe(true)
+    expect(gamepadButtonPressed(held, 0, [true])).toBe(false)
+    expect(gamepadButtonPressed(held, 1, [])).toBe(false)
   })
 })
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   assignToSlot, consumeSlot, createInventoryItem, HOTBAR_SIZE,
   matchesInventoryFilter, normalizeInventorySlots, returnItemToSlots,
-  starterInventory, STORAGE_SIZE, transferSlot,
+  shouldApplyServerInventory, starterInventory, STORAGE_SIZE, transferSlot,
 } from './inventory'
 
 describe('inventory stacks', () => {
@@ -63,5 +63,24 @@ describe('inventory stacks', () => {
     expect(matchesInventoryFilter(garment, 'clothing', 'wya')).toBe(true)
     expect(matchesInventoryFilter(garment, 'furniture', '')).toBe(false)
     expect(matchesInventoryFilter(lamp, 'all', 'lamp')).toBe(true)
+  })
+})
+
+describe('initial inventory load', () => {
+  const mount = 'starter'
+  const base = { latest: mount, mountSnapshot: mount, fallback: null, syncState: 'pending' as const }
+
+  it('applies the server snapshot when nothing changed while loading', () => {
+    expect(shouldApplyServerInventory(base)).toBe(true)
+    expect(shouldApplyServerInventory({ ...base, latest: '' })).toBe(true)
+  })
+
+  it('keeps a local edit made while the first response was in flight', () => {
+    expect(shouldApplyServerInventory({ ...base, latest: 'wardrobe-in-slot-0' })).toBe(false)
+  })
+
+  it('keeps edits over a failed-load fallback but applies an untouched fallback', () => {
+    expect(shouldApplyServerInventory({ ...base, syncState: 'blocked', fallback: mount })).toBe(true)
+    expect(shouldApplyServerInventory({ ...base, syncState: 'blocked', fallback: mount, latest: 'wardrobe-in-slot-0' })).toBe(false)
   })
 })

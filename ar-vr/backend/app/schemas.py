@@ -1029,6 +1029,7 @@ class CreationCreateBody(BaseModel):
 class CreationUpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    base_version: Optional[int] = Field(default=None, ge=1)
     venue_id: Optional[str] = Field(default=None, max_length=80)
     title: Optional[str] = Field(default=None, max_length=120)
     description: Optional[str] = Field(default=None, max_length=1000)

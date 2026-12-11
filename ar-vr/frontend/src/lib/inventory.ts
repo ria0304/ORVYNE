@@ -114,6 +114,25 @@ export function createInventoryItem(
 
 export const emptySlots = (size: number): InventorySlot[] => Array.from({ length: size }, () => null)
 
+/**
+ * Decide whether the first server inventory response may replace local state.
+ *
+ * The initial GET races with the user: if they edited the hotbar while it was
+ * in flight, applying the server snapshot afterwards silently undoes the edit
+ * (a wardrobe becomes a lamp again). Local edits therefore win; a later save
+ * reconciles with the server.
+ */
+export function shouldApplyServerInventory(options: {
+  latest: string
+  mountSnapshot: string
+  fallback: string | null
+  syncState: 'pending' | 'ready' | 'blocked'
+}): boolean {
+  const { latest, mountSnapshot, fallback, syncState } = options
+  if (syncState === 'blocked' && fallback !== null && latest !== '' && latest !== fallback) return false
+  return latest === '' || latest === mountSnapshot
+}
+
 export function starterInventory(): InventorySlot[] {
   const slots = emptySlots(HOTBAR_SIZE)
   const starter: string[] = ['lamp', 'table', 'plant', 'painting', 'sofa', 'rug']

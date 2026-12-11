@@ -67,6 +67,47 @@ export function gamepadCameraDelta(state: GamepadState, speed = 4): GamepadCamer
   }
 }
 
+export interface FirstPersonIntent {
+  forward: number
+  strafe: number
+  yaw: number
+  pitch: number
+}
+
+/**
+ * Convert a gamepad snapshot to first-person movement for one frame.
+ * Distances are in metres, angles in radians; long frames are clamped so a
+ * stalled tab cannot teleport the player.
+ */
+export function gamepadFirstPersonIntent(state: GamepadState, dt: number, speed = 2.8): FirstPersonIntent {
+  if (!state.connected) return { forward: 0, strafe: 0, yaw: 0, pitch: 0 }
+  const step = Math.max(0, Math.min(0.1, dt))
+  const boost = state.triggers.right > 0.2 ? 1.8 : 1
+  return {
+    forward: -state.move.y * speed * boost * step,
+    strafe: state.move.x * speed * boost * step,
+    yaw: -state.look.x * 1.8 * step,
+    pitch: -state.look.y * 1.2 * step,
+  }
+}
+
+/** Edge-triggered button press: true only on the frame the button goes down. */
+export function gamepadButtonPressed(state: GamepadState, index: number, previous: readonly boolean[]): boolean {
+  return Boolean(state.buttons[index]) && !previous[index]
+}
+
+/** Read the first connected pad, tolerating browsers without the Gamepad API. */
+export function currentGamepadState(): GamepadState {
+  if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') {
+    return { ...DISCONNECTED_GAMEPAD, buttons: [] }
+  }
+  try {
+    return readGamepad(navigator.getGamepads())
+  } catch {
+    return { ...DISCONNECTED_GAMEPAD, buttons: [] }
+  }
+}
+
 export interface PointerSample { id: number; x: number; y: number }
 
 export type TouchGesture =

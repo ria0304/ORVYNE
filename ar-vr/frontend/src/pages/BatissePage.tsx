@@ -12,7 +12,7 @@ import {
 import { captureViewpoint, normalizeCaptureName, normalizeCaptureSummary, type CaptureSummary } from '../lib/captures'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { markRoomVisited, nextRoomToExplore, normaliseVisitedRooms } from '../lib/exploration'
-import { createInventoryItem, emptySlots, placeableFurnitureType, starterInventory, STORAGE_SIZE, mallProductToInventory, returnItemToSlots } from '../lib/inventory'
+import { createInventoryItem, emptySlots, placeableFurnitureType, shouldApplyServerInventory, starterInventory, STORAGE_SIZE, mallProductToInventory, returnItemToSlots } from '../lib/inventory'
 import { applyRoomAssignments, normalizeRoomFunction, type RoomAssignments } from '../lib/roomFunctions'
 import { advanceWorldHour } from '../lib/worldSimulation'
 import { useLunaController } from '../hooks/useLunaController'
@@ -1876,6 +1876,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const inventorySyncRef = useRef<'pending' | 'ready' | 'blocked'>('pending')
   const inventoryFallbackRef = useRef<string | null>(null)
   const latestInventoryRef = useRef('')
+  // Snapshot of the inventory as first rendered. The initial GET must not
+  // overwrite edits the user made while it was still in flight.
+  const inventoryMountSnapshotRef = useRef(JSON.stringify({ slots: starterInventory(), storage: emptySlots(STORAGE_SIZE) }))
 
   useEffect(() => {
     if (inventoryLoadStartedRef.current) return
@@ -1884,12 +1887,18 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const load = () => {
       api<{ saved?: boolean; slots?: unknown; storage?: unknown }>('/api/inventory/state')
         .then(data => {
-          const locallyEdited =
-            inventorySyncRef.current === 'blocked' &&
-            inventoryFallbackRef.current !== null &&
-            latestInventoryRef.current !== '' &&
-            latestInventoryRef.current !== inventoryFallbackRef.current
-          if (locallyEdited) return // keep both sides intact; a reload reconciles
+          // The user may have edited the hotbar before this response arrived;
+          // applying the server snapshot then would silently undo their edit.
+          if (!shouldApplyServerInventory({
+            latest: latestInventoryRef.current,
+            mountSnapshot: inventoryMountSnapshotRef.current,
+            fallback: inventoryFallbackRef.current,
+            syncState: inventorySyncRef.current,
+          })) {
+            inventorySyncRef.current = 'ready'
+            setInventorySaveStatus('Saved')
+            return
+          }
           if (data?.saved) hud.replaceInventory(data.slots, data.storage)
           else hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
           inventorySyncRef.current = 'ready'
@@ -3117,6 +3126,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }
 
   const placeSelectedSlot = async () => {
+    if (!hud.inventoryLoaded) return toast('Your inventory is still loading')
     if (furnitureBusyRef.current) return toast('Furniture update in progress')
     const stack = hud.inventory[hud.selectedSlot]
     if (!stack) return toast('Empty slot')
@@ -3589,8 +3599,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 inventory={hud.inventory}
                 storage={hud.storage}
                 ownedMallItems={mallOwnedItems}
-                onAssign={hud.assignToSlot}
+                onAssign={id => {
+                  if (!hud.inventoryLoaded) { toast('Your inventory is still loading'); return }
+                  hud.assignToSlot(id)
+                }}
                 onAssignItem={(item) => {
+                  if (!hud.inventoryLoaded) { toast('Your inventory is still loading'); return }
                   const inv = mallProductToInventory(item)
                   if (!inv) { toast('This purchased item cannot be placed as furniture.'); return }
                   const slot = hud.returnItemToInventory(inv)
@@ -3610,6 +3624,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onBuild={() => beginPlacement()}
                 onClose={hud.closePanel}
                 saveStatus={inventorySaveStatus}
+                inventoryReady={hud.inventoryLoaded}
               />
             )}
             {hud.panel === 'luna' && (

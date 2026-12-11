@@ -57,8 +57,10 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
   const [venueReload, setVenueReload] = useState(0)
   const [venueEditing, setVenueEditing] = useState(false)
   const [venueCustomObjects, setVenueCustomObjects] = useState<CustomVenueObject[]>([])
+  const [venueLayout, setVenueLayout] = useState<{ title: string; role: 'owner' | 'editor' | 'viewer' } | null>(null)
   const [marqueeMode, setMarqueeMode] = useState(false)
   const [editingCreationId, setEditingCreationId] = useState<string | null>(null)
+  const [editingVersion, setEditingVersion] = useState<number | null>(null)
   const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
   const [creationKind, setCreationKind] = useState('environment')
   const [assetId, setAssetId] = useState<string>(EDITOR_ASSETS[0].id)
@@ -132,14 +134,22 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
 
   const loadVenueLayout = async (destinationId: string): Promise<{ creation: CreationSummary; state: EditorState } | null> => {
     const result = await listCreations('environment', false, destinationId)
-    const summary = result.creations[0]
+    // Prefer your own layout, then one shared with you as editor, then any
+    // shared layout (read-only). Without roles a collaborator's newer layout
+    // could silently replace yours.
+    const creations = result.creations
+    const summary = creations.find(entry => entry.role === 'owner')
+      ?? creations.find(entry => entry.role === 'editor')
+      ?? creations[0]
     if (!summary) {
       setVenueCustomObjects([])
+      setVenueLayout(null)
       return null
     }
     const creation = await getCreation(summary.creation_id)
     const state = fromSceneDocument(creation.data ?? { objects: [] })
     setVenueCustomObjects(customFromState(state))
+    setVenueLayout({ title: creation.title, role: creation.role ?? summary.role ?? 'viewer' })
     return { creation, state }
   }
 
@@ -155,15 +165,19 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
     if (!venueId) return
     const blueprint = getVenueBlueprint(venueId)
     if (!blueprint) throw new Error('This destination has no 3D venue')
+    if (venueLayout?.role === 'viewer') throw new Error('This venue layout is shared with you read-only')
     const saved = await loadVenueLayout(venueId)
+    if (saved?.creation.role === 'viewer') throw new Error('This venue layout is shared with you read-only')
     if (saved) {
       setEditor(saved.state)
       setEditingCreationId(saved.creation.creation_id)
+      setEditingVersion(saved.creation.current_version)
       setCreationTitle(saved.creation.title)
       setCreationKind(saved.creation.kind)
     } else {
       setEditor(createEditorState())
       setEditingCreationId(null)
+      setEditingVersion(null)
       setCreationTitle(`${blueprint.name} · my layout`)
       setCreationKind('environment')
     }
@@ -190,11 +204,13 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
     if (venueId) {
       let savedId = editingCreationId
       if (savedId) {
-        await updateCreation(savedId, { venue_id: venueId, title: creationTitle, data, note: 'Saved from the venue editor' })
+        const saved = await updateCreation(savedId, { venue_id: venueId, title: creationTitle, data, note: 'Saved from the venue editor', base_version: editingVersion ?? undefined })
+        setEditingVersion(saved.current_version)
       } else {
         const created = await createCreation({ kind: 'environment', title: creationTitle, data, visibility: 'private', venue_id: venueId })
         savedId = created.creation_id
         setEditingCreationId(savedId)
+        setEditingVersion(created.current_version)
         setCreations(prev => [created, ...prev])
       }
       await loadVenueLayout(venueId)
@@ -205,8 +221,9 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
     }
     if (editingCreationId) {
       const updated = await updateCreation(editingCreationId, {
-        title: creationTitle, data, note: 'Saved from the ORVYNE world editor',
+        title: creationTitle, data, note: 'Saved from the ORVYNE world editor', base_version: editingVersion ?? undefined,
       })
+      setEditingVersion(updated.current_version)
       setCreations(prev => prev.map(item => item.creation_id === updated.creation_id
         ? { ...item, title: updated.title, current_version: updated.current_version }
         : item))
@@ -215,6 +232,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
       const created = await createCreation({ kind: creationKind, title: creationTitle, data, visibility: 'private' })
       setCreations(prev => [created, ...prev])
       setEditingCreationId(created.creation_id)
+      setEditingVersion(created.current_version)
       toast('Creation saved')
     }
   })
@@ -223,6 +241,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
     const creation = await getCreation(creationId)
     setEditor(fromSceneDocument(creation.data ?? { objects: [] }))
     setEditingCreationId(creation.creation_id)
+    setEditingVersion(creation.current_version)
     setCreationTitle(creation.title)
     setCreationKind(creation.kind)
     if (creation.venue_id) {
@@ -726,7 +745,10 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
           key={`${venueId}:${venueReload}`}
           destinationId={venueId}
           customObjects={venueCustomObjects}
-          onEdit={() => void editVenue()}
+          layoutLabel={venueLayout
+            ? `${venueLayout.title} · ${venueLayout.role === 'owner' ? 'your layout' : `shared as ${venueLayout.role}`}`
+            : 'No saved layout yet'}
+          onEdit={venueLayout?.role === 'viewer' ? undefined : () => void editVenue()}
           onExit={() => setVenueId(null)}
         />
       )}

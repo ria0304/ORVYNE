@@ -15,17 +15,19 @@ import { buildVenueScene, getVenueBlueprint, type CustomVenueObject, type VenueB
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
-import { disposeObject } from '../lib/scene'
+import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../lib/input'
 
 export interface VenueExplorerProps {
   destinationId: string
   onExit(): void
   /** Called once when the venue is entered so discovery progress is recorded. */
   onVisit?(): void
-  /** Open the World Creation Studio for this venue. */
+  /** Open the World Creation Studio for this venue. Omitted when read-only. */
   onEdit?(): void
-  /** The signed-in user's saved layout for this venue. */
+  /** The signed-in user's saved layout for this venue (or one shared with them). */
   customObjects?: CustomVenueObject[]
+  /** Human-readable layout ownership, e.g. "Atrium refresh · shared as editor". */
+  layoutLabel?: string
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -54,7 +56,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customObjects = [] }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customObjects = [], layoutLabel }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const onExitRef = useRef(onExit)
@@ -250,6 +252,7 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
     const clock = new THREE.Clock()
     let hudAccumulator = 0
     let frame = 0
+    let previousPadButtons: readonly boolean[] = []
     const forward = new THREE.Vector3()
     const cameraInput = { position: { x: 0, y: 0, z: 0 } as Point3, forward: { x: 0, y: 0, z: -1 } as Point3, fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far }
 
@@ -263,8 +266,24 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
       if (keys.backward) move.sub(forward)
       if (keys.right) move.add(right)
       if (keys.left) move.sub(right)
-      if (move.lengthSq() > 0) {
-        move.normalize().multiplyScalar((keys.sprint ? 5 : 2.8) * dt)
+      let moved = move.lengthSq() > 0
+      if (moved) move.normalize().multiplyScalar((keys.sprint ? 5 : 2.8) * dt)
+
+      // Gamepad: movement/look every frame, actions edge-triggered so holding a
+      // button cannot repeat an interaction or an exit.
+      const pad = currentGamepadState()
+      if (pad.connected) {
+        const intent = gamepadFirstPersonIntent(pad, dt, keys.sprint ? 5 : 2.8)
+        move.addScaledVector(forward, intent.forward).addScaledVector(right, intent.strafe)
+        yaw += intent.yaw
+        pitch = Math.max(-1.2, Math.min(1.2, pitch + intent.pitch))
+        moved = moved || Math.abs(intent.forward) + Math.abs(intent.strafe) > 0
+        if (gamepadButtonPressed(pad, 0, previousPadButtons)) interact()
+        if (gamepadButtonPressed(pad, 1, previousPadButtons)) onExitRef.current()
+      }
+      previousPadButtons = pad.buttons
+
+      if (moved) {
         player.add(move)
         resolveCollisions(player, venue.colliders, PLAYER_RADIUS)
       }
@@ -374,6 +393,7 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
         </div>
       </header>
       <p className="ory-venue-description">{blueprint.description}</p>
+      {layoutLabel && <p className="ory-eyebrow" role="status" aria-label="Venue layout">{layoutLabel}</p>}
       {!ready && <p className="ory-eyebrow">Building the venue…</p>}
       <div className="ory-venue-hud" role="status" aria-label="Venue performance">{stats}</div>
       {prompt && <div className="ory-venue-prompt" role="status" aria-label="Interaction prompt">{prompt}</div>}

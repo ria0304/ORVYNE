@@ -12,6 +12,7 @@ import {
   type PresenceActivity,
   type PresenceActivityKind,
   type PresenceAvatar,
+  type PresenceCompanion,
   type PresenceEmote,
   type PresenceMessage,
   type PresencePlayer,
@@ -29,6 +30,12 @@ export interface UsePresenceOptions {
   enabled?: boolean
   /** How often the local position is published. Remote updates are event-driven. */
   sendIntervalMs?: number
+  /**
+   * Cosmetic Luna identity to share with the neighbourhood. Only name, palette,
+   * accessory and a coarse mode are sent; the gateway strips it entirely when
+   * the owner disabled sharing.
+   */
+  companion?: PresenceCompanion | null
 }
 
 export interface PresenceState {
@@ -59,6 +66,7 @@ export function usePresence({
   scope = 'mall',
   enabled = true,
   sendIntervalMs = 250,
+  companion = null,
 }: UsePresenceOptions): PresenceState {
   const [players, setPlayers] = useState<PresencePlayer[]>([])
   const [messages, setMessages] = useState<PresenceSocialMessage[]>([])
@@ -70,9 +78,11 @@ export function usePresence({
   const avatarRef = useRef(avatar)
   const displayNameRef = useRef(displayName ?? '')
   const roomRef = useRef<string | null>(roomId ?? null)
+  const companionRef = useRef<PresenceCompanion | null>(companion)
   avatarRef.current = avatar
   displayNameRef.current = displayName ?? ''
   roomRef.current = roomId ?? null
+  companionRef.current = companion
 
   const sendJson = useCallback((payload: Record<string, unknown>) => {
     const socket = socketRef.current
@@ -126,6 +136,7 @@ export function usePresence({
         room: roomRef.current,
         display_name: displayNameRef.current,
         avatar: avatarRef.current,
+        ...(companionRef.current ? { companion: companionRef.current } : {}),
       }
       try {
         socket.send(JSON.stringify(payload))

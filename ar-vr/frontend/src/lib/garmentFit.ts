@@ -67,10 +67,10 @@ export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind)): Garmen
 
 /**
  * Drape one garment geometry over the body: the upper vertices are pinned at the
- * shoulders, gravity pulls the rest down, structural edges resist stretching and
- * the torso ellipse keeps the fabric outside the body. This is a real position-
- * based relaxation, not a full cloth engine (no bending, self-collision or
- * fabric-specific parameters).
+ * shoulders, gravity pulls the rest down, structural edges resist stretching,
+ * bending constraints give the fabric stiffness and the torso ellipse keeps it
+ * outside the body. This is a real position-based relaxation, not a production
+ * cloth engine (no self-collision or fabric anisotropy).
  */
 export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: number): void {
   const position = geometry.getAttribute('position')
@@ -79,8 +79,10 @@ export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: 
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > 0.18,
     collide: ellipseCollision(torsoRadius, torsoRadius * 0.62),
+    quality: 'balanced',
     steps: 18,
     iterations: 3,
+    bendingStiffness: 0.18,
   })
   ;(position.array as Float32Array).set(draped)
   position.needsUpdate = true

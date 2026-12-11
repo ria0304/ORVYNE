@@ -56,8 +56,20 @@ test('world renders at a usable frame rate and stays bounded in memory', async (
       }
     })
 
-    const report = { worldReadyMs, ...sample }
+    const probeNode = page.locator('[data-testid="world-performance"]')
+    await expect.poll(async () => probeNode.getAttribute('data-fps'), { timeout: 30000 }).not.toBeNull()
+    const probe = await probeNode.evaluate(node => ({
+      text: node.textContent ?? '',
+      fps: Number((node as HTMLElement).dataset.fps ?? 0),
+      frameMs: Number((node as HTMLElement).dataset.frameMs ?? 0),
+      p95Ms: Number((node as HTMLElement).dataset.p95Ms ?? 0),
+      drawCalls: Number((node as HTMLElement).dataset.drawCalls ?? 0),
+      heapBytes: Number((node as HTMLElement).dataset.heapBytes || 0),
+    }))
+    const report = { worldReadyMs, ...sample, probe }
     console.log(`PERFORMANCE ${JSON.stringify(report)}`)
+    expect(probe.fps).toBeGreaterThan(0)
+    expect(probe.drawCalls).toBeGreaterThan(0)
     expect(worldReadyMs).toBeLessThan(60000)
     expect(sample.fps).toBeGreaterThan(5)
     if (sample.heapBytes !== null) expect(sample.heapBytes).toBeLessThan(1024 * 1024 * 1024)

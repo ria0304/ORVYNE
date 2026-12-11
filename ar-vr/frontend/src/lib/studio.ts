@@ -21,6 +21,8 @@ export interface CreationSummary {
   created_at: string | null
   updated_at: string | null
   listing_ids: string[]
+  /** The signed-in user's role on this creation, when returned by the list endpoint. */
+  role?: 'owner' | 'editor' | 'viewer' | null
   data?: SceneDocument
 }
 
@@ -142,7 +144,7 @@ export const listCreations = (kind?: string, includePublic = false, venueId?: st
 export const createCreation = (body: { kind: string; title: string; description?: string; data: SceneDocument; visibility?: string; venue_id?: string }) =>
   api<CreationSummary>('/api/creations', { method: 'POST', body: JSON.stringify(body) })
 export const getCreation = (creationId: string) => api<CreationSummary>(`/api/creations/${encodeURIComponent(creationId)}`)
-export const updateCreation = (creationId: string, body: { title?: string; description?: string; data?: SceneDocument; visibility?: string; note?: string; venue_id?: string }) =>
+export const updateCreation = (creationId: string, body: { title?: string; description?: string; data?: SceneDocument; visibility?: string; note?: string; venue_id?: string; base_version?: number }) =>
   api<CreationSummary>(`/api/creations/${encodeURIComponent(creationId)}`, { method: 'PUT', body: JSON.stringify(body) })
 export const deleteCreation = (creationId: string) =>
   api<{ deleted: boolean }>(`/api/creations/${encodeURIComponent(creationId)}`, { method: 'DELETE' })

@@ -403,7 +403,7 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
 }
 
 /** I: assign, filter, transfer, clear, move and place items. Mouse and keyboard both work here. */
-export function InventoryPanel({ selectedSlot, inventory, storage, ownedMallItems, onAssign, onAssignItem, onSelectSlot, onClearSlot, onClearStorageSlot, onRemoveOne, onMoveSlot, onMoveStorageSlot, onTransferToStorage, onTransferToHotbar, onPlace, onBuild, onClose, saveStatus }: {
+export function InventoryPanel({ selectedSlot, inventory, storage, ownedMallItems, onAssign, onAssignItem, onSelectSlot, onClearSlot, onClearStorageSlot, onRemoveOne, onMoveSlot, onMoveStorageSlot, onTransferToStorage, onTransferToHotbar, onPlace, onBuild, onClose, saveStatus, inventoryReady = true }: {
   selectedSlot: number
   inventory: InventorySlot[]
   storage: InventorySlot[]
@@ -422,6 +422,8 @@ export function InventoryPanel({ selectedSlot, inventory, storage, ownedMallItem
   onBuild: () => void
   onClose: () => void
   saveStatus?: string
+  /** False until the saved inventory has loaded; catalogue edits are disabled. */
+  inventoryReady?: boolean
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<InventoryCategory | 'all'>('all')
@@ -474,6 +476,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, ownedMallItem
       )}
       <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 0.85fr) minmax(360px, 1.15fr)', gap: 12 }}>
         <section aria-label="Item catalogue">
+          {!inventoryReady && <p role="status" style={{ color: 'var(--ory-warn)', fontSize: '0.75rem' }}>Loading your inventory…</p>}
           <input aria-label="Search items" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search items"
             style={{ width: '100%', boxSizing: 'border-box', padding: '0.4rem 0.6rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }} />
           <select aria-label="Item category" value={category} onChange={e => setCategory(e.target.value as InventoryCategory | 'all')}
@@ -484,6 +487,7 @@ export function InventoryPanel({ selectedSlot, inventory, storage, ownedMallItem
           <div role="region" aria-label="Catalogue items" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(96px, 1fr))', gap: 6, maxHeight: 260, overflow: 'auto', marginTop: 8 }}>
             {entries.map(entry => (
               <button key={entry.id} onClick={() => onAssign(entry.id)} title={entry.label} aria-label={`Add ${entry.id} to slot`}
+                disabled={!inventoryReady}
                 aria-pressed={selected?.id === entry.id} style={btn(selected?.id === entry.id)}>
                 <div style={{ fontSize: '1.3rem' }}>{entry.icon}</div>
                 <div style={{ fontSize: '0.68rem' }}>{entry.label}</div>

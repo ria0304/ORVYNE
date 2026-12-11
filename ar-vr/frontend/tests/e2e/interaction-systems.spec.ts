@@ -115,11 +115,21 @@ async function freshWalkablePage(
   browser: Browser,
   request: APIRequestContext,
   browse?: (route: Route, count: number) => Promise<void> | void,
+  options: { inventoryDelayMs?: number } = {},
 ) {
   const user = await register(request)
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
   let browseCount = 0
+  if (options.inventoryDelayMs) {
+    // Reproduce a slow first inventory load: an edit made while the response
+    // is in flight must never be overwritten by the arriving server snapshot.
+    await page.route('**/api/inventory/state', async route => {
+      if (route.request().method() !== 'GET') return route.continue()
+      await new Promise(resolve => setTimeout(resolve, options.inventoryDelayMs))
+      await route.continue()
+    })
+  }
   if (browse) {
     await page.route('**/api/wardrobe/browse', async route => {
       browseCount += 1
@@ -167,11 +177,7 @@ async function placeFurnitureType(page: Page, type: string) {
     await expect.poll(async () => {
       const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
       if ((await slots.count()) === 0) return 'consumed'
-      const titles = await slots.evaluateAll(nodes => nodes.map(node => node.getAttribute('title')))
-      const furnitureCount = await count(page).innerText().catch(() => '?')
-      const statuses = await page.locator('[role="status"]').allInnerTexts().catch(() => [])
-      console.log('HOTBAR POLL', JSON.stringify({ before: hotbarBefore, titles, furnitureCount, statuses: statuses.slice(-4) }))
-      return titles[0] ?? 'consumed'
+      return await slots.first().getAttribute('title')
     }).not.toBe(hotbarBefore)
   }
 
@@ -183,14 +189,6 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.down('KeyW')
   try {
     await expect(prompt).toContainText(expectedPrompt, { timeout: 15000 })
-  } catch (error) {
-    const playerPosition = await page.getByRole('status', { name: 'Player position' }).textContent({ timeout: 2000 }).catch(() => '?')
-    const promptText = await prompt.textContent({ timeout: 2000 }).catch(() => '?')
-    const furnitureCount = await count(page).textContent({ timeout: 2000 }).catch(() => '?')
-    const statuses = await page.locator('[role="status"]').evaluateAll(nodes => nodes.map(node => node.textContent)).catch(() => [])
-    const activeElement = await page.evaluate(() => document.activeElement?.tagName + ':' + (document.activeElement?.getAttribute('aria-label') ?? '')).catch(() => '?')
-    console.log('WALK DEBUG', JSON.stringify({ playerPosition, promptText, furnitureCount, activeElement, statuses: statuses.slice(0, 12) }))
-    throw error
   } finally {
     await page.keyboard.up('KeyW')
   }
@@ -629,7 +627,7 @@ test('11. Two authenticated users cannot see each other\'s furniture', async ({ 
 
 test('13. WYA station workspace browses, selects and preserves garments', async ({ browser, request }) => {
   test.setTimeout(180000)
-  const { ctx, page, browseCount } = await freshWalkablePage(browser, request, route => fulfillBrowse(route, WYA_GARMENTS))
+  const { ctx, page, browseCount } = await freshWalkablePage(browser, request, route => fulfillBrowse(route, WYA_GARMENTS), { inventoryDelayMs: 2500 })
   try {
     await page.keyboard.press('KeyE')
     await expect(page.getByRole('dialog', { name: 'Station workspace' })).toHaveCount(0)

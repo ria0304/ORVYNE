@@ -31,6 +31,7 @@ import { applyLook, cameraPose, createVehicleState, dampVector, snapTurnStep, st
 import { pickInteractive } from '../lib/picking'
 import { visibleItems, type StreamableItem } from '../lib/worldStreaming'
 import { disposeObject } from '../lib/scene'
+import { countersFromInfo, formatStats, PerformanceMonitor } from '../lib/performance'
 
 export const VIEWER_HEIGHT = 480
 
@@ -188,6 +189,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const [meshStatus, setMeshStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [webglError, setWebglError] = useState('')
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null)
+  const perfRef = useRef<HTMLDivElement | null>(null)
   const [syncedInitialHour, setSyncedInitialHour] = useState(false)
 
   // WebXR: offer VR only where a headset session is really available.
@@ -280,6 +282,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     try {
       const quality = live.current.settings?.graphicsQuality ?? 'high'
       renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', powerPreference: quality === 'low' ? 'low-power' : 'high-performance' })
+      renderer.info.autoReset = false
       renderer.shadowMap.enabled = quality !== 'low'
       renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
       renderer.setSize(width, height)
@@ -522,6 +525,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
       lastX: number
       lastZ: number
       hasLast: boolean
+      companionKey: string
+      companion: { mesh: THREE.Object3D; dispose(): void } | null
+      petKey: string
+      pets: Array<{ group: THREE.Group; dispose(): void }>
     }>()
     const syncRemotePlayers = (delta: number) => {
       const incoming = live.current.remotePlayers ?? []
@@ -541,7 +548,12 @@ export function ThreeViewer(props: ThreeViewerProps) {
           remote.mesh.position.set(player.position.x, player.position.y, player.position.z)
           remote.mesh.rotation.y = player.yaw
           remoteLayer.add(remote.mesh)
-          entry = { avatar: remote, key, targetX: player.position.x, targetY: player.position.y, targetZ: player.position.z, targetYaw: player.yaw, lastX: player.position.x, lastZ: player.position.z, hasLast: false }
+          entry = {
+            avatar: remote, key,
+            targetX: player.position.x, targetY: player.position.y, targetZ: player.position.z, targetYaw: player.yaw,
+            lastX: player.position.x, lastZ: player.position.z, hasLast: false,
+            companionKey: '', companion: null, petKey: '', pets: [],
+          }
           remoteAvatars.set(player.userId, entry)
         } else if (entry.key !== key) {
           entry.avatar.setAppearance({
@@ -550,6 +562,40 @@ export function ThreeViewer(props: ThreeViewerProps) {
             secondary: player.avatar.secondary,
           })
           entry.key = key
+        }
+        // Remote Luna and pets are server-sanitised state. Rebuild only when
+        // their identity changes, then let them ride along with the avatar.
+        const companionKey = player.companion ? `${player.companion.name}:${player.companion.mode}:${player.companion.accessory}` : ''
+        if (companionKey !== entry.companionKey) {
+          entry.companionKey = companionKey
+          if (entry.companion) {
+            entry.avatar.mesh.remove(entry.companion.mesh)
+            entry.companion.dispose()
+            entry.companion = null
+          }
+          if (player.companion) {
+            const luna = createLuna({ accessory: player.companion.accessory })
+            luna.mesh.scale.setScalar(0.75)
+            const mode = player.companion.mode
+            luna.mesh.position.set(mode === 'following' ? 0.62 : mode === 'waiting' ? -0.6 : 0, 0, 0.18)
+            entry.avatar.mesh.add(luna.mesh)
+            entry.companion = { mesh: luna.mesh, dispose: () => luna.dispose() }
+          }
+        }
+        const petKey = player.pets.map(pet => `${pet.species}:${pet.coatColor}:${pet.accessory}`).join('|')
+        if (petKey !== entry.petKey) {
+          entry.petKey = petKey
+          for (const pet of entry.pets) {
+            entry.avatar.mesh.remove(pet.group)
+            pet.dispose()
+          }
+          entry.pets = player.pets.map((pet, index) => {
+            const model = createPet({ species: pet.species, coatColor: pet.coatColor, accessory: pet.accessory })
+            model.group.scale.setScalar(0.8)
+            model.group.position.set(-0.5 - index * 0.45, 0, 0.15)
+            entry!.avatar.mesh.add(model.group)
+            return { group: model.group, dispose: () => model.dispose() }
+          })
         }
         entry.targetX = player.position.x
         entry.targetY = player.position.y
@@ -577,6 +623,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
       for (const [userId, entry] of remoteAvatars) {
         if (seen.has(userId)) continue
         remoteLayer.remove(entry.avatar.mesh)
+        entry.companion?.dispose()
+        for (const pet of entry.pets) pet.dispose()
         entry.avatar.dispose()
         remoteAvatars.delete(userId)
       }
@@ -899,6 +947,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
     canvas.addEventListener('pointercancel', onTouchPointerUp)
 
     const clock = new THREE.Clock()
+    const perfMonitor = new PerformanceMonitor()
+    let perfFrame = 0
     const savedTime = Number(live.current.initialTimeOfDay)
     let elapsed = Number.isFinite(savedTime)
       ? Math.max(0, Math.min(DAY_LENGTH_SECONDS - 0.001, savedTime * DAY_LENGTH_SECONDS))
@@ -1294,7 +1344,23 @@ export function ThreeViewer(props: ThreeViewerProps) {
       realism.update({ timeOfDay, weather: p.weather, dt, focus: { x: player.position.x, z: player.position.z }, speed: carSpeed })
       if (scene.fog) scene.fog.color.copy(realism.horizon)
       applyStreaming()
+      renderer.info.reset()
       realism.render(rawDt)
+      perfMonitor.frame(rawDt * 1000, countersFromInfo(renderer.info) ?? undefined)
+      perfFrame += 1
+      if (perfFrame % 30 === 0) {
+        const stats = perfMonitor.stats()
+        ;(window as unknown as { __ORVYNE_WORLD_STATS__?: unknown }).__ORVYNE_WORLD_STATS__ = stats
+        const node = perfRef.current
+        if (node) {
+          node.textContent = formatStats(stats)
+          node.dataset.fps = String(stats.fps)
+          node.dataset.frameMs = String(stats.averageFrameMs)
+          node.dataset.p95Ms = String(stats.p95FrameMs)
+          node.dataset.drawCalls = String(stats.counters?.drawCalls ?? '')
+          node.dataset.heapBytes = String(stats.heapBytes ?? '')
+        }
+      }
     }
     renderer.setAnimationLoop(animate)
     setEpoch(e => e + 1)
@@ -1633,6 +1699,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       data-avatar-body={props.avatar ? avatarBodyKey(props.avatar) : undefined}
       style={{ position: 'relative', height: props.fill ? '100%' : undefined }}
     >
+      <div ref={perfRef} data-testid="world-performance" role="status" aria-label="World performance" style={{ display: 'none' }} />
       <div
         ref={mountRef}
         style={{

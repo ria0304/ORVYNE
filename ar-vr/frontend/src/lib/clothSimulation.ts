@@ -17,6 +17,21 @@ export interface ClothPoint {
   z: number
 }
 
+export type ClothQuality = 'low' | 'balanced' | 'high'
+
+export interface ClothQualityPreset {
+  steps: number
+  iterations: number
+  bendingIterations: number
+}
+
+/** Quality presets trade simulation work for stability; 'balanced' is the default. */
+export const CLOTH_QUALITY_PRESETS: Record<ClothQuality, ClothQualityPreset> = {
+  low: { steps: 12, iterations: 2, bendingIterations: 1 },
+  balanced: { steps: 20, iterations: 3, bendingIterations: 2 },
+  high: { steps: 32, iterations: 5, bendingIterations: 3 },
+}
+
 export interface ClothOptions {
   /** Downward acceleration in metres per second squared. */
   gravity?: number
@@ -28,6 +43,16 @@ export interface ClothOptions {
   steps?: number
   /** Fixed timestep in seconds. */
   dt?: number
+  /** Bending constraint iterations per step. */
+  bendingIterations?: number
+  /** Bending stiffness in 0..1 (0 disables bending constraints). */
+  bendingStiffness?: number
+  /** Constant acceleration applied to free vertices, e.g. wind (m/s²). */
+  wind?: ClothPoint
+  /** Extra acceleration from the avatar's change in velocity (m/s²). */
+  inertia?: ClothPoint
+  /** Quality preset supplying steps/iterations when they are not set explicitly. */
+  quality?: ClothQuality
   /** Anchor a vertex: it never moves. */
   isPinned?: (index: number, position: ClothPoint) => boolean
   /** Project a vertex back outside the body after each iteration. */
@@ -61,6 +86,40 @@ export function edgeList(indices: ArrayLike<number>): Uint32Array {
 }
 
 /**
+ * Bending constraints for a triangle mesh: for every interior edge, connect
+ * the two opposite vertices of the adjacent triangles. Keeping those pairs near
+ * their rest distance resists sharp folds, which is what gives cloth stiffness.
+ */
+export function bendingList(indices: ArrayLike<number>): Uint32Array {
+  const opposite = new Map<number, number>()
+  const pairs: number[] = []
+  const seen = new Set<number>()
+  for (let i = 0; i + 2 < indices.length; i += 3) {
+    const triangle = [indices[i], indices[i + 1], indices[i + 2]]
+    for (let corner = 0; corner < 3; corner += 1) {
+      const a = triangle[corner]
+      const b = triangle[(corner + 1) % 3]
+      const c = triangle[(corner + 2) % 3]
+      const lo = Math.min(a, b)
+      const hi = Math.max(a, b)
+      const key = lo * 0x100000 + hi
+      const other = opposite.get(key)
+      if (other === undefined) {
+        opposite.set(key, c)
+        continue
+      }
+      const pairLo = Math.min(other, c)
+      const pairHi = Math.max(other, c)
+      const pairKey = pairLo * 0x100000 + pairHi
+      if (pairLo === pairHi || seen.has(pairKey)) continue
+      seen.add(pairKey)
+      pairs.push(pairLo, pairHi)
+    }
+  }
+  return Uint32Array.from(pairs)
+}
+
+/**
  * Relax a flat xyz vertex array towards a draped rest shape.
  * Returns a new Float32Array with the same layout; the input is not modified.
  */
@@ -83,26 +142,68 @@ export function relaxCloth(
   }
 
   const edges = edgeList(indices)
-  const rest = new Float32Array(edges.length / 2)
-  for (let e = 0; e < rest.length; e++) {
-    const a = edges[e * 2]
-    const b = edges[e * 2 + 1]
-    rest[e] = Math.hypot(
-      position[a * 3] - position[b * 3],
-      position[a * 3 + 1] - position[b * 3 + 1],
-      position[a * 3 + 2] - position[b * 3 + 2],
-    )
+  const restLengths = (list: Uint32Array): Float32Array => {
+    const lengths = new Float32Array(list.length / 2)
+    for (let e = 0; e < lengths.length; e++) {
+      const a = list[e * 2]
+      const b = list[e * 2 + 1]
+      lengths[e] = Math.hypot(
+        position[a * 3] - position[b * 3],
+        position[a * 3 + 1] - position[b * 3 + 1],
+        position[a * 3 + 2] - position[b * 3 + 2],
+      )
+    }
+    return lengths
   }
+  const rest = restLengths(edges)
+  const bending = bendingList(indices)
+  const bendingRest = restLengths(bending)
 
+  const preset = CLOTH_QUALITY_PRESETS[options.quality ?? 'balanced']
   const gravity = options.gravity ?? DEFAULT_GRAVITY
   const damping = Math.max(0, Math.min(1, options.damping ?? DEFAULT_DAMPING))
-  const iterations = Math.max(1, Math.floor(options.iterations ?? DEFAULT_ITERATIONS))
-  const steps = Math.max(0, Math.floor(options.steps ?? DEFAULT_STEPS))
+  const iterations = Math.max(1, Math.floor(options.iterations ?? preset.iterations))
+  const bendingIterations = Math.max(0, Math.floor(options.bendingIterations ?? preset.bendingIterations))
+  const steps = Math.max(0, Math.floor(options.steps ?? preset.steps))
+  const bendingStiffness = Math.max(0, Math.min(1, options.bendingStiffness ?? 0))
   const dt = options.dt ?? DEFAULT_DT
   const dt2 = dt * dt
+  const external = {
+    x: (options.wind?.x ?? 0) + (options.inertia?.x ?? 0),
+    y: (options.wind?.y ?? 0) + (options.inertia?.y ?? 0),
+    z: (options.wind?.z ?? 0) + (options.inertia?.z ?? 0),
+  }
+
+  const project = (list: Uint32Array, lengths: Float32Array, stiffness: number) => {
+    if (stiffness <= 0) return
+    for (let e = 0; e < lengths.length; e++) {
+      const a = list[e * 2]
+      const b = list[e * 2 + 1]
+      const wa = pinned[a] ? 0 : 1
+      const wb = pinned[b] ? 0 : 1
+      const weight = wa + wb
+      if (!weight) continue
+      const dx = position[b * 3] - position[a * 3]
+      const dy = position[b * 3 + 1] - position[a * 3 + 1]
+      const dz = position[b * 3 + 2] - position[a * 3 + 2]
+      const length = Math.hypot(dx, dy, dz)
+      if (length < 1e-6) continue
+      const difference = ((length - lengths[e]) / length) * stiffness
+      if (wa) {
+        position[a * 3] += dx * difference * (wa / weight)
+        position[a * 3 + 1] += dy * difference * (wa / weight)
+        position[a * 3 + 2] += dz * difference * (wa / weight)
+      }
+      if (wb) {
+        position[b * 3] -= dx * difference * (wb / weight)
+        position[b * 3 + 1] -= dy * difference * (wb / weight)
+        position[b * 3 + 2] -= dz * difference * (wb / weight)
+      }
+    }
+  }
 
   for (let step = 0; step < steps; step++) {
-    // Verlet integration.
+    // Verlet integration with gravity, wind and body-motion inertia.
     for (let i = 0; i < count; i++) {
       if (pinned[i]) {
         previous[i * 3] = position[i * 3]
@@ -114,36 +215,14 @@ export function relaxCloth(
         const at = i * 3 + axis
         const velocity = (position[at] - previous[at]) * (1 - damping)
         previous[at] = position[at]
-        position[at] += velocity + (axis === 1 ? -gravity * dt2 : 0)
+        const acceleration = (axis === 0 ? external.x : axis === 1 ? external.y - gravity : external.z)
+        position[at] += velocity + acceleration * dt2
       }
     }
 
-    // Constraint projection.
+    // Structural constraint projection (stretch resistance).
     for (let iteration = 0; iteration < iterations; iteration++) {
-      for (let e = 0; e < rest.length; e++) {
-        const a = edges[e * 2]
-        const b = edges[e * 2 + 1]
-        const wa = pinned[a] ? 0 : 1
-        const wb = pinned[b] ? 0 : 1
-        const weight = wa + wb
-        if (!weight) continue
-        const dx = position[b * 3] - position[a * 3]
-        const dy = position[b * 3 + 1] - position[a * 3 + 1]
-        const dz = position[b * 3 + 2] - position[a * 3 + 2]
-        const length = Math.hypot(dx, dy, dz)
-        if (length < 1e-6) continue
-        const difference = (length - rest[e]) / length
-        if (wa) {
-          position[a * 3] += dx * difference * (wa / weight)
-          position[a * 3 + 1] += dy * difference * (wa / weight)
-          position[a * 3 + 2] += dz * difference * (wa / weight)
-        }
-        if (wb) {
-          position[b * 3] -= dx * difference * (wb / weight)
-          position[b * 3 + 1] -= dy * difference * (wb / weight)
-          position[b * 3 + 2] -= dz * difference * (wb / weight)
-        }
-      }
+      project(edges, rest, 1)
       if (options.collide) {
         for (let i = 0; i < count; i++) {
           if (pinned[i]) continue
@@ -153,6 +232,11 @@ export function relaxCloth(
           position[i * 3 + 2] = corrected.z
         }
       }
+    }
+
+    // Bending constraint projection (fabric stiffness).
+    for (let iteration = 0; iteration < bendingIterations; iteration++) {
+      project(bending, bendingRest, bendingStiffness)
     }
   }
   return position

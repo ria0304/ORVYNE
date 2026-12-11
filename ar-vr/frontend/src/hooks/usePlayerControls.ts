@@ -1,12 +1,13 @@
 import { useEffect, useRef, type MutableRefObject } from 'react'
 import { emptyInput, type InputState } from '../lib/player'
+import { readGamepad } from '../lib/input'
 
 export interface ControlHandlers {
-  /** E released. */
+  /** E released, or gamepad A. */
   onInteract?: () => void
-  /** R pressed. */
+  /** R pressed, or gamepad X. */
   onRotate?: () => void
-  /** F pressed. */
+  /** F pressed, or gamepad B. */
   onPlace?: () => void
   /** B pressed: enter placement/edit mode. */
   onBuild?: () => void
@@ -16,13 +17,13 @@ export interface ControlHandlers {
   onTogglePerspective?: () => void
   /** Digits 1-9, zero-based slot. */
   onHotbar?: (slot: number) => void
-  /** I pressed: inventory. */
+  /** I pressed, or gamepad Y. */
   onInventory?: () => void
   /** M pressed: minimap. */
   onMinimap?: () => void
   /** L pressed: talk to Luna. */
   onLuna?: () => void
-  /** O pressed: world overview. */
+  /** O pressed, or gamepad Back. */
   onWorld?: () => void
   /** P pressed: saved creations. */
   onCollections?: () => void
@@ -30,13 +31,21 @@ export interface ControlHandlers {
   onGallery?: () => void
   /** F3 pressed: coordinates. */
   onCoords?: () => void
-  /** Escape pressed: close a panel or pause. */
+  /** Escape pressed, or gamepad Start. */
   onEscape?: () => void
+  /** Right stick look delta in pixels-equivalent. */
+  onLook?: (dx: number, dy: number) => void
+  /** Gamepad connection changed. */
+  onGamepad?: (connected: boolean, id: string) => void
 }
 
 export interface ControlOptions {
   /** True while a modal or pause menu owns the keyboard. */
   blocked?: boolean
+  /** Movement written by on-screen touch controls. */
+  virtualInput?: MutableRefObject<Partial<InputState>>
+  /** Disable gamepad polling for scenes that own the controller themselves. */
+  gamepad?: boolean
 }
 
 const isTyping = (t: EventTarget | null) => {
@@ -57,13 +66,15 @@ const MOVEMENT_KEYS: Record<string, keyof InputState> = {
   ControlLeft: 'crouch', KeyC: 'crouch',
 }
 
+const INPUT_KEYS: Array<keyof InputState> = ['forward', 'backward', 'left', 'right', 'jump', 'sprint', 'crouch']
+
 /** Overlay keys keep working while movement is blocked, so panels can be closed. */
 const OVERLAY_KEYS = new Set(['F3', 'KeyI', 'KeyM', 'KeyL', 'KeyO', 'KeyP', 'KeyG'])
 
 /**
- * Tracks keyboard state in a ref (no per-frame React renders) and dispatches
- * one-shot actions. Handlers and the blocked flag are read through a ref, so
- * listeners are bound once per `enabled` change and never go stale.
+ * Tracks keyboard, gamepad and on-screen touch state in one ref (no per-frame
+ * React renders) and dispatches one-shot actions. Keyboard and gamepad are
+ * merged per input key so releasing one source never cancels the other.
  */
 export function usePlayerControls(
   enabled: boolean,
@@ -72,11 +83,8 @@ export function usePlayerControls(
 ): MutableRefObject<InputState> {
   const input = useRef<InputState>(emptyInput())
   const latest = useRef({ handlers, blocked: !!options.blocked })
-  // Update during render, not in an effect: a key pressed immediately after a
-  // panel closes must already see the new blocked state instead of a stale one.
   latest.current = { handlers, blocked: !!options.blocked }
 
-  // Opening a modal/pause menu must not leave the player walking on its own.
   useEffect(() => {
     if (options.blocked) input.current = emptyInput()
   }, [options.blocked])
@@ -85,6 +93,27 @@ export function usePlayerControls(
     if (!enabled) {
       input.current = emptyInput()
       return
+    }
+
+    const keyboard = emptyInput()
+    const pad = emptyInput()
+    const previousButtons: boolean[] = []
+    let padConnected = false
+    let padId = ''
+    let frame = 0
+    const virtual = options.virtualInput
+
+    const sync = () => {
+      const touch = virtual?.current ?? {}
+      for (const key of INPUT_KEYS) {
+        input.current[key] = Boolean(keyboard[key] || pad[key] || touch[key])
+      }
+    }
+
+    const action = (name: keyof ControlHandlers, ...args: unknown[]) => {
+      if (latest.current.blocked) return
+      const handler = latest.current.handlers[name] as ((...values: unknown[]) => void) | undefined
+      handler?.(...args)
     }
 
     const down = (e: KeyboardEvent) => {
@@ -97,7 +126,6 @@ export function usePlayerControls(
       if (isTyping(e.target)) return
       const current = latest.current
 
-      // Hotbar selection is also a keyboard control of the inventory panel.
       if (OVERLAY_KEYS.has(e.code) || /^Digit[1-9]$/.test(e.code)) {
         if (e.repeat) return
         if (e.code === 'F3') {
@@ -118,7 +146,8 @@ export function usePlayerControls(
       if (key) {
         if (isButton(e.target) && (e.code === 'Space' || e.code.startsWith('Arrow'))) return
         if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault()
-        input.current[key] = true
+        keyboard[key] = true
+        sync()
         return
       }
       if (e.repeat) return
@@ -137,26 +166,76 @@ export function usePlayerControls(
     const up = (e: KeyboardEvent) => {
       const key = MOVEMENT_KEYS[e.code]
       if (key) {
-        input.current[key] = false
+        keyboard[key] = false
+        sync()
       } else if (e.code === 'KeyE' && !latest.current.blocked && !isTyping(e.target)) {
         latest.current.handlers.onInteract?.()
       }
     }
 
     const reset = () => {
-      input.current = emptyInput()
+      Object.assign(keyboard, emptyInput())
+      Object.assign(pad, emptyInput())
+      sync()
+    }
+
+    const pollGamepad = () => {
+      frame = requestAnimationFrame(pollGamepad)
+      if (options.gamepad === false) return
+      const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? Array.from(navigator.getGamepads()) : []
+      const state = readGamepad(pads)
+      if (state.connected !== padConnected) {
+        padConnected = state.connected
+        padId = state.id
+        latest.current.handlers.onGamepad?.(state.connected, state.id)
+      }
+      if (!state.connected) {
+        if (pad.forward || pad.backward || pad.left || pad.right || pad.jump || pad.sprint || pad.crouch) {
+          Object.assign(pad, emptyInput())
+          sync()
+        }
+        previousButtons.length = 0
+        return
+      }
+      pad.forward = state.move.y < -0.25
+      pad.backward = state.move.y > 0.25
+      pad.left = state.move.x < -0.25
+      pad.right = state.move.x > 0.25
+      pad.sprint = state.triggers.right > 0.2
+      pad.crouch = state.triggers.left > 0.2
+      pad.jump = Boolean(state.buttons[0])
+      sync()
+
+      const pressed = (index: number) => Boolean(state.buttons[index]) && !previousButtons[index]
+      if (!latest.current.blocked) {
+        if (pressed(0)) latest.current.handlers.onInteract?.()
+        if (pressed(1)) latest.current.handlers.onBuild?.()
+        if (pressed(2)) latest.current.handlers.onRotate?.()
+        if (pressed(3)) latest.current.handlers.onInventory?.()
+        if (pressed(8)) latest.current.handlers.onWorld?.()
+        if (pressed(9)) latest.current.handlers.onEscape?.()
+      }
+      const lookX = state.look.x
+      const lookY = state.look.y
+      if (Math.abs(lookX) > 0.15 || Math.abs(lookY) > 0.15) {
+        latest.current.handlers.onLook?.(lookX * 14, lookY * 10)
+      }
+      previousButtons.length = state.buttons.length
+      state.buttons.forEach((value, index) => { previousButtons[index] = value })
     }
 
     window.addEventListener('keydown', down)
     window.addEventListener('keyup', up)
     window.addEventListener('blur', reset)
+    frame = requestAnimationFrame(pollGamepad)
     return () => {
+      cancelAnimationFrame(frame)
       window.removeEventListener('keydown', down)
       window.removeEventListener('keyup', up)
       window.removeEventListener('blur', reset)
       reset()
     }
-  }, [enabled])
+  }, [enabled, options.gamepad, options.virtualInput])
 
   return input
 }

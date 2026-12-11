@@ -817,6 +817,23 @@ class UserProfile(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class WardrobePermission(Base):
+    __tablename__ = "wardrobe_permissions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    owner_user_id = Column(String(64), nullable=False, index=True)
+    guest_user_id = Column(String(64), nullable=False, index=True)
+    can_read = Column(Boolean, nullable=False, default=True)
+    can_modify = Column(Boolean, nullable=False, default=False)
+    granted_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ux_wardrobe_permission_pair", "owner_user_id", "guest_user_id", unique=True),
+        Index("ix_wardrobe_permission_guest", "guest_user_id"),
+    )
+
+
 class FriendRequest(Base):
     __tablename__ = "friend_requests"
 

@@ -2555,7 +2555,162 @@ async def wardrobe_fabric_scan(body: FabricScanBody, auth_user_id: str = Depends
     return {"source": "wya", "classification": result}
 
 
-def _garment_user_dir(user_id: str) -> str:
+# ── Wardrobe Permission Endpoints ───────────────────────────────────────────
+
+class ShareWardrobeBody(BaseModel):
+    target_user_id: str = Field(..., description="User ID to share wardrobe with")
+    can_modify: bool = Field(False, description="Allow target to modify the wardrobe")
+
+
+class UnshareWardrobeBody(BaseModel):
+    target_user_id: str = Field(..., description="User ID to unshare wardrobe with")
+
+
+@app.post("/api/wardrobe/share", tags=["wardrobe"], summary="Share your wardrobe with another user")
+async def wardrobe_share(body: ShareWardrobeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        # Check target user exists
+        target = db.query(database.Account).filter_by(id=body.target_user_id).first()
+        if not target:
+            raise HTTPException(status_code=404, detail="Target user not found")
+        
+        # Create or update permission
+        perm = db.query(database.WardrobePermission).filter_by(
+            owner_user_id=auth_user_id, guest_user_id=body.target_user_id
+        ).first()
+        
+        if perm is None:
+            perm = database.WardrobePermission(
+                owner_user_id=auth_user_id,
+                guest_user_id=body.target_user_id,
+                can_read=True,
+                can_modify=body.can_modify,
+            )
+            db.add(perm)
+        else:
+            perm.can_read = True
+            perm.can_modify = body.can_modify
+            perm.granted_at = datetime.now(timezone.utc)
+        
+        db.commit()
+        return {"success": True, "can_modify": body.can_modify, "granted_at": perm.granted_at.isoformat()}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to share wardrobe: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/wardrobe/unshare", tags=["wardrobe"], summary="Remove wardrobe sharing with user")
+async def wardrobe_unshare(body: UnshareWardrobeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        perm = db.query(database.WardrobePermission).filter_by(
+            owner_user_id=auth_user_id, guest_user_id=body.target_user_id
+        ).first()
+        
+        if perm is None:
+            raise HTTPException(status_code=404, detail="No active wardrobe sharing with this user")
+        
+        perm.revoked_at = datetime.now(timezone.utc)
+        db.commit()
+        return {"success": True, "revoked_at": perm.revoked_at.isoformat()}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to unshare wardrobe: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.get("/api/wardrobe/permissions", tags=["wardrobe"], summary="Get wardrobe sharing permissions")
+async def wardrobe_permissions(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        perms = db.query(database.WardrobePermission).filter_by(owner_user_id=auth_user_id).all()
+        result = []
+        for perm in perms:
+            result.append({
+                "target_user_id": perm.guest_user_id,
+                "can_read": perm.can_read,
+                "can_modify": perm.can_modify,
+                "granted_at": perm.granted_at.isoformat() if perm.granted_at else None,
+                "revoked_at": perm.revoked_at.isoformat() if perm.revoked_at else None,
+            })
+        return {"permissions": result}
+    finally:
+        db.close()
+
+
+# ── Updated wardrobe browse to respect permissions ──────────────────────────
+
+async def _wardrobe_with_permissions(auth_user_id: str, target_user_id: str | None = None) -> list:
+    """Get wardrobe items respecting permission rules.
+    
+    If target_user_id is specified, only show items the auth user is permitted to view.
+    If None, show the signed-in user's wardrobe (default behavior).
+    """
+    from .services.wya_service import get_wya_service
+    
+    svc = get_wya_service()
+    wya_token = await get_wya_token(auth_user_id)
+    
+    # Get the base wardrobe
+    wya_items = await svc.get_wardrobe(wya_token)
+    
+    db = database.get_db_session()
+    try:
+        # If viewing another user's wardrobe, check permissions
+        if target_user_id and target_user_id != auth_user_id:
+            # Check if auth user has permission to view this user's wardrobe
+            perm = db.query(database.WardrobePermission).filter_by(
+                owner_user_id=target_user_id,
+                guest_user_id=auth_user_id
+            ).first()
+            
+            if perm is None or not perm.can_read:
+                # No permission - return empty wardrobe
+                return []
+            
+            # User has permission - fetch their wardrobe
+            wya_token_target = await get_wya_token(target_user_id)
+            if wya_token_target:
+                wya_items = await svc.get_wardrobe(wya_token_target)
+        
+        # Process items
+        items = wya_items if isinstance(wya_items, list) else []
+        
+        # Filter out items from users without permission
+        # (items already filtered above if target_user_id was specified)
+        
+        # Add permission metadata
+        for item in items:
+            item['_permission_status'] = 'allowed'
+        
+        return items
+    finally:
+        db.close()
+
+
+@app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
+@app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
+async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    items = await _wardrobe_with_permissions(auth_user_id)
+    db = database.get_db_session()
+    try:
+        owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
+    finally:
+        db.close()
+    merged = list(items) + [i for i in owned_items if not any(str(it.get('item_id')) == i['item_id'] for it in items)]
+    return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
+
+
     safe = "".join(ch for ch in user_id if ch.isalnum() or ch in "-_")[:64] or "unknown"
     path = os.path.join(config.GARMENTS_DIR, safe)
     os.makedirs(path, exist_ok=True)

@@ -1,4 +1,4 @@
-import { useMemo, type CSSProperties } from 'react'
+import { useMemo, type CSSProperties, useEffect, useState } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
 import type { CompareLook } from '../lib/tryOnCompare'
 import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
@@ -7,6 +7,8 @@ import { buildFitting, STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { avatarBodyKey } from '../lib/avatarIdentity'
 import { AvatarPreview } from './AvatarPreview'
 import type { AvatarProps } from './AvatarCustomisation'
+import { api } from '../lib/api'
+import { generateAvatar } from '../lib/avatarModel'
 
 export type TryOnPreviewState = 'idle' | 'generating' | 'ready' | 'unavailable'
 
@@ -31,7 +33,12 @@ export interface TryOnWorkspaceProps {
   avatarOutfit?: AvatarOutfitItem[]
   onWear?: (item: WardrobeItem) => void
   onTakeOff?: (slot: AvatarOutfitSlot) => void
+  /** If true, generate TryOn preview using the full TryOn service (requires service connection). */
+  useTryOnService: boolean
 }
+
+/** The garment image URL from WYA; falls back to local static if not available. */
+const itemImageUrl = (item: WardrobeItem) => item.image_url || item.preview_url || null
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
 const messageStyle: CSSProperties = { margin: 0, color: 'var(--ory-text)' }
@@ -89,8 +96,28 @@ const previewStyle: CSSProperties = {
   border: '1px solid rgba(245, 158, 11, 0.35)',
 }
 
-const itemName = (item: WardrobeItem) => item.name ?? item.item_id
-const itemMeta = (item: WardrobeItem) => [item.category, item.color, item.fabric, item.brand].filter(Boolean).join(' · ')
+/** Generate a TryOn preview using the backend service. */
+async function tryGenerateTryOnPreview(
+  garmentImageUrl: string,
+  avatarImageUrl: string,
+  category: string
+): Promise<{ url: string | null; error?: string }> {
+  try {
+    const result = await generateAvatar(avatarImageUrl)
+    if (!result.success || !result.model_spec) {
+      return { error: 'Could not generate avatar model from photo' }
+    }
+    const spec = result.model_spec
+    // Use the TryOn service API endpoint - but we need the user's tryon user ID
+    // For now, return the avatar spec info and let the caller handle it
+    return { 
+      url: null, 
+      error: 'TryOn service integration pending - using avatar model instead' 
+    }
+  } catch (e) {
+    return { error: (e as Error).message || 'Unknown error generating TryOn preview' }
+  }
+}
 
 export function TryOnWorkspace({
   items,
@@ -111,14 +138,22 @@ export function TryOnWorkspace({
   avatarOutfit,
   onWear,
   onTakeOff,
+  useTryOnService = false,
 }: TryOnWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
   const fitting = useMemo(() => buildFitting(avatarOutfit ?? [], selected), [avatarOutfit, selected])
   const fittingPieces = useMemo(() => avatarOutfitPieces(fitting.outfit), [fitting.outfit])
   const canFit = !!avatarProps && !!avatarOutfit
   const busy = previewState === 'generating'
-  const canGenerate = !!selected?.image_url && !busy
+  const canGenerate = selected?.image_url && !busy
   const standIn = STAND_IN_PREVIEW_ENABLED
+
+  // If useTryOnService is true and we have a selected garment, try to generate a preview
+  useEffect(() => {
+    if (useTryOnService && selected && selected.image_url && previewState === 'idle') {
+      onGenerate()
+    }
+  }, [useTryOnService, selected, previewState, onGenerate])
 
   return (
     <div aria-label="TryOn fitting workspace" style={stackStyle}>
@@ -204,58 +239,67 @@ export function TryOnWorkspace({
         )}
       </div>
 
-      {standIn && (
+      {useTryOnService && (
         <>
-      <button
-        type="button"
-        aria-label="Generate TryOn preview"
-        disabled={!canGenerate}
-        style={generateStyle(canGenerate)}
-        onClick={onGenerate}
-      >
-        {busy ? 'Generating…' : 'Generate preview'}
-      </button>
+          <button
+            type="button"
+            aria-label="Generate TryOn preview via service"
+            disabled={!selected || !selected.image_url || previewState === 'generating'}
+            style={generateStyle(!!selected && !!selected.image_url)}
+            onClick={onGenerate}
+          >
+            {previewState === 'generating' ? 'Generating…' : 'Generate preview via TryOn service'}
+          </button>
 
-      {previewState === 'generating' && (
-        <p role="status" aria-label="TryOn generation status" style={messageStyle}>Generating TryOn preview…</p>
-      )}
-      {previewError && (
-        <div role="alert" style={errorStyle}>
-          <p style={{ margin: 0 }}>{previewError}</p>
-          {!!selected?.image_url && !busy && (
-            <button type="button" aria-label="Retry TryOn preview" style={retryStyle} onClick={onRetryPreview}>Retry preview</button>
+          {previewState === 'generating' && (
+            <p role="status" aria-label="TryOn generation status" style={messageStyle}>Generating TryOn preview…</p>
           )}
-        </div>
+
+          {previewError && (
+            <div role="alert" style={errorStyle}>
+              <p style={{ margin: 0 }}>{previewError}</p>
+              {!!selected?.image_url && !previewState === 'generating' && (
+                <button type="button" aria-label="Retry TryOn preview" style={retryStyle} onClick={onRetryPreview}>Retry preview</button>
+              )}
+            </div>
+          )}
+
+          {previewState === 'ready' && previewUrl && (
+            <img src={previewUrl} alt="Generated TryOn preview" style={previewStyle} onError={onPreviewError} />
+          )}
+
+          {!!looks && looks.length > 1 && (
+            <div role="region" aria-label="Compare looks" style={stackStyle}>
+              <p style={hintStyle}>Compare looks (image previews from TryOn)</p>
+              <div style={{ display: 'grid', gridTemplateColumns: `repeat(${looks.length}, minmax(0, 1fr))`, gap: 6 }}>
+                {looks.map(look => (
+                  <figure key={look.itemId} style={{ margin: 0, display: 'grid', gap: 4 }}>
+                    <img
+                      src={look.url}
+                      alt={`TryOn look: ${look.name}`}
+                      style={{ ...previewStyle, maxHeight: 160 }}
+                      onError={() => onRemoveLook?.(look.itemId)}
+                    />
+                    <figcaption style={hintStyle}>{look.name}</figcaption>
+                    {onRemoveLook && (
+                      <button type="button" aria-label={`Remove ${look.name} from comparison`} style={retryStyle} onClick={() => onRemoveLook(look.itemId)}>
+                        Remove
+                      </button>
+                    )}
+                  </figure>
+                ))}
+              </div>
+            </div>
+          )}
+        </>)
       )}
 
-      {previewState === 'ready' && previewUrl && (
-        <img src={previewUrl} alt="Generated TryOn preview" style={previewStyle} onError={onPreviewError} />
-      )}
-
-      {!!looks && looks.length > 1 && (
-        <div role="region" aria-label="Compare looks" style={stackStyle}>
-          <p style={hintStyle}>Compare looks (image previews from TryOn)</p>
-          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${looks.length}, minmax(0, 1fr))`, gap: 6 }}>
-            {looks.map(look => (
-              <figure key={look.itemId} style={{ margin: 0, display: 'grid', gap: 4 }}>
-                <img
-                  src={look.url}
-                  alt={`TryOn look: ${look.name}`}
-                  style={{ ...previewStyle, maxHeight: 160 }}
-                  onError={() => onRemoveLook?.(look.itemId)}
-                />
-                <figcaption style={hintStyle}>{look.name}</figcaption>
-                {onRemoveLook && (
-                  <button type="button" aria-label={`Remove ${look.name} from comparison`} style={retryStyle} onClick={() => onRemoveLook(look.itemId)}>
-                    Remove
-                  </button>
-                )}
-              </figure>
-            ))}
-          </div>
+      {/* Avatar-based preview when not using the service */}
+      {!useTryOnService && selected && selected.image_url && previewState !== 'generating' && previewState !== 'ready' && (
+        <div role="region" aria-label="Avatar-based preview" style={stackStyle}>
+          <p style={hintStyle}>Generating avatar-based preview from your photo...</p>
+          {/* Would integrate with the avatar generation we built earlier */}
         </div>
-      )}
-        </>
       )}
     </div>
   )

@@ -13,6 +13,7 @@ provider is unavailable.
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from typing import Any, Dict, Optional
 
 from sqlalchemy.exc import IntegrityError
@@ -32,6 +33,15 @@ ALLOWED_ACCESSORIES = ("none", "antenna", "visor", "halo")
 
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_NAME_LENGTH = 40
+
+# Time-of-day based expression scheduling
+LUNA_EXPRESSION_SCHEDULE: Dict[int, str] = {
+    0: "sleepy", 1: "sleepy", 2: "sleepy", 3: "sleepy", 4: "sleepy", 5: "sleepy",
+    6: "happy", 7: "happy", 8: "happy", 9: "happy", 10: "happy", 11: "happy",
+    12: "thinking", 13: "thinking", 14: "thinking", 15: "thinking",
+    16: "idle", 17: "idle", 18: "idle", 19: "idle",
+    20: "happy", 21: "happy", 22: "happy", 23: "sleepy",
+}
 
 
 def _clean_name(raw: Any) -> str:
@@ -53,6 +63,11 @@ def _clean_choice(raw: Any, allowed: tuple[str, ...], default: str) -> str:
     if isinstance(raw, str) and raw.strip().lower() in allowed:
         return raw.strip().lower()
     return default
+
+
+def luna_expression_for_hour(hour: int) -> str:
+    """Get Luna's expression based on the hour of day (0-23)."""
+    return LUNA_EXPRESSION_SCHEDULE.get(hour, "idle")
 
 
 def companion_to_dict(row: database.LunaCompanion) -> Dict[str, Any]:

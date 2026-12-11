@@ -115,22 +115,28 @@ export function createInventoryItem(
 export const emptySlots = (size: number): InventorySlot[] => Array.from({ length: size }, () => null)
 
 /**
- * Decide whether the first server inventory response may replace local state.
+ * Monotonic revision of the hotbar content.
  *
- * The initial GET races with the user: if they edited the hotbar while it was
- * in flight, applying the server snapshot afterwards silently undoes the edit
- * (a wardrobe becomes a lamp again). Local edits therefore win; a later save
- * reconciles with the server.
+ * The initial inventory GET races with the user: if they edit the hotbar while
+ * it is in flight, applying the server snapshot afterwards silently undoes the
+ * edit (a placed wardrobe turns back into a lamp). The response is only applied
+ * when the revision is unchanged from the one captured when the request was
+ * issued. The revision is advanced during render, so it is already current even
+ * if the response resolves before React runs effects.
  */
+export function nextInventoryRevision(
+  previous: { revision: number; content: string },
+  content: string,
+): { revision: number; content: string } {
+  return content === previous.content ? previous : { revision: previous.revision + 1, content }
+}
+
+/** Whether a server snapshot captured at `requestRevision` is still safe to apply. */
 export function shouldApplyServerInventory(options: {
-  latest: string
-  mountSnapshot: string
-  fallback: string | null
-  syncState: 'pending' | 'ready' | 'blocked'
+  requestRevision: number
+  currentRevision: number
 }): boolean {
-  const { latest, mountSnapshot, fallback, syncState } = options
-  if (syncState === 'blocked' && fallback !== null && latest !== '' && latest !== fallback) return false
-  return latest === '' || latest === mountSnapshot
+  return options.requestRevision === options.currentRevision
 }
 
 export function starterInventory(): InventorySlot[] {

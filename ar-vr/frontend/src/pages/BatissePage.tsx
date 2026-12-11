@@ -12,7 +12,7 @@ import {
 import { captureViewpoint, normalizeCaptureName, normalizeCaptureSummary, type CaptureSummary } from '../lib/captures'
 import { expressionForHour, type Weather } from '../lib/environment'
 import { markRoomVisited, nextRoomToExplore, normaliseVisitedRooms } from '../lib/exploration'
-import { createInventoryItem, emptySlots, placeableFurnitureType, shouldApplyServerInventory, starterInventory, STORAGE_SIZE, mallProductToInventory, returnItemToSlots } from '../lib/inventory'
+import { createInventoryItem, emptySlots, nextInventoryRevision, placeableFurnitureType, shouldApplyServerInventory, starterInventory, STORAGE_SIZE, mallProductToInventory, returnItemToSlots } from '../lib/inventory'
 import { applyRoomAssignments, normalizeRoomFunction, type RoomAssignments } from '../lib/roomFunctions'
 import { advanceWorldHour } from '../lib/worldSimulation'
 import { useLunaController } from '../hooks/useLunaController'
@@ -1884,27 +1884,30 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // Never PUT a local fallback over the server copy: if the initial GET fails,
   // saving stays disabled until the server can be read again.
   const inventorySyncRef = useRef<'pending' | 'ready' | 'blocked'>('pending')
-  const inventoryFallbackRef = useRef<string | null>(null)
-  const latestInventoryRef = useRef('')
-  // Snapshot of the inventory as first rendered. The initial GET must not
-  // overwrite edits the user made while it was still in flight.
-  const inventoryMountSnapshotRef = useRef(JSON.stringify({ slots: starterInventory(), storage: emptySlots(STORAGE_SIZE) }))
+  // Advanced during render whenever the hotbar or storage content changes, so
+  // a slow initial GET can never overwrite an edit made while it was in flight.
+  const inventoryRevisionRef = useRef({ revision: 0, content: '' })
+  const inventoryBlockedRevisionRef = useRef<number | null>(null)
+  inventoryRevisionRef.current = nextInventoryRevision(
+    inventoryRevisionRef.current,
+    JSON.stringify({ slots: hud.inventory, storage: hud.storage }),
+  )
 
   useEffect(() => {
     if (inventoryLoadStartedRef.current) return
     inventoryLoadStartedRef.current = true
     let retryTimer: number | undefined
     const load = () => {
+      const requestRevision = inventoryRevisionRef.current.revision
       api<{ saved?: boolean; slots?: unknown; storage?: unknown }>('/api/inventory/state')
         .then(data => {
           // The user may have edited the hotbar before this response arrived;
           // applying the server snapshot then would silently undo their edit.
-          if (!shouldApplyServerInventory({
-            latest: latestInventoryRef.current,
-            mountSnapshot: inventoryMountSnapshotRef.current,
-            fallback: inventoryFallbackRef.current,
-            syncState: inventorySyncRef.current,
-          })) {
+          const blockedRevision = inventoryBlockedRevisionRef.current
+          const editedAfterFallback = inventorySyncRef.current === 'blocked'
+            && blockedRevision !== null
+            && blockedRevision !== inventoryRevisionRef.current.revision
+          if (editedAfterFallback || !shouldApplyServerInventory({ requestRevision, currentRevision: inventoryRevisionRef.current.revision })) {
             inventorySyncRef.current = 'ready'
             setInventorySaveStatus('Saved')
             return
@@ -1916,11 +1919,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         })
         .catch(() => {
           if (inventorySyncRef.current !== 'blocked') {
-            const slots = starterInventory()
-            const storage = emptySlots(STORAGE_SIZE)
-            hud.replaceInventory(slots, storage)
-            inventoryFallbackRef.current = JSON.stringify({ slots, storage })
+            if (shouldApplyServerInventory({ requestRevision, currentRevision: inventoryRevisionRef.current.revision })) {
+              hud.replaceInventory(starterInventory(), emptySlots(STORAGE_SIZE))
+            }
             inventorySyncRef.current = 'blocked'
+            inventoryBlockedRevisionRef.current = inventoryRevisionRef.current.revision
           }
           setInventorySaveStatus('Local only')
           retryTimer = window.setTimeout(load, 15000)
@@ -1931,7 +1934,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [hud.replaceInventory])
 
   useEffect(() => {
-    latestInventoryRef.current = JSON.stringify({ slots: hud.inventory, storage: hud.storage })
     if (!hud.inventoryLoaded || inventorySyncRef.current !== 'ready') return
     if (visitingHostIdRef.current) { setInventorySaveStatus('Visitor mode'); return }
     setInventorySaveStatus('Saving…')

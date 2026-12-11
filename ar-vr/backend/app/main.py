@@ -59,6 +59,7 @@ from . import npc_dialogue
 from . import pet_service
 from . import progression_service
 from . import presence
+from . import presence_store
 from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
@@ -226,8 +227,24 @@ async def lifespan(_: FastAPI):
 
     logger.info("Downstream service health: %s", services_check)
 
+    # Distributed presence: the hub keeps owning sockets, the store shares
+    # sessions/events with other gateway instances, and the bridge delivers them.
+    hub = presence.get_presence_hub()
+    store = presence_store.create_presence_store()
+    hub.attach_store(store)
+    bridge = presence.PresenceBridge(hub, store)
+    try:
+        await bridge.start()
+    except Exception:
+        logger.warning("Presence bridge could not start; presence stays process-local", exc_info=True)
+        bridge = None
+    app.state.presence_bridge = bridge
+    app.state.presence_store = store
+
     yield
     # Shutdown
+    if bridge is not None:
+        await bridge.stop()
     logger.info("ar-vr integration service shutting down")
 
 
@@ -414,6 +431,19 @@ async def health(strict: bool = False) -> IntegrationHealth:
 
 # ── Real-time world presence ──────────────────────────────────────────────────
 
+@app.get("/api/presence/status", tags=["meta"], summary="Presence transport and connection metrics (admin)")
+def presence_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Aggregate presence health. No user identifiers or broker credentials are returned."""
+    _require_admin(auth_user_id)
+    hub = presence.get_presence_hub()
+    bridge = getattr(app.state, "presence_bridge", None)
+    return {
+        "hub": hub.metrics(),
+        "store": presence_store.presence_store_status(),
+        "bridge_running": bridge is not None,
+    }
+
+
 @app.websocket("/api/world/presence")
 async def world_presence(
     websocket: WebSocket,
@@ -441,9 +471,13 @@ async def world_presence(
         return
 
     db = database.get_db_session()
+    companion_shared = True
     try:
         account = db.query(database.Account).filter_by(id=user_id).first()
         display_name = ((account.full_name if account else "") or "").strip()
+        companion = db.query(database.LunaCompanion).filter_by(user_id=user_id).first()
+        if companion is not None:
+            companion_shared = bool(companion.share_in_presence)
         if safe_scope.startswith("home:"):
             host_user_id = safe_scope[5:]
             if host_user_id != user_id:
@@ -484,7 +518,7 @@ async def world_presence(
             "players": others_with_friend,
             "activities": hub.activities_in_scope(safe_scope),
         })
-        await hub.broadcast({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope)
+        await hub.publish({"type": "join", "player": self_payload}, exclude=user_id, scope=safe_scope, kind="join")
     except Exception as e:
         logger.error("Presence welcome/broadcast failed: %s", e, exc_info=True)
         await websocket.close(code=1011)
@@ -537,7 +571,7 @@ async def world_presence(
                         except Exception:
                             dead.append(rid)
                     for rid in dead:
-                        removed_d, ds = await hub.leave(rid)
+                        removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
                 continue
@@ -558,7 +592,7 @@ async def world_presence(
                         except Exception:
                             dead.append(rid)
                     for rid in dead:
-                        removed_d, ds = await hub.leave(rid)
+                        removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
                 continue
@@ -618,11 +652,14 @@ async def world_presence(
                 continue
             if kind != "update":
                 continue
+            if not companion_shared:
+                # The owner's saved privacy setting decides what leaves the server.
+                message = {key: value for key, value in message.items() if key != "companion"}
             player = await hub.update(user_id, message)
             if player is not None:
                 player_with_friend = {**player, "is_friend": _are_friends(db, user_id, player["user_id"])}
-                await hub.broadcast(
-                    {"type": "update", "player": player_with_friend}, exclude=user_id, scope=safe_scope
+                await hub.publish(
+                    {"type": "update", "player": player_with_friend}, exclude=user_id, scope=safe_scope, kind="update"
                 )
     except WebSocketDisconnect:
         pass
@@ -634,9 +671,11 @@ async def world_presence(
             await hub.broadcast({
                 "type": "activity", "event": activity_event, "activity": activity_payload,
             }, scope=activity_scope)
-        removed, left_scope = await hub.leave(user_id, websocket)
+        removed, left_scope, shared_closed = await hub.leave(user_id, websocket)
         if removed and left_scope is not None:
             await hub.broadcast({"type": "leave", "user_id": user_id}, scope=left_scope)
+            if shared_closed:
+                await hub.publish_event("leave", left_scope, {"type": "leave", "user_id": user_id})
 
 
 # ── Downstream error mapping ──────────────────────────────────────────────────

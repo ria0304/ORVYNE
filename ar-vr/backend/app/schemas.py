@@ -145,6 +145,7 @@ class LunaCompanionUpdate(BaseModel):
     accent_color: Optional[str] = Field(default=None, pattern=_HEX_COLOR_PATTERN)
     theme: Optional[LunaCompanionTheme] = None
     accessory: Optional[LunaCompanionAccessory] = None
+    share_in_presence: Optional[bool] = None
 
     @field_validator("name")
     @classmethod

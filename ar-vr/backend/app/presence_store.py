@@ -1,0 +1,483 @@
+"""Shared presence state and cross-process event delivery.
+
+The in-process hub owns sockets. This module owns everything that must be
+shared when several gateway processes serve the same world:
+
+- active presence sessions (who is connected, to which instance, where they
+  are and what companion state they share);
+- an append-only event outbox so each process can deliver events produced by
+  the others to its own sockets;
+- heartbeats and stale-session cleanup.
+
+Adapters
+--------
+``DatabasePresenceStore`` is the default and fully verified transport: it uses
+the existing coordination database (SQLite locally, PostgreSQL in deployment)
+and needs no extra infrastructure.
+
+``RedisPresenceStore`` is the lower-latency option for deployments that run a
+broker. It is implemented behind the same interface but is **unverified in this
+workspace** because neither the ``redis`` package nor a Redis server is
+available locally. It must not be reported as working until the skipped
+integration test in ``tests/test_presence_distributed.py`` runs against a real
+broker.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import func, text, update
+
+from . import database
+
+logger = logging.getLogger(__name__)
+
+SESSION_TTL_SECONDS = 45.0
+EVENT_RETENTION_SECONDS = 3600.0
+MAX_EVENT_PAYLOAD_BYTES = 16384
+
+
+class PresenceStoreUnavailable(RuntimeError):
+    """Raised when a configured shared store cannot be used."""
+
+
+class PresenceStore:
+    """Interface every shared presence transport must implement."""
+
+    name = "none"
+
+    def available(self) -> bool:
+        return False
+
+    def upsert_session(self, *, user_id: str, scope: str, instance_id: str, display_name: str, state: Dict[str, Any]) -> Dict[str, Any]:
+        raise NotImplementedError
+
+    def update_session(self, *, user_id: str, instance_id: str, state: Dict[str, Any], scope: Optional[str] = None) -> bool:
+        raise NotImplementedError
+
+    def close_session(self, *, user_id: str, instance_id: str) -> bool:
+        raise NotImplementedError
+
+    def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        raise NotImplementedError
+
+    def heartbeat(self, instance_id: str, user_ids: List[str], now: Optional[float] = None) -> int:
+        raise NotImplementedError
+
+    def prune(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        raise NotImplementedError
+
+    def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
+        raise NotImplementedError
+
+    def read_events(self, after_id: int, limit: int = 200) -> List[Dict[str, Any]]:
+        raise NotImplementedError
+
+    def max_event_id(self) -> int:
+        raise NotImplementedError
+
+    def prune_events(self, now: Optional[float] = None) -> int:
+        return 0
+
+
+class DatabasePresenceStore(PresenceStore):
+    """Coordination-database backed presence store and outbox."""
+
+    name = "database"
+
+    def available(self) -> bool:
+        try:
+            with database.engine.connect() as connection:
+                connection.execute(text("SELECT 1"))
+            return True
+        except Exception:
+            return False
+
+    def _session(self):
+        return database.get_db_session()
+
+    def upsert_session(self, *, user_id: str, scope: str, instance_id: str, display_name: str, state: Dict[str, Any]) -> Dict[str, Any]:
+        now = time.time()
+        db = self._session()
+        try:
+            row = db.query(database.PresenceSessions).filter_by(user_id=user_id).first()
+            previous_instance: Optional[str] = None
+            if row is None:
+                row = database.PresenceSessions(
+                    session_id=f"sess_{uuid.uuid4().hex[:16]}",
+                    user_id=user_id,
+                    scope=scope,
+                    instance_id=instance_id,
+                    display_name=display_name,
+                    state=state,
+                    connected_epoch=now,
+                    heartbeat_epoch=now,
+                )
+                db.add(row)
+            else:
+                if row.closed_epoch is None and row.instance_id != instance_id:
+                    previous_instance = row.instance_id
+                row.scope = scope
+                row.instance_id = instance_id
+                row.display_name = display_name
+                row.state = state
+                row.heartbeat_epoch = now
+                row.closed_epoch = None
+            db.commit()
+            return {"session_id": row.session_id, "previous_instance": previous_instance}
+        finally:
+            db.close()
+
+    def update_session(self, *, user_id: str, instance_id: str, state: Dict[str, Any], scope: Optional[str] = None) -> bool:
+        db = self._session()
+        try:
+            row = db.query(database.PresenceSessions).filter_by(user_id=user_id, instance_id=instance_id).first()
+            if row is None or row.closed_epoch is not None:
+                return False
+            row.state = state
+            if scope:
+                row.scope = scope
+            row.heartbeat_epoch = time.time()
+            db.commit()
+            return True
+        finally:
+            db.close()
+
+    def close_session(self, *, user_id: str, instance_id: str) -> bool:
+        db = self._session()
+        try:
+            row = db.query(database.PresenceSessions).filter_by(user_id=user_id, instance_id=instance_id).first()
+            if row is None or row.closed_epoch is not None:
+                return False
+            row.closed_epoch = time.time()
+            db.commit()
+            return True
+        finally:
+            db.close()
+
+    def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
+        db = self._session()
+        try:
+            rows = (
+                db.query(database.PresenceSessions)
+                .filter(
+                    database.PresenceSessions.scope == scope,
+                    database.PresenceSessions.closed_epoch.is_(None),
+                    database.PresenceSessions.heartbeat_epoch >= cutoff,
+                )
+                .order_by(database.PresenceSessions.id.asc())
+                .all()
+            )
+            return [
+                {
+                    "session_id": row.session_id,
+                    "user_id": row.user_id,
+                    "instance_id": row.instance_id,
+                    "scope": row.scope,
+                    "display_name": row.display_name,
+                    "state": dict(row.state or {}),
+                    "heartbeat_epoch": row.heartbeat_epoch,
+                }
+                for row in rows
+            ]
+        finally:
+            db.close()
+
+    def heartbeat(self, instance_id: str, user_ids: List[str], now: Optional[float] = None) -> int:
+        if not user_ids:
+            return 0
+        db = self._session()
+        try:
+            result = db.execute(
+                update(database.PresenceSessions)
+                .where(
+                    database.PresenceSessions.user_id.in_(list(user_ids)),
+                    database.PresenceSessions.instance_id == instance_id,
+                    database.PresenceSessions.closed_epoch.is_(None),
+                )
+                .values(heartbeat_epoch=now if now is not None else time.time())
+            )
+            db.commit()
+            return int(result.rowcount or 0)
+        finally:
+            db.close()
+
+    def prune(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        current = now if now is not None else time.time()
+        cutoff = current - SESSION_TTL_SECONDS
+        db = self._session()
+        try:
+            stale = (
+                db.query(database.PresenceSessions)
+                .filter(
+                    database.PresenceSessions.closed_epoch.is_(None),
+                    database.PresenceSessions.heartbeat_epoch < cutoff,
+                )
+                .all()
+            )
+            closed: List[Dict[str, Any]] = []
+            for row in stale:
+                updated = db.query(database.PresenceSessions).filter(
+                    database.PresenceSessions.id == row.id,
+                    database.PresenceSessions.closed_epoch.is_(None),
+                    database.PresenceSessions.heartbeat_epoch < cutoff,
+                ).update({"closed_epoch": current}, synchronize_session=False)
+                if updated:
+                    closed.append({"user_id": row.user_id, "scope": row.scope, "instance_id": row.instance_id})
+            db.commit()
+            return closed
+        finally:
+            db.close()
+
+    def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
+        encoded = json.dumps(payload)
+        if len(encoded.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
+            raise ValueError("presence event payload is too large")
+        db = self._session()
+        try:
+            row = database.PresenceEvents(scope=scope, origin=origin, kind=kind, payload=payload, created_epoch=time.time())
+            db.add(row)
+            db.commit()
+            return int(row.id)
+        finally:
+            db.close()
+
+    def read_events(self, after_id: int, limit: int = 200) -> List[Dict[str, Any]]:
+        db = self._session()
+        try:
+            rows = (
+                db.query(database.PresenceEvents)
+                .filter(database.PresenceEvents.id > int(after_id))
+                .order_by(database.PresenceEvents.id.asc())
+                .limit(max(1, min(int(limit), 500)))
+                .all()
+            )
+            return [
+                {
+                    "id": row.id,
+                    "scope": row.scope,
+                    "origin": row.origin,
+                    "kind": row.kind,
+                    "payload": dict(row.payload or {}),
+                    "created_epoch": row.created_epoch,
+                }
+                for row in rows
+            ]
+        finally:
+            db.close()
+
+    def max_event_id(self) -> int:
+        db = self._session()
+        try:
+            return int(db.query(func.max(database.PresenceEvents.id)).scalar() or 0)
+        finally:
+            db.close()
+
+    def prune_events(self, now: Optional[float] = None) -> int:
+        cutoff = (now if now is not None else time.time()) - EVENT_RETENTION_SECONDS
+        db = self._session()
+        try:
+            deleted = db.query(database.PresenceEvents).filter(database.PresenceEvents.created_epoch < cutoff).delete()
+            db.commit()
+            return int(deleted or 0)
+        finally:
+            db.close()
+
+
+class RedisPresenceStore(PresenceStore):
+    """Redis-backed presence store and streams-style outbox.
+
+    UNVERIFIED in this workspace: requires the ``redis`` package and a running
+    Redis server (``REDIS_URL``). The integration test is skipped until both
+    exist; never report this adapter as working before that test passes.
+    """
+
+    name = "redis"
+    EVENT_KEY = "orvyne:presence:events"
+    EVENT_COUNTER = "orvyne:presence:event_id"
+    USERS_KEY = "orvyne:presence:users"
+    SESSION_PREFIX = "orvyne:presence:session:"
+    SCOPE_PREFIX = "orvyne:presence:scope:"
+
+    def __init__(self, url: Optional[str] = None) -> None:
+        self.url = url or os.environ.get("REDIS_URL", "")
+        self._client = None
+
+    def available(self) -> bool:
+        if not self.url:
+            return False
+        try:
+            import redis  # noqa: F401
+        except Exception:
+            return False
+        return True
+
+    def _require(self):
+        if not self.available():
+            raise PresenceStoreUnavailable("Redis presence requires the redis package and REDIS_URL")
+        if self._client is None:
+            import redis
+            self._client = redis.Redis.from_url(self.url, decode_responses=True)
+        return self._client
+
+    def _session_key(self, user_id: str) -> str:
+        return f"{self.SESSION_PREFIX}{user_id}"
+
+    def _scope_key(self, scope: str) -> str:
+        return f"{self.SCOPE_PREFIX}{scope}"
+
+    def upsert_session(self, *, user_id: str, scope: str, instance_id: str, display_name: str, state: Dict[str, Any]) -> Dict[str, Any]:
+        client = self._require()
+        now = time.time()
+        key = self._session_key(user_id)
+        previous = client.hget(key, "instance_id")
+        previous_instance = previous if previous and previous != instance_id else None
+        session_id = client.hget(key, "session_id") or f"sess_{uuid.uuid4().hex[:16]}"
+        client.hset(key, mapping={
+            "session_id": session_id, "user_id": user_id, "scope": scope, "instance_id": instance_id,
+            "display_name": display_name, "state": json.dumps(state),
+            "connected_epoch": now, "heartbeat_epoch": now, "closed_epoch": "",
+        })
+        client.sadd(self.USERS_KEY, user_id)
+        client.sadd(self._scope_key(scope), user_id)
+        return {"session_id": session_id, "previous_instance": previous_instance}
+
+    def update_session(self, *, user_id: str, instance_id: str, state: Dict[str, Any], scope: Optional[str] = None) -> bool:
+        client = self._require()
+        key = self._session_key(user_id)
+        if client.hget(key, "instance_id") != instance_id or client.hget(key, "closed_epoch"):
+            return False
+        mapping = {"state": json.dumps(state), "heartbeat_epoch": time.time()}
+        if scope:
+            mapping["scope"] = scope
+            client.sadd(self._scope_key(scope), user_id)
+        client.hset(key, mapping=mapping)
+        return True
+
+    def close_session(self, *, user_id: str, instance_id: str) -> bool:
+        client = self._require()
+        key = self._session_key(user_id)
+        if client.hget(key, "instance_id") != instance_id or client.hget(key, "closed_epoch"):
+            return False
+        client.hset(key, "closed_epoch", time.time())
+        return True
+
+    def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        client = self._require()
+        cutoff = (now if now is not None else time.time()) - SESSION_TTL_SECONDS
+        rows: List[Dict[str, Any]] = []
+        for user_id in client.smembers(self._scope_key(scope)):
+            data = client.hgetall(self._session_key(user_id))
+            if not data or data.get("closed_epoch"):
+                continue
+            if float(data.get("heartbeat_epoch") or 0) < cutoff:
+                continue
+            try:
+                state = json.loads(data.get("state") or "{}")
+            except ValueError:
+                state = {}
+            rows.append({
+                "session_id": data.get("session_id"), "user_id": user_id,
+                "instance_id": data.get("instance_id"), "scope": data.get("scope"),
+                "display_name": data.get("display_name", ""), "state": state,
+                "heartbeat_epoch": float(data.get("heartbeat_epoch") or 0),
+            })
+        return rows
+
+    def heartbeat(self, instance_id: str, user_ids: List[str], now: Optional[float] = None) -> int:
+        client = self._require()
+        current = now if now is not None else time.time()
+        updated = 0
+        for user_id in user_ids:
+            key = self._session_key(user_id)
+            if client.hget(key, "instance_id") == instance_id and not client.hget(key, "closed_epoch"):
+                client.hset(key, "heartbeat_epoch", current)
+                updated += 1
+        return updated
+
+    def prune(self, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        client = self._require()
+        current = now if now is not None else time.time()
+        cutoff = current - SESSION_TTL_SECONDS
+        closed: List[Dict[str, Any]] = []
+        for user_id in client.smembers(self.USERS_KEY):
+            key = self._session_key(user_id)
+            data = client.hgetall(key)
+            if not data or data.get("closed_epoch"):
+                continue
+            if float(data.get("heartbeat_epoch") or 0) >= cutoff:
+                continue
+            if client.hset(key, "closed_epoch", current) == 0:
+                closed.append({"user_id": user_id, "scope": data.get("scope"), "instance_id": data.get("instance_id")})
+        return closed
+
+    def publish(self, scope: str, origin: str, kind: str, payload: Dict[str, Any]) -> int:
+        client = self._require()
+        encoded = json.dumps({"scope": scope, "origin": origin, "kind": kind, "payload": payload, "created_epoch": time.time()})
+        if len(encoded.encode("utf-8")) > MAX_EVENT_PAYLOAD_BYTES:
+            raise ValueError("presence event payload is too large")
+        event_id = int(client.incr(self.EVENT_COUNTER))
+        client.zadd(self.EVENT_KEY, {encoded: event_id})
+        return event_id
+
+    def read_events(self, after_id: int, limit: int = 200) -> List[Dict[str, Any]]:
+        client = self._require()
+        raw = client.zrangebyscore(self.EVENT_KEY, f"({int(after_id)}", "+inf", start=0, num=max(1, min(int(limit), 500)))
+        events: List[Dict[str, Any]] = []
+        for entry in raw:
+            try:
+                data = json.loads(entry)
+            except ValueError:
+                continue
+            events.append({"id": int(client.zscore(self.EVENT_KEY, entry) or 0), **data})
+        events.sort(key=lambda item: item["id"])
+        return events
+
+    def max_event_id(self) -> int:
+        client = self._require()
+        return int(client.get(self.EVENT_COUNTER) or 0)
+
+    def prune_events(self, now: Optional[float] = None) -> int:
+        client = self._require()
+        cutoff = (now if now is not None else time.time()) - EVENT_RETENTION_SECONDS
+        removed = 0
+        for entry in client.zrange(self.EVENT_KEY, 0, -1):
+            try:
+                created = float(json.loads(entry).get("created_epoch") or 0)
+            except ValueError:
+                created = 0
+            if created < cutoff:
+                removed += int(client.zrem(self.EVENT_KEY, entry) or 0)
+        return removed
+
+
+def create_presence_store() -> PresenceStore:
+    """Choose the best configured transport without introducing a second system."""
+    redis_store = RedisPresenceStore()
+    if redis_store.available():
+        return redis_store
+    return DatabasePresenceStore()
+
+
+def presence_store_status() -> Dict[str, Any]:
+    """Readiness of the shared transports. Never exposes broker credentials."""
+    database_store = DatabasePresenceStore()
+    redis_store = RedisPresenceStore()
+    return {
+        "database": {"available": database_store.available(), "verified": True, "role": "default transport and outbox"},
+        "redis": {
+            "available": redis_store.available(),
+            "verified": False,
+            "configured": bool(redis_store.url),
+            "note": "Requires the redis package, a running broker and the skipped integration test to pass.",
+        },
+        "session_ttl_seconds": SESSION_TTL_SECONDS,
+        "event_retention_seconds": EVENT_RETENTION_SECONDS,
+    }

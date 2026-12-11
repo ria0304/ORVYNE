@@ -41,7 +41,11 @@ from .config import DATABASE_URL, DEBUG
 # ── SQLAlchemy setup ─────────────────────────────────────────────────────────
 
 _engine_kwargs: dict = {"echo": DEBUG, "future": True, "pool_pre_ping": True}
-if not DATABASE_URL.startswith("sqlite"):
+if DATABASE_URL.startswith("sqlite"):
+    # Several gateway instances may share one SQLite file in development (distributed
+    # presence). A longer busy timeout avoids spurious "database is locked" errors.
+    _engine_kwargs["connect_args"] = {"timeout": 30, "check_same_thread": False}
+else:
     _engine_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_recycle": 1800})
 
 engine = create_engine(
@@ -229,6 +233,7 @@ class LunaCompanion(BaseModelMixin, Base):
     accent_color = Column(String(7), nullable=False, default="#5d5185")
     theme = Column(String(24), nullable=False, default="companion")
     accessory = Column(String(24), nullable=False, default="none")
+    share_in_presence = Column(Boolean, nullable=False, default=True, server_default=text("true"))
 
     __table_args__ = (
         Index("ux_luna_companion_user", "user_id", unique=True),
@@ -436,6 +441,51 @@ class CareerEvents(Base):
     kind = Column(String(32), nullable=False)
     detail = Column(JSON, nullable=False, default=dict)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class PresenceSessions(Base):
+    """Cross-process presence state for one connected user.
+
+    The in-process hub owns sockets; this row is the shared truth every gateway
+    instance can read: who is connected, to which instance, where they are and
+    what companion state they share. ``user_id`` is unique so a second
+    connection replaces the first instead of duplicating the user.
+    """
+
+    __tablename__ = "presence_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    session_id = Column(String(64), nullable=False, unique=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    scope = Column(String(96), nullable=False, index=True)
+    instance_id = Column(String(64), nullable=False, index=True)
+    display_name = Column(String(48), nullable=False, default="")
+    state = Column(JSON, nullable=False, default=dict)
+    connected_epoch = Column(Float, nullable=False, default=0.0)
+    heartbeat_epoch = Column(Float, nullable=False, default=0.0)
+    closed_epoch = Column(Float, nullable=True)
+
+
+class PresenceEvents(Base):
+    """Append-only presence outbox for cross-process delivery.
+
+    Every gateway instance keeps a cursor and delivers events produced by the
+    other instances to its own sockets. Old rows are pruned by the bridge.
+    """
+
+    __tablename__ = "presence_events"
+
+    id = Column(Integer, primary_key=True, index=True)
+    scope = Column(String(96), nullable=False, index=True)
+    origin = Column(String(64), nullable=False)
+    kind = Column(String(32), nullable=False)
+    payload = Column(JSON, nullable=False, default=dict)
+    created_epoch = Column(Float, nullable=False, default=0.0)
+
+    __table_args__ = (
+        Index("ix_presence_events_created", "created_epoch"),
+        Index("ix_presence_events_scope_id", "scope", "id"),
+    )
 
 
 class FurnitureSaves(BaseModelMixin, Base):
@@ -1418,6 +1468,9 @@ _ADDITIVE_COLUMNS = {
     },
     "integration_metadata": {
         "material_overrides": "JSON",
+    },
+    "luna_companions": {
+        "share_in_presence": "BOOLEAN DEFAULT TRUE NOT NULL",
     },
 }
 

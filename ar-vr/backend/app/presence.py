@@ -8,6 +8,9 @@ it is broadcast, so one client cannot corrupt or flood another client's world.
 """
 from __future__ import annotations
 
+import contextlib
+import logging
+import re
 import threading
 import asyncio
 import json
@@ -17,16 +20,22 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+logger = logging.getLogger(__name__)
+
 MAX_MESSAGE_BYTES = 4096
 MAX_DISPLAY_NAME = 48
 MAX_ROOM_ID = 96
 MAX_CHAT_CHARS = 280
+MAX_COMPANION_NAME = 24
 WORLD_LIMIT = 1000.0
 MIN_POSITION_Y = -5.0
 MAX_POSITION_Y = 200.0
 MAX_YAW = math.pi * 4
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
+COMPANION_ACCESSORIES = frozenset({"none", "antenna", "visor", "halo"})
+COMPANION_MODES = frozenset({"following", "waiting", "docked"})
 EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
+_HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_PLAYERS = 64
 # Public spaces are shared by scope name. Private homes use "home:<host_user_id>" and require server-side session validation.
 ALLOWED_SCOPES = frozenset({"mall"})
@@ -81,6 +90,32 @@ def sanitize_avatar(raw: Any) -> Dict[str, Any]:
     }
 
 
+def sanitize_companion(raw: Any) -> Optional[Dict[str, Any]]:
+    """Share only Luna's cosmetic identity and coarse mode.
+
+    Memory, speech, reminders and any owner-private data are never part of a
+    presence payload. Visibility is decided server-side by the owner's saved
+    companion setting before this function is reached.
+    """
+    if not isinstance(raw, dict) or raw.get("visible") is False:
+        return None
+
+    def colour(key: str, fallback: str) -> str:
+        value = raw.get(key)
+        return value.strip().lower() if isinstance(value, str) and _HEX_COLOR.fullmatch(value.strip()) else fallback
+
+    accessory = _clean_text(raw.get("accessory"), 16).lower()
+    mode = _clean_text(raw.get("mode"), 16).lower()
+    return {
+        "name": _clean_text(raw.get("name"), MAX_COMPANION_NAME) or "Luna",
+        "shell_color": colour("shell_color", "#4a3d67"),
+        "eye_color": colour("eye_color", "#00ffcc"),
+        "accent_color": colour("accent_color", "#5d5185"),
+        "accessory": accessory if accessory in COMPANION_ACCESSORIES else "none",
+        "mode": mode if mode in COMPANION_MODES else "following",
+    }
+
+
 def sanitize_scope(raw: Any) -> Optional[str]:
     scope = _clean_text(raw, 96)
     if scope in ALLOWED_SCOPES:
@@ -115,6 +150,7 @@ def sanitize_update(raw: Any) -> Optional[Dict[str, Any]]:
         "room": _clean_text(room, MAX_ROOM_ID) or None,
         "display_name": _clean_text(raw.get("display_name"), MAX_DISPLAY_NAME),
         "avatar": sanitize_avatar(raw.get("avatar")),
+        "companion": sanitize_companion(raw.get("companion")),
     }
 
 
@@ -173,6 +209,7 @@ class PresencePlayer:
     yaw: float = 0.0
     room: Optional[str] = None
     avatar: Dict[str, Any] = field(default_factory=lambda: sanitize_avatar(None))
+    companion: Optional[Dict[str, Any]] = None
     scope: Optional[str] = None
     updated_at: float = field(default_factory=time.time)
 
@@ -184,6 +221,7 @@ class PresencePlayer:
             "yaw": self.yaw,
             "room": self.room,
             "avatar": dict(self.avatar),
+            "companion": dict(self.companion) if self.companion else None,
         }
 
 
@@ -227,14 +265,93 @@ class _CrossThreadLock:
 
 
 class PresenceHub:
-    """In-memory, single-process fan-out. Sockets are keyed by authenticated user."""
+    """Fan-out for one gateway process.
 
-    def __init__(self) -> None:
+    Local sockets live in this process. When a shared ``PresenceStore`` is
+    attached, sessions and events are also exchanged with the other gateway
+    instances so users on different processes see each other.
+    """
+
+    def __init__(self, instance_id: Optional[str] = None, store: Any = None) -> None:
+        self.instance_id = instance_id or uuid.uuid4().hex
+        self._store = store
         self._players: Dict[str, PresencePlayer] = {}
         self._sockets: Dict[str, Any] = {}
+        # Sessions owned by other gateway instances, mirrored locally for fan-out.
+        self._remote: Dict[str, Dict[str, Any]] = {}
         self._activities: Dict[str, SharedActivity] = {}
         self._lock = _CrossThreadLock()
         self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
+
+    def attach_store(self, store: Any) -> None:
+        self._store = store
+
+    def local_user_ids(self) -> List[str]:
+        return list(self._sockets)
+
+    def _persist_session(self, player: PresencePlayer) -> None:
+        store = self._store
+        if store is None or player.scope is None:
+            return
+        try:
+            info = store.upsert_session(
+                user_id=player.user_id,
+                scope=player.scope,
+                instance_id=self.instance_id,
+                display_name=player.display_name,
+                state=player.payload(),
+            )
+        except Exception:
+            logger.warning("Presence session could not be shared; continuing locally", exc_info=True)
+            return
+        previous = info.get("previous_instance") if isinstance(info, dict) else None
+        if previous and previous != self.instance_id:
+            # Another process still holds this user's old socket: tell it to release it.
+            try:
+                store.publish(player.scope, self.instance_id, "replace", {"user_id": player.user_id, "target_instance": previous})
+            except Exception:
+                logger.warning("Presence replacement event could not be published", exc_info=True)
+
+    def _update_shared(self, player: PresencePlayer) -> None:
+        store = self._store
+        if store is None or player.scope is None:
+            return
+        try:
+            store.update_session(
+                user_id=player.user_id,
+                instance_id=self.instance_id,
+                state=player.payload(),
+                scope=player.scope,
+            )
+        except Exception:
+            logger.warning("Presence update could not be shared", exc_info=True)
+
+    def remote_players(self, scope: str, exclude: Optional[str] = None) -> List[Dict[str, Any]]:
+        """Players in this scope owned by other instances (mirrored or read from the store)."""
+        seen: set[str] = set()
+        out: List[Dict[str, Any]] = []
+        for uid, entry in self._remote.items():
+            if uid == exclude or entry.get("scope") != scope:
+                continue
+            player = entry.get("player")
+            if isinstance(player, dict):
+                out.append(dict(player))
+                seen.add(uid)
+        store = self._store
+        if store is not None:
+            try:
+                for row in store.list_sessions(scope):
+                    uid = row.get("user_id")
+                    if not isinstance(uid, str) or uid == exclude or uid in seen:
+                        continue
+                    state = row.get("state")
+                    if isinstance(state, dict) and state.get("user_id") == uid:
+                        out.append(dict(state))
+                        self._remote[uid] = {"scope": scope, "player": dict(state)}
+                        seen.add(uid)
+            except Exception:
+                logger.warning("Shared presence sessions could not be listed", exc_info=True)
+        return out
 
     def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:
         participants = []
@@ -402,6 +519,7 @@ class PresenceHub:
         avatar: Any = None,
         scope: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+        replaced = None
         async with self._lock:
             if user_id not in self._sockets and len(self._sockets) >= MAX_PLAYERS:
                 raise RuntimeError("world is at capacity")
@@ -413,17 +531,27 @@ class PresenceHub:
             player.avatar = sanitize_avatar(avatar) if avatar is not None else player.avatar
             player.scope = scope
             player.updated_at = time.time()
+            replaced = self._sockets.get(user_id)
             self._sockets[user_id] = websocket
+            self._persist_session(player)
             others = [
                 p.payload() for uid, p in self._players.items()
                 if uid != user_id and scope is not None and p.scope == scope
             ]
-            return player.payload(), others
+            if scope is not None:
+                others.extend(self.remote_players(scope, exclude=user_id))
+            self_payload = player.payload()
+        if replaced is not None and replaced is not websocket:
+            # One socket per user: a second connection replaces the first.
+            with contextlib.suppress(Exception):
+                await replaced.close(code=4001)
+        return self_payload, others
 
     async def update(self, user_id: str, raw: Any) -> Optional[Dict[str, Any]]:
         update = sanitize_update(raw)
         if update is None:
             return None
+        player_payload: Optional[Dict[str, Any]] = None
         async with self._lock:
             player = self._players.get(user_id)
             if player is None or user_id not in self._sockets:
@@ -432,21 +560,36 @@ class PresenceHub:
             player.yaw = update["yaw"]
             player.room = update["room"]
             player.avatar = update["avatar"]
+            player.companion = update["companion"]
             if update["display_name"]:
                 player.display_name = update["display_name"]
             player.updated_at = time.time()
-            return player.payload()
+            player_payload = player.payload()
+            self._update_shared(player)
+        return player_payload
 
-    async def leave(self, user_id: str, websocket: Any = None) -> Tuple[bool, Optional[str]]:
+    async def leave(self, user_id: str, websocket: Any = None) -> Tuple[bool, Optional[str], bool]:
+        """Remove a local socket.
+
+        Returns ``(removed, scope, shared_closed)``. ``shared_closed`` is False
+        when another gateway instance now owns the user's shared session, so
+        the caller must not announce a world-wide leave for them.
+        """
         async with self._lock:
             current = self._sockets.get(user_id)
             if websocket is not None and current is not websocket:
-                return False, None
+                return False, None, False
             if current is None:
-                return False, None
+                return False, None, False
             player = self._players.pop(user_id, None)
             self._sockets.pop(user_id, None)
-            return True, player.scope if player is not None else None
+            shared_closed = False
+            if player is not None and self._store is not None:
+                try:
+                    shared_closed = bool(self._store.close_session(user_id=user_id, instance_id=self.instance_id))
+                except Exception:
+                    logger.warning("Presence session could not be closed", exc_info=True)
+            return True, player.scope if player is not None else None, shared_closed
 
     async def recipients(
         self,
@@ -521,15 +664,89 @@ class PresenceHub:
             except Exception:
                 dead.append((user_id, player.scope if player is not None else None))
         for user_id, dead_scope in dead:
-            removed, _ = await self.leave(user_id)
+            removed, _, _ = await self.leave(user_id)
             if removed and dead_scope is not None:
                 await self.broadcast({"type": "leave", "user_id": user_id}, scope=dead_scope)
 
+    async def publish(
+        self,
+        message: Dict[str, Any],
+        exclude: Optional[str] = None,
+        scope: Optional[str] = None,
+        kind: str = "broadcast",
+    ) -> None:
+        """Fan out locally and, when a shared store is attached, to other instances."""
+        await self.broadcast(message, exclude=exclude, scope=scope)
+        await self.publish_event(kind, scope, message)
+
+    async def publish_event(self, kind: str, scope: Optional[str], message: Dict[str, Any]) -> None:
+        """Write an event to the shared outbox without re-broadcasting locally."""
+        if self._store is None or scope is None:
+            return
+        try:
+            self._store.publish(scope, self.instance_id, kind, {"message": message})
+        except Exception:
+            logger.warning("Presence event could not be published", exc_info=True)
+
+    def metrics(self) -> Dict[str, Any]:
+        """Aggregate presence counters for health reporting (no user identifiers)."""
+        scopes: Dict[str, int] = {}
+        for player in self._players.values():
+            if player.scope:
+                scopes[player.scope] = scopes.get(player.scope, 0) + 1
+        return {
+            "instance_id": self.instance_id,
+            "shared_store": self._store.name if self._store is not None else "none",
+            "local_connections": len(self._sockets),
+            "remote_players": len(self._remote),
+            "scopes": scopes,
+            "activities": len(self._activities),
+        }
+
+    async def deliver_remote(self, event: Dict[str, Any]) -> None:
+        """Apply one outbox event produced by another gateway instance."""
+        if not isinstance(event, dict) or event.get("origin") == self.instance_id:
+            return
+        kind = event.get("kind")
+        payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+        scope = event.get("scope")
+        if kind == "replace":
+            if payload.get("target_instance") != self.instance_id:
+                return
+            user_id = payload.get("user_id")
+            if not isinstance(user_id, str):
+                return
+            async with self._lock:
+                socket = self._sockets.get(user_id)
+            if socket is not None:
+                with contextlib.suppress(Exception):
+                    await socket.close(code=4001)
+            return
+        message = payload.get("message")
+        if not isinstance(message, dict) or not isinstance(scope, str):
+            return
+        if kind in ("join", "update"):
+            player = message.get("player")
+            if isinstance(player, dict) and isinstance(player.get("user_id"), str):
+                async with self._lock:
+                    self._remote[player["user_id"]] = {"scope": scope, "player": dict(player)}
+        elif kind == "leave":
+            user_id = message.get("user_id")
+            if isinstance(user_id, str):
+                async with self._lock:
+                    self._remote.pop(user_id, None)
+        await self.broadcast(message, scope=scope)
+
     def snapshot(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
-        return [
-            player.payload() for player in self._players.values()
-            if scope is not None and player.scope == scope
+        if scope is None:
+            return []
+        local = [player.payload() for player in self._players.values() if player.scope == scope]
+        seen = {item["user_id"] for item in local}
+        remote = [
+            dict(entry["player"]) for uid, entry in self._remote.items()
+            if entry.get("scope") == scope and uid not in seen and isinstance(entry.get("player"), dict)
         ]
+        return local + remote
 
     def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
         if scope is None:
@@ -545,6 +762,71 @@ class PresenceHub:
 
     def online_user_ids(self, user_ids: List[str]) -> set[str]:
         return {uid for uid in user_ids if uid in self._sockets}
+
+
+class PresenceBridge:
+    """Cross-process delivery and session upkeep for one gateway instance.
+
+    The bridge polls the shared outbox, delivers events produced by the other
+    instances to this process's sockets, refreshes heartbeats and prunes stale
+    sessions. It is the boundary that makes ``PresenceHub`` distributed without
+    changing its socket-owning design.
+    """
+
+    def __init__(self, hub: PresenceHub, store: Any, poll_interval: float = 0.15, heartbeat_interval: float = 10.0) -> None:
+        self._hub = hub
+        self._store = store
+        self._poll_interval = poll_interval
+        self._heartbeat_interval = heartbeat_interval
+        self._cursor = 0
+        self._last_heartbeat = 0.0
+        self._task: Optional[asyncio.Task] = None
+
+    async def start(self) -> None:
+        self._cursor = int(self._store.max_event_id())
+        self._task = asyncio.create_task(self._run())
+
+    async def stop(self) -> None:
+        task = self._task
+        self._task = None
+        if task is not None:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    async def _run(self) -> None:
+        while True:
+            await asyncio.sleep(self._poll_interval)
+            try:
+                await self.pump()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.warning("Presence bridge pump failed; retrying", exc_info=True)
+
+    async def pump(self, now: Optional[float] = None) -> Dict[str, int]:
+        """One deterministic delivery/heartbeat cycle (called by the loop and by tests)."""
+        current = time.time() if now is None else now
+        delivered = 0
+        for event in self._store.read_events(self._cursor, limit=200):
+            self._cursor = max(self._cursor, int(event.get("id") or 0))
+            await self._hub.deliver_remote(event)
+            delivered += 1
+        pruned = 0
+        if current - self._last_heartbeat >= self._heartbeat_interval:
+            self._last_heartbeat = current
+            try:
+                self._store.heartbeat(self._hub.instance_id, self._hub.local_user_ids(), current)
+                for row in self._store.prune(current):
+                    self._store.publish(
+                        row["scope"], self._hub.instance_id, "leave",
+                        {"message": {"type": "leave", "user_id": row["user_id"]}},
+                    )
+                    pruned += 1
+                self._store.prune_events(current)
+            except Exception:
+                logger.warning("Presence heartbeat/prune failed", exc_info=True)
+        return {"delivered": delivered, "pruned": pruned}
 
 
 _hub: Optional[PresenceHub] = None

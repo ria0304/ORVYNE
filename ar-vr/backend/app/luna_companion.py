@@ -65,6 +65,7 @@ def companion_to_dict(row: database.LunaCompanion) -> Dict[str, Any]:
         "accent_color": row.accent_color,
         "theme": row.theme,
         "accessory": row.accessory,
+        "share_in_presence": bool(row.share_in_presence),
         "created_at": row.created_at.isoformat() if row.created_at else None,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
     }
@@ -125,6 +126,8 @@ def apply_update(
         row.theme = _clean_choice(updates["theme"], ALLOWED_THEMES, row.theme)
     if "accessory" in updates and updates["accessory"] is not None:
         row.accessory = _clean_choice(updates["accessory"], ALLOWED_ACCESSORIES, row.accessory)
+    if "share_in_presence" in updates and updates["share_in_presence"] is not None:
+        row.share_in_presence = bool(updates["share_in_presence"])
     db.commit()
     db.refresh(row)
     return row

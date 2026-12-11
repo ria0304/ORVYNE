@@ -55,6 +55,9 @@ from . import luna_reminders
 from . import luna_briefing
 from . import mall
 from . import memory_service
+from . import ml_adapters
+from . import model_readiness
+from . import avatar_reconstruction
 from . import npc_dialogue
 from . import pet_service
 from . import progression_service
@@ -112,6 +115,8 @@ from .schemas import (
     CommunityMemberDecisionBody,
     CommunityRoleBody,
     CareerStartBody,
+    AdapterInferBody,
+    AvatarReconstructionBody,
     ProactiveConfigBody,
     RoomFunctionAssignmentBody,
     CraftActionBody,
@@ -3803,6 +3808,52 @@ async def agents_brief(name: str, auth_user_id: str = Depends(get_current_user))
         raise HTTPException(status_code=e.status_code, detail=e.detail)
     finally:
         db.close()
+
+
+# ── AI readiness and model adapters ──────────────────────────────────────
+
+@app.get("/api/ai/readiness", tags=["ai"], summary="Readiness of every optional AI capability")
+async def ai_readiness(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Installed/configured/present status only; never a credential value."""
+    return model_readiness.readiness_report()
+
+
+@app.get("/api/ai/readiness/{capability}", tags=["ai"], summary="Readiness of one AI capability")
+async def ai_readiness_one(capability: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    report = model_readiness.get_capability(capability)
+    if report is None:
+        raise HTTPException(status_code=404, detail="Unknown AI capability")
+    return report
+
+
+@app.get("/api/ai/adapters", tags=["ai"], summary="Registered model adapters and their versions")
+async def ai_adapters(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return {"adapters": ml_adapters.REGISTRY.describe()}
+
+
+@app.post("/api/ai/adapters/{key}/infer", tags=["ai"], summary="Validate and run one model adapter")
+async def ai_adapter_infer(key: str, body: AdapterInferBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """An unready model returns a typed failure, never a fabricated prediction."""
+    adapter = ml_adapters.REGISTRY.get(key)
+    if adapter is None:
+        raise HTTPException(status_code=404, detail="Unknown model adapter")
+    try:
+        adapter.validate_input(body.payload)
+        adapter.preprocess(body.payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    return adapter.infer(body.payload).public()
+
+
+@app.post("/api/ai/avatar-reconstruction", tags=["ai"], summary="Run the consented avatar reconstruction pipeline")
+async def ai_avatar_reconstruction(body: AvatarReconstructionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Returns an honest unavailable status while no trained model is installed."""
+    try:
+        return avatar_reconstruction.reconstruct(auth_user_id, body.image, body.consent)
+    except avatar_reconstruction.ReconstructionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 # ── Luna state ───────────────────────────────────────────────────────────

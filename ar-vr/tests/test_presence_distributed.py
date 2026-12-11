@@ -221,3 +221,24 @@ def test_redis_store_reports_unavailable_without_broker():
         pytest.skip("Redis is configured in this environment")
     with pytest.raises(PresenceStoreUnavailable):
         store.max_event_id()
+
+
+def test_presence_status_is_admin_only_and_aggregate(db_session, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app import auth, config
+    from app.main import app
+    from auth_support import ensure_account
+
+    ensure_account("presence-admin")
+    headers = {"Authorization": f"Bearer {auth.create_access_token('presence-admin')}"}
+    client = TestClient(app)
+    assert client.get("/api/presence/status", headers=headers).status_code == 403
+
+    monkeypatch.setattr(config, "ADMIN_USER_IDS", "presence-admin", raising=False)
+    response = client.get("/api/presence/status", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["hub"]["shared_store"] in ("database", "none", "redis")
+    assert "local_connections" in body["hub"]
+    assert body["store"]["database"]["available"] is True
+    assert "REDIS_URL" not in str(body)

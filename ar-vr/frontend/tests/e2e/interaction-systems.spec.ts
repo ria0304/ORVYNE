@@ -156,6 +156,9 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.press('KeyF')
   // Prove the item was really placed before any test relies on it being nearby.
   await expect(count(page)).not.toHaveText(before)
+  // Placement consumes the hotbar slot only after the server save resolves.
+  // Wait for that settlement so later assertions read a stable hotbar.
+  await expect(page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)).toHaveCount(0)
 
   // Quick placement puts the item in front of the player, but another object can
   // be nearer. Walk toward it until its station is the closest interaction.
@@ -630,7 +633,7 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     const position = page.getByRole('status', { name: 'Player position' })
     const before = await position.innerText()
     const beforeBrowse = browseCount()
-    const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('aria-label')
+    const pressedBefore = await page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]').getAttribute('title')
     await page.keyboard.press('KeyE')
 
     const workspace = page.getByRole('dialog', { name: 'Station workspace' })
@@ -674,8 +677,9 @@ test('13. WYA station workspace browses, selects and preserves garments', async 
     await expect(page.locator('[role="region"][aria-label="Selected garment"]')).toContainText('White Tee')
     await expect(prompt).toBeVisible()
     await expect(position).toHaveText(before)
-    // Digit3 was pressed while the workspace owned the keyboard: the hotbar selection did not change.
-    await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('aria-label', pressedBefore ?? '')
+    // Digit3 was pressed while the workspace owned the keyboard: the selected
+    // hotbar slot (identity, not its mutable contents) did not change.
+    await expect(page.locator('button[aria-pressed="true"][aria-label^="Hotbar slot"]')).toHaveAttribute('title', pressedBefore ?? '')
 
     const beforeReopen = browseCount()
     await page.keyboard.press('KeyE')

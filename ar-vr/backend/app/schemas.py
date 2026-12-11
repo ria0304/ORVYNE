@@ -299,6 +299,23 @@ class CareerStartBody(BaseModel):
     template_key: str = Field(min_length=1, max_length=48)
 
 
+class AdapterInferBody(BaseModel):
+    """Generic adapter input; each adapter validates the payload itself."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class AvatarReconstructionBody(BaseModel):
+    """A consented photo for the (provider-gated) reconstruction pipeline."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    image: str = Field(min_length=20, max_length=12_000_000)
+    consent: bool = False
+
+
 
 # ── Luna context / memory / proactive / tool schemas ───────────────────
 

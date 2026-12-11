@@ -24,6 +24,10 @@ import type { PetPresence } from '../lib/pets'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
 import { createRealism, type Realism } from '../lib/realism'
+import {
+  DEFAULT_XR_COMFORT, recentreRig, teleportArc, vignetteStrength, xrFoveation, xrFramebufferScale,
+  type LocomotionStyle, type XrComfortSettings,
+} from '../lib/xrComfort'
 import { createCarModel, type CarModel } from '../lib/vehicleModel'
 import { chaseCameraPose, shakeAmplitude, speedFov, BASE_FOV } from '../lib/drive'
 import { createEngineAudio, type EngineAudio } from '../lib/engineAudio'
@@ -185,6 +189,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
   const [inVR, setInVR] = useState(false)
   const [vrStatus, setVrStatus] = useState<'idle' | 'starting' | 'error' | 'active'>('idle')
   const [vrError, setVrError] = useState('')
+  const [comfort, setComfort] = useState<XrComfortSettings>(DEFAULT_XR_COMFORT)
+  const comfortRef = useRef(comfort)
+  comfortRef.current = comfort
+  const [vignette, setVignette] = useState(0)
   const [pointerLocked, setPointerLocked] = useState(false)
   const [meshStatus, setMeshStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const [webglError, setWebglError] = useState('')

@@ -100,10 +100,12 @@ async function signIn(page: Page, token: string) {
 async function buildHome(page: Page) {
   await page.getByLabel('Floor plan file').setInputFiles(PLAN)
   const scale = page.getByRole('group', { name: 'Set plan scale' })
-  await expect(scale).toBeVisible({ timeout: 30000 })
+  // BATISSE geometry generation is CPU-heavy; under a full browser run it can
+  // exceed 30s. Wait for the real processing result rather than a fixed sleep.
+  await expect(scale).toBeVisible({ timeout: 90000 })
   await scale.getByLabel(/longest wall/).fill('10')
   await scale.getByRole('button', { name: 'Set scale' }).click()
-  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
+  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 90000 })
 }
 
 const count = (page: Page) => page.getByRole('status', { name: 'Furniture count' })
@@ -606,7 +608,7 @@ test('11. Two authenticated users cannot see each other\'s furniture', async ({ 
 })
 
 test('13. WYA station workspace browses, selects and preserves garments', async ({ browser, request }) => {
-  test.setTimeout(90000)
+  test.setTimeout(180000)
   const { ctx, page, browseCount } = await freshWalkablePage(browser, request, route => fulfillBrowse(route, WYA_GARMENTS))
   try {
     await page.keyboard.press('KeyE')

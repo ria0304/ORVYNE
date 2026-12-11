@@ -1,0 +1,109 @@
+/**
+ * Gateway-backed implementation of the world runtime's service port.
+ *
+ * The runtime and the destination session never speak HTTP themselves; this
+ * adapter is the single place where world contracts become gateway requests.
+ * A failed request is a typed failure: it is surfaced, not silently invented.
+ */
+
+import { api } from '../lib/api'
+import type { ProgressionIntent } from './activityBridge'
+import type { InteractionRequest, InteractionResult, WorldServicePort } from './worldRuntime'
+
+export interface JourneyStageView {
+  id: string
+  label: string
+  hint: string
+  completed: boolean
+  completed_at: string | null
+}
+
+export interface JourneyView {
+  stages: JourneyStageView[]
+  done: number
+  total: number
+  percent: number
+  next: JourneyStageView | null
+}
+
+export interface DestinationSessionView {
+  destination_id: string
+  phase: string
+  last_phase: string
+  entered_count: number
+  entered_at: string | null
+  updated_at: string | null
+}
+
+export interface WorldGateway extends WorldServicePort {
+  loadJourney(): Promise<JourneyView>
+  loadSessions(): Promise<{ sessions: DestinationSessionView[]; active: string | null }>
+}
+
+interface RawObjectResult {
+  state?: unknown
+  message?: unknown
+  changed?: unknown
+  action?: unknown
+}
+
+const isRecord = (value: unknown): value is Record<string, string | number | boolean | null> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export function createWorldGateway(): WorldGateway {
+  return {
+    async interact(request: InteractionRequest, destinationId: string | null): Promise<InteractionResult> {
+      const raw = await api<RawObjectResult>('/api/world/objects/interact', {
+        method: 'POST',
+        body: JSON.stringify({
+          object_key: request.objectKey,
+          kind: request.kind,
+          action: request.action,
+          location_id: destinationId ?? 'home',
+          payload: request.payload ?? {},
+        }),
+      })
+      const state = isRecord(raw?.state) ? raw.state : {}
+      // The gateway returns the authoritative object state; message/changed are
+      // enriched locally so every consumer sees one shape.
+      return {
+        state,
+        message: typeof raw?.message === 'string' ? raw.message : `${request.kind}: ${request.action}`,
+        changed: typeof raw?.changed === 'boolean' ? raw.changed : request.action !== 'inspect',
+      }
+    },
+
+    async enterDestination(destinationId: string, destinationKind: string): Promise<void> {
+      await api('/api/world/sessions/enter', {
+        method: 'POST',
+        body: JSON.stringify({ destination_id: destinationId, destination_kind: destinationKind }),
+      })
+    },
+
+    async exitDestination(destinationId: string): Promise<void> {
+      await api('/api/world/sessions/exit', {
+        method: 'POST',
+        body: JSON.stringify({ destination_id: destinationId }),
+      })
+    },
+
+    async sendProgression(intent: ProgressionIntent): Promise<void> {
+      await api('/api/world/journey/advance', {
+        method: 'POST',
+        body: JSON.stringify({
+          event_kind: intent.eventKind,
+          source_event: intent.dedupeKey,
+          destination_id: intent.destinationId ?? '',
+        }),
+      })
+    },
+
+    loadJourney(): Promise<JourneyView> {
+      return api<JourneyView>('/api/world/journey')
+    },
+
+    loadSessions(): Promise<{ sessions: DestinationSessionView[]; active: string | null }> {
+      return api<{ sessions: DestinationSessionView[]; active: string | null }>('/api/world/sessions')
+    },
+  }
+}

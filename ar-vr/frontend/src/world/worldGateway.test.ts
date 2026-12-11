@@ -1,0 +1,54 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const api = vi.fn()
+vi.mock('../lib/api', () => ({ api: (...args: unknown[]) => api(...args) }))
+
+import { createWorldGateway } from './worldGateway'
+
+describe('world gateway adapter', () => {
+  beforeEach(() => api.mockReset())
+
+  it('sends object interactions with the destination as location', async () => {
+    api.mockResolvedValue({ state: { open: true }, action: 'open' })
+    const gateway = createWorldGateway()
+    const result = await gateway.interact({ objectKey: 'venue:museum:door', kind: 'door', action: 'open' }, 'orvyne-museum')
+    expect(api).toHaveBeenCalledWith('/api/world/objects/interact', expect.objectContaining({ method: 'POST' }))
+    const body = JSON.parse((api.mock.calls[0][1] as { body: string }).body)
+    expect(body).toMatchObject({ object_key: 'venue:museum:door', kind: 'door', action: 'open', location_id: 'orvyne-museum' })
+    expect(result).toEqual({ state: { open: true }, message: 'door: open', changed: true })
+  })
+
+  it('marks inspect as non-changing and keeps a server message', async () => {
+    api.mockResolvedValue({ state: { locked: false }, message: 'Door inspected' })
+    const result = await createWorldGateway().interact({ objectKey: 'k', kind: 'door', action: 'inspect' }, null)
+    expect(result).toEqual({ state: { locked: false }, message: 'Door inspected', changed: false })
+    expect(JSON.parse((api.mock.calls[0][1] as { body: string }).body).location_id).toBe('home')
+  })
+
+  it('records destination entry, exit and progression through the gateway', async () => {
+    api.mockResolvedValue({})
+    const gateway = createWorldGateway()
+    await gateway.enterDestination('orvyne-museum', 'interior')
+    await gateway.exitDestination('orvyne-museum')
+    await gateway.sendProgression({ eventKind: 'furniture_placed', dedupeKey: 'furniture_placed:we_1', destinationId: 'personal-home', activityId: 'furniture-placed' })
+    expect(api.mock.calls[0][0]).toBe('/api/world/sessions/enter')
+    expect(JSON.parse((api.mock.calls[0][1] as { body: string }).body)).toEqual({ destination_id: 'orvyne-museum', destination_kind: 'interior' })
+    expect(api.mock.calls[1][0]).toBe('/api/world/sessions/exit')
+    expect(api.mock.calls[2][0]).toBe('/api/world/journey/advance')
+    expect(JSON.parse((api.mock.calls[2][1] as { body: string }).body)).toMatchObject({ event_kind: 'furniture_placed', source_event: 'furniture_placed:we_1' })
+  })
+
+  it('loads journey and sessions', async () => {
+    api.mockResolvedValueOnce({ stages: [], done: 0, total: 6, percent: 0, next: null })
+      .mockResolvedValueOnce({ sessions: [], active: null })
+    const gateway = createWorldGateway()
+    expect(await gateway.loadJourney()).toMatchObject({ total: 6 })
+    expect(await gateway.loadSessions()).toEqual({ sessions: [], active: null })
+    expect(api.mock.calls.map(call => call[0])).toEqual(['/api/world/journey', '/api/world/sessions'])
+  })
+
+  it('propagates gateway failures instead of inventing a result', async () => {
+    api.mockRejectedValue(new Error('401 Unauthorized'))
+    await expect(createWorldGateway().enterDestination('x', 'interior')).rejects.toThrow(/401/)
+  })
+})

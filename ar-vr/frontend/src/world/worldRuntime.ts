@@ -9,7 +9,7 @@
 
 import { ActivityBridge, type ActivityRecord, type ProgressionIntent } from './activityBridge'
 import { DestinationRegistry, type DestinationDescriptor } from './destinationRegistry'
-import { DestinationSession, type SessionSnapshot } from './destinationSession'
+import { DestinationSession } from './destinationSession'
 import { WorldEventBus, type WorldEvent, type WorldEventInput } from './worldEvents'
 
 export interface InteractionRequest {
@@ -28,7 +28,8 @@ export interface InteractionResult {
 /** How the runtime reaches world services. Implemented over the gateway API. */
 export interface WorldServicePort {
   interact(request: InteractionRequest, destinationId: string | null): Promise<InteractionResult>
-  persistSession(snapshot: SessionSnapshot): Promise<void>
+  enterDestination(destinationId: string, destinationKind: string): Promise<void>
+  exitDestination(destinationId: string): Promise<void>
   sendProgression(intent: ProgressionIntent): Promise<void>
 }
 
@@ -67,16 +68,28 @@ export class WorldRuntime {
     this.services = options.services
     this.onEvent = options.onEvent
     this.bridge = options.bridge ?? new ActivityBridge(ActivityBridge.defaultDefinitions(), {
-      onProgression: intent => { void this.services?.sendProgression(intent) },
+      onProgression: intent => {
+        // The server is authoritative; an offline send must never break the world.
+        void this.services?.sendProgression(intent).catch(() => undefined)
+      },
     })
     this.session = new DestinationSession({
       load: () => undefined,
-      initialize: destination => {
+      initialize: async destination => {
         this.publish({ kind: 'destination.entered', source: 'world', destinationId: destination.id, payload: { destinationKind: destination.kind } })
+        try {
+          await this.services?.enterDestination(destination.id, destination.kind)
+        } catch {
+          // Offline or downstream unavailable: the local world still works.
+        }
       },
-      persist: destination => this.services
-        ?.persistSession({ phase: 'active', destinationId: destination.id, error: null })
-        .then(() => undefined),
+      persist: async destination => {
+        try {
+          await this.services?.exitDestination(destination.id)
+        } catch {
+          // A lost server record must not trap the user in the destination.
+        }
+      },
       unload: destination => {
         this.publish({ kind: 'destination.exited', source: 'world', destinationId: destination.id })
       },

@@ -14,7 +14,8 @@ function registry(): DestinationRegistry {
 function services(overrides: Partial<WorldServicePort> = {}): WorldServicePort {
   return {
     interact: vi.fn(async () => ({ state: { open: true }, message: 'Door opened', changed: true })),
-    persistSession: vi.fn(async () => undefined),
+    enterDestination: vi.fn(async () => undefined),
+    exitDestination: vi.fn(async () => undefined),
     sendProgression: vi.fn(async () => undefined),
     ...overrides,
   }
@@ -41,7 +42,8 @@ describe('world runtime', () => {
     const runtime = new WorldRuntime({ registry: registry(), services: port })
     await runtime.enter('orvyne-museum')
     await runtime.enter('personal-home')
-    expect(port.persistSession).toHaveBeenCalledTimes(1)
+    expect(port.exitDestination).toHaveBeenCalledTimes(1)
+    expect(port.enterDestination).toHaveBeenCalledTimes(2)
     expect(runtime.state.destinationId).toBe('personal-home')
     await runtime.exit()
     expect(runtime.state.status).toBe('idle')

@@ -81,9 +81,11 @@ test('venue exploration and the venue editor share one persisted scene', async (
   await expect(page.getByRole('heading', { name: 'ORVYNE Studio' })).toBeVisible()
 })
 
-test('destinations without a 3D venue are reported honestly', async () => {
+test('every catalogue destination offers a real 3D venue', async () => {
   await page.getByRole('button', { name: 'Explore' }).click()
+  const available = page.getByText('3D venue available')
   const unavailable = page.getByText('Discovery catalogue only · no 3D venue built yet')
-  await expect(unavailable.first()).toBeVisible()
-  expect(await unavailable.count()).toBeGreaterThan(0)
+  await expect(available.first()).toBeVisible()
+  expect(await available.count()).toBe(await page.getByRole('button', { name: 'Enter 3D venue' }).count())
+  expect(await unavailable.count()).toBe(0)
 })

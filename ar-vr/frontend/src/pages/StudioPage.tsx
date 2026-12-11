@@ -127,11 +127,12 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
   const saveCreation = () => run(async () => {
     const data = toSceneDocument(editor)
     if (editingCreationId) {
-      const updated = await getCreation(editingCreationId)
-      await import('../lib/studio').then(studio => studio.updateCreation(editingCreationId, {
+      const updated = await updateCreation(editingCreationId, {
         title: creationTitle, data, note: 'Saved from the ORVYNE world editor',
-      }))
-      setCreations(prev => prev.map(item => item.creation_id === updated.creation_id ? { ...item, title: creationTitle } : item))
+      })
+      setCreations(prev => prev.map(item => item.creation_id === updated.creation_id
+        ? { ...item, title: updated.title, current_version: updated.current_version }
+        : item))
       toast('Creation updated')
     } else {
       const created = await createCreation({ kind: creationKind, title: creationTitle, data, visibility: 'private' })

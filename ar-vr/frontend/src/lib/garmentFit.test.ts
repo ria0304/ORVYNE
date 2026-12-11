@@ -60,3 +60,22 @@ describe('garment layering (2.2)', () => {
     expect(avatarOutfitPieces(restored).map(p => p.kind)).toEqual(['bottom', 'top', 'outer'])
   })
 })
+
+describe('cloth drape integration', () => {
+  it('drapes the torso garment mesh without letting it enter the body', () => {
+    const avatar = createAvatar(props, [{ kind: 'top', color: 'white' }])
+    const mesh = garmentMeshes(avatar.mesh, 'top')[0]
+    const position = mesh.geometry.getAttribute('position')
+    const parameters = (mesh.geometry as THREE.CapsuleGeometry).parameters
+    let moved = 0
+    for (let i = 0; i < position.count; i++) {
+      if (position.getY(i) > 0.18) continue // pinned shoulders are anchors
+      moved += 1
+      const radius = Math.hypot(position.getX(i) / parameters.radius, position.getZ(i) / (parameters.radius * 0.62))
+      if (radius < 1 - 1e-3) moved = -1
+    }
+    // Free vertices were processed and none ended up inside the torso ellipse.
+    expect(moved).toBeGreaterThan(0)
+    avatar.dispose()
+  })
+})

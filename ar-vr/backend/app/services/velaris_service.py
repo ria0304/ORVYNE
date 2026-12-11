@@ -32,6 +32,8 @@ from ..config import VELARIS_BASE_URL as VELARIS_BASE  # configured via config.V
 # HTTP client for VELARIS backend calls
 import httpx
 
+from .http_client import forward_service_token
+
 
 # ─── Minimal PBR material definitions ───────────────────────────────────
 
@@ -82,7 +84,7 @@ class VelarisService:
         self.client = None
 
     async def __aenter__(self):
-        self.client = httpx.AsyncClient(timeout=60.0)
+        self.client = httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]})
         return self
 
     async def __aexit__(self, *args):
@@ -95,7 +97,7 @@ class VelarisService:
         """Check if VELARIS backend is reachable."""
         try:
             if self.client is None:
-                async with httpx.AsyncClient(timeout=10.0) as client:
+                async with httpx.AsyncClient(timeout=10.0, event_hooks={"request": [forward_service_token]}) as client:
                     response = await client.get(f"{self.base_url}/api/health")
             else:
                 response = await self.client.get(f"{self.base_url}/api/health")
@@ -108,7 +110,7 @@ class VelarisService:
     async def generate_design(self, req: Dict[str, Any]) -> Dict[str, Any]:
         """Generate a jewellery design via VELARIS AI."""
         if self.client is None:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]}) as client:
                 response = await client.post(f"{self.base_url}/api/generate-design", json=req)
                 response.raise_for_status()
                 return response.json()
@@ -122,7 +124,7 @@ class VelarisService:
     async def jewellery_advisor(self, req: Dict[str, Any]) -> Dict[str, Any]:
         """Get gemstone recommendations and gifting advice from VELARIS."""
         if self.client is None:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]}) as client:
                 response = await client.post(f"{self.base_url}/api/jewellery-advisor", json=req)
                 response.raise_for_status()
                 return response.json()
@@ -136,7 +138,7 @@ class VelarisService:
     async def list_designs(self) -> Dict[str, Any]:
         """List available jewellery designs from VELARIS backend."""
         if self.client is None:
-            async with httpx.AsyncClient(timeout=30.0) as client:
+            async with httpx.AsyncClient(timeout=30.0, event_hooks={"request": [forward_service_token]}) as client:
                 response = await client.get(f"{self.base_url}/api/trends")
                 response.raise_for_status()
                 return response.json()
@@ -150,7 +152,7 @@ class VelarisService:
     async def classify_type(self, req: Dict[str, Any]) -> Dict[str, Any]:
         """Classify a design type from sketch/photo via VELARIS."""
         if self.client is None:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]}) as client:
                 response = await client.post(f"{self.base_url}/api/classify-type", json=req)
                 response.raise_for_status()
                 return response.json()
@@ -164,7 +166,7 @@ class VelarisService:
     async def find_similar(self, req: Dict[str, Any]) -> Dict[str, Any]:
         """Find similar jewellery designs via VELARIS."""
         if self.client is None:
-            async with httpx.AsyncClient(timeout=60.0) as client:
+            async with httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]}) as client:
                 response = await client.post(f"{self.base_url}/api/find-similar", json=req)
                 response.raise_for_status()
                 return response.json()

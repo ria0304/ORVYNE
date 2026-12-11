@@ -193,3 +193,14 @@ def test_geometry_validation_errors(client, project):
     bad = {"version": 1, "units": "m", "scale": {"source": "unknown"}, "floors": []}
     r = client.post("/api/geometry/rebuild", json={"geometry": bad})
     assert r.status_code == 422
+
+
+def test_service_token_is_enforced_when_configured(client, monkeypatch):
+    """With SERVICE_AUTH_TOKEN set, API calls need X-Service-Token; /api/health stays open."""
+    from app import config
+
+    monkeypatch.setattr(config, "SERVICE_AUTH_TOKEN", "test-service-secret", raising=True)
+    assert client.get("/api/health").status_code == 200
+    assert client.get("/api/projects").status_code == 401
+    assert client.get("/api/projects", headers={"X-Service-Token": "wrong"}).status_code == 401
+    assert client.get("/api/projects", headers={"X-Service-Token": "test-service-secret"}).status_code == 200

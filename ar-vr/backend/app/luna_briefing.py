@@ -1,0 +1,147 @@
+"""Luna's cross-system daily briefing.
+
+Reads only the owner's data from the systems that already own it and
+summarises what could use attention: reminders, companion animals, career
+projects, community duties and recent memories. It never mutates anything and
+never invents an item: an empty section says so.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from . import careers, database, memory_service, pet_service
+
+MAX_LINES = 5
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _iso(value: datetime) -> str:
+    return value.replace(tzinfo=timezone.utc).isoformat()
+
+
+def _naive(value: Optional[datetime]) -> Optional[datetime]:
+    if value is None:
+        return None
+    return value if value.tzinfo is None else value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _hour_bucket(hour: int) -> str:
+    if 5 <= hour < 12:
+        return "Good morning"
+    if 12 <= hour < 17:
+        return "Good afternoon"
+    if 17 <= hour < 22:
+        return "Good evening"
+    return "Working late"
+
+
+def build_briefing(db: Session, user_id: str, hour: Optional[int] = None) -> Dict[str, Any]:
+    current = _now()
+    local_hour = current.hour if hour is None else max(0, min(23, int(hour)))
+    sections: List[Dict[str, Any]] = []
+
+    # Reminders: overdue first, then everything due by the end of today.
+    today_end = current.replace(hour=23, minute=59, second=59, microsecond=0)
+    reminders = (
+        db.query(database.LunaReminders)
+        .filter(database.LunaReminders.user_id == user_id, database.LunaReminders.completed_at.is_(None))
+        .order_by(database.LunaReminders.due_at.asc())
+        .limit(20)
+        .all()
+    )
+    overdue = [row for row in reminders if (_naive(row.due_at) or current) <= current]
+    due_today = [row for row in reminders if (_naive(row.due_at) or current) <= today_end]
+    reminder_lines = [
+        f"Overdue: {row.text}" for row in overdue
+    ] + [
+        f"{row.text} at {(_naive(row.due_at) or current):%H:%M}" for row in due_today if row not in overdue
+    ]
+    sections.append({
+        "key": "reminders", "title": "Reminders", "count": len(due_today),
+        "lines": reminder_lines[:MAX_LINES] or ["Nothing due today."],
+    })
+
+    # Companion animals that need something.
+    pets = pet_service.list_pets(db, user_id)
+    needy = [
+        pet for pet in pets
+        if min(pet["needs"].values()) < 40 or pet["mood"] in ("hungry", "sleepy", "sad")
+    ]
+    pet_lines = []
+    for pet in needy:
+        weakest = min(pet["needs"], key=pet["needs"].get)
+        pet_lines.append(f"{pet['name']} is {pet['mood']} - {weakest} at {pet['needs'][weakest]}%")
+    sections.append({
+        "key": "pets", "title": "Companions", "count": len(needy),
+        "lines": pet_lines[:MAX_LINES] or (["All companions are content."] if pets else ["No companion animals yet."]),
+    })
+
+    # Career projects, with rewards that are already claimable first.
+    career_data = careers.payload(db, user_id)
+    projects = sorted(career_data["projects"], key=lambda item: (not item["complete"], item["created_at"] or ""))
+    career_lines = [
+        (f"{project['title']} - reward ready to claim" if project["complete"] else f"{project['title']} - in progress")
+        for project in projects
+    ]
+    sections.append({
+        "key": "careers", "title": "Career projects", "count": len(projects),
+        "lines": career_lines[:MAX_LINES] or ["No active projects. Pick one in Careers."],
+    })
+
+    # Community duties: pending requests in communities you help run, plus invitations.
+    staffed = (
+        db.query(database.CommunityMembers)
+        .filter(
+            database.CommunityMembers.user_id == user_id,
+            database.CommunityMembers.status == "active",
+            database.CommunityMembers.role.in_(("owner", "moderator")),
+        )
+        .all()
+    )
+    staffed_ids = [row.community_id for row in staffed]
+    invitations = db.query(database.CommunityMembers).filter_by(user_id=user_id, status="invited").all()
+    known_ids = set(staffed_ids) | {row.community_id for row in invitations}
+    community_names = {
+        row.community_id: row.name
+        for row in db.query(database.Communities).filter(database.Communities.community_id.in_(known_ids)).all()
+    } if known_ids else {}
+    pending = (
+        db.query(database.CommunityMembers)
+        .filter(
+            database.CommunityMembers.community_id.in_(staffed_ids),
+            database.CommunityMembers.status == "pending",
+        )
+        .limit(20)
+        .all()
+    ) if staffed_ids else []
+    community_lines = [
+        f"{len(pending)} join request(s) waiting in your communities" if pending else "",
+        *[f"Invitation to {community_names.get(row.community_id, 'a community')}" for row in invitations[:3]],
+    ]
+    community_lines = [line for line in community_lines if line]
+    sections.append({
+        "key": "communities", "title": "Communities", "count": len(pending) + len(invitations),
+        "lines": community_lines[:MAX_LINES] or ["Nothing waiting."],
+    })
+
+    # Continuity: the most recent things that happened to this user.
+    recent = memory_service.collect_memories(db, user_id, limit=3)
+    sections.append({
+        "key": "memories", "title": "Recently", "count": len(recent),
+        "lines": [entry["title"] for entry in recent] or ["Your timeline is quiet."],
+    })
+
+    attention = sum(section["count"] for section in sections[:4])
+    return {
+        "greeting": _hour_bucket(local_hour),
+        "headline": "Everything is quiet." if attention == 0 else f"{attention} thing(s) could use your attention.",
+        "sections": sections,
+        "generated_at": _iso(current),
+    }

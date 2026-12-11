@@ -125,7 +125,7 @@ test('free-form in-world questions use the configured Luna chat provider', async
   expect(chatBody?.intent).toBeUndefined()
 })
 
-const COMMANDS = ['follow', 'stay', 'closer', 'wardrobe', 'studio', 'come_home', 'go_shopping', 'find_match', 'help', 'status']
+const COMMANDS = ['follow', 'stay', 'closer', 'wardrobe', 'studio', 'come_home', 'go_shopping', 'find_match', 'briefing', 'help', 'status']
 
 for (const cmd of COMMANDS) {
   test(`Luna command "${cmd}" executes locally without calling the chat provider`, async ({ page, request }) => {

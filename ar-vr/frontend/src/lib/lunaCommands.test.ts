@@ -35,6 +35,12 @@ describe('parseLunaCommand', () => {
     expect(normalizeLunaCommand('  PLEASE   status!!  ')).toBe('status')
   })
 
+  it('understands briefing requests', () => {
+    expect(parseLunaCommand('brief me')).toBe('briefing')
+    expect(parseLunaCommand("what's on today?")).toBe('briefing')
+    expect(parseLunaCommand('plan my day')).toBe('briefing')
+  })
+
   it('accepts canonical intent tokens and bare command words', () => {
     expect(parseLunaCommand('come_home')).toBe('come_home')
     expect(parseLunaCommand('go_shopping')).toBe('go_shopping')

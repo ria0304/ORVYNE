@@ -16,7 +16,7 @@ from ..schemas import (
     UserReference,
 )
 from .health import health_response_ok
-from .http_client import LoopBoundClient
+from .http_client import LoopBoundClient, forward_service_token
 
 # BATISSE backend base URL
 from ..config import BATISSE_BASE_URL as BATISSE_BASE  # configured via config.BATISSE_BASE_URL in production
@@ -27,7 +27,7 @@ class BatisseService:
 
     def __init__(self, base_url: str | None = None):
         self.base_url = base_url or BATISSE_BASE
-        self.client = LoopBoundClient(timeout=60.0)
+        self.client = LoopBoundClient(timeout=60.0, event_hooks={"request": [forward_service_token]})
 
     async def __aenter__(self):
         return self

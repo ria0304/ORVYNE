@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createNpcLayer, nearestNpc, resolveNpcSpawn, type NpcPresence } from './npcs'
+import { createNpcLayer, nearestNpc, npcLodTier, resolveNpcSpawn, type NpcPresence } from './npcs'
 import type { WallCollider } from './collision'
 import { pointInPolygon, type Portal, type SpatialRoom } from './portal'
 
@@ -257,5 +257,16 @@ describe('createNpcLayer', () => {
     }
     expect(positions.every(position => pointInPolygon(position.x, position.z, room.polygon))).toBe(true)
     layer.dispose()
+  })
+})
+
+describe('npc level of detail', () => {
+  it('uses full detail nearby, reduced in the middle distance and hides far NPCs', () => {
+    expect(npcLodTier(5)).toBe('full')
+    expect(npcLodTier(35)).toBe('full')
+    expect(npcLodTier(36)).toBe('reduced')
+    expect(npcLodTier(80)).toBe('reduced')
+    expect(npcLodTier(81)).toBe('hidden')
+    expect(npcLodTier(Number.POSITIVE_INFINITY)).toBe('hidden')
   })
 })

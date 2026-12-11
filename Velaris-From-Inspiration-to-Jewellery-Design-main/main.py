@@ -6,7 +6,7 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -20,6 +20,7 @@ from backend.beauty.router import router as beauty_router
 from backend.pdf_generator import generate_design_pdf
 from backend.schemas import PDFExportRequest, PDFExportResponse
 from backend.storage import get_design_by_id
+from backend.service_auth import require_service_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("velaris")
@@ -124,47 +125,47 @@ if RATE_LIMIT_AVAILABLE:
     app.add_middleware(SlowAPIMiddleware)
 
 # ─── Include all routers ──────────────────────────────────────────────────────
-app.include_router(design.router)
-app.include_router(advisor.router)
-app.include_router(trends.router)
-app.include_router(storage.router)
-app.include_router(svg_router)
-app.include_router(cad_router)
-app.include_router(realistic_router)
-app.include_router(presentation_router)
-app.include_router(beauty_router)
+app.include_router(design.router, dependencies=[Depends(require_service_token)])
+app.include_router(advisor.router, dependencies=[Depends(require_service_token)])
+app.include_router(trends.router, dependencies=[Depends(require_service_token)])
+app.include_router(storage.router, dependencies=[Depends(require_service_token)])
+app.include_router(svg_router, dependencies=[Depends(require_service_token)])
+app.include_router(cad_router, dependencies=[Depends(require_service_token)])
+app.include_router(realistic_router, dependencies=[Depends(require_service_token)])
+app.include_router(presentation_router, dependencies=[Depends(require_service_token)])
+app.include_router(beauty_router, dependencies=[Depends(require_service_token)])
 
 # ─── Include sketch router if available ──────────────────────────────────────
 if SKETCH_AVAILABLE:
-    app.include_router(sketch_router)
+    app.include_router(sketch_router, dependencies=[Depends(require_service_token)])
     logger.info(" Sketch processor router loaded successfully")
 else:
     logger.warning("  Sketch processor router NOT loaded (OpenCV missing)")
 
 # ─── Include Module 1 classify router if available ────────────────────────────
 if CLASSIFY_AVAILABLE:
-    app.include_router(classify_router)
+    app.include_router(classify_router, dependencies=[Depends(require_service_token)])
     logger.info(" Type classifier (Module 1) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Type classifier router NOT loaded (torch/torchvision missing)")
 
 # ─── Include Module 2 style router if available ───────────────────────────────
 if STYLE_AVAILABLE:
-    app.include_router(style_router)
+    app.include_router(style_router, dependencies=[Depends(require_service_token)])
     logger.info(" Style classifier (Module 2) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Style classifier router NOT loaded (torch/torchvision missing)")
 
 # ─── Include Module 3 gemstone detector router if available ───────────────────
 if DETECT_AVAILABLE:
-    app.include_router(detect_router)
+    app.include_router(detect_router, dependencies=[Depends(require_service_token)])
     logger.info(" Gemstone detector (Module 3) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Gemstone detector router NOT loaded (ultralytics missing)")
 
 # ─── Include Module 4 similarity search router if available ───────────────────
 if SIMILAR_AVAILABLE:
-    app.include_router(similar_router)
+    app.include_router(similar_router, dependencies=[Depends(require_service_token)])
     logger.info(" Similarity search (Module 4) router loaded; model load is deferred until first use")
 else:
     logger.warning("  Similarity search router NOT loaded (transformers missing)")

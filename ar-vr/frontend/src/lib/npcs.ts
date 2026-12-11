@@ -106,6 +106,16 @@ interface NpcEntry {
 }
 
 const NPC_RADIUS = 0.25
+
+export type NpcLodTier = 'full' | 'reduced' | 'hidden'
+
+/** Distance-based level of detail for NPC simulation and rendering. */
+export function npcLodTier(distance: number): NpcLodTier {
+  if (!Number.isFinite(distance) || distance > 80) return 'hidden'
+  if (distance > 35) return 'reduced'
+  return 'full'
+}
+
 // A walker that is already at its final waypoint but cannot close the last
 // half-metre because another actor (the player) is standing on it should settle
 // there instead of freezing forever in the "blocked" state.
@@ -612,8 +622,13 @@ export function createNpcLayer(
       for (const entry of entries.values()) {
         if (focus) {
           const d = Math.hypot(entry.mesh.position.x - focus.x, entry.mesh.position.z - focus.z)
-          if (d > 80) continue
-          if (d > 35 && (Math.floor(elapsed * 2 + entry.phase) % 2) !== 0) continue
+          const tier = npcLodTier(d)
+          // Behind you / far away: stop drawing, keep the last position.
+          entry.mesh.visible = tier !== 'hidden'
+          if (tier === 'hidden') continue
+          if (tier === 'reduced' && (Math.floor(elapsed * 2 + entry.phase) % 2) !== 0) continue
+        } else {
+          entry.mesh.visible = true
         }
         if (!entry.waypoints.length && entry.navigationState === 'unreachable') continue
         if (entry.navigationState === 'blocked' && !entry.crowdBlocked) continue

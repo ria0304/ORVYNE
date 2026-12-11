@@ -15,6 +15,8 @@ from typing import Any
 
 import httpx
 
+from .. import config
+
 
 class LoopBoundClient:
     """Proxy that delegates to an ``httpx.AsyncClient`` for the current loop.
@@ -40,3 +42,10 @@ class LoopBoundClient:
 
     def __repr__(self) -> str:  # pragma: no cover - debugging aid
         return f"LoopBoundClient({self._kwargs!r})"
+
+
+async def forward_service_token(request: httpx.Request) -> None:
+    """Attach the gateway's service credential to downstream requests."""
+    token = config.SERVICE_AUTH_TOKEN
+    if token:
+        request.headers["X-Service-Token"] = token

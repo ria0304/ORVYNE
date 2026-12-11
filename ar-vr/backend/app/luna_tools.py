@@ -325,6 +325,47 @@ async def _tool_get_recent_memories(user_id: str, db, args: dict[str, Any], wya_
     )
 
 
+async def _tool_get_careers(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from . import careers
+    data = careers.payload(db, user_id)
+    return ToolResult(
+        ok=True,
+        tool="get_careers",
+        data={
+            "careers": [
+                {
+                    "career_key": item["career_key"], "title": item["title"], "skill": item["skill"],
+                    "level": item["level"], "xp": item["xp"], "reputation": item["reputation"],
+                    "projects_completed": item["projects_completed"],
+                }
+                for item in data["careers"]
+            ],
+            "skills": data["skills"],
+            "active_projects": [
+                {"project_id": p["project_id"], "title": p["title"], "career_key": p["career_key"], "complete": p["complete"]}
+                for p in data["projects"]
+            ],
+        },
+    )
+
+
+async def _tool_get_daily_briefing(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    from . import luna_briefing
+    briefing = luna_briefing.build_briefing(db, user_id)
+    return ToolResult(
+        ok=True,
+        tool="get_daily_briefing",
+        data={
+            "greeting": briefing["greeting"],
+            "headline": briefing["headline"],
+            "sections": [
+                {"key": section["key"], "title": section["title"], "count": section["count"], "lines": section["lines"]}
+                for section in briefing["sections"]
+            ],
+        },
+    )
+
+
 async def _tool_consult_agent(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
     from . import agents
     name = args.get("agent")
@@ -691,6 +732,28 @@ _read_only_tools = [
             category="memory",
         ),
         _tool_get_recent_memories,
+    ),
+    (
+        "get_careers",
+        ToolSpec(
+            name="get_careers",
+            description="Retrieve the user's career levels, skills and active career projects.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="home",
+        ),
+        _tool_get_careers,
+    ),
+    (
+        "get_daily_briefing",
+        ToolSpec(
+            name="get_daily_briefing",
+            description="Summarise the user's reminders, companions, career projects, community duties and recent memories.",
+            input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+            permission=ToolPermission.READ_ONLY,
+            category="memory",
+        ),
+        _tool_get_daily_briefing,
     ),
     (
         "consult_agent",

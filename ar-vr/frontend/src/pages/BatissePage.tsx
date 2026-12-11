@@ -48,6 +48,8 @@ import { GalleryPanel } from '../components/GalleryPanel'
 import { PetsPanel } from '../components/PetsPanel'
 import { MemoriesPanel } from '../components/MemoriesPanel'
 import { AgentsPanel } from '../components/AgentsPanel'
+import { CommunitiesPanel } from '../components/CommunitiesPanel'
+import { CareersPanel } from '../components/CareersPanel'
 import { SocialPanel } from '../components/SocialPanel'
 import { ThreeViewer } from '../components/ThreeViewer'
 import { Hotbar, PerspectiveIndicator } from '../components/Hud'
@@ -59,6 +61,7 @@ import {
   type Pet, type PetAccessory, type PetCareAction, type PetSpecies,
 } from '../lib/pets'
 import { describeDue, dueReminders, normalizeReminder, normalizeReminders, type LunaReminder } from '../lib/lunaReminders'
+import { briefingSpeech, normalizeBriefing, type LunaBriefing } from '../lib/lunaBriefing'
 import {
   normalizeFavourites, normalizeFavourite, normalizeMemories, snapshotFor,
   type MemoryEntry, type MemoryFavourite, type MemorySource,
@@ -69,6 +72,7 @@ import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type Journey
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
 import { LunaRemindersPanel } from '../components/LunaRemindersPanel'
+import { LunaBriefingCard } from '../components/LunaBriefingCard'
 import { StationWorkspace } from '../components/StationWorkspace'
 import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
@@ -595,6 +599,29 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [])
 
+  // Luna's cross-system briefing: one fetch, shown in the drawer and spoken on request.
+  const [briefing, setBriefing] = useState<LunaBriefing | null>(null)
+  const [briefingBusy, setBriefingBusy] = useState(false)
+  const [briefingNote, setBriefingNote] = useState('')
+
+  const fetchBriefing = useCallback(async () => {
+    setBriefingBusy(true)
+    try {
+      const raw = await api<unknown>(`/api/luna/briefing?hour=${new Date().getHours()}`)
+      const normalized = normalizeBriefing(raw)
+      if (!normalized) return { ok: false, message: 'I could not read the briefing the gateway returned.' }
+      setBriefing(normalized)
+      setBriefingNote('')
+      return { ok: true, message: briefingSpeech(normalized) }
+    } catch (e) {
+      const message = `I could not prepare your briefing: ${e instanceof Error ? e.message : String(e)}`
+      setBriefingNote(message)
+      return { ok: false, message }
+    } finally {
+      setBriefingBusy(false)
+    }
+  }, [])
+
   // ORVYNE Memories: a read-only aggregation of the user's own history.
   const [memories, setMemories] = useState<MemoryEntry[]>([])
   const [memoryFavourites, setMemoryFavourites] = useState<MemoryFavourite[]>([])
@@ -743,6 +770,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       return { ok: true, message: 'Coming over to you.' }
     },
     onCreateReminder: createReminder,
+    onBriefing: fetchBriefing,
   })
 
   const handleLunaCommand = useCallback(async (cmd: string) => executeCommand(cmd), [executeCommand])
@@ -3679,6 +3707,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onClose={hud.closePanel}
               />
             )}
+            {hud.panel === 'communities' && <CommunitiesPanel onClose={hud.closePanel} />}
+            {hud.panel === 'careers' && <CareersPanel onClose={hud.closePanel} />}
             {hud.isPaused && (
               <PauseMenu
                 settings={hud.settings}
@@ -3899,6 +3929,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             if (hud.panel !== 'agents' && agentList.length === 0) void loadAgents()
             hud.togglePanel('agents')
           }}
+          onOpenCommunities={() => hud.togglePanel('communities')}
+          onOpenCareers={() => hud.togglePanel('careers')}
         />
       )}
       {hud.panel === 'social' && <SocialPanel toast={toast} onClose={hud.closePanel} onVisitHostHome={(hostId) => void visitHostStarterHome(hostId)} />}
@@ -3957,6 +3989,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         note={remindersNote}
         onComplete={reminderId => void completeReminder(reminderId)}
         onDelete={reminderId => void deleteReminder(reminderId)}
+      />
+      <LunaBriefingCard
+        briefing={briefing}
+        busy={briefingBusy}
+        note={briefingNote}
+        onRefresh={() => void fetchBriefing()}
       />
 
       {error && <p style={{ color: 'var(--ory-danger)' }}>{error}</p>}

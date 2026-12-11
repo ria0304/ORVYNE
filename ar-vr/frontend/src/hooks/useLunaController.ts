@@ -53,6 +53,8 @@ export interface LunaControllerActions {
   onComeCloser?: () => Promise<LunaCommandResult> | LunaCommandResult
   /** Persist a parsed "remind me" request. Omitted where reminders are not available. */
   onCreateReminder?: (text: string, dueAt: Date) => Promise<LunaCommandResult> | LunaCommandResult
+  /** Build a cross-system daily briefing. Omitted where the gateway is not mounted. */
+  onBriefing?: () => Promise<LunaCommandResult> | LunaCommandResult
 }
 
 /**
@@ -352,6 +354,17 @@ export function useLunaController(actions: LunaControllerActions = {}) {
           }
           const r = await actionsRef.current.onFindMatch()
           const message = r.message || (r.ok ? 'I found a match.' : 'I could not find a match.')
+          setFeedback(message); speak(message); result = { ok: r.ok, message }; break
+        }
+
+        case 'briefing': {
+          const onBriefing = actionsRef.current.onBriefing
+          if (!onBriefing) {
+            const message = 'I cannot prepare a briefing here.'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const r = await onBriefing()
+          const message = r.message || (r.ok ? 'Here is your briefing.' : 'I could not prepare your briefing.')
           setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }
 

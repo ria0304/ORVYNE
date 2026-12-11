@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { GarmentKind } from './garment'
+import { ellipseCollision, relaxCloth } from './clothSimulation'
 
 /**
  * Phase 2.2 — garment fitting and layering.
@@ -64,6 +65,29 @@ export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind)): Garmen
   }
 }
 
+/**
+ * Drape one garment geometry over the body: the upper vertices are pinned at the
+ * shoulders, gravity pulls the rest down, structural edges resist stretching and
+ * the torso ellipse keeps the fabric outside the body. This is a real position-
+ * based relaxation, not a full cloth engine (no bending, self-collision or
+ * fabric-specific parameters).
+ */
+export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: number): void {
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  if (!position || !index) return
+  const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
+    isPinned: (_index, point) => point.y > 0.18,
+    collide: ellipseCollision(torsoRadius, torsoRadius * 0.62),
+    steps: 18,
+    iterations: 3,
+  })
+  ;(position.array as Float32Array).set(draped)
+  position.needsUpdate = true
+  geometry.computeVertexNormals()
+  geometry.computeBoundingSphere()
+}
+
 function place(geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number, name: string, renderOrder: number, attach: AttachPoint = 'body') {
   const item = new THREE.Mesh(geometry, material)
   item.position.set(x, y, z)
@@ -117,7 +141,9 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     }
     return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, 1.42, 0.12, name, order)]
   }
-  const meshes = [place(new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 6, 16), mat(), 0, 0.96, 0, name, order)]
+  const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 6, 16)
+  drapeTorsoGeometry(torsoGeometry, shape.torsoRadius)
+  const meshes = [place(torsoGeometry, mat(), 0, 0.96, 0, name, order)]
   if (kind === 'outer' || kind === 'dress') {
     for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 4, 8), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }

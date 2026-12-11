@@ -238,6 +238,66 @@ class MemoryFavouriteBody(BaseModel):
     snapshot: MemoryFavouriteSnapshot
 
 
+CommunityCategory = Literal[
+    "fashion", "architecture", "art", "photography", "jewellery",
+    "gardening", "sports", "reading", "neighbourhood", "business", "lifestyle",
+]
+CommunityVisibility = Literal["public", "invite", "private"]
+_COMMUNITY_COLOR = r"^#[0-9a-fA-F]{6}$"
+
+
+class CommunityCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=3, max_length=60)
+    description: str = Field(default="", max_length=500)
+    category: CommunityCategory = "lifestyle"
+    visibility: CommunityVisibility = "public"
+    color: Optional[str] = Field(default=None, pattern=_COMMUNITY_COLOR)
+    rules: str = Field(default="", max_length=1000)
+
+
+class CommunityUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Optional[str] = Field(default=None, min_length=3, max_length=60)
+    description: Optional[str] = Field(default=None, max_length=500)
+    category: Optional[CommunityCategory] = None
+    visibility: Optional[CommunityVisibility] = None
+    color: Optional[str] = Field(default=None, pattern=_COMMUNITY_COLOR)
+    rules: Optional[str] = Field(default=None, max_length=1000)
+
+
+class CommunityPostBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    body: str = Field(min_length=1, max_length=1000)
+
+
+class CommunityInviteBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=64)
+
+
+class CommunityMemberDecisionBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal["approve", "reject", "ban"]
+
+
+class CommunityRoleBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Literal["moderator", "member"]
+
+
+class CareerStartBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    template_key: str = Field(min_length=1, max_length=48)
+
+
 
 # ── Luna context / memory / proactive / tool schemas ───────────────────
 

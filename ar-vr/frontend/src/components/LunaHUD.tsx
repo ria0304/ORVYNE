@@ -26,7 +26,7 @@ const BatteryBar = ({ level }: { level: number }) => {
   )
 }
 
-export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial, onOpenPets, onOpenMemories, onOpenAgents, inert = false }: {
+export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommission, onOpenSocial, onOpenPets, onOpenMemories, onOpenAgents, onOpenCommunities, onOpenCareers, inert = false }: {
   luna: LunaState | null
   feedback?: string
   busy?: boolean
@@ -36,6 +36,8 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
   onOpenPets?: () => void
   onOpenMemories?: () => void
   onOpenAgents?: () => void
+  onOpenCommunities?: () => void
+  onOpenCareers?: () => void
   /** Keep telemetry visible but let a dialog above it receive pointer events. */
   inert?: boolean
 }) {
@@ -119,6 +121,16 @@ export function LunaHUD({ luna, feedback, busy = false, onCommand, activeCommiss
         {onOpenAgents && (
           <button type="button" disabled={busy} onClick={onOpenAgents} aria-label="Open agents">
             Agents
+          </button>
+        )}
+        {onOpenCommunities && (
+          <button type="button" disabled={busy} onClick={onOpenCommunities} aria-label="Open communities">
+            Communities
+          </button>
+        )}
+        {onOpenCareers && (
+          <button type="button" disabled={busy} onClick={onOpenCareers} aria-label="Open careers">
+            Careers
           </button>
         )}
         {onOpenSocial && (

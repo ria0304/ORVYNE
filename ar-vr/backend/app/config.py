@@ -26,6 +26,10 @@ MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(64 * 1024 * 1024)))
 # ─── Service URLs (existing projects) ────────────────────────────────────────
 
 # BATISSE — Floor plan to 3D dollhouse (port 9001)
+# Shared secret sent to downstream services as X-Service-Token. Downstream
+# services enforce it when their own SERVICE_AUTH_TOKEN is configured.
+SERVICE_AUTH_TOKEN = os.getenv("SERVICE_AUTH_TOKEN", "").strip()
+
 BATISSE_BASE_URL = os.getenv(
     "BATISSE_BASE_URL",
     "http://127.0.0.1:9001",

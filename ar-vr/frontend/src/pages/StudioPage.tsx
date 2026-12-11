@@ -1,0 +1,570 @@
+import { useEffect, useMemo, useState } from 'react'
+import { api } from '../lib/api'
+import type { CaptureSummary } from '../lib/captures'
+import {
+  copySelection, createEditorState, deleteSelection, duplicateSelection, EDITOR_ASSETS,
+  fromSceneDocument, groupSelection, makeObject, pasteClipboard, redo, selectObject,
+  toSceneDocument, togglePreview, transformSelection, undo, ungroupSelection, type EditorState,
+} from '../lib/editor'
+import {
+  DESTINATIONS, DESTINATION_CATEGORIES, discoveryProgress, suggestDestinations,
+  type DestinationCategory, type DestinationVisit,
+} from '../lib/worldDestinations'
+import {
+  addAlbumItem, advanceStory, buyListing, createAlbum, createCreation, deleteAlbum,
+  deleteCreation, getAiCapabilities, getAlbum, getCreation, generateAiExperience, listAlbums,
+  listCreations, listDestinationVisits, listStories, listStoryAchievements, publishListing,
+  reviewListing, searchMarketplace, startStory, unwishlistListing, updateCreation,
+  visitDestination, wishlistListing, type AiCapabilities, type Album, type CreationSummary,
+  type Listing, type StoryProgress,
+} from '../lib/studio'
+
+type Tab = 'explore' | 'editor' | 'creations' | 'marketplace' | 'stories' | 'albums'
+
+const TABS: Array<{ id: Tab; label: string; icon: string }> = [
+  { id: 'explore', label: 'Explore', icon: '◈' },
+  { id: 'editor', label: 'World editor', icon: '⌘' },
+  { id: 'creations', label: 'My creations', icon: '✦' },
+  { id: 'marketplace', label: 'Marketplace', icon: '◇' },
+  { id: 'stories', label: 'Stories', icon: '❋' },
+  { id: 'albums', label: 'Albums', icon: '▣' },
+]
+
+const CREATION_KINDS = ['environment', 'building', 'object', 'home-design', 'fashion-collection', 'jewellery', 'artwork', 'photography', 'experience']
+const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewellery', 'furniture', 'decorations', 'public-environments', 'event-experiences', 'photography', 'artwork', 'accessories']
+
+export function StudioPage({ toast }: { toast: (message: string) => void }) {
+  const [tab, setTab] = useState<Tab>('explore')
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const [visits, setVisits] = useState<DestinationVisit[]>([])
+  const [creations, setCreations] = useState<CreationSummary[]>([])
+  const [listings, setListings] = useState<Listing[]>([])
+  const [stories, setStories] = useState<StoryProgress[]>([])
+  const [achievements, setAchievements] = useState<Array<{ achievement_id: string; title: string }>>([])
+  const [albums, setAlbums] = useState<{ albums: Album[]; shared: Album[] }>({ albums: [], shared: [] })
+  const [captures, setCaptures] = useState<CaptureSummary[]>([])
+  const [ai, setAi] = useState<AiCapabilities | null>(null)
+
+  const [editor, setEditor] = useState<EditorState>(() => createEditorState())
+  const [editingCreationId, setEditingCreationId] = useState<string | null>(null)
+  const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
+  const [creationKind, setCreationKind] = useState('environment')
+  const [assetId, setAssetId] = useState<string>(EDITOR_ASSETS[0].id)
+  const [aiKind, setAiKind] = useState('home-design')
+  const [aiPrompt, setAiPrompt] = useState('')
+  const [aiResult, setAiResult] = useState('')
+
+  const [marketQuery, setMarketQuery] = useState('')
+  const [marketCategory, setMarketCategory] = useState('')
+  const [marketSort, setMarketSort] = useState('newest')
+  const [sellCreationId, setSellCreationId] = useState('')
+  const [sellCategory, setSellCategory] = useState(MARKET_CATEGORIES[0])
+  const [sellPrice, setSellPrice] = useState(25)
+  const [reviewRating, setReviewRating] = useState(5)
+
+  const [albumTitle, setAlbumTitle] = useState('My memories')
+  const [albumVisibility, setAlbumVisibility] = useState<'private' | 'friends' | 'public'>('private')
+  const [openAlbum, setOpenAlbum] = useState<Album | null>(null)
+  const [captureToAdd, setCaptureToAdd] = useState('')
+  const [captureCaption, setCaptureCaption] = useState('')
+  const [captureLocation, setCaptureLocation] = useState('')
+
+  const run = async (work: () => Promise<void>) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await work()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Something went wrong')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  useEffect(() => {
+    void run(async () => {
+      const [visitData, creationData, marketData, storyData, albumData, captureData, aiData, achievementData] = await Promise.all([
+        listDestinationVisits(),
+        listCreations(),
+        searchMarketplace({ limit: 20 }),
+        listStories(),
+        listAlbums(),
+        api<{ captures: CaptureSummary[] }>('/api/captures'),
+        getAiCapabilities(),
+        listStoryAchievements(),
+      ])
+      setVisits(visitData.visits)
+      setCreations(creationData.creations)
+      setListings(marketData.listings)
+      setStories(storyData.stories)
+      setAlbums({ albums: albumData.albums, shared: albumData.shared })
+      setCaptures(captureData.captures)
+      setAi(aiData)
+      setAchievements(achievementData.achievements)
+    })
+  }, [])
+
+  const progress = useMemo(() => discoveryProgress(visits), [visits])
+  const selectedObject = editor.objects.find(object => editor.selection.includes(object.id)) ?? null
+  const suggested = useMemo(() => suggestDestinations({ visited: visits.map(visit => visit.destination_id), limit: 3 }), [visits])
+
+  const visit = (destinationId: string, category: DestinationCategory) => run(async () => {
+    await visitDestination(destinationId, category)
+    const refreshed = await listDestinationVisits()
+    setVisits(refreshed.visits)
+    toast('Destination discovered')
+  })
+
+  const addAsset = () => {
+    const asset = EDITOR_ASSETS.find(entry => entry.id === assetId)
+    if (!asset) return
+    const object = makeObject(asset.id, asset.name, { x: editor.objects.length, y: 0, z: 0 })
+    setEditor({ ...editor, objects: [...editor.objects, object], selection: [object.id] })
+  }
+
+  const saveCreation = () => run(async () => {
+    const data = toSceneDocument(editor)
+    if (editingCreationId) {
+      const updated = await getCreation(editingCreationId)
+      await import('../lib/studio').then(studio => studio.updateCreation(editingCreationId, {
+        title: creationTitle, data, note: 'Saved from the ORVYNE world editor',
+      }))
+      setCreations(prev => prev.map(item => item.creation_id === updated.creation_id ? { ...item, title: creationTitle } : item))
+      toast('Creation updated')
+    } else {
+      const created = await createCreation({ kind: creationKind, title: creationTitle, data, visibility: 'private' })
+      setCreations(prev => [created, ...prev])
+      setEditingCreationId(created.creation_id)
+      toast('Creation saved')
+    }
+  })
+
+  const openCreation = (creationId: string) => run(async () => {
+    const creation = await getCreation(creationId)
+    setEditor(fromSceneDocument(creation.data ?? { objects: [] }))
+    setEditingCreationId(creation.creation_id)
+    setCreationTitle(creation.title)
+    setCreationKind(creation.kind)
+    setTab('editor')
+  })
+
+  const removeCreation = (creationId: string) => run(async () => {
+    await deleteCreation(creationId)
+    setCreations(prev => prev.filter(item => item.creation_id !== creationId))
+    if (editingCreationId === creationId) setEditingCreationId(null)
+    toast('Creation deleted')
+  })
+
+  const publish = () => run(async () => {
+    if (!sellCreationId) throw new Error('Choose a creation to sell')
+    const listing = await publishListing({ creation_id: sellCreationId, category: sellCategory, price_credits: sellPrice })
+    setListings(prev => [listing, ...prev])
+    toast('Listing submitted for moderation')
+  })
+
+  const buy = (listingId: string) => run(async () => {
+    await buyListing(listingId)
+    const market = await searchMarketplace({ q: marketQuery, category: marketCategory || undefined, sort: marketSort, limit: 20 })
+    setListings(market.listings)
+    toast('Purchased with Orvyne credits')
+  })
+
+  const wish = (listing: Listing) => run(async () => {
+    if (listing.wishlisted) await unwishlistListing(listing.listing_id)
+    else await wishlistListing(listing.listing_id)
+    setListings(prev => prev.map(item => item.listing_id === listing.listing_id ? { ...item, wishlisted: !item.wishlisted } : item))
+  })
+
+  const review = (listingId: string) => run(async () => {
+    await reviewListing(listingId, reviewRating, '')
+    const market = await searchMarketplace({ q: marketQuery, category: marketCategory || undefined, sort: marketSort, limit: 20 })
+    setListings(market.listings)
+    toast('Review saved')
+  })
+
+  const storyAction = (story: StoryProgress) => run(async () => {
+    if (story.status === 'available') {
+      const updated = await startStory(story.story_id)
+      setStories(prev => prev.map(item => item.story_id === story.story_id ? updated : item))
+    } else if (story.status === 'active' && story.current_objective) {
+      const updated = await advanceStory(story.story_id, story.current_objective.objective_id, { source: 'studio' })
+      setStories(prev => prev.map(item => item.story_id === story.story_id ? updated : item))
+      if (updated.status === 'completed') {
+        const earned = await listStoryAchievements()
+        setAchievements(earned.achievements)
+        toast('Story completed')
+      }
+    } else if (story.status === 'completed') {
+      const updated = await startStory(story.story_id, true)
+      setStories(prev => prev.map(item => item.story_id === story.story_id ? updated : item))
+    }
+  })
+
+  const makeAlbum = () => run(async () => {
+    const album = await createAlbum({ title: albumTitle, visibility: albumVisibility })
+    setAlbums(prev => ({ ...prev, albums: [album, ...prev.albums] }))
+    toast('Album created')
+  })
+
+  const viewAlbum = (albumId: string) => run(async () => {
+    setOpenAlbum(await getAlbum(albumId))
+  })
+
+  const addCapture = () => run(async () => {
+    if (!openAlbum) throw new Error('Open an album first')
+    if (!captureToAdd) throw new Error('Choose a capture')
+    const updated = await addAlbumItem(openAlbum.album_id, {
+      capture_id: captureToAdd, caption: captureCaption, location_tag: captureLocation,
+    })
+    setOpenAlbum(updated)
+    setCaptureToAdd('')
+    setCaptureCaption('')
+    setCaptureLocation('')
+    toast('Capture added')
+  })
+
+  const removeAlbum = (albumId: string) => run(async () => {
+    await deleteAlbum(albumId)
+    setAlbums(prev => ({ ...prev, albums: prev.albums.filter(album => album.album_id !== albumId) }))
+    if (openAlbum?.album_id === albumId) setOpenAlbum(null)
+  })
+
+  const generateAi = () => run(async () => {
+    const result = await generateAiExperience(aiKind, aiPrompt, { location: 'orvyne' })
+    setAiResult(result.content)
+  })
+
+  return (
+    <div className="ory-studio">
+      <header className="ory-studio-head">
+        <div>
+          <p className="ory-eyebrow">Create · explore · share</p>
+          <h1>ORVYNE Studio</h1>
+        </div>
+        <div className="ory-studio-progress" aria-label="World discovery progress">
+          <strong>{progress.discovered}/{progress.total}</strong>
+          <span>destinations discovered</span>
+        </div>
+      </header>
+
+      <nav className="ory-studio-tabs" aria-label="Studio sections">
+        {TABS.map(entry => (
+          <button
+            key={entry.id}
+            type="button"
+            className={`ory-studio-tab${tab === entry.id ? ' active' : ''}`}
+            aria-pressed={tab === entry.id}
+            onClick={() => setTab(entry.id)}
+          >
+            <span aria-hidden>{entry.icon}</span> {entry.label}
+          </button>
+        ))}
+      </nav>
+
+      {error && <p className="ory-studio-error" role="alert">{error}</p>}
+      {busy && <p className="ory-eyebrow" role="status">Working…</p>}
+
+      {tab === 'explore' && (
+        <section className="ory-studio-grid">
+          <div className="ory-studio-card ory-studio-span">
+            <h2>Suggested for you</h2>
+            <div className="ory-studio-row">
+              {suggested.map(destination => (
+                <button key={destination.id} type="button" className="ory-chip" onClick={() => void visit(destination.id, destination.category)}>
+                  {destination.name}
+                </button>
+              ))}
+            </div>
+          </div>
+          {Object.entries(DESTINATION_CATEGORIES).map(([category, meta]) => (
+            <div key={category} className="ory-studio-card">
+              <h2>{meta.icon} {meta.label}</h2>
+              <p className="ory-studio-muted">
+                {progress.byCategory[category as DestinationCategory].discovered}/{progress.byCategory[category as DestinationCategory].total} discovered
+              </p>
+              <ul className="ory-studio-list">
+                {DESTINATIONS.filter(destination => destination.category === category).map(destination => {
+                  const visited = visits.some(item => item.destination_id === destination.id)
+                  return (
+                    <li key={destination.id}>
+                      <div>
+                        <strong>{destination.name}</strong>
+                        <p className="ory-studio-muted">{destination.description}</p>
+                        <p className="ory-studio-muted">Activities: {destination.activities.join(' · ')}</p>
+                        <p className="ory-studio-muted">Interactions: {destination.interactions.join(', ')}</p>
+                      </div>
+                      <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void visit(destination.id, destination.category)}>
+                        {visited ? 'Visit again' : 'Visit'}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {tab === 'editor' && (
+        <section className="ory-studio-editor">
+          <div className="ory-studio-card">
+            <div className="ory-studio-row">
+              <input aria-label="Creation title" value={creationTitle} onChange={event => setCreationTitle(event.target.value)} />
+              <select aria-label="Creation kind" value={creationKind} onChange={event => setCreationKind(event.target.value)}>
+                {CREATION_KINDS.map(kind => <option key={kind} value={kind}>{kind}</option>)}
+              </select>
+              <button type="button" className="ory-btn" onClick={() => void saveCreation()}>{editingCreationId ? 'Save version' : 'Save creation'}</button>
+            </div>
+            <div className="ory-studio-row">
+              <select aria-label="Asset" value={assetId} onChange={event => setAssetId(event.target.value)}>
+                {EDITOR_ASSETS.map(asset => <option key={asset.id} value={asset.id}>{asset.name} ({asset.category})</option>)}
+              </select>
+              <button type="button" className="ory-btn" onClick={addAsset}>Add object</button>
+              <label className="ory-studio-inline">
+                Grid
+                <input
+                  aria-label="Snap grid"
+                  type="number"
+                  min={0.05}
+                  step={0.05}
+                  value={editor.grid}
+                  onChange={event => setEditor({ ...editor, grid: Math.max(0.05, Number(event.target.value) || 0.25) })}
+                />
+              </label>
+            </div>
+            <div className="ory-studio-row">
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(undo(editor))} disabled={!editor.past.length}>Undo</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(redo(editor))} disabled={!editor.future.length}>Redo</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(copySelection(editor))}>Copy</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(pasteClipboard(editor))}>Paste</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(duplicateSelection(editor))}>Duplicate</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(groupSelection(editor))}>Group</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(ungroupSelection(editor))}>Ungroup</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(deleteSelection(editor))}>Delete</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(togglePreview(editor))}>{editor.preview ? 'Leave preview' : 'Preview'}</button>
+            </div>
+            {selectedObject && (
+              <div className="ory-studio-transform">
+                <h3>{selectedObject.name}</h3>
+                <div className="ory-studio-row">
+                  <span>Move</span>
+                  {(['x', 'z'] as const).map(axis => (
+                    <span key={axis} className="ory-studio-row">
+                      <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(transformSelection(editor, 'position', { [axis]: -editor.grid }))}>{axis}-</button>
+                      <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(transformSelection(editor, 'position', { [axis]: editor.grid }))}>{axis}+</button>
+                    </span>
+                  ))}
+                  <span>Rotate</span>
+                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(transformSelection(editor, 'rotation', { y: -15 }))}>-15°</button>
+                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(transformSelection(editor, 'rotation', { y: 15 }))}>+15°</button>
+                  <span>Scale</span>
+                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(transformSelection(editor, 'scale', { x: -0.1, y: -0.1, z: -0.1 }))}>-</button>
+                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(transformSelection(editor, 'scale', { x: 0.1, y: 0.1, z: 0.1 }))}>+</button>
+                </div>
+                <p className="ory-studio-muted">
+                  Position {selectedObject.position.x.toFixed(2)}, {selectedObject.position.y.toFixed(2)}, {selectedObject.position.z.toFixed(2)}
+                  {' · '}Groups: {editor.groups.length}
+                </p>
+              </div>
+            )}
+            <div className="ory-studio-scene" role="list" aria-label="Scene hierarchy">
+              {editor.objects.map(object => (
+                <button
+                  key={object.id}
+                  type="button"
+                  role="listitem"
+                  className={`ory-studio-object${editor.selection.includes(object.id) ? ' active' : ''}`}
+                  onClick={() => setEditor(selectObject(editor, object.id, true))}
+                >
+                  {object.name}
+                </button>
+              ))}
+              {!editor.objects.length && <p className="ory-studio-muted">The scene is empty. Add an object from the asset library.</p>}
+            </div>
+          </div>
+          <aside className="ory-studio-card">
+            <h2>AI design assistant</h2>
+            <p className="ory-studio-muted">
+              {ai?.available ? 'Live generation through the WYA Luna provider.' : ai?.blocker ?? 'Checking availability…'}
+            </p>
+            <select aria-label="AI experience kind" value={aiKind} onChange={event => setAiKind(event.target.value)}>
+              {(ai?.kinds ?? []).map(entry => <option key={entry.kind} value={entry.kind}>{entry.label}</option>)}
+            </select>
+            <textarea aria-label="AI prompt" rows={3} value={aiPrompt} onChange={event => setAiPrompt(event.target.value)} placeholder="Describe a mood, room or outfit…" />
+            <button type="button" className="ory-btn" disabled={!ai?.available || !aiPrompt.trim()} onClick={() => void generateAi()}>Generate concept</button>
+            {aiResult && <pre className="ory-studio-ai">{aiResult}</pre>}
+          </aside>
+        </section>
+      )}
+
+      {tab === 'creations' && (
+        <section className="ory-studio-grid">
+          {creations.length === 0 && <p className="ory-studio-muted">No creations yet. Build one in the world editor.</p>}
+          {creations.map(creation => (
+            <article key={creation.creation_id} className="ory-studio-card">
+              <h2>{creation.title}</h2>
+              <p className="ory-studio-muted">{creation.kind} · v{creation.current_version} · {creation.visibility} · {creation.moderation_status}</p>
+              <p>{creation.description}</p>
+              <div className="ory-studio-row">
+                <button type="button" className="ory-btn" onClick={() => void openCreation(creation.creation_id)}>Open in editor</button>
+                <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void removeCreation(creation.creation_id)}>Delete</button>
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {tab === 'marketplace' && (
+        <section className="ory-studio-grid">
+          <div className="ory-studio-card ory-studio-span">
+            <h2>Sell a creation</h2>
+            <div className="ory-studio-row">
+              <select aria-label="Creation to sell" value={sellCreationId} onChange={event => setSellCreationId(event.target.value)}>
+                <option value="">Choose a creation…</option>
+                {creations.map(creation => <option key={creation.creation_id} value={creation.creation_id}>{creation.title}</option>)}
+              </select>
+              <select aria-label="Marketplace category" value={sellCategory} onChange={event => setSellCategory(event.target.value)}>
+                {MARKET_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
+              </select>
+              <label className="ory-studio-inline">
+                Price (ORV)
+                <input aria-label="Price in Orvyne credits" type="number" min={1} max={100000} value={sellPrice} onChange={event => setSellPrice(Number(event.target.value) || 1)} />
+              </label>
+              <button type="button" className="ory-btn" onClick={() => void publish()}>Submit listing</button>
+            </div>
+            <p className="ory-studio-muted">Listings are reviewed before they appear. Prices are in Orvyne credits, never real money.</p>
+          </div>
+          <div className="ory-studio-card ory-studio-span">
+            <div className="ory-studio-row">
+              <input aria-label="Search marketplace" placeholder="Search experiences…" value={marketQuery} onChange={event => setMarketQuery(event.target.value)} />
+              <select aria-label="Filter category" value={marketCategory} onChange={event => setMarketCategory(event.target.value)}>
+                <option value="">All categories</option>
+                {MARKET_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
+              </select>
+              <select aria-label="Sort listings" value={marketSort} onChange={event => setMarketSort(event.target.value)}>
+                <option value="newest">Newest</option>
+                <option value="price_asc">Price ↑</option>
+                <option value="price_desc">Price ↓</option>
+                <option value="popular">Popular</option>
+              </select>
+              <button type="button" className="ory-btn" onClick={() => void run(async () => {
+                const market = await searchMarketplace({ q: marketQuery, category: marketCategory || undefined, sort: marketSort, limit: 20 })
+                setListings(market.listings)
+              })}>Search</button>
+              <label className="ory-studio-inline">
+                Review rating
+                <input aria-label="Review rating" type="number" min={1} max={5} value={reviewRating} onChange={event => setReviewRating(Math.min(5, Math.max(1, Number(event.target.value) || 5)))} />
+              </label>
+            </div>
+          </div>
+          {listings.map(listing => (
+            <article key={listing.listing_id} className="ory-studio-card">
+              <h2>{listing.title}</h2>
+              <p className="ory-studio-muted">{listing.category} · {listing.price_credits} ORV · {listing.rating ?? 'no rating'} ({listing.review_count})</p>
+              <p>{listing.description || 'Creator listing'}</p>
+              <div className="ory-studio-row">
+                <button type="button" className="ory-btn" disabled={listing.purchased || listing.seller_id === listing.seller_id && listing.purchased} onClick={() => void buy(listing.listing_id)}>
+                  {listing.purchased ? 'Owned' : `Buy · ${listing.price_credits} ORV`}
+                </button>
+                <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void wish(listing)}>{listing.wishlisted ? 'Unwishlist' : 'Wishlist'}</button>
+                {listing.purchased && <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void review(listing.listing_id)}>Review</button>}
+              </div>
+            </article>
+          ))}
+        </section>
+      )}
+
+      {tab === 'stories' && (
+        <section className="ory-studio-grid">
+          {stories.map(story => (
+            <article key={story.story_id} className="ory-studio-card">
+              <h2>{story.title}</h2>
+              <p className="ory-studio-muted">{story.kind} · {story.location_id} · {story.status}</p>
+              <p>{story.summary}</p>
+              <progress max={story.total_objectives} value={story.objective_index} />
+              <p className="ory-studio-muted">
+                {story.current_objective ? `Next: ${story.current_objective.label}` : `${story.objective_index}/${story.total_objectives} objectives`}
+              </p>
+              <button type="button" className="ory-btn" onClick={() => void storyAction(story)}>
+                {story.status === 'available' ? 'Start' : story.status === 'active' ? 'Complete objective' : 'Replay'}
+              </button>
+            </article>
+          ))}
+          <div className="ory-studio-card ory-studio-span">
+            <h2>Achievements</h2>
+            {achievements.length === 0 ? <p className="ory-studio-muted">Complete a story to earn an achievement.</p> : (
+              <ul className="ory-studio-list">{achievements.map(item => <li key={item.achievement_id}>{item.title}</li>)}</ul>
+            )}
+          </div>
+        </section>
+      )}
+
+      {tab === 'albums' && (
+        <section className="ory-studio-grid">
+          <div className="ory-studio-card">
+            <h2>New album</h2>
+            <div className="ory-studio-row">
+              <input aria-label="Album title" value={albumTitle} onChange={event => setAlbumTitle(event.target.value)} />
+              <select aria-label="Album visibility" value={albumVisibility} onChange={event => setAlbumVisibility(event.target.value as typeof albumVisibility)}>
+                <option value="private">Private</option>
+                <option value="friends">Friends</option>
+                <option value="public">Public</option>
+              </select>
+              <button type="button" className="ory-btn" onClick={() => void makeAlbum()}>Create</button>
+            </div>
+          </div>
+          <div className="ory-studio-card">
+            <h2>My albums</h2>
+            <ul className="ory-studio-list">
+              {albums.albums.map(album => (
+                <li key={album.album_id}>
+                  <span>{album.title} · {album.item_count} photos · {album.visibility}</span>
+                  <span className="ory-studio-row">
+                    <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void viewAlbum(album.album_id)}>Open</button>
+                    <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void removeAlbum(album.album_id)}>Delete</button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <h3>Shared with me</h3>
+            <ul className="ory-studio-list">
+              {albums.shared.map(album => (
+                <li key={album.album_id}>
+                  <span>{album.title} · {album.item_count} photos</span>
+                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void viewAlbum(album.album_id)}>Open</button>
+                </li>
+              ))}
+            </ul>
+          </div>
+          {openAlbum && (
+            <div className="ory-studio-card ory-studio-span">
+              <h2>{openAlbum.title}</h2>
+              <p className="ory-studio-muted">{openAlbum.visibility} · {openAlbum.item_count} photos {openAlbum.is_owner ? '· yours' : '· shared'}</p>
+              {openAlbum.is_owner && (
+                <div className="ory-studio-row">
+                  <select aria-label="Capture to add" value={captureToAdd} onChange={event => setCaptureToAdd(event.target.value)}>
+                    <option value="">Choose a capture…</option>
+                    {captures.map(capture => <option key={capture.capture_id} value={capture.capture_id}>{capture.name}</option>)}
+                  </select>
+                  <input aria-label="Caption" placeholder="Caption" value={captureCaption} onChange={event => setCaptureCaption(event.target.value)} />
+                  <input aria-label="Location tag" placeholder="Location tag" value={captureLocation} onChange={event => setCaptureLocation(event.target.value)} />
+                  <button type="button" className="ory-btn" onClick={() => void addCapture()}>Add</button>
+                </div>
+              )}
+              <ul className="ory-studio-list">
+                {(openAlbum.items ?? []).map(item => (
+                  <li key={item.capture_id}>
+                    <span>{item.name || item.capture_id} {item.caption ? `· ${item.caption}` : ''} {item.location_tag ? `· ${item.location_tag}` : ''}</span>
+                    <a className="ory-btn ory-btn--ghost" href={item.image_url} target="_blank" rel="noreferrer">View image</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      )}
+    </div>
+  )
+}

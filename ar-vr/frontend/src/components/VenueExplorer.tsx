@@ -361,7 +361,7 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
   }
 
   return (
-    <div className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`}>
+    <div className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length}>
       <div ref={mountRef} className="ory-venue-canvas" data-testid="venue-canvas" />
       <header className="ory-venue-head">
         <div>

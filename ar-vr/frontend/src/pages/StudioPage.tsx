@@ -8,7 +8,7 @@ import {
 } from '../lib/editor'
 import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
 import { VenueExplorer } from '../components/VenueExplorer'
-import { getVenueBlueprint } from '../lib/venues3d'
+import { getVenueBlueprint, type CustomVenueObject } from '../lib/venues3d'
 import {
   DESTINATIONS, DESTINATION_CATEGORIES, discoveryProgress, suggestDestinations,
   type DestinationCategory, type DestinationVisit,
@@ -53,6 +53,10 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
   const [editor, setEditor] = useState<EditorState>(() => createEditorState())
   const [gizmo, setGizmo] = useState<GizmoMode>('translate')
   const [venueId, setVenueId] = useState<string | null>(null)
+  const [venueReload, setVenueReload] = useState(0)
+  const [venueEditing, setVenueEditing] = useState(false)
+  const [venueCustomObjects, setVenueCustomObjects] = useState<CustomVenueObject[]>([])
+  const [marqueeMode, setMarqueeMode] = useState(false)
   const [editingCreationId, setEditingCreationId] = useState<string | null>(null)
   const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
   const [creationKind, setCreationKind] = useState('environment')
@@ -115,6 +119,57 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
   const selectedObject = editor.objects.find(object => editor.selection.includes(object.id)) ?? null
   const suggested = useMemo(() => suggestDestinations({ visited: visits.map(visit => visit.destination_id), limit: 3 }), [visits])
 
+  const customFromState = (state: EditorState): CustomVenueObject[] => state.objects.map(object => ({
+    id: object.id,
+    assetId: object.assetId,
+    position: object.position,
+    rotation: object.rotation,
+    scale: object.scale,
+    group: object.groupId,
+    label: object.name,
+  }))
+
+  const loadVenueLayout = async (destinationId: string): Promise<{ creation: CreationSummary; state: EditorState } | null> => {
+    const result = await listCreations('environment', false, destinationId)
+    const summary = result.creations[0]
+    if (!summary) {
+      setVenueCustomObjects([])
+      return null
+    }
+    const creation = await getCreation(summary.creation_id)
+    const state = fromSceneDocument(creation.data ?? { objects: [] })
+    setVenueCustomObjects(customFromState(state))
+    return { creation, state }
+  }
+
+  const enterVenue = (destinationId: string, category: DestinationCategory) => run(async () => {
+    await visitDestination(destinationId, category)
+    setVisits((await listDestinationVisits()).visits)
+    await loadVenueLayout(destinationId)
+    setVenueEditing(false)
+    setVenueId(destinationId)
+  })
+
+  const editVenue = () => run(async () => {
+    if (!venueId) return
+    const blueprint = getVenueBlueprint(venueId)
+    if (!blueprint) throw new Error('This destination has no 3D venue')
+    const saved = await loadVenueLayout(venueId)
+    if (saved) {
+      setEditor(saved.state)
+      setEditingCreationId(saved.creation.creation_id)
+      setCreationTitle(saved.creation.title)
+      setCreationKind(saved.creation.kind)
+    } else {
+      setEditor(createEditorState())
+      setEditingCreationId(null)
+      setCreationTitle(`${blueprint.name} · my layout`)
+      setCreationKind('environment')
+    }
+    setVenueEditing(true)
+    setTab('editor')
+  })
+
   const visit = (destinationId: string, category: DestinationCategory) => run(async () => {
     await visitDestination(destinationId, category)
     const refreshed = await listDestinationVisits()
@@ -131,6 +186,22 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
 
   const saveCreation = () => run(async () => {
     const data = toSceneDocument(editor)
+    if (venueId) {
+      let savedId = editingCreationId
+      if (savedId) {
+        await updateCreation(savedId, { venue_id: venueId, title: creationTitle, data, note: 'Saved from the venue editor' })
+      } else {
+        const created = await createCreation({ kind: 'environment', title: creationTitle, data, visibility: 'private', venue_id: venueId })
+        savedId = created.creation_id
+        setEditingCreationId(savedId)
+        setCreations(prev => [created, ...prev])
+      }
+      await loadVenueLayout(venueId)
+      setVenueEditing(false)
+      setVenueReload(value => value + 1)
+      toast('Venue layout saved')
+      return
+    }
     if (editingCreationId) {
       const updated = await updateCreation(editingCreationId, {
         title: creationTitle, data, note: 'Saved from the ORVYNE world editor',
@@ -153,6 +224,10 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
     setEditingCreationId(creation.creation_id)
     setCreationTitle(creation.title)
     setCreationKind(creation.kind)
+    if (creation.venue_id) {
+      setVenueId(creation.venue_id)
+      setVenueEditing(true)
+    }
     setTab('editor')
   })
 
@@ -309,10 +384,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
                           <button
                             type="button"
                             className="ory-btn"
-                            onClick={() => {
-                              setVenueId(destination.id)
-                              void visit(destination.id, destination.category)
-                            }}
+                            onClick={() => void enterVenue(destination.id, destination.category)}
                           >
                             Enter 3D venue
                           </button>
@@ -370,11 +442,30 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
                 </button>
               ))}
             </div>
+            {venueId && venueEditing && (
+              <div className="ory-studio-banner" role="status">
+                Editing venue: {getVenueBlueprint(venueId)?.name}
+                <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setVenueEditing(false)}>Back to venue</button>
+              </div>
+            )}
+            <div className="ory-studio-row">
+              <button type="button" className={`ory-btn ory-btn--ghost${marqueeMode ? ' active' : ''}`} aria-pressed={marqueeMode} onClick={() => setMarqueeMode(value => !value)}>
+                Marquee select
+              </button>
+              <span className="ory-studio-muted">Shift-drag also marquee-selects. Right-drag pans, left-drag orbits.</span>
+            </div>
             <EditorViewport
               state={editor}
               gizmo={gizmo}
+              venue={venueId && venueEditing ? getVenueBlueprint(venueId) : undefined}
+              marqueeMode={marqueeMode}
               onSelect={(id, additive) => setEditor(current => selectObject(current, id, additive))}
               onTransform={transforms => setEditor(current => applyObjectTransforms(current, transforms))}
+              onMarqueeSelect={(ids, additive) => setEditor(current => ({
+                ...current,
+                selection: additive ? [...new Set([...current.selection, ...ids])] : ids,
+              }))}
+              onClearSelection={() => setEditor(current => ({ ...current, selection: [] }))}
             />
             <div className="ory-studio-row">
               <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setEditor(undo(editor))} disabled={!editor.past.length}>Undo</button>
@@ -613,7 +704,15 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
         </section>
       )}
 
-      {venueId && <VenueExplorer destinationId={venueId} onExit={() => setVenueId(null)} />}
+      {venueId && !venueEditing && (
+        <VenueExplorer
+          key={`${venueId}:${venueReload}`}
+          destinationId={venueId}
+          customObjects={venueCustomObjects}
+          onEdit={() => void editVenue()}
+          onExit={() => setVenueId(null)}
+        />
+      )}
     </div>
   )
 }

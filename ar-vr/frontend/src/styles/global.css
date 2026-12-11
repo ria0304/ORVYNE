@@ -2284,10 +2284,50 @@ textarea.ory-input:focus {
   background: var(--ory-glass);
 }
 
+.ory-editor-viewport-wrap {
+  position: relative;
+  display: grid;
+}
+.ory-editor-marquee {
+  display: none;
+  position: absolute;
+  z-index: 3;
+  border: 1px solid var(--ory-gold, #d8b98a);
+  background: rgba(216, 185, 138, 0.14);
+  pointer-events: none;
+}
+.ory-editor-perf {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  z-index: 3;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  border: 1px solid var(--ory-line);
+  color: var(--ory-muted);
+  font-size: var(--ory-text-xs);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ory-studio-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--ory-gold);
+  border-radius: var(--ory-radius-md);
+  background: rgba(216, 185, 138, 0.1);
+  font-size: var(--ory-text-sm);
+}
+
 @media (max-width: 900px) {
   .ory-studio-editor { grid-template-columns: 1fr; }
   .ory-studio-progress { justify-items: start; }
   .ory-editor-viewport { height: 300px; }
+  .ory-venue { padding: var(--ory-space-3); }
+  .ory-venue-controls button { width: 52px; height: 52px; }
 }
 
 /* ============================================================

@@ -40,9 +40,12 @@ describe('gamepad input', () => {
 
 describe('gamepad camera pose', () => {
   it('pans the camera and target together', () => {
-    const pose = applyGamepadToCamera({ position: [0, 5, 10], target: [0, 0, 0] }, { forward: 4, strafe: 0, yaw: 0, pitch: 0, zoom: 0 }, 0.5)
-    expect(pose.position).toEqual([0, 5, 8])
-    expect(pose.target).toEqual([0, 0, -2])
+    const pose = applyGamepadToCamera({ position: [0, 5, 10], target: [0, 0, 0] }, { forward: 4, strafe: 0, yaw: 0, pitch: 0, zoom: 0 }, 0.1)
+    expect(pose.position[2]).toBeCloseTo(9.6, 5)
+    expect(pose.target[2]).toBeCloseTo(-0.4, 5)
+    // Long frames are clamped so a stalled tab cannot teleport the camera.
+    const clamped = applyGamepadToCamera({ position: [0, 5, 10], target: [0, 0, 0] }, { forward: 4, strafe: 0, yaw: 0, pitch: 0, zoom: 0 }, 1)
+    expect(clamped.target[2]).toBeCloseTo(-0.4, 5)
   })
 
   it('orbits without changing the distance to the target', () => {

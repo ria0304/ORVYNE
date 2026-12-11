@@ -167,7 +167,9 @@ async function placeFurnitureType(page: Page, type: string) {
     await expect.poll(async () => {
       const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
       if ((await slots.count()) === 0) return 'consumed'
-      return await slots.first().getAttribute('title')
+      const titles = await slots.evaluateAll(nodes => nodes.map(node => node.getAttribute('title')))
+      console.log('HOTBAR POLL', JSON.stringify({ before: hotbarBefore, titles }))
+      return titles[0] ?? 'consumed'
     }).not.toBe(hotbarBefore)
   }
 

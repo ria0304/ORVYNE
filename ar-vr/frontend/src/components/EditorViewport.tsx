@@ -5,13 +5,20 @@
  * grid, selection outlines and translate/rotate/scale gizmos. Picking writes
  * back through `onSelect`; a finished gizmo drag is committed once through
  * `onTransform` so the editor core owns undo/redo and the document format.
+ *
+ * When a venue blueprint is supplied the venue architecture is rendered as
+ * non-selectable context, so the same viewport edits a venue overlay and the
+ * Studio scene. Rendering is instrumented with real frame-time and renderer
+ * counters, and gamepad/touch camera input is supported.
  */
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
-import { createAssetMesh } from '../lib/venues3d'
+import { createAssetMesh, buildVenueScene, type VenueBlueprint, type VenueBuild } from '../lib/venues3d'
 import { disposeObject } from '../lib/scene'
+import { applyGamepadToCamera, gamepadCameraDelta, readGamepad } from '../lib/input'
+import { countersFromInfo, formatStats, PerformanceMonitor, type FrameStats } from '../lib/performance'
 import type { EditorState, ObjectTransform } from '../lib/editor'
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
@@ -21,6 +28,13 @@ export interface EditorViewportProps {
   gizmo: GizmoMode
   onSelect(id: string, additive: boolean): void
   onTransform(transforms: Record<string, ObjectTransform>): void
+  /** Replace the whole selection from a marquee rectangle. */
+  onMarqueeSelect?(ids: string[], additive: boolean): void
+  onClearSelection?(): void
+  /** Render a venue interior as non-selectable editing context. */
+  venue?: VenueBlueprint
+  /** Keep marquee mode active for touch users (Shift also works with a mouse). */
+  marqueeMode?: boolean
   className?: string
 }
 
@@ -34,22 +48,28 @@ interface Engine {
   meshes: Map<string, THREE.Object3D>
   outlines: Map<string, THREE.BoxHelper>
   frame: number
+  venueBuild: VenueBuild | null
 }
 
 const SELECTION_COLOR = 0xffd166
 
-export function EditorViewport({ state, gizmo, onSelect, onTransform, className }: EditorViewportProps) {
+export function EditorViewport({ state, gizmo, onSelect, onTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, className }: EditorViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
+  const marqueeRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<Engine | null>(null)
   const stateRef = useRef(state)
-  const callbacksRef = useRef({ onSelect, onTransform })
+  const callbacksRef = useRef({ onSelect, onTransform, onMarqueeSelect, onClearSelection })
+  const marqueeModeRef = useRef(Boolean(marqueeMode))
   const dragStartRef = useRef<Map<string, ObjectTransform> | null>(null)
+  const [stats, setStats] = useState<FrameStats | null>(null)
   stateRef.current = state
-  callbacksRef.current = { onSelect, onTransform }
+  callbacksRef.current = { onSelect, onTransform, onMarqueeSelect, onClearSelection }
+  marqueeModeRef.current = Boolean(marqueeMode)
 
   useEffect(() => {
     const mount = mountRef.current
     if (!mount) return
+    let alive = true
     const scene = new THREE.Scene()
     scene.background = new THREE.Color(0x11121a)
     scene.fog = new THREE.Fog(0x11121a, 22, 55)
@@ -97,14 +117,23 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
     grid.position.y = 0.002
     scene.add(grid)
 
+    let venueBuild: VenueBuild | null = null
+    if (venue) {
+      venueBuild = buildVenueScene(venue)
+      scene.add(venueBuild.group)
+      ground.visible = false
+      grid.position.y = 0.012
+    }
+
     const gizmoControl = new TransformControls(camera, renderer.domElement)
     gizmoControl.setSize(0.9)
     scene.add(gizmoControl.getHelper())
 
-    const engine: Engine = { scene, camera, renderer, controls, gizmo: gizmoControl, grid, meshes: new Map(), outlines: new Map(), frame: 0 }
+    const engine: Engine = { scene, camera, renderer, controls, gizmo: gizmoControl, grid, meshes: new Map(), outlines: new Map(), frame: 0, venueBuild }
     engineRef.current = engine
 
     let pointerDown: { x: number; y: number } | null = null
+    let marquee: { x0: number; y0: number; x1: number; y1: number; additive: boolean } | null = null
     const raycaster = new THREE.Raycaster()
     const pointer = new THREE.Vector2()
 
@@ -119,10 +148,78 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
     }
 
     const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return
+      if (event.button !== 0 || gizmoControl.dragging) return
+      if (marqueeModeRef.current || event.shiftKey) {
+        event.stopPropagation()
+        event.preventDefault()
+        const rect = renderer.domElement.getBoundingClientRect()
+        marquee = {
+          x0: event.clientX - rect.left, y0: event.clientY - rect.top,
+          x1: event.clientX - rect.left, y1: event.clientY - rect.top,
+          additive: event.shiftKey,
+        }
+        controls.enabled = false
+        renderer.domElement.setPointerCapture(event.pointerId)
+        const overlay = marqueeRef.current
+        if (overlay) {
+          overlay.style.display = 'block'
+          overlay.style.left = `${marquee.x0}px`
+          overlay.style.top = `${marquee.y0}px`
+          overlay.style.width = '0px'
+          overlay.style.height = '0px'
+        }
+        return
+      }
       pointerDown = { x: event.clientX, y: event.clientY }
     }
+
+    const onPointerMove = (event: PointerEvent) => {
+      if (!marquee) return
+      const rect = renderer.domElement.getBoundingClientRect()
+      marquee.x1 = event.clientX - rect.left
+      marquee.y1 = event.clientY - rect.top
+      const overlay = marqueeRef.current
+      if (overlay) {
+        overlay.style.left = `${Math.min(marquee.x0, marquee.x1)}px`
+        overlay.style.top = `${Math.min(marquee.y0, marquee.y1)}px`
+        overlay.style.width = `${Math.abs(marquee.x1 - marquee.x0)}px`
+        overlay.style.height = `${Math.abs(marquee.y1 - marquee.y0)}px`
+      }
+    }
+
+    const finishMarquee = () => {
+      const region = marquee
+      marquee = null
+      controls.enabled = true
+      if (marqueeRef.current) marqueeRef.current.style.display = 'none'
+      if (!region) return
+      const rect = renderer.domElement.getBoundingClientRect()
+      const minX = Math.min(region.x0, region.x1), maxX = Math.max(region.x0, region.x1)
+      const minY = Math.min(region.y0, region.y1), maxY = Math.max(region.y0, region.y1)
+      if (maxX - minX < 4 && maxY - minY < 4) return
+      const selected: string[] = []
+      const point = new THREE.Vector3()
+      for (const [id, mesh] of engine.meshes) {
+        if (!mesh.visible) continue
+        mesh.getWorldPosition(point)
+        const projected = point.clone().project(camera)
+        if (projected.z < -1 || projected.z > 1) continue
+        const x = ((projected.x + 1) / 2) * rect.width
+        const y = ((-projected.y + 1) / 2) * rect.height
+        if (x >= minX && x <= maxX && y >= minY && y <= maxY) selected.push(id)
+      }
+      if (callbacksRef.current.onMarqueeSelect) callbacksRef.current.onMarqueeSelect(selected, region.additive)
+      else {
+        callbacksRef.current.onClearSelection?.()
+        for (const id of selected) callbacksRef.current.onSelect(id, true)
+      }
+    }
+
     const onPointerUp = (event: PointerEvent) => {
+      if (marquee) {
+        finishMarquee()
+        return
+      }
       if (!pointerDown || event.button !== 0 || gizmoControl.dragging) { pointerDown = null; return }
       const moved = Math.hypot(event.clientX - pointerDown.x, event.clientY - pointerDown.y)
       pointerDown = null
@@ -134,9 +231,12 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
       const [hit] = raycaster.intersectObjects(targets, true)
       const id = objectIdAt(hit?.object ?? null)
       if (id) callbacksRef.current.onSelect(id, event.shiftKey)
+      else callbacksRef.current.onClearSelection?.()
     }
-    renderer.domElement.addEventListener('pointerdown', onPointerDown)
+    renderer.domElement.addEventListener('pointerdown', onPointerDown, { capture: true })
+    renderer.domElement.addEventListener('pointermove', onPointerMove)
     renderer.domElement.addEventListener('pointerup', onPointerUp)
+    renderer.domElement.addEventListener('pointercancel', onPointerUp)
 
     gizmoControl.addEventListener('dragging-changed', (event: { value?: unknown }) => {
       controls.enabled = !event.value
@@ -216,18 +316,45 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
     const observer = new ResizeObserver(resize)
     observer.observe(mount)
 
+    const monitor = new PerformanceMonitor()
+    let last = performance.now()
+    let frames = 0
     const loop = () => {
       engine.frame = requestAnimationFrame(loop)
+      const now = performance.now()
+      const delta = Math.min(0.1, (now - last) / 1000)
+      last = now
+      monitor.frame(delta * 1000, countersFromInfo(renderer.info) ?? undefined)
+      frames += 1
+      if (frames % 45 === 0 && alive) setStats(monitor.stats())
+
+      const pads = typeof navigator !== 'undefined' && navigator.getGamepads ? Array.from(navigator.getGamepads()) : []
+      const padState = readGamepad(pads)
+      if (padState.connected && !gizmoControl.dragging) {
+        const intent = gamepadCameraDelta(padState, 4)
+        if (intent.forward || intent.strafe || intent.yaw || intent.pitch || intent.zoom) {
+          const pose = applyGamepadToCamera(
+            { position: camera.position.toArray() as [number, number, number], target: controls.target.toArray() as [number, number, number] },
+            intent,
+            delta,
+          )
+          camera.position.set(...pose.position)
+          controls.target.set(...pose.target)
+        }
+      }
       controls.update()
       renderer.render(scene, camera)
     }
     loop()
 
     return () => {
+      alive = false
       cancelAnimationFrame(engine.frame)
       observer.disconnect()
-      renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown, { capture: true })
+      renderer.domElement.removeEventListener('pointermove', onPointerMove)
       renderer.domElement.removeEventListener('pointerup', onPointerUp)
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp)
       gizmoControl.detach()
       gizmoControl.dispose()
       controls.dispose()
@@ -239,6 +366,7 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
         scene.remove(outline)
       }
       engine.outlines.clear()
+      venueBuild?.dispose()
       ground.geometry.dispose()
       ;(ground.material as THREE.Material).dispose()
       grid.geometry.dispose()
@@ -248,7 +376,7 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
       engineRef.current = null
     }
-  }, [])
+  }, [venue])
 
   useEffect(() => {
     const engine = engineRef.current
@@ -314,8 +442,19 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, className 
   }, [state.selection, state.objects, state.preview])
 
   useEffect(() => {
-    engineRef.current?.gizmo.setMode(gizmo)
-  }, [gizmo])
+    const engine = engineRef.current
+    if (!engine) return
+    engine.gizmo.setMode(gizmo)
+    engine.gizmo.setTranslationSnap(state.grid)
+    engine.gizmo.setRotationSnap(THREE.MathUtils.degToRad(15))
+    engine.gizmo.setScaleSnap(0.1)
+  }, [gizmo, state.grid])
 
-  return <div ref={mountRef} className={`ory-editor-viewport${className ? ` ${className}` : ''}`} role="application" aria-label="3D scene viewport" data-testid="editor-viewport" />
+  return (
+    <div className={`ory-editor-viewport-wrap${className ? ` ${className}` : ''}`}>
+      <div ref={mountRef} className="ory-editor-viewport" role="application" aria-label="3D scene viewport" data-testid="editor-viewport" />
+      <div ref={marqueeRef} className="ory-editor-marquee" aria-hidden />
+      {stats && <div className="ory-editor-perf" role="status" aria-label="Editor performance">{formatStats(stats)}</div>}
+    </div>
+  )
 }

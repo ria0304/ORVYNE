@@ -18,6 +18,8 @@ import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '.
 import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../lib/input'
 import { createLuna, type LunaAppearance } from '../lib/luna'
 import { createAvatar } from '../lib/avatar'
+import { advanceStory, listStories, type StoryProgress } from '../lib/studio'
+import { storyTargetMatchesInteraction, storyTargetMatchesVenue } from '../lib/storyLandmarks'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -213,6 +215,26 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
 
     onVisitRef.current?.()
 
+    // In-world story landmarks. The gateway validates that the reported
+    // objective is the player's current one; the client only reports what the
+    // player actually did in this venue.
+    let activeStories: StoryProgress[] = []
+    const refreshStories = () => listStories()
+      .then(result => { activeStories = result.stories.filter(story => story.status === 'active' && story.current_objective) })
+      .catch(() => undefined)
+    void refreshStories().then(() => {
+      for (const story of activeStories) {
+        const objective = story.current_objective
+        if (objective?.activity !== 'explore' || !storyTargetMatchesVenue(objective.target, destinationId)) continue
+        void advanceStory(story.story_id, objective.objective_id, { source: 'venue-entry', venue_id: destinationId })
+          .then(progress => {
+            setMessage(`Story objective complete: ${objective.label}`)
+            activeStories = activeStories.map(entry => entry.story_id === story.story_id ? progress : entry)
+          })
+          .catch(() => undefined)
+      }
+    })
+
     let interactCooldown = false
     const nearest = { current: null as VenueInteractiveHandle | null }
     const interact = () => {
@@ -233,6 +255,16 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
         .then(result => {
           applyHandle(handle, result.state)
           setMessage(`${handle.label}: ${handle.action}`)
+          for (const story of activeStories) {
+            const objective = story.current_objective
+            if (objective?.activity !== 'interact' || !storyTargetMatchesInteraction(objective.target, handle.key, handle.label)) continue
+            void advanceStory(story.story_id, objective.objective_id, { source: 'venue-interaction', venue_id: destinationId, object: handle.key })
+              .then(progress => {
+                setMessage(`Story objective complete: ${objective.label}`)
+                activeStories = activeStories.map(entry => entry.story_id === story.story_id ? progress : entry)
+              })
+              .catch(() => undefined)
+          }
         })
         .catch(reason => setMessage(reason instanceof Error ? reason.message : 'The object did not respond'))
         .finally(() => { window.setTimeout(() => { interactCooldown = false }, 350) })

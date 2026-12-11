@@ -149,6 +149,10 @@ preserved; see `ORVYNE_DEPENDENCY_READINESS.md`.
 - Remote Luna/pet companion state is sanitised by the gateway and synchronised into remote avatar
   entries in the main world. A dedicated two-user browser test for companion visibility has not
   been executed.
-- Story objectives have no in-world landmark triggers yet.
+- Story landmarks fire inside 3D venues for `explore` objectives (on entering a matching
+  destination) and `interact` objectives (on using a matching object); the gateway remains the
+  authority on the current objective. Scripted chapter events beyond these triggers are unchanged.
+- Touch joystick and gamepad input exist in the main world; controller navigation of the editor UI
+  is still partial.
 - VELARIS classifiers, CatVTON and photorealistic avatar reconstruction remain blocked on external
   model assets.

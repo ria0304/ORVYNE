@@ -58,12 +58,16 @@ There is no longer a Starlette WebSocket deadlock to exclude: `test_presence.py`
 - Remote Luna/pet companion state is sanitised by the gateway and synchronised into remote avatar
   entries in the main world; a dedicated browser test for two users seeing each other's companions
   has not been run.
-- Story objectives have no in-world landmark triggers.
+- Story landmarks now fire inside 3D venues: entering a matching destination advances `explore`
+  objectives and using a matching interactive advances `interact` objectives, with the gateway
+  still validating that it is the player's current objective. Chapter scripting beyond that is
+  unchanged.
 - Redis presence transport is unverified without a broker; the database outbox is the verified one.
 - VELARIS classifiers, CatVTON and avatar reconstruction remain blocked on external model assets;
   see `ORVYNE_DEPENDENCY_READINESS.md`.
-- Touch gestures exist for the venue explorer; full touch/controller support across the main world
-  is still incomplete.
+- Touch (on-screen joystick) and gamepad are supported in the main world through
+  `usePlayerControls`, and the venue explorer adds full first-person gamepad intent. Controller
+  navigation of the editor UI remains partial.
 
 ---
 

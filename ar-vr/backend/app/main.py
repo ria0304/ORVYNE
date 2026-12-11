@@ -1912,7 +1912,7 @@ def social_report_user(
 
 
 @app.get("/api/moderation/reports", tags=["moderation"], summary="List moderation reports (admin)")
-def moderation_list_reports(status: Optional[str] = None, limit: int = Query(default=50, ge=1, le=200), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def moderation_list_reports(status: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     _require_admin(auth_user_id)
     db = database.get_db_session()
     try:

@@ -47,6 +47,7 @@ import { CreationsPanel } from '../components/CreationsPanel'
 import { GalleryPanel } from '../components/GalleryPanel'
 import { PetsPanel } from '../components/PetsPanel'
 import { MemoriesPanel } from '../components/MemoriesPanel'
+import { WorldObjectsPanel } from '../components/WorldObjectsPanel'
 import { AgentsPanel } from '../components/AgentsPanel'
 import { CommunitiesPanel } from '../components/CommunitiesPanel'
 import { CareersPanel } from '../components/CareersPanel'
@@ -3224,7 +3225,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     color: 'var(--ory-ivory)', cursor: 'pointer', backdropFilter: 'blur(10px)',
   })
   // HUD panels render in walk mode only; opening one from orbit switches modes so the click never dead-ends.
-  const openHudPanel = (name: 'world' | 'creations' | 'gallery') => {
+  const openHudPanel = (name: 'world' | 'creations' | 'gallery' | 'objects') => {
     if (mode !== 'walk') setMode('walk')
     hud.togglePanel(name)
   }
@@ -3296,6 +3297,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         </button>
         <button style={chip(false)} onClick={() => openHudPanel('gallery')} aria-label="Open saved gallery">
           Gallery (G)
+        </button>
+        <button style={chip(false)} onClick={() => openHudPanel('objects')} aria-label="Open interactive world objects">
+          Objects
         </button>
         <select
           value={weather}
@@ -3707,6 +3711,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 onClose={hud.closePanel}
               />
             )}
+            {hud.panel === 'objects' && <WorldObjectsPanel onClose={hud.closePanel} />}
             {hud.panel === 'communities' && <CommunitiesPanel onClose={hud.closePanel} />}
             {hud.panel === 'careers' && <CareersPanel onClose={hud.closePanel} />}
             {hud.isPaused && (

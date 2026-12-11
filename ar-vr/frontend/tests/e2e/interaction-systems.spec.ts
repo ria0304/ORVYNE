@@ -144,7 +144,10 @@ async function placeFurnitureType(page: Page, type: string) {
   // Wait until the inventory has actually closed: the next key is ignored while
   // the HUD still considers a panel open.
   await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
+  const before = await count(page).innerText()
   await page.keyboard.press('KeyF')
+  // Prove the item was really placed before any test relies on it being nearby.
+  await expect(count(page)).not.toHaveText(before)
 }
 
 async function openWardrobeStation(page: Page) {

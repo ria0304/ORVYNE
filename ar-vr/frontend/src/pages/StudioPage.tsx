@@ -14,7 +14,7 @@ import {
   addAlbumItem, advanceStory, buyListing, createAlbum, createCreation, deleteAlbum,
   deleteCreation, getAiCapabilities, getAlbum, getCreation, generateAiExperience, listAlbums,
   listCreations, listDestinationVisits, listStories, listStoryAchievements, publishListing,
-  reviewListing, searchMarketplace, startStory, unwishlistListing, updateCreation,
+  reportListing, reviewListing, searchMarketplace, startStory, unwishlistListing, updateCreation,
   visitDestination, wishlistListing, type AiCapabilities, type Album, type CreationSummary,
   type Listing, type StoryProgress,
 } from '../lib/studio'
@@ -472,6 +472,10 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
                 </button>
                 <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void wish(listing)}>{listing.wishlisted ? 'Unwishlist' : 'Wishlist'}</button>
                 {listing.purchased && <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void review(listing.listing_id)}>Review</button>}
+                <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void run(async () => {
+                  await reportListing(listing.listing_id, 'inappropriate', 'Reported from the Studio')
+                  toast('Report sent to moderation')
+                })}>Report</button>
               </div>
             </article>
           ))}

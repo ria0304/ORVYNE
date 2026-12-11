@@ -10,7 +10,7 @@ import type { StationKind } from '../lib/furniture'
 export { HOTBAR_SIZE, STORAGE_SIZE }
 export type { InventoryItem, InventorySlot }
 
-export type WorldPanel = 'inventory' | 'luna' | 'world' | 'creations' | 'gallery' | 'wheel' | 'social' | 'pets' | 'memories' | 'agents' | 'communities' | 'careers' | null
+export type WorldPanel = 'inventory' | 'luna' | 'world' | 'creations' | 'gallery' | 'wheel' | 'social' | 'pets' | 'memories' | 'agents' | 'communities' | 'careers' | 'objects' | null
 
 export type GraphicsQuality = 'high' | 'balanced' | 'low'
 

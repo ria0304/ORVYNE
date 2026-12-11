@@ -125,7 +125,7 @@ export const visitDestination = (destinationId: string, category = 'recreational
 export const listInteractiveObjects = (locationId?: string) =>
   api<{ objects: InteractiveObjectState[] }>(`/api/world/objects${locationId ? `?location_id=${encodeURIComponent(locationId)}` : ''}`)
 export const interactWithObject = (objectKey: string, kind: string, action: string, locationId = 'home', payload: Record<string, unknown> = {}) =>
-  api<InteractiveObjectState & { action: string; wallet?: unknown }>('/api/world/objects/interact', {
+  api<InteractiveObjectState & { action: string; wallet?: unknown; note?: string }>('/api/world/objects/interact', {
     method: 'POST',
     body: JSON.stringify({ object_key: objectKey, kind, action, location_id: locationId, payload }),
   })
@@ -176,6 +176,10 @@ export const wishlistListing = (listingId: string) =>
   api<{ wishlisted: boolean }>(`/api/marketplace/listings/${encodeURIComponent(listingId)}/wishlist`, { method: 'POST' })
 export const unwishlistListing = (listingId: string) =>
   api<{ wishlisted: boolean }>(`/api/marketplace/listings/${encodeURIComponent(listingId)}/wishlist`, { method: 'DELETE' })
+export const reportListing = (listingId: string, category = 'inappropriate', reason = '') =>
+  api<{ report_id: string; status: string }>(`/api/marketplace/listings/${encodeURIComponent(listingId)}/report`, {
+    method: 'POST', body: JSON.stringify({ category, reason }),
+  })
 export const listWishlist = () => api<{ listings: Listing[] }>('/api/marketplace/wishlist')
 export const listOwned = () => api<{ owned: Array<{ purchase_id: string; listing_id: string; creation_id: string; price_credits: number }> }>('/api/marketplace/owned')
 

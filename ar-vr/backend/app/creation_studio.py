@@ -665,6 +665,13 @@ def search_listings(
     offset: int = 0,
 ) -> Dict[str, Any]:
     q = db.query(database.MarketplaceListings).filter_by(status="active")
+    blocked = {
+        row.blocked_id for row in db.query(database.UserBlock.blocked_id).filter_by(blocker_id=user_id).all()
+    } | {
+        row.blocker_id for row in db.query(database.UserBlock.blocker_id).filter_by(blocked_id=user_id).all()
+    }
+    if blocked:
+        q = q.filter(~database.MarketplaceListings.seller_id.in_(blocked))
     if category:
         if category not in MARKETPLACE_CATEGORIES:
             raise StudioError(422, f"Unsupported marketplace category: {category}")
@@ -687,9 +694,8 @@ def search_listings(
     else:
         q = q.order_by(database.MarketplaceListings.created_at.desc())
     rows = q.offset(max(0, offset)).limit(max(1, min(50, limit))).all()
-    visible = [row for row in rows if not _blocked_between(db, user_id, row.seller_id)]
     return {
-        "listings": [_listing_payload(db, row, user_id) for row in visible],
+        "listings": [_listing_payload(db, row, user_id) for row in rows],
         "total": total,
         "categories": MARKETPLACE_CATEGORIES,
     }

@@ -207,3 +207,70 @@ def test_non_buyer_cannot_review(isolated_client):
         json={"rating": 4},
     )
     assert response.status_code == 403
+
+
+def _approved_listing(client, seller, admin, creation_id, price=25):
+    listing = client.post(
+        "/api/marketplace/listings",
+        headers=seller,
+        json={"creation_id": creation_id, "category": "artwork", "price_credits": price},
+    )
+    listing_id = listing.json()["listing_id"]
+    approved = client.post(
+        f"/api/marketplace/listings/{listing_id}/moderate",
+        headers=admin,
+        json={"decision": "approve"},
+    )
+    assert approved.status_code == 200, approved.text
+    return listing_id
+
+
+def test_listing_report_enters_the_existing_moderation_queue(isolated_client, monkeypatch):
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "market-admin")
+    seller = auth_headers("creator-a")
+    buyer = auth_headers("creator-b")
+    admin = auth_headers("market-admin")
+    creation = create(isolated_client, seller)
+    listing_id = _approved_listing(isolated_client, seller, admin, creation["creation_id"])
+
+    report = isolated_client.post(
+        f"/api/marketplace/listings/{listing_id}/report",
+        headers=buyer,
+        json={"category": "copyright", "reason": "This copies my design"},
+    )
+    assert report.status_code == 200, report.text
+    report_id = report.json()["report_id"]
+
+    db = database.get_db_session()
+    try:
+        row = db.query(database.UserReport).filter_by(report_id=report_id).one()
+        assert row.target_user_id == "creator-a"
+        assert row.context["target_type"] == "marketplace_listing"
+        assert row.context["target_id"] == listing_id
+    finally:
+        db.close()
+
+    queue = isolated_client.get("/api/moderation/reports?status=open", headers=admin)
+    assert queue.status_code == 200
+    assert any(item["report_id"] == report_id for item in queue.json()["reports"])
+
+
+def test_blocked_creator_is_hidden_and_cannot_be_bought(isolated_client, monkeypatch):
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "market-admin")
+    seller = auth_headers("creator-a")
+    buyer = auth_headers("creator-b")
+    admin = auth_headers("market-admin")
+    creation = create(isolated_client, seller)
+    listing_id = _approved_listing(isolated_client, seller, admin, creation["creation_id"])
+
+    db = database.get_db_session()
+    try:
+        db.add(database.UserBlock(blocker_id="creator-b", blocked_id="creator-a"))
+        db.commit()
+    finally:
+        db.close()
+
+    search = isolated_client.get("/api/marketplace/listings", headers=buyer).json()
+    assert search["total"] == 0
+    assert isolated_client.get(f"/api/marketplace/listings/{listing_id}", headers=buyer).status_code == 404
+    assert isolated_client.post(f"/api/marketplace/listings/{listing_id}/purchase", headers=buyer).status_code == 403

@@ -20,7 +20,7 @@ import time
 import uuid
 import jwt  # PyJWT for token validation
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Generator
+from typing import Any, Dict, Generator, Optional
 from urllib.parse import quote, urlparse
 import httpx
 from httpx import AsyncClient

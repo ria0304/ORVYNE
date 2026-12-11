@@ -55,6 +55,27 @@ engine = create_engine(
     **_engine_kwargs,
 )
 
+if DATABASE_URL.startswith("sqlite"):
+    from sqlalchemy import event
+
+    @event.listens_for(engine, "connect")
+    def _sqlite_pragmas(dbapi_connection, connection_record):  # noqa: ANN001
+        """WAL lets readers proceed while one writer commits.
+
+        The coordination database is shared by the gateway, the presence
+        bridge and (in development) several gateway processes. In the default
+        rollback journal mode a single writer blocks every reader up to the
+        busy timeout; WAL removes that read/write contention. Unsupported
+        targets (e.g. in-memory databases) just report their own mode.
+        """
+        cursor = dbapi_connection.cursor()
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            cursor.execute("PRAGMA synchronous=NORMAL")
+            cursor.execute("PRAGMA busy_timeout=30000")
+        finally:
+            cursor.close()
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
 logger = logging.getLogger(__name__)
 

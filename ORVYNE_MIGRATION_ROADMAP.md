@@ -29,8 +29,9 @@ Implemented now:
 - `ar-vr/frontend/src/world/destinationSession.ts` - lifecycle state machine with safe failure/unload.
 - `ar-vr/frontend/src/world/activityBridge.ts` - declarative activity → progression mapping.
 - `ar-vr/frontend/src/world/worldRuntime.ts` - orchestrator (enter/exit/dispatch/subscribe) built on the above.
-- `ar-vr/backend/app/world_sessions.py` - server-side destination session + journey progress with additive persistence.
-- Unit tests for each, plus gateway tests.
+- `ar-vr/frontend/src/world/worldGateway.ts` - the runtime's `WorldServicePort` implemented over the gateway API (interactions, destination sessions, progression, journey/session reads).
+- `ar-vr/backend/app/world_sessions.py` - server-side destination session + journey progress with additive persistence, exposed at `/api/world/sessions/*` and `/api/world/journey*`.
+- Unit tests for each (`src/world/*.test.ts`, `tests/test_world_sessions.py`).
 
 Remaining in Stage 3 (next increments):
 - Wire `worldRuntime` into `BatissePage` behind a flag (canvas/renderer ownership stays in the page).

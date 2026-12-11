@@ -15,22 +15,24 @@
 | 7 | Persistent state is clearly owned | PASS | `ORVYNE_DATA_AND_PERSISTENCE_ARCHITECTURE.md` ownership matrix |
 | 8 | Multiplayer synchronization has defined authority | PASS | `ORVYNE_MULTIPLAYER_ARCHITECTURE.md`; existing presence verified |
 | 9 | Luna integrates with world context | PARTIAL | Context port designed; runtime context not wired |
-| 10 | Activities can generate meaningful progression | PASS (core) | `activityBridge` + `world_sessions` journey progress implemented + tested |
+| 10 | Activities can generate meaningful progression | PASS (core) | `activityBridge` (8 categories) + `world_sessions` journey progress + `worldGateway` implemented + tested; UI wiring remains a Stage 3 increment |
 | 11 | Existing independent services remain reliable | PASS | Baseline suite 562 passed, 9 skipped; no downstream code changed |
 | 12 | Architecture can grow without tight coupling | PASS | Registry/declarative patterns; new destination or activity needs data, not gateway edits |
 | 13 | Migration does not destroy working functionality | PASS | Additive only; full regression re-run |
 
 ## B. Technical acceptance checks
 
-| Check | Command | Required |
-|---|---|---|
-| Gateway suite | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` | all pass (baseline 562 passed, 9 skipped + new tests) |
-| Frontend unit | `cd ar-vr/frontend && npm test` | all pass |
-| TypeScript | `npm run typecheck` | 0 errors |
-| Build | `npm run build` | success |
-| Runtime modules | `npx vitest run src/world` | all pass |
-| Journey persistence | `tests/test_world_sessions.py` | all pass |
-| No destructive migration | schema diff review | only new tables/columns |
+| Check | Command | Required | Result (2026-12-11) |
+|---|---|---|---|
+| Gateway suite | `cd ar-vr && PYTHONPATH=backend python3 -m pytest -q` | all pass | **569 passed, 9 skipped** (92 s) |
+| Frontend unit | `cd ar-vr/frontend && npx vitest run src --testTimeout=30000` | all pass | **486 passed in 67 files** |
+| TypeScript | `npm run typecheck` | 0 errors | **0 errors** |
+| Build | `npm run build` | success | **built** (pre-existing chunk-size warning) |
+| Runtime modules | `npx vitest run src/world` | all pass | **38 passed in 6 files** |
+| Journey persistence | `tests/test_world_sessions.py` | all pass | **7 passed** |
+| No destructive migration | schema diff review | only new tables/columns | **2 new tables** (`world_destination_sessions`, `world_journey_progress`); no existing table altered |
+
+Note on the default frontend timeout: three CPU-heavy pathfinding tests (`district.test.ts`, `worldNavigation.test.ts`) exceed vitest's 5 s per-test default on this machine under load. They pass with `--testTimeout=30000` and are unrelated to the world-runtime changes (they fail identically when run alone). This matches the pre-existing note in `ORVYNE_ACCEPTANCE_REPORT.md`.
 
 ## C. User journey acceptance (PART 8 of the brief)
 

@@ -20,9 +20,11 @@ import { normalizeAvatarModel } from './lib/avatarModel'
 // three.js is heavy; load it only when the BATISSE route is opened.
 const BatissePage = lazy(() => import('./pages/BatissePage').then(m => ({ default: m.BatissePage })))
 const AvatarStudio = lazy(() => import('./pages/AvatarStudio').then(m => ({ default: m.AvatarStudio })))
+const StudioPage = lazy(() => import('./pages/StudioPage').then(m => ({ default: m.StudioPage })))
 
 const navItems = [
   { to: '/', label: 'World', icon: '◈' },
+  { to: '/studio', label: 'Studio', icon: '⌘' },
   { to: '/avatar', label: 'Avatar', icon: '☉' },
   { to: '/wardrobe', label: 'WYA', icon: '⌘' },
   { to: '/tryon', label: 'TryOn', icon: '✦' },
@@ -289,6 +291,7 @@ function Shell() {
                 />
               }
             />
+            <Route path="/studio" element={<StudioPage toast={toast} />} />
             <Route path="/wardrobe" element={<WyaPage toast={toast} />} />
             <Route
               path="/tryon"

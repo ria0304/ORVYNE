@@ -466,7 +466,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
               <p className="ory-studio-muted">{listing.category} · {listing.price_credits} ORV · {listing.rating ?? 'no rating'} ({listing.review_count})</p>
               <p>{listing.description || 'Creator listing'}</p>
               <div className="ory-studio-row">
-                <button type="button" className="ory-btn" disabled={listing.purchased || listing.seller_id === listing.seller_id && listing.purchased} onClick={() => void buy(listing.listing_id)}>
+                <button type="button" className="ory-btn" disabled={listing.purchased} onClick={() => void buy(listing.listing_id)}>
                   {listing.purchased ? 'Owned' : `Buy · ${listing.price_credits} ORV`}
                 </button>
                 <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void wish(listing)}>{listing.wishlisted ? 'Unwishlist' : 'Wishlist'}</button>

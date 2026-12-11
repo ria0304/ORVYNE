@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Generator
 from typing import Any
 
@@ -34,6 +35,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from .config import DATABASE_URL, DEBUG
@@ -1497,8 +1499,14 @@ def _apply_additive_migrations() -> None:
             if name in existing:
                 continue
             resolved = _column_definition(table, name, definition)
-            with engine.begin() as connection:
-                connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {resolved}"))
+            try:
+                with engine.begin() as connection:
+                    connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {resolved}"))
+            except OperationalError:
+                # Another gateway instance may have added it concurrently.
+                fresh = {column["name"] for column in inspect(engine).get_columns(table)}
+                if name not in fresh:
+                    raise
             inspector = inspect(engine)
             existing.add(name)
 
@@ -1601,7 +1609,17 @@ def init_db() -> None:
     with _schema_lock:
         if _schema_ready:
             return
-        Base.metadata.create_all(bind=engine)
+        # Several gateway processes may start at once against the same database.
+        # create_all is check-then-create, so a concurrent creator can win mid-run;
+        # retrying lets the loser observe the finished schema instead of crashing.
+        for attempt in range(5):
+            try:
+                Base.metadata.create_all(bind=engine)
+                break
+            except OperationalError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.2 * (attempt + 1))
         _apply_additive_migrations()
         _ensure_unique_indexes()
         _ensure_luna_confirmation_indexes()

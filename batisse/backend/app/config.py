@@ -11,6 +11,10 @@ PLAN_DIR = DATA_DIR / "plans"
 ASSET_DIR = DATA_DIR / "assets"
 DATABASE_URL = os.environ.get("PLAN2REALITY_DB", f"sqlite:///{DATA_DIR / 'plan2reality.db'}")
 MAX_UPLOAD_BYTES = int(os.environ.get("PLAN2REALITY_MAX_UPLOAD_MB", "25")) * 1024 * 1024
+ENVIRONMENT = os.environ.get("ORVYNE_ENV", "development").strip().lower()
+# Shared secret the ORVYNE gateway presents as X-Service-Token. Empty disables
+# enforcement for standalone frontend development; required outside development.
+SERVICE_AUTH_TOKEN = os.environ.get("SERVICE_AUTH_TOKEN", "").strip()
 ALLOWED_EXTENSIONS = {".jpg": "jpeg", ".jpeg": "jpeg", ".png": "png", ".pdf": "pdf"}
 CORS_ORIGINS = [
     o.strip()

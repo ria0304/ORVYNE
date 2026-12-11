@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config
 from .database import init_db
 from .errors import install_error_handlers
 from .routers import furniture, geometry, processing, projects, uploads
+from .service_auth import require_service_token
 
 
 @asynccontextmanager
@@ -54,7 +55,7 @@ def create_app() -> FastAPI:
         }
 
     for r in (projects.router, uploads.router, processing.router, geometry.router, furniture.router):
-        app.include_router(r, prefix="/api")
+        app.include_router(r, prefix="/api", dependencies=[Depends(require_service_token)])
     return app
 
 

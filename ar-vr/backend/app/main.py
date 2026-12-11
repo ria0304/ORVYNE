@@ -68,6 +68,7 @@ from . import creation_studio
 from . import experience_ai
 from . import story_service
 from . import world_objects
+from . import world_sessions
 from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
@@ -300,6 +301,7 @@ app.add_middleware(
 
 
 app.include_router(auth_router)
+app.include_router(world_sessions.router)
 
 
 def _json_safe(value: Any) -> Any:

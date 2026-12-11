@@ -1,0 +1,331 @@
+"""World runtime server state: destination sessions and journey progress.
+
+The client world runtime (``ar-vr/frontend/src/world``) decides what is on
+screen; this module is the server's authoritative record of the things that
+must survive a reload or a device change:
+
+- which destination a user entered (and how often), so the world can resume;
+- which journey stages are complete, so "Home -> Style -> Shop -> Discover ->
+  Drive -> Belong" is cross-device and auditable instead of browser-local.
+
+Both tables are additive additions to the coordination database; no existing
+table or endpoint changes. Stage completion is idempotent: a stage is recorded
+once, with the world event that completed it.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Dict, Iterable, Optional
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from . import database
+from .auth import get_current_user
+from .rate_limiter import limiter
+
+router = APIRouter(prefix="/api/world", tags=["world"])
+
+MAX_ID = 80
+MAX_SOURCE = 120
+
+# ── Journey model ─────────────────────────────────────────────────────────────
+# A stage is completed by something the user actually did in the world, never by
+# a timer or by clicking the tracker. Event kinds are world-runtime event kinds
+# (see activityBridge.ts) plus a few server-side kinds.
+JOURNEY_STAGES: tuple[dict[str, Any], ...] = (
+    {"id": "home", "label": "Home", "hint": "Walk around your home"},
+    {"id": "style", "label": "Style", "hint": "Open your wardrobe or a fitting room"},
+    {"id": "shop", "label": "Shop", "hint": "Step inside the Orvyne Galleria"},
+    {"id": "discover", "label": "Discover", "hint": "Visit VELARIS or another district venue"},
+    {"id": "drive", "label": "Drive", "hint": "Ride your cruiser"},
+    {"id": "belong", "label": "Belong", "hint": "Talk to someone in your neighbourhood"},
+)
+
+_STAGE_IDS = tuple(stage["id"] for stage in JOURNEY_STAGES)
+
+# Event kind -> journey stages it can complete.
+STAGE_FOR_EVENT: dict[str, tuple[str, ...]] = {
+    "destination.entered": ("home", "discover"),
+    "home.built": ("home",),
+    "room.discovered": ("home",),
+    "station.opened": ("style",),
+    "outfit.saved": ("style",),
+    "garment.tried": ("style",),
+    "mall.entered": ("shop",),
+    "jewellery.created": ("discover",),
+    "vehicle.ridden": ("drive",),
+    "presence.player_met": ("belong",),
+    "presence.activity_completed": ("belong",),
+    "npc.conversation": ("belong",),
+}
+
+# Events that only complete a stage in a specific destination context.
+_CONTEXT_RULES: dict[str, dict[str, Any]] = {
+    "destination.entered": {
+        "home": {"destinationKind": "home"},
+        "discover": {"destinationKinds": ("interior", "exterior"), "excludeDestinationId": "orvyne-galleria"},
+    },
+}
+
+
+def stage_ids() -> tuple[str, ...]:
+    return _STAGE_IDS
+
+
+def stages_for_event(event_kind: str, context: Optional[Dict[str, Any]] = None) -> list[str]:
+    """Which journey stages one world event completes, honouring context rules."""
+    candidates = list(STAGE_FOR_EVENT.get(event_kind, ()))
+    rules = _CONTEXT_RULES.get(event_kind)
+    if rules and context is not None:
+        kept: list[str] = []
+        for stage in candidates:
+            rule = rules.get(stage)
+            if rule is None:
+                kept.append(stage)
+                continue
+            kind = context.get("destinationKind")
+            if "destinationKind" in rule and kind != rule["destinationKind"]:
+                continue
+            if "destinationKinds" in rule and kind not in rule["destinationKinds"]:
+                continue
+            if "excludeDestinationId" in rule and context.get("destinationId") == rule["excludeDestinationId"]:
+                continue
+            kept.append(stage)
+        return kept
+    return candidates
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _clean(value: Any, limit: int) -> str:
+    if not isinstance(value, str):
+        return ""
+    return value.strip()[:limit]
+
+
+# ── Destination sessions ─────────────────────────────────────────────────────
+
+def record_entry(db: Session, user_id: str, destination_id: str) -> Dict[str, Any]:
+    destination = _clean(destination_id, MAX_ID)
+    if not destination:
+        raise ValueError("destination_id is required")
+    row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).first()
+    if row is None:
+        row = database.WorldDestinationSessions(
+            user_id=user_id, destination_id=destination, phase="active",
+            entered_count=1, last_phase="active", entered_at=_now(),
+        )
+        db.add(row)
+        try:
+            db.commit()
+        except IntegrityError:
+            # A concurrent request created the row first: update it instead.
+            db.rollback()
+            row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).one()
+            row.entered_count = int(row.entered_count or 0) + 1
+            row.phase = "active"
+            row.last_phase = "active"
+            db.commit()
+    else:
+        row.entered_count = int(row.entered_count or 0) + 1
+        row.phase = "active"
+        row.last_phase = "active"
+        db.commit()
+    return _session_payload(row)
+
+
+def record_exit(db: Session, user_id: str, destination_id: str, phase: str = "exited") -> Dict[str, Any]:
+    destination = _clean(destination_id, MAX_ID)
+    safe_phase = _clean(phase, 16) or "exited"
+    row = db.query(database.WorldDestinationSessions).filter_by(user_id=user_id, destination_id=destination).first()
+    if row is None:
+        raise ValueError("No active session for that destination")
+    row.phase = "idle"
+    row.last_phase = safe_phase
+    db.commit()
+    return _session_payload(row)
+
+
+def _session_payload(row: database.WorldDestinationSessions) -> Dict[str, Any]:
+    return {
+        "destination_id": row.destination_id,
+        "phase": row.phase,
+        "last_phase": row.last_phase,
+        "entered_count": int(row.entered_count or 0),
+        "entered_at": row.entered_at.isoformat() if row.entered_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def list_sessions(db: Session, user_id: str, limit: int = 50) -> list[Dict[str, Any]]:
+    rows = (
+        db.query(database.WorldDestinationSessions)
+        .filter_by(user_id=user_id)
+        .order_by(database.WorldDestinationSessions.updated_at.desc())
+        .limit(max(1, min(100, limit)))
+        .all()
+    )
+    return [_session_payload(row) for row in rows]
+
+
+def active_destination(db: Session, user_id: str) -> Optional[str]:
+    row = (
+        db.query(database.WorldDestinationSessions)
+        .filter_by(user_id=user_id, phase="active")
+        .order_by(database.WorldDestinationSessions.updated_at.desc())
+        .first()
+    )
+    return row.destination_id if row else None
+
+
+# ── Journey progress ─────────────────────────────────────────────────────────
+
+def advance_journey(db: Session, user_id: str, event_kind: str, source_event: str = "", context: Optional[Dict[str, Any]] = None, _retry: bool = True) -> list[str]:
+    """Record newly completed journey stages. Returns the stage ids completed now.
+
+    Idempotent under concurrency: a unique (user_id, stage) index means at most
+    one row per stage; a losing concurrent insert is retried against the winner.
+    """
+    wanted = stages_for_event(event_kind, context)
+    if not wanted:
+        return []
+    rows = db.query(database.WorldJourneyProgress).filter(
+        database.WorldJourneyProgress.user_id == user_id,
+        database.WorldJourneyProgress.stage.in_(wanted),
+    ).all()
+    existing = {row.stage: row for row in rows}
+    completed: list[str] = []
+    for stage in wanted:
+        row = existing.get(stage)
+        if row is not None and row.completed:
+            continue
+        if row is None:
+            db.add(database.WorldJourneyProgress(
+                user_id=user_id, stage=stage, completed=True,
+                completed_at=_now(), source_event=_clean(source_event, MAX_SOURCE),
+            ))
+        else:
+            row.completed = True
+            row.completed_at = _now()
+            row.source_event = _clean(source_event, MAX_SOURCE)
+        completed.append(stage)
+    if not completed:
+        return []
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        if _retry:
+            return advance_journey(db, user_id, event_kind, source_event, context, _retry=False)
+        return []
+    return completed
+
+
+def journey_payload(db: Session, user_id: str) -> Dict[str, Any]:
+    rows = db.query(database.WorldJourneyProgress).filter_by(user_id=user_id).all()
+    by_stage = {row.stage: row for row in rows}
+    stages = [
+        {
+            "id": stage["id"],
+            "label": stage["label"],
+            "hint": stage["hint"],
+            "completed": bool(by_stage.get(stage["id"]) and by_stage[stage["id"]].completed),
+            "completed_at": by_stage[stage["id"]].completed_at.isoformat() if by_stage.get(stage["id"]) and by_stage[stage["id"]].completed_at else None,
+        }
+        for stage in JOURNEY_STAGES
+    ]
+    done = sum(1 for stage in stages if stage["completed"])
+    next_stage = next((stage for stage in stages if not stage["completed"]), None)
+    return {
+        "stages": stages,
+        "done": done,
+        "total": len(stages),
+        "percent": round(100 * done / len(stages)) if stages else 0,
+        "next": next_stage,
+    }
+
+
+# ── API ──────────────────────────────────────────────────────────────────────
+
+class SessionEnterBody(BaseModel):
+    destination_id: str = Field(min_length=1, max_length=MAX_ID)
+    destination_kind: str = Field(default="interior", max_length=24)
+
+
+class SessionExitBody(BaseModel):
+    destination_id: str = Field(min_length=1, max_length=MAX_ID)
+    phase: str = Field(default="exited", max_length=16)
+
+
+class JourneyAdvanceBody(BaseModel):
+    event_kind: str = Field(min_length=1, max_length=80)
+    source_event: str = Field(default="", max_length=MAX_SOURCE)
+    destination_id: str = Field(default="", max_length=MAX_ID)
+    destination_kind: str = Field(default="", max_length=24)
+
+
+@router.post("/sessions/enter", summary="Record entering a world destination")
+@limiter.limit("240/minute")
+def session_enter(request: Request, response: Response, body: SessionEnterBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = record_entry(db, user_id, body.destination_id)
+        if body.destination_kind:
+            advance_journey(
+                db, user_id, "destination.entered", source_event="session_enter",
+                context={"destinationKind": body.destination_kind, "destinationId": body.destination_id},
+            )
+        return result
+    finally:
+        db.close()
+
+
+@router.post("/sessions/exit", summary="Record leaving a world destination")
+@limiter.limit("240/minute")
+def session_exit(request: Request, response: Response, body: SessionExitBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        try:
+            return record_exit(db, user_id, body.destination_id, body.phase)
+        except ValueError as error:
+            raise HTTPException(status_code=404, detail=str(error))
+    finally:
+        db.close()
+
+
+@router.get("/sessions", summary="My recent world destination sessions")
+def sessions_list(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"sessions": list_sessions(db, user_id), "active": active_destination(db, user_id)}
+    finally:
+        db.close()
+
+
+@router.get("/journey", summary="My journey progress (server-authoritative)")
+def journey_get(user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return journey_payload(db, user_id)
+    finally:
+        db.close()
+
+
+@router.post("/journey/advance", summary="Advance journey progress from a world event")
+@limiter.limit("240/minute")
+def journey_advance(request: Request, response: Response, body: JourneyAdvanceBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        completed = advance_journey(
+            db, user_id, body.event_kind, source_event=body.source_event,
+            context={"destinationId": body.destination_id, "destinationKind": body.destination_kind} if body.destination_id or body.destination_kind else None,
+        )
+        return {"completed": completed, "journey": journey_payload(db, user_id)}
+    finally:
+        db.close()

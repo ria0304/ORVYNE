@@ -1,0 +1,109 @@
+"""World runtime server state: destination sessions and journey progress."""
+
+from __future__ import annotations
+
+import pytest
+import sqlalchemy
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, database, world_sessions
+from app.main import app
+from auth_support import ensure_account
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = sqlalchemy.create_engine(
+        f"sqlite:///{tmp_path / 'world_sessions.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def auth_headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def test_stage_mapping_honours_context():
+    assert world_sessions.stages_for_event("vehicle.ridden") == ["drive"]
+    assert set(world_sessions.stages_for_event("destination.entered", {"destinationKind": "home"})) == {"home"}
+    assert world_sessions.stages_for_event("destination.entered", {"destinationKind": "interior", "destinationId": "orvyne-museum"}) == ["discover"]
+    assert world_sessions.stages_for_event("destination.entered", {"destinationKind": "interior", "destinationId": "orvyne-galleria"}) == []
+    assert world_sessions.stages_for_event("unknown.event") == []
+    assert world_sessions.stage_ids() == ("home", "style", "shop", "discover", "drive", "belong")
+
+
+def test_entering_and_exiting_a_destination(isolated_client):
+    headers = auth_headers("session-user")
+    entered = isolated_client.post("/api/world/sessions/enter", headers=headers, json={"destination_id": "orvyne-museum", "destination_kind": "interior"})
+    assert entered.status_code == 200, entered.text
+    assert entered.json()["entered_count"] == 1
+    assert entered.json()["phase"] == "active"
+
+    again = isolated_client.post("/api/world/sessions/enter", headers=headers, json={"destination_id": "orvyne-museum", "destination_kind": "interior"})
+    assert again.json()["entered_count"] == 2
+
+    listing = isolated_client.get("/api/world/sessions", headers=headers)
+    assert listing.status_code == 200
+    assert listing.json()["active"] == "orvyne-museum"
+    assert listing.json()["sessions"][0]["destination_id"] == "orvyne-museum"
+
+    exited = isolated_client.post("/api/world/sessions/exit", headers=headers, json={"destination_id": "orvyne-museum"})
+    assert exited.status_code == 200
+    assert exited.json()["phase"] == "idle"
+    assert isolated_client.get("/api/world/sessions", headers=headers).json()["active"] is None
+
+
+def test_exiting_an_unknown_session_is_404(isolated_client):
+    headers = auth_headers("session-user")
+    response = isolated_client.post("/api/world/sessions/exit", headers=headers, json={"destination_id": "nowhere"})
+    assert response.status_code == 404
+
+
+def test_journey_advances_once_per_stage(isolated_client):
+    headers = auth_headers("journey-user")
+    first = isolated_client.post("/api/world/journey/advance", headers=headers, json={"event_kind": "vehicle.ridden"})
+    assert first.status_code == 200, first.text
+    assert first.json()["completed"] == ["drive"]
+    assert first.json()["journey"]["done"] == 1
+
+    replay = isolated_client.post("/api/world/journey/advance", headers=headers, json={"event_kind": "vehicle.ridden"})
+    assert replay.json()["completed"] == []
+    assert replay.json()["journey"]["done"] == 1
+
+    payload = isolated_client.get("/api/world/journey", headers=headers).json()
+    assert payload["total"] == 6
+    assert payload["next"]["id"] == "home"
+    drive = next(stage for stage in payload["stages"] if stage["id"] == "drive")
+    assert drive["completed"] is True and drive["completed_at"]
+
+
+def test_entering_a_home_and_a_venue_completes_different_stages(isolated_client):
+    headers = auth_headers("journey-user")
+    isolated_client.post("/api/world/sessions/enter", headers=headers, json={"destination_id": "personal-home", "destination_kind": "home"})
+    isolated_client.post("/api/world/sessions/enter", headers=headers, json={"destination_id": "orvyne-museum", "destination_kind": "interior"})
+    payload = isolated_client.get("/api/world/journey", headers=headers).json()
+    completed = {stage["id"] for stage in payload["stages"] if stage["completed"]}
+    assert completed == {"home", "discover"}
+
+
+def test_journey_is_per_user(isolated_client):
+    isolated_client.post("/api/world/journey/advance", headers=auth_headers("alice"), json={"event_kind": "vehicle.ridden"})
+    bob = isolated_client.get("/api/world/journey", headers=auth_headers("bob")).json()
+    assert bob["done"] == 0
+
+
+def test_endpoints_require_authentication(isolated_client):
+    assert isolated_client.get("/api/world/journey").status_code == 401
+    assert isolated_client.post("/api/world/sessions/enter", json={"destination_id": "x"}).status_code == 401

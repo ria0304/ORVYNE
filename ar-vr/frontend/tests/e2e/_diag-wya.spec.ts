@@ -34,6 +34,9 @@ test('diag: inventory state and fps during the WYA journey', async ({ browser, r
   const token = await register(request)
   const ctx = await browser.newContext()
   const page = await ctx.newPage()
+  page.on('crash', () => console.log('DIAG PAGE CRASHED'))
+  page.on('close', () => console.log('DIAG PAGE CLOSED'))
+  page.on('pageerror', e => console.log('DIAG PAGEERROR', e.message.slice(0, 120)))
   const inventoryRequests: string[] = []
   page.on('request', r => { if (r.url().includes('/api/inventory/state')) inventoryRequests.push(`${Date.now()} ${r.method()}`) })
   page.on('response', r => { if (r.url().includes('/api/inventory/state')) inventoryRequests.push(`${Date.now()} ${r.status()} ${r.request().method()}`) })
@@ -85,10 +88,31 @@ test('diag: inventory state and fps during the WYA journey', async ({ browser, r
     console.log('DIAG hotbar after place', JSON.stringify(await hotbar()))
     console.log('DIAG furniture count', await page.getByRole('status', { name: 'Furniture count' }).innerText())
 
-    await fps('walking')
-    await page.keyboard.down('KeyW')
-    await fps('holding-W')
-    await page.keyboard.up('KeyW')
+    const prompt = page.getByRole('status', { name: 'Station prompt' })
+    const readPrompt = async (step: number) => {
+      const started = Date.now()
+      let text = ''
+      try { text = (await prompt.textContent()) ?? '' } catch (e) { text = `ERR ${(e as Error).message.slice(0, 80)}` }
+      const took = Date.now() - started
+      if (took > 1500) console.log('DIAG slow readPrompt', step, took, JSON.stringify(text.slice(0, 80)))
+      return { text, took }
+    }
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.keyboard.down('KeyW')
+      try {
+        for (let step = 0; step < 8; step++) {
+          await page.waitForTimeout(200)
+          await readPrompt(step)
+        }
+      } finally { await page.keyboard.up('KeyW') }
+      for (let step = 0; step < 16; step++) {
+        await page.keyboard.down('KeyS')
+        await page.waitForTimeout(200)
+        await readPrompt(100 + step)
+        await page.keyboard.up('KeyS')
+      }
+      console.log('DIAG attempt done', attempt)
+    }
   } finally {
     await ctx.close()
   }

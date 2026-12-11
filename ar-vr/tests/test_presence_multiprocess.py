@@ -1,0 +1,157 @@
+"""True multi-process presence test.
+
+Starts two independent uvicorn gateway processes that share one coordination
+database, connects one user to each, and verifies that presence, companion
+state and connection replacement cross the process boundary for real.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+import pytest
+from websockets.exceptions import ConnectionClosed
+
+from ws_support import _free_port, open_socket
+
+BACKEND = Path(__file__).resolve().parents[1] / "backend"
+SHARED_SECRET = "phase5-multiprocess-test-secret-0123456789"
+
+
+def _start_gateway(port: int, env: dict[str, str]) -> subprocess.Popen:
+    log_path = Path(tempfile.gettempdir()) / f"orvyne-presence-{port}.log"
+    log = open(log_path, "wb")
+    process = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port), "--log-level", "warning"],
+        cwd=str(BACKEND),
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    process.log_path = log_path  # type: ignore[attr-defined]
+    process.log_handle = log  # type: ignore[attr-defined]
+    return process
+
+
+def _wait_healthy(base_url: str, timeout: float = 40) -> None:
+    deadline = time.time() + timeout
+    last_error = ""
+    while time.time() < deadline:
+        try:
+            response = httpx.get(f"{base_url}/api/health", timeout=2)
+            if response.status_code == 200:
+                return
+            last_error = f"health {response.status_code}"
+        except Exception as exc:  # server still booting
+            last_error = str(exc)
+        time.sleep(0.15)
+    raise RuntimeError(f"gateway at {base_url} did not become healthy: {last_error}")
+
+
+def _stop(process: subprocess.Popen) -> None:
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+    try:
+        process.log_handle.close()  # type: ignore[attr-defined]
+    except Exception:
+        pass
+
+
+def _receive_until(socket, predicate, timeout: float = 25):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        message = socket.receive_json(timeout=max(0.5, deadline - time.time()))
+        if predicate(message):
+            return message
+    raise AssertionError("expected message was not delivered")
+
+
+def test_presence_crosses_two_real_gateway_processes():
+    ports = [_free_port(), _free_port()]
+    while ports[1] == ports[0]:
+        ports[1] = _free_port()
+    bases = [f"http://127.0.0.1:{port}" for port in ports]
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(BACKEND),
+        "INTEGRATION_JWT_SECRET": SHARED_SECRET,
+        "ORVYNE_ENV": "test",
+    }
+    processes = [_start_gateway(port, env) for port in ports]
+    sockets: list = []
+    try:
+        for base in bases:
+            _wait_healthy(base)
+        http = httpx.Client(base_url=bases[0], timeout=30)
+
+        def register(name: str) -> str:
+            email = f"multiproc-{uuid.uuid4().hex[:10]}@example.com"
+            response = http.post("/api/auth/register", json={"email": email, "password": "correct-horse-1", "full_name": name})
+            assert response.status_code == 201, response.text
+            return response.json()["access_token"]
+
+        token_one = register("Process One")
+        token_two = register("Process Two")
+
+        ws_one = open_socket(bases[0], f"/api/world/presence?token={token_one}&scope=mall")
+        sockets.append(ws_one)
+        welcome_one = ws_one.receive_json()
+        assert welcome_one["type"] == "welcome"
+        user_one = welcome_one["self"]["user_id"]
+
+        ws_two = open_socket(bases[1], f"/api/world/presence?token={token_two}&scope=mall")
+        sockets.append(ws_two)
+        welcome_two = ws_two.receive_json()
+        assert welcome_two["type"] == "welcome"
+        assert any(player["user_id"] == user_one for player in welcome_two["players"]), "shared store must seed the welcome snapshot"
+        user_two = welcome_two["self"]["user_id"]
+
+        # The join event from process B reaches the socket on process A.
+        joined = _receive_until(ws_one, lambda m: m.get("type") == "join" and m.get("player", {}).get("user_id") == user_two)
+        assert joined["player"]["user_id"] == user_two
+
+        companion = {"name": "Nova", "shell_color": "#112233", "eye_color": "#00ffcc", "accent_color": "#5d5185", "accessory": "halo", "mode": "following"}
+        ws_one.send_json({
+            "type": "update", "position": {"x": 3, "y": 0, "z": 4}, "yaw": 0.5, "room": "mall",
+            "display_name": "Process One", "avatar": {"type": "human", "primary": 1, "secondary": 2},
+            "companion": companion,
+        })
+        update_two = _receive_until(ws_two, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_one)
+        assert update_two["player"]["position"]["x"] == 3
+        assert update_two["player"]["companion"]["name"] == "Nova"
+        assert update_two["player"]["companion"]["accessory"] == "halo"
+
+        # Reverse direction.
+        ws_two.send_json({"type": "update", "position": {"x": -2, "y": 0, "z": 1}, "yaw": 0, "room": "mall", "display_name": "Process Two", "avatar": {"type": "elf", "primary": 3, "secondary": 4}})
+        update_one = _receive_until(ws_one, lambda m: m.get("type") == "update" and m.get("player", {}).get("user_id") == user_two)
+        assert update_one["player"]["position"]["x"] == -2
+        assert update_one["player"]["companion"] is None
+
+        # A second connection for the same user on the other process replaces the first.
+        ws_replacement = open_socket(bases[1], f"/api/world/presence?token={token_one}&scope=mall")
+        sockets.append(ws_replacement)
+        ws_replacement.receive_json()
+        with pytest.raises(ConnectionClosed):
+            deadline = time.time() + 25
+            while time.time() < deadline:
+                ws_one.receive_json(timeout=max(0.5, deadline - time.time()))
+        ws_replacement.close()
+
+        ws_two.close()
+        sockets.remove(ws_two)
+    finally:
+        for socket in sockets:
+            socket.close()
+        for process in processes:
+            _stop(process)

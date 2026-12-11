@@ -165,7 +165,10 @@ def test_home_scope_is_isolated_from_mall(db_session):
         await hub_a.join("home-user", FakeSocket(), scope="home:host-1")
         await hub_b.join("mall-user", FakeSocket(), scope="mall")
         assert [p["user_id"] for p in hub_b.snapshot("mall")] == ["mall-user"]
-        assert hub_b.remote_players("home:host-1") == []
+        home_remotes = {p["user_id"] for p in hub_b.remote_players("home:host-1")}
+        assert home_remotes == {"home-user"}
+        assert "mall-user" not in home_remotes
+        assert "home-user" not in {p["user_id"] for p in hub_b.remote_players("mall")}
 
     asyncio.run(scenario())
 

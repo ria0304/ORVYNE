@@ -4,9 +4,9 @@ import { EDITOR_ASSETS } from './editor'
 import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, venueDestinationIds } from './venues3d'
 
 describe('venue blueprints', () => {
-  it('defines three polished venues with unique destinations', () => {
-    expect(VENUE_BLUEPRINTS).toHaveLength(3)
-    expect(new Set(venueDestinationIds()).size).toBe(3)
+  it('defines eight polished venues with unique destinations', () => {
+    expect(VENUE_BLUEPRINTS).toHaveLength(8)
+    expect(new Set(venueDestinationIds()).size).toBe(8)
     for (const venue of VENUE_BLUEPRINTS) {
       expect(venue.size.width).toBeGreaterThan(10)
       expect(venue.size.depth).toBeGreaterThan(10)

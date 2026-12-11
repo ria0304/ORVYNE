@@ -364,4 +364,8 @@ export const EDITOR_ASSETS = [
   { id: 'door-oak', name: 'Oak door', category: 'building' },
   { id: 'fountain-stone', name: 'Stone fountain', category: 'outdoor' },
   { id: 'bench-park', name: 'Park bench', category: 'outdoor' },
+  { id: 'display-vitrine', name: 'Display vitrine', category: 'decor' },
+  { id: 'arcade-cabinet', name: 'Arcade cabinet', category: 'entertainment' },
+  { id: 'book-stack', name: 'Book stack', category: 'decor' },
+  { id: 'glasshouse-bed', name: 'Glasshouse bed', category: 'vegetation' },
 ] as const

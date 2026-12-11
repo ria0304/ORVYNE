@@ -142,6 +142,124 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
     ],
     spawn: { x: 0, y: 1.6, z: 8.5 },
   },
+  {
+    destinationId: 'luxury-shopping-avenue',
+    name: 'Luxury Shopping Avenue',
+    style: 'gallery',
+    description: 'A brass-and-marble boutique promenade with window displays, a lounge and a personal shopping counter.',
+    size: { width: 20, depth: 26, height: 5.5 },
+    palette: { floor: 0xcfc6b8, wall: 0xe6dfd4, ceiling: 0xf0ebe2, accent: 0xb08d57, light: 0xfff0d0 },
+    props: [
+      prop('column-marble', -7, -8), prop('column-marble', 7, -8), prop('column-marble', -7, 0), prop('column-marble', 7, 0),
+      prop('display-vitrine', -8, -4), prop('display-vitrine', 8, -4), prop('display-vitrine', -8, 4), prop('display-vitrine', 8, 4),
+      prop('wall-art-frame', -11.4, -6, 0), prop('wall-art-frame', -11.4, -2, 0), prop('wall-art-frame', 11.4, -6, Math.PI),
+      prop('counter-marble', 5, 9, Math.PI / 2), prop('sofa-modern', -4, 8, Math.PI), prop('armchair-linen', 0, 8.5, Math.PI),
+      prop('rug-wool', 0, 8, 0, 1.6), prop('plant-palm', -8, 11), prop('plant-palm', 8, 11),
+      prop('lamp-pendant', -4, -4), prop('lamp-pendant', 4, -4), prop('lamp-pendant', 0, 8),
+      prop('fountain-stone', 0, -9, 0, 0.8),
+    ],
+    interactives: [
+      { key: 'avenue:entrance-door', kind: 'door', action: 'open', label: 'Boutique doors', position: { x: 0, y: 0, z: 12.7 }, assetId: 'door-oak' },
+      { key: 'avenue:lookbook', kind: 'info_display', action: 'read', label: 'Seasonal lookbook', position: { x: -5, y: 0, z: 10 }, assetId: 'kiosk-display' },
+      { key: 'avenue:lounge-bench', kind: 'bench', action: 'sit', label: 'Lounge seat', position: { x: 2, y: 0, z: 8 }, assetId: 'bench-park' },
+      { key: 'avenue:window-light', kind: 'streetlight', action: 'toggle', label: 'Window lighting', position: { x: 8, y: 0, z: 8 }, assetId: 'lamp-floor' },
+    ],
+    spawn: { x: 0, y: 1.6, z: 10.5 },
+  },
+  {
+    destinationId: 'jewellery-district',
+    name: 'Jewellery District',
+    style: 'gallery',
+    description: 'Vitrines of light and velvet, a gem counter and the VELARIS exhibition wall.',
+    size: { width: 16, depth: 20, height: 5 },
+    palette: { floor: 0x4a4038, wall: 0x6b5a4a, ceiling: 0x3c332b, accent: 0xd8b98a, light: 0xffe6b8 },
+    props: [
+      prop('display-vitrine', -5, -6), prop('display-vitrine', 0, -6), prop('display-vitrine', 5, -6),
+      prop('pedestal-marble', -4, 0), prop('sculpture-orb', -4, 0), prop('pedestal-marble', 4, 0), prop('sculpture-orb', 4, 0),
+      prop('velvet-rope', -6, -3), prop('velvet-rope', 6, -3),
+      prop('counter-marble', 0, 7, 0), prop('wall-art-frame', -8.4, -2, 0), prop('wall-art-frame', 8.4, -2, Math.PI),
+      prop('armchair-linen', -5, 7, Math.PI / 2), prop('armchair-linen', 5, 7, -Math.PI / 2),
+      prop('lamp-pendant', 0, -6), prop('lamp-pendant', 0, 3), prop('plant-fern', -7, 8), prop('plant-fern', 7, 8),
+    ],
+    interactives: [
+      { key: 'jewellery:entrance-door', kind: 'door', action: 'open', label: 'Atelier doors', position: { x: 0, y: 0, z: 9.7 }, assetId: 'door-oak' },
+      { key: 'jewellery:gem-counter', kind: 'info_display', action: 'read', label: 'Gem counter', position: { x: 0, y: 0, z: 6 }, assetId: 'kiosk-display' },
+      { key: 'jewellery:consult-chair', kind: 'furniture', action: 'sit', label: 'Consultation chair', position: { x: 0, y: 0, z: 3 }, assetId: 'armchair-linen' },
+      { key: 'jewellery:vitrine-light', kind: 'streetlight', action: 'toggle', label: 'Vitrine lighting', position: { x: -6, y: 0, z: 2 }, assetId: 'lamp-floor' },
+    ],
+    spawn: { x: 0, y: 1.6, z: 8 },
+  },
+  {
+    destinationId: 'libraries-bookstores',
+    name: 'Libraries & Bookstores',
+    style: 'lounge',
+    description: 'A warm reading room of tall shelves, long tables and quiet corners.',
+    size: { width: 18, depth: 22, height: 5.5 },
+    palette: { floor: 0x6b4f32, wall: 0x8a6f52, ceiling: 0x5a4632, accent: 0xd8b98a, light: 0xffe2b8 },
+    props: [
+      prop('shelf-books', -8.4, -8, Math.PI / 2), prop('shelf-books', -8.4, -5, Math.PI / 2), prop('shelf-books', -8.4, -2, Math.PI / 2),
+      prop('shelf-books', 8.4, -8, -Math.PI / 2), prop('shelf-books', 8.4, -5, -Math.PI / 2), prop('shelf-books', 8.4, -2, -Math.PI / 2),
+      prop('dining-table-oak', 0, -2), prop('dining-table-oak', 0, 3),
+      prop('stool-round', -2.5, -2), prop('stool-round', 2.5, -2), prop('stool-round', -2.5, 3), prop('stool-round', 2.5, 3),
+      prop('armchair-linen', -5, 7, Math.PI / 2), prop('armchair-linen', 5, 7, -Math.PI / 2),
+      prop('rug-wool', 0, 6, 0, 1.8), prop('book-stack', 0, 1), prop('book-stack', -1.5, -1), prop('book-stack', 1.5, 4),
+      prop('plant-fern', -7, 9), prop('plant-fern', 7, 9), prop('lamp-pendant', 0, -2), prop('lamp-pendant', 0, 3),
+    ],
+    interactives: [
+      { key: 'library:entrance-door', kind: 'door', action: 'open', label: 'Reading-room doors', position: { x: 0, y: 0, z: 10.7 }, assetId: 'door-oak' },
+      { key: 'library:catalogue', kind: 'info_display', action: 'read', label: 'Card catalogue', position: { x: -4, y: 0, z: 8 }, assetId: 'kiosk-display' },
+      { key: 'library:reading-bench', kind: 'bench', action: 'sit', label: 'Reading bench', position: { x: 0, y: 0, z: 6 }, assetId: 'bench-park' },
+      { key: 'library:reading-chair', kind: 'furniture', action: 'sit', label: 'Reading chair', position: { x: 4, y: 0, z: 7 }, assetId: 'armchair-linen' },
+    ],
+    spawn: { x: 0, y: 1.6, z: 9 },
+  },
+  {
+    destinationId: 'botanical-gardens',
+    name: 'Botanical Gardens Glasshouse',
+    style: 'lounge',
+    description: 'A high glasshouse of palms, fern beds and a central fountain.',
+    size: { width: 20, depth: 24, height: 7 },
+    palette: { floor: 0x8f8a80, wall: 0xb9c4b4, ceiling: 0xcfe0d8, accent: 0x4f7a45, light: 0xf2ffd8 },
+    props: [
+      prop('fountain-stone', 0, -2, 0, 1.2),
+      prop('glasshouse-bed', -6, -6), prop('glasshouse-bed', 6, -6), prop('glasshouse-bed', -6, 2), prop('glasshouse-bed', 6, 2),
+      prop('plant-palm', -8, -9), prop('plant-palm', 8, -9), prop('plant-palm', -8, 7), prop('plant-palm', 8, 7),
+      prop('plant-fern', -3, -8), prop('plant-fern', 3, -8), prop('plant-fern', -3, 6), prop('plant-fern', 3, 6),
+      prop('bench-park', -5, 8, Math.PI / 2), prop('bench-park', 5, 8, -Math.PI / 2),
+      prop('lamp-pendant', 0, -6), prop('lamp-pendant', 0, 4), prop('rug-wool', 0, 8, 0, 1.5),
+    ],
+    interactives: [
+      { key: 'gardens:entrance-door', kind: 'door', action: 'open', label: 'Glasshouse doors', position: { x: 0, y: 0, z: 11.7 }, assetId: 'door-oak' },
+      { key: 'gardens:plant-label', kind: 'info_display', action: 'read', label: 'Species labels', position: { x: -4, y: 0, z: 9 }, assetId: 'kiosk-display' },
+      { key: 'gardens:fountain-bench', kind: 'bench', action: 'sit', label: 'Fountain bench', position: { x: 0, y: 0, z: 1 }, assetId: 'bench-park' },
+      { key: 'gardens:climate-control', kind: 'environmental_control', action: 'cycle', label: 'Glasshouse climate', position: { x: 4, y: 0, z: 9 }, assetId: 'kiosk-display' },
+    ],
+    spawn: { x: 0, y: 1.6, z: 10 },
+  },
+  {
+    destinationId: 'entertainment-complex',
+    name: 'Entertainment Complex',
+    style: 'atelier',
+    description: 'Arcade cabinets, a ticket kiosk and a lounge under midnight lights.',
+    size: { width: 20, depth: 24, height: 6 },
+    palette: { floor: 0x2a2733, wall: 0x3a3447, ceiling: 0x1f1c28, accent: 0x7d5fff, light: 0xa88bff },
+    props: [
+      prop('arcade-cabinet', -7, -8, 0), prop('arcade-cabinet', -4, -8, 0), prop('arcade-cabinet', -1, -8, 0),
+      prop('arcade-cabinet', 2, -8, 0), prop('arcade-cabinet', 5, -8, 0),
+      prop('screen-display', 0, -11, Math.PI / 2),
+      prop('counter-marble', 6, 6, Math.PI / 2), prop('sofa-modern', -4, 7, Math.PI), prop('armchair-linen', 0, 7.5, Math.PI),
+      prop('stool-round', 3, 4), prop('stool-round', 4.5, 4),
+      prop('lamp-pendant', -5, -2), prop('lamp-pendant', 0, -2), prop('lamp-pendant', 5, -2),
+      prop('plant-palm', -8, 9), prop('plant-palm', 8, 9), prop('rug-wool', 0, 7, 0, 1.8),
+    ],
+    interactives: [
+      { key: 'entertainment:entrance-door', kind: 'door', action: 'open', label: 'Complex doors', position: { x: 0, y: 0, z: 11.7 }, assetId: 'door-oak' },
+      { key: 'entertainment:ticket-kiosk', kind: 'info_display', action: 'read', label: 'Ticket kiosk', position: { x: -5, y: 0, z: 9 }, assetId: 'kiosk-display' },
+      { key: 'entertainment:lounge-seat', kind: 'bench', action: 'sit', label: 'Lounge seat', position: { x: 2, y: 0, z: 7 }, assetId: 'bench-park' },
+      { key: 'entertainment:arcade-light', kind: 'streetlight', action: 'toggle', label: 'Arcade lights', position: { x: 5, y: 0, z: 9 }, assetId: 'lamp-floor' },
+    ],
+    spawn: { x: 0, y: 1.6, z: 9.5 },
+  },
 ]
 
 const VENUE_INDEX = new Map(VENUE_BLUEPRINTS.map(venue => [venue.destinationId, venue]))
@@ -189,6 +307,7 @@ export const ASSET_COLLISION_RADIUS: Record<string, number> = {
   'sculpture-orb': 0, 'planter-tall': 0.5, 'reception-desk': 1.0, 'velvet-rope': 0.5,
   'pool-water': 0, 'lounger': 0.7, 'candle-cluster': 0.3, 'workbench-atelier': 0.9,
   'fabric-roll': 0.4, 'stool-round': 0.3, 'screen-display': 0.4, 'kiosk-display': 0.4,
+  'display-vitrine': 0.5, 'book-stack': 0.25, 'arcade-cabinet': 0.5, 'glasshouse-bed': 1.0,
 }
 
 /** Build one ORVYNE asset from primitive geometry. Unknown ids get a labelled stand-in. */
@@ -404,6 +523,38 @@ export function createAssetMesh(assetId: string): THREE.Object3D {
     case 'kiosk-display': {
       group.add(boxMesh(0.6, 1.1, 0.45, material(0x3a3f45), 0, 0.55, 0))
       group.add(boxMesh(0.54, 0.4, 0.02, material(0x9ad1e0, { emissive: 0x2f6f7f, emissiveIntensity: 0.9 }), 0, 1.05, 0.24))
+      break
+    }
+    case 'display-vitrine': {
+      group.add(boxMesh(0.9, 1.0, 0.5, material(0x3a332c), 0, 0.5, 0))
+      group.add(boxMesh(0.82, 0.7, 0.04, material(0xcfe8f0, { transparent: true, opacity: 0.35 }), 0, 1.25, 0.24))
+      group.add(boxMesh(0.82, 0.7, 0.04, material(0xcfe8f0, { transparent: true, opacity: 0.35 }), 0, 1.25, -0.24))
+      group.add(boxMesh(0.06, 0.7, 0.5, material(0xcfe8f0, { transparent: true, opacity: 0.35 }), -0.4, 1.25, 0))
+      group.add(boxMesh(0.06, 0.7, 0.5, material(0xcfe8f0, { transparent: true, opacity: 0.35 }), 0.4, 1.25, 0))
+      group.add(sphereMesh(0.1, material(0xd8b98a, { metalness: 0.8, roughness: 0.2 }), 0, 1.2, 0, 12))
+      break
+    }
+    case 'book-stack': {
+      const colors = [0x7d5a50, 0x4f6d7a, 0x8a7a4f, 0x5f7a63]
+      colors.forEach((color, index) => group.add(boxMesh(0.44 - index * 0.03, 0.1, 0.32, material(color), 0, 0.06 + index * 0.11, 0)))
+      break
+    }
+    case 'arcade-cabinet': {
+      group.add(boxMesh(0.8, 1.8, 0.6, material(0x2b2536), 0, 0.9, 0))
+      group.add(boxMesh(0.66, 0.5, 0.04, material(0x8f7bff, { emissive: 0x5f3fdf, emissiveIntensity: 1.0 }), 0, 1.35, 0.32))
+      group.add(boxMesh(0.66, 0.16, 0.3, material(0x1d1926), 0, 0.95, 0.36))
+      group.add(sphereMesh(0.05, material(0xff5f8f), -0.12, 0.99, 0.46, 8))
+      group.add(sphereMesh(0.05, material(0x5fffd0), 0.12, 0.99, 0.46, 8))
+      break
+    }
+    case 'glasshouse-bed': {
+      group.add(boxMesh(2.2, 0.35, 1.2, material(0x6d6a62), 0, 0.18, 0))
+      for (let i = 0; i < 5; i += 1) {
+        const plant = createAssetMesh(i % 2 ? 'plant-fern' : 'plant-palm')
+        plant.position.set(-0.8 + i * 0.4, 0.3, (i % 2 ? 0.2 : -0.2))
+        plant.scale.setScalar(0.55)
+        group.add(plant)
+      }
       break
     }
     default: {

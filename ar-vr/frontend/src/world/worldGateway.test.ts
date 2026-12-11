@@ -48,13 +48,7 @@ describe('world gateway adapter', () => {
   })
 
   it('propagates gateway failures instead of inventing a result', async () => {
-    api.mockImplementation(() => Promise.reject(new Error('401 Unauthorized')))
-    let caught: unknown = null
-    try {
-      await createWorldGateway().enterDestination('x', 'interior')
-    } catch (error) {
-      caught = error
-    }
-    expect(String(caught)).toMatch(/401/)
+    api.mockRejectedValueOnce(new Error('401 Unauthorized'))
+    await expect(createWorldGateway().enterDestination('x', 'interior')).rejects.toThrow(/401/)
   })
 })

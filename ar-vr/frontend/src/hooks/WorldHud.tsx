@@ -3,7 +3,7 @@ import type { WallCollider } from '../lib/collision'
 import type { Weather } from '../lib/environment'
 import { explorationProgress, isRoomDiscovered } from '../lib/exploration'
 import {
-  interactionLabelForFurniture, nearestFurniture, nearestStation, STATION_DEFINITIONS,
+  interactionLabelForFurniture, nearestFurniture, nearestStation, stationForFurniture, STATION_DEFINITIONS,
   type FurnitureItem, type StationTarget,
 } from '../lib/furniture'
 import {
@@ -329,12 +329,31 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
           distance: Math.hypot(resource.position.x - position.x, resource.position.z - position.z),
         })
       }
+      const stationIds = new Set<string>()
       if (station) {
+        stationIds.add(station.item.id)
         candidates.push({
           id: `station:${station.item.id}:${station.station.kind}`,
           label: station.station.label,
           distance: station.distance,
         })
+      }
+      // The explicitly selected item must be interactable even when another
+      // station is nearer: otherwise placing a wardrobe next to a starter lamp
+      // silently loses the wardrobe prompt. Keep it within a reachable radius.
+      if (selectedFurnitureId && !stationIds.has(selectedFurnitureId)) {
+        const selectedItem = furniture.find(item => item.id === selectedFurnitureId)
+        const selectedStation = selectedItem ? stationForFurniture(selectedItem) : null
+        const distance = selectedItem
+          ? Math.hypot(selectedItem.mesh.position.x - position.x, selectedItem.mesh.position.z - position.z)
+          : Number.POSITIVE_INFINITY
+        if (selectedItem && selectedStation && distance <= 4) {
+          candidates.push({
+            id: `station:${selectedItem.id}:${selectedStation.kind}`,
+            label: selectedStation.label,
+            distance,
+          })
+        }
       }
       const craftingStation = nearestCraftingStation(position, craftingStations)
       if (craftingStation) {

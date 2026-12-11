@@ -2816,7 +2816,17 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
     const nodes = craftingState?.nodes ?? []
     const resource = nearestResourceNode(position, nodes)
-    const station = nearestStation(position, furnitureRef.current, 3)
+    let station = nearestStation(position, furnitureRef.current, 3)
+    if (selectedFurnitureId && station?.item.id !== selectedFurnitureId) {
+      const selectedItem = furnitureRef.current.find(f => f.id === selectedFurnitureId)
+      const selectedStation = selectedItem ? stationForFurniture(selectedItem) : null
+      const distance = selectedItem
+        ? Math.hypot(selectedItem.mesh.position.x - position.x, selectedItem.mesh.position.z - position.z)
+        : Number.POSITIVE_INFINITY
+      if (selectedItem && selectedStation && distance <= 4) {
+        station = { item: selectedItem, station: selectedStation, distance }
+      }
+    }
     const craftingStation = nearestCraftingStation(position, craftingState?.stations ?? [], 3)
     const near = nearestFurniture(position, furnitureRef.current, 3)
     const candidates = [

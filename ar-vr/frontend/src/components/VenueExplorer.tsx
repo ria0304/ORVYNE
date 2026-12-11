@@ -17,6 +17,7 @@ import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
 import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../lib/input'
 import { createLuna, type LunaAppearance } from '../lib/luna'
+import { createAvatar } from '../lib/avatar'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -71,6 +72,7 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
   const [message, setMessage] = useState<string | null>(null)
   const [stats, setStats] = useState<string>('')
   const [ready, setReady] = useState(false)
+  const [ambient, setAmbient] = useState(false)
   const inputRef = useRef({ forward: false, backward: false, left: false, right: false, sprint: false })
   const interactRef = useRef<(() => void) | null>(null)
 
@@ -106,6 +108,29 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
 
     const venue: VenueBuild = buildVenueScene(blueprint, { customObjects })
     scene.add(venue.group)
+
+    // ── Ambient venue inhabitants ───────────────────────────────────────────
+    // Deterministic patrol routes inside the actual room. They use the same
+    // avatar renderer and collision solver as the player, and are pure scene
+    // dressing: they never claim to be a specific user's companion.
+    const npcSeeds = [
+      { primary: 0x6c5ce7, secondary: 0xa29bfe, speed: 0.8, type: 'human' as const },
+      { primary: 0xe17055, secondary: 0xfab1a0, speed: 0.62, type: 'elf' as const },
+      { primary: 0x00b894, secondary: 0x55efc4, speed: 0.72, type: 'human' as const },
+    ]
+    const npcs = npcSeeds.map((seed, index) => {
+      const avatar = createAvatar({ type: seed.type, primary: seed.primary, secondary: seed.secondary })
+      const route = [
+        new THREE.Vector3(-blueprint.size.width / 3, 0, -blueprint.size.depth / 4 + index),
+        new THREE.Vector3(blueprint.size.width / 3, 0, -blueprint.size.depth / 4 - index),
+        new THREE.Vector3(blueprint.size.width / 3 - index, 0, blueprint.size.depth / 4 - 1),
+        new THREE.Vector3(-blueprint.size.width / 3 + index, 0, blueprint.size.depth / 4 - 1),
+      ]
+      avatar.mesh.position.copy(route[0])
+      avatar.mesh.name = `venue-npc-${index}`
+      scene.add(avatar.mesh)
+      return { avatar, route, target: 1, speed: seed.speed, pause: 0 }
+    })
 
     const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
     let yaw = 0
@@ -322,6 +347,28 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
       if (moved) luna.animateWalking(dt, 1, clock.elapsedTime)
       else luna.animateIdle(dt, clock.elapsedTime)
 
+      for (const npc of npcs) {
+        const target = npc.route[npc.target]
+        const dx = target.x - npc.avatar.mesh.position.x
+        const dz = target.z - npc.avatar.mesh.position.z
+        const distance = Math.hypot(dx, dz)
+        if (distance < 0.5) {
+          npc.target = (npc.target + 1) % npc.route.length
+          npc.pause = 1.2
+          npc.avatar.animate(dt, { moving: false, speed: 0 })
+        } else if (npc.pause > 0) {
+          npc.pause -= dt
+          npc.avatar.animate(dt, { moving: false, speed: 0 })
+        } else {
+          const step = Math.min(distance, npc.speed * dt)
+          npc.avatar.mesh.position.x += (dx / distance) * step
+          npc.avatar.mesh.position.z += (dz / distance) * step
+          npc.avatar.mesh.rotation.y = Math.atan2(dx, dz)
+          resolveCollisions(npc.avatar.mesh.position, venue.colliders, PLAYER_RADIUS)
+          npc.avatar.animate(dt, { moving: true, speed: 1 })
+        }
+      }
+
       camera.position.set(player.x, 1.6, player.z)
       camera.rotation.order = 'YXZ'
       camera.rotation.y = yaw
@@ -384,6 +431,10 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
         scene.remove(entity.proxy)
         ;(entity.proxy.material as THREE.Material).dispose()
       }
+      for (const npc of npcs) {
+        scene.remove(npc.avatar.mesh)
+        npc.avatar.dispose()
+      }
       scene.remove(luna.mesh)
       luna.dispose()
       venue.dispose()
@@ -392,6 +443,35 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
       interactRef.current = null
     }
   }, [blueprint, destinationId, customObjects])
+
+  // Location-specific ambience: a quiet procedural chord derived from the
+  // venue palette. It is opt-in so the browser never plays sound unasked.
+  useEffect(() => {
+    if (!ambient || !blueprint) return
+    const AudioCtor = window.AudioContext
+      ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioCtor) return
+    const context = new AudioCtor()
+    const master = context.createGain()
+    master.gain.value = 0.02
+    master.connect(context.destination)
+    const root = 96 + (blueprint.palette.accent % 24) * 2
+    const oscillators = [1, 1.5, 2.01].map((ratio, index) => {
+      const oscillator = context.createOscillator()
+      oscillator.type = index === 2 ? 'triangle' : 'sine'
+      oscillator.frequency.value = root * ratio
+      const voice = context.createGain()
+      voice.gain.value = index === 0 ? 0.6 : 0.3
+      oscillator.connect(voice).connect(master)
+      oscillator.start()
+      return oscillator
+    })
+    void context.resume().catch(() => undefined)
+    return () => {
+      oscillators.forEach(oscillator => { try { oscillator.stop() } catch { /* already stopped */ } })
+      void context.close().catch(() => undefined)
+    }
+  }, [ambient, blueprint])
 
   const hold = (key: 'forward' | 'backward' | 'left' | 'right') => ({
     onPointerDown: (event: ReactPointerEvent) => { event.preventDefault(); inputRef.current[key] = true },
@@ -420,6 +500,9 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
           <h2>{blueprint.name}</h2>
         </div>
         <div className="ory-studio-row">
+          <button type="button" className="ory-btn ory-btn--ghost" aria-pressed={ambient} onClick={() => setAmbient(value => !value)}>
+            {ambient ? 'Ambience on' : 'Ambience off'}
+          </button>
           {onEdit && <button type="button" className="ory-btn" onClick={onEdit}>Edit venue</button>}
           <button type="button" className="ory-btn ory-btn--ghost" onClick={onExit}>Leave venue</button>
         </div>

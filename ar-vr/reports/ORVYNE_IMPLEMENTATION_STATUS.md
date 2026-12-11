@@ -50,11 +50,14 @@ There is no longer a Starlette WebSocket deadlock to exclude: `test_presence.py`
   nearest-station prompt) plus a monotonic inventory-revision guard with unit tests.
 
 ### Remaining gaps after Phase 7
-- Venues do not yet have per-location NPC crowds or positional audio.
+- Venues now include ambient NPC inhabitants with collision-aware patrol routes and opt-in
+  location-specific procedural ambience; per-venue scripted crowds and positional audio sources
+  are still a product enhancement.
 - Collaborative live editing sessions in the viewport are not implemented (saved-version
   collaboration still works through the existing creation APIs).
-- Remote Luna/pet companions are sanitised in the presence payload but not yet rendered for other
-  users in the main world.
+- Remote Luna/pet companion state is sanitised by the gateway and synchronised into remote avatar
+  entries in the main world; a dedicated browser test for two users seeing each other's companions
+  has not been run.
 - Story objectives have no in-world landmark triggers.
 - Redis presence transport is unverified without a broker; the database outbox is the verified one.
 - VELARIS classifiers, CatVTON and avatar reconstruction remain blocked on external model assets;

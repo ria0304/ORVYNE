@@ -137,16 +137,18 @@ preserved; see `ORVYNE_DEPENDENCY_READINESS.md`.
 
 ## 8. Known limitations
 
-- Venues have real architecture, collision and interactives, but per-venue NPC crowds and positional
-  audio are not yet attached; the environment is otherwise a complete explorable interior.
+- Venues have real architecture, collision, interactives, ambient NPC inhabitants with
+  collision-aware patrol routes and opt-in location-specific procedural ambience. Scripted NPC
+  dialogue and positional audio sources remain future enhancements.
 - The editor gizmo commits one object's manipulation as a delta over the multi-selection; there is no
   box-select marquee in the viewport yet.
 - Collaborative editing sessions in the viewport (live object-change events) are not implemented;
   saved-version collaboration continues to work through the existing creation APIs.
 - The Redis presence adapter remains unverified without a broker; the database outbox path is the
   verified transport.
-- Remote Luna/pet companions are carried/sanitised by the presence protocol but are not yet rendered
-  in the main world for other users.
+- Remote Luna/pet companion state is sanitised by the gateway and synchronised into remote avatar
+  entries in the main world. A dedicated two-user browser test for companion visibility has not
+  been executed.
 - Story objectives have no in-world landmark triggers yet.
 - VELARIS classifiers, CatVTON and photorealistic avatar reconstruction remain blocked on external
   model assets.

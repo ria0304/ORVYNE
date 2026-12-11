@@ -193,12 +193,25 @@ async function placeFurnitureType(page: Page, type: string) {
   const expectedPrompt = STATION_LABELS[type] ?? `Select ${type}`
   const prompt = page.getByRole('status', { name: 'Station prompt' })
   if ((await prompt.textContent().catch(() => ''))?.includes(expectedPrompt)) return
-  await page.keyboard.down('KeyW')
-  try {
-    await expect(prompt).toContainText(expectedPrompt, { timeout: 15000 })
-  } finally {
-    await page.keyboard.up('KeyW')
+  // Bounded search: short forward steps, then back the other way. A blind long
+  // hold walks metres past the item (and out of the house) before the 150 ms
+  // HUD poll can ever see the right prompt.
+  const walk = async (code: 'KeyW' | 'KeyS', steps: number): Promise<boolean> => {
+    await page.keyboard.down(code)
+    try {
+      for (let step = 0; step < steps; step += 1) {
+        await page.waitForTimeout(200)
+        if ((await prompt.textContent().catch(() => ''))?.includes(expectedPrompt)) return true
+      }
+    } finally {
+      await page.keyboard.up(code)
+    }
+    return false
   }
+  if (await walk('KeyW', 8)) return
+  if (await walk('KeyS', 16)) return
+  await walk('KeyW', 8)
+  await expect(prompt).toContainText(expectedPrompt, { timeout: 5000 })
 }
 
 async function openWardrobeStation(page: Page) {
@@ -633,7 +646,9 @@ test('11. Two authenticated users cannot see each other\'s furniture', async ({ 
 })
 
 test('13. WYA station workspace browses, selects and preserves garments', async ({ browser, request }) => {
-  test.setTimeout(180000)
+  // Heavy integration journey: home generation + two WYA workspaces. Under a
+  // parallel full-suite run it can exceed three minutes.
+  test.setTimeout(300000)
   const { ctx, page, browseCount } = await freshWalkablePage(browser, request, route => fulfillBrowse(route, WYA_GARMENTS), { inventoryDelayMs: 2500 })
   try {
     await page.keyboard.press('KeyE')

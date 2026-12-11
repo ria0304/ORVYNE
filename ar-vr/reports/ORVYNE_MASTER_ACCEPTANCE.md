@@ -213,3 +213,22 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/int
 - **Change**: **+2 percentage points**.
 - **Why**: the only existing matrix row whose verified reality changed is “Performance, LOD, memory budgets”, which moved from UNVERIFIED (0) to PARTIAL (2) because FPS, frame-time percentiles, draw calls and heap are now measured from the real venue and editor renderers, and the venue uses the streaming/LOD/cache policy. No other row was upgraded: the WYA full journey, multiplayer depth, avatar realism, TryOn cloth and VELARIS models are not newly verified.
 - **Important caveat**: the matrix has no rows for the new venue or creation-studio capabilities, so 85 understates the product's realised capability. The Phase 6 realisation table (§3.1) records those separately. Folding them into the weighted model requires reweighting, recommended for Phase 7, rather than retroactively inflating this number.
+
+---
+
+## 9. Late-session update (2026-12-11, original-vision re-scoring)
+
+The 85/100 above uses the legacy 23-capability matrix. The original-vision weighted model requested by the latest master prompt is stricter (it includes model-dependent categories at their real completion) and is recorded in `ORVYNE_FINAL_VISION_GAP_REPORT.md`: **70.6 / 100**. The two numbers are not comparable because the category sets and weights differ.
+
+New verified evidence since section 1:
+
+| Check | Result |
+|---|---|
+| All 24 destinations entered in a real browser (`venue-coverage.spec.ts`) | **1 passed** (45.2 s, 24 unique venues, Luna present, no page errors) |
+| Repeated venue transitions (`venue-resource-lifecycle.spec.ts`, 8 cycles) | **1 passed**; heap 36 → 43 MB, growth 7 MB, non-monotonic (GC active) |
+| WYA station journey, repeated (`--repeat-each=3`) | **3 passed** after fixing selected-station priority |
+| TryOn + VELARIS station journeys | **2 passed** |
+| Gateway pytest (full) | **562 passed, 9 skipped** |
+| Frontend Vitest | **445 passed** |
+
+The WYA journey had failed 1 of 3 repeats before the fix. Root cause: a selected/just-placed station was only preferred when it was already the single nearest station, so a nearby resource node could win the prompt and the E action. `StationPrompt` and the interaction handler now include the selected station within reach. The test was not edited to skip the assertion.

@@ -274,3 +274,18 @@ def test_blocked_creator_is_hidden_and_cannot_be_bought(isolated_client, monkeyp
     assert search["total"] == 0
     assert isolated_client.get(f"/api/marketplace/listings/{listing_id}", headers=buyer).status_code == 404
     assert isolated_client.post(f"/api/marketplace/listings/{listing_id}/purchase", headers=buyer).status_code == 403
+
+
+def test_venue_creations_are_filtered_and_user_scoped(isolated_client):
+    owner = auth_headers("creator-a")
+    other = auth_headers("creator-b")
+    museum = create(isolated_client, owner, venue_id="orvyne-museum", title="Museum overlay")
+    create(isolated_client, owner, venue_id="wellness-centre", title="Wellness overlay")
+
+    listed = isolated_client.get("/api/creations?venue_id=orvyne-museum", headers=owner).json()["creations"]
+    assert [item["creation_id"] for item in listed] == [museum["creation_id"]]
+    assert listed[0]["venue_id"] == "orvyne-museum"
+
+    others = isolated_client.get("/api/creations?venue_id=orvyne-museum", headers=other).json()["creations"]
+    assert others == []
+    assert isolated_client.get(f"/api/creations/{museum['creation_id']}", headers=other).status_code == 403

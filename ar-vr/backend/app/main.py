@@ -6605,11 +6605,12 @@ async def visit_destination(destination_id: str, body: DestinationVisitBody, aut
 async def creations_list(
     kind: str | None = Query(default=None, max_length=24),
     include_public: bool = Query(default=False),
+    venue_id: str | None = Query(default=None, max_length=80),
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return {"creations": creation_studio.list_creations(db, auth_user_id, kind=kind, include_public=include_public)}
+        return {"creations": creation_studio.list_creations(db, auth_user_id, kind=kind, include_public=include_public, venue_id=venue_id)}
     finally:
         db.close()
 
@@ -6621,6 +6622,7 @@ async def creation_create(body: CreationCreateBody, auth_user_id: str = Depends(
         result = creation_studio.create_creation(
             db, auth_user_id, kind=body.kind, title=body.title, description=body.description,
             data=body.data, visibility=body.visibility, attribution=body.attribution, license=body.license,
+            venue_id=body.venue_id,
         )
         _record_activity(auth_user_id, "creation_created", {"kind": body.kind, "creation_id": result["creation_id"]}, db=db)
         return result
@@ -6643,7 +6645,7 @@ async def creation_update(creation_id: str, body: CreationUpdateBody, auth_user_
     try:
         return creation_studio.update_creation(
             db, auth_user_id, creation_id, title=body.title, description=body.description,
-            data=body.data, visibility=body.visibility, note=body.note,
+            data=body.data, visibility=body.visibility, note=body.note, venue_id=body.venue_id,
         )
     finally:
         db.close()

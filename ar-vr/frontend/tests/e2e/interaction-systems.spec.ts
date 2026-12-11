@@ -172,14 +172,13 @@ async function placeFurnitureType(page: Page, type: string) {
   }
 
   // Quick placement puts the item in front of the player, but another object can
-  // be nearer. Walk toward it until its station is the closest interaction.
-  const stationLabel = STATION_LABELS[type]
-  if (!stationLabel) return
+  // be nearer. Walk toward it until the placed interaction is the closest one.
+  const expectedPrompt = STATION_LABELS[type] ?? `Select ${type}`
   const prompt = page.getByRole('status', { name: 'Station prompt' })
-  if ((await prompt.textContent().catch(() => ''))?.includes(stationLabel)) return
+  if ((await prompt.textContent().catch(() => ''))?.includes(expectedPrompt)) return
   await page.keyboard.down('KeyW')
   try {
-    await expect(prompt).toContainText(stationLabel, { timeout: 15000 })
+    await expect(prompt).toContainText(expectedPrompt, { timeout: 15000 })
   } finally {
     await page.keyboard.up('KeyW')
   }

@@ -281,6 +281,7 @@ def _creation_payload(db: Session, row: database.Creations, include_data: bool =
     payload = {
         "creation_id": row.creation_id,
         "creator_id": row.creator_id,
+        "venue_id": row.venue_id,
         "kind": row.kind,
         "title": row.title,
         "description": row.description,
@@ -309,6 +310,7 @@ def create_creation(
     visibility: str = "private",
     attribution: str = "",
     license: str = "ORVYNE-community",
+    venue_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     kind = (kind or "").strip().lower()
     if kind not in CREATION_KINDS:
@@ -320,6 +322,7 @@ def create_creation(
     row = database.Creations(
         creation_id=f"cr_{uuid.uuid4().hex[:16]}",
         creator_id=user_id,
+        venue_id=_clean_text(venue_id or "", 80) or None,
         kind=kind,
         title=cleaned_title,
         description=_clean_text(description, MAX_DESCRIPTION),
@@ -347,11 +350,14 @@ def list_creations(
     kind: Optional[str] = None,
     include_shared: bool = True,
     include_public: bool = False,
+    venue_id: Optional[str] = None,
 ) -> list[Dict[str, Any]]:
     query = db.query(database.Creations).filter(database.Creations.deleted_at.is_(None))
     owned = query.filter_by(creator_id=user_id)
     if kind:
         owned = owned.filter_by(kind=kind)
+    if venue_id:
+        owned = owned.filter_by(venue_id=venue_id)
     rows = owned.order_by(database.Creations.updated_at.desc()).all()
     seen = {row.creation_id for row in rows}
     if include_shared:
@@ -399,10 +405,14 @@ def update_creation(
     data: Any = None,
     visibility: Optional[str] = None,
     note: str = "",
+    venue_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     row = _creation_row(db, creation_id)
     _require_role(db, row, user_id, ("owner", "editor"))
     changed = False
+    if venue_id is not None:
+        row.venue_id = _clean_text(venue_id, 80) or None
+        changed = True
     if title is not None:
         cleaned = _clean_text(title, MAX_TITLE)
         if not cleaned:

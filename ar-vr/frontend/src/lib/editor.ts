@@ -164,6 +164,30 @@ export function transformSelection(state: EditorState, kind: TransformKind, delt
   })
 }
 
+export interface ObjectTransform {
+  position?: Vec3
+  rotation?: Vec3
+  scale?: Vec3
+}
+
+/** Commit one or more objects' final gizmo transforms as a single undo step. */
+export function applyObjectTransforms(state: EditorState, transforms: Record<string, ObjectTransform>): EditorState {
+  const ids = Object.keys(transforms)
+  if (!ids.length) return state
+  return commit(state, next => {
+    next.objects = next.objects.map(object => {
+      const transform = transforms[object.id]
+      if (!transform || object.locked) return object
+      return {
+        ...object,
+        ...(transform.position ? { position: { ...transform.position } } : {}),
+        ...(transform.rotation ? { rotation: { ...transform.rotation } } : {}),
+        ...(transform.scale ? { scale: { ...transform.scale } } : {}),
+      }
+    })
+  })
+}
+
 export function setObjectField<K extends keyof SceneObject>(state: EditorState, id: string, key: K, value: SceneObject[K]): EditorState {
   return commit(state, next => {
     next.objects = next.objects.map(object => (object.id === id ? { ...object, [key]: value } : object))

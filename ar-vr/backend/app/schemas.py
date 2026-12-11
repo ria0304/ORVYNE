@@ -1017,6 +1017,7 @@ class CreationCreateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: str = Field(min_length=1, max_length=24)
+    venue_id: Optional[str] = Field(default=None, max_length=80)
     title: str = Field(min_length=1, max_length=120)
     description: str = Field(default="", max_length=1000)
     data: dict[str, Any] = Field(default_factory=dict)
@@ -1028,6 +1029,7 @@ class CreationCreateBody(BaseModel):
 class CreationUpdateBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    venue_id: Optional[str] = Field(default=None, max_length=80)
     title: Optional[str] = Field(default=None, max_length=120)
     description: Optional[str] = Field(default=None, max_length=1000)
     data: Optional[dict[str, Any]] = None

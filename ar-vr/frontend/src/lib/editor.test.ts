@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  createEditorState, duplicateSelection, fromSceneDocument, groupSelection, makeObject, redo,
+  applyObjectTransforms, createEditorState, duplicateSelection, fromSceneDocument, groupSelection, makeObject, redo,
   selectInBounds, selectObject, setObjectField, snapValue, toSceneDocument, transformSelection,
   undo, ungroupSelection, deleteSelection, copySelection, pasteClipboard,
 } from './editor'
@@ -36,6 +36,25 @@ describe('editor transforms and snapping', () => {
     let state = selectObject(createEditorState([a]), a.id)
     state = transformSelection(state, 'position', { x: 1 })
     expect(state.objects[0].position.x).toBe(0)
+  })
+})
+
+describe('gizmo commits', () => {
+  it('applies final transforms for several objects as one undo step', () => {
+    const a = object(0)
+    const b = object(2)
+    let state = createEditorState([a, b])
+    const history = state.past.length
+    state = applyObjectTransforms(state, {
+      [a.id]: { position: { x: 3, y: 0, z: 1 } },
+      [b.id]: { rotation: { x: 0, y: 90, z: 0 } },
+    })
+    expect(state.past.length).toBe(history + 1)
+    expect(state.objects[0].position).toEqual({ x: 3, y: 0, z: 1 })
+    expect(state.objects[1].rotation.y).toBe(90)
+    state = undo(state)
+    expect(state.objects[0].position.x).toBe(0)
+    expect(state.objects[1].rotation.y).toBe(0)
   })
 })
 

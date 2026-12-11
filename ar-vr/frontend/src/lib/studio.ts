@@ -9,6 +9,7 @@ import type { SceneDocument } from './editor'
 export interface CreationSummary {
   creation_id: string
   creator_id: string
+  venue_id: string | null
   kind: string
   title: string
   description: string
@@ -132,15 +133,16 @@ export const interactWithObject = (objectKey: string, kind: string, action: stri
 
 // ── Creations ────────────────────────────────────────────────────────────────
 
-export const listCreations = (kind?: string, includePublic = false) =>
+export const listCreations = (kind?: string, includePublic = false, venueId?: string) =>
   api<{ creations: CreationSummary[] }>(`/api/creations?${new URLSearchParams({
     ...(kind ? { kind } : {}),
+    ...(venueId ? { venue_id: venueId } : {}),
     include_public: String(includePublic),
   }).toString()}`)
-export const createCreation = (body: { kind: string; title: string; description?: string; data: SceneDocument; visibility?: string }) =>
+export const createCreation = (body: { kind: string; title: string; description?: string; data: SceneDocument; visibility?: string; venue_id?: string }) =>
   api<CreationSummary>('/api/creations', { method: 'POST', body: JSON.stringify(body) })
 export const getCreation = (creationId: string) => api<CreationSummary>(`/api/creations/${encodeURIComponent(creationId)}`)
-export const updateCreation = (creationId: string, body: { title?: string; description?: string; data?: SceneDocument; visibility?: string; note?: string }) =>
+export const updateCreation = (creationId: string, body: { title?: string; description?: string; data?: SceneDocument; visibility?: string; note?: string; venue_id?: string }) =>
   api<CreationSummary>(`/api/creations/${encodeURIComponent(creationId)}`, { method: 'PUT', body: JSON.stringify(body) })
 export const deleteCreation = (creationId: string) =>
   api<{ deleted: boolean }>(`/api/creations/${encodeURIComponent(creationId)}`, { method: 'DELETE' })

@@ -1472,6 +1472,7 @@ class Creations(BaseModelMixin, Base):
 
     creation_id = Column(String(64), nullable=False, unique=True, index=True)
     creator_id = Column(String(64), nullable=False, index=True)
+    venue_id = Column(String(80), nullable=True, index=True)
     kind = Column(String(24), nullable=False, default="environment")
     title = Column(String(120), nullable=False)
     description = Column(String(1000), nullable=False, default="")
@@ -1708,6 +1709,9 @@ _ADDITIVE_COLUMNS = {
     },
     "luna_companions": {
         "share_in_presence": "BOOLEAN DEFAULT TRUE NOT NULL",
+    },
+    "creations": {
+        "venue_id": "VARCHAR(80)",
     },
 }
 

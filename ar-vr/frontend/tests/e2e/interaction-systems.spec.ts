@@ -174,11 +174,18 @@ async function placeFurnitureType(page: Page, type: string) {
   // save resolves. The slot may still hold the same type (starter stacks), so
   // wait for its title to change rather than assuming it disappears.
   if (hotbarBefore !== null) {
-    await expect.poll(async () => {
-      const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
-      if ((await slots.count()) === 0) return 'consumed'
-      return await slots.first().getAttribute('title')
-    }).not.toBe(hotbarBefore)
+    try {
+      await expect.poll(async () => {
+        const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
+        if ((await slots.count()) === 0) return 'consumed'
+        return await slots.first().getAttribute('title')
+      }).not.toBe(hotbarBefore)
+    } catch (error) {
+      const slots = page.locator('button[aria-label^="Hotbar slot"]')
+      const now = await slots.evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label')))
+      const furnitureNow = await count(page).innerText().catch(() => '?')
+      throw new Error(`${(error as Error).message} · hotbar now ${JSON.stringify(now)} · ${furnitureNow}`)
+    }
   }
 
   // Quick placement puts the item in front of the player, but another object can

@@ -378,7 +378,12 @@ export function StationPrompt({ playerRef, furniture, selectedFurnitureId, resou
       } else {
         onNpcHint?.(null)
       }
-      candidates.sort((a, b) => a.distance - b.distance)
+      // An explicitly selected furniture item wins over incidental proximity:
+      // after placing a wardrobe, its station must be the prompt even when a
+      // starter object is closer. Otherwise nearest-in-world order applies.
+      const selectedRank = (candidate: InteractionPrompt) =>
+        selectedFurnitureId && candidate.id.includes(selectedFurnitureId) ? 0 : 1
+      candidates.sort((a, b) => selectedRank(a) - selectedRank(b) || a.distance - b.distance)
       const next: InteractionPrompt | null = candidates[0]
         ? { id: candidates[0].id, label: candidates[0].label }
         : null

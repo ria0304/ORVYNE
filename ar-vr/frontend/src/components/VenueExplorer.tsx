@@ -16,6 +16,7 @@ import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
 import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../lib/input'
+import { createLuna, type LunaAppearance } from '../lib/luna'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -28,6 +29,8 @@ export interface VenueExplorerProps {
   customObjects?: CustomVenueObject[]
   /** Human-readable layout ownership, e.g. "Atrium refresh · shared as editor". */
   layoutLabel?: string
+  /** Cosmetic Luna identity; when omitted the venue loads it from the gateway. */
+  lunaAppearance?: LunaAppearance
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -56,7 +59,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customObjects = [], layoutLabel }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const onExitRef = useRef(onExit)

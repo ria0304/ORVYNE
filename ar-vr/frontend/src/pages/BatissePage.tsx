@@ -92,6 +92,7 @@ import {
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePresence } from '../hooks/usePresence'
+import type { PresenceCompanion } from '../lib/presence'
 import { usePlayerControls } from '../hooks/usePlayerControls'
 import { TouchJoystick } from '../components/TouchJoystick'
 import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, VehicleSpeedometer, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
@@ -1111,6 +1112,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // Presence in public mall and active host-home visits only.
   const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'mall'
   const presenceEnabled = mallLevel !== null || Boolean(visitingHostId)
+  const presenceCompanion = useMemo<PresenceCompanion>(() => ({
+    name: lunaProfile.name,
+    shellColor: lunaProfile.shellColor,
+    eyeColor: lunaProfile.eyeColor,
+    accentColor: lunaProfile.accentColor,
+    accessory: lunaProfile.accessory,
+    mode: lunaState.isFollowing ? 'following' : 'waiting',
+  }), [lunaProfile, lunaState.isFollowing])
   const {
     players: remotePlayers, messages: socialMessages, connected: presenceConnected,
     selfId: presenceSelfId, activity: sharedActivity, activityError: sharedActivityError,
@@ -1122,6 +1131,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     roomId: currentRoom,
     scope: presenceScope,
     enabled: presenceEnabled,
+    companion: presenceCompanion,
   })
   const lastSocialIdRef = useRef<string | null>(null)
   useEffect(() => {
@@ -3147,6 +3157,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         return
       }
       hud.consumeSlot(slot)
+      // Select what was just placed: the station prompt then targets it
+      // explicitly instead of whichever starter object happens to be closer.
+      setSelectedFurnitureId(item.id)
       toast(`Placed ${type}`)
     } finally {
       furnitureBusyRef.current = false

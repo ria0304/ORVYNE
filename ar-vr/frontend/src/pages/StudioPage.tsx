@@ -52,6 +52,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
 
   const [editor, setEditor] = useState<EditorState>(() => createEditorState())
   const [gizmo, setGizmo] = useState<GizmoMode>('translate')
+  const [gizmoSpace, setGizmoSpace] = useState<'world' | 'local'>('world')
   const [venueId, setVenueId] = useState<string | null>(null)
   const [venueReload, setVenueReload] = useState(0)
   const [venueEditing, setVenueEditing] = useState(false)
@@ -454,9 +455,25 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
               </button>
               <span className="ory-studio-muted">Shift-drag also marquee-selects. Right-drag pans, left-drag orbits.</span>
             </div>
+            <div className="ory-studio-row">
+              <button type="button" className="ory-btn ory-btn--ghost" aria-pressed={gizmoSpace === 'local'} onClick={() => setGizmoSpace(value => (value === 'world' ? 'local' : 'world'))}>
+                Gizmo space: {gizmoSpace}
+              </button>
+              <button
+                type="button"
+                className="ory-btn ory-btn--ghost"
+                onClick={() => setEditor(current => applyObjectTransforms(current, Object.fromEntries(
+                  current.selection.map(id => [id, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }]),
+                )))}
+                disabled={!editor.selection.length}
+              >
+                Reset transform
+              </button>
+            </div>
             <EditorViewport
               state={editor}
               gizmo={gizmo}
+              space={gizmoSpace}
               venue={venueId && venueEditing ? getVenueBlueprint(venueId) : undefined}
               marqueeMode={marqueeMode}
               onSelect={(id, additive) => setEditor(current => selectObject(current, id, additive))}

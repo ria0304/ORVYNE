@@ -11,7 +11,7 @@
   "percentage_point_change": 2,
   "completion_methodology": "23 weighted capabilities summing to 100; COMPLETE earns full weight, PARTIAL half, BLOCKED/NOT IMPLEMENTED/UNVERIFIED zero. Full credit requires verification at the level the capability's nature requires (backend for APIs, browser for UI). The only existing row whose verified status changed is Performance/LOD/memory (UNVERIFIED 0 -> PARTIAL 2) based on measured FPS, frame-time percentiles, draw calls and heap from the real venue and editor renderers. Phase 6 venue/editor capabilities are reported separately because the legacy matrix has no rows for them; they are not used to inflate the weighted score.",
   "test_results": {
-    "backend_pytest_full": { "passed": 560, "skipped": 9, "failed": 0, "duration_seconds": 56.72, "note": "No exclusions; the previously deadlocking WebSocket suites are included and green" },
+    "backend_pytest_full": { "passed": 561, "skipped": 9, "failed": 0, "duration_seconds": 90.51, "note": "No exclusions; the previously deadlocking WebSocket suites are included and green" },
     "frontend_vitest": { "passed": 431, "files": 60, "failed": 0 },
     "typecheck": "passed",
     "build": "passed",
@@ -25,7 +25,7 @@
       "wya_station_journey_repeat_3": "3 passed",
       "full_suite": "not re-run in this task"
     },
-    "websocket_lifecycle_repeat_3": "17 passed each run"
+    "websocket_lifecycle_repeat_3": "18 passed each run"
   },
   "performance_measurements": {
     "environment": "Playwright Chrome, --enable-gpu --use-angle=gl, headless 1280x720, local gateway/frontend/BATISSE, host GPU flags",
@@ -74,7 +74,7 @@
     { "capability": "Performance instrumentation connected to renderer", "status": "PARTIAL", "evidence": "venue + editor HUD measured" },
     { "capability": "Touch input", "status": "PARTIAL", "evidence": "venue movement pad, OrbitControls touch, marquee toggle" },
     { "capability": "Gamepad input", "status": "PARTIAL", "evidence": "editor camera implemented; not hardware-tested" },
-    { "capability": "Local/world gizmo toggle and transform reset", "status": "NOT_IMPLEMENTED" },
+    { "capability": "Local/world gizmo toggle and transform reset", "status": "IMPLEMENTED_NOT_BROWSER_TESTED", "evidence": "gizmoSpace toggle and Reset transform in StudioPage; typecheck and unit tests" },
     { "capability": "Shared multiplayer editing", "status": "NOT_IMPLEMENTED" },
     { "capability": "Marketplace, stories, albums, interactive objects", "status": "IMPLEMENTED_PARTIALLY_BROWSER_TESTED", "evidence": "ORVYNE_PHASE6_IMPLEMENTATION.md" }
   ],
@@ -92,7 +92,7 @@
   ],
   "local_gaps": [
     "Only 3 of 23 catalogue destinations have 3D venues",
-    "Editor gizmo is world-space only; no local-space toggle or transform reset",
+    
     "Shared multiplayer editing and remote Luna/pet presence are not implemented",
     "Performance measured only in venue and editor; no whole-world budget; streaming policy not applied everywhere",
     "Touch gestures basic; world controller support incomplete",

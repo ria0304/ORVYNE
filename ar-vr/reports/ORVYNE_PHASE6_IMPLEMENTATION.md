@@ -168,14 +168,14 @@ The 29 new backend tests cover persistence, permissions, cross-user isolation, v
 
 ### Stability fixes
 
-- **Presence WebSocket pool leak**: the handler reused a closed SQLAlchemy Session for friend lookups; each reuse leaked a pooled connection until `QueuePool` exhaustion. Fixed with short-lived sessions. `test_presence.py` + `test_home_visit_access.py`: 17 passed, repeated three times; now part of the full suite.
+- **Presence WebSocket pool leak**: the handler reused a closed SQLAlchemy Session for friend lookups; each reuse leaked a pooled connection until `QueuePool` exhaustion. Fixed with short-lived sessions. `test_presence.py` + `test_home_visit_access.py`: 18 passed, repeated three times; now part of the full suite.
 - **WYA station Playwright flake**: the test captured hotbar contents before the asynchronous placement save consumed the slot, and BATISSE generation can exceed 30 s under load. Fixed by waiting for placement settlement, asserting slot identity, and using 90 s waits with a 180 s test timeout. Three consecutive runs pass.
 
 ### Final verification for this slice
 
 | Check | Result |
 |---|---|
-| Gateway pytest (full) | **560 passed, 9 skipped** |
+| Gateway pytest (full) | **561 passed, 9 skipped** |
 | Frontend Vitest | **431 passed in 60 files** |
 | TypeScript / build | **passed / passed** |
 | `venue-studio.spec.ts` | **2 passed** |
@@ -184,4 +184,4 @@ The 29 new backend tests cover persistence, permissions, cross-user isolation, v
 
 Measured performance (Playwright Chrome, host GPU flags): venue open **1227 ms**; venue **60 fps / 16.68 ms avg / 17.8 ms p95 / 129 draws / 37 MB heap**; editor **60 fps / 16.66 ms avg / 17.8 ms p95 / 182 draws / 41 MB heap**.
 
-Still open: 3 of 23 destinations have venues; world-space gizmo only (no local-space toggle or reset); shared multiplayer editing; whole-world performance budget; full WYA journey re-run. External blockers (avatar reconstruction model, CatVTON, VELARIS ML checkpoints, live AI provider) are unchanged.
+Still open: 3 of 23 destinations have venues; shared multiplayer editing; whole-world performance budget; full WYA journey re-run. A local/world gizmo-space toggle and transform reset were added after the first pass (typechecked, not separately browser-tested). External blockers (avatar reconstruction model, CatVTON, VELARIS ML checkpoints, live AI provider) are unchanged.

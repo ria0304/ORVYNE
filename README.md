@@ -169,7 +169,7 @@ flowchart TB
 - Luna HUD/chat state with explicit mock/live mode handling.
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, and avatar/outfit persistence.
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
-- ORVYNE Studio (Phase 6): persistent interactive world objects, a destination discovery catalogue, a scene-document world editor with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
+- ORVYNE Studio (Phase 6): persistent interactive world objects, a destination discovery catalogue with three explorable 3D venues, a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
 

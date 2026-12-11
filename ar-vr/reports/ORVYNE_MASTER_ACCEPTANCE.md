@@ -19,7 +19,7 @@ A capability earns full matrix credit only when it is implemented and verified a
 
 | Check | Command | Result |
 |---|---|---|
-| Gateway pytest (full, no exclusions) | `PYTHONPATH=backend python3 -m pytest -q` | **560 passed, 9 skipped, 0 failed** (56.72 s) |
+| Gateway pytest (full, no exclusions) | `PYTHONPATH=backend python3 -m pytest -q` | **561 passed, 9 skipped, 0 failed** (90.51 s) |
 | Frontend Vitest | `npm test` | **431 passed in 60 files** |
 | TypeScript | `npx tsc --noEmit` | **passed** (0 errors) |
 | Production build | `npm run build` | **passed** (360 ms) |
@@ -29,7 +29,7 @@ A capability earns full matrix credit only when it is implemented and verified a
 | Playwright venue + editor integration | `venue-studio.spec.ts` | **2 passed** |
 | Playwright venue/editor performance | `venue-performance.spec.ts` | **1 passed** (measurements below) |
 | Playwright WYA station journey, repeated | `interaction-systems.spec.ts --grep "WYA station workspace" --repeat-each=3` | **3 passed** |
-| WebSocket lifecycle suites, repeated | `pytest tests/test_presence.py tests/test_home_visit_access.py` ×3 | **17 passed** each run |
+| WebSocket lifecycle suites, repeated | `pytest tests/test_presence.py tests/test_home_visit_access.py` ×3 | **18 passed** each run |
 
 **Not re-run**: the full Playwright suite, the complete WYA wardrobe journey beyond test 13, and live downstream generation.
 
@@ -117,7 +117,7 @@ The 23-row matrix predates the venue/creation layer, so these are reported separ
 | Performance instrumentation connected to the renderer | **PARTIAL** | Venue + editor measured; whole-world budget not measured |
 | Touch input | **PARTIAL** | Venue movement pad + OrbitControls touch; editor marquee toggle |
 | Gamepad input | **PARTIAL** | Implemented for editor camera; not browser-tested with hardware |
-| Local/world gizmo toggle, transform reset | **NOT IMPLEMENTED** | Gizmo is world space; inspector edits cover exact values |
+| Local/world gizmo toggle, transform reset | **COMPLETE (not separately browser-tested)** | `Gizmo space` toggle and `Reset transform` in the Studio; typecheck and unit tests pass |
 | Shared multiplayer editing | **NOT IMPLEMENTED** | Presence protocol extension required |
 | All 23 catalogue destinations as 3D venues | **PARTIAL (3 of 23)** | Unavailable destinations are labelled honestly |
 | Other Phase 6 systems (marketplace, stories, albums, world objects) | **IMPLEMENTED, partially browser-tested** | See `ORVYNE_PHASE6_IMPLEMENTATION.md` |
@@ -134,11 +134,10 @@ The 23-row matrix predates the venue/creation layer, so these are reported separ
 
 ### Local implementation gaps
 5. Only 3 of 23 catalogue destinations have 3D venues.
-6. The editor gizmo is world-space only; local space and an explicit transform reset are missing.
-7. Shared multiplayer editing and remote Luna/pet presence are not implemented.
-8. Performance is measured in the venue and editor only; the full world has no FPS/memory budget and the streaming policy is not applied everywhere.
-9. Touch gestures are basic; controller support for the world (not just editor camera) is incomplete.
-10. The full WYA wardrobe browser journey has not been re-run end-to-end after the targeted fix.
+6. Shared multiplayer editing and remote Luna/pet presence are not implemented.
+7. Performance is measured in the venue and editor only; the full world has no FPS/memory budget and the streaming policy is not applied everywhere.
+8. Touch gestures are basic; controller support for the world (not just editor camera) is incomplete.
+9. The full WYA wardrobe browser journey has not been re-run end-to-end after the targeted fix.
 
 ### Reproducible bugs / environment notes
 11. `test_presence.py` and `test_home_visit_access.py` are now green repeatedly; the earlier deadlock was traced to a pooled-connection leak and fixed.

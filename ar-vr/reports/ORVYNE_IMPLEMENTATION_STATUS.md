@@ -27,7 +27,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 | Check | Result |
 |---|---|
-| Gateway pytest (full, no exclusions) | **560 passed, 9 skipped, 0 failed** (56.7 s) |
+| Gateway pytest (full, no exclusions) | **561 passed, 9 skipped, 0 failed** (90.5 s) |
 | Frontend Vitest | **431 passed in 60 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** (360 ms) |

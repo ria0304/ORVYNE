@@ -26,6 +26,8 @@ export type GizmoMode = 'translate' | 'rotate' | 'scale'
 export interface EditorViewportProps {
   state: EditorState
   gizmo: GizmoMode
+  /** Gizmo orientation: world axes or the selected object's local axes. */
+  space?: 'world' | 'local'
   onSelect(id: string, additive: boolean): void
   onTransform(transforms: Record<string, ObjectTransform>): void
   /** Replace the whole selection from a marquee rectangle. */
@@ -53,7 +55,7 @@ interface Engine {
 
 const SELECTION_COLOR = 0xffd166
 
-export function EditorViewport({ state, gizmo, onSelect, onTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, className }: EditorViewportProps) {
+export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, className }: EditorViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const marqueeRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<Engine | null>(null)
@@ -445,10 +447,11 @@ export function EditorViewport({ state, gizmo, onSelect, onTransform, onMarqueeS
     const engine = engineRef.current
     if (!engine) return
     engine.gizmo.setMode(gizmo)
+    engine.gizmo.setSpace(space)
     engine.gizmo.setTranslationSnap(state.grid)
     engine.gizmo.setRotationSnap(THREE.MathUtils.degToRad(15))
     engine.gizmo.setScaleSnap(0.1)
-  }, [gizmo, state.grid])
+  }, [gizmo, space, state.grid])
 
   return (
     <div className={`ory-editor-viewport-wrap${className ? ` ${className}` : ''}`}>

@@ -38,7 +38,7 @@ export interface TryOnWorkspaceProps {
 }
 
 /** The garment image URL from WYA; falls back to local static if not available. */
-const itemImageUrl = (item: WardrobeItem) => item.image_url || item.preview_url || null
+const itemImageUrl = (item: WardrobeItem) => item.image_url || item.image_url || null
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
 const messageStyle: CSSProperties = { margin: 0, color: 'var(--ory-text)' }
@@ -292,7 +292,7 @@ export function TryOnWorkspace({
             </div>
           )}
         </>)
-      )}
+      }
 
       {/* Avatar-based preview when not using the service */}
       {!useTryOnService && selected && selected.image_url && previewState !== 'generating' && previewState !== 'ready' && (

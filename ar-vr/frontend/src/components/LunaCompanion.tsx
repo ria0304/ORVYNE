@@ -3,7 +3,7 @@ import {
   LUNA_ACCESSORIES, LUNA_THEME_PRESETS,
   type LunaProfile, type LunaTheme,
 } from '../lib/luna'
-import { lunaExpressionForHour } from '../lib/realism'
+import { lunaExpressionForTime } from '../lib/realism'
 
 const SHELL_SWATCHES = ['#4a3d67', '#3d4a67', '#3d6755', '#674a3d', '#67553d', '#3d5f67']
 const EYE_SWATCHES = ['#00ffcc', '#ffd166', '#74b9ff', '#ff8fab', '#a7f3d0', '#c4b5fd']
@@ -20,8 +20,8 @@ export function LunaCompanion({ expression, following, auto, profile, note, onTo
   onToggleAuto: () => void
   onUpdateProfile: (patch: Partial<LunaProfile>) => void
 }) {
-  const currentHour = new Date().getHours()
-  const hourBasedExpression = lunaExpressionForHour(currentHour)
+  const timeOfDay = (new Date().getHours() / 23)
+  const hourBasedExpression = lunaExpressionForTime(timeOfDay)
 
   return (
     <div className="ory-luna-companion">

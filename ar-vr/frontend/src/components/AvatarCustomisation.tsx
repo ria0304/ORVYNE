@@ -1,3 +1,4 @@
+import { ChangeEvent, Dispatch, SetStateAction } from 'react'
 import { api } from '../lib/api'
 import { generateAvatar } from '../lib/avatarModel'
 import { Card } from './ui'

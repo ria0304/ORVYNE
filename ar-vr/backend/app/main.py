@@ -546,11 +546,17 @@ async def world_presence(
         await websocket.close(code=1011)
         return
 
-    # Add friend information to welcome payloads
-    self_payload_with_friend = {**self_payload, "is_friend": _are_friends(db, user_id, user_id)}
-    others_with_friend = [
-        {**player, "is_friend": _are_friends(db, user_id, player["user_id"])} for player in others
-    ]
+    # Add friend information to welcome payloads. The pre-accept session was
+    # already closed, so use a short-lived session here instead of reusing it
+    # (reusing a closed Session leaks a pooled connection).
+    friend_db = database.get_db_session()
+    try:
+        self_payload_with_friend = {**self_payload, "is_friend": _are_friends(friend_db, user_id, user_id)}
+        others_with_friend = [
+            {**player, "is_friend": _are_friends(friend_db, user_id, player["user_id"])} for player in others
+        ]
+    finally:
+        friend_db.close()
 
     try:
         await websocket.send_json({
@@ -698,7 +704,12 @@ async def world_presence(
                 message = {key: value for key, value in message.items() if key != "companion"}
             player = await hub.update(user_id, message)
             if player is not None:
-                player_with_friend = {**player, "is_friend": _are_friends(db, user_id, player["user_id"])}
+                friend_db = database.get_db_session()
+                try:
+                    is_friend = _are_friends(friend_db, user_id, player["user_id"])
+                finally:
+                    friend_db.close()
+                player_with_friend = {**player, "is_friend": is_friend}
                 await hub.publish(
                     {"type": "update", "player": player_with_friend}, exclude=user_id, scope=safe_scope, kind="update"
                 )

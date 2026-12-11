@@ -141,6 +141,9 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.press('KeyI')
   await page.getByRole('button', { name: `Add ${type} to slot` }).click()
   await page.keyboard.press('Escape')
+  // Wait until the inventory has actually closed: the next key is ignored while
+  // the HUD still considers a panel open.
+  await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
   await page.keyboard.press('KeyF')
 }
 

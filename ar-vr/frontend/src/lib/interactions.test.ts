@@ -23,7 +23,7 @@ describe('interactive object behaviour', () => {
   })
 
   it('moves an elevator within its bounds', () => {
-    let state = { ...defaultObjectState('elevator'), floor: 3, max_floor: 3 }
+    let state: Record<string, string | number | boolean | null> = { ...defaultObjectState('elevator'), floor: 3, max_floor: 3 }
     const up = applyInteraction('elevator', state, 'ride_up')
     expect(up.state.floor).toBe(3)
     state = applyInteraction('elevator', state, 'ride_down').state

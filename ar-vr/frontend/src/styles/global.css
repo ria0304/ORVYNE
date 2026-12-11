@@ -876,7 +876,6 @@ textarea.ory-input:focus {
 .ory-world-canvas {
   position: absolute;
   inset: 0;
-  z-index: 0;
 }
 .ory-vr-fab {
   right: calc(var(--ory-drawer-w) + 20px);

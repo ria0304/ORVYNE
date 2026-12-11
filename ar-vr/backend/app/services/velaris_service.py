@@ -35,34 +35,62 @@ import httpx
 from .http_client import forward_service_token
 
 
-# ─── Minimal PBR material definitions ───────────────────────────────────
+# ─── Comprehensive PBR material definitions ───────────────────────────────────
 
-METAL_ROUGHNESS = {
+METAL_ROUGHNESS: Dict[str, tuple[float, float]] = {
     "yellow gold": (0.85, 0.65),
     "rose gold": (0.88, 0.72),
     "white gold": (0.90, 0.55),
     "platinum": (0.92, 0.48),
     "sterling silver": (0.82, 0.78),
     "14k yellow": (0.86, 0.68),
+    "palladium": (0.80, 0.70),
+    "titanium": (0.75, 0.55),
 }
 
-GEMS = {
-    "diamond": {"color": (255, 255, 255), "roughness": 0.1, "ior": 2.42},
-    "ruby": {"color": (224, 36, 36), "roughness": 0.15, "ior": 1.70},
-    "sapphire": {"color": (32, 80, 224), "roughness": 0.15, "ior": 1.76},
-    "emerald": {"color": (34, 139, 34), "roughness": 0.25, "ior": 1.57},
-    "pearl": {"color": (255, 255, 230), "roughness": 0.8, "structural": True},
-    "moissanite": {"color": (224, 236, 250), "roughness": 0.1, "ior": 2.65},
+GEMS: Dict[str, dict] = {
+    "diamond": {"color": (255, 255, 255), "roughness": 0.1, "ior": 2.42, "structural": False},
+    "ruby": {"color": (224, 36, 36), "roughness": 0.15, "ior": 1.70, "structural": False},
+    "sapphire": {"color": (32, 80, 224), "roughness": 0.15, "ior": 1.76, "structural": False},
+    "emerald": {"color": (34, 139, 34), "roughness": 0.25, "ior": 1.57, "structural": False},
+    "pearl": {"color": (255, 255, 230), "roughness": 0.8, "structural": True, "organic": True},
+    "moissanite": {"color": (224, 236, 250), "roughness": 0.1, "ior": 2.65, "structural": False},
+    "opal": {"color": (255, 184, 255), "roughness": 0.3, "ior": 1.37, "structural": True, "fire": True},
+    "amethyst": {"color": (115, 75, 160), "roughness": 0.2, "ior": 1.54, "structural": False},
+    "citrine": {"color": (255, 194, 70), "roughness": 0.25, "ior": 1.54, "structural": False},
+    "peridot": {"color": (180, 255, 57), "roughness": 0.25, "ior": 1.57, "structural": False},
+    "topaz": {"color": (200, 160, 60), "roughness": 0.2, "ior": 1.54, "structural": False},
+    "garnet": {"color": (150, 30, 30), "roughness": 0.2, "ior": 1.66, "structural": False},
+    "aquamarine": {"color": (125, 200, 255), "roughness": 0.2, "ior": 1.57, "structural": False},
+    "tourmaline": {"color": (150, 100, 200), "roughness": 0.25, "ior": 1.63, "structural": False},
 }
-
 
 METAL_COLORS: Dict[str, tuple] = {
     "yellow gold": (255, 200, 60, 255),
-    "white gold": (230, 230, 235, 255),
     "rose gold": (232, 160, 140, 255),
+    "white gold": (230, 230, 235, 255),
     "platinum": (225, 228, 232, 255),
-    "silver": (205, 208, 214, 255),
     "sterling silver": (205, 208, 214, 255),
+    "palladium": (215, 220, 230, 255),
+    "titanium": (180, 190, 210, 255),
+    "silver": (205, 208, 214, 255),
+}
+
+POLISH_MAP: Dict[str, float] = {
+    "high": 0.95,
+    "medium": 0.75,
+    "matte": 0.4,
+}
+
+CUT_STYLES: Dict[str, dict] = {
+    "round": {"facets": 57, "description": "Brilliant cut"},
+    "princess": {"facets": 58, "description": "Square modified brilliant"},
+    "oval": {"facets": 56, "description": "Oval brilliant"},
+    "pear": {"facets": 52, "description": "Pear-shaped brilliant"},
+    "emerald": {"facets": 25, "description": "Step cut"},
+    "cushion": {"facets": 58, "description": "Cut corners"},
+    "marquise": {"facets": 56, "description": "Navette cut"},
+    "heart": {"facets": 58, "description": "Heart-shaped"},
 }
 
 
@@ -179,9 +207,6 @@ class VelarisService:
 
     async def generate_3d_mesh(self, design_req: Dict[str, Any]) -> Dict[str, Any]:
         """Generate a 3D jewellery mesh via VELARIS rendering pipeline."""
-        # Only call the (LLM-backed) design endpoint when the caller has not
-        # already supplied the jewellery type. Fully specified requests build
-        # geometry locally and do not depend on a remote model being available.
         design: Dict[str, Any] = {}
         if not design_req.get("jewelry_type"):
             try:
@@ -207,7 +232,7 @@ class VelarisService:
             }
 
         # Build PBR material parameters
-        roughness, _metal_rough = metal_roughness({"metal": metal})
+        roughness, metal_rough = metal_roughness({"metal": metal})
         gs = gem_spec({"gemstone": gemstone})
 
         # Generate triangle mesh based on jewellery type
@@ -220,6 +245,8 @@ class VelarisService:
             roughness=roughness,
             gem_color=gs["color"],
             gem_roughness=gs["roughness"],
+            polish=design_req.get("polish", "high"),
+            cut=design_req.get("cut", "round"),
         )
 
         # Encode as GLTF data URI
@@ -245,7 +272,7 @@ class VelarisService:
                 "watertight": bool(all(g.is_watertight for g in geoms)),
                 "vertex_count": int(sum(len(g.vertices) for g in geoms)),
                 "face_count": int(sum(len(g.faces) for g in geoms)),
-                "description": f"3D jewellery mesh ({jewelry_type}, {gemstone}, {metal}, {carat}ct)",
+                "description": f"3D jewellery mesh ({jewelry_type}, {gemstone}, {metal}, {carat}ct, {cut_style.get(cut, {}).get('description', cut)})",
             }
         except Exception as e:
             return {"error": f"Mesh generation failed: {str(e)[:100]}", "status_code": 500}
@@ -260,99 +287,9 @@ class VelarisService:
         # Clamp carat to reasonable range
         return max(0.1, min(5.0, c))
 
-    # ── _build_jewelry_mesh ────────────────────────────────────────────────
 
-    async def _build_jewelry_mesh(
-        self,
-        jewelry_type: str,
-        gemstone: str,
-        metal: str,
-        carat: float,
-        shape: str,
-        roughness: float,
-        gem_roughness: float,
-        gem_color: tuple,
-    ) -> trimesh.Trimesh:
-        """Build a parametric, watertight 3D jewellery mesh with trimesh.
-
-        Every piece is a union of closed primitives (tori, spheres, prisms), so
-        the result is a valid manifold mesh: a metal body plus a gemstone,
-        each carrying its own face colour. Units are arbitrary but consistent
-        (roughly centimetres); the viewer is expected to scale to fit.
-        """
-        s = max(0.1, min(5.0, carat ** (1 / 3)))  # gem scale from carat
-        metal_rgba = METAL_COLORS.get(metal, METAL_COLORS["yellow gold"])
-        gem_rgba = tuple(int(c) for c in gem_color[:3]) + (255,)
-
-        def paint(mesh: trimesh.Trimesh, rgba) -> trimesh.Trimesh:
-            mesh.visual.face_colors = np.tile(np.array(rgba, dtype=np.uint8), (len(mesh.faces), 1))
-            return mesh
-
-        def gem_at(position, scale: float) -> trimesh.Trimesh:
-            """Gemstone body; faceting style follows the requested cut."""
-            if shape in ("round", "brilliant", "oval", "pear", "cabochon") or gemstone == "pearl":
-                gem = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
-                if shape == "oval":
-                    gem.apply_scale([1.0, 0.75, 0.8])
-                elif shape == "pear":
-                    gem.apply_scale([0.8, 1.15, 0.8])
-            elif shape in ("square", "princess", "cushion", "emerald", "baguette"):
-                gem = trimesh.creation.box(extents=[1.5, 1.5, 1.1])
-            else:
-                gem = trimesh.creation.icosphere(subdivisions=1, radius=1.0)
-            gem.apply_scale(scale)
-            gem.apply_translation(position)
-            return paint(gem, gem_rgba)
-
-        def band(major: float, minor: float, rotate_x: bool = False) -> trimesh.Trimesh:
-            t = trimesh.creation.torus(major_radius=major, minor_radius=minor,
-                                       major_sections=64, minor_sections=24)
-            if rotate_x:
-                t.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
-            return paint(t, metal_rgba)
-
-        parts: List[trimesh.Trimesh] = []
-        gem_scale = 0.18 * s
-
-        if jewelry_type == "ring":
-            major, minor = 0.95, 0.12                      # ~19 mm inner diameter band
-            parts.append(band(major, minor, rotate_x=True))  # band in the XZ plane, axis along Y
-            parts.append(gem_at([0.0, 0.0, major + minor + gem_scale * 0.6], gem_scale * 1.8))
-            # claw/bezel seat
-            seat = trimesh.creation.cylinder(radius=gem_scale * 1.5, height=0.1, sections=24)
-            seat.apply_translation([0.0, 0.0, major + minor * 0.8])
-            parts.append(paint(seat, metal_rgba))
-        elif jewelry_type == "bracelet":
-            parts.append(band(3.2, 0.14, rotate_x=True))
-            parts.append(gem_at([0.0, 0.0, 3.2 + 0.14 + gem_scale], gem_scale * 2.0))
-        elif jewelry_type == "necklace":
-            chain = band(7.0, 0.04, rotate_x=True)
-            parts.append(chain)
-            parts.append(gem_at([0.0, 0.0, -7.0 - 0.1], gem_scale * 2.4))
-        elif jewelry_type == "pendant":
-            bail = band(0.22, 0.04)                          # hanging loop
-            bail.apply_translation([0.0, 0.0, 0.9])
-            parts.append(bail)
-            parts.append(gem_at([0.0, 0.0, 0.0], gem_scale * 3.0))
-        elif jewelry_type == "earrings":
-            for sign in (-1.0, 1.0):
-                x = sign * 1.2
-                parts.append(gem_at([x, 0.0, 0.0], gem_scale * 1.6))
-                post = trimesh.creation.cylinder(radius=0.04, height=0.8, sections=16)
-                post.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
-                post.apply_translation([x, -0.45, 0.0])
-                parts.append(paint(post, metal_rgba))
-        else:
-            parts.append(gem_at([0.0, 0.0, 0.0], gem_scale * 3.0))
-
-        mesh = trimesh.util.concatenate(parts)
-        mesh.metadata["material"] = {
-            "metal": metal,
-            "roughness": roughness,
-            "gemstone": gemstone,
-            "gem_roughness": gem_roughness,
-        }
-        return mesh
+def cut_style(cut: str) -> dict:
+    return CUT_STYLES.get(cut.lower(), CUT_STYLES["round"])
 
 
 # Singleton instance — created lazily

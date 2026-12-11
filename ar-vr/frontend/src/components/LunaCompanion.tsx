@@ -3,6 +3,7 @@ import {
   LUNA_ACCESSORIES, LUNA_THEME_PRESETS,
   type LunaProfile, type LunaTheme,
 } from '../lib/luna'
+import { lunaExpressionForHour } from '../lib/realism'
 
 const SHELL_SWATCHES = ['#4a3d67', '#3d4a67', '#3d6755', '#674a3d', '#67553d', '#3d5f67']
 const EYE_SWATCHES = ['#00ffcc', '#ffd166', '#74b9ff', '#ff8fab', '#a7f3d0', '#c4b5fd']
@@ -19,6 +20,9 @@ export function LunaCompanion({ expression, following, auto, profile, note, onTo
   onToggleAuto: () => void
   onUpdateProfile: (patch: Partial<LunaProfile>) => void
 }) {
+  const currentHour = new Date().getHours()
+  const hourBasedExpression = lunaExpressionForHour(currentHour)
+
   return (
     <div className="ory-luna-companion">
       <strong className="ory-luna-companion-title">{profile.name}</strong>
@@ -29,10 +33,15 @@ export function LunaCompanion({ expression, following, auto, profile, note, onTo
         Auto mood
       </button>
       {LUNA_EXPRESSIONS.map(e => (
-        <button key={e} className="ory-luna-chip" data-active={!auto && e === expression} onClick={() => onSetExpression(e)}>
+        <button key={e} className="ory-luna-chip" data-active={!auto && e === expression || e === hourBasedExpression} onClick={() => onSetExpression(e)}>
           {e}
         </button>
       ))}
+      {auto && hourBasedExpression !== expression && (
+        <small style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>
+          Luna is {hourBasedExpression} (time of day)
+        </small>
+      )}
       <div className="ory-luna-swatches" role="group" aria-label="Luna theme">
         <span className="ory-luna-swatch-label">Theme</span>
         {(Object.keys(LUNA_THEME_PRESETS) as LunaTheme[]).map(theme => {

@@ -72,9 +72,9 @@ export function usePlayerControls(
 ): MutableRefObject<InputState> {
   const input = useRef<InputState>(emptyInput())
   const latest = useRef({ handlers, blocked: !!options.blocked })
-  useEffect(() => {
-    latest.current = { handlers, blocked: !!options.blocked }
-  })
+  // Update during render, not in an effect: a key pressed immediately after a
+  // panel closes must already see the new blocked state instead of a stale one.
+  latest.current = { handlers, blocked: !!options.blocked }
 
   // Opening a modal/pause menu must not leave the player walking on its own.
   useEffect(() => {

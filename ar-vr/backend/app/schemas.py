@@ -1101,3 +1101,10 @@ class ExperienceAIBody(BaseModel):
     kind: str = Field(min_length=1, max_length=40)
     prompt: str = Field(min_length=1, max_length=600)
     context: dict[str, Any] = Field(default_factory=dict)
+
+
+class ListingReportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: str = Field(default="inappropriate", max_length=64)
+    reason: str = Field(default="", max_length=1000)

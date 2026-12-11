@@ -147,6 +147,7 @@ from .schemas import (
     AlbumUpdateBody,
     AlbumItemBody,
     ExperienceAIBody,
+    ListingReportBody,
 )
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
 from .request_context import client_ip_var
@@ -6767,6 +6768,29 @@ async def marketplace_delist(listing_id: str, auth_user_id: str = Depends(get_cu
     db = database.get_db_session()
     try:
         return creation_studio.delist_listing(db, auth_user_id, listing_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings/{listing_id}/report", tags=["marketplace", "moderation"], summary="Report a marketplace listing to the moderation queue")
+async def marketplace_report(listing_id: str, body: ListingReportBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        listing = creation_studio._listing_row(db, listing_id)
+        if listing.seller_id == auth_user_id:
+            raise HTTPException(status_code=422, detail="Cannot report your own listing")
+        report = database.UserReport(
+            report_id=uuid.uuid4().hex,
+            reporter_id=auth_user_id,
+            target_user_id=listing.seller_id,
+            category=f"content:{body.category}"[:64],
+            reason=(body.reason or "").strip()[:1000],
+            context={"target_type": "marketplace_listing", "target_id": listing_id, "creation_id": listing.creation_id},
+            status="open",
+        )
+        db.add(report)
+        db.commit()
+        return {"success": True, "report_id": report.report_id, "status": report.status}
     finally:
         db.close()
 

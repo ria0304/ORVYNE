@@ -241,6 +241,13 @@ def _purchase_for(db: Session, creation_id: str, user_id: str) -> Optional[datab
     return db.query(database.MarketplacePurchases).filter_by(creation_id=creation_id, buyer_id=user_id).first()
 
 
+def _blocked_between(db: Session, a: str, b: str) -> bool:
+    return db.query(database.UserBlock).filter(
+        ((database.UserBlock.blocker_id == a) & (database.UserBlock.blocked_id == b)) |
+        ((database.UserBlock.blocker_id == b) & (database.UserBlock.blocked_id == a))
+    ).first() is not None
+
+
 def _role(db: Session, row: database.Creations, user_id: str) -> Optional[str]:
     if row.creator_id == user_id:
         return "owner"
@@ -680,8 +687,9 @@ def search_listings(
     else:
         q = q.order_by(database.MarketplaceListings.created_at.desc())
     rows = q.offset(max(0, offset)).limit(max(1, min(50, limit))).all()
+    visible = [row for row in rows if not _blocked_between(db, user_id, row.seller_id)]
     return {
-        "listings": [_listing_payload(db, row, user_id) for row in rows],
+        "listings": [_listing_payload(db, row, user_id) for row in visible],
         "total": total,
         "categories": MARKETPLACE_CATEGORIES,
     }
@@ -690,6 +698,8 @@ def search_listings(
 def get_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
     row = _listing_row(db, listing_id)
     if row.status not in ("active",) and row.seller_id != user_id:
+        raise StudioError(404, "Listing not found")
+    if row.seller_id != user_id and _blocked_between(db, user_id, row.seller_id):
         raise StudioError(404, "Listing not found")
     payload = _listing_payload(db, row, user_id)
     reviews = db.query(database.MarketplaceReviews).filter_by(listing_id=listing_id).order_by(database.MarketplaceReviews.created_at.desc()).limit(20).all()
@@ -706,6 +716,8 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
         raise StudioError(409, "This listing is not available for purchase")
     if row.seller_id == user_id:
         raise StudioError(409, "You cannot purchase your own listing")
+    if _blocked_between(db, user_id, row.seller_id):
+        raise StudioError(403, "You cannot purchase from this creator")
     if db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first() is not None:
         raise StudioError(409, "You already own this creation")
     try:

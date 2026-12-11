@@ -1,7 +1,7 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1, Chrome + Playwright 1.65.1, gateway :8001, frontend :5173, BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-11 (Phase 6)
+**Last verification in this workspace**: 2026-12-11 (Phase 6 venue and creation-studio slice)
 **Repository**: local monorepo only; no remote services, deployments or GitHub operations.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated report wins.
@@ -27,27 +27,30 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 | Check | Result |
 |---|---|
-| Gateway pytest (excluding the two WebSocket deadlock files) | **524 passed, 9 skipped, 0 failed** (120.4 s) |
-| Frontend Vitest | **406 passed in 57 files** |
+| Gateway pytest (full, no exclusions) | **560 passed, 9 skipped, 0 failed** (56.7 s) |
+| Frontend Vitest | **431 passed in 60 files** |
 | TypeScript `tsc --noEmit` | **passed** |
-| Production build | **passed** (1.53 s) |
+| Production build | **passed** (360 ms) |
 | Playwright Studio journey (`studio.spec.ts`) | **1 passed** |
 | Playwright in-world objects (`world-objects.spec.ts`) | **1 passed** |
 | Playwright world-controls regression (`world-controls.spec.ts`) | **14 passed** |
+| Playwright venue + editor integration (`venue-studio.spec.ts`) | **2 passed** |
+| Playwright venue/editor performance (`venue-performance.spec.ts`) | **1 passed** (60 fps; 1227 ms venue open) |
+| Playwright WYA station journey, repeated | **3 passed** |
 
 Commands:
 
 ```bash
-cd ar-vr && PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py
+cd ar-vr && PYTHONPATH=backend python3 -m pytest -q
 cd ar-vr/frontend && npm test && npx tsc --noEmit && npm run build
 cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
 ## Not re-run in this session
 
-- The full Playwright suite (only Studio, world-objects and world-controls were run).
-- The flaky WYA wardrobe browser journey (`interaction-systems.spec.ts:578`).
-- FPS/memory profiling of the expanded world.
+- The full Playwright suite (targeted specs only).
+- The complete WYA wardrobe journey beyond the stabilised station test.
+- FPS/memory profiling of the whole world (venue and editor were measured).
 - Live WYA/TryOn/VELARIS generation beyond health checks; the AI experience live model path was not exercised.
 - Manual multi-process presence verification beyond the automated cross-process tests.
 
@@ -59,27 +62,30 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 - **Society**: friends, invitations, permissioned home visits with revocation, presence, chat/emotes, mall activities, and persistent communities with roles, privacy, moderation and a shared wall.
 - **Progression**: five mastery pillars plus six career tracks and skills driven by real activity, with idempotent in-world credit and XP rewards.
 - **Continuity**: unified ORVYNE Memories timeline across six source systems with filters, pagination and bounded favourites.
+- **Phase 6 venue & studio layer**: three real explorable 3D venues (museum gallery, wellness lounge, furniture atelier) entered from the destination catalogue with first-person movement, collision, touch controls, interactive objects and measured performance; a Three.js World Creation Studio with translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo, venue-bound layout persistence with per-user isolation.
 - **Phase 6 creation & experience layer**: persistent interactive world objects; 23-destination discovery catalogue; user-generated environment/building/object documents with immutable versions, collaborators, grouping and an editor core; virtual-credit marketplace with moderation, wishlists, ratings, reviews, ownership records, blocking and content reports; four optional replayable stories with achievements; private/friends/public photo albums over existing captures; honest AI experience generation boundary.
 
 ## Known gaps and limitations
 
-1. **VELARIS ML classifiers and CatVTON** are blocked by missing trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
-2. **Photorealistic avatars** are blocked by the absence of a compatible trained reconstruction model and required data.
-3. **Distributed presence**: automated cross-process tests passed this session (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
-4. **Remote Luna and pet companions** still require correct companion state in the distributed presence protocol; not verified.
-5. **WYA wardrobe browser journey**: the flaky `interaction-systems.spec.ts:578` journey remains tracked until repeatable browser-test success is demonstrated.
-6. **WebSocket pytest deadlock** in `test_presence.py` and `test_home_visit_access.py` (Starlette `TestClient` nested connections); both files were excluded. Product sockets were previously verified against uvicorn.
-7. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
-8. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
-9. **Multiplayer** is partial: mall presence, friends/visits, chat/emotes and shared mall activities exist; remote Luna/pets, home movement sync and shared editing do not.
-10. **Phase 6 3D scenes**: the destination catalogue is not yet bound to new 3D venues; the editor has no Three.js viewport; marketplace previews are metadata; stories have no 3D triggers; streaming/LOD policy is not yet wired into the renderer.
-11. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
-12. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.
-13. **Careers** have two templates per track and small rewards; reputation is displayed but has no economic effect yet.
-14. **Luna briefing** is on demand (no push) and has no events section because events are not built.
-15. **NPC dialogue** is persona-composed, not LLM-generated; NPC-to-NPC relationships are static notes.
-16. **Agents** are deterministic read-only advisers; live model orchestration is unverified.
-17. **Companions/pets** are owner-only in 3D; pet needs decay on read; reminders are announced only while the tab is open.
-18. **Performance** has no FPS/memory budget and no geometry LOD in the renderer; Phase 6 added the streaming policy module only.
-19. **Luna follow** is collider-aware steering with recovery, not full navmesh pathfinding.
-20. **Cross-platform**: responsive desktop/mobile-browser layout exists, but touch gestures and controller support are not implemented.
+1. **3D venue coverage** is 3 of 23 catalogue destinations; the rest are labelled "Discovery catalogue only".
+2. **Editor depth**: world-space gizmo only (no local-space toggle or transform reset); shared multiplayer editing is not implemented.
+3. **VELARIS ML classifiers and CatVTON** are blocked by missing trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
+4. **Photorealistic avatars** are blocked by the absence of a compatible trained reconstruction model and required data.
+5. **Distributed presence**: automated cross-process tests pass (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
+6. **Remote Luna and pet companions** still require correct companion state in the distributed presence protocol; not verified.
+7. **WYA wardrobe browser journey**: the flaky `interaction-systems.spec.ts:578` journey remains tracked until repeatable browser-test success is demonstrated.
+8. **WebSocket pytest lifecycle**: the earlier deadlock in `test_presence.py` and `test_home_visit_access.py` was traced to a closed Session being reused in the presence handler (pooled-connection leak) and fixed. Both suites now pass repeatedly and run inside the full suite. A Starlette TestClient limitation remains for nested connections, but it no longer reproduces here.
+9. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
+10. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
+11. **Multiplayer** is partial: mall presence, friends/visits, chat/emotes and shared mall activities exist; remote Luna/pets, home movement sync and shared editing do not.
+12. **Phase 6 remaining layers**: the destination catalogue is not yet bound to new 3D venues; the editor has no Three.js viewport; marketplace previews are metadata; stories have no 3D triggers; streaming/LOD policy is not yet wired into the renderer.
+13. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
+14. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.
+15. **Careers** have two templates per track and small rewards; reputation is displayed but has no economic effect yet.
+16. **Luna briefing** is on demand (no push) and has no events section because events are not built.
+17. **NPC dialogue** is persona-composed, not LLM-generated; NPC-to-NPC relationships are static notes.
+18. **Agents** are deterministic read-only advisers; live model orchestration is unverified.
+19. **Companions/pets** are owner-only in 3D; pet needs decay on read; reminders are announced only while the tab is open.
+20. **Performance** has no FPS/memory budget and no geometry LOD in the renderer; Phase 6 added the streaming policy module only.
+21. **Luna follow** is collider-aware steering with recovery, not full navmesh pathfinding.
+22. **Cross-platform**: responsive desktop/mobile-browser layout exists, but touch gestures and controller support are not implemented.

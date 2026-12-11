@@ -154,3 +154,34 @@ The 29 new backend tests cover persistence, permissions, cross-user isolation, v
 6. Live-test AI generation with a configured provider; add moderator review for generated assets.
 7. Re-run the full Playwright suite, including the flaky WYA journey, and record repeatable results.
 8. Add creator analytics, marketplace bundles and event ticketing with the virtual wallet.
+
+---
+
+## 14. Phase 6b follow-up: explorable venues, Three.js editor viewport and stability (2026-12-11)
+
+### What was added
+
+- **Three explorable 3D venues** connected to the destination catalogue: ORVYNE Museum (gallery), Wellness Centre (lounge) and Furniture Market Atelier (creative/design). Each is a procedural Three.js interior with architectural shell, lighting, furniture, plants, artworks, collision, interactive objects, entrance/exit and touch movement controls.
+- **Live editor viewport** (`EditorViewport.tsx`) rendering the exact `EditorState` document with OrbitControls, TransformControls translate/rotate/scale gizmos, grid/rotation/scale snapping, click and Shift multi-selection, selection outlines, **marquee rectangle selection**, a performance HUD and gamepad camera input.
+- **Venue editing journey**: Enter 3D venue → Edit venue → Studio editor with the venue as non-selectable context → save → return to the updated venue. Layouts are bound to a destination with a new `creations.venue_id` column (additive migration) and are private to their owner.
+- **World Creation Studio** hierarchy, inspector, asset palette, duplicate, group/ungroup, undo/redo, and save/reload through the existing creation-studio API.
+
+### Stability fixes
+
+- **Presence WebSocket pool leak**: the handler reused a closed SQLAlchemy Session for friend lookups; each reuse leaked a pooled connection until `QueuePool` exhaustion. Fixed with short-lived sessions. `test_presence.py` + `test_home_visit_access.py`: 17 passed, repeated three times; now part of the full suite.
+- **WYA station Playwright flake**: the test captured hotbar contents before the asynchronous placement save consumed the slot, and BATISSE generation can exceed 30 s under load. Fixed by waiting for placement settlement, asserting slot identity, and using 90 s waits with a 180 s test timeout. Three consecutive runs pass.
+
+### Final verification for this slice
+
+| Check | Result |
+|---|---|
+| Gateway pytest (full) | **560 passed, 9 skipped** |
+| Frontend Vitest | **431 passed in 60 files** |
+| TypeScript / build | **passed / passed** |
+| `venue-studio.spec.ts` | **2 passed** |
+| `venue-performance.spec.ts` | **1 passed** |
+| WYA station journey ×3 | **3 passed** |
+
+Measured performance (Playwright Chrome, host GPU flags): venue open **1227 ms**; venue **60 fps / 16.68 ms avg / 17.8 ms p95 / 129 draws / 37 MB heap**; editor **60 fps / 16.66 ms avg / 17.8 ms p95 / 182 draws / 41 MB heap**.
+
+Still open: 3 of 23 destinations have venues; world-space gizmo only (no local-space toggle or reset); shared multiplayer editing; whole-world performance budget; full WYA journey re-run. External blockers (avatar reconstruction model, CatVTON, VELARIS ML checkpoints, live AI provider) are unchanged.

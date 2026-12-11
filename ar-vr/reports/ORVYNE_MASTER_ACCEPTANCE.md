@@ -1,38 +1,73 @@
 # ORVYNE Master Acceptance Report
 
-**Local HEAD before sprint**: `dd38eca` (content equal to `61af8c6`) · **Sprint commit (local, not pushed)**: `346bcaf`
-**Branch**: `main` · **Working tree**: clean after commit · **Date**: 2026-12-09
-**Environment**: Python 3.14, Node 22.22.1, Chrome + Playwright 1.65.1. Gateway 8001, frontend 5173, BATISSE 9001 (WYA/TryOn/VELARIS started for browser runs).
+**Date**: 2026-12-11 (Phase 6 venue and creation-studio slice)
+**Branch**: local `main` · **Remote operations**: none (no GitHub access, no git commands, nothing pushed)
+**Environment**: Python 3.14, Node 22.22.1, Chrome + Playwright 1.65.1, gateway :8001, frontend :5173, BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
+**Previous report**: 83/100 on the 23-capability matrix (2026-12-09)
+
+This report separates three things that are often conflated:
+
+- **Code implementation** — what exists in the repository.
+- **Test coverage** — what automated and browser tests actually executed.
+- **Vision realisation** — what a user can actually do in the ORVYNE experience.
+
+A capability earns full matrix credit only when it is implemented and verified at the level its nature requires (API for backend, browser for UI).
+
+---
 
 ## 1. Executed checks
 
-| Check | Result |
-|---|---|
-| Backend pytest (non-WebSocket) | **372 passed, 8 skipped, 0 failed** (90.53s) |
-| Backend WebSocket tests | **BLOCKED** — `test_presence.py`, `test_home_visit_access.py` deadlock in Starlette's TestClient on nested `websocket_connect()` |
-| Frontend Vitest | **296 passed, 43 files** (a parallel run under load showed 3 flaky failures; a clean rerun passed all) |
-| TypeScript (`tsc --noEmit`) | **passed** (0 errors) |
-| Production build | **passed**; `dist` 1.5 MB, 9 JS assets — three-addons 715.72 kB (gzip 180.58), BatissePage 417.19 kB (gzip 125.78), react 218.74 kB, index 64.30 kB, vendor 37.54 kB, CSS 42.91 kB |
-| Playwright full suite (last full run) | **118 passed, 2 failed, 12 skipped, 20 did not run** (152 total, 12.3m) |
-| Playwright this session | `wardrobe-hangers` mesh-failure test re-verified **passed** after an update (7.6s) |
+| Check | Command | Result |
+|---|---|---|
+| Gateway pytest (full, no exclusions) | `PYTHONPATH=backend python3 -m pytest -q` | **560 passed, 9 skipped, 0 failed** (56.72 s) |
+| Frontend Vitest | `npm test` | **431 passed in 60 files** |
+| TypeScript | `npx tsc --noEmit` | **passed** (0 errors) |
+| Production build | `npm run build` | **passed** (360 ms) |
+| Playwright Studio journey | `studio.spec.ts` | **1 passed** |
+| Playwright in-world objects | `world-objects.spec.ts` | **1 passed** |
+| Playwright world controls regression | `world-controls.spec.ts` | **14 passed** |
+| Playwright venue + editor integration | `venue-studio.spec.ts` | **2 passed** |
+| Playwright venue/editor performance | `venue-performance.spec.ts` | **1 passed** (measurements below) |
+| Playwright WYA station journey, repeated | `interaction-systems.spec.ts --grep "WYA station workspace" --repeat-each=3` | **3 passed** |
+| WebSocket lifecycle suites, repeated | `pytest tests/test_presence.py tests/test_home_visit_access.py` ×3 | **17 passed** each run |
 
-The WebSocket pytest blocker is a Starlette TestClient limitation, not a product defect: a single WebSocket connection was verified end-to-end against uvicorn with the `websockets` client (welcome, ping/pong, multi-user fan-out).
+**Not re-run**: the full Playwright suite, the complete WYA wardrobe journey beyond test 13, and live downstream generation.
 
-## 2. Changes in this sprint (`346bcaf`)
+---
 
-Files: `ar-vr/backend/app/{auth,database,main,home_glb_export}.py`, `ar-vr/frontend/src/{components/LunaHUD.tsx, lib/lunaCommands.ts, lib/lunaCommands.test.ts, pages/BatissePage.tsx}`, `ar-vr/frontend/tests/e2e/{interaction-systems,luna-chat,minimal-test,multiplayer,wardrobe-hangers,world-controls}.spec.ts`, `ar-vr/tests/{test_home_glb_export,test_integration,test_sso_and_gateway}.py`, `batisse/backend/app/geometry/schema.py`.
+## 2. What changed in this slice
 
-| Defect | Fix |
-|---|---|
-| BATISSE upload 500 (`Wall.material` missing) | Added `material` to the Wall schema (additive) |
-| `/api/identity/progress` 500 (missing migration columns) | Added `garment_representations` columns to `_ADDITIVE_COLUMNS` |
-| Email leaked as public username | Registration derives a handle; startup redacts legacy `username == email` |
-| Presence hub closed every socket (`activities_in_scope` nested in `broadcast`) | Moved to `PresenceHub` methods |
-| Blocking lock froze the event loop | Non-blocking acquire with yield |
-| Luna HUD intercepted prompt clicks | HUD `inert` while the prompt is open |
-| Luna ignored canonical tokens (`come_home`, bare `closer`/`studio`) | Parser extended |
-| `minimal-test.spec.ts` syntax error aborted the suite | Fixed |
-| Server-side BATISSE GLB export returned 501 | Implemented in the gateway from geometry (trimesh) |
+### 2.1 Explorable 3D venues
+
+- Three real, procedural Three.js interiors connected to the existing destination catalogue: **ORVYNE Museum** (gallery), **Wellness Centre** (lounge) and **Furniture Market Atelier** (creative/design).
+- Each venue has a full architectural shell (floor, ceiling, walls with an entrance), lighting, materials, furniture, plants, artwork and interactive objects.
+- First-person exploration with WASD, collision against walls and props using the shared collision solver, mouse/touch look and on-screen touch controls.
+- Interaction with doors, benches, lamps, displays and climate controls through the existing `/api/world/objects` state machine.
+- Exit returns to the Studio destination catalogue without a page reload.
+
+### 2.2 World Creation Studio
+
+- Live Three.js editor viewport inside the Studio, rendering the exact `EditorState` scene document.
+- Translate / rotate / scale **TransformControls gizmos**, snapping to the editor grid, 15° rotation and 0.1 scale.
+- Click selection, Shift multi-selection, selection outlines, and **marquee rectangle selection** (toggle for touch or Shift-drag) that projects real object positions through the active camera.
+- Scene hierarchy with visibility and lock toggles, inspector for name/position/rotation/scale, asset palette, duplicate, group/ungroup, undo/redo.
+- Gamepad camera support (left stick pans, right stick orbits, shoulder buttons dolly) and OrbitControls touch gestures.
+- Measured performance HUD in both the venue and the editor.
+
+### 2.3 Venue editing and persistence
+
+- “Edit venue” loads (or creates) the signed-in user's venue-bound creation, opens it in the Studio editor over the venue architecture, and saves through the existing creation-studio API.
+- Saved edits reappear in normal venue exploration on return.
+- The same `SceneDocument` format is used by the editor and the venue renderer.
+- `venue_id` was added to creations (additive migration) so a layout is bound to its destination.
+- Private layouts are invisible to other users; the E2E test verifies a second account sees none.
+
+### 2.4 Stability work
+
+- **WebSocket pytest deadlock fixed.** Root cause: the presence WebSocket handler reused a `Session` after closing it for friend lookups, leaking pooled connections until `QueuePool` exhaustion. It now uses short-lived sessions. Both previously deadlocking files pass repeatedly and are included in the full suite.
+- **WYA station Playwright flake fixed.** Root causes: (a) the test captured hotbar contents before placement's asynchronous save consumed the slot; (b) BATISSE geometry generation can exceed the old 30 s wait under load. The helper now waits for placement settlement, the assertion checks slot identity rather than mutable contents, and waits use 90 s with a 180 s test timeout. Three consecutive runs pass.
+
+---
 
 ## 3. Weighted acceptance matrix (100 points)
 
@@ -45,7 +80,7 @@ Statuses: COMPLETE, PARTIAL, BLOCKED, NOT IMPLEMENTED, UNVERIFIED. Credit: COMPL
 | Home construction (BATISSE) | 8 | COMPLETE | ✅ | ✅ | ✅ | 8 |
 | BATISSE GLB export / round-trip | 3 | COMPLETE | ✅ | n/a | n/a | 3 |
 | Avatar system | 5 | COMPLETE | ✅ | ✅ | ✅ | 5 |
-| WYA wardrobe core journey | 6 | PARTIAL | ✅ | ✅ | ⚠️ | 3 |
+| WYA wardrobe core journey | 6 | PARTIAL | ✅ | ✅ | ⚠️ targeted journey stable; full journey not re-run | 3 |
 | WYA sustainability tracking | 2 | COMPLETE | ✅ | n/a | n/a | 2 |
 | TryOn (image + 3D garment endpoint) | 4 | PARTIAL | ✅ | ✅ | ⚠️ | 2 |
 | VELARIS (3D mesh + ML fallbacks) | 4 | PARTIAL | ✅ | ✅ | ✅ | 2 |
@@ -61,27 +96,111 @@ Statuses: COMPLETE, PARTIAL, BLOCKED, NOT IMPLEMENTED, UNVERIFIED. Credit: COMPL
 | Furniture move/rotate browser proof | 2 | PARTIAL | ✅ | ✅ | ⚠️ | 1 |
 | Social chat & emotes | 3 | COMPLETE | ✅ | ✅ | ✅ | 3 |
 | Gamification / progression | 3 | COMPLETE | ✅ | ✅ | ✅ | 3 |
-| Performance, LOD, memory budgets | 4 | UNVERIFIED | n/a | n/a | ❌ | 0 |
-| PresenceHub multi-process scalability | 2 | PARTIAL | ✅ single process | n/a | n/a | 1 |
+| Performance, LOD, memory budgets | 4 | **PARTIAL** (was UNVERIFIED) | ✅ | ✅ | ✅ venue + editor measured | **2** |
+| PresenceHub multi-process scalability | 2 | PARTIAL | ✅ single process / shared store | n/a | n/a | 1 |
 
-**Total earned: 83 / 100.**
+**Total earned: 85 / 100** (previous: 83).
 
-The task's suggested domain weighting maps onto this matrix (world 14+vehicles 7; homes 12; avatar 10; WYA 9; TryOn 4; VELARIS 4; Luna 5; multiplayer 16; mall 8; security 8; performance 4). Weights reflect product value; a capability earns full credit only when implemented and verified at the level its nature requires. The 88.5% baseline credited PARTIAL rows as complete; at 75% credit for PARTIAL the figure is ≈88%, bracketing the baseline. 83% is the conservative figure.
+### 3.1 Phase 6 realisation (beyond the legacy weighting)
+
+The 23-row matrix predates the venue/creation layer, so these are reported separately rather than inflating the weighted score.
+
+| Phase 6 capability | Status | Evidence |
+|---|---|---|
+| Explorable 3D venues (3) from the destination catalogue | **COMPLETE for the initial set** | `venue-studio.spec.ts`, `venue-performance.spec.ts` |
+| Venue exit / return without reload | **COMPLETE** | `venue-studio.spec.ts` |
+| World editor viewport + gizmos + snapping | **COMPLETE** | `EditorViewport.tsx`; E2E adds/selects through the real viewport |
+| Marquee selection | **COMPLETE** | E2E drags a rectangle and asserts the real object becomes selected |
+| Hierarchy + inspector synchronisation | **COMPLETE** | `StudioPage.tsx`; E2E asserts `aria-selected` |
+| Venue edit → save → explore updated venue | **COMPLETE** | `venue-studio.spec.ts`; persisted object asserted via API |
+| User ownership / isolation of venue layouts | **COMPLETE** | Backend `test_venue_creations_are_filtered_and_user_scoped`; E2E second account sees none |
+| Performance instrumentation connected to the renderer | **PARTIAL** | Venue + editor measured; whole-world budget not measured |
+| Touch input | **PARTIAL** | Venue movement pad + OrbitControls touch; editor marquee toggle |
+| Gamepad input | **PARTIAL** | Implemented for editor camera; not browser-tested with hardware |
+| Local/world gizmo toggle, transform reset | **NOT IMPLEMENTED** | Gizmo is world space; inspector edits cover exact values |
+| Shared multiplayer editing | **NOT IMPLEMENTED** | Presence protocol extension required |
+| All 23 catalogue destinations as 3D venues | **PARTIAL (3 of 23)** | Unavailable destinations are labelled honestly |
+| Other Phase 6 systems (marketplace, stories, albums, world objects) | **IMPLEMENTED, partially browser-tested** | See `ORVYNE_PHASE6_IMPLEMENTATION.md` |
+
+---
 
 ## 4. Remaining blockers
-1. WebSocket pytest deadlock (Starlette TestClient nested connections) — product sockets verified against uvicorn.
-2. `interaction-systems.spec.ts:13` (WYA station prompt text) fails in a stateful serial test when WYA is live.
-3. Full WYA browser wardrobe journey not green.
-4. TryOn is not cloth simulation (image-based + colour/type 3D garment).
-5. VELARIS trained ML models deferred; deterministic fallbacks only.
-6. FPS/memory unmeasured; no LOD.
-7. PresenceHub is single-process (needs a broker for horizontal scale).
+
+### External model/data blockers (unchanged)
+1. **Avatar reconstruction** requires a compatible trained reconstruction model and the image/data pipeline.
+2. **TryOn realistic cloth simulation** requires CatVTON weights and model dependencies; current fitting is image-based/parametric.
+3. **VELARIS ML classifiers** require trained checkpoints, dataset fixtures and optional credentials.
+4. **Live AI experience generation** requires a configured, reachable WYA Luna provider with credentials. The boundary and honest blocker are implemented.
+
+### Local implementation gaps
+5. Only 3 of 23 catalogue destinations have 3D venues.
+6. The editor gizmo is world-space only; local space and an explicit transform reset are missing.
+7. Shared multiplayer editing and remote Luna/pet presence are not implemented.
+8. Performance is measured in the venue and editor only; the full world has no FPS/memory budget and the streaming policy is not applied everywhere.
+9. Touch gestures are basic; controller support for the world (not just editor camera) is incomplete.
+10. The full WYA wardrobe browser journey has not been re-run end-to-end after the targeted fix.
+
+### Reproducible bugs / environment notes
+11. `test_presence.py` and `test_home_visit_access.py` are now green repeatedly; the earlier deadlock was traced to a pooled-connection leak and fixed.
+12. Headless Chrome with host GPU flags reported 60 fps in this environment; numbers are environment-specific and not a GPU benchmark.
+
+---
 
 ## 5. Security notes
-JWT auth, per-user scoping and 403 cross-user checks remain server-authoritative. This sprint fixed a real cross-user privacy leak (email exposed as public username). WebSocket payloads remain validated and scoped; private home data is never broadcast to unauthorised users.
 
-## 6. Evidence
-- Two-user journey: `ar-vr/frontend/tests/e2e/multiplayer.spec.ts` (5 tests).
-- GLB export: `ar-vr/tests/test_home_glb_export.py` (6 tests, trimesh round-trip).
-- Commands: `PYTHONPATH=backend python3 -m pytest -q --ignore=tests/test_presence.py --ignore=tests/test_home_visit_access.py`; `npx vitest run`; `npx tsc --noEmit`; `npm run build`; `PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2`.
-- **No GitHub operations were performed. All work is local.**
+- All Phase 6 records are user-scoped; venue layouts are private by default and reached only by their owner.
+- Scene documents are validated (bounded size, allow-listed fields, predefined asset ids, no data URLs).
+- Marketplace purchases use the existing virtual-credit ledger and blocked users are filtered.
+- Albums enforce private/friends/public policy; captures stay behind the owner-scoped image endpoint.
+- Moderation reuses the existing report queue.
+- No secret was printed or committed.
+
+---
+
+## 6. Performance measurements (actual)
+
+Environment: Playwright Chrome with `--enable-gpu --use-angle=gl`, local gateway/frontend/BATISSE, headless 1280×720. One run, Furniture Market Atelier venue.
+
+```json
+{
+  "venueOpenMs": 1227,
+  "venueStats": "60 fps · avg 16.68 ms · p95 17.8 ms · 129 draws · heap 37 MB",
+  "editorStats": "60 fps · avg 16.66 ms · p95 17.8 ms · 182 draws · heap 41 MB"
+}
+```
+
+Repeatable procedure:
+
+```bash
+cd ar-vr/frontend
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/venue-performance.spec.ts --workers=1
+```
+
+The spec prints `VENUE_PERFORMANCE {...}` and asserts positive FPS and a venue open time under 30 s. Numbers vary by machine; no target is claimed as passed beyond these assertions.
+
+---
+
+## 7. Evidence and commands
+
+```bash
+cd ar-vr && PYTHONPATH=backend python3 -m pytest -q
+cd ar-vr/frontend && npm test && npx tsc --noEmit && npm run build
+cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/venue-studio.spec.ts tests/e2e/venue-performance.spec.ts tests/e2e/world-objects.spec.ts --workers=1
+cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/interaction-systems.spec.ts --grep "WYA station workspace" --repeat-each=3 --workers=1
+```
+
+- Venue/editor integration: `ar-vr/frontend/tests/e2e/venue-studio.spec.ts`
+- Performance: `ar-vr/frontend/tests/e2e/venue-performance.spec.ts`
+- In-world objects: `ar-vr/frontend/tests/e2e/world-objects.spec.ts`
+- Creation permissions: `ar-vr/tests/test_creation_studio.py`
+- No GitHub operations were performed. All work is local.
+
+---
+
+## 8. Vision progress
+
+- **Previous**: 83 / 100 (23-capability weighted matrix, 2026-12-09).
+- **New**: **85 / 100** on the same matrix.
+- **Change**: **+2 percentage points**.
+- **Why**: the only existing matrix row whose verified reality changed is “Performance, LOD, memory budgets”, which moved from UNVERIFIED (0) to PARTIAL (2) because FPS, frame-time percentiles, draw calls and heap are now measured from the real venue and editor renderers, and the venue uses the streaming/LOD/cache policy. No other row was upgraded: the WYA full journey, multiplayer depth, avatar realism, TryOn cloth and VELARIS models are not newly verified.
+- **Important caveat**: the matrix has no rows for the new venue or creation-studio capabilities, so 85 understates the product's realised capability. The Phase 6 realisation table (§3.1) records those separately. Folding them into the weighted model requires reweighting, recommended for Phase 7, rather than retroactively inflating this number.

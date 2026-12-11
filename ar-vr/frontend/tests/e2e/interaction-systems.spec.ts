@@ -183,6 +183,15 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.down('KeyW')
   try {
     await expect(prompt).toContainText(expectedPrompt, { timeout: 15000 })
+  } catch (error) {
+    const coordinates = await page.getByRole('status', { name: 'Coordinates' }).innerText().catch(() => '?')
+    const restored = await page.evaluate(async () => {
+      const token = localStorage.getItem('orvyne_token')
+      const response = await fetch('http://127.0.0.1:8001/api/furniture/restore', { headers: { Authorization: `Bearer ${token}` } })
+      return response.json()
+    }).catch(() => null)
+    console.log('WALK DEBUG', JSON.stringify({ coordinates, furniture: restored?.furniture?.map((item: any) => ({ id: item.furniture_id, type: item.furniture_type, x: item.position_x, z: item.position_z })) }))
+    throw error
   } finally {
     await page.keyboard.up('KeyW')
   }

@@ -1,5 +1,6 @@
 """World-presence WebSocket: authenticated fan-out, validation and isolation."""
 import json
+import time
 import uuid
 from unittest.mock import AsyncMock, patch
 
@@ -310,3 +311,34 @@ def test_activity_sanitizers_and_scope():
     assert presence.sanitize_activity_id("a" * 20) == "a" * 20
     assert presence.sanitize_activity_id("bad id!") is None
     assert presence.sanitize_activity_id("") is None
+
+
+def test_presence_socket_does_not_leak_database_connections(client):
+    """Regression: a closed Session must never be reused after the handshake.
+
+    Reusing it silently re-acquires a pooled connection that is never returned,
+    which previously exhausted the pool and deadlocked later WebSocket tests.
+    """
+    from app import database
+
+    token = _register(client, "Leak Check")
+    ws = _connect(client, token, scope="mall")
+    try:
+        assert ws.receive_json()["type"] == "welcome"
+        ws.send_text(json.dumps({
+            "type": "update",
+            "position": {"x": 0, "y": 0, "z": 0},
+            "yaw": 0,
+            "room": "mall",
+            "display_name": "Leak Check",
+            "avatar": {"type": "human", "primary": 1, "secondary": 2},
+        }))
+    finally:
+        ws.close()
+
+    pool = database.engine.pool
+    checked_out = getattr(pool, "checkedout", lambda: 0)
+    deadline = time.time() + 10
+    while time.time() < deadline and checked_out():
+        time.sleep(0.05)
+    assert checked_out() == 0

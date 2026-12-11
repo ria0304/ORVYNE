@@ -42,7 +42,7 @@ Status legend: **Done** = implemented + automated tests passing; **Partial** = r
 | 9 | AI-assisted experiences | WYA Luna provider | **Partial / blocked when provider unavailable** | Prompt construction, sanitised context, output validation/moderation, honest 503 blocker; live model path untested here |
 | 10 | Performance and world streaming | Frontend renderer | **Partial** | Pure LOD/frustum/chunk-priority/LRU cache module with tests; not yet bound into the Three.js render loop |
 | 11 | Cross-platform experience | Frontend | **Partial** | Existing responsive layout preserved; Studio responsive at ≤900 px; world-controls small-viewport E2E passes. No touch/controller work |
-| 12 | New 3D destination geometry | Three.js world | **Deferred** | Catalogue and interactions are ready; no empty scenes were created |
+| 12 | New 3D destination geometry | Three.js world | **Partial** | Three rich procedural venues (museum, wellness centre, furniture atelier) are explorable; 20 destinations remain catalogue-only |
 | 13 | Shared multiplayer building, group games/entertainment | Presence protocol | **Deferred** | Not attempted; presence remains partial |
 | 14 | Fashion collections, pet expansion, Luna exploration tools | Existing systems | **Deferred** | Existing wardrobe/pets/Luna retained; no duplicates |
 

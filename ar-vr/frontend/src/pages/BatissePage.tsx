@@ -20,7 +20,7 @@ import {
   buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, stationForFurniture,
   type FurnitureItem, type FurnitureType,
 } from '../lib/furniture'
-import { createPlayer, defaultOptions } from '../lib/player'
+import { applyLook, createPlayer, defaultOptions, type InputState } from '../lib/player'
 import type { WallCollider } from '../lib/collision'
 import { roomAtPolygon, type Portal, type SpatialRoom } from '../lib/portal'
 import {
@@ -93,6 +93,7 @@ import type { AvatarProps } from '../components/AvatarCustomisation'
 import { useHUD } from '../hooks/useHUD'
 import { usePresence } from '../hooks/usePresence'
 import { usePlayerControls } from '../hooks/usePlayerControls'
+import { TouchJoystick } from '../components/TouchJoystick'
 import { ActionWheel, CoordsOverlay, GtaStatusHud, InventoryPanel, Minimap, MissionPassedBanner, LunaPrompt, PauseMenu, StationPrompt, VehicleSpeedometer, WorldOverview, type IdentityProgress } from '../hooks/WorldHud'
 import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
@@ -3174,6 +3175,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [mode, hud])
 
+  const virtualInputRef = useRef<Partial<InputState>>({})
+  const [touchCapable, setTouchCapable] = useState(false)
+  useEffect(() => {
+    setTouchCapable(typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))
+  }, [])
   const inputRef = usePlayerControls(mode === 'walk', {
     onInteract: interact,
     onRotate: rotateSelected,
@@ -3199,8 +3205,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       ? undefined
       : () => hud.togglePanel('gallery'),
     onCoords: hud.isBlocked ? undefined : hud.toggleCoords,
+    onLook: (dx, dy) => applyLook(playerRef.current, dx, dy, 0.0022),
+    onGamepad: (connected, id) => toast(connected ? `Gamepad connected: ${id.slice(0, 40)}` : 'Gamepad disconnected'),
     onEscape: handleEscape,
-  }, { blocked: hud.isBlocked || activeShopId !== null })
+  }, { blocked: hud.isBlocked || activeShopId !== null, virtualInput: virtualInputRef })
 
   const userFurnitureCount = furniture.filter(f => f.id.startsWith('user-')).length
   const roomGraph = useMemo(() => {
@@ -3313,6 +3321,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         </select>
         {meshUrl && <button style={chip(false)} onClick={() => { setMeshUrl(undefined); setJewelleryDesign(null) }}>Clear jewellery</button>}
       </div>
+
+      {mode === 'walk' && touchCapable && (
+        <TouchJoystick onChange={value => { virtualInputRef.current = value }} />
+      )}
 
       <div className="ory-world-canvas">
         {visitingHostId && (

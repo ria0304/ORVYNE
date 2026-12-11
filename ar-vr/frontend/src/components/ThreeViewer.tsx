@@ -870,6 +870,34 @@ export function ThreeViewer(props: ThreeViewerProps) {
     canvas.addEventListener('click', onClick)
     document.addEventListener('mousemove', onMouseMove)
 
+    // Touch look: pointer lock is unavailable on touch devices, so a drag on
+    // the canvas rotates the view directly.
+    let touchLook: { id: number; x: number; y: number } | null = null
+    const onTouchPointerDown = (e: PointerEvent) => {
+      if (e.pointerType !== 'touch') return
+      const view = live.current
+      if (view.mode !== 'walk' || view.paused || view.uiOpen) return
+      touchLook = { id: e.pointerId, x: e.clientX, y: e.clientY }
+      canvas.setPointerCapture(e.pointerId)
+    }
+    const onTouchPointerMove = (e: PointerEvent) => {
+      if (!touchLook || e.pointerId !== touchLook.id) return
+      const view = live.current
+      if (view.mode !== 'walk' || view.paused || view.uiOpen) { touchLook = null; return }
+      applyLook(view.playerRef.current, e.clientX - touchLook.x, e.clientY - touchLook.y, (view.lookSensitivity ?? 0.0022) * 1.6)
+      touchLook.x = e.clientX
+      touchLook.y = e.clientY
+    }
+    const onTouchPointerUp = (e: PointerEvent) => {
+      if (touchLook?.id !== e.pointerId) return
+      touchLook = null
+      try { canvas.releasePointerCapture(e.pointerId) } catch { /* already released */ }
+    }
+    canvas.addEventListener('pointerdown', onTouchPointerDown)
+    canvas.addEventListener('pointermove', onTouchPointerMove)
+    canvas.addEventListener('pointerup', onTouchPointerUp)
+    canvas.addEventListener('pointercancel', onTouchPointerUp)
+
     const clock = new THREE.Clock()
     const savedTime = Number(live.current.initialTimeOfDay)
     let elapsed = Number.isFinite(savedTime)
@@ -1636,7 +1664,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       )}
       {props.mode === 'walk' && !props.paused && !props.uiOpen && !inVR && !pointerLocked && (
         <div role="status" aria-label="Look controls" style={{ position: 'absolute', bottom: 12, left: '50%', transform: 'translateX(-50%)', padding: '0.35rem 0.8rem', borderRadius: 999, background: 'var(--ory-glass-strong)', border: '1px solid var(--ory-line-strong)', color: 'var(--ory-text)', fontSize: '0.75rem', pointerEvents: 'none' }}>
-          Click to look around · Esc releases the cursor
+          {'ontouchstart' in window ? 'Drag to look · touch pad to move' : 'Click to look around · Esc releases the cursor'}
         </div>
       )}
       {props.mode === 'walk' && props.perspective === 'first' && pointerLocked && !props.paused && !props.uiOpen && !inVR && (

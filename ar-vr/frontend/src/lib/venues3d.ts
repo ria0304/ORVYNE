@@ -1,10 +1,13 @@
 /**
  * ORVYNE 3D venues.
  *
- * Three polished, explorable interiors built from procedural geometry: a
- * museum gallery, a wellness lounge and a furniture atelier. The same module
- * provides the shared asset factory used by the World Creation Studio, so a
- * saved editor object renders identically during normal venue exploration.
+ * Every catalogue destination has a real, explorable interior built from
+ * procedural geometry: residences, shops, gardens, beaches, a technology lab,
+ * a gym, galleries, a theatre and a concert hall. Each blueprint has its own
+ * palette, layout, props and interactives rather than reusing one generic
+ * room. The same module provides the shared asset factory used by the World
+ * Creation Studio, so a saved editor object renders identically during normal
+ * venue exploration.
  *
  * Everything here is local geometry/materials - no external asset downloads.
  */
@@ -308,6 +311,9 @@ export const ASSET_COLLISION_RADIUS: Record<string, number> = {
   'pool-water': 0, 'lounger': 0.7, 'candle-cluster': 0.3, 'workbench-atelier': 0.9,
   'fabric-roll': 0.4, 'stool-round': 0.3, 'screen-display': 0.4, 'kiosk-display': 0.4,
   'display-vitrine': 0.5, 'book-stack': 0.25, 'arcade-cabinet': 0.5, 'glasshouse-bed': 1.0,
+  'harbor-boat': 1.0, 'fireplace-stone': 1.1, 'tech-terminal': 0.4, 'market-stall': 1.0,
+  'beach-umbrella': 0.3, 'carousel-horse': 0.5, 'gym-equipment': 0.8, 'piano-grand': 1.1,
+  'theatre-stage': 2.2, 'festival-lantern': 0.25,
 }
 
 /** Build one ORVYNE asset from primitive geometry. Unknown ids get a labelled stand-in. */
@@ -554,6 +560,100 @@ export function createAssetMesh(assetId: string): THREE.Object3D {
         plant.position.set(-0.8 + i * 0.4, 0.3, (i % 2 ? 0.2 : -0.2))
         plant.scale.setScalar(0.55)
         group.add(plant)
+      }
+      break
+    }
+    case 'harbor-boat': {
+      const hull = material(0x7a4a2b)
+      group.add(boxMesh(2.4, 0.5, 0.9, hull, 0, 0.35, 0))
+      group.add(boxMesh(2.0, 0.22, 0.7, material(0xcfc6b0), 0, 0.62, 0))
+      group.add(cylinderMesh(0.06, 2.2, material(0x6b4a2b), 0, 1.6, 0))
+      const sail = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.6), material(0xf0ece0, { side: THREE.DoubleSide }))
+      sail.position.set(0.55, 1.9, 0)
+      sail.rotation.y = Math.PI / 2
+      group.add(sail)
+      break
+    }
+    case 'fireplace-stone': {
+      const stone = material(0x8a8580, { roughness: 0.95 })
+      group.add(boxMesh(2.2, 0.9, 0.6, stone, 0, 0.45, 0))
+      group.add(boxMesh(2.4, 0.12, 0.7, material(0x6d6862), 0, 0.94, 0))
+      group.add(boxMesh(1.4, 2.4, 0.5, stone, 0, 2.0, 0))
+      group.add(boxMesh(1.1, 0.5, 0.2, material(0x2a1f18, { emissive: 0xff7a2d, emissiveIntensity: 1.1 }), 0, 0.35, 0.24))
+      break
+    }
+    case 'tech-terminal': {
+      group.add(boxMesh(0.8, 1.0, 0.4, material(0x22262e), 0, 0.5, 0))
+      group.add(boxMesh(0.72, 0.5, 0.03, material(0x2f6f8f, { emissive: 0x2fb8d8, emissiveIntensity: 1.0 }), 0, 1.15, 0.2))
+      group.add(boxMesh(0.5, 0.05, 0.24, material(0x3a3f45), 0, 0.98, 0.24))
+      group.add(sphereMesh(0.03, material(0xff5f8f, { emissive: 0xff2f6f }), -0.15, 0.94, 0.3, 8))
+      group.add(sphereMesh(0.03, material(0x5fffd0, { emissive: 0x2fd8a8 }), 0.15, 0.94, 0.3, 8))
+      break
+    }
+    case 'market-stall': {
+      group.add(boxMesh(2.0, 0.9, 0.8, material(0x8a5a2b), 0, 0.45, 0))
+      for (const x of [-0.85, 0.85]) group.add(cylinderMesh(0.04, 2.0, material(0x6b4a2b), x, 1.9, -0.3))
+      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.7, 0.7, 4), material(0xc0503a))
+      canopy.position.set(0, 2.4, 0)
+      canopy.rotation.y = Math.PI / 4
+      group.add(canopy)
+      group.add(boxMesh(0.4, 0.3, 0.3, material(0xd8b98a), -0.55, 1.05, 0))
+      group.add(sphereMesh(0.16, material(0xc0503a), 0.2, 1.06, 0))
+      group.add(sphereMesh(0.16, material(0xe0a030), 0.55, 1.06, 0))
+      break
+    }
+    case 'beach-umbrella': {
+      group.add(cylinderMesh(0.05, 2.2, material(0xe8e2d4), 0, 1.1, 0))
+      const canopy = new THREE.Mesh(new THREE.ConeGeometry(1.5, 0.6, 10, 1, true), material(0xe86a5a, { side: THREE.DoubleSide }))
+      canopy.position.set(0, 2.2, 0)
+      group.add(canopy)
+      group.add(cylinderMesh(0.3, 0.14, material(0xcfc6b0), 0, 0.07, 0, 12))
+      break
+    }
+    case 'carousel-horse': {
+      group.add(cylinderMesh(0.05, 2.6, material(0xd8b98a, { metalness: 0.6 }), 0, 1.3, 0))
+      group.add(boxMesh(0.7, 0.4, 0.3, material(0xf0e6d8), 0, 1.05, 0))
+      group.add(boxMesh(0.3, 0.5, 0.24, material(0xf0e6d8), 0.45, 1.35, 0))
+      group.add(boxMesh(0.24, 0.6, 0.2, material(0xd8b98a), -0.3, 0.7, 0.08))
+      group.add(boxMesh(0.24, 0.6, 0.2, material(0xd8b98a), 0.2, 0.7, -0.08))
+      group.add(boxMesh(0.4, 0.1, 0.28, material(0xc0503a), 0, 1.2, 0))
+      break
+    }
+    case 'gym-equipment': {
+      const metal = material(0x3a3f45, { metalness: 0.6, roughness: 0.35 })
+      for (const x of [-0.6, 0.6]) group.add(cylinderMesh(0.05, 2.0, metal, x, 1.0, 0))
+      group.add(cylinderMesh(0.05, 1.4, metal, 0, 2.0, 0))
+      group.add(boxMesh(1.2, 0.1, 0.3, material(0x2a2d33), 0, 0.45, 0.5))
+      for (const x of [-0.5, 0.5]) group.add(cylinderMesh(0.18, 0.1, material(0x22262e), x, 1.95, 0))
+      break
+    }
+    case 'piano-grand': {
+      const black = material(0x141414, { roughness: 0.25, metalness: 0.2 })
+      group.add(boxMesh(1.8, 0.28, 1.0, black, 0, 0.8, 0))
+      group.add(boxMesh(1.7, 0.06, 0.9, material(0xf2f0ea), 0, 0.95, 0))
+      const lid = boxMesh(1.7, 0.04, 0.9, black, 0, 1.02, -0.1)
+      lid.rotation.x = -0.28
+      group.add(lid)
+      group.add(boxMesh(1.5, 0.08, 0.24, material(0xf2f0ea), 0, 0.86, 0.62))
+      for (const [x, z] of [[-0.7, -0.35], [0.7, -0.35], [0, 0.4]] as const) group.add(cylinderMesh(0.05, 0.7, black, x, 0.35, z))
+      break
+    }
+    case 'theatre-stage': {
+      group.add(boxMesh(6, 0.6, 3, material(0x5a3a2a), 0, 0.3, 0))
+      group.add(boxMesh(6, 0.08, 3, material(0x7a5433), 0, 0.64, 0))
+      const curtain = boxMesh(6, 3.4, 0.1, material(0x6a1f2a), 0, 2.3, -1.4)
+      group.add(curtain)
+      for (const x of [-2.7, 2.7]) group.add(boxMesh(0.6, 3.4, 0.2, material(0x561822), x, 2.3, -1.3))
+      group.add(boxMesh(6.4, 0.3, 0.3, material(0xd8b98a, { metalness: 0.5 }), 0, 4.1, -1.3))
+      break
+    }
+    case 'festival-lantern': {
+      group.add(cylinderMesh(0.05, 3.0, material(0x6b4a2b), 0, 1.5, 0))
+      for (const [y, color] of [[2.8, 0xe86a5a], [2.2, 0xe0a030], [1.6, 0x7d5fff]] as const) {
+        const lantern = sphereMesh(0.26, material(color, { emissive: color, emissiveIntensity: 0.9 }), 0.3, y, 0, 12)
+        lantern.scale.y = 1.2
+        group.add(lantern)
+        group.add(boxMesh(0.4, 0.03, 0.03, material(0x3a2a1a), 0.15, y + 0.28, 0))
       }
       break
     }

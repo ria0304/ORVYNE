@@ -367,6 +367,7 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
 @limiter.limit("20/minute")
 async def login(request: Request, response: Response, body: LoginBody) -> Dict[str, Any]:
     email = body.email.strip().lower()
+    avatar_image = body.avatar_image.strip() if body.avatar_image else ""
     db = database.get_db_session()
     try:
         acct = db.query(database.Account).filter_by(email=email).first()
@@ -375,6 +376,16 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
             raise HTTPException(status_code=401, detail="Invalid email or password")
         acct.last_login_at = datetime.now(timezone.utc)
         db.commit()
+        # Re-generate avatar spec if a new photo was provided
+        avatar_spec: Dict[str, Any] = {}
+        if avatar_image:
+            try:
+                from . import avatar_generation
+                avatar_spec = avatar_generation.generate_avatar_spec(avatar_image, seed=acct.id)
+                acct.avatar_fingerprint = avatar_spec.get("fingerprint", "")
+                db.commit()
+            except Exception as e:
+                logger.warning("Avatar regeneration failed during login for %s: %s", acct.id, e)
         wya_link = _get_link(db, acct.id, "wya")
         linked = {
             # Refresh the WYA session whenever it is missing/expired; the
@@ -385,7 +396,7 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
         if linked["wya"] == "rate_limited":
             raise HTTPException(status_code=429, detail="WYA sign-in is rate limited; try again shortly")
         return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
-                "user": _public_user(acct), "services": linked}
+                "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}
     finally:
         db.close()
 

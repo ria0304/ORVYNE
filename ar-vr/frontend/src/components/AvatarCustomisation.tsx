@@ -1,4 +1,5 @@
-import type { ChangeEvent, Dispatch, SetStateAction } from 'react'
+import { api } from '../lib/api'
+import { generateAvatar } from '../lib/avatarModel'
 import { Card } from './ui'
 import type { AvatarModelSpec } from '../lib/avatarModel'
 
@@ -24,13 +25,14 @@ function readFileAsDataUrl(file: File): Promise<string> {
   })
 }
 
-export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, setAvatarColors, setAvatarProps, fullBodyImage }: {
+export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, setAvatarColors, setAvatarProps, fullBodyImage, onAvatarSpecChange }: {
   avatarType: AvatarType
   setAvatarType: Dispatch<SetStateAction<AvatarType>>
   avatarColors: AvatarColors
   setAvatarColors: Dispatch<SetStateAction<AvatarColors>>
   setAvatarProps: Dispatch<SetStateAction<AvatarProps>>
   fullBodyImage?: string
+  onAvatarSpecChange?: (spec: AvatarModelSpec | null) => void
 }) {
   const onType = (e: ChangeEvent<HTMLSelectElement>) => {
     const type = e.target.value as AvatarType
@@ -52,6 +54,11 @@ export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, s
     try {
       const dataUrl = await readFileAsDataUrl(file)
       setAvatarProps(prev => ({ ...prev, fullBodyImage: dataUrl }))
+      // Generate avatar spec from the photo
+      const result = await generateAvatar(dataUrl)
+      if (onAvatarSpecChange) {
+        onAvatarSpecChange(result.model_spec)
+      }
     } catch {
       // ignore read errors
     }
@@ -95,6 +102,11 @@ export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, s
         >
           {ICONS[avatarType]}
         </div>
+      )}
+      {modelSpec && onAvatarSpecChange && (
+        <small style={{ color: 'var(--ory-muted)', fontSize: '0.75rem' }}>
+          Avatar generated from photo (method: {modelSpec.method})
+        </small>
       )}
     </Card>
   )

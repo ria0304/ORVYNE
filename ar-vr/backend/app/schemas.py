@@ -973,3 +973,131 @@ class CraftActionBody(BaseModel):
         if not value.replace("-", "").replace("_", "").isalnum():
             raise ValueError("request_id must contain only letters, numbers, hyphens and underscores")
         return value
+
+
+# ---------------------------------------------------------------------------
+# Phase 6: expansive world, creator studio, stories and albums
+# ---------------------------------------------------------------------------
+
+class WorldObjectInteractBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    object_key: str = Field(min_length=1, max_length=120)
+    kind: str = Field(min_length=1, max_length=32)
+    action: str = Field(min_length=1, max_length=32)
+    location_id: str = Field(default="home", max_length=80)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class DestinationVisitBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    destination_id: str = Field(min_length=1, max_length=80)
+    category: str = Field(default="recreational", max_length=24)
+
+
+class CreationCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(min_length=1, max_length=24)
+    title: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=1000)
+    data: dict[str, Any] = Field(default_factory=dict)
+    visibility: Literal["private", "unlisted", "public"] = "private"
+    attribution: str = Field(default="", max_length=160)
+    license: str = Field(default="ORVYNE-community", max_length=80)
+
+
+class CreationUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=1000)
+    data: Optional[dict[str, Any]] = None
+    visibility: Optional[Literal["private", "unlisted", "public"]] = None
+    note: str = Field(default="", max_length=240)
+
+
+class CreationCollaboratorBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = Field(min_length=1, max_length=64)
+    role: Literal["viewer", "editor"] = "editor"
+
+
+class ListingCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    creation_id: str = Field(min_length=1, max_length=64)
+    category: str = Field(min_length=1, max_length=32)
+    title: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=1000)
+    price_credits: int = Field(default=10, ge=1, le=100000)
+
+
+class ListingModerateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject", "delist"]
+    reason: str = Field(default="", max_length=240)
+
+
+class ListingReviewBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rating: int = Field(ge=1, le=5)
+    body: str = Field(default="", max_length=1000)
+
+
+class CreatorProfileBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    display_name: Optional[str] = Field(default=None, max_length=80)
+    bio: Optional[str] = Field(default=None, max_length=500)
+    attribution_name: Optional[str] = Field(default=None, max_length=80)
+
+
+class StoryStartBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    replay: bool = False
+
+
+class StoryAdvanceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    objective_id: str = Field(min_length=1, max_length=80)
+    detail: dict[str, Any] = Field(default_factory=dict)
+
+
+class AlbumCreateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=120)
+    description: str = Field(default="", max_length=500)
+    visibility: Literal["private", "friends", "public"] = "private"
+
+
+class AlbumUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Optional[str] = Field(default=None, max_length=120)
+    description: Optional[str] = Field(default=None, max_length=500)
+    visibility: Optional[Literal["private", "friends", "public"]] = None
+    cover_capture_id: Optional[str] = Field(default=None, max_length=120)
+
+
+class AlbumItemBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    capture_id: str = Field(min_length=1, max_length=120)
+    caption: str = Field(default="", max_length=240)
+    location_tag: str = Field(default="", max_length=120)
+
+
+class ExperienceAIBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(min_length=1, max_length=40)
+    prompt: str = Field(min_length=1, max_length=600)
+    context: dict[str, Any] = Field(default_factory=dict)

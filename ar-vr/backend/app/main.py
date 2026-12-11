@@ -60,6 +60,11 @@ from . import pet_service
 from . import progression_service
 from . import presence
 from . import presence_store
+from . import album_service
+from . import creation_studio
+from . import experience_ai
+from . import story_service
+from . import world_objects
 from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
@@ -127,6 +132,21 @@ from .schemas import (
     InviteActionBody,
     HomeVisitRevokeBody,
     reject_glb_data_uri,
+    WorldObjectInteractBody,
+    DestinationVisitBody,
+    CreationCreateBody,
+    CreationUpdateBody,
+    CreationCollaboratorBody,
+    ListingCreateBody,
+    ListingModerateBody,
+    ListingReviewBody,
+    CreatorProfileBody,
+    StoryStartBody,
+    StoryAdvanceBody,
+    AlbumCreateBody,
+    AlbumUpdateBody,
+    AlbumItemBody,
+    ExperienceAIBody,
 )
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
 from .request_context import client_ip_var
@@ -307,6 +327,26 @@ async def community_error_handler(_: Request, exc: communities.CommunityError) -
 @app.exception_handler(careers.CareerError)
 async def career_error_handler(_: Request, exc: careers.CareerError) -> JSONResponse:
     """One consistent error shape for career permission, progress and reward failures."""
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(world_objects.WorldObjectError)
+async def world_object_error_handler(_: Request, exc: world_objects.WorldObjectError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(creation_studio.StudioError)
+async def studio_error_handler(_: Request, exc: creation_studio.StudioError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(story_service.StoryError)
+async def story_error_handler(_: Request, exc: story_service.StoryError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+
+
+@app.exception_handler(album_service.AlbumError)
+async def album_error_handler(_: Request, exc: album_service.AlbumError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
@@ -6428,3 +6468,488 @@ def delete_complete_look(
         return {"success": True, "look_id": look_id}
     finally:
         db.close()
+
+
+# ── Phase 6: interactive world objects and destination discovery ─────────────
+
+@app.get("/api/world/objects/kinds", tags=["world"], summary="Reusable interactive object kinds and actions")
+async def world_object_kinds(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return {"kinds": world_objects.kinds()}
+
+
+@app.get("/api/world/objects", tags=["world"], summary="Persistent state of the user's interactive objects")
+async def world_objects_list(
+    location_id: str | None = Query(default=None, max_length=80),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"objects": world_objects.list_objects(db, auth_user_id, location_id)}
+    finally:
+        db.close()
+
+
+@app.post("/api/world/objects/inspect", tags=["world"], summary="Inspect one interactive object")
+async def world_object_inspect(body: WorldObjectInteractBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return world_objects.inspect(db, auth_user_id, body.object_key, body.kind, body.location_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/world/objects/interact", tags=["world"], summary="Interact with a door, elevator, ATM, bench or other world object")
+async def world_object_interact(body: WorldObjectInteractBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = world_objects.interact(
+            db, auth_user_id, body.object_key, body.kind, body.action,
+            location_id=body.location_id, payload=body.payload,
+        )
+        if body.kind == "atm" and body.action == "balance":
+            result["wallet"] = mall.get_wallet(db, auth_user_id)
+        _record_activity(auth_user_id, "world_object_interacted", {"kind": body.kind, "action": body.action}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.get("/api/world/destinations/visits", tags=["world"], summary="Destinations the user has discovered")
+async def destination_visits(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"visits": world_objects.list_destination_visits(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.post("/api/world/destinations/{destination_id}/visit", tags=["world"], summary="Record a visit to an ORVYNE destination")
+async def visit_destination(destination_id: str, body: DestinationVisitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if destination_id != body.destination_id:
+        raise HTTPException(status_code=422, detail="destination_id in the path and body must match")
+    db = database.get_db_session()
+    try:
+        result = world_objects.record_destination_visit(db, auth_user_id, destination_id, body.category)
+        _record_activity(auth_user_id, "destination_visited", {"destination_id": destination_id, "category": body.category}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+# ── Phase 6: creator studio and world editor persistence ─────────────────────
+
+@app.get("/api/creations", tags=["creations"], summary="List my creations and shared creations")
+async def creations_list(
+    kind: str | None = Query(default=None, max_length=24),
+    include_public: bool = Query(default=False),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"creations": creation_studio.list_creations(db, auth_user_id, kind=kind, include_public=include_public)}
+    finally:
+        db.close()
+
+
+@app.post("/api/creations", status_code=201, tags=["creations"], summary="Create an environment, building, object or collection")
+async def creation_create(body: CreationCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = creation_studio.create_creation(
+            db, auth_user_id, kind=body.kind, title=body.title, description=body.description,
+            data=body.data, visibility=body.visibility, attribution=body.attribution, license=body.license,
+        )
+        _record_activity(auth_user_id, "creation_created", {"kind": body.kind, "creation_id": result["creation_id"]}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.get("/api/creations/{creation_id}", tags=["creations"], summary="Read one creation with its scene data")
+async def creation_get(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.get_creation(db, auth_user_id, creation_id)
+    finally:
+        db.close()
+
+
+@app.put("/api/creations/{creation_id}", tags=["creations"], summary="Save an edit as a new immutable version")
+async def creation_update(creation_id: str, body: CreationUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.update_creation(
+            db, auth_user_id, creation_id, title=body.title, description=body.description,
+            data=body.data, visibility=body.visibility, note=body.note,
+        )
+    finally:
+        db.close()
+
+
+@app.delete("/api/creations/{creation_id}", tags=["creations"], summary="Delete a creation I own")
+async def creation_delete(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.delete_creation(db, auth_user_id, creation_id)
+    finally:
+        db.close()
+
+
+@app.get("/api/creations/{creation_id}/versions", tags=["creations"], summary="Version history of a creation")
+async def creation_versions(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"versions": creation_studio.list_versions(db, auth_user_id, creation_id)}
+    finally:
+        db.close()
+
+
+@app.post("/api/creations/{creation_id}/versions/{version}/restore", tags=["creations"], summary="Restore a previous version as a new version")
+async def creation_restore(creation_id: str, version: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.restore_version(db, auth_user_id, creation_id, version)
+    finally:
+        db.close()
+
+
+@app.get("/api/creations/{creation_id}/collaborators", tags=["creations"], summary="List creation collaborators")
+async def creation_collaborators(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"collaborators": creation_studio.list_collaborators(db, auth_user_id, creation_id)}
+    finally:
+        db.close()
+
+
+@app.post("/api/creations/{creation_id}/collaborators", tags=["creations"], summary="Invite a collaborator to a creation")
+async def creation_add_collaborator(creation_id: str, body: CreationCollaboratorBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.add_collaborator(db, auth_user_id, creation_id, body.user_id, body.role)
+    finally:
+        db.close()
+
+
+@app.delete("/api/creations/{creation_id}/collaborators/{user_id}", tags=["creations"], summary="Remove a creation collaborator")
+async def creation_remove_collaborator(creation_id: str, user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.remove_collaborator(db, auth_user_id, creation_id, user_id)
+    finally:
+        db.close()
+
+
+@app.get("/api/creators/me", tags=["creations"], summary="My creator profile and attribution")
+async def creator_profile(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.get_profile(db, auth_user_id)
+    finally:
+        db.close()
+
+
+@app.put("/api/creators/me", tags=["creations"], summary="Update my creator profile")
+async def creator_profile_update(body: CreatorProfileBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.update_profile(
+            db, auth_user_id, display_name=body.display_name, bio=body.bio, attribution_name=body.attribution_name,
+        )
+    finally:
+        db.close()
+
+
+# ── Phase 6: experience marketplace (virtual credits only) ───────────────────
+
+@app.get("/api/marketplace/listings", tags=["marketplace"], summary="Search active marketplace listings")
+async def marketplace_search(
+    q: str = Query(default="", max_length=80),
+    category: str | None = Query(default=None, max_length=32),
+    min_price: int | None = Query(default=None, ge=0),
+    max_price: int | None = Query(default=None, ge=0),
+    sort: str = Query(default="newest", pattern="^(newest|price_asc|price_desc|popular)$"),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.search_listings(
+            db, auth_user_id, query=q, category=category, min_price=min_price,
+            max_price=max_price, sort=sort, limit=limit, offset=offset,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings", status_code=201, tags=["marketplace"], summary="List a creation for Orvyne credits")
+async def marketplace_publish(body: ListingCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = creation_studio.publish_listing(
+            db, auth_user_id, creation_id=body.creation_id, category=body.category,
+            title=body.title, description=body.description, price_credits=body.price_credits,
+        )
+        _record_activity(auth_user_id, "marketplace_listing_created", {"listing_id": result["listing_id"]}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.get("/api/marketplace/wishlist", tags=["marketplace"], summary="My marketplace wishlist")
+async def marketplace_wishlist(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"listings": creation_studio.wishlist_list(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.get("/api/marketplace/owned", tags=["marketplace"], summary="Creations I own from marketplace purchases")
+async def marketplace_owned(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"owned": creation_studio.list_owned(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.get("/api/marketplace/listings/{listing_id}", tags=["marketplace"], summary="Listing detail with reviews")
+async def marketplace_listing(listing_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.get_listing(db, auth_user_id, listing_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings/{listing_id}/purchase", tags=["marketplace"], summary="Buy a listing with Orvyne credits")
+async def marketplace_purchase(listing_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = creation_studio.purchase_listing(db, auth_user_id, listing_id)
+        _record_activity(auth_user_id, "marketplace_purchase", {"listing_id": listing_id, "price": result["price_credits"]}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings/{listing_id}/reviews", tags=["marketplace"], summary="Review a listing I bought")
+async def marketplace_review(listing_id: str, body: ListingReviewBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.review_listing(db, auth_user_id, listing_id, body.rating, body.body)
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings/{listing_id}/wishlist", tags=["marketplace"], summary="Add a listing to my wishlist")
+async def marketplace_wishlist_add(listing_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.wishlist_add(db, auth_user_id, listing_id)
+    finally:
+        db.close()
+
+
+@app.delete("/api/marketplace/listings/{listing_id}/wishlist", tags=["marketplace"], summary="Remove a listing from my wishlist")
+async def marketplace_wishlist_remove(listing_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.wishlist_remove(db, auth_user_id, listing_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings/{listing_id}/delist", tags=["marketplace"], summary="Delist one of my active listings")
+async def marketplace_delist(listing_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.delist_listing(db, auth_user_id, listing_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/marketplace/listings/{listing_id}/moderate", tags=["marketplace", "moderation"], summary="Approve, reject or delist a listing (admin)")
+async def marketplace_moderate(listing_id: str, body: ListingModerateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        return creation_studio.moderate_listing(db, auth_user_id, listing_id, body.decision, body.reason)
+    finally:
+        db.close()
+
+
+# ── Phase 6: optional stories and exploration quests ────────────────────────
+
+@app.get("/api/stories", tags=["stories"], summary="Story catalogue with my progress")
+async def stories_catalog(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"stories": story_service.catalog(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.get("/api/stories/achievements", tags=["stories"], summary="Achievements earned from completed stories")
+async def stories_achievements(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"achievements": story_service.achievements(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.get("/api/stories/{story_id}", tags=["stories"], summary="One story, its chapters and my progress")
+async def story_detail(story_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return story_service.get_story(db, auth_user_id, story_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/stories/{story_id}/start", tags=["stories"], summary="Start or replay a story")
+async def story_start(story_id: str, body: StoryStartBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = story_service.start(db, auth_user_id, story_id, replay=body.replay)
+        _record_activity(auth_user_id, "story_started", {"story_id": story_id}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.post("/api/stories/{story_id}/advance", tags=["stories"], summary="Complete the current story objective")
+async def story_advance(story_id: str, body: StoryAdvanceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = story_service.advance(db, auth_user_id, story_id, body.objective_id, body.detail)
+        _record_activity(auth_user_id, "story_advanced", {"story_id": story_id, "objective_id": body.objective_id}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.post("/api/stories/{story_id}/reset", tags=["stories"], summary="Reset a story so it can be replayed")
+async def story_reset(story_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return story_service.reset(db, auth_user_id, story_id)
+    finally:
+        db.close()
+
+
+# ── Phase 6: photo albums and shared memories ────────────────────────────────
+
+@app.get("/api/albums", tags=["albums"], summary="My albums and shared albums I can see")
+async def albums_list(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.list_albums(db, auth_user_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/albums", status_code=201, tags=["albums"], summary="Create a photo album")
+async def album_create(body: AlbumCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.create_album(db, auth_user_id, body.title, body.description, body.visibility)
+    finally:
+        db.close()
+
+
+@app.get("/api/albums/{album_id}", tags=["albums"], summary="Album contents if I am allowed to view it")
+async def album_get(album_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.get_album(db, auth_user_id, album_id)
+    finally:
+        db.close()
+
+
+@app.put("/api/albums/{album_id}", tags=["albums"], summary="Edit an album I own")
+async def album_update(album_id: str, body: AlbumUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.update_album(
+            db, auth_user_id, album_id, title=body.title, description=body.description,
+            visibility=body.visibility, cover_capture_id=body.cover_capture_id,
+        )
+    finally:
+        db.close()
+
+
+@app.delete("/api/albums/{album_id}", tags=["albums"], summary="Delete an album I own")
+async def album_delete(album_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.delete_album(db, auth_user_id, album_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/albums/{album_id}/items", tags=["albums"], summary="Add one of my captures to an album")
+async def album_add_item(album_id: str, body: AlbumItemBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.add_capture(db, auth_user_id, album_id, body.capture_id, body.caption, body.location_tag)
+    finally:
+        db.close()
+
+
+@app.delete("/api/albums/{album_id}/items/{capture_id}", tags=["albums"], summary="Remove a capture from an album I own")
+async def album_remove_item(album_id: str, capture_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.remove_capture(db, auth_user_id, album_id, capture_id)
+    finally:
+        db.close()
+
+
+@app.get("/api/albums/{album_id}/export", tags=["albums"], summary="Export an album manifest I can view")
+async def album_export(album_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return album_service.export_album(db, auth_user_id, album_id)
+    finally:
+        db.close()
+
+
+# ── Phase 6: AI-assisted experiences (honest provider boundary) ─────────────
+
+@app.get("/api/experiences/ai/capabilities", tags=["experiences"], summary="AI experience generation availability")
+async def experience_ai_capabilities(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return experience_ai.capabilities(config.LUNA_CHAT_MODE, config.LUNA_LIVE_PROVIDER)
+
+
+@app.post("/api/experiences/ai/generate", tags=["experiences"], summary="Generate an AI-assisted design, story or recommendation")
+async def experience_ai_generate(body: ExperienceAIBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if config.LUNA_CHAT_MODE != "live":
+        raise HTTPException(
+            status_code=503,
+            detail=experience_ai.capabilities(config.LUNA_CHAT_MODE, config.LUNA_LIVE_PROVIDER)["blocker"],
+        )
+    try:
+        prompt = experience_ai.build_prompt(body.kind, body.prompt, body.context)
+    except experience_ai.ExperienceAIError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+
+    async def run(token: str):
+        return await _post_wya_luna_chat(
+            token,
+            {"message": prompt, "intent": "conversation", "context": {"zone": "experience-ai"}, "history": []},
+            client_ip_var.get(),
+        )
+
+    data = await _wya_call(auth_user_id, run)
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
+    try:
+        content = experience_ai.validate_output(data.get("text"))
+    except experience_ai.ExperienceAIError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+    _record_activity(auth_user_id, "ai_experience_generated", {"kind": body.kind})
+    return {"kind": body.kind, "content": content, "mode": "live", "provider": "wya-luna-router"}

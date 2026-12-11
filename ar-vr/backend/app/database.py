@@ -1417,6 +1417,241 @@ class LunaProactiveConfig(Base):
     )
 
 
+# ── Phase 6: expansive world, user-generated content, experiences ────────────
+
+class InteractiveObjectStates(BaseModelMixin, Base):
+    """Persistent state of one interactive world object for one user.
+
+    Objects are data-driven (see ``world_objects.OBJECT_KINDS``): the row stores
+    only the per-user state bag, never geometry. ``object_key`` is stable across
+    scenes so a door keeps its open/locked state when the user returns.
+    """
+
+    __tablename__ = "interactive_object_states"
+
+    user_id = Column(String(64), nullable=False, index=True)
+    object_key = Column(String(120), nullable=False)
+    location_id = Column(String(80), nullable=False, default="home")
+    kind = Column(String(32), nullable=False)
+    state = Column(JSON, nullable=False, default=dict)
+    interaction_count = Column(Integer, nullable=False, default=0)
+    last_interacted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ux_interactive_object_user_key", "user_id", "object_key", unique=True),
+        Index("ix_interactive_object_user_location", "user_id", "location_id"),
+    )
+
+
+class WorldDestinationVisits(BaseModelMixin, Base):
+    """Discovery record for one ORVYNE destination per user."""
+
+    __tablename__ = "world_destination_visits"
+
+    user_id = Column(String(64), nullable=False, index=True)
+    destination_id = Column(String(80), nullable=False)
+    category = Column(String(24), nullable=False, default="recreational")
+    visit_count = Column(Integer, nullable=False, default=1)
+    first_visited_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    last_visited_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_destination_visit_user_dest", "user_id", "destination_id", unique=True),
+    )
+
+
+class Creations(BaseModelMixin, Base):
+    """A user-generated ORVYNE creation (environment, building, object, collection).
+
+    ``data`` is a validated scene document (see ``creation_studio``); it is not
+    arbitrary uploaded 3D geometry. Ownership lives in ``creator_id`` and access
+    is granted through ``CreationCollaborators`` or public visibility.
+    """
+
+    __tablename__ = "creations"
+
+    creation_id = Column(String(64), nullable=False, unique=True, index=True)
+    creator_id = Column(String(64), nullable=False, index=True)
+    kind = Column(String(24), nullable=False, default="environment")
+    title = Column(String(120), nullable=False)
+    description = Column(String(1000), nullable=False, default="")
+    data = Column(JSON, nullable=False, default=dict)
+    visibility = Column(String(16), nullable=False, default="private")  # private | unlisted | public
+    moderation_status = Column(String(16), nullable=False, default="unreviewed")  # unreviewed | approved | rejected
+    current_version = Column(Integer, nullable=False, default=1)
+    attribution = Column(String(160), nullable=False, default="")
+    license = Column(String(80), nullable=False, default="ORVYNE-community")
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_creation_creator_updated", "creator_id", "updated_at"),
+        Index("ix_creation_public", "visibility", "moderation_status"),
+    )
+
+
+class CreationVersions(Base):
+    """Immutable snapshot of a creation after every saved edit."""
+
+    __tablename__ = "creation_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    creation_id = Column(String(64), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    data = Column(JSON, nullable=False, default=dict)
+    note = Column(String(240), nullable=False, default="")
+    created_by = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_creation_version", "creation_id", "version", unique=True),
+    )
+
+
+class CreationCollaborators(Base):
+    """Per-user access to a creation: owner, editor or viewer."""
+
+    __tablename__ = "creation_collaborators"
+
+    id = Column(Integer, primary_key=True, index=True)
+    creation_id = Column(String(64), nullable=False, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    role = Column(String(16), nullable=False, default="viewer")  # viewer | editor
+    invited_by = Column(String(64), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_creation_collaborator", "creation_id", "user_id", unique=True),
+    )
+
+
+class MarketplaceListings(BaseModelMixin, Base):
+    """A creation listed for sale in the ORVYNE marketplace (virtual credits)."""
+
+    __tablename__ = "marketplace_listings"
+
+    listing_id = Column(String(64), nullable=False, unique=True, index=True)
+    creation_id = Column(String(64), nullable=False, index=True)
+    seller_id = Column(String(64), nullable=False, index=True)
+    category = Column(String(32), nullable=False, default="home-designs")
+    title = Column(String(120), nullable=False)
+    description = Column(String(1000), nullable=False, default="")
+    price_credits = Column(Integer, nullable=False, default=10)
+    status = Column(String(20), nullable=False, default="pending_review")  # pending_review | active | delisted | rejected
+    preview = Column(JSON, nullable=False, default=dict)
+    version = Column(Integer, nullable=False, default=1)
+    purchase_count = Column(Integer, nullable=False, default=0)
+
+    __table_args__ = (
+        Index("ix_listing_status_category", "status", "category"),
+        Index("ix_listing_seller", "seller_id"),
+    )
+
+
+class MarketplaceReviews(Base):
+    """One rating/review per buyer per listing."""
+
+    __tablename__ = "marketplace_reviews"
+
+    id = Column(Integer, primary_key=True, index=True)
+    listing_id = Column(String(64), nullable=False, index=True)
+    reviewer_id = Column(String(64), nullable=False, index=True)
+    rating = Column(Integer, nullable=False)
+    body = Column(String(1000), nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_marketplace_review", "listing_id", "reviewer_id", unique=True),
+    )
+
+
+class MarketplaceWishlists(Base):
+    __tablename__ = "marketplace_wishlists"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    listing_id = Column(String(64), nullable=False, index=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_marketplace_wishlist", "user_id", "listing_id", unique=True),
+    )
+
+
+class MarketplacePurchases(Base):
+    """Ownership record for a marketplace purchase paid in virtual credits."""
+
+    __tablename__ = "marketplace_purchases"
+
+    id = Column(Integer, primary_key=True, index=True)
+    purchase_id = Column(String(64), nullable=False, unique=True, index=True)
+    listing_id = Column(String(64), nullable=False, index=True)
+    buyer_id = Column(String(64), nullable=False, index=True)
+    seller_id = Column(String(64), nullable=False, index=True)
+    creation_id = Column(String(64), nullable=False)
+    price_credits = Column(Integer, nullable=False)
+    transaction_id = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_marketplace_purchase", "listing_id", "buyer_id", unique=True),
+    )
+
+
+class CreatorProfiles(BaseModelMixin, Base):
+    __tablename__ = "creator_profiles"
+
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    display_name = Column(String(80), nullable=False, default="")
+    bio = Column(String(500), nullable=False, default="")
+    attribution_name = Column(String(80), nullable=False, default="")
+
+
+class StoryProgress(BaseModelMixin, Base):
+    """Per-user progress through one optional ORVYNE story experience."""
+
+    __tablename__ = "story_progress"
+
+    user_id = Column(String(64), nullable=False, index=True)
+    story_id = Column(String(64), nullable=False)
+    status = Column(String(16), nullable=False, default="active")  # active | completed
+    objective_index = Column(Integer, nullable=False, default=0)
+    progress = Column(JSON, nullable=False, default=dict)
+    started_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    last_played_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_story_progress_user_story", "user_id", "story_id", unique=True),
+    )
+
+
+class PhotoAlbums(BaseModelMixin, Base):
+    __tablename__ = "photo_albums"
+
+    album_id = Column(String(64), nullable=False, unique=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    title = Column(String(120), nullable=False)
+    description = Column(String(500), nullable=False, default="")
+    visibility = Column(String(16), nullable=False, default="private")  # private | friends | public
+    cover_capture_id = Column(String(64), nullable=True)
+    deleted_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class PhotoAlbumItems(Base):
+    __tablename__ = "photo_album_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    album_id = Column(String(64), nullable=False, index=True)
+    capture_id = Column(String(64), nullable=False)
+    caption = Column(String(240), nullable=False, default="")
+    location_tag = Column(String(120), nullable=False, default="")
+    added_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_album_item", "album_id", "capture_id", unique=True),
+    )
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False

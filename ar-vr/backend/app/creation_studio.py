@@ -1,0 +1,836 @@
+"""ORVYNE creator studio, world-editor persistence and experience marketplace.
+
+Users build environments, buildings and decorative objects from ORVYNE's own
+asset catalogue. The stored document is a validated *scene description* (asset
+ids plus transforms, lighting and materials) - ORVYNE does not accept arbitrary
+uploaded 3D models here.
+
+Every saved edit creates an immutable version, access is granted explicitly to
+collaborators, and marketplace ownership is recorded per buyer. Listings are
+paid with the existing virtual Orvyne-credit wallet (never real money), and all
+public content passes through the existing moderation queue before it is
+listed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import uuid
+from typing import Any, Dict, Iterable, Optional
+
+from sqlalchemy import func
+from sqlalchemy.orm import Session
+
+from . import database, mall
+
+CREATION_KINDS = (
+    "environment",
+    "building",
+    "object",
+    "home-design",
+    "fashion-collection",
+    "jewellery",
+    "artwork",
+    "photography",
+    "experience",
+)
+
+MARKETPLACE_CATEGORIES = {
+    "home-designs": "Home designs",
+    "interior-design": "Interior design collections",
+    "fashion": "Fashion collections",
+    "jewellery": "Jewellery designs",
+    "furniture": "Furniture",
+    "decorations": "Decorations",
+    "public-environments": "Public environments",
+    "event-experiences": "Event experiences",
+    "photography": "Photography collections",
+    "artwork": "Artwork",
+    "accessories": "Custom accessories",
+}
+
+VISIBILITIES = ("private", "unlisted", "public")
+LISTING_STATUSES = ("pending_review", "active", "delisted", "rejected")
+MAX_DATA_BYTES = 256_000
+MAX_OBJECTS = 300
+MAX_VERSIONS = 50
+MAX_PRICE = 100_000
+MAX_TITLE = 120
+MAX_DESCRIPTION = 1000
+
+_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
+_ASSET_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+_ALLOWED_TOP_LEVEL = {
+    "theme", "terrain", "lighting", "objects", "materials", "vegetation",
+    "decorations", "rooms", "floors", "description", "tags", "preview",
+}
+_ALLOWED_OBJECT_KEYS = {"asset_id", "position", "rotation", "scale", "group", "material", "color", "label", "snap"}
+
+
+class StudioError(Exception):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def _clean_text(value: str, limit: int) -> str:
+    return " ".join((value or "").split())[:limit]
+
+
+def _json_size(value: Any) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
+
+
+def _finite_number(value: Any, field: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise StudioError(422, f"{field} must be a number")
+    number = float(value)
+    if number != number or number in (float("inf"), float("-inf")):
+        raise StudioError(422, f"{field} must be finite")
+    return number
+
+
+def _vec3(value: Any, field: str) -> Dict[str, float]:
+    if not isinstance(value, dict):
+        raise StudioError(422, f"{field} must be an object with x, y, z")
+    return {axis: _finite_number(value.get(axis, 0), f"{field}.{axis}") for axis in ("x", "y", "z")}
+
+
+def _contains_data_uri(value: Any) -> bool:
+    if isinstance(value, str):
+        return value.strip().lower().startswith("data:")
+    if isinstance(value, dict):
+        return any(_contains_data_uri(v) for v in value.values())
+    if isinstance(value, list):
+        return any(_contains_data_uri(v) for v in value)
+    return False
+
+
+def validate_scene(data: Any) -> Dict[str, Any]:
+    """Validate a scene document: predefined assets, bounded transforms, no uploads."""
+    if not isinstance(data, dict):
+        raise StudioError(422, "Creation data must be an object")
+    if _json_size(data) > MAX_DATA_BYTES:
+        raise StudioError(422, f"Creation data exceeds {MAX_DATA_BYTES} bytes")
+    if _contains_data_uri(data):
+        raise StudioError(422, "Embedded data URLs are not allowed; use ORVYNE asset ids")
+    unknown = set(data) - _ALLOWED_TOP_LEVEL
+    if unknown:
+        raise StudioError(422, f"Unsupported creation fields: {', '.join(sorted(unknown))}")
+
+    cleaned: Dict[str, Any] = {}
+    theme = data.get("theme")
+    if theme is not None:
+        if not isinstance(theme, str) or not _ASSET_RE.match(theme):
+            raise StudioError(422, "theme must be an ORVYNE theme id")
+        cleaned["theme"] = theme
+    terrain = data.get("terrain")
+    if terrain is not None:
+        if not isinstance(terrain, dict):
+            raise StudioError(422, "terrain must be an object")
+        cleaned["terrain"] = {
+            "type": str(terrain.get("type") or "flat")[:32],
+            "height": _finite_number(terrain.get("height", 0), "terrain.height"),
+        }
+    lighting = data.get("lighting")
+    if lighting is not None:
+        if not isinstance(lighting, dict):
+            raise StudioError(422, "lighting must be an object")
+        preset = str(lighting.get("preset") or "day")[:32]
+        intensity = _finite_number(lighting.get("intensity", 1), "lighting.intensity")
+        cleaned["lighting"] = {"preset": preset, "intensity": max(0.0, min(4.0, intensity))}
+    materials = data.get("materials")
+    if materials is not None:
+        if not isinstance(materials, dict) or len(materials) > 40:
+            raise StudioError(422, "materials must be an object with at most 40 entries")
+        cleaned_materials: Dict[str, str] = {}
+        for key, value in materials.items():
+            if not isinstance(key, str) or not _ASSET_RE.match(key):
+                raise StudioError(422, "material ids must be asset ids")
+            if not isinstance(value, str) or not _HEX_RE.match(value):
+                raise StudioError(422, "material values must be #rrggbb colours")
+            cleaned_materials[key[:64]] = value.lower()
+        cleaned["materials"] = cleaned_materials
+    objects = data.get("objects", [])
+    if not isinstance(objects, list) or len(objects) > MAX_OBJECTS:
+        raise StudioError(422, f"objects must be a list of at most {MAX_OBJECTS} entries")
+    cleaned_objects = []
+    for index, item in enumerate(objects):
+        if not isinstance(item, dict):
+            raise StudioError(422, f"objects[{index}] must be an object")
+        unknown_object = set(item) - _ALLOWED_OBJECT_KEYS
+        if unknown_object:
+            raise StudioError(422, f"objects[{index}] has unsupported fields: {', '.join(sorted(unknown_object))}")
+        asset_id = str(item.get("asset_id") or "")
+        if not _ASSET_RE.match(asset_id):
+            raise StudioError(422, f"objects[{index}].asset_id must be an ORVYNE asset id")
+        entry: Dict[str, Any] = {
+            "asset_id": asset_id,
+            "position": _vec3(item.get("position", {}), f"objects[{index}].position"),
+            "rotation": _vec3(item.get("rotation", {}), f"objects[{index}].rotation"),
+            "scale": _vec3(item.get("scale", {"x": 1, "y": 1, "z": 1}), f"objects[{index}].scale"),
+        }
+        for axis in ("x", "y", "z"):
+            if not (0.05 <= entry["scale"][axis] <= 20):
+                raise StudioError(422, f"objects[{index}].scale.{axis} must be between 0.05 and 20")
+        group = item.get("group")
+        if group is not None:
+            if not isinstance(group, str) or not _ID_RE.match(group):
+                raise StudioError(422, f"objects[{index}].group must be a valid group id")
+            entry["group"] = group
+        material = item.get("material")
+        if material is not None:
+            if not isinstance(material, str) or not _ASSET_RE.match(material):
+                raise StudioError(422, f"objects[{index}].material must be an asset id")
+            entry["material"] = material
+        color = item.get("color")
+        if color is not None:
+            if not isinstance(color, str) or not _HEX_RE.match(color):
+                raise StudioError(422, f"objects[{index}].color must be #rrggbb")
+            entry["color"] = color.lower()
+        label = item.get("label")
+        if label is not None:
+            entry["label"] = _clean_text(str(label), 80)
+        if "snap" in item:
+            entry["snap"] = bool(item["snap"])
+        cleaned_objects.append(entry)
+    cleaned["objects"] = cleaned_objects
+    for key in ("vegetation", "decorations", "rooms", "floors"):
+        if key in data:
+            value = data[key]
+            if not isinstance(value, list) or len(value) > MAX_OBJECTS:
+                raise StudioError(422, f"{key} must be a list of at most {MAX_OBJECTS} entries")
+            cleaned[key] = [str(entry)[:120] for entry in value]
+    if "tags" in data:
+        tags = data["tags"]
+        if not isinstance(tags, list) or len(tags) > 12:
+            raise StudioError(422, "tags must be a list of at most 12 entries")
+        cleaned["tags"] = [_clean_text(str(tag), 32) for tag in tags if _clean_text(str(tag), 32)]
+    if "description" in data:
+        cleaned["description"] = _clean_text(str(data["description"]), 500)
+    if "preview" in data:
+        preview = data["preview"]
+        if not isinstance(preview, dict):
+            raise StudioError(422, "preview must be an object")
+        cleaned["preview"] = {
+            "theme": str(preview.get("theme") or "")[:32],
+            "thumbnail_asset": str(preview.get("thumbnail_asset") or "")[:64],
+        }
+    return cleaned
+
+
+def _visibility(value: str) -> str:
+    candidate = (value or "private").strip().lower()
+    if candidate not in VISIBILITIES:
+        raise StudioError(422, f"visibility must be one of {', '.join(VISIBILITIES)}")
+    return candidate
+
+
+def _creation_row(db: Session, creation_id: str) -> database.Creations:
+    row = db.query(database.Creations).filter_by(creation_id=creation_id, deleted_at=None).first()
+    if row is None:
+        raise StudioError(404, "Creation not found")
+    return row
+
+
+def _purchase_for(db: Session, creation_id: str, user_id: str) -> Optional[database.MarketplacePurchases]:
+    return db.query(database.MarketplacePurchases).filter_by(creation_id=creation_id, buyer_id=user_id).first()
+
+
+def _role(db: Session, row: database.Creations, user_id: str) -> Optional[str]:
+    if row.creator_id == user_id:
+        return "owner"
+    collaborator = db.query(database.CreationCollaborators).filter_by(creation_id=row.creation_id, user_id=user_id).first()
+    if collaborator is not None:
+        return collaborator.role
+    if _purchase_for(db, row.creation_id, user_id) is not None:
+        return "viewer"
+    if row.visibility == "public" and row.moderation_status == "approved":
+        return "viewer"
+    return None
+
+
+def _require_role(db: Session, row: database.Creations, user_id: str, allowed: Iterable[str]) -> str:
+    role = _role(db, row, user_id)
+    if role is None or role not in set(allowed):
+        raise StudioError(403, "You do not have permission to access this creation")
+    return role
+
+
+def _version_row(db: Session, row: database.Creations, version: int) -> database.CreationVersions:
+    entry = db.query(database.CreationVersions).filter_by(creation_id=row.creation_id, version=version).first()
+    if entry is None:
+        raise StudioError(404, "Creation version not found")
+    return entry
+
+
+def _creation_payload(db: Session, row: database.Creations, include_data: bool = True) -> Dict[str, Any]:
+    listings = db.query(database.MarketplaceListings).filter_by(creation_id=row.creation_id).all()
+    payload = {
+        "creation_id": row.creation_id,
+        "creator_id": row.creator_id,
+        "kind": row.kind,
+        "title": row.title,
+        "description": row.description,
+        "visibility": row.visibility,
+        "moderation_status": row.moderation_status,
+        "current_version": row.current_version,
+        "attribution": row.attribution,
+        "license": row.license,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+        "listing_ids": [listing.listing_id for listing in listings],
+    }
+    if include_data:
+        payload["data"] = dict(row.data or {})
+    return payload
+
+
+def create_creation(
+    db: Session,
+    user_id: str,
+    *,
+    kind: str,
+    title: str,
+    description: str = "",
+    data: Any = None,
+    visibility: str = "private",
+    attribution: str = "",
+    license: str = "ORVYNE-community",
+) -> Dict[str, Any]:
+    kind = (kind or "").strip().lower()
+    if kind not in CREATION_KINDS:
+        raise StudioError(422, f"Unsupported creation kind: {kind or '(missing)'}")
+    cleaned_title = _clean_text(title, MAX_TITLE)
+    if not cleaned_title:
+        raise StudioError(422, "title must contain at least one visible character")
+    scene = validate_scene(data or {"objects": []})
+    row = database.Creations(
+        creation_id=f"cr_{uuid.uuid4().hex[:16]}",
+        creator_id=user_id,
+        kind=kind,
+        title=cleaned_title,
+        description=_clean_text(description, MAX_DESCRIPTION),
+        data=scene,
+        visibility=_visibility(visibility),
+        moderation_status="unreviewed",
+        current_version=1,
+        attribution=_clean_text(attribution, 160),
+        license=_clean_text(license, 80) or "ORVYNE-community",
+    )
+    db.add(row)
+    db.flush()
+    db.add(database.CreationVersions(
+        creation_id=row.creation_id, version=1, data=scene, note="Initial version", created_by=user_id,
+    ))
+    db.commit()
+    db.refresh(row)
+    return _creation_payload(db, row)
+
+
+def list_creations(
+    db: Session,
+    user_id: str,
+    *,
+    kind: Optional[str] = None,
+    include_shared: bool = True,
+    include_public: bool = False,
+) -> list[Dict[str, Any]]:
+    query = db.query(database.Creations).filter(database.Creations.deleted_at.is_(None))
+    owned = query.filter_by(creator_id=user_id)
+    if kind:
+        owned = owned.filter_by(kind=kind)
+    rows = owned.order_by(database.Creations.updated_at.desc()).all()
+    seen = {row.creation_id for row in rows}
+    if include_shared:
+        shared_ids = [
+            item.creation_id for item in
+            db.query(database.CreationCollaborators).filter_by(user_id=user_id).all()
+        ]
+        if shared_ids:
+            shared = db.query(database.Creations).filter(
+                database.Creations.creation_id.in_(shared_ids),
+                database.Creations.deleted_at.is_(None),
+            )
+            if kind:
+                shared = shared.filter_by(kind=kind)
+            for row in shared.order_by(database.Creations.updated_at.desc()).all():
+                if row.creation_id not in seen:
+                    rows.append(row)
+                    seen.add(row.creation_id)
+    if include_public:
+        public = db.query(database.Creations).filter_by(
+            visibility="public", moderation_status="approved", deleted_at=None,
+        )
+        if kind:
+            public = public.filter_by(kind=kind)
+        for row in public.order_by(database.Creations.updated_at.desc()).limit(50).all():
+            if row.creation_id not in seen:
+                rows.append(row)
+                seen.add(row.creation_id)
+    return [_creation_payload(db, row, include_data=False) for row in rows]
+
+
+def get_creation(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner", "editor", "viewer"))
+    return _creation_payload(db, row)
+
+
+def update_creation(
+    db: Session,
+    user_id: str,
+    creation_id: str,
+    *,
+    title: Optional[str] = None,
+    description: Optional[str] = None,
+    data: Any = None,
+    visibility: Optional[str] = None,
+    note: str = "",
+) -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner", "editor"))
+    changed = False
+    if title is not None:
+        cleaned = _clean_text(title, MAX_TITLE)
+        if not cleaned:
+            raise StudioError(422, "title must contain at least one visible character")
+        row.title = cleaned
+        changed = True
+    if description is not None:
+        row.description = _clean_text(description, MAX_DESCRIPTION)
+        changed = True
+    if visibility is not None:
+        row.visibility = _visibility(visibility)
+        if row.visibility == "public" and row.moderation_status == "approved":
+            pass
+        elif row.visibility != "private":
+            row.moderation_status = "unreviewed"
+        changed = True
+    if data is not None:
+        scene = validate_scene(data)
+        row.data = scene
+        row.current_version = int(row.current_version or 1) + 1
+        row.moderation_status = "unreviewed"
+        db.add(database.CreationVersions(
+            creation_id=row.creation_id,
+            version=row.current_version,
+            data=scene,
+            note=_clean_text(note, 240) or "Saved edit",
+            created_by=user_id,
+        ))
+        _prune_versions(db, row.creation_id)
+        changed = True
+    if not changed:
+        raise StudioError(422, "No changes were supplied")
+    db.commit()
+    db.refresh(row)
+    return _creation_payload(db, row)
+
+
+def _prune_versions(db: Session, creation_id: str) -> None:
+    rows = (
+        db.query(database.CreationVersions)
+        .filter_by(creation_id=creation_id)
+        .order_by(database.CreationVersions.version.desc())
+        .all()
+    )
+    for stale in rows[MAX_VERSIONS:]:
+        db.delete(stale)
+
+
+def delete_creation(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner",))
+    active = db.query(database.MarketplaceListings).filter_by(creation_id=creation_id, status="active").count()
+    if active:
+        raise StudioError(409, "Delist the creation before deleting it")
+    row.deleted_at = func.now()
+    db.commit()
+    return {"deleted": True, "creation_id": creation_id}
+
+
+def list_versions(db: Session, user_id: str, creation_id: str) -> list[Dict[str, Any]]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner", "editor", "viewer"))
+    entries = db.query(database.CreationVersions).filter_by(creation_id=creation_id).order_by(database.CreationVersions.version.desc()).all()
+    return [
+        {
+            "version": entry.version,
+            "note": entry.note,
+            "created_by": entry.created_by,
+            "created_at": entry.created_at.isoformat() if entry.created_at else None,
+        }
+        for entry in entries
+    ]
+
+
+def restore_version(db: Session, user_id: str, creation_id: str, version: int) -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner", "editor"))
+    entry = _version_row(db, row, version)
+    row.data = dict(entry.data or {})
+    row.current_version = int(row.current_version or 1) + 1
+    db.add(database.CreationVersions(
+        creation_id=row.creation_id, version=row.current_version, data=row.data,
+        note=f"Restored version {version}", created_by=user_id,
+    ))
+    db.commit()
+    db.refresh(row)
+    return _creation_payload(db, row)
+
+
+def add_collaborator(db: Session, user_id: str, creation_id: str, collaborator_id: str, role: str = "editor") -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner",))
+    target = (collaborator_id or "").strip()
+    if not target or target == user_id or len(target) > 64:
+        raise StudioError(422, "A valid collaborator user id is required")
+    role = (role or "editor").lower()
+    if role not in ("viewer", "editor"):
+        raise StudioError(422, "Collaborator role must be viewer or editor")
+    existing = db.query(database.CreationCollaborators).filter_by(creation_id=creation_id, user_id=target).first()
+    if existing is not None:
+        existing.role = role
+    else:
+        db.add(database.CreationCollaborators(
+            creation_id=creation_id, user_id=target, role=role, invited_by=user_id,
+        ))
+    db.commit()
+    return {"creation_id": creation_id, "user_id": target, "role": role}
+
+
+def remove_collaborator(db: Session, user_id: str, creation_id: str, collaborator_id: str) -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner",))
+    entry = db.query(database.CreationCollaborators).filter_by(creation_id=creation_id, user_id=collaborator_id).first()
+    if entry is None:
+        raise StudioError(404, "Collaborator not found")
+    db.delete(entry)
+    db.commit()
+    return {"removed": True, "creation_id": creation_id, "user_id": collaborator_id}
+
+
+def list_collaborators(db: Session, user_id: str, creation_id: str) -> list[Dict[str, Any]]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner", "editor", "viewer"))
+    entries = db.query(database.CreationCollaborators).filter_by(creation_id=creation_id).all()
+    return [{"user_id": entry.user_id, "role": entry.role, "invited_by": entry.invited_by} for entry in entries]
+
+
+# ── Marketplace ──────────────────────────────────────────────────────────────
+
+def _listing_row(db: Session, listing_id: str) -> database.MarketplaceListings:
+    row = db.query(database.MarketplaceListings).filter_by(listing_id=listing_id).first()
+    if row is None:
+        raise StudioError(404, "Listing not found")
+    return row
+
+
+def _rating_summary(db: Session, listing_id: str) -> Dict[str, Any]:
+    average, count = (
+        db.query(func.avg(database.MarketplaceReviews.rating), func.count(database.MarketplaceReviews.id))
+        .filter_by(listing_id=listing_id)
+        .one()
+    )
+    return {"rating": round(float(average), 2) if average is not None else None, "review_count": int(count or 0)}
+
+
+def _listing_payload(db: Session, row: database.MarketplaceListings, user_id: Optional[str] = None) -> Dict[str, Any]:
+    stats = _rating_summary(db, row.listing_id)
+    wishlisted = False
+    purchased = False
+    if user_id:
+        wishlisted = db.query(database.MarketplaceWishlists).filter_by(user_id=user_id, listing_id=row.listing_id).first() is not None
+        purchased = db.query(database.MarketplacePurchases).filter_by(listing_id=row.listing_id, buyer_id=user_id).first() is not None
+    return {
+        "listing_id": row.listing_id,
+        "creation_id": row.creation_id,
+        "seller_id": row.seller_id,
+        "category": row.category,
+        "title": row.title,
+        "description": row.description,
+        "price_credits": row.price_credits,
+        "currency": "ORV",
+        "status": row.status,
+        "preview": dict(row.preview or {}),
+        "version": row.version,
+        "purchase_count": row.purchase_count,
+        "rating": stats["rating"],
+        "review_count": stats["review_count"],
+        "wishlisted": wishlisted,
+        "purchased": purchased,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "updated_at": row.updated_at.isoformat() if row.updated_at else None,
+    }
+
+
+def publish_listing(
+    db: Session,
+    user_id: str,
+    *,
+    creation_id: str,
+    category: str,
+    title: str = "",
+    description: str = "",
+    price_credits: int = 10,
+) -> Dict[str, Any]:
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner",))
+    category = (category or "").strip().lower()
+    if category not in MARKETPLACE_CATEGORIES:
+        raise StudioError(422, f"Unsupported marketplace category: {category or '(missing)'}")
+    if not isinstance(price_credits, int) or isinstance(price_credits, bool) or not (1 <= price_credits <= MAX_PRICE):
+        raise StudioError(422, f"price_credits must be an integer between 1 and {MAX_PRICE}")
+    existing = db.query(database.MarketplaceListings).filter_by(creation_id=creation_id).filter(
+        database.MarketplaceListings.status.in_(("pending_review", "active")),
+    ).first()
+    if existing is not None:
+        raise StudioError(409, "This creation already has an active or pending listing")
+    listing = database.MarketplaceListings(
+        listing_id=f"lst_{uuid.uuid4().hex[:16]}",
+        creation_id=creation_id,
+        seller_id=user_id,
+        category=category,
+        title=_clean_text(title, MAX_TITLE) or row.title,
+        description=_clean_text(description, MAX_DESCRIPTION) or row.description,
+        price_credits=price_credits,
+        status="pending_review",
+        preview={"theme": (row.data or {}).get("theme", ""), "kind": row.kind},
+        version=row.current_version,
+    )
+    db.add(listing)
+    db.commit()
+    db.refresh(listing)
+    return _listing_payload(db, listing, user_id)
+
+
+def moderate_listing(db: Session, admin_id: str, listing_id: str, decision: str, reason: str = "") -> Dict[str, Any]:
+    row = _listing_row(db, listing_id)
+    decision = (decision or "").strip().lower()
+    if decision not in ("approve", "reject", "delist"):
+        raise StudioError(422, "decision must be approve, reject or delist")
+    if decision == "approve":
+        row.status = "active"
+        creation = _creation_row(db, row.creation_id)
+        creation.moderation_status = "approved"
+        if creation.visibility == "private":
+            creation.visibility = "unlisted"
+    elif decision == "reject":
+        row.status = "rejected"
+        _creation_row(db, row.creation_id).moderation_status = "rejected"
+    else:
+        row.status = "delisted"
+    db.commit()
+    db.refresh(row)
+    payload = _listing_payload(db, row)
+    payload["moderated_by"] = admin_id
+    payload["reason"] = _clean_text(reason, 240)
+    return payload
+
+
+def delist_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
+    row = _listing_row(db, listing_id)
+    if row.seller_id != user_id:
+        raise StudioError(403, "Only the seller can delist this listing")
+    if row.status != "active":
+        raise StudioError(409, "Only an active listing can be delisted")
+    row.status = "delisted"
+    db.commit()
+    db.refresh(row)
+    return _listing_payload(db, row, user_id)
+
+
+def search_listings(
+    db: Session,
+    user_id: str,
+    *,
+    query: str = "",
+    category: Optional[str] = None,
+    min_price: Optional[int] = None,
+    max_price: Optional[int] = None,
+    sort: str = "newest",
+    limit: int = 20,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    q = db.query(database.MarketplaceListings).filter_by(status="active")
+    if category:
+        if category not in MARKETPLACE_CATEGORIES:
+            raise StudioError(422, f"Unsupported marketplace category: {category}")
+        q = q.filter_by(category=category)
+    text = _clean_text(query, 80)
+    if text:
+        like = f"%{text}%"
+        q = q.filter(database.MarketplaceListings.title.ilike(like) | database.MarketplaceListings.description.ilike(like))
+    if min_price is not None:
+        q = q.filter(database.MarketplaceListings.price_credits >= int(min_price))
+    if max_price is not None:
+        q = q.filter(database.MarketplaceListings.price_credits <= int(max_price))
+    total = q.count()
+    if sort == "price_asc":
+        q = q.order_by(database.MarketplaceListings.price_credits.asc())
+    elif sort == "price_desc":
+        q = q.order_by(database.MarketplaceListings.price_credits.desc())
+    elif sort == "popular":
+        q = q.order_by(database.MarketplaceListings.purchase_count.desc())
+    else:
+        q = q.order_by(database.MarketplaceListings.created_at.desc())
+    rows = q.offset(max(0, offset)).limit(max(1, min(50, limit))).all()
+    return {
+        "listings": [_listing_payload(db, row, user_id) for row in rows],
+        "total": total,
+        "categories": MARKETPLACE_CATEGORIES,
+    }
+
+
+def get_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
+    row = _listing_row(db, listing_id)
+    if row.status not in ("active",) and row.seller_id != user_id:
+        raise StudioError(404, "Listing not found")
+    payload = _listing_payload(db, row, user_id)
+    reviews = db.query(database.MarketplaceReviews).filter_by(listing_id=listing_id).order_by(database.MarketplaceReviews.created_at.desc()).limit(20).all()
+    payload["reviews"] = [
+        {"reviewer_id": review.reviewer_id, "rating": review.rating, "body": review.body, "created_at": review.created_at.isoformat() if review.created_at else None}
+        for review in reviews
+    ]
+    return payload
+
+
+def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
+    row = _listing_row(db, listing_id)
+    if row.status != "active":
+        raise StudioError(409, "This listing is not available for purchase")
+    if row.seller_id == user_id:
+        raise StudioError(409, "You cannot purchase your own listing")
+    if db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first() is not None:
+        raise StudioError(409, "You already own this creation")
+    try:
+        transfer = mall.transfer_credits(
+            db,
+            sender_id=user_id,
+            receiver_id=row.seller_id,
+            amount=int(row.price_credits),
+            kind="marketplace_purchase",
+            description=f"ORVYNE marketplace purchase {row.listing_id}",
+            idempotency_key=f"marketplace:{row.listing_id}:{user_id}",
+            details={"listing_id": row.listing_id, "creation_id": row.creation_id},
+        )
+    except mall.MallError as error:
+        raise StudioError(error.status_code, error.detail) from error
+    purchase = database.MarketplacePurchases(
+        purchase_id=f"buy_{uuid.uuid4().hex[:16]}",
+        listing_id=row.listing_id,
+        buyer_id=user_id,
+        seller_id=row.seller_id,
+        creation_id=row.creation_id,
+        price_credits=int(row.price_credits),
+        transaction_id=transfer.get("transaction_id"),
+    )
+    db.add(purchase)
+    row.purchase_count = int(row.purchase_count or 0) + 1
+    db.commit()
+    db.refresh(purchase)
+    return {
+        "purchase_id": purchase.purchase_id,
+        "listing_id": row.listing_id,
+        "creation_id": row.creation_id,
+        "buyer_id": user_id,
+        "seller_id": row.seller_id,
+        "price_credits": row.price_credits,
+        "currency": "ORV",
+        "wallet": transfer.get("sender_wallet"),
+        "seller_wallet": transfer.get("receiver_wallet"),
+        "created_at": purchase.created_at.isoformat() if purchase.created_at else None,
+    }
+
+
+def list_owned(db: Session, user_id: str) -> list[Dict[str, Any]]:
+    rows = db.query(database.MarketplacePurchases).filter_by(buyer_id=user_id).order_by(database.MarketplacePurchases.created_at.desc()).all()
+    return [
+        {
+            "purchase_id": row.purchase_id,
+            "listing_id": row.listing_id,
+            "creation_id": row.creation_id,
+            "price_credits": row.price_credits,
+            "currency": "ORV",
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+        }
+        for row in rows
+    ]
+
+
+def review_listing(db: Session, user_id: str, listing_id: str, rating: int, body: str = "") -> Dict[str, Any]:
+    _listing_row(db, listing_id)
+    if not isinstance(rating, int) or isinstance(rating, bool) or not (1 <= rating <= 5):
+        raise StudioError(422, "rating must be an integer between 1 and 5")
+    if db.query(database.MarketplacePurchases).filter_by(listing_id=listing_id, buyer_id=user_id).first() is None:
+        raise StudioError(403, "Only buyers can review a listing")
+    existing = db.query(database.MarketplaceReviews).filter_by(listing_id=listing_id, reviewer_id=user_id).first()
+    if existing is None:
+        existing = database.MarketplaceReviews(listing_id=listing_id, reviewer_id=user_id, rating=rating, body=_clean_text(body, 1000))
+        db.add(existing)
+    else:
+        existing.rating = rating
+        existing.body = _clean_text(body, 1000)
+    db.commit()
+    stats = _rating_summary(db, listing_id)
+    return {"listing_id": listing_id, "rating": rating, "body": existing.body, **stats}
+
+
+def wishlist_add(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
+    _listing_row(db, listing_id)
+    if db.query(database.MarketplaceWishlists).filter_by(user_id=user_id, listing_id=listing_id).first() is None:
+        db.add(database.MarketplaceWishlists(user_id=user_id, listing_id=listing_id))
+        db.commit()
+    return {"listing_id": listing_id, "wishlisted": True}
+
+
+def wishlist_remove(db: Session, user_id: str, listing_id: str) -> Dict[str, Any]:
+    row = db.query(database.MarketplaceWishlists).filter_by(user_id=user_id, listing_id=listing_id).first()
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return {"listing_id": listing_id, "wishlisted": False}
+
+
+def wishlist_list(db: Session, user_id: str) -> list[Dict[str, Any]]:
+    rows = db.query(database.MarketplaceWishlists).filter_by(user_id=user_id).order_by(database.MarketplaceWishlists.created_at.desc()).all()
+    listings = []
+    for row in rows:
+        listing = db.query(database.MarketplaceListings).filter_by(listing_id=row.listing_id).first()
+        if listing is not None and listing.status == "active":
+            listings.append(_listing_payload(db, listing, user_id))
+    return listings
+
+
+def get_profile(db: Session, user_id: str) -> Dict[str, Any]:
+    row = db.query(database.CreatorProfiles).filter_by(user_id=user_id).first()
+    creation_count = db.query(database.Creations).filter_by(creator_id=user_id, deleted_at=None).count()
+    sales = db.query(database.MarketplacePurchases).filter_by(seller_id=user_id).count()
+    return {
+        "user_id": user_id,
+        "display_name": row.display_name if row else "",
+        "bio": row.bio if row else "",
+        "attribution_name": row.attribution_name if row else "",
+        "creation_count": creation_count,
+        "sales": sales,
+    }
+
+
+def update_profile(db: Session, user_id: str, *, display_name: Optional[str] = None, bio: Optional[str] = None, attribution_name: Optional[str] = None) -> Dict[str, Any]:
+    row = db.query(database.CreatorProfiles).filter_by(user_id=user_id).first()
+    if row is None:
+        row = database.CreatorProfiles(user_id=user_id)
+        db.add(row)
+    if display_name is not None:
+        row.display_name = _clean_text(display_name, 80)
+    if bio is not None:
+        row.bio = _clean_text(bio, 500)
+    if attribution_name is not None:
+        row.attribution_name = _clean_text(attribution_name, 80)
+    db.commit()
+    return get_profile(db, user_id)

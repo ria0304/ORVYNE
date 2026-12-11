@@ -158,9 +158,18 @@ async function placeFurnitureType(page: Page, type: string) {
   await page.keyboard.press('KeyF')
   // Prove the item was really placed before any test relies on it being nearby.
   await expect(count(page)).not.toHaveText(before)
-  // Placement consumes the hotbar slot only after the server save resolves.
-  // Wait for that settlement so later assertions read a stable hotbar.
-  await expect(page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)).toHaveCount(0)
+  // Placement consumes one unit from the selected hotbar slot once the server
+  // save resolves. The slot may still hold the same type (starter stacks), so
+  // wait for its label/title to settle rather than assuming it disappears.
+  const hotbarSlot = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
+  if (await hotbarSlot.count()) {
+    const beforeTitle = await hotbarSlot.first().getAttribute('title')
+    await expect.poll(async () => {
+      const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
+      if ((await slots.count()) === 0) return 'consumed'
+      return await slots.first().getAttribute('title')
+    }).not.toBe(beforeTitle)
+  }
 
   // Quick placement puts the item in front of the player, but another object can
   // be nearer. Walk toward it until its station is the closest interaction.

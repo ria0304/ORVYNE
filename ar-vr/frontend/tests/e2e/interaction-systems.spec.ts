@@ -155,20 +155,20 @@ async function placeFurnitureType(page: Page, type: string) {
   // the HUD still considers a panel open.
   await expect(page.getByRole('dialog', { name: 'Inventory' })).toHaveCount(0)
   const before = await count(page).innerText()
+  const hotbarSlot = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
+  const hotbarBefore = (await hotbarSlot.count()) ? await hotbarSlot.first().getAttribute('title') : null
   await page.keyboard.press('KeyF')
   // Prove the item was really placed before any test relies on it being nearby.
   await expect(count(page)).not.toHaveText(before)
   // Placement consumes one unit from the selected hotbar slot once the server
   // save resolves. The slot may still hold the same type (starter stacks), so
-  // wait for its label/title to settle rather than assuming it disappears.
-  const hotbarSlot = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
-  if (await hotbarSlot.count()) {
-    const beforeTitle = await hotbarSlot.first().getAttribute('title')
+  // wait for its title to change rather than assuming it disappears.
+  if (hotbarBefore !== null) {
     await expect.poll(async () => {
       const slots = page.locator(`button[aria-label^="Hotbar slot"][aria-label$=": ${type}"]`)
       if ((await slots.count()) === 0) return 'consumed'
       return await slots.first().getAttribute('title')
-    }).not.toBe(beforeTitle)
+    }).not.toBe(hotbarBefore)
   }
 
   // Quick placement puts the item in front of the player, but another object can

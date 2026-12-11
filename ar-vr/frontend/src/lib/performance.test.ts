@@ -5,7 +5,7 @@ describe('performance statistics', () => {
   it('computes fps, average, p95 and max from real frame deltas', () => {
     const stats = summariseFrames([10, 20, 10, 20, 100], 2048, { drawCalls: 12 })
     expect(stats.samples).toBe(5)
-    expect(stats.fps).toBe(15.6)
+    expect(stats.fps).toBe(31.3)
     expect(stats.averageFrameMs).toBe(32)
     expect(stats.p95FrameMs).toBe(100)
     expect(stats.maxFrameMs).toBe(100)
@@ -41,7 +41,7 @@ describe('performance statistics', () => {
 
 describe('percentile', () => {
   it('clamps the ratio and handles empty input', () => {
-    expect(percentile([1, 2, 3, 4], 0.5)).toBe(3)
+    expect(percentile([1, 2, 3, 4], 0.5)).toBe(2)
     expect(percentile([1, 2, 3, 4], 2)).toBe(4)
     expect(percentile([], 0.5)).toBe(0)
   })

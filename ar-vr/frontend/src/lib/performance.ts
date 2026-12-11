@@ -31,7 +31,9 @@ export function percentile(values: readonly number[], ratio: number): number {
   if (!values.length) return 0
   const sorted = [...values].sort((a, b) => a - b)
   const clamped = Math.min(1, Math.max(0, ratio))
-  const index = Math.min(sorted.length - 1, Math.floor(clamped * (sorted.length - 1)))
+  // Nearest-rank percentile: p95 of a small sample is the largest sample,
+  // not an interpolation that understates tail latency.
+  const index = Math.min(sorted.length - 1, Math.max(0, Math.ceil(clamped * sorted.length) - 1))
   return sorted[index]
 }
 

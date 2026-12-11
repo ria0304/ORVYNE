@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { classifyTouchGesture, gamepadCameraDelta, readGamepad, type GamepadState } from './input'
+
+const pad = (overrides: Partial<Gamepad> = {}): Gamepad => ({
+  id: 'Test Pad',
+  index: 0,
+  connected: true,
+  mapping: 'standard',
+  axes: [0, 0, 0, 0],
+  buttons: Array.from({ length: 8 }, () => ({ pressed: false, touched: false, value: 0 })),
+  timestamp: 0,
+  vibrationActuator: null as unknown as GamepadHapticActuator,
+  ...overrides,
+} as Gamepad)
+
+describe('gamepad input', () => {
+  it('reports disconnected when no pad is present', () => {
+    const state = readGamepad([null, undefined])
+    expect(state.connected).toBe(false)
+    expect(gamepadCameraDelta(state)).toEqual({ forward: 0, strafe: 0, yaw: 0, pitch: 0, zoom: 0 })
+  })
+
+  it('applies a deadzone and reads movement axes', () => {
+    const state = readGamepad([pad({ axes: [0.1, -0.9, 0.5, 0] })])
+    expect(state.connected).toBe(true)
+    expect(state.move).toEqual({ x: 0, y: -0.9 })
+    const delta = gamepadCameraDelta(state, 4)
+    expect(delta.forward).toBeCloseTo(3.6)
+    expect(delta.yaw).toBeCloseTo(-0.9)
+  })
+
+  it('reads triggers and buttons without inventing input', () => {
+    const buttons = Array.from({ length: 8 }, (_, index) => ({ pressed: index === 5, touched: false, value: index === 7 ? 0.8 : 0 }))
+    const state = readGamepad([pad({ buttons: buttons as unknown as GamepadButton[] })])
+    expect(state.triggers.right).toBe(0.8)
+    expect(state.buttons[5]).toBe(true)
+    expect(gamepadCameraDelta(state).zoom).toBe(1)
+  })
+})
+
+describe('touch gestures', () => {
+  it('orbits with one finger', () => {
+    const gesture = classifyTouchGesture([{ id: 1, x: 10, y: 10 }], [{ id: 1, x: 14, y: 7 }])
+    expect(gesture).toEqual({ kind: 'orbit', dx: 4, dy: -3 })
+  })
+
+  it('pinches with two fingers moving apart', () => {
+    const gesture = classifyTouchGesture(
+      [{ id: 1, x: 10, y: 10 }, { id: 2, x: 20, y: 10 }],
+      [{ id: 1, x: 5, y: 10 }, { id: 2, x: 25, y: 10 }],
+    )
+    expect(gesture?.kind).toBe('pinch')
+    if (gesture?.kind === 'pinch') expect(gesture.scale).toBeGreaterThan(1)
+  })
+
+  it('pans with two fingers moving together', () => {
+    const gesture = classifyTouchGesture(
+      [{ id: 1, x: 10, y: 10 }, { id: 2, x: 20, y: 10 }],
+      [{ id: 1, x: 15, y: 14 }, { id: 2, x: 25, y: 14 }],
+    )
+    expect(gesture).toEqual({ kind: 'pan', dx: 5, dy: 4 })
+  })
+
+  it('returns null when nothing moved', () => {
+    expect(classifyTouchGesture([{ id: 1, x: 1, y: 1 }], [{ id: 1, x: 1, y: 1 }])).toBeNull()
+  })
+})
+
+describe('gamepad state type', () => {
+  it('exposes the documented fields', () => {
+    const state: GamepadState = readGamepad([])
+    expect(Object.keys(state).sort()).toEqual(['buttons', 'connected', 'id', 'look', 'move', 'triggers'].sort())
+  })
+})

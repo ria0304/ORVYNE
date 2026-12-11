@@ -1,0 +1,88 @@
+"""Phase 6 AI experience boundary tests: honest availability and output moderation."""
+
+from __future__ import annotations
+
+import pytest
+import sqlalchemy
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, config, database, experience_ai
+from app.main import app
+from auth_support import ensure_account
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = sqlalchemy.create_engine(
+        f"sqlite:///{tmp_path / 'experience_ai.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def auth_headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def test_capabilities_report_mock_mode_as_unavailable():
+    payload = experience_ai.capabilities("mock", "wya")
+    assert payload["available"] is False
+    assert "LUNA_CHAT_MODE" in payload["blocker"]
+    live = experience_ai.capabilities("live", "wya")
+    assert live["available"] is True
+    assert live["blocker"] is None
+
+
+def test_generate_route_returns_explicit_blocker_in_mock_mode(isolated_client, monkeypatch):
+    monkeypatch.setattr(config, "LUNA_CHAT_MODE", "mock", raising=True)
+    headers = auth_headers("ai-user")
+    response = isolated_client.post(
+        "/api/experiences/ai/generate",
+        headers=headers,
+        json={"kind": "home-design", "prompt": "A calm reading corner"},
+    )
+    assert response.status_code == 503
+    assert "LUNA_CHAT_MODE" in response.json()["detail"]
+
+    capabilities = isolated_client.get("/api/experiences/ai/capabilities", headers=headers)
+    assert capabilities.status_code == 200
+    assert capabilities.json()["available"] is False
+
+
+def test_prompt_rejects_unknown_kind_and_empty_prompt():
+    with pytest.raises(experience_ai.ExperienceAIError):
+        experience_ai.build_prompt("teleportation", "Take me away")
+    with pytest.raises(experience_ai.ExperienceAIError):
+        experience_ai.build_prompt("home-design", "   ")
+
+
+def test_prompt_keeps_only_sanitised_context():
+    prompt = experience_ai.build_prompt(
+        "fashion-inspiration",
+        "An outfit for the gallery",
+        {"style": "minimal", "email": "private@example.com", "unknown": "drop"},
+    )
+    assert "style=minimal" in prompt
+    assert "private@example.com" not in prompt
+    assert "unknown" not in prompt
+
+
+def test_output_validation_rejects_unsafe_content():
+    with pytest.raises(experience_ai.ExperienceAIError):
+        experience_ai.validate_output("")
+    with pytest.raises(experience_ai.ExperienceAIError):
+        experience_ai.validate_output("<script>alert(1)</script>")
+    with pytest.raises(experience_ai.ExperienceAIError):
+        experience_ai.validate_output("Contact me at person@example.com")
+    assert experience_ai.validate_output("  Warm wood, low seating, soft evening light.  ") == "Warm wood, low seating, soft evening light."

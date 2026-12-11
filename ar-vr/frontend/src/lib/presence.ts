@@ -6,6 +6,19 @@ export interface PresenceAvatar {
   secondary: number
 }
 
+export interface PresenceCompanion {
+  name: string
+  mode: 'following' | 'waiting' | 'docked'
+  accessory: 'none' | 'antenna' | 'visor' | 'halo'
+}
+
+export interface PresencePet {
+  species: 'dog' | 'cat' | 'bird'
+  name: string
+  coatColor: string
+  accessory: 'none' | 'collar' | 'bandana' | 'hat'
+}
+
 export interface PresencePlayer {
   userId: string
   displayName: string
@@ -13,6 +26,10 @@ export interface PresencePlayer {
   yaw: number
   room: string | null
   avatar: PresenceAvatar
+  /** Remote Luna state, already sanitised by the gateway. */
+  companion: PresenceCompanion | null
+  /** Remote pets, enriched server-side from the owner's adopted pets. */
+  pets: PresencePet[]
 }
 
 export const PRESENCE_EMOTES = ['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const
@@ -95,6 +112,33 @@ export function normalizePresenceAvatar(raw: unknown): PresenceAvatar {
   }
 }
 
+const COMPANION_MODES = ['following', 'waiting', 'docked'] as const
+const COMPANION_ACCESSORIES = ['none', 'antenna', 'visor', 'halo'] as const
+const PET_SPECIES = ['dog', 'cat', 'bird'] as const
+const PET_ACCESSORIES = ['none', 'collar', 'bandana', 'hat'] as const
+
+export function normalizePresenceCompanion(raw: unknown): PresenceCompanion | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const mode = COMPANION_MODES.includes(record.mode as typeof COMPANION_MODES[number]) ? record.mode as PresenceCompanion['mode'] : 'following'
+  const accessory = COMPANION_ACCESSORIES.includes(record.accessory as typeof COMPANION_ACCESSORIES[number]) ? record.accessory as PresenceCompanion['accessory'] : 'none'
+  return { name: text(record.name, 24) || 'Luna', mode, accessory }
+}
+
+export function normalizePresencePets(raw: unknown): PresencePet[] {
+  if (!Array.isArray(raw)) return []
+  const pets: PresencePet[] = []
+  for (const item of raw.slice(0, 2)) {
+    if (!item || typeof item !== 'object') continue
+    const record = item as Record<string, unknown>
+    const species = PET_SPECIES.includes(record.species as typeof PET_SPECIES[number]) ? record.species as PresencePet['species'] : null
+    if (!species) continue
+    const accessory = PET_ACCESSORIES.includes(record.accessory as typeof PET_ACCESSORIES[number]) ? record.accessory as PresencePet['accessory'] : 'none'
+    pets.push({ species, name: text(record.name, 24) || species, coatColor: text(record.coat_color, 16) || '#c9a96e', accessory })
+  }
+  return pets
+}
+
 export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
@@ -120,6 +164,8 @@ export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
     yaw: clamp(yaw, -Math.PI * 4, Math.PI * 4),
     room: room || null,
     avatar: normalizePresenceAvatar(record.avatar),
+    companion: normalizePresenceCompanion(record.companion),
+    pets: normalizePresencePets(record.pets),
   }
 }
 

@@ -112,6 +112,24 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
     let pitch = 0
     const keys = inputRef.current
 
+    // Luna travels with her owner: the same persisted identity appears in every
+    // venue and follows using the venue's own colliders. Basic following is
+    // independent of any AI provider.
+    const luna = createLuna(lunaAppearance)
+    luna.mesh.name = 'venue-luna'
+    luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
+    scene.add(luna.mesh)
+    if (!lunaAppearance) {
+      void api<Record<string, unknown>>('/api/luna/companion')
+        .then(data => luna.setAppearance({
+          shellColor: data.shell_color as string,
+          eyeColor: data.eye_color as string,
+          accentColor: data.accent_color as string,
+          accessory: data.accessory as LunaAppearance['accessory'],
+        }))
+        .catch(() => { /* the default Luna appearance stays in use */ })
+    }
+
     const proxyCache = new LruAssetCache<THREE.BoxGeometry>(PROXY_CACHE_BYTES)
     const streamEntities: StreamEntity[] = []
     for (const child of [...venue.group.children]) {
@@ -295,6 +313,15 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
       player.x = Math.max(-halfWidth, Math.min(halfWidth, player.x))
       player.z = Math.max(-halfDepth, Math.min(halfDepth, player.z))
 
+      luna.follow(
+        { position: player, yaw, velocityY: 0, onGround: true, pitch: 0, crouching: false, sprinting: keys.sprint },
+        dt,
+        clock.elapsedTime,
+        venue.colliders,
+      )
+      if (moved) luna.animateWalking(dt, 1, clock.elapsedTime)
+      else luna.animateIdle(dt, clock.elapsedTime)
+
       camera.position.set(player.x, 1.6, player.z)
       camera.rotation.order = 'YXZ'
       camera.rotation.y = yaw
@@ -357,6 +384,8 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
         scene.remove(entity.proxy)
         ;(entity.proxy.material as THREE.Material).dispose()
       }
+      scene.remove(luna.mesh)
+      luna.dispose()
       venue.dispose()
       renderer.dispose()
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
@@ -383,7 +412,7 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
   }
 
   return (
-    <div className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length}>
+    <div className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length} data-luna="present">
       <div ref={mountRef} className="ory-venue-canvas" data-testid="venue-canvas" />
       <header className="ory-venue-head">
         <div>

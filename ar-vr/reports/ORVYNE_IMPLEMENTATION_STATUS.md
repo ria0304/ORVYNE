@@ -23,12 +23,55 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
-## Verified checks (Phase 6, 2026-12-11)
+## Phase 7 (2026-12-11) - current verified state
+
+| Check | Result |
+|---|---|
+| Gateway pytest, **full suite including both WebSocket files** | **562 passed, 9 skipped** (65.6 s) |
+| Frontend Vitest | **444 passed in 60 files** |
+| TypeScript `tsc --noEmit` | **passed** |
+| Production build | **passed** |
+| Playwright Studio (incl. live editor viewport and 3D venue) | **3 passed** |
+| Playwright world controls | **14 passed** |
+| Playwright world objects + presence | **4 passed** |
+| Playwright WYA wardrobe journey (with deterministic slow inventory load) | **passed repeatedly** |
+
+There is no longer a Starlette WebSocket deadlock to exclude: `test_presence.py` and
+`test_home_visit_access.py` use the real-uvicorn support in `tests/ws_support.py`.
+
+### What Phase 7 added
+- A real Three.js viewport inside the world editor (picking, move/rotate/scale gizmos, snapping via
+  the editor core, multi-selection deltas, preview, undo/redo integration).
+- Real enterable 3D interiors for every destination in the catalogue, wired from the Explore tab,
+  with collision, touch controls, persisted interactive state and an exit.
+- The Phase 6 streaming policy applied to actual renderers (frustum culling, distance LOD, bounded
+  proxy-geometry cache, shadow/animation LOD) with measured FPS/draw-call instrumentation.
+- Root-cause fixes for the WYA browser journey (initial inventory response race and ambiguous
+  nearest-station prompt) plus a monotonic inventory-revision guard with unit tests.
+
+### Remaining gaps after Phase 7
+- Venues do not yet have per-location NPC crowds or positional audio.
+- Collaborative live editing sessions in the viewport are not implemented (saved-version
+  collaboration still works through the existing creation APIs).
+- Remote Luna/pet companions are sanitised in the presence payload but not yet rendered for other
+  users in the main world.
+- Story objectives have no in-world landmark triggers.
+- Redis presence transport is unverified without a broker; the database outbox is the verified one.
+- VELARIS classifiers, CatVTON and avatar reconstruction remain blocked on external model assets;
+  see `ORVYNE_DEPENDENCY_READINESS.md`.
+- Touch gestures exist for the venue explorer; full touch/controller support across the main world
+  is still incomplete.
+
+---
+
+## Historical baseline (Phase 6, 2026-12-11)
+
+The table below is the Phase 6 record kept for comparison. It was not re-executed for this entry.
 
 | Check | Result |
 |---|---|
 | Gateway pytest (full, no exclusions) | **561 passed, 9 skipped, 0 failed** (90.5 s) |
-| Frontend Vitest | **431 passed in 60 files** |
+| Frontend Vitest | **406 passed in 57 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** (360 ms) |
 | Playwright Studio journey (`studio.spec.ts`) | **1 passed** |

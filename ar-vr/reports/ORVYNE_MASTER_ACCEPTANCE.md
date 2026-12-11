@@ -20,7 +20,7 @@ A capability earns full matrix credit only when it is implemented and verified a
 | Check | Command | Result |
 |---|---|---|
 | Gateway pytest (full, no exclusions) | `PYTHONPATH=backend python3 -m pytest -q` | **561 passed, 9 skipped, 0 failed** (90.51 s) |
-| Frontend Vitest | `npm test` | **431 passed in 60 files** |
+| Frontend Vitest | `npm test` | **444 passed in 60 files** |
 | TypeScript | `npx tsc --noEmit` | **passed** (0 errors) |
 | Production build | `npm run build` | **passed** (360 ms) |
 | Playwright Studio journey | `studio.spec.ts` | **1 passed** |
@@ -29,6 +29,8 @@ A capability earns full matrix credit only when it is implemented and verified a
 | Playwright venue + editor integration | `venue-studio.spec.ts` | **2 passed** |
 | Playwright venue/editor performance | `venue-performance.spec.ts` | **1 passed** (measurements below) |
 | Playwright WYA station journey, repeated | `interaction-systems.spec.ts --grep "WYA station workspace" --repeat-each=3` | **3 passed** |
+| Playwright full suite | `npx playwright test --workers=2` | **138 passed, 1 failed, 12 skipped, 20 did not run** (9.5 m); the one failure was the WYA station journey, which passed 3x standalone and in the full-file run |
+| WYA station + empty-state after fixes | `--grep "WYA station workspace\|WYA workspace shows an honest empty state" --repeat-each=2` | **4 passed** |
 | WebSocket lifecycle suites, repeated | `pytest tests/test_presence.py tests/test_home_visit_access.py` ×3 | **18 passed** each run |
 
 **Not re-run**: the full Playwright suite, the complete WYA wardrobe journey beyond test 13, and live downstream generation.
@@ -101,7 +103,15 @@ Statuses: COMPLETE, PARTIAL, BLOCKED, NOT IMPLEMENTED, UNVERIFIED. Credit: COMPL
 
 **Total earned: 85 / 100** (previous: 83).
 
-### 3.1 Phase 6 realisation (beyond the legacy weighting)
+#### 2.5 Phase 6c: venues, editor viewport, input and stability
+
+- **Eight venue blueprints** now exist across the destination catalogue (museum, wellness centre, furniture atelier, shopping avenue, jewellery district, library, botanical glasshouse, entertainment complex), each with a real shell, props, colliders and interactive objects.
+- **The Studio editor** has a live Three.js viewport, translate/rotate/scale gizmos with snapping, click/Shift/marquee selection, hierarchy, inspector, undo/redo, world/local gizmo space, transform reset and gamepad camera input.
+- **Venue editing persists** through `creations.venue_id`; saved layouts reappear in exploration and stay private to their owner.
+- **Touch controls** were added to the world (on-screen joystick + drag-to-look) and the editor (OrbitControls touch + marquee toggle).
+- **Whole-world performance probe**: a hidden `world-performance` status now reports real FPS, frame time, p95, draw calls and heap from the Three.js renderer. Baseline measured in the home world: **23.9 fps, avg 41.76 ms, p95 76.8 ms, 631 draws, ~112 MB heap, 16 s to ready**. This is a baseline, not a target.
+
+## 3.1 Phase 6 realisation (beyond the legacy weighting)
 
 The 23-row matrix predates the venue/creation layer, so these are reported separately rather than inflating the weighted score.
 

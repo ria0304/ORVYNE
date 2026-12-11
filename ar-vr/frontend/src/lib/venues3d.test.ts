@@ -68,6 +68,22 @@ describe('venue build', () => {
     build.dispose()
   })
 
+  it('builds and disposes every venue with a clear spawn point', () => {
+    for (const venue of VENUE_BLUEPRINTS) {
+      const build = buildVenueScene(venue)
+      expect(build.group.children.length, venue.destinationId).toBeGreaterThan(10)
+      expect(build.colliders.length, venue.destinationId).toBeGreaterThan(4)
+      expect(build.interactives, venue.destinationId).toHaveLength(venue.interactives.length)
+      for (const collider of build.colliders) {
+        if (collider.ax !== collider.bx || collider.az !== collider.bz) continue
+        const distance = Math.hypot(collider.ax - venue.spawn.x, collider.az - venue.spawn.z)
+        expect(distance, `${venue.destinationId} spawn is inside a prop collider`).toBeGreaterThan(0.3 + collider.r)
+      }
+      build.dispose()
+      expect(build.group.children, `${venue.destinationId} dispose must detach children`).toHaveLength(0)
+    }
+  })
+
   it('renders the user layout alongside the venue', () => {
     const venue = getVenueBlueprint('furniture-market')!
     const build = buildVenueScene(venue, {

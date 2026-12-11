@@ -793,7 +793,7 @@ test('18. WYA workspace shows an honest empty state', async ({ browser, request 
   try {
     const workspace = await openWardrobeStation(page)
     await expect(workspace).toBeVisible()
-    await expect(workspace).toContainText('No garments in WYA yet.')
+    await expect(workspace).toContainText('Your home wardrobe is empty. Add garments in WYA or buy clothing in the mall, then return home to wear it.')
     await expect(workspace.getByRole('list', { name: 'WYA garments' })).toHaveCount(0)
   } finally {
     await ctx.close()

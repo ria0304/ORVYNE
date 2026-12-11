@@ -2825,7 +2825,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       craftingStation ? { kind: 'crafting-station' as const, distance: craftingStation.distance, station: craftingStation.station } : null,
       near ? { kind: 'furniture' as const, distance: near.distance, item: near.item } : null,
     ].filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-    candidates.sort((a, b) => a.distance - b.distance)
+    const selectedRank = (entry: typeof candidates[number]) =>
+      selectedFurnitureId && entry.kind === 'station' && entry.station.item.id === selectedFurnitureId ? 0 : 1
+    candidates.sort((a, b) => selectedRank(a) - selectedRank(b) || a.distance - b.distance)
     const closest = candidates[0]
     if (closest?.kind === 'resource') {
       void collectNode(closest.resource)
@@ -2991,12 +2993,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         const item = createFurniture(type, candidate.position, candidate.roomId, newFurnitureId(), candidate.rotationY)
         furnitureRef.current = [...furnitureRef.current, item]
         setFurniture(furnitureRef.current)
+        hud.consumeSlot(slot)
         if (!await saveFurnitureItem(item)) {
           furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
           setFurniture(furnitureRef.current)
+          hud.restoreSlot(slot, stack)
           return
         }
-        hud.consumeSlot(slot)
         toast(`Placed ${type}`)
         endPlacement()
       } else {
@@ -3149,19 +3152,23 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const item = createFurniture(type, candidate.position, candidate.roomId, newFurnitureId())
     item.mesh.rotation.y = candidate.rotationY
     const slot = hud.selectedSlot
+    const previousSelected = selectedFurnitureId
     furnitureBusyRef.current = true
     furnitureRef.current = [...furnitureRef.current, item]
     setFurniture(furnitureRef.current)
+    // Consume optimistically so a fast inventory action cannot overwrite the
+    // slot while the save is in flight. Only stations are auto-selected: for
+    // ordinary furniture, E at the object keeps its select/deselect semantics.
+    hud.consumeSlot(slot)
+    if (stationForFurniture(item)) setSelectedFurnitureId(item.id)
     try {
       if (!await saveFurnitureItem(item)) {
         furnitureRef.current = furnitureRef.current.filter(f => f.id !== item.id)
         setFurniture(furnitureRef.current)
+        hud.restoreSlot(slot, stack)
+        setSelectedFurnitureId(previousSelected)
         return
       }
-      hud.consumeSlot(slot)
-      // Select what was just placed: the station prompt then targets it
-      // explicitly instead of whichever starter object happens to be closer.
-      setSelectedFurnitureId(item.id)
       toast(`Placed ${type}`)
     } finally {
       furnitureBusyRef.current = false

@@ -197,8 +197,12 @@ test('two shoppers in the mall see presence and exchange chat and emotes', async
     await seedShopper(bob, { x: -8.5, z: 82.5 }, 'Mall Bob')
     await expect(bob.getByTestId('mall-level')).toBeVisible({ timeout: 30000 })
 
-    await expect(alice.getByTestId('presence-count')).toContainText('1', { timeout: 30000 })
-    await expect(bob.getByTestId('presence-count')).toContainText('1', { timeout: 30000 })
+    // The mall presence scope is shared with other browser sessions, so assert
+    // that each shopper sees at least the other one instead of an absolute 1.
+    const neighbourCount = async (page: typeof alice) =>
+      Number(/(\d+)/.exec(await page.getByTestId('presence-count').innerText())?.[1] ?? 0)
+    await expect.poll(() => neighbourCount(alice), { timeout: 30000 }).toBeGreaterThanOrEqual(1)
+    await expect.poll(() => neighbourCount(bob), { timeout: 30000 }).toBeGreaterThanOrEqual(1)
 
     await alice.getByTestId('mall-chat').locator('summary').click()
     await bob.getByTestId('mall-chat').locator('summary').click()

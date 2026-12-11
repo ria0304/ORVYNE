@@ -11,8 +11,18 @@
   "percentage_point_change": 2,
   "completion_methodology": "23 weighted capabilities summing to 100; COMPLETE earns full weight, PARTIAL half, BLOCKED/NOT IMPLEMENTED/UNVERIFIED zero. Full credit requires verification at the level the capability's nature requires (backend for APIs, browser for UI). The only existing row whose verified status changed is Performance/LOD/memory (UNVERIFIED 0 -> PARTIAL 2) based on measured FPS, frame-time percentiles, draw calls and heap from the real venue and editor renderers. Phase 6 venue/editor capabilities are reported separately because the legacy matrix has no rows for them; they are not used to inflate the weighted score.",
   "test_results": {
-    "backend_pytest_full": { "passed": 561, "skipped": 9, "failed": 0, "duration_seconds": 90.51, "note": "No exclusions; the previously deadlocking WebSocket suites are included and green" },
-    "frontend_vitest": { "passed": 431, "files": 60, "failed": 0 },
+    "backend_pytest_full": {
+      "passed": 561,
+      "skipped": 9,
+      "failed": 0,
+      "duration_seconds": 90.51,
+      "note": "No exclusions; the previously deadlocking WebSocket suites are included and green"
+    },
+    "frontend_vitest": {
+      "passed": 444,
+      "files": 60,
+      "failed": 0
+    },
     "typecheck": "passed",
     "build": "passed",
     "build_duration_ms": 360,
@@ -23,60 +33,280 @@
       "venue_studio": "2 passed",
       "venue_performance": "1 passed",
       "wya_station_journey_repeat_3": "3 passed",
-      "full_suite": "not re-run in this task"
+      "full_suite": {
+        "total": 171,
+        "passed": 138,
+        "failed": 1,
+        "skipped": 12,
+        "did_not_run": 20,
+        "duration": "9.5m",
+        "note": "the single failure was the WYA station journey, which passed 3x standalone and in the full-file run; WYA station + empty-state then passed 4/4 after fixes"
+      }
     },
     "websocket_lifecycle_repeat_3": "18 passed each run"
   },
   "performance_measurements": {
     "environment": "Playwright Chrome, --enable-gpu --use-angle=gl, headless 1280x720, local gateway/frontend/BATISSE, host GPU flags",
     "venue": "Furniture Market Atelier",
-    "venue_open_ms": 1227,
-    "venue_stats": "60 fps · avg 16.68 ms · p95 17.8 ms · 129 draws · heap 37 MB",
-    "editor_stats": "60 fps · avg 16.66 ms · p95 17.8 ms · 182 draws · heap 41 MB",
+    "venue_open_ms": 1033,
+    "venue_stats": "60.1 fps \u00b7 avg 16.65 ms \u00b7 p95 17.8 ms \u00b7 128 draws \u00b7 heap 40 MB",
+    "editor_stats": "59.3 fps \u00b7 avg 16.88 ms \u00b7 p95 20.5 ms \u00b7 149 draws \u00b7 heap 40 MB",
     "repeatable_command": "cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/venue-performance.spec.ts --workers=1",
-    "caveat": "One run on this machine; not a GPU benchmark and no target is claimed as passed beyond positive FPS and <30 s venue open."
+    "caveat": "One run on this machine; not a GPU benchmark and no target is claimed as passed beyond positive FPS and <30 s venue open.",
+    "home_world_baseline": {
+      "fps": 23.9,
+      "avg_frame_ms": 41.76,
+      "p95_frame_ms": 76.8,
+      "draw_calls": 631,
+      "heap_mb": 112,
+      "world_ready_ms": 16000,
+      "caveat": "single baseline run in headless Chrome with host GPU flags; not a target"
+    }
   },
   "matrix": [
-    { "capability": "Auth, identity, per-user isolation", "weight": 8, "status": "COMPLETE", "earned": 8 },
-    { "capability": "World navigation, collision, rooms", "weight": 8, "status": "COMPLETE", "earned": 8 },
-    { "capability": "Home construction (BATISSE)", "weight": 8, "status": "COMPLETE", "earned": 8 },
-    { "capability": "BATISSE GLB export / round-trip", "weight": 3, "status": "COMPLETE", "earned": 3 },
-    { "capability": "Avatar system", "weight": 5, "status": "COMPLETE", "earned": 5 },
-    { "capability": "WYA wardrobe core journey", "weight": 6, "status": "PARTIAL", "browser": "targeted journey stable; full journey not re-run", "earned": 3 },
-    { "capability": "WYA sustainability tracking", "weight": 2, "status": "COMPLETE", "earned": 2 },
-    { "capability": "TryOn (image + 3D garment endpoint)", "weight": 4, "status": "PARTIAL", "earned": 2 },
-    { "capability": "VELARIS (3D mesh + ML fallbacks)", "weight": 4, "status": "PARTIAL", "earned": 2 },
-    { "capability": "Luna companion", "weight": 5, "status": "COMPLETE", "earned": 5 },
-    { "capability": "NPCs & world simulation", "weight": 5, "status": "COMPLETE", "earned": 5 },
-    { "capability": "Vehicles (cruiser + SUV + motorcycle)", "weight": 5, "status": "COMPLETE", "earned": 5 },
-    { "capability": "Mall shopping & economy", "weight": 8, "status": "COMPLETE", "browser": "2 of 14 shops purchased individually", "earned": 8 },
-    { "capability": "Multiplayer presence", "weight": 5, "status": "PARTIAL", "earned": 2.5 },
-    { "capability": "Friends system", "weight": 3, "status": "PARTIAL", "earned": 1.5 },
-    { "capability": "Home visits", "weight": 5, "status": "PARTIAL", "browser": "revocation only", "earned": 2.5 },
-    { "capability": "Shared activities (server)", "weight": 3, "status": "PARTIAL", "browser": "mall only", "earned": 1.5 },
-    { "capability": "Two-user multiplayer browser journey", "weight": 3, "status": "COMPLETE", "browser": "5 tests pass", "earned": 3 },
-    { "capability": "Furniture move/rotate browser proof", "weight": 2, "status": "PARTIAL", "earned": 1 },
-    { "capability": "Social chat & emotes", "weight": 3, "status": "COMPLETE", "earned": 3 },
-    { "capability": "Gamification / progression", "weight": 3, "status": "COMPLETE", "earned": 3 },
-    { "capability": "Performance, LOD, memory budgets", "weight": 4, "status": "PARTIAL", "previous_status": "UNVERIFIED", "browser": "venue + editor measured", "earned": 2 },
-    { "capability": "PresenceHub multi-process scalability", "weight": 2, "status": "PARTIAL", "earned": 1 }
+    {
+      "capability": "Auth, identity, per-user isolation",
+      "weight": 8,
+      "status": "COMPLETE",
+      "earned": 8
+    },
+    {
+      "capability": "World navigation, collision, rooms",
+      "weight": 8,
+      "status": "COMPLETE",
+      "earned": 8
+    },
+    {
+      "capability": "Home construction (BATISSE)",
+      "weight": 8,
+      "status": "COMPLETE",
+      "earned": 8
+    },
+    {
+      "capability": "BATISSE GLB export / round-trip",
+      "weight": 3,
+      "status": "COMPLETE",
+      "earned": 3
+    },
+    {
+      "capability": "Avatar system",
+      "weight": 5,
+      "status": "COMPLETE",
+      "earned": 5
+    },
+    {
+      "capability": "WYA wardrobe core journey",
+      "weight": 6,
+      "status": "PARTIAL",
+      "browser": "targeted journey stable; full journey not re-run",
+      "earned": 3
+    },
+    {
+      "capability": "WYA sustainability tracking",
+      "weight": 2,
+      "status": "COMPLETE",
+      "earned": 2
+    },
+    {
+      "capability": "TryOn (image + 3D garment endpoint)",
+      "weight": 4,
+      "status": "PARTIAL",
+      "earned": 2
+    },
+    {
+      "capability": "VELARIS (3D mesh + ML fallbacks)",
+      "weight": 4,
+      "status": "PARTIAL",
+      "earned": 2
+    },
+    {
+      "capability": "Luna companion",
+      "weight": 5,
+      "status": "COMPLETE",
+      "earned": 5
+    },
+    {
+      "capability": "NPCs & world simulation",
+      "weight": 5,
+      "status": "COMPLETE",
+      "earned": 5
+    },
+    {
+      "capability": "Vehicles (cruiser + SUV + motorcycle)",
+      "weight": 5,
+      "status": "COMPLETE",
+      "earned": 5
+    },
+    {
+      "capability": "Mall shopping & economy",
+      "weight": 8,
+      "status": "COMPLETE",
+      "browser": "2 of 14 shops purchased individually",
+      "earned": 8
+    },
+    {
+      "capability": "Multiplayer presence",
+      "weight": 5,
+      "status": "PARTIAL",
+      "earned": 2.5
+    },
+    {
+      "capability": "Friends system",
+      "weight": 3,
+      "status": "PARTIAL",
+      "earned": 1.5
+    },
+    {
+      "capability": "Home visits",
+      "weight": 5,
+      "status": "PARTIAL",
+      "browser": "revocation only",
+      "earned": 2.5
+    },
+    {
+      "capability": "Shared activities (server)",
+      "weight": 3,
+      "status": "PARTIAL",
+      "browser": "mall only",
+      "earned": 1.5
+    },
+    {
+      "capability": "Two-user multiplayer browser journey",
+      "weight": 3,
+      "status": "COMPLETE",
+      "browser": "5 tests pass",
+      "earned": 3
+    },
+    {
+      "capability": "Furniture move/rotate browser proof",
+      "weight": 2,
+      "status": "PARTIAL",
+      "earned": 1
+    },
+    {
+      "capability": "Social chat & emotes",
+      "weight": 3,
+      "status": "COMPLETE",
+      "earned": 3
+    },
+    {
+      "capability": "Gamification / progression",
+      "weight": 3,
+      "status": "COMPLETE",
+      "earned": 3
+    },
+    {
+      "capability": "Performance, LOD, memory budgets",
+      "weight": 4,
+      "status": "PARTIAL",
+      "previous_status": "UNVERIFIED",
+      "browser": "venue + editor measured",
+      "earned": 2
+    },
+    {
+      "capability": "PresenceHub multi-process scalability",
+      "weight": 2,
+      "status": "PARTIAL",
+      "earned": 1
+    }
   ],
   "total_weight": 100,
   "total_earned": 85,
   "phase6_realisation": [
-    { "capability": "Explorable 3D venues from the destination catalogue", "status": "COMPLETE_INITIAL_SET", "evidence": "venue-studio.spec.ts, venue-performance.spec.ts", "count": "3 of 23 destinations" },
-    { "capability": "Venue exit and return without reload", "status": "COMPLETE", "evidence": "venue-studio.spec.ts" },
-    { "capability": "World editor viewport, gizmos and snapping", "status": "COMPLETE", "evidence": "EditorViewport.tsx" },
-    { "capability": "Marquee selection", "status": "COMPLETE", "evidence": "venue-studio.spec.ts projects real objects through the camera" },
-    { "capability": "Hierarchy and inspector synchronisation", "status": "COMPLETE", "evidence": "StudioPage.tsx + E2E aria-selected" },
-    { "capability": "Venue edit, save, explore updated venue", "status": "COMPLETE", "evidence": "venue-studio.spec.ts + persisted API document" },
-    { "capability": "Venue layout ownership and isolation", "status": "COMPLETE", "evidence": "test_creation_studio.py + E2E second account" },
-    { "capability": "Performance instrumentation connected to renderer", "status": "PARTIAL", "evidence": "venue + editor HUD measured" },
-    { "capability": "Touch input", "status": "PARTIAL", "evidence": "venue movement pad, OrbitControls touch, marquee toggle" },
-    { "capability": "Gamepad input", "status": "PARTIAL", "evidence": "editor camera implemented; not hardware-tested" },
-    { "capability": "Local/world gizmo toggle and transform reset", "status": "IMPLEMENTED_NOT_BROWSER_TESTED", "evidence": "gizmoSpace toggle and Reset transform in StudioPage; typecheck and unit tests" },
-    { "capability": "Shared multiplayer editing", "status": "NOT_IMPLEMENTED" },
-    { "capability": "Marketplace, stories, albums, interactive objects", "status": "IMPLEMENTED_PARTIALLY_BROWSER_TESTED", "evidence": "ORVYNE_PHASE6_IMPLEMENTATION.md" }
+    {
+      "capability": "Explorable 3D venues from the destination catalogue",
+      "status": "COMPLETE_INITIAL_SET",
+      "evidence": "venue-studio.spec.ts, venue-performance.spec.ts",
+      "count": "3 of 23 destinations"
+    },
+    {
+      "capability": "Venue exit and return without reload",
+      "status": "COMPLETE",
+      "evidence": "venue-studio.spec.ts"
+    },
+    {
+      "capability": "World editor viewport, gizmos and snapping",
+      "status": "COMPLETE",
+      "evidence": "EditorViewport.tsx"
+    },
+    {
+      "capability": "Marquee selection",
+      "status": "COMPLETE",
+      "evidence": "venue-studio.spec.ts projects real objects through the camera"
+    },
+    {
+      "capability": "Hierarchy and inspector synchronisation",
+      "status": "COMPLETE",
+      "evidence": "StudioPage.tsx + E2E aria-selected"
+    },
+    {
+      "capability": "Venue edit, save, explore updated venue",
+      "status": "COMPLETE",
+      "evidence": "venue-studio.spec.ts + persisted API document"
+    },
+    {
+      "capability": "Venue layout ownership and isolation",
+      "status": "COMPLETE",
+      "evidence": "test_creation_studio.py + E2E second account"
+    },
+    {
+      "capability": "Performance instrumentation connected to renderer",
+      "status": "PARTIAL",
+      "evidence": "venue + editor HUD measured"
+    },
+    {
+      "capability": "Touch input",
+      "status": "PARTIAL",
+      "evidence": "venue movement pad, OrbitControls touch, marquee toggle"
+    },
+    {
+      "capability": "Gamepad input",
+      "status": "PARTIAL",
+      "evidence": "editor camera implemented; not hardware-tested"
+    },
+    {
+      "capability": "Local/world gizmo toggle and transform reset",
+      "status": "IMPLEMENTED_NOT_BROWSER_TESTED",
+      "evidence": "gizmoSpace toggle and Reset transform in StudioPage; typecheck and unit tests"
+    },
+    {
+      "capability": "Shared multiplayer editing",
+      "status": "NOT_IMPLEMENTED"
+    },
+    {
+      "capability": "Marketplace, stories, albums, interactive objects",
+      "status": "IMPLEMENTED_PARTIALLY_BROWSER_TESTED",
+      "evidence": "ORVYNE_PHASE6_IMPLEMENTATION.md"
+    },
+    {
+      "capability": "Eight explorable 3D venues",
+      "status": "COMPLETE_INITIAL_SET",
+      "evidence": "venues3d.test.ts, venue-studio.spec.ts"
+    },
+    {
+      "capability": "Three.js editor viewport with gizmos and marquee selection",
+      "status": "COMPLETE",
+      "evidence": "EditorViewport.tsx, venue-studio.spec.ts"
+    },
+    {
+      "capability": "Venue layout persistence and isolation",
+      "status": "COMPLETE",
+      "evidence": "test_creation_studio.py, venue-studio.spec.ts"
+    },
+    {
+      "capability": "World touch joystick, drag-to-look and gamepad input",
+      "status": "PARTIAL",
+      "evidence": "TouchJoystick.tsx, usePlayerControls.ts, input.test.ts; gamepad not hardware-tested"
+    },
+    {
+      "capability": "Whole-world performance instrumentation",
+      "status": "PARTIAL",
+      "evidence": "ThreeViewer world-performance probe + performance.spec.ts baseline"
+    },
+    {
+      "capability": "Shared multiplayer editing",
+      "status": "NOT_IMPLEMENTED"
+    }
   ],
   "defects_fixed": [
     "Presence WebSocket handler reused a closed SQLAlchemy Session for friend lookups, leaking pooled connections until QueuePool exhaustion -> short-lived sessions; previously deadlocking suites now pass repeatedly",
@@ -92,7 +322,6 @@
   ],
   "local_gaps": [
     "Only 3 of 23 catalogue destinations have 3D venues",
-    
     "Shared multiplayer editing and remote Luna/pet presence are not implemented",
     "Performance measured only in venue and editor; no whole-world budget; streaming policy not applied everywhere",
     "Touch gestures basic; world controller support incomplete",

@@ -180,27 +180,36 @@ test('removal is refused when every inventory slot is full', async () => {
   }
   await expect(inv.getByRole('button', { name: /Inventory slot \d+: (?!empty)/ })).toHaveCount(9)
   await inv.getByRole('region', { name: 'Hotbar slots' }).locator('button[aria-label^="Inventory slot 1:"]').click()
-  await page.keyboard.press('Escape')
+  await inv.getByRole('button', { name: 'Close inventory' }).click()
+  await expect(inv).toHaveCount(0)
   await page.keyboard.press('KeyF')
   await expect(count()).toContainText('1 placed by you')
+  // The slot is consumed when the save settles; wait for that before reusing it.
+  await expect(page.getByRole('button', { name: 'Hotbar slot 1: empty' })).toBeVisible()
   await page.keyboard.press('KeyI')
   await inv.getByRole('region', { name: 'Hotbar slots' }).locator('button[aria-label="Inventory slot 1: empty"]').click()
   await inv.getByRole('button', { name: 'Add storage-box to slot' }).click()
-  await page.keyboard.press('Escape')
+  await inv.getByRole('button', { name: 'Close inventory' }).click()
+  await expect(inv).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Paused' })).toHaveCount(0)
 
   let deleteCalls = 0
   await page.route('**/api/furniture/delete', async route => {
     deleteCalls += 1
     await route.continue()
   })
-  await page.keyboard.press('KeyE')
-  await expect(page.getByRole('status', { name: 'Station prompt' })).toContainText('Deselect bed')
+  // Placing an item selects it; only toggle when it is not already selected.
+  const stationPrompt = page.getByRole('status', { name: 'Station prompt' })
+  if (!(await stationPrompt.innerText()).includes('Deselect bed')) {
+    await page.keyboard.press('KeyE')
+  }
+  await expect(stationPrompt).toContainText('Deselect bed')
   await page.keyboard.press('Delete')
   await expect(page.getByText('Inventory full — free a slot before removing furniture')).toBeVisible()
   await expect(count()).toContainText('1 placed by you')
   expect(deleteCalls).toBe(0)
   await page.unroute('**/api/furniture/delete')
-  await page.keyboard.press('KeyE')
+  if ((await stationPrompt.innerText()).includes('Deselect bed')) await page.keyboard.press('KeyE')
 })
 
 test('Esc pauses: movement stops, settings work, Resume continues', async () => {

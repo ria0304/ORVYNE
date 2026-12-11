@@ -116,6 +116,19 @@ export function useHUD() {
     setItems(prev => ({ ...prev, hotbar: consumeInventorySlot(prev.hotbar, slot) }))
   }, [])
 
+  /** Put an optimistically consumed stack back after a failed save. */
+  const restoreSlot = useCallback((slot: number, item: InventoryItem) => {
+    setItems(prev => {
+      if (prev.hotbar[slot]) {
+        const result = returnItemToSlots(prev.hotbar, item)
+        return result.success ? { ...prev, hotbar: result.slots } : prev
+      }
+      const hotbar = [...prev.hotbar]
+      hotbar[slot] = item
+      return { ...prev, hotbar }
+    })
+  }, [])
+
   const returnItemToInventory = useCallback((item: InventoryItem) => {
     const result = returnItemToSlots(inventory, item)
     setItems(prev => (result.success ? { ...prev, hotbar: result.slots } : prev))
@@ -209,6 +222,7 @@ export function useHUD() {
     clearSlot,
     consumeSlot,
     removeOne,
+    restoreSlot,
     returnItemToInventory,
     moveSlot,
     moveStorageSlot,

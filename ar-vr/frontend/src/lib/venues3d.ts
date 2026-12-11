@@ -190,7 +190,7 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'jewellery:consult-chair', kind: 'furniture', action: 'sit', label: 'Consultation chair', position: { x: 0, y: 0, z: 3 }, assetId: 'armchair-linen' },
       { key: 'jewellery:vitrine-light', kind: 'streetlight', action: 'toggle', label: 'Vitrine lighting', position: { x: -6, y: 0, z: 2 }, assetId: 'lamp-floor' },
     ],
-    spawn: { x: 0, y: 1.6, z: 8 },
+    spawn: { x: 0, y: 1.6, z: 9 },
   },
   {
     destinationId: 'libraries-bookstores',
@@ -330,7 +330,7 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'waterfront:boardwalk-bench', kind: 'bench', action: 'sit', label: 'Boardwalk bench', position: { x: 0, y: 0, z: 2 }, assetId: 'bench-park' },
       { key: 'waterfront:harbour-light', kind: 'streetlight', action: 'toggle', label: 'Harbour lamp', position: { x: 8, y: 0, z: 3 }, assetId: 'lamp-floor' },
     ],
-    spawn: { x: 0, y: 1.6, z: 9 },
+    spawn: { x: 0, y: 1.6, z: 10 },
   },
   {
     destinationId: 'mountain-retreats',
@@ -365,7 +365,7 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       prop('glasshouse-bed', -6, -5), prop('glasshouse-bed', 6, -5), prop('glasshouse-bed', -6, 2), prop('glasshouse-bed', 6, 2),
       prop('fountain-stone', 0, -2, 0, 1.1),
       prop('plant-palm', -8, 8), prop('plant-palm', 8, 8), prop('plant-fern', -3, -8), prop('plant-fern', 3, -8),
-      prop('dining-table-oak', 0, 6), prop('bench-park', 0, 9, Math.PI), prop('lamp-pendant', 0, -2), prop('rug-wool', 0, 6, 0, 1.6),
+      prop('dining-table-oak', 0, 6), prop('bench-park', 4, 9, Math.PI), prop('lamp-pendant', 0, -2), prop('rug-wool', 0, 6, 0, 1.6),
     ],
     interactives: [
       { key: 'villas:gate', kind: 'door', action: 'open', label: 'Villa gate', position: { x: 0, y: 0, z: 11.7 }, assetId: 'door-oak' },
@@ -408,7 +408,7 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       prop('market-stall', -6, -5), prop('market-stall', 0, -5), prop('market-stall', 6, -5),
       prop('dining-table-oak', -4, 5), prop('dining-table-oak', 4, 5),
       prop('stool-round', -6, 5), prop('stool-round', -2, 5), prop('stool-round', 2, 5), prop('stool-round', 6, 5),
-      prop('counter-marble', 0, 9, Math.PI), prop('plant-fern', -8, 8), prop('lamp-pendant', 0, -5), prop('lamp-pendant', 0, 5),
+      prop('counter-marble', 7, 8, Math.PI), prop('plant-fern', -8, 8), prop('lamp-pendant', 0, -5), prop('lamp-pendant', 0, 5),
     ],
     interactives: [
       { key: 'markets:gate', kind: 'door', action: 'open', label: 'Market gate', position: { x: 0, y: 0, z: 10.7 }, assetId: 'door-oak' },
@@ -610,15 +610,15 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       prop('festival-lantern', -7, 4), prop('festival-lantern', 7, 4),
       prop('market-stall', -5, 0), prop('market-stall', 5, 0),
       prop('dining-table-oak', 0, 6), prop('stool-round', -2, 6), prop('stool-round', 2, 6),
-      prop('bench-park', 0, 9, Math.PI), prop('rug-wool', 0, 6, 0, 1.8), prop('plant-palm', -9, 9), prop('plant-palm', 9, 9),
+      prop('bench-park', -4, 9, Math.PI), prop('rug-wool', 0, 6, 0, 1.8), prop('plant-palm', -9, 9), prop('plant-palm', 9, 9),
     ],
     interactives: [
-      { key: 'festivals:gate', kind: 'door', action: 'open', label: 'Festival gates', position: { x: 0, y: 0, z: 11.7 }, assetId: 'door-oak' },
-      { key: 'festivals:programme-kiosk', kind: 'info_display', action: 'read', label: 'Festival programme', position: { x: -6, y: 0, z: 8 }, assetId: 'kiosk-display' },
-      { key: 'festivals:picnic-bench', kind: 'bench', action: 'sit', label: 'Picnic bench', position: { x: 3, y: 0, z: 5 }, assetId: 'bench-park' },
-      { key: 'festivals:lantern-light', kind: 'streetlight', action: 'toggle', label: 'Lantern glow', position: { x: 8, y: 0, z: 2 }, assetId: 'lamp-floor' },
+      { key: 'atelier:entrance-door', kind: 'door', action: 'open', label: 'Workshop doors', position: { x: 0, y: 0, z: 10.7 }, assetId: 'door-oak' },
+      { key: 'atelier:price-book', kind: 'info_display', action: 'read', label: 'Collection catalogue', position: { x: 8, y: 0, z: 8 }, assetId: 'kiosk-display' },
+      { key: 'atelier:try-chair', kind: 'furniture', action: 'sit', label: 'Try the armchair', position: { x: 0, y: 0, z: 5.5 }, assetId: 'armchair-linen' },
+      { key: 'atelier:showroom-light', kind: 'streetlight', action: 'toggle', label: 'Showroom light', position: { x: -8, y: 0, z: 8 }, assetId: 'lamp-floor' },
     ],
-    spawn: { x: 0, y: 1.6, z: 9.5 },
+    spawn: { x: 0, y: 1.6, z: 8.5 },
   },
 ]
 

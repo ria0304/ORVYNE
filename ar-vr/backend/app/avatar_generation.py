@@ -230,6 +230,32 @@ def _fallback_spec(reason: str, seed: str) -> Dict[str, Any]:
     }
 
 
+def _determine_body_type(image_data_url: str) -> str:
+    """Heuristically determine if the image is a full-body shot or bust/portrait."""
+    try:
+        raw, _mime = decode_data_url(image_data_url)
+    except (ValueError, binascii.Error):
+        return "bust"
+    try:
+        from PIL import Image
+        import io
+        image = Image.open(io.BytesIO(raw))
+        image.load()
+        image = image.convert("RGB")
+        w, h = image.size
+        if w < 8 or h < 8:
+            return "bust"
+        # Rule of thumb: if height > 1.3 * width, likely full-body; else bust/portrait
+        aspect = h / max(1, w)
+        if aspect > 1.3:
+            return "fullbody"
+        if aspect > 0.8:
+            return "bust"
+        return "bust"
+    except Exception:
+        return "bust"
+
+
 def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
     """Analyse a data-URL photograph and return a versioned avatar model spec."""
     try:
@@ -238,6 +264,7 @@ def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
         raise ValueError(f"invalid image data: {exc}") from exc
     if not seed:
         seed = hashlib.sha256(raw).hexdigest()
+    body_type = _determine_body_type(image_data_url)
     try:
         body = _analyse_with_pillow(raw, seed)
         method = METHOD
@@ -248,7 +275,7 @@ def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
         body = _fallback_spec(f"image analysis failed: {type(exc).__name__}", seed)
         method = "deterministic-fallback"
 
-    spec: Dict[str, Any] = {
+    spec_base: Dict[str, Any] = {
         "schema": SPEC_SCHEMA,
         "method": method,
         "generated_from": "photograph",
@@ -266,12 +293,15 @@ def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
         "source": body["source"],
         "limitations": list(LIMITATIONS),
     }
+    if body_type == "fullbody":
+        spec_base["body"]["fullbody"] = True
+        spec_base["source"]["subject_box"] = body["source"].get("subject_box", [0.25, 0.02, 0.5, 0.96])
     if "fallback_reason" in body:
-        spec["fallback_reason"] = body["fallback_reason"]
-    spec["fingerprint"] = hashlib.sha256(
-        (json.dumps(spec, sort_keys=True) + seed).encode("utf-8")
+        spec_base["fallback_reason"] = body["fallback_reason"]
+    spec_base["fingerprint"] = hashlib.sha256(
+        (json.dumps(spec_base, sort_keys=True) + seed).encode("utf-8")
     ).hexdigest()[:24]
-    return spec
+    return spec_base
 
 
 def normalize_spec(value: Any) -> Optional[Dict[str, Any]]:

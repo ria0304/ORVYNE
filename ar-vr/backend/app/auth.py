@@ -285,11 +285,13 @@ class RegisterBody(BaseModel):
     email: str = Field(max_length=255)
     password: str = Field(min_length=8, max_length=128)
     full_name: str = Field(default="", max_length=255)
+    avatar_image: str = Field(default="", description="Base64 data URL of full-body photo for 3D avatar")
 
 
 class LoginBody(BaseModel):
     email: str = Field(max_length=255)
     password: str = Field(min_length=1, max_length=128)
+    avatar_image: str = Field(default="", description="Base64 data URL of full-body photo for 3D avatar (optional on login)")
 
 
 def _public_user(acct) -> Dict[str, Any]:
@@ -316,6 +318,7 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="A valid email address is required")
+    avatar_image = body.avatar_image.strip() if body.avatar_image else ""
     db = database.get_db_session()
     try:
         if db.query(database.Account).filter_by(email=email).first():
@@ -339,12 +342,23 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
             acct.username = f"user_{uuid.uuid4().hex}"
             db.add(acct)
             db.commit()
+        # Generate avatar spec from full-body photo if provided
+        avatar_spec: Dict[str, Any] = {}
+        if avatar_image:
+            try:
+                from . import avatar_generation
+                avatar_spec = avatar_generation.generate_avatar_spec(avatar_image, seed=acct.id)
+                # Store avatar spec fingerprint for cross-service consistency
+                acct.avatar_fingerprint = avatar_spec.get("fingerprint", "")
+                db.commit()
+            except Exception as e:
+                logger.warning("Avatar generation failed during register for %s: %s", acct.id, e)
         linked = {
             "wya": await link_wya(db, acct.id, email, body.password, acct.full_name),
             "tryon": await link_tryon(db, acct.id),
         }
         return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
-                "user": _public_user(acct), "services": linked}
+                "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}
     finally:
         db.close()
 

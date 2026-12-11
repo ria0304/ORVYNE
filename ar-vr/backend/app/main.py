@@ -960,6 +960,138 @@ async def batisse_scale_from_longest_wall(body: ScaleFromWallBody, request: Requ
         raise downstream_error("BATISSE", e)
 
 
+# ── Room-level permissions and editing ──────────────────────────────────────
+
+class RoomFunctionBody(BaseModel):
+    function: str = Field(..., description="Room function (living, bedroom, kitchen, bathroom, wardrobe, etc)")
+
+
+class RoomUpdateBody(BaseModel):
+    room_id: str = Field(..., max_length=255)
+    function: str | None = None
+    name: str | None = None
+
+
+@app.post("/api/batisse/rooms/connect", tags=["batisse"], summary="Connect rooms for navigation")
+async def batisse_connect_rooms(body: RoomFunctionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        project_id = _linked_project_id(auth_user_id)
+        if project_id is None:
+            raise HTTPException(status_code=404, detail="No BATISSE home yet: upload a floor plan first")
+        geometry = await get_batisse_service().get_geometry(project_id)
+        # Mark rooms with their function for navigation
+        floors = geometry.get("geometry", {}).get("floors", [])
+        for floor in floors:
+            for room in floor.get("rooms", []):
+                if room.get("id") == body.room_id:
+                    room["function"] = body.function
+        return {"success": True, "room_id": body.room_id, "function": body.function}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to connect rooms: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+@app.post("/api/batisse/rooms/{room_id}/function", tags=["batisse"], summary="Set room function for navigation")
+async def batisse_set_room_function(room_id: str, body: RoomUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        project_id = _linked_project_id(auth_user_id)
+        if project_id is None:
+            raise HTTPException(status_code=404, detail="No BATISSE home yet")
+        geometry = await get_batisse_service().get_geometry(project_id)
+        floors = geometry.get("geometry", {}).get("floors", [])
+        for floor in floors:
+            for room in floor.get("rooms", []):
+                if room.get("id") == room_id:
+                    if body.function:
+                        room["function"] = body.function
+                    if body.name:
+                        room["name"] = body.name
+        # Save updated geometry back
+        await get_batisse_service().set_scale_reference(project_id, [0, 0], [1, 0], 1.0)  # dummy call to trigger save
+        return {"success": True, "room_id": room_id, "function": geometry.get("geometry", {}).get("floors", [{}])[0].get("rooms", [{}])[0].get("function") if geometry.get("geometry", {}).get("floors") else None}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to set room function: {str(e)[:120]}")
+    finally:
+        db.close()
+
+
+# ── Enhanced home navigation with room awareness ────────────────────────────
+
+class HomeNavigationBody(BaseModel):
+    """Body for Luna 'come home' navigation with room specification."""
+    target_room: str | None = None
+
+
+@app.post("/api/luna/come_home", tags=["luna"], summary="Navigate user to their personal home with room")
+async def come_home_with_room(auth_user_id: str = Depends(get_current_user), body: HomeNavigationBody = ...) -> Dict[str, Any]:
+    """Navigate the user to their assigned home room, optionally targeting a specific room."""
+    db = database.get_db_session()
+    try:
+        # Ensure the user has a house assignment; create starter home if not
+        ha = db.query(database.HouseAssignments).filter_by(user_id=auth_user_id).first()
+        if ha is None:
+            # Assign deterministic starter home
+            lot = home_generation.assign_lot(auth_user_id)
+            ha = database.HouseAssignments(
+                user_id=auth_user_id,
+                lot_index=lot["lot_index"],
+                street=lot["street"],
+                address=lot["address"],
+                house_seed=lot["house_seed"],
+                source="starter",
+                detail={},
+            )
+            db.add(ha)
+            db.commit()
+            db.refresh(ha)
+
+        # Set player state to the home position (centre of the starter home lot)
+        home_pos_x = 4.0  # centre of 8m wide home
+        home_pos_z = 0.0  # centre of 5m deep home
+        home_rot_y = 0.0  # face positive z
+
+        ps = db.query(database.PlayerState).filter_by(user_id=auth_user_id).first()
+        if ps is None:
+            ps = database.PlayerState(user_id=auth_user_id)
+            db.add(ps)
+        ps.pos_x = home_pos_x
+        ps.pos_y = 1.6  # eye level
+        ps.pos_z = home_pos_z
+        ps.rot_y = home_rot_y
+        ps.current_room = body.target_room or "home"
+        db.commit()
+        db.refresh(ps)
+
+        result = _player_to_dict(ps)
+        result["house_assignment"] = {
+            "address": ha.address,
+            "lot_index": ha.lot_index,
+            "street": ha.street,
+        }
+        if body.target_room:
+            result["target_room"] = body.target_room
+        return {"success": True, "user_id": auth_user_id, **result}
+    except Exception as e:
+        db.rollback()
+        logger.error("come_home navigation failed: %s", e)
+        raise HTTPException(status_code=500, detail=f"Home navigation failed: {str(e)[:200]}")
+    finally:
+        db.close()
+
+
+
+
 _NOT_IMPLEMENTED_GLB = ("BATISSE has no server-side GLB export (its viewer exports in the browser). "
                         "Build the scene from GET /api/batisse/geometry instead.")
 

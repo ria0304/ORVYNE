@@ -1,0 +1,390 @@
+/**
+ * First-person explorer for a real ORVYNE destination venue.
+ *
+ * The room shell, props, colliders and interactives come from the shared
+ * `venues3d` blueprints. Movement uses the same collision solver as the home
+ * world, interactive state is authoritative on the gateway
+ * (`/api/world/objects`), and the renderer applies the Phase 6 streaming policy
+ * (frustum culling, distance LOD, bounded proxy-geometry cache) with real
+ * frame-time instrumentation.
+ */
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import * as THREE from 'three'
+import { api } from '../lib/api'
+import { buildVenueScene, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
+import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
+import { formatStats, PerformanceMonitor } from '../lib/performance'
+import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
+import { disposeObject } from '../lib/scene'
+
+export interface VenueExplorerProps {
+  destinationId: string
+  onExit(): void
+  /** Called once when the venue is entered so discovery progress is recorded. */
+  onVisit?(): void
+  /** Open the World Creation Studio for this venue. */
+  onEdit?(): void
+  /** The signed-in user's saved layout for this venue. */
+  customObjects?: CustomVenueObject[]
+}
+
+const SERVER_KIND: Record<string, string> = {
+  door: 'door',
+  bench: 'bench',
+  streetlight: 'streetlight',
+  info_display: 'info_display',
+  furniture: 'furniture',
+  environmental_control: 'decoration',
+}
+
+const SERVER_ACTION: Record<string, string> = {
+  open: 'open',
+  read: 'read',
+  sit: 'sit',
+  toggle: 'toggle',
+  cycle: 'rotate',
+}
+
+const MAX_STREAM_DISTANCE = 60
+const PROXY_CACHE_BYTES = 512 * 1024
+
+interface StreamEntity {
+  item: StreamableItem
+  full: THREE.Object3D
+  proxy: THREE.Mesh
+}
+
+export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customObjects = [] }: VenueExplorerProps) {
+  const blueprint = getVenueBlueprint(destinationId)
+  const mountRef = useRef<HTMLDivElement | null>(null)
+  const onExitRef = useRef(onExit)
+  const onVisitRef = useRef(onVisit)
+  onExitRef.current = onExit
+  onVisitRef.current = onVisit
+
+  const [prompt, setPrompt] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const [stats, setStats] = useState<string>('')
+  const [ready, setReady] = useState(false)
+  const inputRef = useRef({ forward: false, backward: false, left: false, right: false, sprint: false })
+  const interactRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (!blueprint || !mountRef.current) return
+    const mount = mountRef.current
+
+    const scene = new THREE.Scene()
+    scene.background = new THREE.Color(0x0d0e14)
+    scene.fog = new THREE.Fog(0x0d0e14, 18, 48)
+
+    const camera = new THREE.PerspectiveCamera(62, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), 0.1, 120)
+    const renderer = new THREE.WebGLRenderer({ antialias: true })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight))
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    mount.appendChild(renderer.domElement)
+
+    const hemi = new THREE.HemisphereLight(0xfff4e0, 0x2a2530, 1.05)
+    const sun = new THREE.DirectionalLight(blueprint.palette.light, 2.1)
+    sun.position.set(6, Math.max(8, blueprint.size.height + 4), 8)
+    sun.castShadow = true
+    sun.shadow.mapSize.set(1024, 1024)
+    sun.shadow.camera.left = -14
+    sun.shadow.camera.right = 14
+    sun.shadow.camera.top = 14
+    sun.shadow.camera.bottom = -14
+    scene.add(hemi, sun)
+    const fill = new THREE.PointLight(blueprint.palette.light, 18, 24)
+    fill.position.set(0, blueprint.size.height - 0.8, 0)
+    scene.add(fill)
+
+    const venue: VenueBuild = buildVenueScene(blueprint, { customObjects })
+    scene.add(venue.group)
+
+    const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
+    let yaw = 0
+    let pitch = 0
+    const keys = inputRef.current
+
+    const proxyCache = new LruAssetCache<THREE.BoxGeometry>(PROXY_CACHE_BYTES)
+    const streamEntities: StreamEntity[] = []
+    for (const child of [...venue.group.children]) {
+      if (child === venue.customGroup || (child.type === 'Group' && child.name === 'venue-shell')) continue
+      if (!child.position || child.userData.interactiveKey) continue
+      const box = new THREE.Box3().setFromObject(child)
+      if (box.isEmpty()) continue
+      const size = box.getSize(new THREE.Vector3())
+      const center = box.getCenter(new THREE.Vector3())
+      const key = `${Math.max(0.2, Math.round(size.x * 4) / 4)}:${Math.max(0.2, Math.round(size.y * 4) / 4)}:${Math.max(0.2, Math.round(size.z * 4) / 4)}`
+      let geometry = proxyCache.get(key)
+      let bytes = 0
+      if (!geometry) {
+        geometry = new THREE.BoxGeometry(size.x, size.y, size.z)
+        bytes = Math.max(64, size.x * size.y * size.z * 96)
+        proxyCache.set(key, geometry, bytes)
+      }
+      const proxy = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color: blueprint.palette.accent, roughness: 0.9 }))
+      proxy.position.copy(center)
+      proxy.visible = false
+      proxy.userData.streamProxy = true
+      scene.add(proxy)
+      streamEntities.push({
+        item: {
+          id: child.uuid,
+          bounds: { center: { x: center.x, y: center.y, z: center.z }, radius: Math.max(0.5, size.length() / 2) },
+          lodDistances: [14, 30],
+          priority: child.userData.interactiveKey ? 2 : 1,
+        },
+        full: child,
+        proxy,
+      })
+    }
+
+    const stateByKey = new Map<string, Record<string, unknown>>()
+    const applyHandle = (handle: VenueInteractiveHandle, state: Record<string, unknown>) => {
+      stateByKey.set(handle.key, state)
+      if (handle.kind === 'environmental_control') {
+        const presets = ['day', 'evening', 'night', 'rain', 'clear']
+        const rotation = Math.abs(Number(state.rotation ?? 0))
+        handle.applyState({ preset: presets[Math.floor(rotation / 90) % presets.length] })
+      } else {
+        handle.applyState(state)
+      }
+    }
+
+    const locationId = `venue:${destinationId}`
+    void api<{ objects: Array<{ object_key: string; state: Record<string, unknown> }> }>(`/api/world/objects?location_id=${encodeURIComponent(locationId)}`)
+      .then(result => {
+        for (const row of result.objects) {
+          const handle = venue.interactives.find(entry => `venue:${destinationId}:${entry.key}` === row.object_key)
+          if (handle) applyHandle(handle, row.state)
+        }
+      })
+      .catch(() => setMessage('Saved object state is unavailable; interactions will still work.'))
+
+    onVisitRef.current?.()
+
+    let interactCooldown = false
+    const nearest = { current: null as VenueInteractiveHandle | null }
+    const interact = () => {
+      if (interactCooldown || !nearest.current) return
+      const handle = nearest.current
+      interactCooldown = true
+      const kind = SERVER_KIND[handle.kind] ?? 'info_display'
+      const action = SERVER_ACTION[handle.action] ?? 'inspect'
+      void api<{ state: Record<string, unknown> }>('/api/world/objects/interact', {
+        method: 'POST',
+        body: JSON.stringify({
+          object_key: `venue:${destinationId}:${handle.key}`,
+          kind,
+          action,
+          location_id: locationId,
+        }),
+      })
+        .then(result => {
+          applyHandle(handle, result.state)
+          setMessage(`${handle.label}: ${handle.action}`)
+        })
+        .catch(reason => setMessage(reason instanceof Error ? reason.message : 'The object did not respond'))
+        .finally(() => { window.setTimeout(() => { interactCooldown = false }, 350) })
+    }
+    interactRef.current = interact
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat && !['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) return
+      switch (event.code) {
+        case 'KeyW': case 'ArrowUp': keys.forward = true; break
+        case 'KeyS': case 'ArrowDown': keys.backward = true; break
+        case 'KeyA': case 'ArrowLeft': keys.left = true; break
+        case 'KeyD': case 'ArrowRight': keys.right = true; break
+        case 'ShiftLeft': case 'ShiftRight': keys.sprint = true; break
+        case 'KeyE': interact(); break
+        case 'Escape': onExitRef.current(); break
+      }
+    }
+    const handleKeyUp = (event: KeyboardEvent) => {
+      switch (event.code) {
+        case 'KeyW': case 'ArrowUp': keys.forward = false; break
+        case 'KeyS': case 'ArrowDown': keys.backward = false; break
+        case 'KeyA': case 'ArrowLeft': keys.left = false; break
+        case 'KeyD': case 'ArrowRight': keys.right = false; break
+        case 'ShiftLeft': case 'ShiftRight': keys.sprint = false; break
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keyup', handleKeyUp)
+
+    let looking = false
+    let lastPointer: { x: number; y: number } | null = null
+    const onPointerDown = (event: PointerEvent) => {
+      looking = true
+      lastPointer = { x: event.clientX, y: event.clientY }
+      renderer.domElement.setPointerCapture(event.pointerId)
+    }
+    const onPointerMove = (event: PointerEvent) => {
+      if (!looking || !lastPointer) return
+      const dx = event.clientX - lastPointer.x
+      const dy = event.clientY - lastPointer.y
+      lastPointer = { x: event.clientX, y: event.clientY }
+      yaw -= dx * 0.0035
+      pitch = Math.max(-1.2, Math.min(1.2, pitch - dy * 0.0035))
+    }
+    const onPointerUp = () => { looking = false; lastPointer = null }
+    renderer.domElement.addEventListener('pointerdown', onPointerDown)
+    renderer.domElement.addEventListener('pointermove', onPointerMove)
+    renderer.domElement.addEventListener('pointerup', onPointerUp)
+    renderer.domElement.addEventListener('pointercancel', onPointerUp)
+
+    const resize = () => {
+      const width = Math.max(1, mount.clientWidth)
+      const height = Math.max(1, mount.clientHeight)
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
+      renderer.setSize(width, height)
+    }
+    const observer = new ResizeObserver(resize)
+    observer.observe(mount)
+
+    const monitor = new PerformanceMonitor(90)
+    const clock = new THREE.Clock()
+    let hudAccumulator = 0
+    let frame = 0
+    const forward = new THREE.Vector3()
+    const cameraInput = { position: { x: 0, y: 0, z: 0 } as Point3, forward: { x: 0, y: 0, z: -1 } as Point3, fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far }
+
+    const loop = () => {
+      frame = requestAnimationFrame(loop)
+      const dt = Math.min(clock.getDelta(), 0.05)
+      forward.set(-Math.sin(yaw), 0, -Math.cos(yaw))
+      const right = new THREE.Vector3(-forward.z, 0, forward.x)
+      const move = new THREE.Vector3()
+      if (keys.forward) move.add(forward)
+      if (keys.backward) move.sub(forward)
+      if (keys.right) move.add(right)
+      if (keys.left) move.sub(right)
+      if (move.lengthSq() > 0) {
+        move.normalize().multiplyScalar((keys.sprint ? 5 : 2.8) * dt)
+        player.add(move)
+        resolveCollisions(player, venue.colliders, PLAYER_RADIUS)
+      }
+      const halfWidth = blueprint.size.width / 2 - 0.5
+      const halfDepth = blueprint.size.depth / 2 - 0.5
+      player.x = Math.max(-halfWidth, Math.min(halfWidth, player.x))
+      player.z = Math.max(-halfDepth, Math.min(halfDepth, player.z))
+
+      camera.position.set(player.x, 1.6, player.z)
+      camera.rotation.order = 'YXZ'
+      camera.rotation.y = yaw
+      camera.rotation.x = pitch
+
+      cameraInput.position = { x: camera.position.x, y: camera.position.y, z: camera.position.z }
+      cameraInput.forward = { x: forward.x, y: 0, z: forward.z }
+      cameraInput.aspect = camera.aspect
+      const visible = visibleItems(streamEntities.map(entity => entity.item), cameraInput, MAX_STREAM_DISTANCE)
+      const byId = new Map(visible.map(entry => [entry.id, entry]))
+      for (const entity of streamEntities) {
+        const entry = byId.get(entity.item.id)
+        if (!entry) {
+          entity.full.visible = false
+          entity.proxy.visible = false
+          continue
+        }
+        const useProxy = entry.lod >= 2
+        entity.full.visible = !useProxy
+        entity.proxy.visible = useProxy
+      }
+
+      let closest: VenueInteractiveHandle | null = null
+      let closestDistance = 2.4
+      for (const handle of venue.interactives) {
+        const distance = Math.hypot(handle.object.position.x - player.x, handle.object.position.z - player.z)
+        if (distance < closestDistance) { closest = handle; closestDistance = distance }
+      }
+      if (closest !== nearest.current) {
+        nearest.current = closest
+        setPrompt(closest ? `${closest.label} · press E to ${closest.action}` : null)
+      }
+
+      renderer.render(scene, camera)
+      monitor.frame(dt * 1000, {
+        drawCalls: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+        geometries: renderer.info.memory.geometries,
+        textures: renderer.info.memory.textures,
+      })
+      hudAccumulator += dt
+      if (hudAccumulator >= 0.5) {
+        hudAccumulator = 0
+        setStats(formatStats(monitor.stats()))
+      }
+    }
+    setReady(true)
+    loop()
+
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keyup', handleKeyUp)
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown)
+      renderer.domElement.removeEventListener('pointermove', onPointerMove)
+      renderer.domElement.removeEventListener('pointerup', onPointerUp)
+      renderer.domElement.removeEventListener('pointercancel', onPointerUp)
+      observer.disconnect()
+      for (const entity of streamEntities) {
+        scene.remove(entity.proxy)
+        ;(entity.proxy.material as THREE.Material).dispose()
+      }
+      venue.dispose()
+      renderer.dispose()
+      if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
+      interactRef.current = null
+    }
+  }, [blueprint, destinationId, customObjects])
+
+  const hold = (key: 'forward' | 'backward' | 'left' | 'right') => ({
+    onPointerDown: (event: ReactPointerEvent) => { event.preventDefault(); inputRef.current[key] = true },
+    onPointerUp: () => { inputRef.current[key] = false },
+    onPointerLeave: () => { inputRef.current[key] = false },
+  })
+
+  if (!blueprint) {
+    return (
+      <div className="ory-venue" role="dialog" aria-label="Destination venue">
+        <div className="ory-venue-empty">
+          <h2>This destination has no explorable 3D venue yet</h2>
+          <p>It is part of the discovery catalogue, but only venues with a real built environment can be entered. Nothing is simulated here.</p>
+          <button type="button" className="ory-btn" onClick={onExit}>Back to Studio</button>
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`}>
+      <div ref={mountRef} className="ory-venue-canvas" data-testid="venue-canvas" />
+      <header className="ory-venue-head">
+        <div>
+          <p className="ory-eyebrow">Destination venue</p>
+          <h2>{blueprint.name}</h2>
+        </div>
+        <div className="ory-studio-row">
+          {onEdit && <button type="button" className="ory-btn" onClick={onEdit}>Edit venue</button>}
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={onExit}>Leave venue</button>
+        </div>
+      </header>
+      <p className="ory-venue-description">{blueprint.description}</p>
+      {!ready && <p className="ory-eyebrow">Building the venue…</p>}
+      <div className="ory-venue-hud" role="status" aria-label="Venue performance">{stats}</div>
+      {prompt && <div className="ory-venue-prompt" role="status" aria-label="Interaction prompt">{prompt}</div>}
+      {message && <div className="ory-venue-message" role="status" aria-label="Venue message">{message}</div>}
+      <div className="ory-venue-controls" aria-label="Touch controls">
+        <button type="button" aria-label="Move forward" {...hold('forward')}>▲</button>
+        <button type="button" aria-label="Move backward" {...hold('backward')}>▼</button>
+        <button type="button" aria-label="Strafe left" {...hold('left')}>◀</button>
+        <button type="button" aria-label="Strafe right" {...hold('right')}>▶</button>
+        <button type="button" aria-label="Interact with nearby object" onClick={() => interactRef.current?.()}>E</button>
+      </div>
+    </div>
+  )
+}

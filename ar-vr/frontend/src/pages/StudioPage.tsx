@@ -7,6 +7,8 @@ import {
   toSceneDocument, togglePreview, transformSelection, undo, ungroupSelection, type EditorState,
 } from '../lib/editor'
 import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
+import { VenueExplorer } from '../components/VenueExplorer'
+import { getVenueBlueprint } from '../lib/venues3d'
 import {
   DESTINATIONS, DESTINATION_CATEGORIES, discoveryProgress, suggestDestinations,
   type DestinationCategory, type DestinationVisit,
@@ -50,6 +52,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
 
   const [editor, setEditor] = useState<EditorState>(() => createEditorState())
   const [gizmo, setGizmo] = useState<GizmoMode>('translate')
+  const [venueId, setVenueId] = useState<string | null>(null)
   const [editingCreationId, setEditingCreationId] = useState<string | null>(null)
   const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
   const [creationKind, setCreationKind] = useState('environment')
@@ -297,10 +300,27 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
                         <p className="ory-studio-muted">{destination.description}</p>
                         <p className="ory-studio-muted">Activities: {destination.activities.join(' · ')}</p>
                         <p className="ory-studio-muted">Interactions: {destination.interactions.join(', ')}</p>
+                        <p className="ory-studio-muted">
+                          {getVenueBlueprint(destination.id) ? '3D venue available' : 'Discovery catalogue only · no 3D venue built yet'}
+                        </p>
                       </div>
-                      <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void visit(destination.id, destination.category)}>
-                        {visited ? 'Visit again' : 'Visit'}
-                      </button>
+                      <div className="ory-studio-row">
+                        {getVenueBlueprint(destination.id) && (
+                          <button
+                            type="button"
+                            className="ory-btn"
+                            onClick={() => {
+                              setVenueId(destination.id)
+                              void visit(destination.id, destination.category)
+                            }}
+                          >
+                            Enter 3D venue
+                          </button>
+                        )}
+                        <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void visit(destination.id, destination.category)}>
+                          {visited ? 'Visit again' : 'Visit'}
+                        </button>
+                      </div>
                     </li>
                   )
                 })}
@@ -592,6 +612,8 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
           )}
         </section>
       )}
+
+      {venueId && <VenueExplorer destinationId={venueId} onExit={() => setVenueId(null)} />}
     </div>
   )
 }

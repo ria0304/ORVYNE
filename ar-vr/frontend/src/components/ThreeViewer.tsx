@@ -29,6 +29,7 @@ import { chaseCameraPose, shakeAmplitude, speedFov, BASE_FOV } from '../lib/driv
 import { createEngineAudio, type EngineAudio } from '../lib/engineAudio'
 import { applyLook, cameraPose, createVehicleState, dampVector, snapTurnStep, stepPlayer, stepVehicle, VEHICLE_RADIUS, xrFeetFromRig, xrMoveDelta, type InputState, type PlayerOptions, type PlayerState } from '../lib/player'
 import { pickInteractive } from '../lib/picking'
+import { visibleItems, type StreamableItem } from '../lib/worldStreaming'
 import { disposeObject } from '../lib/scene'
 
 export const VIEWER_HEIGHT = 480
@@ -417,6 +418,70 @@ export function ThreeViewer(props: ThreeViewerProps) {
     furnitureGroup.current = group
     scene.add(group)
 
+    // ── Renderer streaming: frustum culling, distance LOD and shadow budgets ──
+    // The policy lives in `worldStreaming`; this applies it to real scene
+    // objects and only touches state when an object's LOD actually changes.
+    interface StreamEntry { item: StreamableItem; object: THREE.Object3D; lastLod: number; maxDistance: number }
+    const streamEntries = new Map<string, StreamEntry>()
+    const streamForward = new THREE.Vector3()
+    const streamCamera = {
+      position: { x: 0, y: 0, z: 0 },
+      forward: { x: 0, y: 0, z: -1 },
+      fov: 60,
+      aspect: 1,
+      near: 0.1,
+      far: 1000,
+    }
+    const registerStream = (object: THREE.Object3D, radius: number, lodDistances: number[], maxDistance: number, priority = 1): StreamEntry => {
+      let entry = streamEntries.get(object.uuid)
+      if (!entry) {
+        entry = {
+          item: { id: object.uuid, bounds: { center: { x: 0, y: 0, z: 0 }, radius }, lodDistances, priority },
+          object,
+          lastLod: -1,
+          maxDistance,
+        }
+        streamEntries.set(object.uuid, entry)
+      }
+      entry.item.bounds.center.x = object.position.x
+      entry.item.bounds.center.y = object.position.y
+      entry.item.bounds.center.z = object.position.z
+      return entry
+    }
+    const applyStreaming = () => {
+      camera.getWorldDirection(streamForward)
+      streamCamera.position.x = camera.position.x
+      streamCamera.position.y = camera.position.y
+      streamCamera.position.z = camera.position.z
+      streamCamera.forward.x = streamForward.x
+      streamCamera.forward.y = streamForward.y
+      streamCamera.forward.z = streamForward.z
+      streamCamera.fov = camera.fov
+      streamCamera.aspect = camera.aspect
+      const entries: StreamEntry[] = []
+      for (const child of furnitureGroup.current?.children ?? []) entries.push(registerStream(child, 1.6, [10, 18, 30], 40, 2))
+      for (const entry of remoteAvatars.values()) entries.push(registerStream(entry.avatar.mesh, 0.9, [16, 40, 70], 90, 3))
+      for (const [id, entry] of streamEntries) {
+        if (!entry.object.parent) streamEntries.delete(id)
+      }
+      const visible = visibleItems(entries.map(entry => entry.item), streamCamera, 120)
+      const byId = new Map(visible.map(item => [item.id, item]))
+      for (const entry of entries) {
+        const match = byId.get(entry.item.id)
+        const culled = !match || match.distance - entry.item.bounds.radius > entry.maxDistance
+        const lod = culled ? 3 : match.lod
+        entry.object.visible = lod < 3
+        if (lod === entry.lastLod) continue
+        entry.lastLod = lod
+        if (lod < 3) {
+          entry.object.traverse(child => {
+            const mesh = child as THREE.Mesh
+            if (mesh.isMesh) mesh.castShadow = lod === 0
+          })
+        }
+      }
+    }
+
     const diegetic = new THREE.Group()
     diegeticGroup.current = diegetic
     scene.add(diegetic)
@@ -500,7 +565,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
         const yawDelta = Math.atan2(Math.sin(entry.targetYaw - remoteMesh.rotation.y), Math.cos(entry.targetYaw - remoteMesh.rotation.y))
         remoteMesh.rotation.y += yawDelta * alpha
         const moved = Math.hypot(entry.targetX - entry.lastX, entry.targetZ - entry.lastZ) > 0.002 || Math.hypot(entry.targetX - remoteMesh.position.x, entry.targetZ - remoteMesh.position.z) > 0.01
-        entry.avatar.animate(delta, { speed: 0.6, moving: moved, onGround: true })
+        // Animation LOD: distant remote avatars keep their authoritative pose
+        // but skip skeletal animation work until they are near again.
+        if (camera.position.distanceTo(remoteMesh.position) < 60) {
+          entry.avatar.animate(delta, { speed: 0.6, moving: moved, onGround: true })
+        }
         entry.lastX = remoteMesh.position.x
         entry.lastZ = remoteMesh.position.z
         entry.hasLast = true
@@ -1196,6 +1265,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       engineAudio?.update(carSpeed, !!p.ridingCruiser && driveInput.forward)
       realism.update({ timeOfDay, weather: p.weather, dt, focus: { x: player.position.x, z: player.position.z }, speed: carSpeed })
       if (scene.fog) scene.fog.color.copy(realism.horizon)
+      applyStreaming()
       realism.render(rawDt)
     }
     renderer.setAnimationLoop(animate)

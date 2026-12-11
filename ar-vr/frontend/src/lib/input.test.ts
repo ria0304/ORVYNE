@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifyTouchGesture, gamepadCameraDelta, readGamepad, type GamepadState } from './input'
+import { applyGamepadToCamera, classifyTouchGesture, gamepadCameraDelta, readGamepad, type GamepadState } from './input'
 
 const pad = (overrides: Partial<Gamepad> = {}): Gamepad => ({
   id: 'Test Pad',
@@ -35,6 +35,29 @@ describe('gamepad input', () => {
     expect(state.triggers.right).toBe(0.8)
     expect(state.buttons[5]).toBe(true)
     expect(gamepadCameraDelta(state).zoom).toBe(1)
+  })
+})
+
+describe('gamepad camera pose', () => {
+  it('pans the camera and target together', () => {
+    const pose = applyGamepadToCamera({ position: [0, 5, 10], target: [0, 0, 0] }, { forward: 4, strafe: 0, yaw: 0, pitch: 0, zoom: 0 }, 0.5)
+    expect(pose.position).toEqual([0, 5, 8])
+    expect(pose.target).toEqual([0, 0, -2])
+  })
+
+  it('orbits without changing the distance to the target', () => {
+    const before = applyGamepadToCamera({ position: [0, 0, 10], target: [0, 0, 0] }, { forward: 0, strafe: 0, yaw: 0, pitch: 0, zoom: 0 }, 1)
+    const after = applyGamepadToCamera(before, { forward: 0, strafe: 0, yaw: 2, pitch: 0, zoom: 0 }, 0.5)
+    const length = (pose: { position: number[]; target: number[] }) => Math.hypot(pose.position[0] - pose.target[0], pose.position[1] - pose.target[1], pose.position[2] - pose.target[2])
+    expect(length(after)).toBeCloseTo(length(before), 5)
+    expect(after.position[0]).not.toBeCloseTo(before.position[0], 2)
+  })
+
+  it('clamps dolly distance', () => {
+    let pose = { position: [0, 0, 4] as [number, number, number], target: [0, 0, 0] as [number, number, number] }
+    for (let i = 0; i < 50; i += 1) pose = applyGamepadToCamera(pose, { forward: 0, strafe: 0, yaw: 0, pitch: 0, zoom: 1 }, 0.1)
+    const length = Math.hypot(pose.position[0], pose.position[1], pose.position[2])
+    expect(length).toBeGreaterThanOrEqual(2)
   })
 })
 

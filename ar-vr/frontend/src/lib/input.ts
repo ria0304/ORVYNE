@@ -108,3 +108,39 @@ export function classifyTouchGesture(
     ? { kind: 'pinch', scale, dx, dy }
     : { kind: 'pan', dx, dy }
 }
+
+export interface CameraPose {
+  position: [number, number, number]
+  target: [number, number, number]
+}
+
+/**
+ * Apply one frame of gamepad intent to an orbit-style camera pose.
+ * Left stick pans target + camera on the ground plane, right stick orbits,
+ * triggers dolly. Pure and clamped so it can never flip or collapse the camera.
+ */
+export function applyGamepadToCamera(pose: CameraPose, delta: GamepadCameraDelta, dt: number): CameraPose {
+  const step = Math.max(0, Math.min(0.1, dt))
+  const [px, py, pz] = pose.position
+  const [tx, ty, tz] = pose.target
+  let offset = { x: px - tx, y: py - ty, z: pz - tz }
+  let target = { x: tx + delta.strafe * step, y: ty + delta.pitch * step, z: tz - delta.forward * step }
+  // Orbit yaw around the world Y axis.
+  const yaw = delta.yaw * step
+  if (yaw) {
+    const cos = Math.cos(yaw), sin = Math.sin(yaw)
+    offset = { x: offset.x * cos - offset.z * sin, y: offset.y, z: offset.x * sin + offset.z * cos }
+  }
+  // Dolly toward or away from the target.
+  if (delta.zoom) {
+    const length = Math.hypot(offset.x, offset.y, offset.z) || 1
+    const factor = Math.max(0.2, Math.min(5, 1 - delta.zoom * step * 0.9))
+    const nextLength = Math.max(2, Math.min(40, length * factor))
+    const scale = nextLength / length
+    offset = { x: offset.x * scale, y: offset.y * scale, z: offset.z * scale }
+  }
+  return {
+    position: [target.x + offset.x, target.y + offset.y, target.z + offset.z],
+    target: [target.x, target.y, target.z],
+  }
+}

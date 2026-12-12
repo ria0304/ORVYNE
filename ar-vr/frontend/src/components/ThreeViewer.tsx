@@ -23,7 +23,7 @@ import { recoverySpot } from '../lib/lunaFollow'
 import type { PetPresence } from '../lib/pets'
 import { PLAYER_RADIUS, resolveCollisions, type WallCollider } from '../lib/collision'
 import { detectPortalCrossing, type Portal, type SpatialRoom } from '../lib/portal'
-import { createRealism } from '../lib/realism'
+import { createRealism, type Realism } from '../lib/realism'
 import {
   DEFAULT_XR_COMFORT, recentreRig, teleportArc, vignetteStrength, xrFoveation, xrFramebufferScale,
   type LocomotionStyle, type XrComfortSettings,

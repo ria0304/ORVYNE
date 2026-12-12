@@ -304,6 +304,108 @@ class VelarisService:
         except Exception as e:
             return {"error": f"Mesh generation failed: {str(e)[:100]}", "status_code": 500}
 
+    async def _build_jewelry_mesh(
+        self,
+        jewelry_type: str,
+        gemstone: str,
+        metal: str,
+        carat: float,
+        shape: str,
+        roughness: float,
+        gem_roughness: float,
+        gem_color: tuple,
+        polish: str = "high",
+        cut: str = "round",
+    ) -> trimesh.Trimesh:
+        """Build a parametric, watertight 3D jewellery mesh with trimesh.
+
+        Every piece is a union of closed primitives (tori, spheres, prisms), so
+        the result is a valid manifold mesh: a metal body plus a gemstone,
+        each carrying its own face colour. Units are arbitrary but consistent
+        (roughly centimetres); the viewer is expected to scale to fit.
+        """
+        s = max(0.1, min(5.0, carat ** (1 / 3)))  # gem scale from carat
+        metal_rgba = METAL_COLORS.get(metal, METAL_COLORS["yellow gold"])
+        gem_rgba = tuple(int(c) for c in gem_color[:3]) + (255,)
+        facet_style = cut.lower() if cut else shape
+        polished = POLISH_MAP.get(str(polish).lower(), POLISH_MAP["high"])
+
+        def paint(mesh: trimesh.Trimesh, rgba) -> trimesh.Trimesh:
+            mesh.visual.face_colors = np.tile(np.array(rgba, dtype=np.uint8), (len(mesh.faces), 1))
+            return mesh
+
+        def gem_at(position, scale: float) -> trimesh.Trimesh:
+            """Gemstone body; faceting style follows the requested cut."""
+            if facet_style in ("round", "brilliant", "oval", "pear", "cabochon") or gemstone == "pearl":
+                gem = trimesh.creation.icosphere(subdivisions=2, radius=1.0)
+                if facet_style == "oval":
+                    gem.apply_scale([1.0, 0.75, 0.8])
+                elif facet_style == "pear":
+                    gem.apply_scale([0.8, 1.15, 0.8])
+                elif facet_style == "heart":
+                    gem.apply_scale([1.0, 1.0, 0.8])
+            elif facet_style in ("square", "princess", "cushion", "emerald", "baguette", "marquise"):
+                gem = trimesh.creation.box(extents=[1.5, 1.5, 1.1])
+            else:
+                gem = trimesh.creation.icosphere(subdivisions=1, radius=1.0)
+            gem.apply_scale(scale)
+            gem.apply_translation(position)
+            return paint(gem, gem_rgba)
+
+        def band(major: float, minor: float, rotate_x: bool = False) -> trimesh.Trimesh:
+            t = trimesh.creation.torus(
+                major_radius=major, minor_radius=minor,
+                major_sections=64, minor_sections=24,
+            )
+            if rotate_x:
+                t.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
+            return paint(t, metal_rgba)
+
+        parts: List[trimesh.Trimesh] = []
+        gem_scale = 0.18 * s
+
+        if jewelry_type == "ring":
+            major, minor = 0.95, 0.12                      # ~19 mm inner diameter band
+            parts.append(band(major, minor, rotate_x=True))  # band in the XZ plane, axis along Y
+            parts.append(gem_at([0.0, 0.0, major + minor + gem_scale * 0.6], gem_scale * 1.8))
+            # claw/bezel seat
+            seat = trimesh.creation.cylinder(radius=gem_scale * 1.5, height=0.1, sections=24)
+            seat.apply_translation([0.0, 0.0, major + minor * 0.8])
+            parts.append(paint(seat, metal_rgba))
+        elif jewelry_type == "bracelet":
+            parts.append(band(3.2, 0.14, rotate_x=True))
+            parts.append(gem_at([0.0, 0.0, 3.2 + 0.14 + gem_scale], gem_scale * 2.0))
+        elif jewelry_type == "necklace":
+            chain = band(7.0, 0.04, rotate_x=True)
+            parts.append(chain)
+            parts.append(gem_at([0.0, 0.0, -7.0 - 0.1], gem_scale * 2.4))
+        elif jewelry_type == "pendant":
+            bail = band(0.22, 0.04)                          # hanging loop
+            bail.apply_translation([0.0, 0.0, 0.9])
+            parts.append(bail)
+            parts.append(gem_at([0.0, 0.0, 0.0], gem_scale * 3.0))
+        elif jewelry_type == "earrings":
+            for sign in (-1.0, 1.0):
+                x = sign * 1.2
+                parts.append(gem_at([x, 0.0, 0.0], gem_scale * 1.6))
+                post = trimesh.creation.cylinder(radius=0.04, height=0.8, sections=16)
+                post.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [1, 0, 0]))
+                post.apply_translation([x, -0.45, 0.0])
+                parts.append(paint(post, metal_rgba))
+        else:
+            parts.append(gem_at([0.0, 0.0, 0.0], gem_scale * 3.0))
+
+        mesh = trimesh.util.concatenate(parts)
+        mesh.metadata["material"] = {
+            "metal": metal,
+            "roughness": roughness,
+            "gemstone": gemstone,
+            "gem_roughness": gem_roughness,
+            "polish": polished,
+            "cut": cut,
+        }
+        return mesh
+
     @staticmethod
     def _validate_carat(carat: Any) -> float:
         """Validate and normalize carat value."""

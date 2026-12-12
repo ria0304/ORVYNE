@@ -2911,8 +2911,17 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
     const shopHit = nearestShopfront(position, mallShops, 5.2)
     if (shopHit) {
-      playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
-      toast(`Step inside ${shopHit.shop.label} to browse`)
+      const store = MALL_STORES.find(s => s.id === shopHit.shop.id)
+      if (store && store.kind === 'station' && store.station) {
+        recordJourney({ type: 'station-opened', station: store.station })
+        hud.openStation(store.station)
+        playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
+        toast(`Entered ${store.label}`)
+      } else {
+        setActiveShopProductId(null)
+        setActiveShopId(shopHit.shop.id)
+        playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
+      }
       return
     }
     const venueHit = nearestVenue(position, districtVenues, 5.2)

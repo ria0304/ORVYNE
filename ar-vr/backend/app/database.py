@@ -1758,6 +1758,7 @@ class WorldActivityCompletions(Base):
     user_id = Column(String(64), nullable=False, index=True)
     destination_id = Column(String(80), nullable=False, index=True)
     activity_id = Column(String(120), nullable=False)
+    shared_with = Column(Integer, nullable=False, default=0)
     completed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     __table_args__ = (
@@ -1824,6 +1825,9 @@ _ADDITIVE_COLUMNS = {
     },
     "creations": {
         "venue_id": "VARCHAR(80)",
+    },
+    "world_activity_completions": {
+        "shared_with": "INTEGER DEFAULT 0 NOT NULL",
     },
 }
 

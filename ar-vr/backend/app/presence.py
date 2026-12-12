@@ -150,6 +150,13 @@ def sanitize_scope(raw: Any) -> Optional[str]:
         host = scope[5:].strip()
         if host and len(host) <= 64 and all(ch.isalnum() or ch in "-_" for ch in host):
             return f"home:{host}"
+    # Public destination venues are shared by catalogue id, so visitors to the
+    # same venue see one another. The id is constrained to the destination
+    # catalogue format; nothing private is ever part of the scope.
+    if scope.startswith("venue:"):
+        venue = scope[6:].strip()
+        if venue and len(venue) <= 64 and all(ch.isalnum() or ch in "-_" for ch in venue):
+            return f"venue:{venue}"
     return None
 
 

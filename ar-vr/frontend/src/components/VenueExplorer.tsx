@@ -39,6 +39,9 @@ import {
   type DestinationActivity,
 } from '../lib/destinationActivities'
 import { createWorldGateway } from '../world/worldGateway'
+import { usePresence } from '../hooks/usePresence'
+import type { PlayerState } from '../lib/player'
+import type { PresenceAvatar, PresencePlayer } from '../lib/presence'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -55,6 +58,10 @@ export interface VenueExplorerProps {
   layoutLabel?: string
   /** Cosmetic Luna identity; when omitted the venue loads it from the gateway. */
   lunaAppearance?: LunaAppearance
+  /** The signed-in visitor's display name, shared with people in the venue. */
+  displayName?: string
+  /** Palette published to other visitors so they render this avatar. */
+  presenceAvatar?: PresenceAvatar
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -83,7 +90,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const onExitRef = useRef(onExit)
@@ -100,6 +107,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const [travelCategory, setTravelCategory] = useState<DestinationCategory | 'all'>('all')
   const [travelQuery, setTravelQuery] = useState('')
   const [activitiesOpen, setActivitiesOpen] = useState(false)
+  const [travelTarget, setTravelTarget] = useState<string | null>(null)
   const [completions, setCompletions] = useState<Record<string, string[]>>(() => loadCompletions())
   const [activeActivity, setActiveActivity] = useState<ActivityState | null>(null)
   const activities = activitiesForDestination(destinationId)
@@ -114,6 +122,25 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const timingMarkerRef = useRef<HTMLDivElement | null>(null)
   const activitiesByIdRef = useRef(new Map(activities.map(activity => [activity.id, activity])))
   activitiesByIdRef.current = new Map(activities.map(activity => [activity.id, activity]))
+
+  const playerStateRef = useRef<PlayerState>({
+    position: new THREE.Vector3(),
+    velocityY: 0,
+    onGround: true,
+    yaw: 0,
+    pitch: 0,
+    crouching: false,
+    sprinting: false,
+  })
+  const presence = usePresence({
+    playerRef: playerStateRef,
+    avatar: presenceAvatar ?? { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe },
+    displayName,
+    roomId: destinationId,
+    scope: `venue:${destinationId}`,
+  })
+  const remotePlayersRef = useRef<PresencePlayer[]>(presence.players)
+  remotePlayersRef.current = presence.players
 
   const markComplete = (activity: DestinationActivity) => {
     setCompletions(prev => {
@@ -258,6 +285,9 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       return { avatar, route, target: 1, speed: seed.speed, pause: 0 }
     })
 
+    // Other visitors in the same venue, reconciled from the presence socket.
+    const remoteAvatars = new Map<string, { avatar: ReturnType<typeof createAvatar>; target: THREE.Vector3 }>()
+
     const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
     let yaw = 0
     let pitch = 0
@@ -364,7 +394,13 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const nearestActivity = { current: null as { activity: DestinationActivity } | null }
     const finishActivityRun = (activity: DestinationActivity) => {
       markComplete(activity)
-      setMessage(`Activity complete: ${activity.label} (+${activity.xp} XP)`)
+      const here = playerStateRef.current.position
+      const neighbours = remotePlayersRef.current.filter(visitor =>
+        Math.hypot(visitor.position.x - here.x, visitor.position.z - here.z) <= 6,
+      ).length
+      setMessage(neighbours > 0
+        ? `Activity complete: ${activity.label} · shared with ${neighbours} neighbour${neighbours === 1 ? '' : 's'} (+${activity.xp} XP)`
+        : `Activity complete: ${activity.label} (+${activity.xp} XP)`)
     }
     const performActivity = () => {
       const state = activityStateRef.current
@@ -557,6 +593,41 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         }
       }
 
+      playerStateRef.current.position.copy(player)
+      playerStateRef.current.yaw = yaw
+      playerStateRef.current.pitch = pitch
+      playerStateRef.current.sprinting = keys.sprint
+
+      const remote = remotePlayersRef.current
+      const seenRemote = new Set<string>()
+      for (const visitor of remote) {
+        seenRemote.add(visitor.userId)
+        let entry = remoteAvatars.get(visitor.userId)
+        if (!entry) {
+          const avatar = createAvatar({
+            type: visitor.avatar.type,
+            primary: visitor.avatar.primary,
+            secondary: visitor.avatar.secondary,
+          })
+          avatar.mesh.name = `venue-visitor-${visitor.userId}`
+          avatar.mesh.position.set(visitor.position.x, 0, visitor.position.z)
+          scene.add(avatar.mesh)
+          entry = { avatar, target: new THREE.Vector3() }
+          remoteAvatars.set(visitor.userId, entry)
+        }
+        entry.target.set(visitor.position.x, 0, visitor.position.z)
+        const gap = entry.avatar.mesh.position.distanceTo(entry.target)
+        entry.avatar.mesh.position.lerp(entry.target, Math.min(1, dt * 8))
+        entry.avatar.mesh.rotation.y = visitor.yaw
+        entry.avatar.animate(dt, { moving: gap > 0.05, speed: 1 })
+      }
+      for (const [userId, entry] of remoteAvatars) {
+        if (seenRemote.has(userId)) continue
+        scene.remove(entry.avatar.mesh)
+        entry.avatar.dispose()
+        remoteAvatars.delete(userId)
+      }
+
       camera.position.set(player.x, 1.6, player.z)
       camera.rotation.order = 'YXZ'
       camera.rotation.y = yaw
@@ -669,6 +740,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           materials.forEach(material => material?.dispose())
         })
       }
+      for (const entry of remoteAvatars.values()) {
+        scene.remove(entry.avatar.mesh)
+        entry.avatar.dispose()
+      }
+      remoteAvatars.clear()
       venue.dispose()
       renderer.dispose()
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
@@ -731,6 +807,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         <div>
           <p className="ory-eyebrow">Destination venue</p>
           <h2>{blueprint.name}</h2>
+          <p className="ory-eyebrow" role="status" aria-label="Venue presence">
+            {presence.connected
+              ? `${presence.players.length + 1} visitor${presence.players.length === 0 ? '' : 's'} here`
+              : 'Local visit'}
+          </p>
         </div>
         <div className="ory-studio-row">
           {onTravel && (
@@ -812,6 +893,9 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
             })}
           </ul>
           <p className="ory-eyebrow">Walk to a glowing station and press E to take part.</p>
+          {presence.players.length > 0 && (
+            <p className="ory-eyebrow">Sharing this venue with {presence.players.map(player => player.displayName).join(', ')}</p>
+          )}
         </section>
       )}
       <p className="ory-venue-description">{blueprint.description}</p>

@@ -116,6 +116,8 @@ def test_presence_requires_an_allowed_public_scope(client):
 
 def test_sanitize_scope_only_allows_public_spaces():
     assert presence.sanitize_scope("mall") == "mall"
+    assert presence.sanitize_scope("venue:orvyne-beach") == "venue:orvyne-beach"
+    assert presence.sanitize_scope("venue:bad id!") is None
     assert presence.sanitize_scope("private-home") is None
     assert presence.sanitize_scope("") is None
     assert presence.sanitize_scope(None) is None

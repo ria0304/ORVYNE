@@ -9,6 +9,7 @@ import {
 import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
 import { createStudioVisits } from '../world/studioVisits'
 import { VenueExplorer } from '../components/VenueExplorer'
+import type { AvatarProps } from '../components/AvatarCustomisation'
 import { getVenueBlueprint, type CustomVenueObject } from '../lib/venues3d'
 import {
   DESTINATIONS, DESTINATION_CATEGORIES, discoveryProgress, suggestDestinations,
@@ -37,7 +38,7 @@ const TABS: Array<{ id: Tab; label: string; icon: string }> = [
 const CREATION_KINDS = ['environment', 'building', 'object', 'home-design', 'fashion-collection', 'jewellery', 'artwork', 'photography', 'experience']
 const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewellery', 'furniture', 'decorations', 'public-environments', 'event-experiences', 'photography', 'artwork', 'accessories']
 
-export function StudioPage({ toast }: { toast: (message: string) => void }) {
+export function StudioPage({ toast, avatarProps, displayName }: { toast: (message: string) => void; avatarProps?: AvatarProps; displayName?: string }) {
   const [tab, setTab] = useState<Tab>('explore')
   const [studioVisits] = useState(() => createStudioVisits())
   useEffect(() => () => { void studioVisits.leave() }, [studioVisits])
@@ -755,6 +756,10 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
           onEdit={venueLayout?.role === 'viewer' ? undefined : () => void editVenue()}
           onTravel={(destinationId, category) => void enterVenue(destinationId, category)}
           onExit={() => { void studioVisits.leave(); setVenueId(null) }}
+          displayName={displayName}
+          presenceAvatar={avatarProps
+            ? { type: avatarProps.type, primary: avatarProps.primary, secondary: avatarProps.secondary }
+            : undefined}
         />
       )}
     </div>

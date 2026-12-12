@@ -45,6 +45,7 @@ export interface WorldGateway extends WorldServicePort {
 export interface WorldActivityCompletion {
   destination_id: string
   activity_id: string
+  shared_with?: number
   completed_at: string | null
 }
 

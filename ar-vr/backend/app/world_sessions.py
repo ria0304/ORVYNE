@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database, progression_service
+from . import database, presence, progression_service
 from .auth import get_current_user
 from .rate_limiter import limiter
 
@@ -257,8 +257,23 @@ def _activity_payload(row: database.WorldActivityCompletions) -> Dict[str, Any]:
     return {
         "destination_id": row.destination_id,
         "activity_id": row.activity_id,
+        "shared_with": int(row.shared_with or 0),
         "completed_at": row.completed_at.isoformat() if row.completed_at else None,
     }
+
+
+def _shared_neighbours(destination_id: str, user_id: str) -> int:
+    """Count other players currently sharing the same venue scope.
+
+    Presence is process-local by design; when the gateway is distributed the
+    count is a best-effort local view rather than a guarantee. It is cosmetic
+    metadata, never used to award extra progression.
+    """
+    try:
+        players = presence.get_presence_hub().snapshot(f"venue:{destination_id}")
+    except Exception:
+        return 0
+    return sum(1 for player in players if player.get("user_id") != user_id)
 
 
 def complete_activity(db: Session, user_id: str, destination_id: str, activity_id: str) -> Dict[str, Any]:
@@ -276,6 +291,7 @@ def complete_activity(db: Session, user_id: str, destination_id: str, activity_i
         return {"activity": _activity_payload(existing), "newly_completed": False}
     row = database.WorldActivityCompletions(
         user_id=user_id, destination_id=destination, activity_id=activity,
+        shared_with=_shared_neighbours(destination, user_id),
     )
     db.add(row)
     try:
@@ -289,7 +305,7 @@ def complete_activity(db: Session, user_id: str, destination_id: str, activity_i
             .first()
         )
         return {"activity": _activity_payload(existing), "newly_completed": False} if existing else {
-            "activity": {"destination_id": destination, "activity_id": activity, "completed_at": None},
+            "activity": {"destination_id": destination, "activity_id": activity, "shared_with": 0, "completed_at": None},
             "newly_completed": False,
         }
     progression_service.emit_world_event(

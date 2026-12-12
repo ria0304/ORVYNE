@@ -274,7 +274,7 @@ function Shell() {
                 />
               }
             />
-            <Route path="/studio" element={<StudioPage toast={toast} />} />
+            <Route path="/studio" element={<StudioPage toast={toast} avatarProps={avatarProps} displayName={user?.full_name} />} />
             <Route path="/wardrobe" element={<WyaPage toast={toast} />} />
             <Route
               path="/tryon"

@@ -119,6 +119,7 @@ def test_completing_an_activity_is_idempotent(isolated_client):
     assert first.status_code == 200, first.text
     assert first.json()["newly_completed"] is True
     assert first.json()["activity"]["destination_id"] == "orvyne-beach"
+    assert first.json()["activity"]["shared_with"] == 0
 
     again = isolated_client.post(
         "/api/world/activities/complete",

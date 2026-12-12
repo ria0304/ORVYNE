@@ -142,6 +142,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [travelOpen])
 
+  // Keep the countdown readable without re-rendering the whole venue each frame.
+  useEffect(() => {
+    if (activeActivity?.status !== 'active' || activeActivity.deadline === null) return
+    const id = window.setInterval(() => {
+      setActiveActivity(prev => (prev && prev.status === 'active' ? { ...prev } : prev))
+    }, 500)
+    return () => window.clearInterval(id)
+  }, [activeActivity?.activityId, activeActivity?.status, activeActivity?.deadline])
+
   useEffect(() => {
     if (!blueprint || !mountRef.current) return
     const mount = mountRef.current
@@ -725,8 +734,13 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         </div>
         <div className="ory-studio-row">
           {onTravel && (
-            <button type="button" className="ory-btn ory-btn--ghost" aria-expanded={travelOpen} onClick={() => setTravelOpen(value => !value)}>
+            <button type="button" className="ory-btn ory-btn--ghost" aria-expanded={travelOpen} onClick={() => { setActivitiesOpen(false); setTravelOpen(value => !value) }}>
               {travelOpen ? 'Close travel' : 'Travel'}
+            </button>
+          )}
+          {activities.length > 0 && (
+            <button type="button" className="ory-btn ory-btn--ghost" aria-expanded={activitiesOpen} onClick={() => { setTravelOpen(false); setActivitiesOpen(value => !value) }}>
+              Activities {activityProgress.completed}/{activityProgress.total}
             </button>
           )}
           <button type="button" className="ory-btn ory-btn--ghost" aria-pressed={ambient} onClick={() => setAmbient(value => !value)}>
@@ -768,12 +782,83 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           {travelDestinations.length === 0 && <p className="ory-eyebrow">No other destinations in this category.</p>}
         </section>
       )}
+      {activitiesOpen && (
+        <section className="ory-venue-travel ory-venue-activities" aria-label="Destination activities">
+          <div className="ory-studio-row">
+            <strong>{blueprint.name} activities</strong>
+            <span className="ory-eyebrow">{activityProgress.completed}/{activityProgress.total} complete</span>
+          </div>
+          <ul className="ory-studio-list">
+            {activities.map(activity => {
+              const done = isActivityComplete(completions, destinationId, activity.id)
+              const running = activeActivity?.activityId === activity.id && activeActivity.status === 'active'
+              return (
+                <li key={activity.id}>
+                  <div>
+                    <strong>{activity.label}</strong>
+                    <p className="ory-studio-muted">{ACTIVITY_MECHANICS[activity.mechanic].label} · {activity.goal} steps · {activity.xp} XP</p>
+                    <p className="ory-studio-muted">{activity.description}</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="ory-btn ory-btn--ghost"
+                    disabled={done || running}
+                    onClick={() => startActivity(activity)}
+                  >
+                    {done ? 'Completed' : running ? 'In progress' : 'Start'}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="ory-eyebrow">Walk to a glowing station and press E to take part.</p>
+        </section>
+      )}
       <p className="ory-venue-description">{blueprint.description}</p>
       {layoutLabel && <p className="ory-eyebrow" role="status" aria-label="Venue layout">{layoutLabel}</p>}
       {!ready && <p className="ory-eyebrow">Building the venue…</p>}
       <div className="ory-venue-hud" role="status" aria-label="Venue performance">{stats}</div>
       {prompt && <div className="ory-venue-prompt" role="status" aria-label="Interaction prompt">{prompt}</div>}
       {message && <div className="ory-venue-message" role="status" aria-label="Venue message">{message}</div>}
+      {activeActivity?.status === 'active' && (() => {
+        const activity = activities.find(entry => entry.id === activeActivity.activityId)
+        if (!activity) return null
+        const secondsLeft = remainingSeconds(activeActivity, performance.now())
+        return (
+          <section className="ory-venue-activity" role="status" aria-label="Active activity">
+            <div className="ory-studio-row">
+              <strong>{activity.label}</strong>
+              <span className="ory-eyebrow">{ACTIVITY_MECHANICS[activity.mechanic].label} · {activity.xp} XP</span>
+            </div>
+            <div className="ory-venue-activity-bar" aria-label="Activity progress">
+              <span style={{ width: `${activityPercent(activeActivity)}%` }} />
+            </div>
+            <p>{activeActivity.message}</p>
+            {secondsLeft !== null && <p className="ory-eyebrow">Time left: {Math.ceil(secondsLeft)}s</p>}
+            {activity.mechanic === 'skill' && (
+              <div className="ory-venue-timing" aria-label="Timing bar">
+                <span className="ory-venue-timing-zone" />
+                <div ref={timingMarkerRef} className="ory-venue-timing-marker" />
+              </div>
+            )}
+            <div className="ory-studio-row">
+              <button type="button" className="ory-btn" onClick={() => activityActionRef.current?.()}>Act</button>
+              <button
+                type="button"
+                className="ory-btn ory-btn--ghost"
+                onClick={() => {
+                  const next = cancelActivity(activeActivity)
+                  activityStateRef.current = next
+                  setActiveActivity(next)
+                  setMessage(next.message)
+                }}
+              >
+                Leave activity
+              </button>
+            </div>
+          </section>
+        )
+      })()}
       <div className="ory-venue-controls" aria-label="Touch controls">
         <button type="button" aria-label="Move forward" {...hold('forward')}>▲</button>
         <button type="button" aria-label="Move backward" {...hold('backward')}>▼</button>

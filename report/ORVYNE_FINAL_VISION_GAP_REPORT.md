@@ -4,9 +4,9 @@
 **Method**: original-vision weighted scoring. Each category is rated from verified behaviour (tests, browser runs, measurements), not from code volume, route count or feature claims.
 **Overall status**: PARTIAL
 
-> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 541 passed/76 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed).
+> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 542 passed/76 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed).
 >
-> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, chat/emote, run shared activities, and ambient NPCs answer a short scripted line on E. A three-client venue baseline records ~54-60 fps with roughly 400-435 draw calls. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. Controller UI navigation/remapping and cloth self-collision were added in the same pass. Only CatVTON remains externally blocked; Redis, live Luna, trained VELARIS classifiers and photoreal reconstruction are optional upgrades over operational local paths. The weighted score below is retained as the 2026-12-12 baseline for comparability.
+> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, chat/emote, run shared activities, and ambient NPCs answer a short scripted line on E. A three-client venue baseline records ~54-60 fps with roughly 400-435 draw calls. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. Controller UI navigation/remapping, cloth self-collision and physical in-world service doors for WYA, TryOn, VELARIS and Luna were added in the same pass. Only CatVTON remains externally blocked; Redis, live Luna, trained VELARIS classifiers and photoreal reconstruction are optional upgrades over operational local paths. The weighted score below is retained as the 2026-12-12 baseline for comparability.
 
 ## Weighted score
 
@@ -15,10 +15,10 @@
 | Persistent world and neighbourhood | 15% | 82% | 12.30 | PARTIAL | walkable home, mall, district, 24 venues, persistent DB state, in-venue travel, venue-scoped visitors/NPC dialogue; world not one seamless physical map |
 | BATISSE and home building | 10% | 90% | 9.00 | PARTIAL | floor plan → 3D home browser journey, furniture placement/persistence, GLB export; live service quality varies |
 | Avatar identity and reconstruction | 10% | 50% | 5.00 | PARTIAL | persistent parametric/photo-derived identity, outfits, rig; photoreal reconstruction is an optional model upgrade, not a product blocker |
-| Luna companion | 10% | 72% | 7.20 | PARTIAL | identity, follow, recovery, commands, reminders, remote presence, venue presence and remote Luna rendering; live provider is an optional upgrade over explicit mock mode |
-| WYA wardrobe | 8% | 80% | 6.40 | PARTIAL | full browser station journey 3/3 after fix; live WYA service not exercised here |
-| TryOn | 8% | 60% | 4.80 | PARTIAL | image fitting + parametric 3D preview + cloth relaxation (bending, collision, wind, self-collision); CatVTON photoreal path remains blocked |
-| VELARIS | 7% | 60% | 4.20 | PARTIAL | design, materials, gemstones, 3D GLB visualisation and deterministic classification; trained classifiers are an optional upgrade |
+| Luna companion | 10% | 72% | 7.20 | PARTIAL | identity, follow, recovery, commands, reminders, remote/venue presence, remote rendering and a physical Luna lounge; live provider is optional |
+| WYA wardrobe | 8% | 80% | 6.40 | PARTIAL | full browser station journey 3/3 after fix; physical WYA wardrobe door in the Luxury Shopping Avenue |
+| TryOn | 8% | 60% | 4.80 | PARTIAL | image fitting + parametric 3D preview + cloth relaxation (bending, collision, wind, self-collision); physical fitting-room door; CatVTON remains blocked |
+| VELARIS | 7% | 60% | 4.20 | PARTIAL | design, materials, gemstones, 3D GLB visualisation and deterministic classification; physical atelier door; trained classifiers are an optional upgrade |
 | Destinations and exploration | 10% | 90% | 9.00 | PARTIAL | all 24 entered in a real browser with unique ids, fps, Luna, clean exit; venue NPC dialogue, presence and shared activities verified |
 | Multiplayer and shared world | 10% | 75% | 7.50 | PARTIAL | cross-process presence, venue avatars/Luna/pets, venue chat/emotes/activities, conflict-safe 5 s shared editing; no cursor co-editing or horizontal scaling |
 | Marketplace, economy and inventory | 5% | 75% | 3.75 | PARTIAL | wallet/ledger, marketplace, inventory suites pass; browser coverage limited |
@@ -53,6 +53,7 @@ The earlier number used a 23-capability matrix with different rows and weights (
 | Conflict-safe shared editing in the Studio | two-editor Playwright: auto-adopt clean, preserve dirty work |
 | Three-client venue render baseline | 1 Playwright test; ~54-60 fps, ~403-435 draws, ~32-33 MB heap per client |
 | Controller UI navigation with remappable buttons | gamepad UI unit tests + typecheck pass |
+| Physical in-world service doors for WYA/TryOn/VELARIS/Luna | blueprint test + Playwright overlay open/close pass |
 
 ## Remaining blockers
 
@@ -62,10 +63,10 @@ Optional external upgrades (not blockers): trained VELARIS classifiers, photorea
 
 ## Remaining work (unblocked)
 
-1. Whole-world multiplayer performance harness (a three-client venue baseline exists; the full world is not measured).
-2. Feed avatar motion into the cloth solver while keeping the new self-collision pass stable.
-3. Cursor-level co-editing/presence on the editor canvas (the current sync is version polling, not shared cursors).
-4. One seamless physical city map linking all venues (travel is currently a menu plus venue-local walking).
+1. Seamless street/neighbourhood network linking venues and the home (service access is now in-world, but travel between venues still uses the Travel panel).
+2. Whole-world multiplayer performance harness (a three-client venue baseline exists; the full world is not measured).
+3. Feed avatar motion into the cloth solver while keeping the new self-collision pass stable.
+4. Cursor-level co-editing/presence on the editor canvas (the current sync is version polling, not shared cursors).
 
 ## Machine-readable summary
 

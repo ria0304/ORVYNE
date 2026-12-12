@@ -5,7 +5,7 @@
 
 ## A. Implementation summary
 
-This session closed six concrete gaps and verified them:
+This session closed seven concrete gaps and verified them:
 
 1. **All 24 destinations are now real 3D venues.**
    - `ar-vr/frontend/src/lib/venues3d.ts`: 16 new venue blueprints (residences, apartments, waterfront, mountain cabin, countryside villa, technology centre, food market, beach, island, theme park, sports hall, art gallery, historical quarter, concert hall, theatre, festival ground), 10 new procedural assets (boat, fireplace, terminal, market stall, beach umbrella, carousel horse, gym rack, grand piano, theatre stage, festival lantern) and their collision radii.
@@ -21,7 +21,9 @@ This session closed six concrete gaps and verified them:
    - `clothSimulation.ts`: bending constraints derived from shared triangle edges, wind/body-inertia acceleration, low/balanced/high quality presets, deterministic spatial-hash self-collision, with tests; `garmentFit.ts` uses the stiffer balanced drape with self-collision enabled.
 5. **Controller UI navigation and remapping.**
    - `gamepadUi.ts`, `useGamepadUiNavigation.ts` and `ControllerSettings.tsx`: D-pad/left-stick focus navigation, A activation, B focus exit, persisted per-action button remapping and reset, with unit tests.
-6. **Optional transports/upgrades are no longer treated as blockers.**
+6. **Physical in-world service access.**
+   - The Luxury Shopping Avenue, Jewellery District and Wellness Centre now contain WYA, TryOn, VELARIS and Luna service doors. Opening one renders the real service over the still-mounted venue and returns to the same world context.
+7. **Optional transports/upgrades are no longer treated as blockers.**
    - Redis, live Luna/VELARIS providers, trained VELARIS classifiers and photoreal reconstruction have operational local/deterministic paths; only CatVTON is blocked.
 
 ## B. Eight-gap status matrix
@@ -44,11 +46,12 @@ Statuses use only: COMPLETE, PARTIALLY COMPLETE, BLOCKED, NOT IMPLEMENTED, TEST 
 | Check | Result |
 |---|---|
 | Gateway pytest, full suite | **571 passed, 9 skipped, 0 failed** |
-| Frontend Vitest | **541 passed in 76 files** |
+| Frontend Vitest | **542 passed in 76 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 | Playwright `venue-studio.spec.ts` | **2 passed** (4.7 s + 121 ms) |
 | Playwright `venue-performance.spec.ts` | **1 passed**: venue open 1240 ms, 60 fps, avg 16.67 ms, p95 17.1 ms, 128 draws, heap 36 MB; editor 60 fps, 149 draws, heap 42 MB |
+| Playwright `world-services.spec.ts` | **1 passed**: WYA and TryOn open over the world and return to context |
 | Multi-process presence | covered by `test_presence_multiprocess.py` inside the full suite (two real gateway processes) |
 | Hardware controller | not performed (no device); pure input/gamepad-UI tests pass |
 
@@ -72,9 +75,9 @@ Notes:
 ## E. Remaining work
 
 1. Repeated enter/leave memory profiling and a whole-world multiplayer load budget.
-2. Feed live avatar motion into the self-colliding cloth solver.
-3. Cursor-level co-editing and an active-editor presence list (current sync is 5 s polling).
-4. One seamless physical city map rather than entering each venue from the catalogue/travel menu.
+2. Build a seamless street/neighbourhood network; in-world service access is done, but venue-to-venue travel still uses the Travel panel.
+3. Feed live avatar motion into the self-colliding cloth solver.
+4. Cursor-level co-editing and an active-editor presence list (current sync is 5 s polling).
 5. Optionally verify Redis against a broker and run real inference for optional model upgrades once resources exist.
 
 ## F. Next recommended action

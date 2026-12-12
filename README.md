@@ -336,7 +336,7 @@ Latest verified local run (2026-12-12):
 | Check | Result |
 |---|---|
 | Gateway pytest | **571 passed, 9 skipped** |
-| Frontend Vitest | **541 passed in 76 files** |
+| Frontend Vitest | **542 passed in 76 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
@@ -412,7 +412,7 @@ Planned CD work:
 - **Live downstream dependencies.** WYA/TryOn/VELARIS features require those services to be running and configured; health may report `degraded` when optional services are down.
 - **Stubbed vs live verification.** Browser/gateway tests cover integration behavior with stubs/mocks in many cases; live generation quality is not guaranteed by those tests.
 - **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; live model quality is unverified.
-- **World scope.** All 24 catalogue destinations have explorable 3D interiors, including venue-scoped presence, remote avatars with shared Luna companions and pets, ambient NPC dialogue, and in-venue travel. The wider city/mall/street is still expanding as one seamless physical map.
+- **World scope.** All 24 catalogue destinations have explorable 3D interiors, including venue-scoped presence, remote avatars with shared Luna companions and pets, ambient NPC dialogue, and in-venue travel. WYA, TryOn, VELARIS and Luna also open through physical service doors inside venues, with the world retained underneath. The wider city/mall/street is still expanding as one seamless physical map.
 - **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction is an optional upgrade over the operational avatar.
 - **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, venue-scoped chat/activities, remote avatars/companions/pets inside venues, and conflict-safe near-real-time shared editing work. Cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
 - **External model features.** CatVTON photoreal try-on is the only blocked path (weights/dependencies/GPU). VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades over operational local paths.

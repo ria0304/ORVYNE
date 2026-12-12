@@ -28,7 +28,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | Check | Result |
 |---|---|
 | Gateway pytest, full suite | **571 passed, 9 skipped** (99.3 s) |
-| Frontend Vitest | **541 passed in 76 files** |
+| Frontend Vitest | **542 passed in 76 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright - wardrobe hangers, venue coverage, venue studio | **9 passed, 5 skipped** |
@@ -36,6 +36,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | Playwright - venue-scoped presence and remote companions | **1 passed** |
 | Playwright - two-editor studio sync and conflict preservation | **1 passed** |
 | Playwright - three-visitor venue render baseline | **1 passed** (~54-60 fps; ~403-435 draws; ~32-33 MB heap per client) |
+| Playwright - in-world service doors | **1 passed** (WYA and TryOn open over the world and return without losing context) |
 
 ### What changed on 2026-12-12
 
@@ -50,6 +51,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - **Shared editing sync**: the Studio polls the creation being edited. A clean editor adopts a newer version automatically; an editor with unsaved work keeps it and shows a "newer shared version" notice with an explicit, lossy-by-choice reload. A two-editor Playwright test proves both paths and that a collaborator's save never silently discards local edits.
 - **Controller UI navigation**: non-world routes now support D-pad/left-stick focus movement, A activation and B focus exit, with a persisted remapping dialog in the account cluster (`gamepadUi.ts`, `useGamepadUiNavigation.ts`, `ControllerSettings.tsx`).
 - **Cloth self-collision**: the position-based cloth solver now has a deterministic spatial-hash pass that separates non-adjacent vertices while excluding structural/bending neighbours; the torso drape enables it. Unit tests cover separation, neighbour exclusion and determinism (`clothSimulation.ts`, `clothSimulation.test.ts`, `garmentFit.ts`).
+- **In-world services**: the Luxury Shopping Avenue, Jewellery District and Wellness Centre now contain physical service doors for WYA, TryOn, VELARIS and Luna. Interacting opens the real service in a modal over the still-mounted venue, so the avatar, outfit and world context survive; closing returns to the same place. Standalone routes remain available as optional tools (`worldServices.ts`, `WorldServiceOverlay.tsx`, `venues3d.ts`, `VenueExplorer.tsx`).
 
 ### Phase 5 - Looks sync (2026-12-12)
 
@@ -61,6 +63,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 ### Remaining current gaps
 
 - Shared editing is near-real-time (5 s polling) and conflict-safe, but not cursor-level co-editing; movement sync is still venue/mall-scoped rather than one seamless city map.
+- WYA/TryOn/VELARIS/Luna now open through physical venues, but the world is not yet one continuous street network; travel between venues still uses the Travel panel.
 - Whole-world (not venue-only) multi-user performance measurement and live-avatar cloth motion remain unblocked follow-ups.
 - CatVTON photoreal try-on is the only external blocker (weights, model dependencies, GPU).
 - Trained VELARIS classifiers, photoreal avatar reconstruction, live Luna/VELARIS providers and the Redis adapter are optional upgrades; deterministic/local paths and the database outbox are operational and verified.

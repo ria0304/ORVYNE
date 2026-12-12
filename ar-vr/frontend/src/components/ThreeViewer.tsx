@@ -4,7 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { apiBlob } from '../lib/api'
 import { createEnvironment, hourOf, type LunaExpression, type Season, type Weather } from '../lib/environment'
-import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DOCK_POSITION } from '../lib/district'
+import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DOCK_POSITION, venueIsInside } from '../lib/district'
 import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
 import { worldPeriod } from '../lib/worldSimulation'
@@ -130,6 +130,8 @@ export interface ThreeViewerProps {
   onPickMallProduct?: (product: { productId: string; storeId: string } | null) => void
   /** Fires when the walking player enters, leaves or changes floor inside the Orvyne Galleria. */
   onMallPresence?: (presence: { inside: boolean; floor: number }) => void
+  /** Fires when the walking player enters or leaves a street venue's interior. */
+  onVenuePresence?: (venueId: string | null) => void
   /** Persistent residential lot assignment for the signed-in user. */
   homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
   /** User-facing quality/performance/audio settings. */
@@ -356,6 +358,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const mallCarBarrier: WallCollider = { ax: mall.footprint.minX + 17.5, az: mall.footprint.minZ, bx: mall.footprint.maxX - 17.5, bz: mall.footprint.minZ, r: 0.6 }
     vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
     let lastMallPresence = ''
+    let lastVenuePresence: string | null = null
     let lastCruiserStateReport = ''
     let lastCruiserStateAt = 0
     let initialCruiserApplied = false
@@ -1334,6 +1337,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
         if (key !== lastMallPresence) {
           lastMallPresence = key
           live.current.onMallPresence?.({ inside, floor })
+        }
+        const insideVenue = district.venues.find(venue => venueIsInside(venue, player.position))?.id ?? null
+        if (insideVenue !== lastVenuePresence) {
+          lastVenuePresence = insideVenue
+          live.current.onVenuePresence?.(insideVenue)
         }
       }
       if (p.mode === 'walk' && !renderer.xr.isPresenting) {

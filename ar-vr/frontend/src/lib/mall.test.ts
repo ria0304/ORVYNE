@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { createPlayer, emptyInput, stepPlayer, type PlayerOptions } from './player'
 import { resolveCollisions } from './collision'
-import { MALL_DEPTH, MALL_FLOOR_HEIGHT, MALL_STORES, MALL_WIDTH, createMall, mallLocalColliders, mallSurfaceHeight, nearestShopfront, storeSlotKey } from './mall'
+import { MALL_DEPTH, MALL_FLOOR_HEIGHT, MALL_STORES, MALL_WIDTH, createMall, mallLocalColliders, mallSurfaceHeight, nearestShopfront, storeContains, storeSlotKey } from './mall'
 import { nearestVenue } from './district'
 import { planCity } from './city'
 
@@ -153,6 +153,20 @@ describe('mall placement and stations', () => {
     if (ground) expect(ground.shop.floor).toBe(0)
     mall.dispose()
   })
+  it('tells a shop interior from the concourse and other floors', () => {
+    const mall = createMall(plan.mall)
+    const shop = mall.shopfronts.find(item => item.id === 'mall-denim')!
+    const centre = {
+      x: (shop.bounds.minX + shop.bounds.maxX) / 2,
+      z: (shop.bounds.minZ + shop.bounds.maxZ) / 2,
+      y: shop.y,
+    }
+    expect(storeContains(shop, centre)).toBe(true)
+    expect(storeContains(shop, { x: mall.centre.x, z: mall.centre.z, y: shop.y })).toBe(false)
+    expect(storeContains(shop, { ...centre, y: shop.y + FH })).toBe(false)
+    mall.dispose()
+  })
+
   it('labels goods shops with clear commercial purpose', () => {
     const shops = MALL_STORES.filter(s => s.kind === 'shop')
     expect(shops.every(s => s.station === null && s.tagline.length > 8)).toBe(true)

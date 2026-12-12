@@ -102,12 +102,12 @@ import { playChime } from '../lib/audio'
 import { formatCommissionReward, type Commission } from '../lib/commissions'
 import { MallShop } from '../components/MallShop'
 import { MallChat } from '../components/MallChat'
-import { MALL_STORES, nearestShopfront, type MallShopfront } from '../lib/mall'
+import { MALL_STORES, nearestShopfront, storeContains, type MallShopfront } from '../lib/mall'
 import { MALL_PRODUCTS } from '../lib/mallCatalog'
 import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
-import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, type DistrictVenue, type VenueId } from '../lib/district'
+import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, venueIsInside, type DistrictVenue, type VenueId } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
 import type { Notify } from '../hooks/useToast'
 
@@ -1624,10 +1624,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [hud.panel, loadCaptures])
 
   const [streetVisits] = useState(() => createStreetVisits())
+  const [streetVenuePresence, setStreetVenuePresence] = useState<string | null>(null)
   // A street visit lasts as long as its panel is open.
   useEffect(() => {
-    if (hud.activeStation !== 'fitting-room' && hud.activeStation !== 'display case') void streetVisits.leave()
+    if (
+      hud.activeStation !== 'fitting-room'
+      && hud.activeStation !== 'display case'
+      && hud.activeStation !== 'decorative workshop'
+    ) void streetVisits.leave()
   }, [hud.activeStation, streetVisits])
+  // Walking back out of a venue interior ends the visit even if no panel was opened.
+  useEffect(() => {
+    if (streetVenuePresence !== null || hud.activeStation !== null) return
+    const active = streetVisits.runtime.state.destinationId
+    if (active && streetVisits.runtime.registry.has(active)) void streetVisits.leave()
+  }, [streetVenuePresence, hud.activeStation, streetVisits])
   useEffect(() => () => { void streetVisits.leave() }, [streetVisits])
 
   useEffect(() => {
@@ -2874,9 +2885,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       interactWithFurniture(closest.item)
       return
     }
-    const shopHit = nearestShopfront(position, mallShops, 5.2)
-    if (shopHit) {
-      const store = MALL_STORES.find(s => s.id === shopHit.shop.id)
+    const insideShop = mallShops.find(shop => storeContains(shop, position))
+    if (insideShop) {
+      const store = MALL_STORES.find(s => s.id === insideShop.id)
       if (store && store.kind === 'station' && store.station) {
         recordJourney({ type: 'station-opened', station: store.station })
         hud.openStation(store.station)
@@ -2884,23 +2895,38 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         toast(`Entered ${store.label}`)
       } else {
         setActiveShopProductId(null)
-        setActiveShopId(shopHit.shop.id)
+        setActiveShopId(insideShop.id)
         playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
       }
       return
     }
+    const shopHit = nearestShopfront(position, mallShops, 5.2)
+    if (shopHit) {
+      playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
+      toast(`Step inside ${shopHit.shop.label} to browse`)
+      return
+    }
     const venueHit = nearestVenue(position, districtVenues, 5.2)
     if (venueHit) {
-      void api('/api/commissions/venue-visit', {
-        method: 'POST',
-        body: JSON.stringify({ venue_id: venueHit.venue.id }),
-      }).then(() => refreshGamification()).catch(() => undefined)
-      recordJourney({ type: 'venue-visited', venueId: venueHit.venue.id })
+      const streetVenue = venueHit.venue.y === undefined
+      const inside = streetVenue && venueIsInside(venueHit.venue, position)
+      const alreadyVisiting = streetVisits.runtime.state.destinationId === venueHit.venue.id
+      if (!alreadyVisiting) {
+        void api('/api/commissions/venue-visit', {
+          method: 'POST',
+          body: JSON.stringify({ venue_id: venueHit.venue.id }),
+        }).then(() => refreshGamification()).catch(() => undefined)
+        recordJourney({ type: 'venue-visited', venueId: venueHit.venue.id })
+        void streetVisits.enter(venueHit.venue.id).catch(() => undefined)
+      }
+      playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
+      if (streetVenue && !inside) {
+        toast(`Entering ${venueHit.venue.label}`)
+        return
+      }
       if (venueHit.venue.station) {
         hud.openStation(venueHit.venue.station)
       }
-      void streetVisits.enter(venueHit.venue.id).catch(() => undefined)
-      playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
       toast(`Visited ${venueHit.venue.label}`)
       return
     }
@@ -3420,6 +3446,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onDistrictVenues={setDistrictVenues}
             onMallShops={setMallShops}
             onMallPresence={handleMallPresence}
+            onVenuePresence={setStreetVenuePresence}
             homeAssignment={homeAssignment}
             colliders={colliders}
             portals={portals}

@@ -73,6 +73,8 @@ export interface MallShopfront {
   accent: number
   /** World-space door position. */
   position: { x: number; z: number }
+  /** World-space walkable room bounds, so callers can tell inside from the concourse. */
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number }
   /** Floor height of the shop. */
   y: number
   floor: number
@@ -458,7 +460,12 @@ export function createMall(plan: { x: number; z: number; w: number; d: number; f
       })
     }
     // Every storefront is interactable: station shops open workspaces, goods shops open the product catalogue.
-    shopfronts.push({ id: st.id, label: st.label, accent: st.accent, position: { x: cx + sx * 14.2, z: cz + midZ }, y: y0, floor: st.floor })
+    shopfronts.push({
+      id: st.id, label: st.label, accent: st.accent,
+      position: { x: cx + sx * 14.2, z: cz + midZ },
+      bounds: { minX: cx + r.x0, maxX: cx + r.x1, minZ: cz + r.z0, maxZ: cz + r.z1 },
+      y: y0, floor: st.floor,
+    })
   }
   MALL_STORES.forEach(addStore)
 
@@ -561,6 +568,16 @@ export function nearestShopfront(
     if (d <= maxDistance && (!best || d < best.distance)) best = { shop, distance: d }
   }
   return best
+}
+
+/** True when a standing player is inside that shop's room on its own floor. */
+export function storeContains(
+  shop: Pick<MallShopfront, 'bounds' | 'y'>,
+  position: { x: number; z: number; y?: number },
+): boolean {
+  if (position.y !== undefined && Math.abs(position.y - shop.y) > 2.4) return false
+  return position.x >= shop.bounds.minX && position.x <= shop.bounds.maxX
+    && position.z >= shop.bounds.minZ && position.z <= shop.bounds.maxZ
 }
 
 /** Slot key used to detect two shops placed in the same spot. */

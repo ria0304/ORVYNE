@@ -36,6 +36,12 @@ const TABS: Array<{ id: Tab; label: string; icon: string }> = [
 ]
 
 const CREATION_KINDS = ['environment', 'building', 'object', 'home-design', 'fashion-collection', 'jewellery', 'artwork', 'photography', 'experience']
+
+/** Canonical scene snapshot so server data and the editor compare equal. */
+const sceneSnapshot = (data: unknown): string => {
+  const document = (data && typeof data === 'object' ? data : { objects: [] }) as Parameters<typeof fromSceneDocument>[0]
+  return JSON.stringify(toSceneDocument(fromSceneDocument(document)))
+}
 const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewellery', 'furniture', 'decorations', 'public-environments', 'event-experiences', 'photography', 'artwork', 'accessories']
 
 export function StudioPage({ toast, avatarProps, displayName }: { toast: (message: string) => void; avatarProps?: AvatarProps; displayName?: string }) {
@@ -152,7 +158,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
         setEditor(fromSceneDocument(data))
         setEditingVersion(version)
         setCreationTitle(creation.title)
-        setSavedSnapshot(JSON.stringify(data))
+        setSavedSnapshot(sceneSnapshot(data))
         setSavedTitle(creation.title)
         setRemoteEdit(null)
         if (creation.venue_id) setVenueReload(value => value + 1)
@@ -221,7 +227,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setEditingVersion(saved.creation.current_version)
       setCreationTitle(saved.creation.title)
       setCreationKind(saved.creation.kind)
-      setSavedSnapshot(JSON.stringify(saved.creation.data ?? { objects: [] }))
+      setSavedSnapshot(sceneSnapshot(saved.creation.data))
       setSavedTitle(saved.creation.title)
     } else {
       const fresh = createEditorState()
@@ -230,7 +236,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setEditingVersion(null)
       setCreationTitle(`${blueprint.name} · my layout`)
       setCreationKind('environment')
-      setSavedSnapshot(JSON.stringify(toSceneDocument(fresh)))
+      setSavedSnapshot(sceneSnapshot(toSceneDocument(fresh)))
       setSavedTitle(`${blueprint.name} · my layout`)
     }
     setRemoteEdit(null)
@@ -266,7 +272,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
         setEditingVersion(created.current_version)
         setCreations(prev => [created, ...prev])
       }
-      setSavedSnapshot(JSON.stringify(data))
+      setSavedSnapshot(sceneSnapshot(data))
       setSavedTitle(creationTitle)
       setRemoteEdit(null)
       await loadVenueLayout(venueId)
@@ -280,7 +286,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
         title: creationTitle, data, note: 'Saved from the ORVYNE world editor', base_version: editingVersion ?? undefined,
       })
       setEditingVersion(updated.current_version)
-      setSavedSnapshot(JSON.stringify(data))
+      setSavedSnapshot(sceneSnapshot(data))
       setSavedTitle(creationTitle)
       setRemoteEdit(null)
       setCreations(prev => prev.map(item => item.creation_id === updated.creation_id
@@ -292,7 +298,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setCreations(prev => [created, ...prev])
       setEditingCreationId(created.creation_id)
       setEditingVersion(created.current_version)
-      setSavedSnapshot(JSON.stringify(data))
+      setSavedSnapshot(sceneSnapshot(data))
       setSavedTitle(creationTitle)
       setRemoteEdit(null)
       toast('Creation saved')
@@ -306,7 +312,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setEditingVersion(creation.current_version)
     setCreationTitle(creation.title)
     setCreationKind(creation.kind)
-    setSavedSnapshot(JSON.stringify(creation.data ?? { objects: [] }))
+    setSavedSnapshot(sceneSnapshot(creation.data))
     setSavedTitle(creation.title)
     setRemoteEdit(null)
     if (creation.venue_id) {
@@ -323,7 +329,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setEditor(fromSceneDocument(data))
     setEditingVersion(creation.current_version)
     setCreationTitle(creation.title)
-    setSavedSnapshot(JSON.stringify(data))
+    setSavedSnapshot(sceneSnapshot(data))
     setSavedTitle(creation.title)
     setRemoteEdit(null)
     if (creation.venue_id) setVenueReload(value => value + 1)

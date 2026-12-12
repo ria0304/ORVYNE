@@ -2587,3 +2587,8 @@ textarea.ory-input:focus {
   }
 }
 
+
+/* Each destination lights the dock in its own colour. */
+.ory-dock-link.active .ory-dock-icon,
+.ory-dock-link:hover .ory-dock-icon { color: var(--ory-link-accent, var(--ory-gold)); }
+.ory-dock-link.active::before { background: var(--ory-link-accent, var(--ory-gold)); }

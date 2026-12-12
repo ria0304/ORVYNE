@@ -4,6 +4,7 @@ import type { WallCollider } from './collision'
 import type { StationKind } from './furniture'
 import type { Portal } from './portal'
 import { createResidentialLane, type ResidentialLane } from './residential'
+import { decorateStorefront } from './storefront'
 
 export type MallVenueId = 'mall-tryon' | 'mall-velaris'
 export type StreetShopVenueId = `street-shop-${number}`
@@ -361,7 +362,8 @@ export function createDistrict(
     group.add(pole, bulb)
   }
 
-  // Build the 4 stylized venue pavilions + exterior wall colliders
+  // Venue pavilions + exterior wall colliders
+  const storefrontTextures: THREE.Texture[] = []
   for (const venue of venues) {
     const pad = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.12, 5.4), walkMat)
     pad.position.set(venue.position.x, 0.05, venue.position.z)
@@ -387,6 +389,7 @@ export function createDistrict(
       new THREE.MeshStandardMaterial({ color: venue.accent, emissive: venue.accent, emissiveIntensity: 0.55 }),
     )
     sign.position.set(venue.position.x, 3.1, venue.position.z + 2.25)
+    storefrontTextures.push(...decorateStorefront(body, venue))
     body.userData.venueId = venue.id
     sign.userData.venueId = venue.id
     group.add(pad, body, sign)
@@ -476,6 +479,7 @@ export function createDistrict(
     geos.forEach(g => g.dispose())
     mats.forEach(m => m.dispose())
     residential.textures.forEach(texture => texture.dispose())
+    storefrontTextures.forEach(texture => texture.dispose())
   }
 
   return { group, venues, colliders, navigation, navigationColliders, cruiserMesh, cruiserCollider, residential, dispose }

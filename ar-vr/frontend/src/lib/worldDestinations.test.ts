@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   DESTINATIONS, DESTINATION_CATEGORIES, destinationsByCategory, discoveryProgress,
-  findDestination, suggestDestinations,
+  findDestination, suggestDestinations, travelOptions,
 } from './worldDestinations'
 
 describe('destination catalogue', () => {
@@ -23,6 +23,14 @@ describe('destination catalogue', () => {
     expect(destinationsByCategory('cultural').every(destination => destination.category === 'cultural')).toBe(true)
     expect(findDestination('waterfront-residences')?.name).toContain('Waterfront')
     expect(findDestination('missing')).toBeUndefined()
+  })
+
+  it('lists every other destination as a travel option', () => {
+    const options = travelOptions('orvyne-museum')
+    expect(options).toHaveLength(DESTINATIONS.length - 1)
+    expect(options.some(destination => destination.id === 'orvyne-museum')).toBe(false)
+    expect(travelOptions('orvyne-museum', 'cultural').every(destination => destination.category === 'cultural')).toBe(true)
+    expect(travelOptions(null)).toHaveLength(DESTINATIONS.length)
   })
 })
 

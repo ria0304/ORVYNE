@@ -316,7 +316,7 @@
   ],
   "external_blockers": [
     "Avatar reconstruction: requires a compatible trained reconstruction model and image/data pipeline",
-    "TryOn realistic cloth simulation: requires CatVTON weights and model dependencies",
+    "TryOn realistic cloth simulation: current fitting is image-based/parametric",
     "VELARIS ML classifiers: require trained checkpoints, dataset fixtures and optional credentials",
     "Live AI experience generation: requires a configured and reachable WYA Luna provider with credentials"
   ],

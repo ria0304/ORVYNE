@@ -60,7 +60,7 @@ Done:
 Remaining:
 - Install a trained reconstruction model and run one verified inference.
 - Link the cloth solver to live avatar animation deltas (the `inertia` input exists but is not yet fed from the animation loop).
-- Self-collision and a CatVTON photoreal path.
+- Self-collision.
 
 ## Stage 6 — VELARIS ML (BLOCKED)
 

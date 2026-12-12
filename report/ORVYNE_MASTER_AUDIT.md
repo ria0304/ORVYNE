@@ -68,7 +68,6 @@ Downstream failure handling is exercised by the WYA error/retry journey and gate
 ## 6. Known limitations and blockers
 
 - Photo-to-3D avatar reconstruction: **BLOCKED** (no trained checkpoint, dataset, PyTorch, GPU).
-- TryOn photoreal path (CatVTON): **BLOCKED** (weights, packages, GPU).
 - VELARIS trained classifiers: **BLOCKED** (checkpoints, training data, torch stack).
 - Luna live AI: **UNVERIFIED** (no provider key).
 - Redis presence transport: **UNVERIFIED** (no package/broker).

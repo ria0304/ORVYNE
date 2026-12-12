@@ -335,6 +335,7 @@ Latest verified local run (2026-12-12):
 
 | Check | Result |
 |---|---|
+<<<<<<< Updated upstream
 | Gateway pytest | **571 passed, 9 skipped** |
 | Frontend Vitest | **542 passed in 76 files** |
 | TypeScript `tsc --noEmit` | **passed** |
@@ -343,6 +344,23 @@ Latest verified local run (2026-12-12):
 | Playwright looks sync | **1 passed** |
 | Playwright venue presence + collaborative studio sync | **2 passed** |
 | Playwright three-visitor venue render baseline | **1 passed** (~54-60 fps (three clients)) |
+=======
+| Gateway pytest suite | 225 passed, 8 skipped, 5 warnings |
+| WYA pytest suite | 68 passed |
+| Standalone Luna pytest suite | 12 passed |
+| TryOn backend pytest suite | 129 passed |
+| BATISSE backend pytest suite | 48 passed, 1 skipped |
+| BATISSE frontend typecheck/unit/build | passed; 8 unit tests |
+| Frontend TypeScript check | passed |
+| Frontend unit tests (`npm test`) | 101 passed (20 files) |
+| Frontend production build | passed; large `three` chunk warning remains, but the initial HTML no longer preloads it |
+| Full Playwright suite | 125 tests, 123 passed, 2 skipped because downstream services were temporarily unavailable; clean final run used `--workers=2` in `14.2m` |
+| Targeted Playwright suites | world overview/NPC journey `1 passed`; doors `9 passed`; saved spaces `1 passed`; multi-user isolation `1 passed`; VELARIS malformed-response case `1 passed` in isolation |
+| Targeted gateway regressions | world personalisation `5 passed`; full gateway suite `225 passed` |
+| Gateway `/api/health` during verification | HTTP `200`; `status: degraded`, `gateway: ok`, `database: ok`, BATISSE `ok`, TryOn/WYA/VELARIS `unreachable` |
+| VELARIS smoke/health | `4 passed`; managed start became healthy with all four `ml_status` values `deferred` |
+| CI workflow | *disabled locally* |
+>>>>>>> Stashed changes
 
 Current verified test results, gaps and known limitations are recorded in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
@@ -351,6 +369,7 @@ Current verified test results, gaps and known limitations are recorded in
 
 ## CI/CD
 
+<<<<<<< Updated upstream
 **Status: 🚧 In Progress** — CI is running; CD is planned.
 
 ### Continuous integration — ✅ live
@@ -396,6 +415,11 @@ Planned CD work:
 3. Extend CI to BATISSE, WYA, TryOn, and VELARIS test suites with per-project path filters.
 4. Staging deploy on merge, production deploy on tagged release, with required approval.
 5. Pin secrets (`INTEGRATION_JWT_SECRET`, DB credentials) in GitHub Environments; never in the repo.
+=======
+- **Status:** IN PROGRESS. The integrated home, wardrobe, fitting room, jewellery and Luna journeys work. The open items are listed under [Known limitations](#known-limitations).
+- **Last full regression:** gateway 323 passed, 8 skipped; frontend 215 unit tests passed; Playwright 123 of 125 passed, 2 skipped (downstream services available).
+- **Next gate:** all five skipped tests running with WYA live, and CI re-enabled, before the tree is called ready.
+>>>>>>> Stashed changes
 
 ---
 

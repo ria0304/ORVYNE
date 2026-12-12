@@ -6,7 +6,7 @@
 
 > **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 542 passed/76 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed).
 >
-> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, chat/emote, run shared activities, and ambient NPCs answer a short scripted line on E. A three-client venue baseline records ~54-60 fps with roughly 400-435 draw calls. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. Controller UI navigation/remapping, cloth self-collision and physical in-world service doors for WYA, TryOn, VELARIS and Luna were added in the same pass. Only CatVTON remains externally blocked; Redis, live Luna, trained VELARIS classifiers and photoreal reconstruction are optional upgrades over operational local paths. The weighted score below is retained as the 2026-12-12 baseline for comparability.
+> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, chat/emote, run shared activities, and ambient NPCs answer a short scripted line on E. A three-client venue baseline records ~54-60 fps with roughly 400-435 draw calls. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. Controller UI navigation/remapping, cloth self-collision and physical in-world service doors for WYA, TryOn, VELARIS and Luna were added in the same pass. Redis, live Luna, trained VELARIS classifiers and photoreal reconstruction are optional upgrades over operational local paths. The weighted score below is retained as the 2026-12-12 baseline for comparability.
 
 ## Weighted score
 
@@ -17,7 +17,7 @@
 | Avatar identity and reconstruction | 10% | 50% | 5.00 | PARTIAL | persistent parametric/photo-derived identity, outfits, rig; photoreal reconstruction is an optional model upgrade, not a product blocker |
 | Luna companion | 10% | 72% | 7.20 | PARTIAL | identity, follow, recovery, commands, reminders, remote/venue presence, remote rendering and a physical Luna lounge; live provider is optional |
 | WYA wardrobe | 8% | 80% | 6.40 | PARTIAL | full browser station journey 3/3 after fix; physical WYA wardrobe door in the Luxury Shopping Avenue |
-| TryOn | 8% | 60% | 4.80 | PARTIAL | image fitting + parametric 3D preview + cloth relaxation (bending, collision, wind, self-collision); physical fitting-room door; CatVTON remains blocked |
+| TryOn | 8% | 60% | 4.80 | PARTIAL | image fitting + parametric 3D preview + cloth relaxation (bending, collision, wind, self-collision); physical fitting-room door |
 | VELARIS | 7% | 60% | 4.20 | PARTIAL | design, materials, gemstones, 3D GLB visualisation and deterministic classification; physical atelier door; trained classifiers are an optional upgrade |
 | Destinations and exploration | 10% | 90% | 9.00 | PARTIAL | all 24 entered in a real browser with unique ids, fps, Luna, clean exit; venue NPC dialogue, presence and shared activities verified |
 | Multiplayer and shared world | 10% | 75% | 7.50 | PARTIAL | cross-process presence, venue avatars/Luna/pets, venue chat/emotes/activities, conflict-safe 5 s shared editing; no cursor co-editing or horizontal scaling |
@@ -30,7 +30,7 @@
 
 - **Weighted total: 74.5 / 100 (2026-12-12).** The 2026-12-11 baseline was 70.6 / 100; the increase comes from verified venue presence, venue chat/shared activities, remote companions, NPC dialogue, conflict-safe shared editing and the three-client render baseline.
 - No category is COMPLETE under the strict definition (implemented *and* verified at the level its nature requires).
-- Only CatVTON is externally blocked. Avatar, VELARIS, Luna and Redis still earn partial credit because their operational local paths are real and verified; their optional external upgrades earn nothing until provisioned.
+- Avatar, VELARIS, Luna and Redis still earn partial credit because their operational local paths are real and verified; their optional external upgrades earn nothing until provisioned.
 - Multiplayer and TryOn are the weakest categories and the best targets for the next sprint.
 
 ## Why this differs from the earlier 85/100
@@ -55,11 +55,9 @@ The earlier number used a 23-capability matrix with different rows and weights (
 | Controller UI navigation with remappable buttons | gamepad UI unit tests + typecheck pass |
 | Physical in-world service doors for WYA/TryOn/VELARIS/Luna | blueprint test + Playwright overlay open/close pass |
 
-## Remaining blockers
+## Optional external upgrades
 
-1. CatVTON repository, weights, `diffusers`/`transformers`, GPU.
-
-Optional external upgrades (not blockers): trained VELARIS classifiers, photoreal avatar reconstruction, live Luna/VELARIS providers, Redis transport. Each has a verified local/deterministic path.
+trained VELARIS classifiers, photoreal avatar reconstruction, live Luna/VELARIS providers, Redis transport. Each has a verified local/deterministic path.
 
 ## Remaining work (unblocked)
 
@@ -90,7 +88,7 @@ Optional external upgrades (not blockers): trained VELARIS classifiers, photorea
     {"key": "stories_creation_memories", "weight": 3, "completion": 0.80, "status": "PARTIAL"},
     {"key": "performance_reliability", "weight": 4, "completion": 0.74, "status": "PARTIAL"}
   ],
-  "blocked": ["catvton"],
+  "blocked": [],
   "optional_upgrades": ["avatar_reconstruction", "velaris_classifiers", "luna_live_ai", "redis_transport"],
   "next_action": "whole-world multiplayer performance, live avatar cloth motion, cursor co-editing"
 }

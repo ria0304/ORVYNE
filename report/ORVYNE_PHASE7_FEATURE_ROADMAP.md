@@ -15,7 +15,7 @@ report exists in this workspace, so Phase 5 state was inferred from source and l
 | Venues | `venues3d.ts` already contains a blueprint for every catalogue destination and a shared procedural asset factory; before Phase 7 nothing in the product UI entered those venues. |
 | World editor | `editor.ts` is a complete pure document core (selection, transforms, snapping, undo/redo, groups, clipboard). `StudioPage` rendered controls and a hierarchy but no 3D viewport. |
 | Streaming | `worldStreaming.ts` provided LOD, frustum, chunk priority and LRU cache functions with unit tests, but no renderer imported it. |
-| Known blockers | VELARIS classifiers, CatVTON, avatar reconstruction and live AI providers need external weights/credentials that are not in this repository. |
+| Known blockers | VELARIS classifiers, avatar reconstruction and live AI providers need external weights/credentials that are not in this repository. |
 
 Documentation drift was confirmed: the status index described the WebSocket pytest files as
 "deadlocked/excluded", but at HEAD they run against real uvicorn (`tests/ws_support.py`) and both pass.

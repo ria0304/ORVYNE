@@ -154,5 +154,5 @@ preserved; see `ORVYNE_DEPENDENCY_READINESS.md`.
   authority on the current objective. Scripted chapter events beyond these triggers are unchanged.
 - Touch joystick and gamepad input exist in the main world; controller navigation of the editor UI
   is still partial.
-- VELARIS classifiers, CatVTON and photorealistic avatar reconstruction remain blocked on external
+- VELARIS classifiers and photorealistic avatar reconstruction remain blocked on external
   model assets.

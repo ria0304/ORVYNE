@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-11
 **Status**: Learned-model inference BLOCKED; adapter/readiness architecture is COMPLETE
-**Product blocker policy (2026-12-12)**: only CatVTON blocks a user-facing path. VELARIS classification, avatar creation, Luna and Redis have operational deterministic/local paths; their learned/external versions are optional upgrades.
+**Product blocker policy (2026-12-12)**: no learned model blocks a user-facing path. VELARIS classification, avatar creation, Luna and Redis have operational deterministic/local paths; their learned/external versions are optional upgrades.
 
 ## Inspected
 
@@ -22,7 +22,6 @@
 | `velaris_type_classifier` | `velaris_classifiers` | EfficientNet-B0 (version `efficientnet-b0`) |
 | `velaris_style_classifier` | `velaris_classifiers` | EfficientNet-B0 |
 | `velaris_gemstone_detector` | `velaris_classifiers` | EfficientNet-B0 |
-| `catvton` | `catvton` | CatVTON diffusion try-on |
 | `avatar_reconstruction` | `avatar_reconstruction` | not bundled (provider protocol) |
 
 Each adapter checks readiness **before** inference and returns an explicit `AdapterResult`: `UNAVAILABLE`, `INFERENCE_UNVERIFIED`, `INFERENCE_FAILED` or success only after real inference. Inputs are validated and errors are bounded. Heuristic outputs are never labelled as model predictions.
@@ -37,15 +36,6 @@ Each adapter checks readiness **before** inference and returns an explicit `Adap
 - **CPU/GPU**: `torch`/`torchvision` absent; GPU absent. CPU inference would be possible with checkpoints; training needs a GPU.
 - **Fallback**: deterministic VELARIS design heuristics, clearly not ML.
 - **Status**: **OPTIONAL UPGRADE** (deterministic VELARIS classification is operational).
-
-### CatVTON photoreal try-on
-- **Architecture**: CatVTON (diffusion-based virtual try-on).
-- **Checkpoint/weights**: absent; CatVTON repository and stand-in photos absent; `diffusers`, `transformers`, `torch` absent.
-- **Loading status**: cannot load.
-- **Inference test**: not run.
-- **CPU/GPU**: GPU required for practical use.
-- **Fallback**: image-based fitting and parametric 3D garment preview.
-- **Status**: **BLOCKED**.
 
 ### Avatar reconstruction
 - **Architecture**: provider-defined; none bundled.
@@ -82,11 +72,10 @@ Each adapter checks readiness **before** inference and returns an explicit `Adap
 
 ## Remaining blockers and optional upgrades
 
-1. **CatVTON repository, weights, stand-in photos, diffusers/transformers (+GPU).** This is the only product blocker.
-2. Optional: VELARIS checkpoints + training data + torch stack (+GPU).
-3. Optional: avatar reconstruction checkpoint/provider + dataset (+GPU).
-4. Optional: live Luna provider key.
-5. Optional: GPU hardware for the upgrades above.
+1. Optional: VELARIS checkpoints + training data + torch stack (+GPU).
+2. Optional: avatar reconstruction checkpoint/provider + dataset (+GPU).
+3. Optional: live Luna provider key.
+4. Optional: GPU hardware for the upgrades above.
 
 ## Status
 

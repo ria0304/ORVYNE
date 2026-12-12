@@ -2241,6 +2241,60 @@ textarea.ory-input:focus {
   padding: 6px 8px;
   border-bottom: 1px solid var(--ory-line);
 }
+.ory-venue-activities .ory-studio-list li > div { max-width: 78%; }
+.ory-venue-activities .ory-studio-list p { margin: 2px 0 0; }
+.ory-venue-activity {
+  position: absolute;
+  left: 50%;
+  bottom: 190px;
+  transform: translateX(-50%);
+  z-index: 3;
+  width: min(460px, calc(100vw - 2 * var(--ory-space-4)));
+  display: grid;
+  gap: 8px;
+  padding: var(--ory-space-3);
+  border: 1px solid var(--ory-line-strong);
+  border-radius: var(--ory-radius-md);
+  background: rgba(13, 14, 20, 0.94);
+  box-shadow: var(--ory-shadow-lg);
+}
+.ory-venue-activity p { margin: 0; font-size: var(--ory-text-sm); color: var(--ory-muted); }
+.ory-venue-activity-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.ory-venue-activity-bar span {
+  display: block;
+  height: 100%;
+  background: var(--ory-gold);
+  transition: width 0.15s ease;
+}
+.ory-venue-timing {
+  position: relative;
+  height: 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.ory-venue-timing-zone {
+  position: absolute;
+  left: 35%;
+  width: 30%;
+  top: 0;
+  bottom: 0;
+  background: rgba(216, 185, 138, 0.55);
+}
+.ory-venue-timing-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 4px;
+  background: #fff;
+  box-shadow: 0 0 8px #fff;
+  transform: translateX(-50%);
+}
 .ory-venue-description {
   margin: 0;
   max-width: 560px;

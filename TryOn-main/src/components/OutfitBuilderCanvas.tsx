@@ -4,7 +4,6 @@ import { ThreeMannequin } from './ThreeMannequin';
 import { WardrobePanel } from './WardrobePanel';
 import { StyleMeter } from './StyleMeter';
 import { RunwayPhotoboothModal } from './RunwayPhotoboothModal';
-import { PhotorealisticTryOnModal } from './PhotorealisticTryOnModal';
 import { Settings, X, Undo, Redo, Save, Plus, Camera } from 'lucide-react';
 import { soundFx } from '../lib/sound';
 
@@ -69,7 +68,6 @@ export const OutfitBuilderCanvas: React.FC<OutfitBuilderCanvasProps> = ({
   const [outfitName, setOutfitName] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [showPhotobooth, setShowPhotobooth] = useState(false);
-  const [showPhotorealisticTryOn, setShowPhotorealisticTryOn] = useState(false);
   const [mannequinCanvas, setMannequinCanvas] = useState<HTMLCanvasElement | null>(null);
 
   const categories = ALL_CATEGORIES.map((id) => ({
@@ -216,7 +214,6 @@ export const OutfitBuilderCanvas: React.FC<OutfitBuilderCanvasProps> = ({
           <StyleMeter
             state={state}
             onOpenPhotobooth={() => setShowPhotobooth(true)}
-            onOpenPhotorealisticTryOn={() => setShowPhotorealisticTryOn(true)}
           />
 
           <div className="bg-[#FFFFFF] border border-[#F3D3DB] rounded-2xl p-5 shadow-sm space-y-4">
@@ -373,14 +370,6 @@ export const OutfitBuilderCanvas: React.FC<OutfitBuilderCanvasProps> = ({
         <RunwayPhotoboothModal
           state={state}
           onClose={() => setShowPhotobooth(false)}
-        />
-      )}
-
-      {/* Photorealistic AI Mannequin */}
-      {showPhotorealisticTryOn && (
-        <PhotorealisticTryOnModal
-          state={state}
-          onClose={() => setShowPhotorealisticTryOn(false)}
         />
       )}
     </div>

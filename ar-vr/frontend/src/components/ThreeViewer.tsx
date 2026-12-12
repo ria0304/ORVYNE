@@ -7,6 +7,7 @@ import { createEnvironment, hourOf, type LunaExpression, type Season, type Weath
 import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DOCK_POSITION, venueIsInside } from '../lib/district'
 import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
+import { buildCityNetwork, createCityNetworkScene, findCityDestinationAt, CITY_ENTRANCE_RADIUS } from '../lib/cityNetwork'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { avatarBodyKey } from '../lib/avatarIdentity'
@@ -132,6 +133,8 @@ export interface ThreeViewerProps {
   onMallPresence?: (presence: { inside: boolean; floor: number }) => void
   /** Fires when the walking player enters or leaves a street venue's interior. */
   onVenuePresence?: (venueId: string | null) => void
+  /** Fires once when the player walks up to a catalogue destination's street entrance. */
+  onCityDestinationArrive?: (destinationId: string) => void
   /** Persistent residential lot assignment for the signed-in user. */
   homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
   /** User-facing quality/performance/audio settings. */
@@ -338,6 +341,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
     scene.add(city.group)
     const mall = createMall(city.plan.mall)
     scene.add(mall.group)
+    const cityNetworkPlan = buildCityNetwork()
+    const cityNetwork = createCityNetworkScene(cityNetworkPlan)
+    scene.add(cityNetwork.group)
     if (mallProductGroupRef.current) {
       // product objects live in mall.group; keep ref for picking roots
       mallProductGroupRef.current = mall.group

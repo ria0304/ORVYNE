@@ -294,39 +294,6 @@ export async function uploadGarment(
   };
 }
 
-// --- Photorealistic Try-On --------------------------------------------------
-
-export interface TryOnStatus {
-  ready: boolean;
-  repoCloned: boolean;
-  standinPhotosPresent: boolean;
-  weightsCached: boolean;
-}
-
-export interface TryOnResult {
-  url: string;
-}
-
-export async function fetchTryOnStatus(): Promise<TryOnStatus> {
-  return apiRequest<TryOnStatus>('/api/tryon/status');
-}
-
-export async function generatePhotorealisticTryOn(
-  avatar: AvatarType,
-  garmentImageUrl: string,
-  category: Category
-): Promise<TryOnResult> {
-  const raw = await apiRequest<any>('/api/tryon', {
-    method: 'POST',
-    body: {
-      avatar,
-      garmentImageUrl,
-      category,
-    },
-  });
-  return { url: absolutize(raw.url) as string };
-}
-
 // --- Meta -------------------------------------------------------------
 
 export interface CategoryMeta {

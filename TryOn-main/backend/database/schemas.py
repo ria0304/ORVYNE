@@ -111,24 +111,3 @@ class UploadResult(CamelModel):
     suggested_color_name: Optional[str] = None
     suggested_fabric: Optional[str] = None
     suggested_name: Optional[str] = None
-
-
-# --- Photorealistic try-on ---
-# No person photo in this request model on purpose: the pipeline dresses a
-# bundled stand-in photo picked by avatar, not anything the user uploads.
-
-class TryOnRequest(CamelModel):
-    avatar: str = Field(default="feminine", min_length=1, max_length=64)
-    garment_image_url: str = Field(min_length=1, max_length=1024)
-    category: str = Field(default="top", min_length=1, max_length=64)
-
-
-class TryOnResult(CamelModel):
-    url: str
-
-
-class TryOnStatus(CamelModel):
-    ready: bool
-    repo_cloned: bool
-    standin_photos_present: bool
-    weights_cached: bool

@@ -6,11 +6,10 @@ import { soundFx } from '../lib/sound';
 interface StyleMeterProps {
   state: OutfitBuilderState;
   onOpenPhotobooth: () => void;
-  onOpenPhotorealisticTryOn: () => void;
   onTriggerConfetti?: () => void;
 }
 
-export const StyleMeter: React.FC<StyleMeterProps> = ({ state, onOpenPhotobooth, onOpenPhotorealisticTryOn }) => {
+export const StyleMeter: React.FC<StyleMeterProps> = ({ state, onOpenPhotobooth }) => {
   // Calculate real-time dress-up game score based on cutout combination
   const analysis = useMemo(() => {
     let equippedCount = 0;
@@ -107,11 +106,6 @@ export const StyleMeter: React.FC<StyleMeterProps> = ({ state, onOpenPhotobooth,
     onOpenPhotobooth();
   };
 
-  const handlePhotorealisticTryOn = () => {
-    soundFx.playSparkleSound();
-    onOpenPhotorealisticTryOn();
-  };
-
   return (
     <div className="bg-gradient-to-br from-[#FFF8FA] via-[#FFFFFF] to-[#FFF8FA] border border-[#F3D3DB] rounded-3xl p-5 shadow-sm space-y-4 relative overflow-hidden">
       {/* Decorative Glow */}
@@ -206,16 +200,6 @@ export const StyleMeter: React.FC<StyleMeterProps> = ({ state, onOpenPhotobooth,
       >
         <Flame className="w-4 h-4 text-[#E97A9A] group-hover:scale-125 transition-transform" />
         <span>Snapshot Look in Runway Photobooth</span>
-      </button>
-
-      {/* Photorealistic AI Mannequin Launch Button */}
-      <button
-        type="button"
-        onClick={handlePhotorealisticTryOn}
-        className="w-full py-3 bg-white border border-[#E97A9A]/40 hover:bg-[#FFF0F3] text-[#E97A9A] font-bold text-xs rounded-2xl shadow-sm transition-all flex items-center justify-center gap-2 cursor-pointer group"
-      >
-        <Sparkles className="w-4 h-4 group-hover:scale-125 transition-transform" />
-        <span>See This Look, Photorealistically</span>
       </button>
     </div>
   );

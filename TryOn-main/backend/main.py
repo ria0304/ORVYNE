@@ -1,5 +1,5 @@
 """TryOn FastAPI app: wires up CORS, static file serving, DB init, and every
-router (users, garments, outfits, uploads, meta, tryon).
+router (users, garments, outfits, uploads, meta, strap analysis).
 
 NOTE: this file was overwritten during the mannequin-swap merge with the
 `3d-mannequin-garment-viewer` project's standalone strap-analysis backend,
@@ -16,18 +16,17 @@ from fastapi.staticfiles import StaticFiles
 from config import (
     CORS_ORIGINS,
     CUTOUTS_DIR,
-    TRYON_RESULTS_DIR,
     UPLOADS_DIR,
     WARPED_DIR,
 )
 from database.database import init_db
-from routers import garments, meta, outfits, strap_analysis, tryon, uploads, users
+from routers import garments, meta, outfits, strap_analysis, uploads, users
 
 app = FastAPI(
     title="TryOn Backend",
     description=(
-        "FastAPI backend for TryOn: garment upload/cutout/classification, "
-        "outfit building, and (optional) local photorealistic try-on."
+        "FastAPI backend for TryOn: garment upload/cutout/classification "
+        "and outfit building."
     ),
     version="1.0.0",
 )
@@ -69,14 +68,12 @@ def on_startup():
 app.mount("/static/uploads", StaticFiles(directory=str(UPLOADS_DIR)), name="uploads")
 app.mount("/static/cutouts", StaticFiles(directory=str(CUTOUTS_DIR)), name="cutouts")
 app.mount("/static/warped", StaticFiles(directory=str(WARPED_DIR)), name="warped")
-app.mount("/static/tryon_results", StaticFiles(directory=str(TRYON_RESULTS_DIR)), name="tryon_results")
 
 app.include_router(users.router)
 app.include_router(garments.router)
 app.include_router(outfits.router)
 app.include_router(uploads.router)
 app.include_router(meta.router)
-app.include_router(tryon.router)
 app.include_router(strap_analysis.router)
 
 

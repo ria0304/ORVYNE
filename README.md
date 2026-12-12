@@ -342,6 +342,7 @@ Latest verified local run (2026-12-12):
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
 | Playwright looks sync | **1 passed** |
 | Playwright venue presence + collaborative studio sync | **2 passed** |
+| Playwright three-visitor venue render baseline | **1 passed** (60.4 / 60.4 / 54.9 fps) |
 
 Current verified test results, gaps and known limitations are recorded in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
@@ -413,7 +414,7 @@ Planned CD work:
 - **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; live model quality is unverified.
 - **World scope.** All 24 catalogue destinations have explorable 3D interiors, including venue-scoped presence, remote avatars with shared Luna companions and pets, ambient NPC dialogue, and in-venue travel. The wider city/mall/street is still expanding as one seamless physical map.
 - **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction remains blocked on external model assets.
-- **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, remote avatars/companions/pets inside venues, and conflict-safe near-real-time shared editing work. Cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
+- **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, venue-scoped chat/activities, remote avatars/companions/pets inside venues, and conflict-safe near-real-time shared editing work. Cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
 - **External model features.** CatVTON try-on, VELARIS trained classifiers and avatar reconstruction require weights/dependencies that are not bundled; those paths report unavailable instead of faking results.
 
 ---
@@ -425,7 +426,7 @@ Planned CD work:
 3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
 4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
 5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
-6. Add controller UI navigation/remapping, whole-world multiplayer performance measurement, and cloth motion/self-collision.
+6. Add controller UI navigation/remapping, whole-world (not venue-only) multiplayer performance measurement, and cloth motion/self-collision.
 7. Wire the CatVTON/VELARIS/reconstruction model paths when compatible weights and GPUs are available.
 
 ---

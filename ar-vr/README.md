@@ -156,7 +156,7 @@ Notes:
 - Playwright expects gateway/BATISSE availability depending on the spec; use `--workers=2` for stability in constrained environments.
 - Many E2E tests use gateway stubs/fixtures; they validate integration behavior, not live model quality.
 
-Latest verified local run (2026-12-12): gateway **571 passed, 9 skipped**; frontend **534 passed in 75 files**; typecheck and production build passed; targeted Playwright for wardrobe hangers, venue coverage and venue studio **9 passed, 5 skipped**; looks-sync browser test **1 passed**; venue presence and collaborative studio sync **2 passed**.
+Latest verified local run (2026-12-12): gateway **571 passed, 9 skipped**; frontend **534 passed in 75 files**; typecheck and production build passed; targeted Playwright for wardrobe hangers, venue coverage and venue studio **9 passed, 5 skipped**; looks-sync browser test **1 passed**; venue presence and collaborative studio sync **2 passed**; three-visitor venue render baseline **1 passed** (60.4 / 60.4 / 54.9 fps).
 
 ## Docker
 
@@ -179,7 +179,7 @@ Then run `docker compose up --build`.
 - Live wardrobe/try-on/jewellery generation requires reachable downstream services.
 - `/api/health` can return `degraded` when optional downstream services are unavailable; this is expected.
 - Some historical verification/boundary sections previously lived in this README; for current behavior rely on code, tests, and `/docs`.
-- Multiplayer is partial: presence, friends, visits, chat/emotes, shared activities, shared-layout roles, venue-scoped remote avatars/Luna/pets and conflict-safe near-real-time shared editing work; cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
+- Multiplayer is partial: presence, friends, visits, chat/emotes, shared activities, shared-layout roles, venue-scoped chat/emotes/activities, remote avatars/Luna/pets and conflict-safe near-real-time shared editing work; cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
 - All 24 catalogue destinations have explorable 3D interiors with ambient NPC dialogue; the wider city/mall/street continues to expand.
 - CatVTON, VELARIS trained classifiers and trained avatar reconstruction remain blocked on external model assets and report unavailable rather than faking results.
 

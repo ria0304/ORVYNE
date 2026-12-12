@@ -6,7 +6,7 @@
 
 > **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 534 passed/75 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed).
 >
-> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, and ambient NPCs answer a short scripted line on E. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. This raises the persistent-world, destinations and multiplayer categories, but the weighted score below is retained as the 2026-12-11 baseline for comparability.
+> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, chat/emote, run shared activities, and ambient NPCs answer a short scripted line on E. A three-client venue baseline records ~55-60 fps with 403-407 draw calls. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. This raises the persistent-world, destinations and multiplayer categories, but the weighted score below is retained as the 2026-12-11 baseline for comparability.
 
 ## Weighted score
 
@@ -62,7 +62,7 @@ The earlier number used a 23-capability matrix with different rows and weights (
 ## Remaining work (unblocked)
 
 1. Controller UI navigation and remapping.
-2. Whole-world multiplayer performance harness with several real clients.
+2. Whole-world multiplayer performance harness (a three-client venue baseline exists; the full world is not measured).
 3. Feed avatar motion into the cloth solver; add self-collision.
 4. Cursor-level co-editing/presence on the editor canvas (the current sync is version polling, not shared cursors).
 5. One seamless physical city map linking all venues (travel is currently a menu plus venue-local walking).

@@ -4,7 +4,7 @@
 **Method**: original-vision weighted scoring. Each category is rated from verified behaviour (tests, browser runs, measurements), not from code volume, route count or feature claims.
 **Overall status**: PARTIAL
 
-> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 569 passed/9 skipped; frontend 515 passed/73 files; targeted Playwright 9 passed/5 skipped). This narrows the "world not seamless" gap but does not change the weighted score below, which is retained as the 2026-12-11 baseline.
+> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 534 passed/75 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed). This narrows the "world not seamless" gap but does not change the weighted score below, which is retained as the 2026-12-11 baseline.
 
 ## Weighted score
 
@@ -46,6 +46,7 @@ The earlier number used a 23-capability matrix with different rows and weights (
 | Controller input in venues, Luna in venues, shared layout roles | typecheck, full suite, venue browser specs |
 | Repeated venue transition measurement | 8 cycles, +7 MB heap |
 | In-venue travel between all 24 destinations (2026-12-12) | venue coverage + venue studio Playwright pass |
+| Saved looks sync from TryOn to the shared avatar (Phase 5) | looks-sync Playwright + unit tests pass |
 
 ## Remaining blockers
 

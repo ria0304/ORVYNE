@@ -1,7 +1,18 @@
 import { normalizeAvatarOutfit, type AvatarOutfitItem } from './avatarOutfit'
-import type { WardrobeItem } from './wardrobe3d'
 
 export type SavedLookItem = Record<string, unknown> & { kind?: string }
+
+export interface LookGarment {
+  id?: string | number
+  item_id?: string
+  name?: string
+  category?: string
+  color?: string
+  fabric?: string
+  brand?: string
+  image_url?: string
+  sustainability_score?: number
+}
 
 export interface SavedLook {
   look_id: string
@@ -42,7 +53,7 @@ export const savedLookSummary = (look: SavedLook): string => {
 
 /** Build the items payload for a look saved from TryOn: the selected garment plus the currently worn avatar outfit. */
 export function tryOnLookItems(
-  garment: WardrobeItem | null,
+  garment: LookGarment | null,
   outfit: readonly AvatarOutfitItem[],
   tryOnUrl?: string | null,
 ): SavedLookItem[] {

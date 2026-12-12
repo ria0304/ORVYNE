@@ -165,6 +165,7 @@ flowchart TB
 - ORVYNE account register/login/session restore/logout and per-service health reporting.
 - BATISSE floor-plan upload/scale/geometry and a walkable 3D home with room polygons, wall collision, openings, doors/windows, and furniture placement.
 - Wardrobe hangers and folded shelves: every owned WYA garment is placed on a real 3D wardrobe (hanging or on the shelf), follows the assigned room, and survives reloads.
+- Saved looks sync: save a complete look from your home or TryOn, then wear it from either place; the shared avatar updates in the home, street, mall, TryOn and avatar studio.
 - Inventory, room assignments, complete looks, gallery captures, and personal-space snapshots persisted in the gateway coordination DB.
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
 - Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, and in-world Studio travel.
@@ -334,11 +335,12 @@ Latest verified local run (2026-12-12):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **569 passed, 9 skipped** |
-| Frontend Vitest | **515 passed in 73 files** |
+| Gateway pytest | **571 passed, 9 skipped** |
+| Frontend Vitest | **534 passed in 75 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
+| Playwright looks sync | **1 passed** |
 
 Current verified test results, gaps and known limitations are recorded in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).

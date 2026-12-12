@@ -27,11 +27,12 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 | Check | Result |
 |---|---|
-| Gateway pytest, full suite | **569 passed, 9 skipped** (59.4 s) |
-| Frontend Vitest | **515 passed in 73 files** |
+| Gateway pytest, full suite | **571 passed, 9 skipped** (99.3 s) |
+| Frontend Vitest | **534 passed in 75 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright - wardrobe hangers, venue coverage, venue studio | **9 passed, 5 skipped** |
+| Playwright - saved look sync from TryOn | **1 passed** |
 
 ### What changed on 2026-12-12
 
@@ -40,6 +41,13 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - **Build warning removed**: the ineffective dynamic `social.ts` import was replaced with the static import already present through `SocialPanel`, eliminating the chunk warning.
 - **Wardrobe hangers verified in a browser**: all WYA garments render on hangers or shelves, follow assigned rooms, survive reloads, and complete looks save/restore.
 - **Venue coverage verified**: all 24 catalogue destinations load real explorable venues with clean exits.
+
+### Phase 5 - Looks sync (2026-12-12)
+
+- Added `lib/looks.ts` helpers for saved-look outfit/preview/garment extraction and try-on payload construction, with unit tests.
+- TryOn now lists saved looks, can save the current garment + worn outfit as a look, and can wear a saved look. Wearing one persists the outfit through the shared identity API, so the home, street, mall, TryOn and avatar studio all use the same look.
+- The home studio already restored saved looks; both entry points now share the same saved-look data and avatar state.
+- Browser coverage: `tests/e2e/looks-sync.spec.ts` saves a look, wears it from TryOn, and verifies `/api/identity/outfit` persisted both slots.
 
 ### Remaining current gaps
 

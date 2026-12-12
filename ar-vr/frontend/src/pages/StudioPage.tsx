@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import type { CaptureSummary } from '../lib/captures'
 import {
@@ -67,6 +67,12 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
   const [editingVersion, setEditingVersion] = useState<number | null>(null)
   const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
   const [creationKind, setCreationKind] = useState('environment')
+  const [savedSnapshot, setSavedSnapshot] = useState(() => JSON.stringify(toSceneDocument(createEditorState())))
+  const [savedTitle, setSavedTitle] = useState('My ORVYNE space')
+  const [remoteEdit, setRemoteEdit] = useState<{ version: number; title: string } | null>(null)
+  const dirtyRef = useRef(false)
+  const currentSnapshot = useMemo(() => JSON.stringify(toSceneDocument(editor)), [editor])
+  dirtyRef.current = currentSnapshot !== savedSnapshot || creationTitle !== savedTitle
   const [assetId, setAssetId] = useState<string>(EDITOR_ASSETS[0].id)
   const [aiKind, setAiKind] = useState('home-design')
   const [aiPrompt, setAiPrompt] = useState('')
@@ -179,13 +185,19 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setEditingVersion(saved.creation.current_version)
       setCreationTitle(saved.creation.title)
       setCreationKind(saved.creation.kind)
+      setSavedSnapshot(JSON.stringify(saved.creation.data ?? { objects: [] }))
+      setSavedTitle(saved.creation.title)
     } else {
-      setEditor(createEditorState())
+      const fresh = createEditorState()
+      setEditor(fresh)
       setEditingCreationId(null)
       setEditingVersion(null)
       setCreationTitle(`${blueprint.name} · my layout`)
       setCreationKind('environment')
+      setSavedSnapshot(JSON.stringify(toSceneDocument(fresh)))
+      setSavedTitle(`${blueprint.name} · my layout`)
     }
+    setRemoteEdit(null)
     setVenueEditing(true)
     setTab('editor')
   })
@@ -218,6 +230,9 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
         setEditingVersion(created.current_version)
         setCreations(prev => [created, ...prev])
       }
+      setSavedSnapshot(JSON.stringify(data))
+      setSavedTitle(creationTitle)
+      setRemoteEdit(null)
       await loadVenueLayout(venueId)
       setVenueEditing(false)
       setVenueReload(value => value + 1)
@@ -229,6 +244,9 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
         title: creationTitle, data, note: 'Saved from the ORVYNE world editor', base_version: editingVersion ?? undefined,
       })
       setEditingVersion(updated.current_version)
+      setSavedSnapshot(JSON.stringify(data))
+      setSavedTitle(creationTitle)
+      setRemoteEdit(null)
       setCreations(prev => prev.map(item => item.creation_id === updated.creation_id
         ? { ...item, title: updated.title, current_version: updated.current_version }
         : item))
@@ -238,6 +256,9 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setCreations(prev => [created, ...prev])
       setEditingCreationId(created.creation_id)
       setEditingVersion(created.current_version)
+      setSavedSnapshot(JSON.stringify(data))
+      setSavedTitle(creationTitle)
+      setRemoteEdit(null)
       toast('Creation saved')
     }
   })
@@ -249,6 +270,9 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setEditingVersion(creation.current_version)
     setCreationTitle(creation.title)
     setCreationKind(creation.kind)
+    setSavedSnapshot(JSON.stringify(creation.data ?? { objects: [] }))
+    setSavedTitle(creation.title)
+    setRemoteEdit(null)
     if (creation.venue_id) {
       setVenueId(creation.venue_id)
       setVenueEditing(true)

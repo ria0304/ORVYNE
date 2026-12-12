@@ -1247,6 +1247,12 @@ class MasteryProgress(Base):
     pillar_xp = Column(JSON, nullable=False, default=dict)
     pillar_levels = Column(JSON, nullable=False, default=dict)
     milestones_claimed = Column(JSON, nullable=False, default=list)
+    wealth: int = Column(Integer, nullable=False, default=0)  # cumulative cash/credits earned
+    bank_balance: int = Column(Integer, nullable=False, default=0)  # stored wealth
+    property_ownership: Column(JSON, nullable=False, default="{}")  # owned properties: {property_id: {purchase_price, purchase_date}}
+    total_asset_value: int = Column(Integer, nullable=False, default=0)  # total net worth
+
+
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 

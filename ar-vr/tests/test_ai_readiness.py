@@ -66,7 +66,7 @@ def test_readiness_requires_auth_and_reports_every_capability(isolated_client):
     assert isolated_client.get("/api/ai/readiness").status_code == 401
     report = isolated_client.get("/api/ai/readiness", headers=headers()).json()
     keys = {capability["key"] for capability in report["capabilities"]}
-    assert keys == {"velaris_classifiers", "catvton", "avatar_reconstruction", "luna_ai", "velaris_beauty"}
+    assert keys == {"velaris_classifiers", "avatar_reconstruction", "luna_ai", "velaris_beauty"}
     for capability in report["capabilities"]:
         assert capability["status"] in model_readiness.STATUSES
         assert capability["inference_verified"] is False
@@ -105,12 +105,12 @@ def test_registry_has_unique_versioned_adapters():
     described = ml_adapters.REGISTRY.describe()
     keys = [adapter["key"] for adapter in described]
     assert len(keys) == len(set(keys))
-    assert {"catvton", "avatar_reconstruction", "velaris_type_classifier"} <= set(keys)
+    assert {"avatar_reconstruction", "velaris_type_classifier"} <= set(keys)
     for adapter in described:
         assert adapter["version"]
         assert adapter["status"] in model_readiness.STATUSES
     with pytest.raises(ValueError):
-        ml_adapters.REGISTRY.register(ml_adapters.VelarisImageClassifierAdapter("catvton", "Duplicate"))
+        ml_adapters.REGISTRY.register(ml_adapters.VelarisImageClassifierAdapter("velaris_type_classifier", "Duplicate"))
 
 
 def test_unready_adapter_returns_a_typed_failure_not_a_prediction():
@@ -139,11 +139,11 @@ def test_adapter_validates_and_preprocesses_images():
 
 
 def test_inference_logging_has_no_payload(caplog):
-    adapter = ml_adapters.REGISTRY.get("catvton")
+    adapter = ml_adapters.REGISTRY.get("velaris_type_classifier")
     assert adapter is not None
     image = image_data_url()
     with caplog.at_level("INFO", logger="app.ml_adapters"):
-        adapter.infer({"person_image": image, "garment_image": image})
+        adapter.infer({"image": image})
     messages = [record.getMessage() for record in caplog.records]
     assert any("ml_inference" in message for message in messages)
     assert all("data:image" not in message for message in messages)

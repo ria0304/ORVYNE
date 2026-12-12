@@ -137,33 +137,6 @@ class VelarisImageClassifierAdapter(ModelAdapter):
         return preprocess_image(payload["image"], target=300)
 
 
-class CatVTONAdapter(ModelAdapter):
-    key = "catvton"
-    title = "CatVTON photorealistic try-on"
-    version = "catvton-hf"
-    capability_key = "catvton"
-
-    def validate_input(self, payload: Any) -> Dict[str, Any]:
-        if not isinstance(payload, dict):
-            raise ValueError("payload must be an object")
-        if not payload.get("person_image"):
-            raise ValueError("person_image is required")
-        if not payload.get("garment_image"):
-            raise ValueError("garment_image is required")
-        decode_image_data_url(payload["person_image"])
-        decode_image_data_url(payload["garment_image"])
-        if payload.get("mask") is not None:
-            decode_image_data_url(payload["mask"])
-        return {"person_image": True, "garment_image": True, "mask": payload.get("mask") is not None}
-
-    def preprocess(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        self.validate_input(payload)
-        return {
-            "person": preprocess_image(payload["person_image"], target=None).summary(),
-            "garment": preprocess_image(payload["garment_image"], target=None).summary(),
-        }
-
-
 class AvatarReconstructionAdapter(ModelAdapter):
     key = "avatar_reconstruction"
     title = "Photorealistic avatar reconstruction"
@@ -224,7 +197,6 @@ def register_default_adapters(registry: ModelRegistry = REGISTRY) -> ModelRegist
     registry.register(VelarisImageClassifierAdapter("velaris_type_classifier", "VELARIS type classifier"))
     registry.register(VelarisImageClassifierAdapter("velaris_style_classifier", "VELARIS style classifier"))
     registry.register(VelarisImageClassifierAdapter("velaris_gemstone_detector", "VELARIS gemstone detector"))
-    registry.register(CatVTONAdapter())
     registry.register(AvatarReconstructionAdapter())
     return registry
 

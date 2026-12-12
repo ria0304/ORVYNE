@@ -35,7 +35,6 @@ logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 VELARIS_ROOT = REPO_ROOT / "Velaris-From-Inspiration-to-Jewellery-Design-main"
-TRYON_ROOT = REPO_ROOT / "TryOn-main"
 WYA_ROOT = REPO_ROOT / "WYA-Whats-Your-Aesthetic-main"
 
 STATUSES = (
@@ -173,32 +172,6 @@ def velaris_classifiers() -> Capability:
     )
 
 
-def catvton() -> Capability:
-    repo_dir = TRYON_ROOT / "backend" / "third_party" / "catvton"
-    standins = TRYON_ROOT / "backend" / "third_party" / "standin_models"
-    checks = [
-        package_check("torch"),
-        package_check("diffusers"),
-        package_check("transformers"),
-        package_check("PIL"),
-        file_check("asset", "catvton_repo", repo_dir),
-        file_check("asset", "standin_models", standins),
-        huggingface_weights_cached("catvton"),
-        gpu_check(),
-    ]
-    return Capability(
-        key="catvton",
-        title="CatVTON photorealistic try-on",
-        status=resolve_status(checks),
-        checks=checks,
-        next_step="Install diffusers, clone CatVTON into TryOn backend/third_party/catvton, cache zhengchong/CatVTON weights and copy the stand-in photos, then run one inference through the TryOn service.",
-        notes=[
-            "Owned and executed by the TryOn service; the gateway only reports readiness.",
-            "Image-based fitting continues to work without CatVTON.",
-        ],
-    )
-
-
 def avatar_reconstruction() -> Capability:
     checkpoint = Path(os.environ.get("AVATAR_RECONSTRUCTION_CHECKPOINT", REPO_ROOT / "ar-vr" / "backend" / "models" / "avatar_reconstruction.pt"))
     dataset = Path(os.environ.get("AVATAR_RECONSTRUCTION_DATASET", REPO_ROOT / "ar-vr" / "backend" / "data" / "avatar_reconstruction"))
@@ -263,7 +236,6 @@ def velaris_beauty() -> Capability:
 
 CAPABILITY_BUILDERS = {
     "velaris_classifiers": velaris_classifiers,
-    "catvton": catvton,
     "avatar_reconstruction": avatar_reconstruction,
     "luna_ai": luna_ai,
     "velaris_beauty": velaris_beauty,

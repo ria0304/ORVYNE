@@ -101,6 +101,21 @@ describe('venue build', () => {
     build.dispose()
   })
 
+  it('connects every in-world service through a physical interactive', () => {
+    const services = VENUE_BLUEPRINTS.flatMap(venue =>
+      venue.interactives.filter(entry => entry.kind === 'service').map(entry => ({ venue, entry })),
+    )
+    expect(new Set(services.map(({ entry }) => entry.service))).toEqual(new Set(['wya', 'tryon', 'velaris', 'luna']))
+    for (const { venue, entry } of services) {
+      expect(entry.service, `${venue.destinationId}:${entry.key}`).toBeDefined()
+    }
+    const avenue = getVenueBlueprint('luxury-shopping-avenue')!
+    const build = buildVenueScene(avenue)
+    const wardrobe = build.interactives.find(handle => handle.key === 'avenue:wya-wardrobe')
+    expect(wardrobe?.service).toBe('wya')
+    build.dispose()
+  })
+
   it('applies interactive state without throwing', () => {
     const venue = getVenueBlueprint('wellness-centre')!
     const build = buildVenueScene(venue)

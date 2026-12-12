@@ -24,6 +24,8 @@ import {
 import { NotFoundPage } from './pages/NotFoundPage'
 import { ControllerSettings } from './components/ControllerSettings'
 import { useGamepadUiNavigation } from './hooks/useGamepadUiNavigation'
+import { WorldServiceOverlay } from './components/WorldServiceOverlay'
+import { onWorldServiceRequest, setWorldServiceOpen, type WorldServiceId } from './lib/worldServices'
 
 // three.js is heavy; load it only when the BATISSE route is opened.
 const BatissePage = lazy(() => import('./pages/BatissePage').then(m => ({ default: m.BatissePage })))
@@ -138,6 +140,18 @@ function ShellChrome({
 function Shell() {
   const { user, services, logout } = useAuth()
   const { message, show: toast } = useToast()
+  const [worldService, setWorldService] = useState<WorldServiceId | null>(null)
+  useEffect(() => {
+    const off = onWorldServiceRequest(service => {
+      setWorldServiceOpen(true)
+      setWorldService(service)
+    })
+    return () => { off(); setWorldServiceOpen(false) }
+  }, [])
+  const closeWorldService = useCallback(() => {
+    setWorldService(null)
+    setWorldServiceOpen(false)
+  }, [])
   const [avatarType, setAvatarType] = useState<AvatarType>('human')
   const [avatarColors, setAvatarColors] = useState<AvatarColors>({ primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarProps, setAvatarProps] = useState<AvatarProps>({ type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe })
@@ -302,6 +316,17 @@ function Shell() {
           </Routes>
         </Suspense>
       </ShellChrome>
+
+      <WorldServiceOverlay
+        service={worldService}
+        onClose={closeWorldService}
+        toast={toast}
+        avatarProps={avatarProps}
+        avatarOutfit={avatarOutfit}
+        onEquipOutfit={item => void equipOutfitItem(item)}
+        onClearOutfitSlot={slot => void clearOutfitSlot(slot)}
+        onRestoreOutfit={items => void applyOutfit(items)}
+      />
 
       {message && (
         <div className="ory-toast" role="status">

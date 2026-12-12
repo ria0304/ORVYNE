@@ -45,6 +45,7 @@ import { usePresence } from '../hooks/usePresence'
 import type { PlayerState } from '../lib/player'
 import type { PresenceAvatar, PresenceCompanion, PresencePlayer } from '../lib/presence'
 import { normalizePresenceCompanion } from '../lib/presence'
+import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -456,6 +457,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     activityActionRef.current = performActivity
 
     const interact = () => {
+      if (isWorldServiceOpen()) return
       if (activityStateRef.current?.status === 'active') { performActivity(); return }
       if (interactCooldown) return
       if (nearestActivity.current) {
@@ -476,6 +478,12 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       if (!nearest.current) return
       const handle = nearest.current
       interactCooldown = true
+      if (handle.service) {
+        requestWorldService(handle.service)
+        setMessage(`Entering ${handle.label}…`)
+        window.setTimeout(() => { interactCooldown = false }, 350)
+        return
+      }
       const kind = SERVER_KIND[handle.kind] ?? 'info_display'
       const action = SERVER_ACTION[handle.action] ?? 'inspect'
       void api<{ state: Record<string, unknown> }>('/api/world/objects/interact', {
@@ -507,6 +515,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     interactRef.current = interact
 
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (isWorldServiceOpen()) return
       if (event.repeat && !['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(event.code)) return
       switch (event.code) {
         case 'KeyW': case 'ArrowUp': keys.forward = true; break
@@ -519,6 +528,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
     }
     const handleKeyUp = (event: KeyboardEvent) => {
+      if (isWorldServiceOpen()) {
+        keys.forward = keys.backward = keys.left = keys.right = keys.sprint = false
+        return
+      }
       switch (event.code) {
         case 'KeyW': case 'ArrowUp': keys.forward = false; break
         case 'KeyS': case 'ArrowDown': keys.backward = false; break
@@ -576,17 +589,22 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       forward.set(-Math.sin(yaw), 0, -Math.cos(yaw))
       const right = new THREE.Vector3(-forward.z, 0, forward.x)
       const move = new THREE.Vector3()
-      if (keys.forward) move.add(forward)
-      if (keys.backward) move.sub(forward)
-      if (keys.right) move.add(right)
-      if (keys.left) move.sub(right)
+      const serviceOpen = isWorldServiceOpen()
+      if (serviceOpen) {
+        keys.forward = keys.backward = keys.left = keys.right = keys.sprint = false
+        inputRef.current.forward = inputRef.current.backward = inputRef.current.left = inputRef.current.right = inputRef.current.sprint = false
+      }
+      if (!serviceOpen && keys.forward) move.add(forward)
+      if (!serviceOpen && keys.backward) move.sub(forward)
+      if (!serviceOpen && keys.right) move.add(right)
+      if (!serviceOpen && keys.left) move.sub(right)
       let moved = move.lengthSq() > 0
       if (moved) move.normalize().multiplyScalar((keys.sprint ? 5 : 2.8) * dt)
 
       // Gamepad: movement/look every frame, actions edge-triggered so holding a
       // button cannot repeat an interaction or an exit.
       const pad = currentGamepadState()
-      if (pad.connected) {
+      if (pad.connected && !serviceOpen) {
         const intent = gamepadFirstPersonIntent(pad, dt, keys.sprint ? 5 : 2.8)
         move.addScaledVector(forward, intent.forward).addScaledVector(right, intent.strafe)
         yaw += intent.yaw

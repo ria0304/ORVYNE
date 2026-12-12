@@ -962,40 +962,10 @@ async def batisse_scale_from_longest_wall(body: ScaleFromWallBody, request: Requ
 
 # ── Room-level permissions and editing ──────────────────────────────────────
 
-class RoomFunctionBody(BaseModel):
-    function: str = Field(..., description="Room function (living, bedroom, kitchen, bathroom, wardrobe, etc)")
-
-
 class RoomUpdateBody(BaseModel):
     room_id: str = Field(..., max_length=255)
     function: str | None = None
     name: str | None = None
-
-
-@app.post("/api/batisse/rooms/connect", tags=["batisse"], summary="Connect rooms for navigation")
-async def batisse_connect_rooms(body: RoomFunctionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        project_id = _linked_project_id(auth_user_id)
-        if project_id is None:
-            raise HTTPException(status_code=404, detail="No BATISSE home yet: upload a floor plan first")
-        geometry = await get_batisse_service().get_geometry(project_id)
-        # Mark rooms with their function for navigation
-        floors = geometry.get("geometry", {}).get("floors", [])
-        for floor in floors:
-            for room in floor.get("rooms", []):
-                if room.get("id") == body.room_id:
-                    room["function"] = body.function
-        _record_activity(db, auth_user_id, "room_function_assigned", {"project_id": project_id, "room_id": body.room_id, "function": body.function})
-        return {"success": True, "room_id": body.room_id, "function": body.function}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to connect rooms: {str(e)[:120]}")
-    finally:
-        db.close()
 
 
 @app.post("/api/batisse/rooms/{room_id}/function", tags=["batisse"], summary="Set room function for navigation")
@@ -2844,6 +2814,7 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
     return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
 
 
+def _garment_user_dir(user_id: str) -> str:
     safe = "".join(ch for ch in user_id if ch.isalnum() or ch in "-_")[:64] or "unknown"
     path = os.path.join(config.GARMENTS_DIR, safe)
     os.makedirs(path, exist_ok=True)

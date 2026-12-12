@@ -1,6 +1,6 @@
 # Remaining Vision Final Status
 
-**Date**: 2026-12-11
+**Date**: 2026-12-12 (updated after venue presence and shared-editing work)
 **Workspace**: local ORVYNE monorepo. No GitHub access, no git commands, no deployment, no secrets read or written.
 
 ## A. Implementation summary
@@ -24,13 +24,13 @@ This session closed four concrete gaps and verified them:
 
 | Vision area | Starting status | Final status | Implemented work | Verification |
 |---|---|---|---|---|
-| Virtual neighbourhood | PARTIALLY COMPLETE (8 of 24 venues) | **PARTIALLY COMPLETE** (24 of 24 venues; no in-venue presence/NPCs) | 16 venues + assets; spawn fixes; full-coverage tests | `venues3d.test.ts` 9 passed; `venue-studio.spec.ts` 2 passed in Chrome |
+| Virtual neighbourhood | PARTIALLY COMPLETE (8 of 24 venues) | **PARTIALLY COMPLETE** (24 of 24 venues with in-venue presence, NPC dialogue, chat/emotes and shared activities) | 16 venues + assets; spawn fixes; venue presence; NPC dialogue; full-coverage tests | `venues3d.test.ts`; `venue-studio.spec.ts`; `venue-presence.spec.ts` passed |
 | Avatar identity | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** (reconstruction BLOCKED) | No new avatar work this session; readiness audited | Avatar suites pass; `model_readiness.avatar_reconstruction` reports missing checkpoint |
 | TryOn | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Bending constraints, wind/inertia, quality presets, integrated drape | `clothSimulation.test.ts` + `garmentFit.test.ts` pass; CatVTON still BLOCKED |
 | VELARIS | PARTIALLY COMPLETE (ML BLOCKED) | **PARTIALLY COMPLETE** (ML BLOCKED) | No new ML work; adapter/readiness architecture audited | `test_ai_readiness.py` passes; checkpoints absent |
-| Multiplayer | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Role-aware shared layouts; remote companion send/normalize/render completed across sessions | Cross-process presence tests pass; Redis skipped; no live co-editing |
+| Multiplayer | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Role-aware shared layouts; venue presence with remote avatars/Luna/pets/chat/activities; conflict-safe 5 s shared editing | Cross-process presence tests pass; venue-presence + studio-collab + three-client perf specs pass; Redis skipped; no cursor-level co-editing |
 | Luna | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Luna follows in venues with colliders and persisted appearance | Venus browser spec; Luna units; live AI UNVERIFIED |
-| World performance | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Streaming/LOD and disposal verified in venues; measurements recorded | 60 fps, 16.67 ms avg, p95 17.1 ms, 128 draws, 36 MB heap; repeated-transition leak not measured |
+| World performance | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Streaming/LOD and disposal verified in venues; three-client venue baseline recorded | ~54-60 fps, ~403-435 draws, ~32-33 MB heap per client with three visitors; whole-world load not measured |
 | Cross-platform | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Gamepad in venue explorer; touch and keyboard preserved | `input.test.ts` 15 passed; hardware controller TEST BLOCKED |
 
 Statuses use only: COMPLETE, PARTIALLY COMPLETE, BLOCKED, NOT IMPLEMENTED, TEST BLOCKED, UNVERIFIED.
@@ -67,15 +67,14 @@ Notes:
 
 ## E. Remaining work
 
-1. Venue-scoped presence so users see each other (and companions) inside the 24 venues.
-2. Real-time collaborative venue editing with per-object ownership, versioning and conflict resolution.
-3. Controller-driven UI navigation and remappable bindings.
-4. Repeated enter/leave memory profiling and a multiplayer load budget.
-5. Feed live avatar motion into the cloth solver; add self-collision.
+1. Controller-driven UI navigation and remappable bindings.
+2. Repeated enter/leave memory profiling and a whole-world multiplayer load budget.
+3. Feed live avatar motion into the cloth solver; add self-collision.
+4. Cursor-level co-editing and an active-editor presence list (current sync is 5 s polling).
+5. One seamless physical city map rather than entering each venue from the catalogue/travel menu.
 6. Verify the Redis adapter against a broker.
 7. Run one real inference for each model-gated feature once the resources exist.
-8. E2E test for remote companion rendering.
 
 ## F. Next recommended action
 
-**Extend multiplayer presence to venue scopes and then to shared building edits.** It is the highest-value gap that is not blocked by missing models or hardware: the distributed presence foundation, role-aware shared layouts and all 24 venues already exist, so the next vertical slice is users seeing each other and collaborating inside a venue. Model-dependent features (avatar reconstruction, CatVTON, VELARIS classifiers) cannot progress until external weights and compute are provisioned.
+**Finish interaction breadth and whole-world performance.** Venue presence, remote companions and conflict-safe shared editing are now implemented and browser-verified. The next unblocked slice is controller navigation/remapping, repeated multi-user memory/load measurement, and cloth motion/self-collision. Model-dependent features (avatar reconstruction, CatVTON, VELARIS classifiers) cannot progress until external weights and compute are provisioned.

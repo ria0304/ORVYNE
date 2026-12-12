@@ -22,6 +22,8 @@ import {
   type AvatarIdentityProfile,
 } from './lib/avatarProfile'
 import { NotFoundPage } from './pages/NotFoundPage'
+import { ControllerSettings } from './components/ControllerSettings'
+import { useGamepadUiNavigation } from './hooks/useGamepadUiNavigation'
 
 // three.js is heavy; load it only when the BATISSE route is opened.
 const BatissePage = lazy(() => import('./pages/BatissePage').then(m => ({ default: m.BatissePage })))
@@ -82,6 +84,9 @@ function ShellChrome({
 }) {
   const location = useLocation()
   const isWorld = location.pathname === '/' || location.pathname === '/batisse'
+  const hasOwnGamepad = isWorld || location.pathname === '/studio'
+  const [controllerOpen, setControllerOpen] = useState(false)
+  useGamepadUiNavigation(!hasOwnGamepad && !controllerOpen)
   return (
     <div className="ory-app">
       <nav className="ory-dock" aria-label="ORVYNE world navigation">
@@ -114,8 +119,10 @@ function ShellChrome({
 
       <div className="ory-account">
         <span className="ory-account-email" title={user?.email}>{user?.email}</span>
+        <button className="ory-signout" type="button" aria-label="Controller settings" onClick={() => setControllerOpen(true)}>Controller</button>
         <button className="ory-signout" onClick={() => void logout()}>Sign out</button>
       </div>
+      <ControllerSettings open={controllerOpen} onClose={() => setControllerOpen(false)} />
 
       <main className={`ory-main${isWorld ? ' is-world' : ''}`}>
         <div className="ory-main-inner">

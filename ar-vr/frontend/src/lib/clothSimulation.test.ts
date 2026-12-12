@@ -115,6 +115,39 @@ describe('cloth simulation', () => {
     expect(farZ(windy)).toBeGreaterThan(farZ(calm))
   })
 
+  it('separates non-adjacent vertices with self-collision enabled', () => {
+    const result = relaxCloth([0, 0, 0, 0.01, 0, 0], [], {
+      gravity: 0,
+      dt: 0,
+      steps: 1,
+      iterations: 1,
+      selfCollision: true,
+      selfCollisionDistance: 0.1,
+    })
+    const distance = Math.hypot(result[3] - result[0], result[4] - result[1], result[5] - result[2])
+    expect(distance).toBeCloseTo(0.1, 5)
+  })
+
+  it('does not separate vertices already joined by a structural edge', () => {
+    const result = relaxCloth([0, 0, 0, 0.02, 0, 0, 0, 0.2, 0], [0, 1, 2], {
+      gravity: 0,
+      dt: 0,
+      steps: 1,
+      iterations: 1,
+      selfCollision: true,
+      selfCollisionDistance: 0.1,
+    })
+    const distance = Math.hypot(result[3] - result[0], result[4] - result[1], result[5] - result[2])
+    expect(distance).toBeCloseTo(0.02, 5)
+  })
+
+  it('keeps self-collision deterministic', () => {
+    const vertices = [0, 0, 0, 0.01, 0, 0, 0.02, 0.01, 0, 0, 0.02, 0]
+    const a = relaxCloth(vertices, [], { gravity: 0, steps: 4, selfCollision: true, selfCollisionDistance: 0.1 })
+    const b = relaxCloth(vertices, [], { gravity: 0, steps: 4, selfCollision: true, selfCollisionDistance: 0.1 })
+    expect(Array.from(a)).toEqual(Array.from(b))
+  })
+
   it('quality presets trade iterations for stability', () => {
     expect(CLOTH_QUALITY_PRESETS.high.steps).toBeGreaterThan(CLOTH_QUALITY_PRESETS.low.steps)
     expect(CLOTH_QUALITY_PRESETS.high.iterations).toBeGreaterThan(CLOTH_QUALITY_PRESETS.low.iterations)

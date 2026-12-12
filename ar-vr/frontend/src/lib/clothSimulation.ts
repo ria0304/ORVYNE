@@ -4,9 +4,10 @@
  * This is a real mass-spring style simulation used to drape procedural garment
  * meshes over the avatar body: gravity pulls the free vertices down, structural
  * edges keep the fabric from stretching, pinned vertices anchor it at the
- * shoulders, and a collision callback keeps it outside the body. It is a
- * single-layer, low-resolution relaxation pass - not a production cloth engine
- * with bending, self-collision or fabric anisotropy.
+ * shoulders, a collision callback keeps it outside the body, and an optional
+ * spatial-hash pass keeps non-adjacent fabric points from passing through one
+ * another. It is a single-layer, low-resolution relaxation pass - not a
+ * production cloth engine with fabric anisotropy.
  *
  * The simulation is deterministic: fixed order, fixed timestep, no randomness.
  */
@@ -57,6 +58,12 @@ export interface ClothOptions {
   isPinned?: (index: number, position: ClothPoint) => boolean
   /** Project a vertex back outside the body after each iteration. */
   collide?: (position: ClothPoint) => ClothPoint
+  /** Push non-adjacent vertices apart so the fabric cannot pass through itself. */
+  selfCollision?: boolean
+  /** Minimum separation for self-collision (defaults to half the mean rest edge). */
+  selfCollisionDistance?: number
+  /** Self-collision correction strength in 0..1 (defaults to 1). */
+  selfCollisionStiffness?: number
 }
 
 const DEFAULT_GRAVITY = 9.81
@@ -159,6 +166,74 @@ export function relaxCloth(
   const bending = bendingList(indices)
   const bendingRest = restLengths(bending)
 
+  const neighbourPairs = new Set<number>()
+  const addNeighbour = (a: number, b: number) => {
+    const lo = Math.min(a, b)
+    const hi = Math.max(a, b)
+    neighbourPairs.add(lo * count + hi)
+  }
+  for (let e = 0; e < edges.length; e += 2) addNeighbour(edges[e], edges[e + 1])
+  for (let e = 0; e < bending.length; e += 2) addNeighbour(bending[e], bending[e + 1])
+  let meanEdge = 0
+  if (rest.length) {
+    for (let e = 0; e < rest.length; e++) meanEdge += rest[e]
+    meanEdge /= rest.length
+  }
+  const selfDistance = Math.max(1e-4, options.selfCollisionDistance ?? Math.max(meanEdge * 0.5, 0.005))
+  const selfStiffness = Math.max(0, Math.min(1, options.selfCollisionStiffness ?? 1))
+  const selfCollision = Boolean(options.selfCollision) && selfStiffness > 0 && count > 1
+  const selfCell = Math.max(selfDistance, 1e-4)
+  const isNeighbour = (a: number, b: number) => neighbourPairs.has(Math.min(a, b) * count + Math.max(a, b))
+
+  const pushApart = () => {
+    if (!selfCollision) return
+    const buckets = new Map<string, number[]>()
+    for (let i = 0; i < count; i++) {
+      const key = `${Math.floor(position[i * 3] / selfCell)},${Math.floor(position[i * 3 + 1] / selfCell)},${Math.floor(position[i * 3 + 2] / selfCell)}`
+      const bucket = buckets.get(key)
+      if (bucket) bucket.push(i)
+      else buckets.set(key, [i])
+    }
+    const minDistanceSq = selfDistance * selfDistance
+    for (let i = 0; i < count; i++) {
+      const cx = Math.floor(position[i * 3] / selfCell)
+      const cy = Math.floor(position[i * 3 + 1] / selfCell)
+      const cz = Math.floor(position[i * 3 + 2] / selfCell)
+      for (let ox = -1; ox <= 1; ox++) {
+        for (let oy = -1; oy <= 1; oy++) {
+          for (let oz = -1; oz <= 1; oz++) {
+            const bucket = buckets.get(`${cx + ox},${cy + oy},${cz + oz}`)
+            if (!bucket) continue
+            for (const j of bucket) {
+              if (j <= i || isNeighbour(i, j)) continue
+              if (pinned[i] && pinned[j]) continue
+              const dx = position[j * 3] - position[i * 3]
+              const dy = position[j * 3 + 1] - position[i * 3 + 1]
+              const dz = position[j * 3 + 2] - position[i * 3 + 2]
+              const distanceSq = dx * dx + dy * dy + dz * dz
+              if (distanceSq >= minDistanceSq || distanceSq < 1e-12) continue
+              const distance = Math.sqrt(distanceSq)
+              const wi = pinned[i] ? 0 : 1
+              const wj = pinned[j] ? 0 : 1
+              const weight = wi + wj
+              const correction = ((selfDistance - distance) / distance) * selfStiffness
+              if (wi) {
+                position[i * 3] -= dx * correction * (wi / weight)
+                position[i * 3 + 1] -= dy * correction * (wi / weight)
+                position[i * 3 + 2] -= dz * correction * (wi / weight)
+              }
+              if (wj) {
+                position[j * 3] += dx * correction * (wj / weight)
+                position[j * 3 + 1] += dy * correction * (wj / weight)
+                position[j * 3 + 2] += dz * correction * (wj / weight)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   const preset = CLOTH_QUALITY_PRESETS[options.quality ?? 'balanced']
   const gravity = options.gravity ?? DEFAULT_GRAVITY
   const damping = Math.max(0, Math.min(1, options.damping ?? DEFAULT_DAMPING))
@@ -232,6 +307,7 @@ export function relaxCloth(
           position[i * 3 + 2] = corrected.z
         }
       }
+      pushApart()
     }
 
     // Bending constraint projection (fabric stiffness).

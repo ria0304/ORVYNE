@@ -2,6 +2,8 @@ import { defineConfig } from '@playwright/test'
 
 export default defineConfig({
   testDir: './tests/e2e',
+  // Temporary diagnostics live beside the suite but are not part of it.
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts'],
   timeout: 90000,
   expect: {
     timeout: 15000,

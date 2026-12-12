@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as THREE from 'three'
 import { api } from '../lib/api'
-import { buildVenueScene, createAssetMesh, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
+import { buildVenueScene, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
@@ -485,7 +485,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const clock = new THREE.Clock()
     let hudAccumulator = 0
     let frame = 0
-    let promptRef: string | null = null
+    let promptRef: { current: string | null } = { current: null }
     let previousPadButtons: readonly boolean[] = []
     const forward = new THREE.Vector3()
     const cameraInput = { position: { x: 0, y: 0, z: 0 } as Point3, forward: { x: 0, y: 0, z: -1 } as Point3, fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far }

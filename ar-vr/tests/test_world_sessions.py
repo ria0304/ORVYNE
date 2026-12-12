@@ -107,3 +107,36 @@ def test_journey_is_per_user(isolated_client):
 def test_endpoints_require_authentication(isolated_client):
     assert isolated_client.get("/api/world/journey").status_code == 401
     assert isolated_client.post("/api/world/sessions/enter", json={"destination_id": "x"}).status_code == 401
+
+
+def test_completing_an_activity_is_idempotent(isolated_client):
+    headers = auth_headers("activity-user")
+    first = isolated_client.post(
+        "/api/world/activities/complete",
+        headers=headers,
+        json={"destination_id": "orvyne-beach", "activity_id": "orvyne-beach:swim"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["newly_completed"] is True
+    assert first.json()["activity"]["destination_id"] == "orvyne-beach"
+
+    again = isolated_client.post(
+        "/api/world/activities/complete",
+        headers=headers,
+        json={"destination_id": "orvyne-beach", "activity_id": "orvyne-beach:swim"},
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["newly_completed"] is False
+
+    listing = isolated_client.get("/api/world/activities", headers=headers)
+    assert listing.status_code == 200
+    ids = [row["activity_id"] for row in listing.json()["activities"]]
+    assert ids == ["orvyne-beach:swim"]
+
+    filtered = isolated_client.get("/api/world/activities?destination_id=orvyne-museum", headers=headers)
+    assert filtered.json()["activities"] == []
+
+
+def test_activity_endpoints_require_authentication(isolated_client):
+    assert isolated_client.post("/api/world/activities/complete", json={"destination_id": "a", "activity_id": "b"}).status_code in (401, 403)
+    assert isolated_client.get("/api/world/activities").status_code in (401, 403)

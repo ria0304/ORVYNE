@@ -109,6 +109,10 @@ export function buildStreetShop(f: Frontage, index: number, brand: string, neon:
     position: { x: interior.x, z: interior.z },
     color: 0x15171d,
     accent: neon,
+    // The walkable room is wider and deeper than the street pavilions. Bounds
+    // are local to the shop so the doorway stays outside while the room does not.
+    interiorBounds: { halfWidth: Math.max(1, half - 0.4), halfDepth: SHOP_DEPTH * 0.45 },
+    rotation: f.yaw,
   }
   void door
   return {

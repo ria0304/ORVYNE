@@ -1,3 +1,4 @@
+import React from "react"
 import { ChangeEvent, Dispatch, SetStateAction } from 'react'
 import { api } from '../lib/api'
 import { generateAvatar } from '../lib/avatarModel'
@@ -35,6 +36,7 @@ export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, s
   fullBodyImage?: string
   onAvatarSpecChange?: (spec: AvatarModelSpec | null) => void
 }) {
+  const [modelSpec, setModelSpec] = React.useState<AvatarModelSpec | null>(null)
   const onType = (e: ChangeEvent<HTMLSelectElement>) => {
     const type = e.target.value as AvatarType
     setAvatarType(type)
@@ -57,6 +59,7 @@ export function AvatarCustomisation({ avatarType, setAvatarType, avatarColors, s
       setAvatarProps(prev => ({ ...prev, fullBodyImage: dataUrl }))
       // Generate avatar spec from the photo
       const result = await generateAvatar(dataUrl)
+      setModelSpec(result.model_spec)
       if (onAvatarSpecChange) {
         onAvatarSpecChange(result.model_spec)
       }

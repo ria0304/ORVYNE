@@ -978,6 +978,10 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let lastSummonToken = live.current.lunaSummonToken ?? 0
     let lastMode: 'orbit' | 'walk' = live.current.mode
     let lastPerspective: 'first' | 'third' = live.current.perspective
+    let isLooping = false
+    let loopPreset: "hourly" | "daily" | "idle" = "hourly"
+    let loopIteration = 0
+    const loopPresets = ["hourly", "daily", "idle"]
     let transitionRemaining = 0
     const smoothPosition = camera.position.clone()
     const smoothTarget = controls.target.clone()

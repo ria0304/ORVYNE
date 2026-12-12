@@ -103,7 +103,7 @@ async function tryGenerateTryOnPreview(
   garmentImageUrl: string,
   avatarImageUrl: string,
   category: string
-): Promise<{ url: string | null; error?: string }> {
+): Promise<{ url?: string | null; error?: string }> {
   try {
     const result = await generateAvatar(avatarImageUrl)
     if (!result.success || !result.model_spec) {
@@ -260,7 +260,7 @@ export function TryOnWorkspace({
           {previewError && (
             <div role="alert" style={errorStyle}>
               <p style={{ margin: 0 }}>{previewError}</p>
-              {!!selected?.image_url && !previewState === 'generating' && (
+              {!!selected?.image_url && !(previewState === 'generating') && (
                 <button type="button" aria-label="Retry TryOn preview" style={retryStyle} onClick={onRetryPreview}>Retry preview</button>
               )}
             </div>

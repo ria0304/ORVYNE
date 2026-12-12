@@ -3888,7 +3888,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     avatarOutfit={avatarOutfit}
                   />
                 ) : hud.activeStation === 'fitting-room' ? (
-                  <TryOnWorkspace
+                  <TryOnWorkspace useTryOnService={false}
                     items={wardrobeItems}
                     loading={wardrobeLoading}
                     error={wardrobeNote}

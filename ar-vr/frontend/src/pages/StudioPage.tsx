@@ -753,6 +753,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
             ? `${venueLayout.title} · ${venueLayout.role === 'owner' ? 'your layout' : `shared as ${venueLayout.role}`}`
             : 'No saved layout yet'}
           onEdit={venueLayout?.role === 'viewer' ? undefined : () => void editVenue()}
+          onTravel={(destinationId, category) => void enterVenue(destinationId, category)}
           onExit={() => { void studioVisits.leave(); setVenueId(null) }}
         />
       )}

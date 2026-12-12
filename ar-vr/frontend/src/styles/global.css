@@ -2211,6 +2211,36 @@ textarea.ory-input:focus {
 }
 .ory-venue-head > * { pointer-events: auto; }
 .ory-venue-head h2 { margin: 0; font-family: var(--ory-font-display); }
+.ory-venue-travel {
+  position: relative;
+  z-index: 2;
+  justify-self: end;
+  width: min(520px, calc(100vw - 2 * var(--ory-space-4)));
+  max-height: 54vh;
+  overflow: auto;
+  padding: var(--ory-space-3);
+  border: 1px solid var(--ory-line-strong);
+  border-radius: var(--ory-radius-md);
+  background: rgba(13, 14, 20, 0.94);
+  box-shadow: var(--ory-shadow-lg);
+  display: grid;
+  gap: 10px;
+}
+.ory-venue-travel .ory-studio-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.ory-venue-travel .ory-studio-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--ory-line);
+}
 .ory-venue-description {
   margin: 0;
   max-width: 560px;

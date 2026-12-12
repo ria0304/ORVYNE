@@ -539,6 +539,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           <h2>{blueprint.name}</h2>
         </div>
         <div className="ory-studio-row">
+          {onTravel && (
+            <button type="button" className="ory-btn ory-btn--ghost" aria-expanded={travelOpen} onClick={() => setTravelOpen(value => !value)}>
+              {travelOpen ? 'Close travel' : 'Travel'}
+            </button>
+          )}
           <button type="button" className="ory-btn ory-btn--ghost" aria-pressed={ambient} onClick={() => setAmbient(value => !value)}>
             {ambient ? 'Ambience on' : 'Ambience off'}
           </button>
@@ -546,6 +551,32 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           <button type="button" className="ory-btn ory-btn--ghost" onClick={onExit}>Leave venue</button>
         </div>
       </header>
+      {travelOpen && onTravel && (
+        <section className="ory-venue-travel" aria-label="Travel to another destination">
+          <div className="ory-studio-row">
+            <strong>Travel from {currentDestination?.name ?? blueprint.name}</strong>
+            <select aria-label="Filter destinations by category" value={travelCategory} onChange={event => setTravelCategory(event.target.value as DestinationCategory | 'all')}>
+              <option value="all">All categories</option>
+              {Object.entries(DESTINATION_CATEGORIES).map(([id, meta]) => <option key={id} value={id}>{meta.label}</option>)}
+            </select>
+          </div>
+          <ul className="ory-studio-list">
+            {travelDestinations.map(destination => (
+              <li key={destination.id}>
+                <span>{destination.name} · {DESTINATION_CATEGORIES[destination.category].label}</span>
+                <button
+                  type="button"
+                  className="ory-btn ory-btn--ghost"
+                  onClick={() => { setTravelOpen(false); onTravel(destination.id, destination.category) }}
+                >
+                  Travel
+                </button>
+              </li>
+            ))}
+          </ul>
+          {travelDestinations.length === 0 && <p className="ory-eyebrow">No other destinations in this category.</p>}
+        </section>
+      )}
       <p className="ory-venue-description">{blueprint.description}</p>
       {layoutLabel && <p className="ory-eyebrow" role="status" aria-label="Venue layout">{layoutLabel}</p>}
       {!ready && <p className="ory-eyebrow">Building the venue…</p>}

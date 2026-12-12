@@ -56,6 +56,7 @@ EVENT_XP_RULES: dict[str, tuple[str, int]] = {
     "space_saved": ("artisan", 15),
     "npc_conversation": ("companion", 8),
     "luna_chat": ("companion", 6),
+    "destination_activity_completed": ("companion", 10),
     "luna_docked": ("companion", 8),
     "capture_saved": ("companion", 10),
     "memory_framed": ("companion", 8),

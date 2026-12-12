@@ -38,6 +38,14 @@ export interface DestinationSessionView {
 export interface WorldGateway extends WorldServicePort {
   loadJourney(): Promise<JourneyView>
   loadSessions(): Promise<{ sessions: DestinationSessionView[]; active: string | null }>
+  loadActivityCompletions(destinationId?: string): Promise<WorldActivityCompletion[]>
+  completeActivity(destinationId: string, activityId: string): Promise<{ activity: WorldActivityCompletion; newly_completed: boolean }>
+}
+
+export interface WorldActivityCompletion {
+  destination_id: string
+  activity_id: string
+  completed_at: string | null
 }
 
 interface RawObjectResult {
@@ -104,6 +112,19 @@ export function createWorldGateway(): WorldGateway {
 
     loadSessions(): Promise<{ sessions: DestinationSessionView[]; active: string | null }> {
       return api<{ sessions: DestinationSessionView[]; active: string | null }>('/api/world/sessions')
+    },
+
+    loadActivityCompletions(destinationId?: string): Promise<WorldActivityCompletion[]> {
+      const query = destinationId ? `?destination_id=${encodeURIComponent(destinationId)}` : ''
+      return api<{ activities: WorldActivityCompletion[] }>(`/api/world/activities${query}`)
+        .then(result => result.activities)
+    },
+
+    completeActivity(destinationId: string, activityId: string): Promise<{ activity: WorldActivityCompletion; newly_completed: boolean }> {
+      return api<{ activity: WorldActivityCompletion; newly_completed: boolean }>('/api/world/activities/complete', {
+        method: 'POST',
+        body: JSON.stringify({ destination_id: destinationId, activity_id: activityId }),
+      })
     },
   }
 }

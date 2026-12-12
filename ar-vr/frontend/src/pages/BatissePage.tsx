@@ -1616,7 +1616,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [streetVisits] = useState(() => createStreetVisits())
   // A street visit lasts as long as its panel is open.
   useEffect(() => {
-    if (hud.activeStation !== 'fitting-room') void streetVisits.leave()
+    if (hud.activeStation !== 'fitting-room' && hud.activeStation !== 'display case') void streetVisits.leave()
   }, [hud.activeStation, streetVisits])
   useEffect(() => () => { void streetVisits.leave() }, [streetVisits])
 
@@ -1797,6 +1797,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       setTryOnImage(url)
       setTryOnState('ready')
       setTryOnLooks(prev => addCompareLook(prev, { itemId: item.item_id, name: item.name ?? item.item_id, url }))
+      streetVisits.notifyGarmentTried({ itemId: item.item_id, name: item.name ?? item.item_id })
     } catch (e) {
       if (selectedGarmentIdRef.current !== item.item_id) return
       setTryOnNote(`TryOn preview failed: ${errText(e)}`)
@@ -1804,7 +1805,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     } finally {
       tryOnInFlightRef.current = false
     }
-  }, [])
+  }, [streetVisits])
 
   const removeTryOnLook = useCallback((itemId: string) => {
     setTryOnLooks(prev => removeCompareLook(prev, itemId))

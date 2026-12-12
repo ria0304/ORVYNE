@@ -20,6 +20,17 @@ describe('street visits', () => {
     expect(port.exitDestination.mock.calls).toEqual([['tryon-studio']])
   })
 
+  it('records entering and leaving the VELARIS atelier once each', async () => {
+    const port = services()
+    const visits = createStreetVisits(port)
+    await visits.enter('velaris-atelier')
+    await visits.enter('velaris-atelier')
+    await visits.leave()
+    await visits.leave()
+    expect(port.enterDestination.mock.calls).toEqual([['velaris-atelier', 'interior']])
+    expect(port.exitDestination.mock.calls).toEqual([['velaris-atelier']])
+  })
+
   it('records the exit even if the panel closes while still entering', async () => {
     const port = services()
     const visits = createStreetVisits(port)
@@ -29,7 +40,28 @@ describe('street visits', () => {
 
   it('ignores venues that are not on the runtime yet', async () => {
     const port = services()
-    await createStreetVisits(port).enter('velaris-atelier')
+    await createStreetVisits(port).enter('artisan-plaza')
     expect(port.enterDestination).not.toHaveBeenCalled()
+  })
+
+  it('dispatches garment.tried only during an active TryOn street visit', async () => {
+    const port = services()
+    const visits = createStreetVisits(port)
+
+    expect(visits.notifyGarmentTried({ itemId: 'idle' })).toBe(false)
+
+    await visits.enter('velaris-atelier')
+    expect(visits.notifyGarmentTried({ itemId: 'velaris' })).toBe(false)
+
+    await visits.enter('tryon-studio')
+    expect(visits.notifyGarmentTried({ itemId: 'dress-1', name: 'Dress' })).toBe(true)
+
+    const tried = visits.runtime.activityHistory().filter(record => record.activityId === 'garment-tried')
+    expect(tried).toHaveLength(1)
+    expect(tried[0]).toMatchObject({ category: 'fitting', destinationId: 'tryon-studio' })
+    expect(port.sendProgression).toHaveBeenCalledWith(expect.objectContaining({
+      eventKind: 'tryon_generated',
+      activityId: 'garment-tried',
+    }))
   })
 })

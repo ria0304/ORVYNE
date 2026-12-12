@@ -13,6 +13,7 @@ import type { AvatarProps } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
 import { avatarOutfitPieces, wyaGarmentToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
 import { buildFitting, STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
+import { savedLookOutfit, savedLookSummary, tryOnLookItems, type SavedLook } from '../lib/looks'
 import type { WardrobeItem as WyaWardrobeItem } from '../lib/wardrobe3d'
 
 
@@ -95,12 +96,13 @@ export function WyaPage({ toast }: { toast: Notify }) {
   )
 }
 
-export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onClearOutfitSlot }: {
+export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onClearOutfitSlot, onRestoreOutfit }: {
   toast: Notify
   avatarProps: AvatarProps
   avatarOutfit: AvatarOutfitItem[]
   onEquipOutfit: (item: AvatarOutfitItem) => void
   onClearOutfitSlot: (slot: AvatarOutfitSlot) => void
+  onRestoreOutfit: (items: AvatarOutfitItem[]) => void
 }) {
   const [garments, setGarments] = useState<WardrobeItem[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -109,6 +111,11 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
   const [loading, setLoading] = useState(false)
   const [browseError, setBrowseError] = useState<string | null>(null)
   const [previewError, setPreviewError] = useState<string | null>(null)
+  const [savedLooks, setSavedLooks] = useState<SavedLook[] | null>(null)
+  const [looksLoading, setLooksLoading] = useState(false)
+  const [looksError, setLooksError] = useState<string | null>(null)
+  const [lookName, setLookName] = useState('')
+  const [lookBusy, setLookBusy] = useState(false)
 
   const loadWardrobe = () => {
     setLoading(true)
@@ -119,7 +126,16 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
       .finally(() => setLoading(false))
   }
 
-  useEffect(() => { void loadWardrobe() }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const loadLooks = () => {
+    setLooksLoading(true)
+    setLooksError(null)
+    api<{ looks?: SavedLook[] }>('/api/integrate/looks')
+      .then(data => setSavedLooks(Array.isArray(data?.looks) ? data.looks : []))
+      .catch(e => { setSavedLooks(null); setLooksError(e instanceof Error ? e.message : 'Saved looks unavailable') })
+      .finally(() => setLooksLoading(false))
+  }
+
+  useEffect(() => { void loadWardrobe(); void loadLooks() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const selected = garments.find(g => String(g.id ?? '') === selectedId) ?? null
   const garmentUrl = selected?.image_url ?? ''
@@ -133,6 +149,42 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
       .then(data => (data?.url ? setResultUrl(data.url) : setPreviewError('TryOn returned no image')))
       .catch(e => { const msg = e instanceof Error && e.message ? e.message : 'Try-on failed'; setPreviewError(msg); toast(msg) })
       .finally(() => setBusy(false))
+  }
+
+  const wearSavedLook = (look: SavedLook) => {
+    const saved = savedLookOutfit(look)
+    if (!saved.length) {
+      toast('That look has no avatar outfit to wear')
+      return
+    }
+    onRestoreOutfit(saved)
+    const savedPreview = look.items.find(item => item.kind === 'tryon_preview')
+    setResultUrl(typeof savedPreview?.url === 'string' ? savedPreview.url : null)
+    setPreviewError(null)
+    toast(`Wearing saved look: ${look.name}`)
+  }
+
+  const saveCurrentLook = () => {
+    if (!selected) {
+      toast('Select a garment before saving a look')
+      return
+    }
+    setLookBusy(true)
+    api('/api/integrate/save-look', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: lookName.trim() || `${selected.name ?? 'WYA'} look`,
+        garment_type: selected.category ?? 'outfit',
+        items: tryOnLookItems(selected, avatarOutfit, resultUrl),
+      }),
+    })
+      .then(() => {
+        setLookName('')
+        toast('Look saved and synced')
+        loadLooks()
+      })
+      .catch(e => toast(`Look could not be saved: ${e instanceof Error ? e.message : 'unknown error'}`))
+      .finally(() => setLookBusy(false))
   }
 
   const fitting = buildFitting(avatarOutfit, selected ? { item_id: String(selected.id ?? selected.item_id ?? ''), name: selected.name ?? 'Garment', category: selected.category, color: selected.color, image_url: selected.image_url } : null)
@@ -197,6 +249,44 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
             <p className="ory-editorial-note" style={{ marginTop: 8 }}>Photo preview from the TryOn service. The 3D avatar above is your saved ORVYNE avatar.</p>
           </section>
         )}
+        <section className="ory-editorial-panel ory-editorial-panel--wide">
+          <h2>Saved looks</h2>
+          <p className="ory-editorial-note">Looks saved here and in your home sync to the same avatar used everywhere in ORVYNE.</p>
+          <div className="ory-editorial-actions">
+            <input
+              aria-label="Name this look"
+              className="ory-editorial-input"
+              placeholder={selected ? `${selected.name ?? 'Garment'} look` : 'Select a garment first'}
+              value={lookName}
+              onChange={event => setLookName(event.target.value)}
+            />
+            <button className="ory-btn" onClick={saveCurrentLook} disabled={lookBusy || !selected}>
+              {lookBusy ? 'Saving…' : 'Save this look →'}
+            </button>
+            <button className="ory-btn ory-btn--ghost" onClick={loadLooks} disabled={looksLoading}>
+              {looksLoading ? 'Loading…' : 'Refresh →'}
+            </button>
+          </div>
+          {looksError && <p role="alert" className="ory-editorial-note" style={{ color: 'var(--ory-danger)' }}>{looksError}</p>}
+          {savedLooks == null && !looksLoading && !looksError && <p className="ory-editorial-note">Saved looks unavailable.</p>}
+          {savedLooks && savedLooks.length === 0 && <p className="ory-editorial-note">No saved looks yet. Wear something, then save it here.</p>}
+          {savedLooks && savedLooks.length > 0 && (
+            <div style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+              {savedLooks.map(look => (
+                <article key={look.look_id} style={{
+                  display: 'flex', alignItems: 'center', gap: 12, background: 'var(--ory-panel)',
+                  borderRadius: 8, padding: '8px 12px', color: 'var(--ory-text)',
+                }}>
+                  <div style={{ flex: 1 }}>
+                    <strong>{look.name || 'Untitled look'}</strong>
+                    <div className="ory-editorial-note">{savedLookSummary(look)}</div>
+                  </div>
+                  <button className="ory-btn ory-btn--ghost" onClick={() => wearSavedLook(look)}>Wear this look</button>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       </div>
     </div>
   )

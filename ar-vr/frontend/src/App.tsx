@@ -285,6 +285,7 @@ function Shell() {
                   avatarOutfit={avatarOutfit}
                   onEquipOutfit={item => void equipOutfitItem(item)}
                   onClearOutfitSlot={slot => void clearOutfitSlot(slot)}
+                  onRestoreOutfit={items => void applyOutfit(items)}
                 />
               }
             />

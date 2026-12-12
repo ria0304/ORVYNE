@@ -15,6 +15,20 @@ describe('district & GTA HUD helpers', () => {
     expect(venueIsInside(venue, { x: venue.position.x + 4, z: venue.position.z })).toBe(false)
   })
 
+  it('honours venue-specific interior bounds and rotation', () => {
+    const shop = {
+      ...DISTRICT_VENUES[0],
+      position: { x: 10, z: 10 },
+      interiorBounds: { halfWidth: 4, halfDepth: 1.5 },
+      rotation: Math.PI / 2,
+    }
+    // Local x runs along world -z after a quarter turn: 3 m along it is inside.
+    expect(venueIsInside(shop, { x: 10, z: 7 })).toBe(true)
+    // 3 m along world +x is local depth and exceeds the shallow half-depth.
+    expect(venueIsInside(shop, { x: 13, z: 10 })).toBe(false)
+    expect(venueIsInside(shop, { x: 10, z: 5.6 })).toBe(false)
+  })
+
   it('builds a dressed interior for every street venue', () => {
     const district = createDistrict()
     try {

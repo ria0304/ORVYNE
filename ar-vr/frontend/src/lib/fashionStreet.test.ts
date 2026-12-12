@@ -45,6 +45,11 @@ describe('walk-in street shops', () => {
     for (const v of street.venues) {
       expect(v.id).toMatch(/^street-shop-\d+$/)
       expect(['wardrobe', 'fitting-room']).toContain(v.station)
+      // Street rooms are wider than pavilions; a shopper near the side wall is
+      // still inside, and the doorway remains outside the walkable interior.
+      expect(v.interiorBounds?.halfWidth).toBeGreaterThan(2.4)
+      expect(v.interiorBounds?.halfDepth).toBeGreaterThan(0)
+      expect(v.rotation).toBeTypeOf('number')
     }
   })
 

@@ -31,6 +31,8 @@ describe('destination catalogue', () => {
     expect(options.some(destination => destination.id === 'orvyne-museum')).toBe(false)
     expect(travelOptions('orvyne-museum', 'cultural').every(destination => destination.category === 'cultural')).toBe(true)
     expect(travelOptions(null)).toHaveLength(DESTINATIONS.length)
+    expect(travelOptions('orvyne-museum', undefined, 'waterfront').map(destination => destination.id)).toEqual(['waterfront-residences'])
+    expect(travelOptions('orvyne-museum', undefined, 'no-such-place')).toHaveLength(0)
   })
 })
 

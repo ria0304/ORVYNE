@@ -80,10 +80,20 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const [ambient, setAmbient] = useState(false)
   const [travelOpen, setTravelOpen] = useState(false)
   const [travelCategory, setTravelCategory] = useState<DestinationCategory | 'all'>('all')
+  const [travelQuery, setTravelQuery] = useState('')
   const currentDestination = findDestination(destinationId)
-  const travelDestinations = travelOptions(destinationId, travelCategory === 'all' ? undefined : travelCategory)
+  const travelDestinations = travelOptions(destinationId, travelCategory === 'all' ? undefined : travelCategory, travelQuery)
   const inputRef = useRef({ forward: false, backward: false, left: false, right: false, sprint: false })
   const interactRef = useRef<(() => void) | null>(null)
+
+  useEffect(() => {
+    if (!travelOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTravelOpen(false)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [travelOpen])
 
   useEffect(() => {
     if (!blueprint || !mountRef.current) return
@@ -560,6 +570,12 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
               {Object.entries(DESTINATION_CATEGORIES).map(([id, meta]) => <option key={id} value={id}>{meta.label}</option>)}
             </select>
           </div>
+          <input
+            aria-label="Search destinations"
+            placeholder="Search destinations or activities"
+            value={travelQuery}
+            onChange={event => setTravelQuery(event.target.value)}
+          />
           <ul className="ory-studio-list">
             {travelDestinations.map(destination => (
               <li key={destination.id}>

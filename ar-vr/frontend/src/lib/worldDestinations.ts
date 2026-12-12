@@ -280,9 +280,14 @@ export function destinationsByCategory(category?: DestinationCategory): Destinat
   return category ? DESTINATIONS.filter(destination => destination.category === category) : [...DESTINATIONS]
 }
 
-/** Every other destination reachable from the current venue, grouped by category order. */
-export function travelOptions(currentId: string | null, category?: DestinationCategory): Destination[] {
-  return destinationsByCategory(category).filter(destination => destination.id !== currentId)
+/** Every other destination reachable from the current venue, optionally filtered. */
+export function travelOptions(currentId: string | null, category?: DestinationCategory, query?: string): Destination[] {
+  const needle = query?.trim().toLowerCase()
+  return destinationsByCategory(category).filter(destination => {
+    if (destination.id === currentId) return false
+    if (!needle) return true
+    return `${destination.name} ${destination.category} ${destination.activities.join(' ')}`.toLowerCase().includes(needle)
+  })
 }
 
 export interface DestinationVisit { destination_id: string; visit_count?: number; category?: string }

@@ -575,9 +575,43 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         const distance = Math.hypot(handle.object.position.x - player.x, handle.object.position.z - player.z)
         if (distance < closestDistance) { closest = handle; closestDistance = distance }
       }
-      if (closest !== nearest.current) {
-        nearest.current = closest
-        setPrompt(closest ? `${closest.label} · press E to ${closest.action}` : null)
+      let closestActivity: DestinationActivity | null = null
+      let closestActivityDistance = 2.2
+      for (const station of activityStations) {
+        for (const ring of [station.ring]) ring.rotation.z += dt * 0.8
+        const distance = Math.hypot(station.group.position.x - player.x, station.group.position.z - player.z)
+        if (distance < closestActivityDistance) {
+          closestActivity = station.activity
+          closestActivityDistance = distance
+        }
+      }
+      nearestActivity.current = closestActivity ? { activity: closestActivity } : null
+      if (closest !== nearest.current) nearest.current = closest
+
+      const run = activityStateRef.current
+      if (run && run.status === 'active') {
+        const activity = activitiesByIdRef.current.get(run.activityId)
+        if (activity && run.deadline !== null) {
+          const ticked = tickActivity(activity, run, performance.now())
+          if (ticked !== run) {
+            activityStateRef.current = ticked
+            setActiveActivity(ticked)
+            setMessage(ticked.message)
+          }
+        }
+        if (activity?.mechanic === 'skill') {
+          const t = (clock.elapsedTime % 1.4) / 1.4
+          timingPhaseRef.current = t < 0.5 ? t * 2 : (1 - t) * 2
+          if (timingMarkerRef.current) timingMarkerRef.current.style.left = `${Math.round(timingPhaseRef.current * 100)}%`
+        }
+        const nextPrompt = `Activity · ${run.message}`
+        if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
+      } else if (closestActivity) {
+        const nextPrompt = `Start ${closestActivity.label} · press E`
+        if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
+      } else {
+        const nextPrompt = closest ? `${closest.label} · press E to ${closest.action}` : null
+        if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
       }
 
       renderer.render(scene, camera)

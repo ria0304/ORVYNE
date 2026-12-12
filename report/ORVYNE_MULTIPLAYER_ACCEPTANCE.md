@@ -1,7 +1,7 @@
 # ORVYNE Multiplayer Acceptance
 
-**Date**: 2026-12-11
-**Status**: PARTIAL
+**Date**: 2026-12-12
+**Status**: PARTIAL (improved)
 
 ## What was inspected
 
@@ -19,12 +19,12 @@
 | Online/offline transitions | join/leave events, stale-session pruning (45 s TTL) |
 | Invitations | implemented via friends/visit flow |
 | Home visits | permissioned, revocable, host-scoped |
-| Shared venue visits | **not implemented** (venues are not presence scopes) |
+| Shared venue visits | **implemented** (`venue:<id>` scopes; remote avatars, Luna and pets rendered in venues) |
 | Role-aware permissions | shared creations expose owner/editor/viewer |
 | Shared world layouts | persisted and visible to collaborators |
-| Collaborative editing | **not implemented** (no live co-editing) |
-| Conflict handling | optimistic version checks on creation updates |
-| Remote Luna presence | companion/pet cosmetics shared; rendered by the world viewer |
+| Collaborative editing | **near-real-time** (5 s poll; clean editors auto-adopt, dirty editors preserve work and explicitly reload) |
+| Conflict handling | optimistic version checks plus client auto-adopt/preserve with explicit reload |
+| Remote Luna presence | companion/pet cosmetics shared; rendered by the world viewer **and inside venues** |
 | Messaging | chat and emotes, sanitised and bounded |
 | Reconnection | exponential backoff + reconnect snapshot |
 
@@ -43,7 +43,10 @@
 | `test_presence_multiprocess.py` (two real gateway processes) | passed |
 | `test_home_visit_access.py` | passed |
 | Creation permissions and role-aware listing | passed |
-| Two-user browser multiplayer specs | previously passed; not re-run in this session |
+| Two-user browser multiplayer specs | passed (2026-12-12) |
+| `venue-presence.spec.ts` (two accounts in one venue: avatars, Luna, pets, chat, shared activity) | passed |
+| `studio-collab-sync.spec.ts` (two editors; auto-adopt clean, preserve dirty, explicit reload) | passed |
+| `venue-multiplayer-performance.spec.ts` (three clients in one venue) | passed; ~54-60 fps, ~403-435 draws, ~32-33 MB heap per client |
 | Redis contract | **skipped** (no package/broker) |
 
 ## Security and isolation
@@ -56,17 +59,17 @@
 
 ## Known limitations
 
-1. No venue-scoped presence, so users cannot meet inside the 24 venues.
-2. No real-time collaborative editing; shared layouts sync only on load/save.
+1. Venue presence is real, but movement is not synchronised across one seamless city map; each venue/session remounts at its own spawn.
+2. Shared editing is polling-based (5 s), not cursor-level co-editing; there is no presence list of who is currently editing.
 3. Redis transport unverified.
 4. Manual multi-host verification outstanding (automated two-process test only).
-5. No two-user browser verification of remote companion rendering.
+5. Remote companion rendering is browser-verified for venue and mall presence; cross-venue position continuity is not carried.
 
 ## Remaining blockers
 
-- None external for venue presence / live co-editing; these are engineering work.
+- No external blocker for further multiplayer work; remaining items are engineering (cursor-level co-editing, whole-world performance, full movement sync).
 - Redis broker for the optional transport.
 
 ## Status
 
-**PARTIAL.** Distributed presence, ownership isolation and shared persistent layouts are verified; real-time shared world editing and venue presence are not implemented.
+**PARTIAL.** Distributed presence, ownership isolation, shared persistent layouts, venue-scoped presence (avatars/Luna/pets/chat/activities) and conflict-safe shared editing are verified. Cursor-level co-editing, whole-world movement sync and horizontal presence scaling remain open.

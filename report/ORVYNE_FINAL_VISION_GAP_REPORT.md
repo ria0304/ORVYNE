@@ -12,30 +12,30 @@
 
 | Category | Weight | Completion | Earned | Status | Evidence |
 |---|---:|---:|---:|---|---|
-| Persistent world and neighbourhood | 15% | 75% | 11.25 | PARTIAL | walkable home, mall, district, 24 venues, persistent DB state, in-venue travel; no venue-scoped multiplayer presence, world not fully seamless |
+| Persistent world and neighbourhood | 15% | 82% | 12.30 | PARTIAL | walkable home, mall, district, 24 venues, persistent DB state, in-venue travel, venue-scoped visitors/NPC dialogue; world not one seamless physical map |
 | BATISSE and home building | 10% | 90% | 9.00 | PARTIAL | floor plan → 3D home browser journey, furniture placement/persistence, GLB export; live service quality varies |
 | Avatar identity and reconstruction | 10% | 50% | 5.00 | PARTIAL | persistent parametric/photo-derived identity, outfits, rig; reconstruction BLOCKED (no model/GPU) |
-| Luna companion | 10% | 70% | 7.00 | PARTIAL | identity, follow, recovery, commands, reminders, remote presence, venue presence; live AI UNVERIFIED |
+| Luna companion | 10% | 72% | 7.20 | PARTIAL | identity, follow, recovery, commands, reminders, remote presence, venue presence and remote Luna rendering; live AI UNVERIFIED |
 | WYA wardrobe | 8% | 80% | 6.40 | PARTIAL | full browser station journey 3/3 after fix; live WYA service not exercised here |
 | TryOn | 8% | 60% | 4.80 | PARTIAL | image fitting + parametric 3D preview + cloth relaxation (bending, collision, wind); no CatVTON, no self-collision |
 | VELARIS | 7% | 60% | 4.20 | PARTIAL | design, materials, gemstones, 3D GLB visualisation; trained classifiers BLOCKED |
-| Destinations and exploration | 10% | 85% | 8.50 | PARTIAL | all 24 entered in a real browser with unique ids, fps, Luna, clean exit; no NPCs/presence inside |
-| Multiplayer and shared world | 10% | 55% | 5.50 | PARTIAL | cross-process presence, two-process test, shared activities, role-aware shared layouts; no live co-editing, no venue presence |
+| Destinations and exploration | 10% | 90% | 9.00 | PARTIAL | all 24 entered in a real browser with unique ids, fps, Luna, clean exit; venue NPC dialogue, presence and shared activities verified |
+| Multiplayer and shared world | 10% | 75% | 7.50 | PARTIAL | cross-process presence, venue avatars/Luna/pets, venue chat/emotes/activities, conflict-safe 5 s shared editing; no cursor co-editing or horizontal scaling |
 | Marketplace, economy and inventory | 5% | 75% | 3.75 | PARTIAL | wallet/ledger, marketplace, inventory suites pass; browser coverage limited |
 | Stories, creation and memories | 3% | 80% | 2.40 | PARTIAL | creation studio, versions, marketplace, stories, albums, memories timeline; previews/story triggers shallow |
-| Performance, reliability and integration | 4% | 70% | 2.80 | PARTIAL | 60 fps venue, 7 MB heap growth over 8 transitions, full suites green; multiplayer load unmeasured |
-| **Total** | **100%** | | **70.60** | **PARTIAL** | |
+| Performance, reliability and integration | 4% | 74% | 2.96 | PARTIAL | ~54-60 fps with three venue clients, 8-transition heap check, full suites green; whole-world multi-user load unmeasured |
+| **Total** | **100%** | | **74.51** | **PARTIAL** | |
 
 ## Interpretation
 
-- **Weighted total: 70.6 / 100.**
+- **Weighted total: 74.5 / 100 (2026-12-12).** The 2026-12-11 baseline was 70.6 / 100; the increase comes from verified venue presence, venue chat/shared activities, remote companions, NPC dialogue, conflict-safe shared editing and the three-client render baseline.
 - No category is COMPLETE under the strict definition (implemented *and* verified at the level its nature requires).
 - The two externally blocked categories (avatar reconstruction, VELARIS ML) still earn partial credit because the surrounding working product (identity, wardrobe, jewellery design) is real and verified; the blocked capability itself earns nothing.
 - Multiplayer and TryOn are the weakest unblocked categories and the best targets for the next sprint.
 
 ## Why this differs from the earlier 85/100
 
-The earlier number used a 23-capability matrix with different rows and weights (it did not weight reconstruction or ML as heavily, and it excluded several newer capabilities). This report uses the requested original-vision weights, which include blocked model-dependent categories at their actual completion. **The 70.6 is the honest original-vision figure; the 85 is not comparable and should not be read as a higher estimate of the same model.**
+The earlier number used a 23-capability matrix with different rows and weights (it did not weight reconstruction or ML as heavily, and it excluded several newer capabilities). This report uses the requested original-vision weights, which include blocked model-dependent categories at their actual completion. **The 74.5 is the honest current original-vision figure; the 70.6 baseline and the older 85 are not comparable and should not be read as higher estimates of the same model.**
 
 ## What changed in this sprint
 
@@ -49,6 +49,9 @@ The earlier number used a 23-capability matrix with different rows and weights (
 | Repeated venue transition measurement | 8 cycles, +7 MB heap |
 | In-venue travel between all 24 destinations (2026-12-12) | venue coverage + venue studio Playwright pass |
 | Saved looks sync from TryOn to the shared avatar (Phase 5) | looks-sync Playwright + unit tests pass |
+| Venue-scoped presence, chat/emotes/shared activities, remote Luna/pets | two-account venue Playwright + remote count/companion assertions |
+| Conflict-safe shared editing in the Studio | two-editor Playwright: auto-adopt clean, preserve dirty work |
+| Three-client venue render baseline | 1 Playwright test; ~54-60 fps, ~403-435 draws, ~32-33 MB heap per client |
 
 ## Remaining blockers
 
@@ -71,28 +74,29 @@ The earlier number used a 23-capability matrix with different rows and weights (
 
 ```json
 {
-  "date": "2026-12-11",
+  "date": "2026-12-12",
   "model": "original-vision-weighted",
-  "weighted_total": 70.6,
+  "weighted_total": 74.51,
+  "previous_total": 70.6,
   "categories": [
-    {"key": "persistent_world", "weight": 15, "completion": 0.75, "status": "PARTIAL"},
+    {"key": "persistent_world", "weight": 15, "completion": 0.82, "status": "PARTIAL"},
     {"key": "batisse_home", "weight": 10, "completion": 0.90, "status": "PARTIAL"},
     {"key": "avatar", "weight": 10, "completion": 0.50, "status": "PARTIAL"},
-    {"key": "luna", "weight": 10, "completion": 0.70, "status": "PARTIAL"},
+    {"key": "luna", "weight": 10, "completion": 0.72, "status": "PARTIAL"},
     {"key": "wya", "weight": 8, "completion": 0.80, "status": "PARTIAL"},
     {"key": "tryon", "weight": 8, "completion": 0.60, "status": "PARTIAL"},
     {"key": "velaris", "weight": 7, "completion": 0.60, "status": "PARTIAL"},
-    {"key": "destinations", "weight": 10, "completion": 0.85, "status": "PARTIAL"},
-    {"key": "multiplayer", "weight": 10, "completion": 0.55, "status": "PARTIAL"},
+    {"key": "destinations", "weight": 10, "completion": 0.90, "status": "PARTIAL"},
+    {"key": "multiplayer", "weight": 10, "completion": 0.75, "status": "PARTIAL"},
     {"key": "marketplace_economy", "weight": 5, "completion": 0.75, "status": "PARTIAL"},
     {"key": "stories_creation_memories", "weight": 3, "completion": 0.80, "status": "PARTIAL"},
-    {"key": "performance_reliability", "weight": 4, "completion": 0.70, "status": "PARTIAL"}
+    {"key": "performance_reliability", "weight": 4, "completion": 0.74, "status": "PARTIAL"}
   ],
   "blocked": ["avatar_reconstruction", "catvton", "velaris_classifiers", "luna_live_ai", "redis_transport"],
-  "next_action": "controller navigation and whole-world multiplayer performance"
+  "next_action": "controller navigation, whole-world multiplayer performance, cloth motion"
 }
 ```
 
 ## Next recommended action
 
-**Extend presence to venue scopes, then implement collaborative venue editing.** It is the largest unblocked gap, builds directly on the verified distributed presence and role-aware layout foundation, and raises the multiplayer and persistent-world categories without any missing external resource.
+**Add controller UI navigation/remapping, measure whole-world multiplayer load, then deepen cloth motion/self-collision.** Venue presence, remote companions and conflict-safe shared editing are now implemented and browser-verified; the next unblocked gaps are interaction breadth and whole-world performance, not missing external models.

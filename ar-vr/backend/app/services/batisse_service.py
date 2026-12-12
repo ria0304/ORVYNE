@@ -15,7 +15,7 @@ from ..schemas import (
     ScaleInfo,
     UserReference,
 )
-from .progression_service import emit_world_event
+from ..progression_service import emit_world_event
 from .health import health_response_ok
 from .http_client import LoopBoundClient, forward_service_token
 
@@ -56,7 +56,7 @@ class BatisseService:
         response.raise_for_status()
         # Award architect XP for project creation
         try:
-            from .progression_service import emit_world_event as _emit
+            from ..progression_service import emit_world_event as _emit
             _emit(
                 db=None,
                 user_id=None,  # Will be filled by caller
@@ -131,7 +131,7 @@ class BatisseService:
         response.raise_for_status()
         # Award architect XP for scale reference
         try:
-            from .progression_service import emit_world_event as _emit
+            from ..progression_service import emit_world_event as _emit
             _emit(
                 db=None,
                 user_id=None,

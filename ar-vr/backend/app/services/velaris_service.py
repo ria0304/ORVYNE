@@ -24,7 +24,7 @@ from ..schemas import (
     AssetType,
     UserReference,
 )
-from .progression_service import emit_world_event
+from ..progression_service import emit_world_event
 from .health import health_response_ok
 
 # VELARIS backend base URL
@@ -269,7 +269,7 @@ class VelarisService:
 
             # Award jeweller XP for design generation
             try:
-                from .progression_service import emit_world_event as _emit
+                from ..progression_service import emit_world_event as _emit
                 _emit(
                     db=None,
                     user_id=design_req.get("user_id", ""),
@@ -282,7 +282,7 @@ class VelarisService:
 
             # Award jeweller XP for mesh generation
             try:
-                from .progression_service import emit_world_event as _emit
+                from ..progression_service import emit_world_event as _emit
                 _emit(
                     db=None,
                     user_id=design_req.get("user_id", ""),

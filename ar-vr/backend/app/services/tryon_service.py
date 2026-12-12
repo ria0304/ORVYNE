@@ -28,7 +28,7 @@ from ..schemas import (
     AssetReference,
     AssetType,
 )
-from .progression_service import emit_world_event
+from ..progression_service import emit_world_event
 from .health import health_response_ok
 from .http_client import LoopBoundClient, forward_service_token
 

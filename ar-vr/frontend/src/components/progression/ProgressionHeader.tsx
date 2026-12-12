@@ -87,7 +87,7 @@ export function ProgressionHeader() {
       <div className="flex-1 h-2 bg-gray-800 rounded-full overflow-hidden">
         <div
           className="h-full bg-gradient-to-r from-orange-500 to-yellow-500 transition-colors"
-          style={{ width: `${progress?.global_xp > 0 ? Math.min(100, (progress?.global_xp / (progress?.global_level * 300 || 1)) || 0 : 0}%` } }
+          style={{ width: '100%' }}
         />
       </div>
 

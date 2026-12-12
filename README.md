@@ -407,10 +407,11 @@ Planned CD work:
 
 - **Live downstream dependencies.** WYA/TryOn/VELARIS features require those services to be running and configured; health may report `degraded` when optional services are down.
 - **Stubbed vs live verification.** Browser/gateway tests cover integration behavior with stubs/mocks in many cases; live generation quality is not guaranteed by those tests.
-- **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; autonomous behavior is limited.
-- **World scope.** The city/mall/street are still evolving; not every visual location has a fully interactive interior workflow.
-- **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry.
-- **No real-time multiplayer.** NPCs are scheduled simulations.
+- **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; live model quality is unverified.
+- **World scope.** All 24 catalogue destinations have explorable 3D interiors. The wider city/mall/street is still expanding, and venue-scoped multiplayer presence is not yet implemented.
+- **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction remains blocked on external model assets.
+- **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities and role-aware shared layouts work. Full movement sync, remote companions inside venues and real-time co-editing do not.
+- **External model features.** CatVTON try-on, VELARIS trained classifiers and avatar reconstruction require weights/dependencies that are not bundled; those paths report unavailable instead of faking results.
 
 ---
 
@@ -418,10 +419,11 @@ Planned CD work:
 
 1. Finish CD: image publishing, E2E in CI, staging/production deploys (see [CI/CD](#cicd)).
 2. Re-run and record a clean full regression with live WYA/TryOn/VELARIS where available.
-3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows; bind the Studio destination catalogue to real 3D venues.
+3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
 4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
 5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
-6. Evaluate opt-in shared presence/multiplayer with privacy controls.
+6. Add venue-scoped presence, remote companion rendering and real-time co-editing with privacy controls.
+7. Wire the CatVTON/VELARIS/reconstruction model paths when compatible weights and GPUs are available.
 
 ---
 

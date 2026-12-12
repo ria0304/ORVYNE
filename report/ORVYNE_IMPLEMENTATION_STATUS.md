@@ -1,7 +1,7 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1, Chrome + Playwright 1.65.1, gateway :8001, frontend :5173, BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-11 (Phase 6 venue and creation-studio slice)
+**Last verification in this workspace**: 2026-12-12 (in-world travel, requirements regression, wardrobe-hangers/venue Playwright)
 **Repository**: local monorepo only; no remote services, deployments or GitHub operations.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated report wins.
@@ -23,7 +23,34 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
-## Phase 7 (2026-12-11) - current verified state
+## 2026-12-12 - current verified state (supersedes the Phase 7 table below)
+
+| Check | Result |
+|---|---|
+| Gateway pytest, full suite | **569 passed, 9 skipped** (59.4 s) |
+| Frontend Vitest | **515 passed in 73 files** |
+| TypeScript `tsc --noEmit` | **passed** |
+| Production build | **passed** |
+| Targeted Playwright - wardrobe hangers, venue coverage, venue studio | **9 passed, 5 skipped** |
+
+### What changed on 2026-12-12
+
+- **In-venue travel**: every destination venue now offers a Travel panel with category and text filters, so users can move between all 24 destinations without returning to the Studio catalogue (`VenueExplorer.tsx`, `worldDestinations.ts`).
+- **Luna Studio command**: `studio` / `go to studio` now opens the World Creation Studio through routing instead of reporting that pathfinding is not implemented; it refuses during a home visit (`useLunaController.ts`, `BatissePage.tsx`).
+- **Build warning removed**: the ineffective dynamic `social.ts` import was replaced with the static import already present through `SocialPanel`, eliminating the chunk warning.
+- **Wardrobe hangers verified in a browser**: all WYA garments render on hangers or shelves, follow assigned rooms, survive reloads, and complete looks save/restore.
+- **Venue coverage verified**: all 24 catalogue destinations load real explorable venues with clean exits.
+
+### Remaining current gaps
+
+- Venue-scoped multiplayer presence, remote companions inside venues and real-time co-editing are not implemented.
+- CatVTON, VELARIS trained classifiers and trained avatar reconstruction remain blocked on external model assets/GPU/credentials.
+- Redis presence transport remains unverified without a broker; the database outbox is the verified transport.
+- Full world movement/performance capture with multiple users is not measured.
+
+---
+
+## Phase 7 (2026-12-11) - historical verified state
 
 | Check | Result |
 |---|---|

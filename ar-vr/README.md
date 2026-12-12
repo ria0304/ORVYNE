@@ -156,6 +156,8 @@ Notes:
 - Playwright expects gateway/BATISSE availability depending on the spec; use `--workers=2` for stability in constrained environments.
 - Many E2E tests use gateway stubs/fixtures; they validate integration behavior, not live model quality.
 
+Latest verified local run (2026-12-12): gateway **569 passed, 9 skipped**; frontend **515 passed in 73 files**; typecheck and production build passed; targeted Playwright for wardrobe hangers, venue coverage and venue studio **9 passed, 5 skipped**.
+
 ## Docker
 
 `docker-compose.yml` starts:
@@ -177,7 +179,9 @@ Then run `docker compose up --build`.
 - Live wardrobe/try-on/jewellery generation requires reachable downstream services.
 - `/api/health` can return `degraded` when optional downstream services are unavailable; this is expected.
 - Some historical verification/boundary sections previously lived in this README; for current behavior rely on code, tests, and `/docs`.
-- Real-time multiplayer is not implemented.
+- Multiplayer is partial: presence, friends, visits, chat/emotes, shared activities and shared-layout roles work; full movement sync, venue-scoped remote companions and real-time co-editing do not.
+- All 24 catalogue destinations have explorable 3D interiors; the wider city/mall/street continues to expand.
+- CatVTON, VELARIS trained classifiers and trained avatar reconstruction remain blocked on external model assets and report unavailable rather than faking results.
 
 
 

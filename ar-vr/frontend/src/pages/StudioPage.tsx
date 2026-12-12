@@ -128,6 +128,42 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     })
   }, [])
 
+  // Near-real-time collaboration awareness: poll the creation being edited.
+  // Clean editors adopt a newer shared version automatically; editors with
+  // unsaved changes keep them and must explicitly reload, so a collaborator's
+  // save can never silently discard local work.
+  useEffect(() => {
+    if (tab !== 'editor' || !editingCreationId) {
+      setRemoteEdit(null)
+      return
+    }
+    let cancelled = false
+    const check = async () => {
+      try {
+        const creation = await getCreation(editingCreationId)
+        if (cancelled) return
+        const version = creation.current_version ?? 0
+        if (editingVersion === null || version <= editingVersion) return
+        const data = creation.data ?? { objects: [] }
+        if (dirtyRef.current) {
+          setRemoteEdit({ version, title: creation.title })
+          return
+        }
+        setEditor(fromSceneDocument(data))
+        setEditingVersion(version)
+        setCreationTitle(creation.title)
+        setSavedSnapshot(JSON.stringify(data))
+        setSavedTitle(creation.title)
+        setRemoteEdit(null)
+        if (creation.venue_id) setVenueReload(value => value + 1)
+      } catch {
+        /* transient network failure: keep local state untouched */
+      }
+    }
+    const timer = window.setInterval(check, 5000)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [tab, editingCreationId, editingVersion])
+
   const progress = useMemo(() => discoveryProgress(visits), [visits])
   const selectedObject = editor.objects.find(object => editor.selection.includes(object.id)) ?? null
   const suggested = useMemo(() => suggestDestinations({ visited: visits.map(visit => visit.destination_id), limit: 3 }), [visits])
@@ -278,6 +314,20 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setVenueEditing(true)
     }
     setTab('editor')
+  })
+
+  const loadLatestVersion = () => run(async () => {
+    if (!editingCreationId) return
+    const creation = await getCreation(editingCreationId)
+    const data = creation.data ?? { objects: [] }
+    setEditor(fromSceneDocument(data))
+    setEditingVersion(creation.current_version)
+    setCreationTitle(creation.title)
+    setSavedSnapshot(JSON.stringify(data))
+    setSavedTitle(creation.title)
+    setRemoteEdit(null)
+    if (creation.venue_id) setVenueReload(value => value + 1)
+    toast('Loaded latest shared version')
   })
 
   const removeCreation = (creationId: string) => run(async () => {
@@ -454,6 +504,13 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       {tab === 'editor' && (
         <section className="ory-studio-editor">
           <div className="ory-studio-card">
+            {remoteEdit && (
+              <div className="ory-studio-row" role="status" aria-label="Newer shared version">
+                <span>A newer version (v{remoteEdit.version}) of “{remoteEdit.title}” is available. Your unsaved changes are kept.</span>
+                <button type="button" className="ory-btn" onClick={() => void loadLatestVersion()}>Reload latest</button>
+                <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setRemoteEdit(null)}>Keep editing</button>
+              </div>
+            )}
             <div className="ory-studio-row">
               <input aria-label="Creation title" value={creationTitle} onChange={event => setCreationTitle(event.target.value)} />
               <select aria-label="Creation kind" value={creationKind} onChange={event => setCreationKind(event.target.value)}>

@@ -60,6 +60,20 @@ test('two visitors share venue presence, avatars, Luna and pets inside a venue',
     await expect.poll(() => remoteCount(bobDialog, 'data-remote-avatars'), { timeout: 30000 }).toBeGreaterThanOrEqual(1)
     await expect.poll(() => remoteCount(aliceDialog, 'data-remote-companions'), { timeout: 30000 }).toBeGreaterThanOrEqual(1)
     await expect.poll(() => remoteCount(bobDialog, 'data-remote-companions'), { timeout: 30000 }).toBeGreaterThanOrEqual(1)
+
+    // Venue-scoped chat travels over the same presence socket.
+    await alice.getByTestId('venue-chat').locator('summary').click()
+    await bob.getByTestId('venue-chat').locator('summary').click()
+    await bob.getByLabel('Message nearby shoppers').fill('Hello from the venue')
+    await bob.getByTestId('venue-chat').getByRole('button', { name: 'Send' }).click()
+    await expect(alice.getByRole('log', { name: 'Venue chat messages' })).toContainText('Hello from the venue', { timeout: 30000 })
+
+    // Shared activities are scoped to the venue too.
+    await alice.getByTestId('venue-chat').getByRole('button', { name: 'Start Dance circle' }).click()
+    await expect(alice.getByTestId('mall-activity')).toContainText('Dance circle', { timeout: 30000 })
+    await bob.getByTestId('venue-chat').getByRole('button', { name: 'Join activity' }).click()
+    await expect(alice.getByTestId('mall-activity')).toContainText('in progress', { timeout: 30000 })
+    await expect(bob.getByTestId('mall-activity')).toContainText('in progress', { timeout: 30000 })
   } finally {
     await aliceContext.close()
     await bobContext.close()

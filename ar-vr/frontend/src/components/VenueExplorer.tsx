@@ -40,6 +40,7 @@ import {
   type DestinationActivity,
 } from '../lib/destinationActivities'
 import { createWorldGateway } from '../world/worldGateway'
+import { MallChat } from './MallChat'
 import { usePresence } from '../hooks/usePresence'
 import type { PlayerState } from '../lib/player'
 import type { PresenceAvatar, PresenceCompanion, PresencePlayer } from '../lib/presence'
@@ -1011,6 +1012,24 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           )}
         </section>
       )}
+      <MallChat
+        title="Venue chat"
+        testId="venue-chat"
+        emptyHint="Say hello, wave, or start a shared activity with this venue's visitors."
+        style={{ left: 12, bottom: 96, width: 'min(320px, calc(100vw - 24px))' }}
+        messages={presence.messages}
+        activity={presence.activity}
+        selfId={presence.selfId}
+        activityError={presence.activityError}
+        connected={presence.connected}
+        onSendChat={presence.sendChat}
+        onSendEmote={presence.sendEmote}
+        onStartActivity={presence.startActivity}
+        onJoinActivity={presence.joinActivity}
+        onLeaveActivity={presence.leaveActivity}
+        onFinishActivity={presence.finishActivity}
+        onClearActivityError={presence.clearActivityError}
+      />
       <p className="ory-venue-description">{blueprint.description}</p>
       {layoutLabel && <p className="ory-eyebrow" role="status" aria-label="Venue layout">{layoutLabel}</p>}
       {!ready && <p className="ory-eyebrow">Building the venue…</p>}

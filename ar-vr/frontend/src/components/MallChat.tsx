@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type CSSProperties, type FormEvent } from 'react'
 import {
   PRESENCE_ACTIVITIES,
   PRESENCE_EMOTES,
@@ -58,6 +58,10 @@ export function MallChat({
   onLeaveActivity,
   onFinishActivity,
   onClearActivityError,
+  title = 'Mall chat',
+  testId = 'mall-chat',
+  emptyHint = 'Say hello, wave, or dance with nearby shoppers.',
+  style,
 }: {
   messages: PresenceSocialMessage[]
   activity: PresenceActivity | null
@@ -71,6 +75,14 @@ export function MallChat({
   onLeaveActivity: (activityId: string) => boolean
   onFinishActivity: (activityId: string) => boolean
   onClearActivityError: () => void
+  /** Panel caption, e.g. "Mall chat" or "Venue chat". */
+  title?: string
+  /** Stable test id for the expanded panel. */
+  testId?: string
+  /** Prompt shown before any messages arrive. */
+  emptyHint?: string
+  /** Optional position/size overrides for non-mall surfaces. */
+  style?: CSSProperties
 }) {
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
@@ -89,7 +101,7 @@ export function MallChat({
 
   return (
     <details
-      data-testid="mall-chat"
+      data-testid={testId}
       style={{
         position: 'absolute',
         left: 'calc(var(--ory-dock-w) + 12px)',
@@ -103,6 +115,7 @@ export function MallChat({
         fontSize: '0.72rem',
         backdropFilter: 'blur(8px)',
         overflow: 'hidden',
+        ...style,
       }}
     >
       <summary
@@ -114,7 +127,7 @@ export function MallChat({
           userSelect: 'none',
         }}
       >
-        Mall chat{messages.length > 0 ? ` · ${messages.length}` : ''}
+        {title}{messages.length > 0 ? ` · ${messages.length}` : ''}
         {!connected && <span style={{ opacity: 0.65 }}> · connecting</span>}
       </summary>
       <div style={{ padding: '0 10px 10px', display: 'grid', gap: 7 }}>
@@ -178,7 +191,7 @@ export function MallChat({
         </section>
         <div
           role="log"
-          aria-label="Mall chat messages"
+          aria-label={`${title} messages`}
           aria-live="polite"
           data-testid="mall-chat-messages"
           style={{
@@ -191,7 +204,7 @@ export function MallChat({
           }}
         >
           {messages.length === 0 ? (
-            <p style={{ margin: 0, opacity: 0.7 }}>Say hello, wave, or dance with nearby shoppers.</p>
+            <p style={{ margin: 0, opacity: 0.7 }}>{emptyHint}</p>
           ) : messages.slice(-8).map(message => (
             <p key={message.id} style={{ margin: 0, lineHeight: 1.35 }}>
               <strong>{message.displayName}</strong>{' '}

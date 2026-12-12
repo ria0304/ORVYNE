@@ -235,17 +235,7 @@ class TryOnService:
             data["url"] = f"{self.base_url}{url}"
 
         # Award stylist XP for try-on generation
-        try:
-            emit_world_event(
-                db=None,  # Will be provided by caller
-                user_id=tryon_user_id,
-                kind="tryon_generated",
-                detail={"category": category, "has_garment": True},
-                dedupe_key=f"tryon:{tryon_user_id}:{category}",
-            )
-        except Exception:
-            pass  # Non-critical; progression is best-effort
-
+        # Progression is recorded via _record_activity in the route handler
         return data
 
     async def get_tryon_status(self) -> Dict[str, Any]:

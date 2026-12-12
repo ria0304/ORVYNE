@@ -109,6 +109,7 @@ import { initialMallState, type CartLine, type MallState } from '../lib/mallCata
 import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, venueIsInside, type DistrictVenue, type VenueId } from '../lib/district'
 import type { WorldHarmonyState } from '../lib/harmony'
+import { getHomeBatisseGeometryFor } from '../lib/social'
 import type { Notify } from '../hooks/useToast'
 
 export interface HomeAssignment {
@@ -2259,7 +2260,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       }
       // Prefer host's BATISSE-generated home if permitted
       try {
-        const { getHomeBatisseGeometryFor } = await import('../lib/social')
         const geom = await getHomeBatisseGeometryFor(hostUserId)
         const geo = geom?.geometry ?? geom
         const built = (geom?.ready_for_3d || geo) ? createHomeFromGeometry(geo) : null

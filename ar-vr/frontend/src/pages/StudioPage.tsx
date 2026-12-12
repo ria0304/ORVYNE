@@ -7,6 +7,7 @@ import {
   toSceneDocument, togglePreview, transformSelection, undo, ungroupSelection, type EditorState,
 } from '../lib/editor'
 import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
+import { createStudioVisits } from '../world/studioVisits'
 import { VenueExplorer } from '../components/VenueExplorer'
 import { getVenueBlueprint, type CustomVenueObject } from '../lib/venues3d'
 import {
@@ -38,6 +39,8 @@ const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewell
 
 export function StudioPage({ toast }: { toast: (message: string) => void }) {
   const [tab, setTab] = useState<Tab>('explore')
+  const [studioVisits] = useState(() => createStudioVisits())
+  useEffect(() => () => { void studioVisits.leave() }, [studioVisits])
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -157,6 +160,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
     await visitDestination(destinationId, category)
     setVisits((await listDestinationVisits()).visits)
     await loadVenueLayout(destinationId)
+    await studioVisits.enter(destinationId)
     setVenueEditing(false)
     setVenueId(destinationId)
   })
@@ -749,7 +753,7 @@ export function StudioPage({ toast }: { toast: (message: string) => void }) {
             ? `${venueLayout.title} · ${venueLayout.role === 'owner' ? 'your layout' : `shared as ${venueLayout.role}`}`
             : 'No saved layout yet'}
           onEdit={venueLayout?.role === 'viewer' ? undefined : () => void editVenue()}
-          onExit={() => setVenueId(null)}
+          onExit={() => { void studioVisits.leave(); setVenueId(null) }}
         />
       )}
     </div>

@@ -79,6 +79,7 @@ import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
 import { createStreetVisits } from '../world/streetVisits'
+import { createMallVisits } from '../world/mallVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
 import {
@@ -1110,6 +1111,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [mode, homeDrawerOpen, homeConfig])
   const [mallLevel, setMallLevel] = useState<number | null>(null)
+  const [mallVisits] = useState(() => createMallVisits())
+  const mallInsideRef = useRef(false)
   // Presence in public mall and active host-home visits only.
   const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'mall'
   const presenceEnabled = mallLevel !== null || Boolean(visitingHostId)
@@ -1148,12 +1151,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     return () => setLunaWorldZone(null)
   }, [mallLevel])
   const handleMallPresence = useCallback((presence: { inside: boolean; floor: number }) => {
+    const wasInside = mallInsideRef.current
+    mallInsideRef.current = presence.inside
     setMallLevel(presence.inside ? presence.floor : null)
-    if (!presence.inside) return
+    if (!presence.inside) {
+      if (wasInside) void mallVisits.leave()
+      return
+    }
+    if (!wasInside) void mallVisits.enterMall().catch(() => undefined)
     recordJourney({ type: 'mall-entered' })
     // Server-side progression event, deduplicated per user by the gateway.
     void api('/api/commissions/venue-visit', { method: 'POST', body: JSON.stringify({ venue_id: 'mall-galleria' }) }).catch(() => undefined)
-  }, [recordJourney])
+  }, [mallVisits, recordJourney])
+  useEffect(() => () => { void mallVisits.leave() }, [mallVisits])
   const vehicleSpeedRef = useRef(0)
   const [missionPassed, setMissionPassed] = useState<{ title: string; reward: string } | null>(null)
   const prevGlobalLevelRef = useRef<number | null>(null)

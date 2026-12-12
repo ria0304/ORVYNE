@@ -38,9 +38,20 @@ describe('street visits', () => {
     expect(port.exitDestination).toHaveBeenCalledTimes(1)
   })
 
-  it('ignores venues that are not on the runtime yet', async () => {
+  it('records entering and leaving Artisan Plaza once each', async () => {
     const port = services()
-    await createStreetVisits(port).enter('artisan-plaza')
+    const visits = createStreetVisits(port)
+    await visits.enter('artisan-plaza')
+    await visits.enter('artisan-plaza')
+    await visits.leave()
+    await visits.leave()
+    expect(port.enterDestination.mock.calls).toEqual([['artisan-plaza', 'interior']])
+    expect(port.exitDestination.mock.calls).toEqual([['artisan-plaza']])
+  })
+
+  it('ignores venues outside the street family', async () => {
+    const port = services()
+    await createStreetVisits(port).enter('mall-tryon')
     expect(port.enterDestination).not.toHaveBeenCalled()
   })
 

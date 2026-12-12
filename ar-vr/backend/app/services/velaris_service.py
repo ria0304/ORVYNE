@@ -222,6 +222,8 @@ class VelarisService:
         metal = str(design_req.get("metal") or spec.get("metal") or design.get("metal") or "yellow gold").lower()
         carat = self._validate_carat(design_req.get("carat") or spec.get("carat") or design.get("carat") or 1.0)
         shape = str(design_req.get("shape") or spec.get("shape") or design.get("shape") or "round").lower()
+        cut = str(design_req.get("cut") or spec.get("cut") or design.get("cut") or shape or "round").lower()
+        polish = str(design_req.get("polish") or spec.get("polish") or design.get("polish") or "high").lower()
         jewelry_type = str(design_req.get("jewelry_type") or spec.get("type") or design.get("jewelry_type") or "ring").lower()
 
         # Validate jewelry type
@@ -246,8 +248,8 @@ class VelarisService:
             roughness=roughness,
             gem_color=gs["color"],
             gem_roughness=gs["roughness"],
-            polish=design_req.get("polish", "high"),
-            cut=design_req.get("cut", "round"),
+            polish=polish,
+            cut=cut,
         )
 
         # Encode as GLTF data URI
@@ -299,7 +301,7 @@ class VelarisService:
                 "watertight": bool(all(g.is_watertight for g in geoms)),
                 "vertex_count": int(sum(len(g.vertices) for g in geoms)),
                 "face_count": int(sum(len(g.faces) for g in geoms)),
-                "description": f"3D jewellery mesh ({jewelry_type}, {gemstone}, {metal}, {carat}ct, {cut_style.get(cut, {}).get('description', cut)})",
+                "description": f"3D jewellery mesh ({jewelry_type}, {gemstone}, {metal}, {carat}ct, {CUT_STYLES.get(cut, CUT_STYLES['round']).get('description', cut)})",
             }
         except Exception as e:
             return {"error": f"Mesh generation failed: {str(e)[:100]}", "status_code": 500}

@@ -15,7 +15,13 @@ import {
   type AvatarOutfitSlot,
 } from './lib/avatarOutfit'
 import { LunaPage, TryOnPage, VelarisPage, WyaPage } from './pages/SimplePages'
-import { normalizeAvatarModel } from './lib/avatarModel'
+import {
+  avatarFromProfile,
+  identityFields,
+  identityKey,
+  type AvatarIdentityProfile,
+} from './lib/avatarProfile'
+import { NotFoundPage } from './pages/NotFoundPage'
 
 // three.js is heavy; load it only when the BATISSE route is opened.
 const BatissePage = lazy(() => import('./pages/BatissePage').then(m => ({ default: m.BatissePage })))
@@ -23,13 +29,13 @@ const AvatarStudio = lazy(() => import('./pages/AvatarStudio').then(m => ({ defa
 const StudioPage = lazy(() => import('./pages/StudioPage').then(m => ({ default: m.StudioPage })))
 
 const navItems = [
-  { to: '/', label: 'World', icon: '◈' },
-  { to: '/studio', label: 'Studio', icon: '⌘' },
-  { to: '/avatar', label: 'Avatar', icon: '☉' },
-  { to: '/wardrobe', label: 'WYA', icon: '⌘' },
-  { to: '/tryon', label: 'TryOn', icon: '✦' },
-  { to: '/jewellery', label: 'VELARIS', icon: '◇' },
-  { to: '/luna', label: 'Luna', icon: '❋' },
+  { to: '/', label: 'World', icon: '◈', accent: 'var(--ory-gold)' },
+  { to: '/studio', label: 'Studio', icon: '⌘', accent: 'var(--ory-gold)' },
+  { to: '/avatar', label: 'Avatar', icon: '☉', accent: 'var(--ory-gold)' },
+  { to: '/wardrobe', label: 'WYA', icon: '⌂', accent: 'var(--ory-wya)' },
+  { to: '/tryon', label: 'TryOn', icon: '✦', accent: 'var(--ory-tryon)' },
+  { to: '/jewellery', label: 'VELARIS', icon: '◇', accent: 'var(--ory-velaris)' },
+  { to: '/luna', label: 'Luna', icon: '❋', accent: 'var(--ory-luna)' },
 ]
 
 export default function App() {
@@ -91,6 +97,7 @@ function ShellChrome({
               end={item.to === '/'}
               className={({ isActive }) => `ory-dock-link${isActive ? ' active' : ''}`}
               title={item.label}
+              style={{ '--ory-link-accent': item.accent } as React.CSSProperties}
             >
               <span className="ory-dock-icon" aria-hidden>{item.icon}</span>
               <span>{item.label}</span>
@@ -129,6 +136,7 @@ function Shell() {
   const [avatarProps, setAvatarProps] = useState<AvatarProps>({ type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe })
   const [avatarReady, setAvatarReady] = useState(false)
   const avatarDisplayNameRef = useRef('')
+  const savedIdentityRef = useRef<string | null>(null)
   const [avatarOutfit, setAvatarOutfit] = useState<AvatarOutfitItem[]>([])
 
   useEffect(() => {
@@ -170,45 +178,19 @@ function Shell() {
 
   useEffect(() => {
     let active = true
-    api<{
-      saved?: boolean
-      display_name?: string
-      avatar_type?: string
-      primary_color?: string
-      secondary_color?: string
-      full_body_image?: string | null
-      has_full_body_image?: boolean
-      model_spec?: unknown
-      generation_status?: string
-    }>('/api/identity/avatar')
+    api<AvatarIdentityProfile>('/api/identity/avatar')
       .then(profile => {
         if (!active) return
         avatarDisplayNameRef.current = profile?.display_name ?? ''
-        if (!profile?.saved) { setAvatarReady(true); return }
-        const type = (['human', 'elf', 'cat', 'dog'] as const).includes(profile.avatar_type as AvatarType)
-          ? profile.avatar_type as AvatarType : 'human'
-        const modelSpec = normalizeAvatarModel(profile.model_spec)
-        const hexColor = (value: string | undefined, fallback: number) => {
-          const parsed = Number.parseInt(String(value ?? '').replace('#', ''), 16)
-          return Number.isFinite(parsed) ? parsed : fallback
+        if (profile?.saved) {
+          const restored = avatarFromProfile(profile)
+          // Remember what the server already has, so restoring is not re-saved.
+          savedIdentityRef.current = identityKey(restored)
+          setAvatarType(restored.type)
+          setAvatarColors({ primary: restored.primary, secondary: restored.secondary })
+          setAvatarProps(restored)
         }
-        const colors: AvatarColors = modelSpec
-          ? {
-            primary: hexColor(modelSpec.palette.top, 0x6c5ce7),
-            secondary: hexColor(modelSpec.palette.accent, 0xa29bfe),
-          }
-          : {
-            primary: hexColor(profile.primary_color, 0x6c5ce7),
-            secondary: hexColor(profile.secondary_color, 0xa29bfe),
-          }
-        setAvatarType(type)
-        setAvatarColors(colors)
-        setAvatarProps({
-          type,
-          ...colors,
-          fullBodyImage: profile.full_body_image ?? undefined,
-          modelSpec,
-        })
+        setAvatarReady(true)
       })
       // A failed load must not enable the auto-save below: it would write
       // default avatar values over the user's saved identity.
@@ -218,20 +200,21 @@ function Shell() {
 
   useEffect(() => {
     if (!avatarReady) return
+    const key = identityKey(avatarProps)
+    if (key === savedIdentityRef.current) return
     const timer = window.setTimeout(() => {
-      const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
       api('/api/identity/avatar', {
         method: 'PUT',
         body: JSON.stringify({
           display_name: avatarDisplayNameRef.current,
-          avatar_type: avatarProps.type,
-          primary_color: hex(avatarProps.primary),
-          secondary_color: hex(avatarProps.secondary),
+          ...identityFields(avatarProps),
         }),
-      }).catch(() => undefined)
+      })
+        .then(() => { savedIdentityRef.current = key })
+        .catch(() => toast('Avatar changes could not be saved'))
     }, 400)
     return () => window.clearTimeout(timer)
-  }, [avatarReady, avatarProps.type, avatarProps.primary, avatarProps.secondary])
+  }, [avatarReady, avatarProps.type, avatarProps.primary, avatarProps.secondary, toast])
 
   useEffect(() => {
     const ctrl = new AbortController()
@@ -307,6 +290,7 @@ function Shell() {
             />
             <Route path="/jewellery" element={<VelarisPage toast={toast} />} />
             <Route path="/luna" element={<LunaPage toast={toast} />} />
+            <Route path="*" element={<NotFoundPage />} />
           </Routes>
         </Suspense>
       </ShellChrome>

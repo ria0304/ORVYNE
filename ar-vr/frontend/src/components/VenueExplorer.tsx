@@ -476,6 +476,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const clock = new THREE.Clock()
     let hudAccumulator = 0
     let frame = 0
+    let promptRef: string | null = null
     let previousPadButtons: readonly boolean[] = []
     const forward = new THREE.Vector3()
     const cameraInput = { position: { x: 0, y: 0, z: 0 } as Point3, forward: { x: 0, y: 0, z: -1 } as Point3, fov: camera.fov, aspect: camera.aspect, near: camera.near, far: camera.far }
@@ -649,10 +650,21 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
       scene.remove(luna.mesh)
       luna.dispose()
+      for (const station of activityStations) {
+        scene.remove(station.group)
+        station.group.traverse(child => {
+          const mesh = child as THREE.Mesh
+          if (!mesh.isMesh) return
+          mesh.geometry?.dispose()
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          materials.forEach(material => material?.dispose())
+        })
+      }
       venue.dispose()
       renderer.dispose()
       if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
       interactRef.current = null
+      activityActionRef.current = null
     }
   }, [blueprint, destinationId, customObjects])
 

@@ -65,7 +65,6 @@ The current avatar is photo-derived and parametric. **No photorealistic reconstr
 ### Readiness: PARTIALLY COMPLETE
 - Static garment placement and fitted preview: working.
 - Physics-based draping with bending, collision and external forces: working in the solver and garment drape, covered by unit tests.
-- Photorealistic try-on (CatVTON): **BLOCKED** on `diffusers`, `transformers`, CatVTON repository, cached weights and a GPU (`model_readiness.catvton`).
 - The UI distinguishes a static/fitted preview from the simulated drape; no animation is presented as physics.
 
 ## Verification
@@ -81,5 +80,4 @@ The current avatar is photo-derived and parametric. **No photorealistic reconstr
 ## Required to unblock
 1. A compatible trained reconstruction checkpoint and its inference code, plus the matching dataset/licence.
 2. PyTorch and a GPU (or a CPU-compatible, slower configuration).
-3. CatVTON repository, `diffusers`, `transformers`, cached `zhengchong/CatVTON` weights and stand-in photos for the photoreal try-on path.
-4. A decision on feeding live avatar motion into the cloth solver.
+3. A decision on feeding live avatar motion into the cloth solver.

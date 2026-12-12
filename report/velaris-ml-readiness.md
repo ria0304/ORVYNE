@@ -24,7 +24,7 @@
   - `INFERENCE_UNVERIFIED` when resources exist but no real inference has been verified,
   - `INFERENCE_FAILED` with a bounded error when inference fails,
   - success only when real inference returns.
-- `VelarisImageClassifierAdapter` wraps the VELARIS type/style/gemstone classifiers; `CatVTONAdapter` and `AvatarReconstructionAdapter` follow the same contract.
+- `VelarisImageClassifierAdapter` wraps the VELARIS type/style/gemstone classifiers; `AvatarReconstructionAdapter` follows the same contract.
 
 No adapter fabricates a prediction. Heuristic VELARIS output is never labelled as a trained-ML result.
 

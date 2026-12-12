@@ -24,7 +24,7 @@ This session closed seven concrete gaps and verified them:
 6. **Physical in-world service access.**
    - The Luxury Shopping Avenue, Jewellery District and Wellness Centre now contain WYA, TryOn, VELARIS and Luna service doors. Opening one renders the real service over the still-mounted venue and returns to the same world context.
 7. **Optional transports/upgrades are no longer treated as blockers.**
-   - Redis, live Luna/VELARIS providers, trained VELARIS classifiers and photoreal reconstruction have operational local/deterministic paths; only CatVTON is blocked.
+   - Redis, live Luna/VELARIS providers, trained VELARIS classifiers and photoreal reconstruction have operational local/deterministic paths.
 
 ## B. Eight-gap status matrix
 
@@ -32,7 +32,7 @@ This session closed seven concrete gaps and verified them:
 |---|---|---|---|---|
 | Virtual neighbourhood | PARTIALLY COMPLETE (8 of 24 venues) | **PARTIALLY COMPLETE** (24 of 24 venues with in-venue presence, NPC dialogue, chat/emotes and shared activities) | 16 venues + assets; spawn fixes; venue presence; NPC dialogue; full-coverage tests | `venues3d.test.ts`; `venue-studio.spec.ts`; `venue-presence.spec.ts` passed |
 | Avatar identity | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** (photoreal reconstruction optional) | Parametric/photo-derived identity remains operational; readiness audited | Avatar suites pass; trained reconstruction is an optional upgrade |
-| TryOn | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Bending constraints, wind/inertia, quality presets, self-collision, integrated drape | `clothSimulation.test.ts` + `garmentFit.test.ts` pass; CatVTON still BLOCKED |
+| TryOn | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Bending constraints, wind/inertia, quality presets, self-collision, integrated drape | `clothSimulation.test.ts` + `garmentFit.test.ts` pass |
 | VELARIS | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** (trained classifiers optional) | Deterministic design/classification remains operational; adapter/readiness architecture audited | `test_ai_readiness.py` passes; trained checkpoints optional |
 | Multiplayer | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Role-aware shared layouts; venue presence with remote avatars/Luna/pets/chat/activities; conflict-safe 5 s shared editing | Cross-process presence tests pass; venue-presence + studio-collab + three-client perf specs pass; Redis skipped; no cursor-level co-editing |
 | Luna | PARTIALLY COMPLETE | **PARTIALLY COMPLETE** | Luna follows in venues with colliders and persisted appearance | Venue browser spec; Luna units; live provider optional over explicit mock mode |
@@ -64,7 +64,6 @@ Notes:
 
 | Dependency | Needed for |
 |---|---|
-| CatVTON repo, `diffusers`, `transformers`, cached weights, stand-in photos, GPU | photoreal try-on (**the only blocker**) |
 | Trained avatar reconstruction checkpoint + dataset, PyTorch, GPU | optional photorealistic avatar upgrade |
 | VELARIS type/style/gemstone checkpoints, training data, `torch`, `torchvision`, GPU | optional trained jewellery classifiers |
 | `OPENROUTER_API_KEY` + `LUNA_CHAT_MODE=live` | optional live Luna provider |
@@ -82,4 +81,4 @@ Notes:
 
 ## F. Next recommended action
 
-**Measure whole-world multiplayer load and extend cloth to live avatar motion.** Venue presence, controller UI navigation/remapping, cloth self-collision and conflict-safe shared editing are implemented and tested. Only CatVTON remains blocked; the other model/transport rows are optional upgrades over working local paths.
+**Measure whole-world multiplayer load and extend cloth to live avatar motion.** Venue presence, controller UI navigation/remapping, cloth self-collision and conflict-safe shared editing are implemented and tested. The remaining model/transport rows are optional upgrades over working local paths.

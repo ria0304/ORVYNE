@@ -99,7 +99,7 @@ All routes require an ORVYNE bearer token. Admin-only routes (`marketplace moder
 
 ## 8. External dependencies
 
-No new dependency was added to either project. The marketplace uses the existing virtual-credit wallet. VELARIS ML classifiers, CatVTON, photorealistic avatar reconstruction and the WYA live model remain dependent on their existing external checkpoints/credentials.
+No new dependency was added to either project. The marketplace uses the existing virtual-credit wallet. VELARIS ML classifiers, photorealistic avatar reconstruction and the WYA live model remain dependent on their existing external checkpoints/credentials.
 
 ## 9. Security considerations
 
@@ -134,7 +134,7 @@ The 29 new backend tests cover persistence, permissions, cross-user isolation, v
 
 ## 12. Known gaps and blockers (kept visible)
 
-1. **VELARIS ML classifiers and CatVTON** — unchanged: blocked by trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
+1. **VELARIS ML classifiers** — unchanged: blocked by trained checkpoints, dataset fixtures, model dependencies and optional API credentials.
 2. **Photorealistic avatars** — unchanged: no compatible trained reconstruction model or required data.
 3. **Distributed presence** — the automated cross-process tests (`test_presence_multiprocess.py` spawns two real gateway processes; `test_presence_distributed.py`) passed in this session, but manual verification and horizontal-scale verification remain outstanding. `PresenceHub` is still single-process without a broker.
 4. **Remote Luna and pet companions** — not verified across the distributed presence protocol.
@@ -184,4 +184,4 @@ The 29 new backend tests cover persistence, permissions, cross-user isolation, v
 
 Measured performance (Playwright Chrome, host GPU flags): venue open **1227 ms**; venue **60 fps / 16.68 ms avg / 17.8 ms p95 / 129 draws / 37 MB heap**; editor **60 fps / 16.66 ms avg / 17.8 ms p95 / 182 draws / 41 MB heap**.
 
-Still open: 3 of 23 destinations have venues; shared multiplayer editing; whole-world performance budget; full WYA journey re-run. A local/world gizmo-space toggle and transform reset were added after the first pass (typechecked, not separately browser-tested). External blockers (avatar reconstruction model, CatVTON, VELARIS ML checkpoints, live AI provider) are unchanged.
+Still open: 3 of 23 destinations have venues; shared multiplayer editing; whole-world performance budget; full WYA journey re-run. A local/world gizmo-space toggle and transform reset were added after the first pass (typechecked, not separately browser-tested). External blockers (avatar reconstruction model, VELARIS ML checkpoints, live AI provider) are unchanged.

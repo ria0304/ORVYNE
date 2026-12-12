@@ -66,7 +66,6 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - Shared editing is near-real-time (5 s polling) and conflict-safe, but not cursor-level co-editing; movement sync is still venue/mall-scoped rather than one seamless city map.
 - WYA/TryOn/VELARIS/Luna now open through physical venues, but the world is not yet one continuous street network; travel between venues still uses the Travel panel.
 - Whole-world (not venue-only) multi-user performance measurement and live-avatar cloth motion remain unblocked follow-ups.
-- CatVTON photoreal try-on is the only external blocker (weights, model dependencies, GPU).
 - Trained VELARIS classifiers, photoreal avatar reconstruction, live Luna/VELARIS providers and the Redis adapter are optional upgrades; deterministic/local paths and the database outbox are operational and verified.
 
 ---
@@ -111,9 +110,8 @@ There is no longer a Starlette WebSocket deadlock to exclude: `test_presence.py`
   still validating that it is the player's current objective. Chapter scripting beyond that is
   unchanged.
 - Redis is an optional transport and is unverified without a broker; the database outbox is the verified default.
-- CatVTON remains the only blocked product path; VELARIS classification and avatar reconstruction
-  have operational deterministic/parametric fallbacks plus optional external upgrades. See
-  `ORVYNE_DEPENDENCY_READINESS.md`.
+- VELARIS classification and avatar reconstruction have operational deterministic/parametric
+  fallbacks plus optional external upgrades. See `ORVYNE_DEPENDENCY_READINESS.md`.
 - Touch (on-screen joystick) and gamepad are supported in the main world through
   `usePlayerControls`, and the venue explorer adds full first-person gamepad intent. Controller UI
   navigation/remapping is now implemented on non-world routes.
@@ -168,10 +166,9 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 
 1. **3D venue coverage** is complete: all 24 catalogue destinations have real explorable interiors with collision, interactives, ambient NPCs and in-venue travel.
 2. **Editor depth**: world-space gizmo only (no local-space toggle or transform reset); shared multiplayer editing is not implemented.
-3. **CatVTON** is blocked by missing weights, model dependencies and GPU. VELARIS trained classifiers are an optional upgrade over deterministic classification.
-4. **Photorealistic avatars** are an optional upgrade over the operational parametric/photo-derived avatar; no trained reconstruction model is bundled.
-5. **Distributed presence**: automated cross-process tests pass (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
-6. **Remote Luna and pet companions** are verified in mall and venue presence (server-sanitised cosmetics only); cross-venue position continuity is not carried.
+3. **Photorealistic avatars** are an optional upgrade over the operational parametric/photo-derived avatar; no trained reconstruction model is bundled.
+4. **Distributed presence**: automated cross-process tests pass (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
+5. **Remote Luna and pet companions** are verified in mall and venue presence (server-sanitised cosmetics only); cross-venue position continuity is not carried.
 7. **WYA wardrobe browser journey**: the flaky `interaction-systems.spec.ts:578` journey remains tracked until repeatable browser-test success is demonstrated.
 8. **WebSocket pytest lifecycle**: the earlier deadlock in `test_presence.py` and `test_home_visit_access.py` was traced to a closed Session being reused in the presence handler (pooled-connection leak) and fixed. Both suites now pass repeatedly and run inside the full suite. A Starlette TestClient limitation remains for nested connections, but it no longer reproduces here.
 9. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.

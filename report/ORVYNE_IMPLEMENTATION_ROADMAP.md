@@ -30,7 +30,6 @@
 ### 3. Avatar / TryOn
 1. Provision a compatible reconstruction checkpoint and GPU; run one real inference through the existing pipeline.
 2. Feed avatar animation deltas into the cloth solver; add self-collision.
-3. Provision CatVTON for the photoreal try-on path.
 
 ### 4. VELARIS
 1. Provision the PyTorch stack, checkpoints and training data.
@@ -57,7 +56,7 @@
 ```
 shared world protocol ─┬─ venue presence ── remote companions in venues
                        └─ collaborative editing ── conflict handling ── 2-user acceptance
-model provisioning ──── avatar reconstruction / CatVTON / VELARIS classifiers (independent, all blocked on weights+GPU)
+model provisioning ──── avatar reconstruction / VELARIS classifiers (independent, all blocked on weights+GPU)
 input layer ─────────── controller UI navigation ── remapping ── hardware test
 ```
 

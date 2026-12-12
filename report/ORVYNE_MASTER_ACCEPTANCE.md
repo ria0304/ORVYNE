@@ -138,9 +138,8 @@ The 23-row matrix predates the venue/creation layer, so these are reported separ
 
 ### External model/data blockers (unchanged)
 1. **Avatar reconstruction** requires a compatible trained reconstruction model and the image/data pipeline.
-2. **TryOn realistic cloth simulation** requires CatVTON weights and model dependencies; current fitting is image-based/parametric.
-3. **VELARIS ML classifiers** require trained checkpoints, dataset fixtures and optional credentials.
-4. **Live AI experience generation** requires a configured, reachable WYA Luna provider with credentials. The boundary and honest blocker are implemented.
+2. **VELARIS ML classifiers** require trained checkpoints, dataset fixtures and optional credentials.
+3. **Live AI experience generation** requires a configured, reachable WYA Luna provider with credentials. The boundary and honest blocker are implemented.
 
 ### Local implementation gaps
 5. Only 3 of 23 catalogue destinations have 3D venues.

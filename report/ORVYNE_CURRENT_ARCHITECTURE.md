@@ -117,7 +117,7 @@ flowchart LR
 - Readiness: `model_readiness.py` (statuses `NOT_CONFIGURED` … `READY`, never claiming READY without inference).
 - Adapters: `ml_adapters.py` (structured results, no fabricated predictions).
 - Luna: gateway orchestration + WYA as live text provider (`LUNA_CHAT_MODE=live|mock`), explicit fallbacks.
-- Downstream ML (VELARIS classifiers, CatVTON) is checkpoint-blocked; deterministic fallbacks ship.
+- Downstream ML (VELARIS classifiers) is checkpoint-blocked; deterministic fallbacks ship.
 
 ## 8. Testing reality
 

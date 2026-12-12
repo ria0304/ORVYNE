@@ -96,7 +96,7 @@ ORVYNE-main/
 
 - BATISSE openings detection (`needs_review` candidates), dimension extraction (parsed but not applied), multi-page selection (API only, no UI), furniture placement validation.
 - WYA AI: FashionCLIP loads if available, otherwise silent histogram/heuristic fallbacks; gap/green/evolution scores are heuristics.
-- TryOn: photorealistic CatVTON path blocked; strap "CV" is URL substring matching (now labelled as heuristic); canonical mesh wrap now follows row width.
+- TryOn: strap "CV" is URL substring matching (now labelled as heuristic); canonical mesh wrap now follows row width.
 - Luna: context fetchers, intent engine, tools and proactive engine are real but uneven; no chat→tool dispatch.
 - Presence: single-process hub, no message rate limit, mute cache unused.
 - Crafting: client-supplied node positions.
@@ -250,4 +250,4 @@ No SQL injection or path traversal was found in the reviewed code. TryOn remote-
 4. **Cross-workspace identity (P2):** unify outfit representations across WYA/TryOn/VELARIS/avatar; single Luna history source.
 5. **Social world (P3):** visit-session TTL, presence recovery, two-user verification with real accounts.
 6. **Quality/performance (P4):** WebGL context disposal, LOD, measured FPS/memory budgets, UI design-system consolidation.
-7. **Blocked/external (P5):** VELARIS checkpoints + datasets; CatVTON weights and stand-in photos; photorealistic avatar; production CD.
+7. **Blocked/external (P5):** VELARIS checkpoints + datasets; photorealistic avatar; production CD.

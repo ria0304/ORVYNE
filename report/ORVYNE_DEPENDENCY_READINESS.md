@@ -12,8 +12,8 @@ workspace. No model was downloaded, loaded or executed. No credential value is s
 `READY` is only ever claimed after a real compatible inference succeeded. Nothing in this report is
 `READY` beyond the deterministic, non-ML fallbacks that already ship.
 
-**Blocking policy (2026-12-12):** only **CatVTON photoreal try-on** is classified as blocked. The
-other rows are optional external upgrades or optional transports; their local/deterministic paths
+**Blocking policy (2026-12-12):** no model is classified as blocked. The
+remaining rows are optional external upgrades or optional transports; their local/deterministic paths
 are operational and are not required for the product to run.
 
 ## Capability matrix
@@ -21,7 +21,6 @@ are operational and are not required for the product to run.
 | Capability | Status in this workspace | Evidence / blocker | What unblocks it |
 |---|---|---|---|
 | VELARIS trained classifiers (type, style, gemstone) | **OPTIONAL UPGRADE** (local heuristics operational) | `Velaris-.../backend/ml/checkpoints/{type_classifier,style_classifier,gemstone_detector}` weights are absent; the service uses deterministic heuristics. | Install compatible trained checkpoints, then run one real classification through the VELARIS service. |
-| CatVTON photorealistic try-on | **BLOCKED** (`CHECKPOINT_MISSING` / `DEPENDENCY_MISSING`) | CatVTON repo and stand-in assets are not present under `TryOn-main/backend/third_party`, `diffusers` is not installed and the HF weights are not cached. Image-based fitting remains available. | Install the CatVTON stack, cache `zhengchong/CatVTON`, add stand-in photos, run one inference through TryOn. |
 | Luna live chat provider | **OPTIONAL UPGRADE** (explicit mock mode operational) | `OPENROUTER_API_KEY` is not configured here; mock mode is explicit and live mode honestly refuses. | Configure the key and `LUNA_CHAT_MODE=live`, then verify one real chat turn. |
 | VELARIS photoreal jewellery render | **OPTIONAL UPGRADE** (procedural boards operational) | `HUGGINGFACE_API_KEY` is not configured; procedural PIL boards still work. | Set the key and verify one render. |
 | Photorealistic avatar reconstruction | **OPTIONAL UPGRADE** (parametric/photo-derived avatar operational) | No compatible trained reconstruction checkpoint at `ar-vr/backend/models/avatar_reconstruction.pt` and no reconstruction dataset. The parametric/photo-derived avatar remains functional. | Install a compatible checkpoint and dataset, then run one reconstruction. |

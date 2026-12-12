@@ -288,7 +288,7 @@ class VelarisService:
                     user_id=design_req.get("user_id", ""),
                     kind="velaris_mesh_generated",
                     detail={"jewelry_type": jewelry_type, "gemstone": gemstone, "metal": metal, "carat": carat},
-                    dedupe_key=f"velaris:{design_req.get('user_id', '')}:mesh,
+                    dedupe_key=f"velaris:{design_req.get('user_id', '')}:mesh"
                 )
             except Exception:
                 pass  # Best-effort progression

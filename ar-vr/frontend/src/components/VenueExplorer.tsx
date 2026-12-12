@@ -20,10 +20,13 @@ import { createLuna, type LunaAppearance } from '../lib/luna'
 import { createAvatar } from '../lib/avatar'
 import { advanceStory, listStories, type StoryProgress } from '../lib/studio'
 import { storyTargetMatchesInteraction, storyTargetMatchesVenue } from '../lib/storyLandmarks'
+import { DESTINATION_CATEGORIES, findDestination, travelOptions, type DestinationCategory } from '../lib/worldDestinations'
 
 export interface VenueExplorerProps {
   destinationId: string
   onExit(): void
+  /** Travel to another destination without returning to the Studio catalogue. */
+  onTravel?(destinationId: string, category: DestinationCategory): void
   /** Called once when the venue is entered so discovery progress is recorded. */
   onVisit?(): void
   /** Open the World Creation Studio for this venue. Omitted when read-only. */

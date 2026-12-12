@@ -78,6 +78,7 @@ import { StationWorkspace } from '../components/StationWorkspace'
 import { CraftingWorkspace } from '../components/CraftingWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
+import { createStreetVisits } from '../world/streetVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
 import {
@@ -1612,6 +1613,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     void loadCaptures()
   }, [hud.panel, loadCaptures])
 
+  const [streetVisits] = useState(() => createStreetVisits())
+  // A street visit lasts as long as its panel is open.
+  useEffect(() => {
+    if (hud.activeStation !== 'fitting-room') void streetVisits.leave()
+  }, [hud.activeStation, streetVisits])
+  useEffect(() => () => { void streetVisits.leave() }, [streetVisits])
+
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
   }, [hud.activeStation, loadWardrobe])
@@ -2880,6 +2888,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       if (venueHit.venue.station) {
         hud.openStation(venueHit.venue.station)
       }
+      void streetVisits.enter(venueHit.venue.id).catch(() => undefined)
       playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
       toast(`Visited ${venueHit.venue.label}`)
       return

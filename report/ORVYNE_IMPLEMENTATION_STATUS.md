@@ -144,7 +144,7 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 
 ## Known gaps and limitations
 
-1. **3D venue coverage** is 3 of 23 catalogue destinations; the rest are labelled "Discovery catalogue only".
+1. **3D venue coverage** is complete: all 24 catalogue destinations have real explorable interiors with collision, interactives, ambient NPCs and in-venue travel.
 2. **Editor depth**: world-space gizmo only (no local-space toggle or transform reset); shared multiplayer editing is not implemented.
 3. **VELARIS ML classifiers and CatVTON** are blocked by missing trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
 4. **Photorealistic avatars** are blocked by the absence of a compatible trained reconstruction model and required data.
@@ -155,7 +155,7 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 9. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
 10. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
 11. **Multiplayer** is partial: mall presence, friends/visits, chat/emotes and shared mall activities exist; remote Luna/pets, home movement sync and shared editing do not.
-12. **Phase 6 remaining layers**: the destination catalogue is not yet bound to new 3D venues; the editor has no Three.js viewport; marketplace previews are metadata; stories have no 3D triggers; streaming/LOD policy is not yet wired into the renderer.
+12. **Phase 6 remaining layers**: resolved in Phase 7. The catalogue is bound to 24 real 3D venues, the editor has a Three.js viewport, stories fire 3D triggers, and streaming/LOD policy is wired into the renderer. Marketplace previews remain metadata.
 13. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
 14. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.
 15. **Careers** have two templates per track and small rewards; reputation is displayed but has no economic effect yet.
@@ -163,6 +163,6 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 17. **NPC dialogue** is persona-composed, not LLM-generated; NPC-to-NPC relationships are static notes.
 18. **Agents** are deterministic read-only advisers; live model orchestration is unverified.
 19. **Companions/pets** are owner-only in 3D; pet needs decay on read; reminders are announced only while the tab is open.
-20. **Performance** has no FPS/memory budget and no geometry LOD in the renderer; Phase 6 added the streaming policy module only.
+20. **Performance** has venue FPS/draw-call instrumentation and renderer LOD/streaming policy, but no whole-world FPS/memory budget and no multi-user load measurement.
 21. **Luna follow** is collider-aware steering with recovery, not full navmesh pathfinding.
 22. **Cross-platform**: responsive desktop/mobile-browser layout exists, but touch gestures and controller support are not implemented.

@@ -4,11 +4,13 @@
 **Method**: original-vision weighted scoring. Each category is rated from verified behaviour (tests, browser runs, measurements), not from code volume, route count or feature claims.
 **Overall status**: PARTIAL
 
+> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 569 passed/9 skipped; frontend 515 passed/73 files; targeted Playwright 9 passed/5 skipped). This narrows the "world not seamless" gap but does not change the weighted score below, which is retained as the 2026-12-11 baseline.
+
 ## Weighted score
 
 | Category | Weight | Completion | Earned | Status | Evidence |
 |---|---:|---:|---:|---|---|
-| Persistent world and neighbourhood | 15% | 75% | 11.25 | PARTIAL | walkable home, mall, district, 24 venues, persistent DB state; no venue presence, world not seamless |
+| Persistent world and neighbourhood | 15% | 75% | 11.25 | PARTIAL | walkable home, mall, district, 24 venues, persistent DB state, in-venue travel; no venue-scoped multiplayer presence, world not fully seamless |
 | BATISSE and home building | 10% | 90% | 9.00 | PARTIAL | floor plan → 3D home browser journey, furniture placement/persistence, GLB export; live service quality varies |
 | Avatar identity and reconstruction | 10% | 50% | 5.00 | PARTIAL | persistent parametric/photo-derived identity, outfits, rig; reconstruction BLOCKED (no model/GPU) |
 | Luna companion | 10% | 70% | 7.00 | PARTIAL | identity, follow, recovery, commands, reminders, remote presence, venue presence; live AI UNVERIFIED |
@@ -43,6 +45,7 @@ The earlier number used a 23-capability matrix with different rows and weights (
 | Cloth bending constraints, wind/inertia, quality presets | cloth + garment tests pass |
 | Controller input in venues, Luna in venues, shared layout roles | typecheck, full suite, venue browser specs |
 | Repeated venue transition measurement | 8 cycles, +7 MB heap |
+| In-venue travel between all 24 destinations (2026-12-12) | venue coverage + venue studio Playwright pass |
 
 ## Remaining blockers
 

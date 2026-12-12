@@ -139,6 +139,46 @@ export const DISTRICT_VENUES: DistrictVenue[] = [
     color: 0xf1c40f,
     accent: 0xd4a017,
   },
+  {
+    id: 'orvyne-museum',
+    label: 'ORVYNE Museum',
+    station: 'info_display',
+    position: { x: -30, z: -8 },
+    color: 0x2c2a35,
+    accent: 0xb08d57,
+  },
+  {
+    id: 'library',
+    label: 'Libraries & Bookstores',
+    station: 'info_display',
+    position: { x: -25, z: -4 },
+    color: 0x6b4f32,
+    accent: 0xd8b98a,
+  },
+  {
+    id: 'tech-lab',
+    label: 'Tech Lab',
+    station: 'info_display',
+    position: { x: -20, z: 4 },
+    color: 0x5a4a3a,
+    accent: 0x9c6b3f,
+  },
+  {
+    id: 'art-gallery',
+    label: 'Art Gallery',
+    station: 'info_display',
+    position: { x: -15, z: 12 },
+    color: 0x8b7d6a,
+    accent: 0xb08d57,
+  },
+  {
+    id: 'fitness-center',
+    label: 'Fitness Center',
+    station: 'bench',
+    position: { x: -10, z: 16 },
+    color: 0x2ecc71,
+    accent: 0x27362e,
+  },
 ]
 
 export const CRUISER_DOCK_POSITION = { x: 11, z: 12 }

@@ -4,7 +4,9 @@
 **Method**: original-vision weighted scoring. Each category is rated from verified behaviour (tests, browser runs, measurements), not from code volume, route count or feature claims.
 **Overall status**: PARTIAL
 
-> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 534 passed/75 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed). This narrows the "world not seamless" gap but does not change the weighted score below, which is retained as the 2026-12-11 baseline.
+> **2026-12-12 update**: In-venue travel now connects all 24 destinations (category/text-filtered Travel panel), Luna's `studio` command opens the Studio through routing, and the 2026-12-12 regression is green (gateway 571 passed/9 skipped; frontend 534 passed/75 files; targeted Playwright 9 passed/5 skipped plus looks-sync 1 passed).
+>
+> **2026-12-12 later update**: The two largest unblocked multiplayer gaps are now implemented and browser-verified. Venues are presence scopes: visitors see one another's avatars, shared Luna companion and pets, and ambient NPCs answer a short scripted line on E. The Studio synchronises shared creations with a 5 s poll; clean editors adopt newer versions automatically, while editors with unsaved work keep it and must explicitly reload. Two Playwright tests cover both behaviours. This raises the persistent-world, destinations and multiplayer categories, but the weighted score below is retained as the 2026-12-11 baseline for comparability.
 
 ## Weighted score
 
@@ -59,12 +61,11 @@ The earlier number used a 23-capability matrix with different rows and weights (
 
 ## Remaining work (unblocked)
 
-1. Venue-scoped presence and rendering of remote avatars/companions inside venues.
-2. Real-time collaborative editing with conflict handling, verified with two accounts.
-3. Controller UI navigation and remapping.
-4. Whole-world multiplayer performance harness.
-5. E2E for remote companion rendering.
-6. Feed avatar motion into the cloth solver; add self-collision.
+1. Controller UI navigation and remapping.
+2. Whole-world multiplayer performance harness with several real clients.
+3. Feed avatar motion into the cloth solver; add self-collision.
+4. Cursor-level co-editing/presence on the editor canvas (the current sync is version polling, not shared cursors).
+5. One seamless physical city map linking all venues (travel is currently a menu plus venue-local walking).
 
 ## Machine-readable summary
 
@@ -88,7 +89,7 @@ The earlier number used a 23-capability matrix with different rows and weights (
     {"key": "performance_reliability", "weight": 4, "completion": 0.70, "status": "PARTIAL"}
   ],
   "blocked": ["avatar_reconstruction", "catvton", "velaris_classifiers", "luna_live_ai", "redis_transport"],
-  "next_action": "venue-scoped presence then collaborative editing"
+  "next_action": "controller navigation and whole-world multiplayer performance"
 }
 ```
 

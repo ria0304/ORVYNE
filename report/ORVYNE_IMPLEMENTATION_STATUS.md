@@ -33,6 +33,8 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | Production build | **passed** |
 | Targeted Playwright - wardrobe hangers, venue coverage, venue studio | **9 passed, 5 skipped** |
 | Playwright - saved look sync from TryOn | **1 passed** |
+| Playwright - venue-scoped presence and remote companions | **1 passed** |
+| Playwright - two-editor studio sync and conflict preservation | **1 passed** |
 
 ### What changed on 2026-12-12
 
@@ -41,6 +43,9 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - **Build warning removed**: the ineffective dynamic `social.ts` import was replaced with the static import already present through `SocialPanel`, eliminating the chunk warning.
 - **Wardrobe hangers verified in a browser**: all WYA garments render on hangers or shelves, follow assigned rooms, survive reloads, and complete looks save/restore.
 - **Venue coverage verified**: all 24 catalogue destinations load real explorable venues with clean exits.
+- **Venue-scoped presence**: visitors in the same public venue see one another's coarse position, ordered avatars, a shared Luna companion and shared pets. The browser test opens two real accounts in the same venue and asserts the remote count and companion/pet attributes.
+- **Ambient NPC dialogue**: venue NPCs still patrol with collision avoidance, and pressing E near one now opens a short, scripted, venue-specific dialogue line. No model or memory is claimed.
+- **Shared editing sync**: the Studio polls the creation being edited. A clean editor adopts a newer version automatically; an editor with unsaved work keeps it and shows a "newer shared version" notice with an explicit, lossy-by-choice reload. A two-editor Playwright test proves both paths and that a collaborator's save never silently discards local edits.
 
 ### Phase 5 - Looks sync (2026-12-12)
 
@@ -51,7 +56,8 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ### Remaining current gaps
 
-- Venue-scoped multiplayer presence, remote companions inside venues and real-time co-editing are not implemented.
+- Shared editing is near-real-time (5 s polling) and conflict-safe, but not cursor-level co-editing; movement sync is still venue/mall-scoped rather than one seamless city map.
+- Controller UI navigation/remapping, whole-world multi-user performance measurement and cloth motion/self-collision remain unblocked follow-ups.
 - CatVTON, VELARIS trained classifiers and trained avatar reconstruction remain blocked on external model assets/GPU/credentials.
 - Redis presence transport remains unverified without a broker; the database outbox is the verified transport.
 - Full world movement/performance capture with multiple users is not measured.
@@ -157,12 +163,12 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 3. **VELARIS ML classifiers and CatVTON** are blocked by missing trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
 4. **Photorealistic avatars** are blocked by the absence of a compatible trained reconstruction model and required data.
 5. **Distributed presence**: automated cross-process tests pass (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
-6. **Remote Luna and pet companions** still require correct companion state in the distributed presence protocol; not verified.
+6. **Remote Luna and pet companions** are verified in mall and venue presence (server-sanitised cosmetics only); cross-venue position continuity is not carried.
 7. **WYA wardrobe browser journey**: the flaky `interaction-systems.spec.ts:578` journey remains tracked until repeatable browser-test success is demonstrated.
 8. **WebSocket pytest lifecycle**: the earlier deadlock in `test_presence.py` and `test_home_visit_access.py` was traced to a closed Session being reused in the presence handler (pooled-connection leak) and fixed. Both suites now pass repeatedly and run inside the full suite. A Starlette TestClient limitation remains for nested connections, but it no longer reproduces here.
 9. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
 10. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
-11. **Multiplayer** is partial: mall presence, friends/visits, chat/emotes and shared mall activities exist; remote Luna/pets, home movement sync and shared editing do not.
+11. **Multiplayer** is partial: mall/venue presence, friends/visits, chat/emotes, shared activities, venue-scoped remote avatars/Luna/pets and conflict-safe shared editing exist; cursor-level co-editing, home movement sync and horizontal presence scaling do not.
 12. **Phase 6 remaining layers**: resolved in Phase 7. The catalogue is bound to 24 real 3D venues, the editor has a Three.js viewport, stories fire 3D triggers, and streaming/LOD policy is wired into the renderer. Marketplace previews remain metadata.
 13. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
 14. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.

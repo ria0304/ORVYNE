@@ -365,6 +365,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
     let lastMallPresence = ''
     let lastVenuePresence: string | null = null
+    let lastCityDestination: string | null = null
     let lastCruiserStateReport = ''
     let lastCruiserStateAt = 0
     let initialCruiserApplied = false
@@ -1348,6 +1349,14 @@ export function ThreeViewer(props: ThreeViewerProps) {
         if (insideVenue !== lastVenuePresence) {
           lastVenuePresence = insideVenue
           live.current.onVenuePresence?.(insideVenue)
+        }
+        const destinationAtEntrance = p.onCityDestinationArrive
+          ? findCityDestinationAt({ x: player.position.x, z: player.position.z }, CITY_ENTRANCE_RADIUS, cityNetworkPlan)
+          : null
+        const arrivedId = destinationAtEntrance?.destinationId ?? null
+        if (arrivedId !== lastCityDestination) {
+          lastCityDestination = arrivedId
+          if (arrivedId) live.current.onCityDestinationArrive?.(arrivedId)
         }
       }
       if (p.mode === 'walk' && !renderer.xr.isPresenting) {

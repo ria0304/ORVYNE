@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { CaptureSummary } from '../lib/captures'
 import {
@@ -45,6 +46,7 @@ const sceneSnapshot = (data: unknown): string => {
 const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewellery', 'furniture', 'decorations', 'public-environments', 'event-experiences', 'photography', 'artwork', 'accessories']
 
 export function StudioPage({ toast, avatarProps, displayName }: { toast: (message: string) => void; avatarProps?: AvatarProps; displayName?: string }) {
+  const location = useLocation()
   const [tab, setTab] = useState<Tab>('explore')
   const [studioVisits] = useState(() => createStudioVisits())
   useEffect(() => () => { void studioVisits.leave() }, [studioVisits])

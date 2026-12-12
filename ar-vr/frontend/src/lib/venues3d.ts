@@ -15,6 +15,7 @@
 import * as THREE from 'three'
 import type { WallCollider } from './collision'
 import type { Vec3 } from './editor'
+import type { WorldServiceId } from './worldServices'
 
 export type VenueStyle = 'gallery' | 'lounge' | 'atelier'
 
@@ -27,11 +28,12 @@ export interface VenueProp {
 
 export interface VenueInteractiveSpec {
   key: string
-  kind: 'door' | 'streetlight' | 'bench' | 'info_display' | 'furniture' | 'environmental_control'
+  kind: 'door' | 'streetlight' | 'bench' | 'info_display' | 'furniture' | 'environmental_control' | 'service'
   action: string
   label: string
   position: Vec3
   assetId: string
+  service?: WorldServiceId
 }
 
 export interface VenueBlueprint {
@@ -117,6 +119,7 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'wellness:tea-counter', kind: 'info_display', action: 'read', label: 'Tea menu', position: { x: 5.5, y: 0, z: 6 }, assetId: 'kiosk-display' },
       { key: 'wellness:pool-bench', kind: 'bench', action: 'sit', label: 'Poolside bench', position: { x: 0, y: 0, z: 0.5 }, assetId: 'bench-park' },
       { key: 'wellness:climate-control', kind: 'environmental_control', action: 'cycle', label: 'Climate controls', position: { x: -5, y: 0, z: 9 }, assetId: 'kiosk-display' },
+      { key: 'wellness:luna-lounge', kind: 'service', action: 'enter', label: 'Luna lounge', position: { x: 4, y: 0, z: 6 }, assetId: 'reception-desk', service: 'luna' },
     ],
     spawn: { x: 0, y: 1.6, z: 7 },
   },
@@ -166,6 +169,8 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'avenue:lookbook', kind: 'info_display', action: 'read', label: 'Seasonal lookbook', position: { x: -5, y: 0, z: 10 }, assetId: 'kiosk-display' },
       { key: 'avenue:lounge-bench', kind: 'bench', action: 'sit', label: 'Lounge seat', position: { x: 2, y: 0, z: 8 }, assetId: 'bench-park' },
       { key: 'avenue:window-light', kind: 'streetlight', action: 'toggle', label: 'Window lighting', position: { x: 8, y: 0, z: 8 }, assetId: 'lamp-floor' },
+      { key: 'avenue:wya-wardrobe', kind: 'service', action: 'enter', label: 'WYA wardrobe', position: { x: -7, y: 0, z: 6 }, assetId: 'display-vitrine', service: 'wya' },
+      { key: 'avenue:tryon-fitting', kind: 'service', action: 'enter', label: 'TryOn fitting room', position: { x: 7, y: 0, z: 6 }, assetId: 'display-vitrine', service: 'tryon' },
     ],
     spawn: { x: 0, y: 1.6, z: 10.5 },
   },
@@ -189,6 +194,7 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
       { key: 'jewellery:gem-counter', kind: 'info_display', action: 'read', label: 'Gem counter', position: { x: 0, y: 0, z: 6 }, assetId: 'kiosk-display' },
       { key: 'jewellery:consult-chair', kind: 'furniture', action: 'sit', label: 'Consultation chair', position: { x: 0, y: 0, z: 3 }, assetId: 'armchair-linen' },
       { key: 'jewellery:vitrine-light', kind: 'streetlight', action: 'toggle', label: 'Vitrine lighting', position: { x: -6, y: 0, z: 2 }, assetId: 'lamp-floor' },
+      { key: 'jewellery:velaris-atelier', kind: 'service', action: 'enter', label: 'VELARIS atelier', position: { x: 6, y: 0, z: 4 }, assetId: 'display-vitrine', service: 'velaris' },
     ],
     spawn: { x: 0, y: 1.6, z: 9 },
   },
@@ -1036,6 +1042,7 @@ export interface VenueInteractiveHandle {
   kind: string
   action: string
   label: string
+  service?: WorldServiceId
   object: THREE.Object3D
   applyState(state: Record<string, unknown>): void
 }
@@ -1098,6 +1105,7 @@ function buildInteractive(spec: VenueInteractiveSpec, blueprint: VenueBlueprint)
   object.userData.interactiveKind = spec.kind
   object.userData.interactiveAction = spec.action
   object.userData.interactiveLabel = spec.label
+  object.userData.interactiveService = spec.service
 
   let light: THREE.PointLight | null = null
   if (spec.kind === 'streetlight') {
@@ -1140,7 +1148,7 @@ function buildInteractive(spec: VenueInteractiveSpec, blueprint: VenueBlueprint)
       })
     }
   }
-  return { key: spec.key, kind: spec.kind, action: spec.action, label: spec.label, object, applyState }
+  return { key: spec.key, kind: spec.kind, action: spec.action, label: spec.label, service: spec.service, object, applyState }
 }
 
 export interface BuildVenueOptions {

@@ -125,7 +125,7 @@ export const DISTRICT_VENUES: DistrictVenue[] = [
   },
   {
     id: 'children-park',
-    label: 'Children's Park',
+    label: "Children's Park",
     station: 'bench',
     position: { x: 10, z: 16 },
     color: 0x1abc9c,

@@ -3465,6 +3465,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onMallShops={setMallShops}
             onMallPresence={handleMallPresence}
             onVenuePresence={setStreetVenuePresence}
+            onCityDestinationArrive={destinationId => navigate('/studio', { state: { destinationId } })}
             homeAssignment={homeAssignment}
             colliders={colliders}
             portals={portals}

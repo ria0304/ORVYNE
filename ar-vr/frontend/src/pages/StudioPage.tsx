@@ -216,6 +216,19 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setVenueId(destinationId)
   })
 
+  // Walking to a destination's street entrance in the world routes here with
+  // the destination in router state, so ordinary navigation never needs the
+  // Travel panel. The state is consumed once.
+  const arrivedDestination = (location.state as { destinationId?: string } | null)?.destinationId
+  const arrivalConsumed = useRef<string | null>(null)
+  useEffect(() => {
+    if (!arrivedDestination || arrivalConsumed.current === arrivedDestination) return
+    const destination = DESTINATIONS.find(entry => entry.id === arrivedDestination)
+    if (!destination) return
+    arrivalConsumed.current = arrivedDestination
+    enterVenue(destination.id, destination.category)
+  }, [arrivedDestination])
+
   const editVenue = () => run(async () => {
     if (!venueId) return
     const blueprint = getVenueBlueprint(venueId)

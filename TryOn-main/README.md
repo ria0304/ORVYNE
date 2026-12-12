@@ -5,14 +5,13 @@
 <img src="https://img.shields.io/badge/FastAPI-Python-green?style=flat-square&logo=fastapi" />
 <img src="https://img.shields.io/badge/AI-rembg%20%2B%20MediaPipe%20%2B%20FashionCLIP-purple?style=flat-square" />
 <img src="https://img.shields.io/badge/3D-React%20Three%20Fiber-orange?style=flat-square&logo=three.js" />
-<img src="https://img.shields.io/badge/Photorealistic-CatVTON%20(local)-ff69b4?style=flat-square" />
 <img src="https://img.shields.io/badge/Storage-SQLite-blue?style=flat-square&logo=sqlite" />
 
 # TryOn — Build, Compare, and Perfect Outfits
 
-**Upload it. Cut it out. Dress it up. Compare the looks. See it for real.**
+**Upload it. Cut it out. Dress it up. Compare the looks.**
 
-TryOn turns any clothing screenshot — Pinterest, Instagram, an online store — into a clean transparent garment cutout, fits it to a virtual mannequin, and lets you build, save, and compare full outfit combinations. When you want to see a look rendered photorealistically instead of as a low-poly mannequin, an optional local AI pipeline can do that too — no photo of you required, and no external API.
+TryOn turns any clothing screenshot — Pinterest, Instagram, an online store — into a clean transparent garment cutout, fits it to a virtual mannequin, and lets you build, save, and compare full outfit combinations.
 
 </div>
 
@@ -30,7 +29,7 @@ Planning an outfit from things you've saved or seen online is clumsy.
 
 ## The Solution
 
-TryOn separates two things that are usually bundled together: **fast outfit composition** and **photorealistic rendering**.
+TryOn is built around **fast outfit composition** rather than slow, one-at-a-time rendering.
 
 A user uploads a garment photo from anywhere:
 
@@ -45,7 +44,6 @@ The system outputs:
 - An **intelligently fitted placement** on a virtual mannequin — either the 2D paper-doll (warped to match body landmarks) or the 3D mannequin, selectable across feminine/masculine/neutral avatars, with garments draped as a silhouette-fitted 3D shell that wraps almost the full 360° around the body (not just a flat cutout facing the camera) so it reads as actually worn from every angle, front, sides, and back
 - A **reusable Garment Library** entry, so the same piece can be mixed into any future outfit
 - A way to **build, save, and compare** full outfit combinations, and export a finished look as a shareable "magazine cover"
-- Optionally, a **photorealistic render of the same look** — the mannequin's outfit, rendered on a photorealistic stand-in body instead of the low-poly mesh, generated fully on your own machine
 
 ---
 
@@ -65,9 +63,6 @@ Saved to Garment Library (scoped to guest user)
 Outfit Builder: MediaPipe BlazePose landmarks → TPS warp → fitted onto mannequin
         ↓
 Save outfit  →  Compare Mode (lock pieces, cycle the rest)  →  Runway Photobooth export
-        ↓
-(optional) Photorealistic Try-On → local CatVTON pipeline renders the same
-outfit on a photorealistic stand-in body matched to the mannequin's avatar
 ```
 
 ---
@@ -87,7 +82,6 @@ outfit on a photorealistic stand-in body matched to the mannequin's avatar
 | SVG paper-doll mannequin with 6 selectable hairstyles | ✅ |
 | 3D mannequin (React Three Fiber + rigged GLTF, garments as a silhouette-fitted 3D shell, drag-to-rotate / scroll-to-zoom) | ✅ garments wrap ~345° around the body (front, sides, back) instead of a flat front-facing cutout — the shell samples the actual photo across its real width and extends a clamped, shaded fabric tone into the sides/back where no photo data exists, so there's no bare-mannequin gap when rotating. Extreme flared hems (e.g. a full skirt) can still show a faint seam directly at back-center |
 | Multi-avatar 3D models (feminine / masculine / neutral) | ⚠️ distinct models wired + persisted per outfit, cross-avatar fit unverified in-browser |
-| **Photorealistic Try-On — local diffusion pipeline (CatVTON), no external API/key** | ⚠️ optional, off by default — requires a one-time manual setup (see [`backend/third_party/CATVTON_SETUP.md`](backend/third_party/CATVTON_SETUP.md)) and real GPU/CPU compute; not covered by the automated test suite (needs downloaded model weights, not run in CI). Renders the mannequin's equipped outfit onto a **bundled stand-in photo** picked by avatar type — never a photo of the app's user |
 | Outfit Library (save/reuse full combinations) | ✅ working, verified manually — CRUD + dress/top/bottom exclusivity rule via the API. No dedicated automated test file currently (see [Known coverage gaps](#testing)) |
 | Compare Mode (lock garments, batch-cycle the rest) | ✅ |
 | Stylist progression layer — XP/level badge + quests modal | ✅ wired into `Header`/`App.tsx`, with each quest genuinely gated on real in-app conditions (a real upload, a real saved outfit, actually opening Compare mode, etc.) rather than being freely claimable |
@@ -107,20 +101,17 @@ flowchart TD
     D["🗄️ SQLite Database\ntryon.db"]:::gray
     E["🧵 rembg + MediaPipe BlazePose\nSegmentation → Landmarks → TPS Warp"]:::amber
     F["💾 Local Disk Storage\nuploads/ + cutouts/"]:::gray
-    G["🎨 CatVTON (local diffusion)\nStand-in photo + garment → photoreal render"]:::pink
 
     A --> B
     B -->|"REST calls incl. X-User-Id header"| C
     C --> D
     C --> E
     C --> F
-    C -->|"optional, local only"| G
 
     classDef gray   fill:#e8e6e1,stroke:#9c9a92,color:#2C2C2A
     classDef teal   fill:#E1F5EE,stroke:#0F6E56,color:#085041
     classDef blue   fill:#E6F1FB,stroke:#185FA5,color:#0C447C
     classDef amber  fill:#FAEEDA,stroke:#854F0B,color:#633806
-    classDef pink   fill:#FCE4EC,stroke:#C2185B,color:#880E4F
 ```
 
 ---
@@ -144,12 +135,6 @@ flowchart TD
 - MediaPipe BlazePose — body landmark detection
 - OpenCV + SciPy — thin-plate-spline garment warping
 - Pillow — image handling
-
-**Photorealistic Try-On (optional)**
-- [CatVTON](https://github.com/Zheng-Chong/CatVTON) (mask-free variant) — open-source diffusion virtual try-on model, run locally via `diffusers` + `accelerate`, weights pulled from Hugging Face once and cached
-- No API key, no per-request network call after the first weight download
-- Renders onto a small set of bundled stand-in photos (feminine/masculine/neutral), never a photo of the app's user — see [Photorealistic Try-On](#photorealistic-try-on) below
-
 ---
 
 ## Project Structure
@@ -159,7 +144,7 @@ TryOn/
 │
 ├── backend/                          # All Python server-side logic
 │   ├── main.py                       # FastAPI app, CORS, static files, DB init
-│   ├── config.py                     # paths, CORS origins, upload limits, try-on device
+│   ├── config.py                     # paths, CORS origins, upload limits
 │   ├── categories.py                 # categories + layer order (single source of truth)
 │   ├── classification.py             # FashionCLIP zero-shot classifier, heuristic fallback
 │   ├── color_detection.py            # KMeans dominant-color detection, median fallback
@@ -178,8 +163,7 @@ TryOn/
 │   │   ├── garments.py
 │   │   ├── outfits.py
 │   │   ├── uploads.py
-│   │   ├── strap_analysis.py         # /api/analyze-garment, /api/reconstruct-3d
-│   │   └── tryon.py                  # photorealistic try-on endpoint (status + generate)
+│   │   └── strap_analysis.py         # /api/analyze-garment, /api/reconstruct-3d
 │   ├── services/
 │   │   ├── segmentation.py           # rembg background removal
 │   │   ├── garment_segmentation.py   # canonical garment-only extraction
@@ -187,8 +171,7 @@ TryOn/
 │   │   ├── warping.py                # thin-plate-spline warp engine
 │   │   ├── mannequin_manager.py      # reference landmarks for the 2D mannequin
 │   │   ├── layering.py               # alpha-composites garments onto mannequin
-│   │   ├── fitting_service.py        # orchestrates the pipeline above
-│   │   └── tryon_service.py          # loads/runs the local CatVTON diffusion pipeline
+│   │   └── fitting_service.py        # orchestrates the pipeline above
 │   ├── evaluation/                   # baseline comparison + ablation study — see Evaluation section below
 │   │   ├── synthetic_garments.py     # procedural garment silhouettes (no sample dataset in-repo)
 │   │   ├── baselines.py              # Resize / Affine / TPS / TPS+silhouette / Proposed
@@ -196,18 +179,9 @@ TryOn/
 │   │   ├── run_experiments.py        # -> results/summary_table.md, qualitative_grid.png
 │   │   ├── run_ablation.py           # -> results/ablation_table.md
 │   │   └── results/                  # generated CSVs, tables, qualitative grid (not hand-written)
-│   ├── third_party/
-│   │   ├── CATVTON_SETUP.md          # one-time manual setup for photorealistic try-on
-│   │   ├── catvton/                  # git-ignored — you clone CatVTON's repo here yourself
-│   │   └── standin_models/           # bundled stand-in photos (feminine/masculine/neutral), required by photorealistic try-on
 │   └── storage/
 │       ├── uploads/                  # raw uploaded photos
-│       ├── cutouts/                  # background-removed PNGs
-│       └── tryon_results/            # generated photorealistic renders
-│
-├── docs/
-│   └── images/
-│       └── catvton_teaser.jpg        # CatVTON paper figure (third-party, credited in README)
+│       └── cutouts/                  # background-removed PNGs
 │
 ├── src/                               # React + TypeScript frontend
 │   ├── App.tsx                        # root component, state, tab routing
@@ -233,8 +207,7 @@ TryOn/
 │       ├── StylistLevelBadge.tsx
 │       ├── StylistQuestsModal.tsx
 │       ├── StyleInspirationPresets.tsx
-│       ├── RunwayPhotoboothModal.tsx
-│       └── PhotorealisticTryOnModal.tsx  # photorealistic render UI, no upload step
+│       └── RunwayPhotoboothModal.tsx
 │
 ├── public/
 │   └── models/
@@ -274,8 +247,6 @@ uvicorn main:app --reload --port 8000
 
 The SQLite database (`backend/tryon.db`) is created automatically on first run — empty until a user registers.
 
-> The Photorealistic Try-On feature is **optional** and not required for the rest of the app to work. If you don't need it, skip its extra dependencies at the bottom of `requirements.txt`. To enable it, see [Photorealistic Try-On](#photorealistic-try-on) below before continuing.
-
 **Step 3 — Register a guest account**
 
 ```bash
@@ -302,59 +273,6 @@ Reads the backend URL from `VITE_API_URL` in `.env` (defaults to `http://localho
 
 ---
 
-## Photorealistic Try-On
-
-Everything above renders the outfit on a stylized low-poly 3D mannequin. The **Photorealistic Try-On** button (in the Outfit Builder's Style Meter panel) does the same thing but rendered as a realistic photo instead — a local diffusion model dresses a bundled stand-in body in whatever's equipped on the mannequin.
-
-<p align="center">
-  <img src="docs/images/catvton_teaser.jpg" alt="CatVTON reference results: garment-to-person try-on, person-to-person garment transfer, and in-the-wild try-on" width="900" />
-</p>
-<p align="center">
-  <sub><b>Reference output from the CatVTON paper — not generated by TryOn.</b>
-  Shows the kind of photorealistic rendering the optional local pipeline is built on.
-  TryOn applies it to bundled stand-in bodies only, never a photo of the app's user.
-  Image © the CatVTON authors (Chong et al.); see
-  <a href="https://github.com/Zheng-Chong/CatVTON">github.com/Zheng-Chong/CatVTON</a>.</sub>
-</p>
-
-
-
-```bash
-# 1. Clone CatVTON's repo into backend/third_party/
-git clone https://github.com/Zheng-Chong/CatVTON.git backend/third_party/catvton
-
-# 2. Copy 3 stand-in photos from CatVTON's own demo folder
-#    (see backend/third_party/CATVTON_SETUP.md step 3 for exact paths)
-mkdir -p backend/third_party/standin_models
-cp backend/third_party/catvton/resource/demo/example/person/<...>.jpg \
-   backend/third_party/standin_models/standin_feminine.jpg
-# ...repeat for standin_masculine.jpg and standin_neutral.jpg
-
-# 3. Install the extra Python deps (already listed in requirements.txt)
-pip install -r backend/requirements.txt
-
-# 4. Restart the backend
-uvicorn main:app --reload --port 8000
-```
-
-Full walkthrough, including where CatVTON's demo photos live and how to pick sensible ones per avatar: [`backend/third_party/CATVTON_SETUP.md`](backend/third_party/CATVTON_SETUP.md).
-
-**What happens after setup:** `GET /api/tryon/status` tells the frontend whether it's ready (repo cloned + stand-in photos present). The first real generation call downloads CatVTON's pretrained weights (a few GB) from Hugging Face once, caches them locally, and every call after that is fully offline.
-
-**Performance** — this is the real cost of running your own pipeline instead of a hosted API:
-
-| Hardware | Rough time per image |
-|---|---|
-| NVIDIA GPU (8GB+ VRAM) | ~5–15 seconds |
-| Apple Silicon (`TRYON_DEVICE=mps`) | ~30–90 seconds |
-| CPU only (default) | 2–10+ minutes |
-
-Set `TRYON_DEVICE` in `backend/.env` (`cpu`, `cuda`, or `mps`) to match your hardware.
-
-**License note:** CatVTON's weights are released under **CC BY-NC-SA 4.0** — non-commercial use only. Fine for personal use/demos; relevant if this app is ever monetized. The reference figure above is taken from the CatVTON paper and is credited to its authors; it is not covered by this project's license.
-
----
-
 ## Verify the backend is working
 
 ```bash
@@ -369,13 +287,6 @@ curl -X POST http://localhost:8000/api/uploads/garment \
   -F "file=@/path/to/garment.jpg"
 ```
 
-To check whether the photorealistic try-on pipeline is set up:
-
-```bash
-curl http://localhost:8000/api/tryon/status
-# -> {"ready": false, "repoCloned": false, "standinPhotosPresent": false, "weightsCached": false}
-```
-
 ---
 
 ## Common Issues
@@ -388,9 +299,6 @@ curl http://localhost:8000/api/tryon/status
 | Frontend shows blank / API errors | Make sure the backend is running first, and that `VITE_API_URL` matches its port |
 | 401 on every request | Stale `X-User-Id` — `src/lib/api.ts` clears `localStorage` and re-registers automatically on 401 |
 | First upload is slow / backend logs show model download | Normal — `classification.py` downloads FashionCLIP weights (~600MB) from Hugging Face on first use and caches them. Needs outbound network access on that first run only |
-| "Photorealistic Try-On" button shows "not set up" | Expected until you complete the manual CatVTON setup — see [Photorealistic Try-On](#photorealistic-try-on) above |
-| First photorealistic generation is very slow / logs show a weight download | Normal — CatVTON's weights (a few GB) download once from Hugging Face on first use, same idea as the FashionCLIP download, just larger. Fully offline afterward |
-| Photorealistic generation takes minutes | Expected on CPU — see the performance table above. Set `TRYON_DEVICE=cuda` or `mps` in `backend/.env` if you have compatible hardware |
 
 ---
 
@@ -407,7 +315,6 @@ Planned: containerize the backend, move `backend/storage/` to AWS S3, and front 
 | Variable | Required | Description |
 |---|---|---|
 | `VITE_API_URL` | No | Backend URL for the frontend (default: `http://localhost:8000`) |
-| `TRYON_DEVICE` | No | Backend-only. Device for the photorealistic try-on pipeline: `cpu` (default), `cuda`, or `mps`. Irrelevant if you don't use that feature |
 
 ---
 
@@ -428,8 +335,6 @@ Planned: containerize the backend, move `backend/storage/` to AWS S3, and front 
 | `POST` | `/api/outfits` | Create an outfit (`400` if `dress` is combined with `top`/`bottom`) |
 | `DELETE` | `/api/outfits/{id}` | Delete an outfit |
 | `POST` | `/api/uploads/garment` | Upload a photo, get back original URL, `rembg` cutout URL, intelligent `warped` URL, a `canonical_asset` object (bounding box, contours, confidence, warnings, plus its own `url`/`alpha_mask_url`) from the garment-only extraction step, and a suggested category, dominant color (hex + name), and fabric |
-| `GET` | `/api/tryon/status` | Whether the photorealistic try-on pipeline is set up and ready (repo cloned, stand-in photos present, weights cached) |
-| `POST` | `/api/tryon` | Generate a photorealistic render — body: `{ avatar, garmentImageUrl, category }`. No person photo field; the stand-in photo is picked server-side by `avatar` |
 | `POST` | `/api/analyze-garment` | Strap/back-topology CV analysis (`PythonStrapCVAnalyzer`), merged in from the `3d-mannequin-garment-viewer` project — body: `{ imageUrl? | garmentId?, category? }` |
 | `POST` | `/api/reconstruct-3d` | Generates 3D ribbon control-point specs for a strap layout (`thin_double_straps`, `halter_neck`, …) — body: `{ strapType, backStyle, isBackDetermined, liningColor?, wrapRepeatX? }` |
 | `GET` | `/api/health` | Health check |
@@ -494,7 +399,6 @@ pytest --cov=. --cov-report=term-missing   # with coverage
 - `classification.py`'s CLIP inference path itself isn't exercised by these tests — only the decision-tree logic around it is — but the inference has been validated against real garment photos in the WYA project this logic was ported from
 - `fabric_classification.py`'s texture/pattern analysis is tested against synthetic solid-color and checkerboard images, not real garment photos with actual denim weave, knit ribbing, or printed florals — the rule thresholds themselves are ported unchanged from the WYA project, where they were tuned against real photos
 - `landmark_detector.py`'s MediaPipe internals — the wrapper is exercised indirectly through the upload pipeline test, but not unit-tested in isolation
-- `tryon_service.py` / `routers/tryon.py` (photorealistic try-on) — **not covered by the automated suite**. It requires the manual CatVTON setup and multi-GB downloaded weights, which aren't available in CI; this path has only been reasoned through by tracing the code, not exercised end-to-end automatically
 - `routers/strap_analysis.py` (`/api/analyze-garment`, `/api/reconstruct-3d`) — no automated tests; verified manually via `TestClient` while restoring `main.py`
 - Coverage percentage removed from this README until it can be re-measured — the previous 86% figure predates several test files added since (`test_fitting.py`, `test_fitting_categories.py`, `test_landmark_detector.py`, `test_fabric_classification.py`)
 
@@ -503,8 +407,7 @@ pytest --cov=. --cov-report=term-missing   # with coverage
 ## Local security hardening
 
 - Uploads now normalize content type, verify magic bytes, reject truncated or invalid images and enforce dimension/pixel limits before writing any file.
-- Static asset exposure is limited to `/static/uploads`, `/static/cutouts`, `/static/warped` and `/static/tryon_results`; the generic static root mount is gone.
-- Garment URLs for photorealistic try-on must be local `/static/uploads/...`, `/static/cutouts/...` or `/static/warped/...` paths with no scheme, authority, query, fragment, traversal, encoded characters or root escape. The ORVYNE gateway may import a bounded data image or an allowed remote image through `/api/uploads/garment` before retrying; TryOn itself keeps the strict local-path contract.
+- Static asset exposure is limited to `/static/uploads`, `/static/cutouts` and `/static/warped`; the generic static root mount is gone.
 - MediaPipe calls guard against the newer `0.10.x` API shape and fall back to existing default landmark paths instead of crashing.
 - API responses carry conservative security headers; `/api/health` returns `{"status":"ok"}`.
 - Fresh local suite: `python3 -m pytest -q --disable-warnings` from `backend/` → `129 passed, 103 warnings in 38.50s`. `npm audit --omit=dev` and `npm audit` both report `found 0 vulnerabilities`; lint/build pass with only the existing large-chunk warning.
@@ -519,7 +422,6 @@ pytest --cov=. --cov-report=term-missing   # with coverage
 | In-browser 3D fit verification across all three avatars | Confirm `CATEGORY_MAPPING` position/scale actually lands correctly on the masculine/neutral models, not just the original proxy it was tuned against |
 | Per-avatar `CATEGORY_MAPPING` overrides | If the fit verification above finds mismatches, position/scale may need to vary per avatar rather than being shared |
 | Restore outfit-endpoint tests | Bring back `test_api_outfits.py` so the Outfit Library CRUD and exclusivity rule are covered automatically |
-| Automated test coverage for the photorealistic try-on pipeline | Needs a CI environment with the CatVTON weights available, or a mocked pipeline for logic-only tests |
 | AWS S3 storage | Move off local disk for multi-device access |
 | CloudFront + GitHub Actions | Ship a hosted, always-on version instead of local-only |
 | Re-measure test coverage | Get a clean `pytest --cov` run and replace the coverage figure this README used to quote |
@@ -528,5 +430,4 @@ pytest --cov=. --cov-report=term-missing   # with coverage
 
 ## Acknowledgements
 
-- [CatVTON](https://github.com/Zheng-Chong/CatVTON) — Chong et al., the diffusion try-on model behind the optional photorealistic pipeline, and the source of the reference figure in the Photorealistic Try-On section.
 - The WYA project, from which the garment classification and fabric classification logic was ported.

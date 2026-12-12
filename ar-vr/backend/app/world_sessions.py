@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database
+from . import database, progression_service
 from .auth import get_current_user
 from .rate_limiter import limiter
 
@@ -251,6 +251,67 @@ def journey_payload(db: Session, user_id: str) -> Dict[str, Any]:
     }
 
 
+# ── Destination activities ───────────────────────────────────────────────────
+
+def _activity_payload(row: database.WorldActivityCompletions) -> Dict[str, Any]:
+    return {
+        "destination_id": row.destination_id,
+        "activity_id": row.activity_id,
+        "completed_at": row.completed_at.isoformat() if row.completed_at else None,
+    }
+
+
+def complete_activity(db: Session, user_id: str, destination_id: str, activity_id: str) -> Dict[str, Any]:
+    """Record one destination activity completion. Idempotent per activity."""
+    destination = _clean(destination_id, MAX_ID)
+    activity = _clean(activity_id, 120)
+    if not destination or not activity:
+        raise ValueError("destination_id and activity_id are required")
+    existing = (
+        db.query(database.WorldActivityCompletions)
+        .filter_by(user_id=user_id, activity_id=activity)
+        .first()
+    )
+    if existing is not None:
+        return {"activity": _activity_payload(existing), "newly_completed": False}
+    row = database.WorldActivityCompletions(
+        user_id=user_id, destination_id=destination, activity_id=activity,
+    )
+    db.add(row)
+    try:
+        db.flush()
+    except IntegrityError:
+        # A concurrent request completed this activity first.
+        db.rollback()
+        existing = (
+            db.query(database.WorldActivityCompletions)
+            .filter_by(user_id=user_id, activity_id=activity)
+            .first()
+        )
+        return {"activity": _activity_payload(existing), "newly_completed": False} if existing else {
+            "activity": {"destination_id": destination, "activity_id": activity, "completed_at": None},
+            "newly_completed": False,
+        }
+    progression_service.emit_world_event(
+        db,
+        user_id,
+        "destination_activity_completed",
+        detail={"destination_id": destination, "activity_id": activity},
+        dedupe_key=f"activity:{activity}",
+    )
+    db.commit()
+    return {"activity": _activity_payload(row), "newly_completed": True}
+
+
+def list_activity_completions(db: Session, user_id: str, destination_id: Optional[str] = None) -> list[Dict[str, Any]]:
+    query = db.query(database.WorldActivityCompletions).filter_by(user_id=user_id)
+    destination = _clean(destination_id or "", MAX_ID)
+    if destination:
+        query = query.filter_by(destination_id=destination)
+    rows = query.order_by(database.WorldActivityCompletions.completed_at.desc()).limit(500).all()
+    return [_activity_payload(row) for row in rows]
+
+
 # ── API ──────────────────────────────────────────────────────────────────────
 
 class SessionEnterBody(BaseModel):
@@ -268,6 +329,11 @@ class JourneyAdvanceBody(BaseModel):
     source_event: str = Field(default="", max_length=MAX_SOURCE)
     destination_id: str = Field(default="", max_length=MAX_ID)
     destination_kind: str = Field(default="", max_length=24)
+
+
+class ActivityCompleteBody(BaseModel):
+    destination_id: str = Field(min_length=1, max_length=MAX_ID)
+    activity_id: str = Field(min_length=1, max_length=120)
 
 
 @router.post("/sessions/enter", summary="Record entering a world destination")
@@ -327,5 +393,27 @@ def journey_advance(request: Request, response: Response, body: JourneyAdvanceBo
             context={"destinationId": body.destination_id, "destinationKind": body.destination_kind} if body.destination_id or body.destination_kind else None,
         )
         return {"completed": completed, "journey": journey_payload(db, user_id)}
+    finally:
+        db.close()
+
+
+@router.post("/activities/complete", summary="Record a completed destination activity")
+@limiter.limit("240/minute")
+def activity_complete(request: Request, response: Response, body: ActivityCompleteBody, user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        try:
+            return complete_activity(db, user_id, body.destination_id, body.activity_id)
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error))
+    finally:
+        db.close()
+
+
+@router.get("/activities", summary="Destination activities the user has completed")
+def activities_list(destination_id: str = "", user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"activities": list_activity_completions(db, user_id, destination_id or None)}
     finally:
         db.close()

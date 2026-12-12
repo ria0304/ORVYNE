@@ -1743,6 +1743,28 @@ class WorldJourneyProgress(Base):
     )
 
 
+class WorldActivityCompletions(Base):
+    """One row per destination activity a user has actually completed.
+
+    The venue explorer runs the activity locally (movement, timing, markers) and
+    reports the result here. The unique (user_id, activity_id) index makes the
+    report idempotent, so re-entering a venue or retrying a request never
+    double-awards progression.
+    """
+
+    __tablename__ = "world_activity_completions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    destination_id = Column(String(80), nullable=False, index=True)
+    activity_id = Column(String(120), nullable=False)
+    completed_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        Index("ux_world_activity_user_activity", "user_id", "activity_id", unique=True),
+    )
+
+
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
 _schema_ready = False

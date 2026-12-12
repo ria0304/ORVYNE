@@ -181,7 +181,7 @@ Then run `docker compose up --build`.
 - Some historical verification/boundary sections previously lived in this README; for current behavior rely on code, tests, and `/docs`.
 - Multiplayer is partial: presence, friends, visits, chat/emotes, shared activities, shared-layout roles, venue-scoped chat/emotes/activities, remote avatars/Luna/pets and conflict-safe near-real-time shared editing work; cursor-level co-editing, whole-world performance and full movement sync remain incomplete. Redis is optional; the database outbox is verified.
 - All 24 catalogue destinations have explorable 3D interiors with ambient NPC dialogue; WYA, TryOn, VELARIS and Luna open through physical in-world service doors. The wider city/mall/street continues to expand.
-- CatVTON photoreal try-on is the only blocked model path. VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades; local/deterministic paths report honestly rather than faking results.
+- VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades; local/deterministic paths report honestly rather than faking results.
 
 
 

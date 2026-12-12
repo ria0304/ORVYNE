@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react'
-import { fetchMasteryProgress, awardXP } from '../lib/api'
 import { useAuth } from '../lib/auth'
 import { Cube, Shield, Palette, Trophy, Sparkles, Heart, Users, Music, Bed, Heartbreak, Scale, Gift, Layout } from 'lucide-react'
-import { cn } from '../lib/ui'
 
 export interface MasteryProgress {
   global_xp: number
@@ -37,7 +35,9 @@ export function useMasteryProgress() {
 
   useEffect(() => {
     if (userId) {
-      fetchMasteryProgress(userId)
+      // Simple fetch - will be implemented when API is ready
+      fetch('/api/user/progression?user_id=' + userId)
+        .then((res) => res.json())
         .then((data) => {
           setProgress(data)
           setLoading(false)
@@ -87,7 +87,7 @@ export function ProgressionHeader() {
       <div className="flex-1 h-2 bg-gray-800 rounded-full overflow-hidden">
         <div
           className="h-full bg-gradient-to-r from-orange-500 to-yellow-500 transition-colors"
-          style={{ width: '100%' }}
+          style={{ width: `${progress?.global_xp > 0 ? Math.min(100, (progress?.global_xp / (progress?.global_level * 300 || 1)) || 0 : 0}%` } }
         />
       </div>
 

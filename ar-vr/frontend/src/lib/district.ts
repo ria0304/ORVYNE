@@ -8,7 +8,7 @@ import { decorateStorefront } from './storefront'
 
 export type MallVenueId = 'mall-tryon' | 'mall-velaris'
 export type StreetShopVenueId = `street-shop-${number}`
-export type VenueId = 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId | StreetShopVenueId
+export type VenueId = 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | 'wya-house' | 'luna-lounge' | MallVenueId | StreetShopVenueId
 
 /** Half-extents of a venue's walkable interior, in the venue's local frame. */
 export interface VenueInteriorBounds { halfWidth: number; halfDepth: number }

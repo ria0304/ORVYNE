@@ -272,9 +272,21 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     // avatar renderer and collision solver as the player, and are pure scene
     // dressing: they never claim to be a specific user's companion.
     const npcSeeds = [
-      { primary: 0x6c5ce7, secondary: 0xa29bfe, speed: 0.8, type: 'human' as const },
-      { primary: 0xe17055, secondary: 0xfab1a0, speed: 0.62, type: 'elf' as const },
-      { primary: 0x00b894, secondary: 0x55efc4, speed: 0.72, type: 'human' as const },
+      { name: 'Aster', primary: 0x6c5ce7, secondary: 0xa29bfe, speed: 0.8, type: 'human' as const,
+        lines: [
+          `${blueprint.name} always feels different when the light shifts.`,
+          'Take your time; the best corners are the quiet ones.',
+        ] },
+      { name: 'Bryn', primary: 0xe17055, secondary: 0xfab1a0, speed: 0.62, type: 'elf' as const,
+        lines: [
+          'I heard the next district gathering is going to be worth the walk.',
+          'If you find something you love here, save it before you leave.',
+        ] },
+      { name: 'Cato', primary: 0x00b894, secondary: 0x55efc4, speed: 0.72, type: 'human' as const,
+        lines: [
+          'Every venue has a station worth trying at least once.',
+          'Luna seems to know this place as well as you do.',
+        ] },
     ]
     const npcs = npcSeeds.map((seed, index) => {
       const avatar = createAvatar({ type: seed.type, primary: seed.primary, secondary: seed.secondary })
@@ -287,7 +299,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       avatar.mesh.position.copy(route[0])
       avatar.mesh.name = `venue-npc-${index}`
       scene.add(avatar.mesh)
-      return { avatar, route, target: 1, speed: seed.speed, pause: 0 }
+      return { avatar, route, target: 1, speed: seed.speed, pause: 0, name: seed.name, lines: seed.lines, lineIndex: 0 }
     })
 
     // Other visitors in the same venue, reconciled from the presence socket.
@@ -413,6 +425,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     let interactCooldown = false
     const nearest = { current: null as VenueInteractiveHandle | null }
     const nearestActivity = { current: null as { activity: DestinationActivity } | null }
+    const nearestNpc = { current: null as (typeof npcs)[number] | null }
     const finishActivityRun = (activity: DestinationActivity) => {
       markComplete(activity)
       const here = playerStateRef.current.position
@@ -446,6 +459,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       if (interactCooldown) return
       if (nearestActivity.current) {
         startActivity(nearestActivity.current.activity)
+        interactCooldown = true
+        window.setTimeout(() => { interactCooldown = false }, 350)
+        return
+      }
+      if (nearestNpc.current) {
+        const npc = nearestNpc.current
+        const line = npc.lines[npc.lineIndex % npc.lines.length]
+        npc.lineIndex += 1
+        setMessage(`${npc.name}: “${line}”`)
         interactCooldown = true
         window.setTimeout(() => { interactCooldown = false }, 350)
         return
@@ -698,6 +720,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         rootRef.current.dataset.remoteAvatars = String(remoteAvatars.size)
         rootRef.current.dataset.remoteCompanions = String([...remoteAvatars.values()].filter(entry => entry.companion).length)
         rootRef.current.dataset.remotePets = String([...remoteAvatars.values()].reduce((total, entry) => total + entry.pets.length, 0))
+        rootRef.current.dataset.venueNpcs = String(npcs.length)
       }
 
       camera.position.set(player.x, 1.6, player.z)
@@ -738,7 +761,22 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           closestActivityDistance = distance
         }
       }
-      nearestActivity.current = closestActivity ? { activity: closestActivity } : null
+      let closestNpc: (typeof npcs)[number] | null = null
+      let closestNpcDistance = 2.2
+      for (const npc of npcs) {
+        const distance = Math.hypot(npc.avatar.mesh.position.x - player.x, npc.avatar.mesh.position.z - player.z)
+        if (distance < closestNpcDistance) {
+          closestNpc = npc
+          closestNpcDistance = distance
+        }
+      }
+      nearestNpc.current = closestNpc && (!closest || closestNpcDistance < closestDistance) &&
+        (!closestActivity || closestNpcDistance < closestActivityDistance)
+        ? closestNpc
+        : null
+      nearestActivity.current = closestActivity && (!closestNpc || closestActivityDistance <= closestNpcDistance)
+        ? { activity: closestActivity }
+        : null
       if (closest !== nearest.current) nearest.current = closest
 
       const run = activityStateRef.current
@@ -759,8 +797,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         }
         const nextPrompt = `Activity · ${run.message}`
         if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
-      } else if (closestActivity) {
-        const nextPrompt = `Start ${closestActivity.label} · press E`
+      } else if (nearestActivity.current) {
+        const nextPrompt = `Start ${nearestActivity.current.activity.label} · press E`
+        if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
+      } else if (nearestNpc.current) {
+        const nextPrompt = `Talk to ${nearestNpc.current.name} · press E`
         if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
       } else {
         const nextPrompt = closest ? `${closest.label} · press E to ${closest.action}` : null

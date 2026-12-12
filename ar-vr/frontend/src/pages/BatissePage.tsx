@@ -307,6 +307,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   onClearOutfitSlot: (slot: AvatarOutfitSlot) => void
   onRestoreOutfit: (items: AvatarOutfitItem[]) => void
 }) {
+  const navigate = useNavigate()
   const [sceneType, setSceneType] = useState<SceneType>(SceneType.PLACEHOLDER)
   const [model, setModel] = useState<THREE.Object3D | null>(null)
   const [rooms, setRooms] = useState<SpatialRoom[]>([])
@@ -756,6 +757,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       playerRef.current.position.set(25, 0, 25)
       playerRef.current.velocityY = 0
       return { ok: true, message: 'Heading toward the mall shops. Step inside to start shopping.' }
+    },
+    onOpenStudio: async () => {
+      if (visitingHostId) {
+        return { ok: false, message: 'Finish your home visit first, then I can open the Studio.' }
+      }
+      window.setTimeout(() => navigate('/studio'), 450)
+      return { ok: true, message: 'Opening the World Creation Studio.' }
     },
     onFindMatch: async () => {
       try {

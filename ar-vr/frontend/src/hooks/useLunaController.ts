@@ -51,6 +51,8 @@ export interface LunaControllerActions {
   onFindMatch?: () => Promise<LunaCommandResult> | LunaCommandResult
   /** Bring the in-world robot closer to the player. Omitted where no 3D world is mounted. */
   onComeCloser?: () => Promise<LunaCommandResult> | LunaCommandResult
+  /** Open the World Creation Studio. Omitted where routing is not available. */
+  onOpenStudio?: () => Promise<LunaCommandResult> | LunaCommandResult
   /** Persist a parsed "remind me" request. Omitted where reminders are not available. */
   onCreateReminder?: (text: string, dueAt: Date) => Promise<LunaCommandResult> | LunaCommandResult
   /** Build a cross-system daily briefing. Omitted where the gateway is not mounted. */
@@ -306,10 +308,19 @@ export function useLunaController(actions: LunaControllerActions = {}) {
           break
 
         case 'studio': {
-          const message = 'I cannot navigate to the studio: pathfinding is not implemented, so I have not moved.'
+          const onOpenStudio = actionsRef.current.onOpenStudio
+          if (!onOpenStudio) {
+            const message = 'I cannot open the studio from here. Open the world view and ask me again.'
+            setFeedback(message)
+            speak(message)
+            result = { ok: false, message }
+            break
+          }
+          const r = await onOpenStudio()
+          const message = r.message || (r.ok ? 'Opening the Studio.' : 'I could not open the Studio.')
           setFeedback(message)
           speak(message)
-          result = { ok: false, message }
+          result = { ok: r.ok, message }
           break
         }
 

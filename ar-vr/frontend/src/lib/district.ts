@@ -384,6 +384,55 @@ export function createDistrict(
     wall(1.95, 3.4, 0.16, -1.725, 1.7, 2.2)
     wall(1.95, 3.4, 0.16, 1.725, 1.7, 2.2)
     wall(1.3, 0.35, 0.16, 0, 3.225, 2.2)
+
+    // A real interior: ceiling, warm light and venue-specific fittings. Kept
+    // visual-only so the doorway and validated walking routes stay unchanged.
+    const interior = new THREE.Group()
+    interior.name = `interior:${venue.id}`
+    const accentMat = new THREE.MeshStandardMaterial({ color: venue.accent, emissive: venue.accent, emissiveIntensity: 0.25, roughness: 0.5 })
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x2a241e, roughness: 0.85 })
+    const caseGlass = new THREE.MeshStandardMaterial({ color: 0xbfe3ff, transparent: true, opacity: 0.28, roughness: 0.1 })
+    const interiorLight = new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xffe9b0, emissiveIntensity: 0.9 })
+    const fitting = (geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(geometry, material)
+      mesh.position.set(x, y, z)
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      interior.add(mesh)
+    }
+    fitting(new THREE.BoxGeometry(5.3, 0.12, 4.4), wallMat, 0, 3.36, 0)
+    fitting(new THREE.BoxGeometry(1.8, 0.06, 0.5), interiorLight, 0, 3.28, 0)
+    if (venue.id === 'tryon-studio') {
+      fitting(new THREE.BoxGeometry(0.06, 2.2, 1.2), caseGlass, 1.95, 1.5, 0)
+      fitting(new THREE.BoxGeometry(3.2, 0.06, 0.06), accentMat, 0, 2.6, -1.55)
+      fitting(new THREE.BoxGeometry(0.06, 2.6, 0.06), accentMat, -1.6, 1.3, -1.55)
+      fitting(new THREE.BoxGeometry(0.06, 2.6, 0.06), accentMat, 1.6, 1.3, -1.55)
+      for (const dx of [-1.0, 0, 1.0]) {
+        fitting(new THREE.ConeGeometry(0.3, 0.8, 14), accentMat, dx, 2.0, -1.6)
+        fitting(new THREE.SphereGeometry(0.16, 12, 10), accentMat, dx, 1.55, -1.6)
+      }
+      fitting(new THREE.BoxGeometry(2.2, 0.5, 0.6), woodMat, 0, 0.25, 1.35)
+    } else if (venue.id === 'velaris-atelier') {
+      for (const dx of [-1.25, 1.25]) {
+        fitting(new THREE.BoxGeometry(1.0, 0.85, 0.5), woodMat, dx, 0.42, -1.2)
+        fitting(new THREE.BoxGeometry(1.0, 0.06, 0.5), caseGlass, dx, 0.88, -1.2)
+        fitting(new THREE.TorusGeometry(0.16, 0.035, 8, 24), accentMat, dx, 0.98, -1.2)
+      }
+      fitting(new THREE.BoxGeometry(0.7, 1.1, 0.7), woodMat, 0, 0.55, -1.65)
+      fitting(new THREE.OctahedronGeometry(0.18), accentMat, 0, 1.35, -1.65)
+      fitting(new THREE.BoxGeometry(0.05, 2.0, 1.4), caseGlass, -2.1, 1.35, 0.4)
+    } else {
+      fitting(new THREE.BoxGeometry(3.4, 0.16, 0.9), woodMat, 0, 0.82, -1.35)
+      fitting(new THREE.BoxGeometry(3.4, 0.08, 0.9), accentMat, 0, 0.92, -1.35)
+      fitting(new THREE.BoxGeometry(0.06, 2.4, 0.06), woodMat, -1.6, 1.2, -1.35)
+      fitting(new THREE.BoxGeometry(0.06, 2.4, 0.06), woodMat, 1.6, 1.2, -1.35)
+      fitting(new THREE.BoxGeometry(3.2, 0.08, 0.6), woodMat, 0, 2.15, -1.9)
+      for (const dx of [-1.1, -0.35, 0.4, 1.15]) {
+        fitting(new THREE.CylinderGeometry(0.09, 0.13, 0.34, 10), accentMat, dx, 2.38, -1.9)
+      }
+    }
+    body.add(interior)
+
     const sign = new THREE.Mesh(
       new THREE.BoxGeometry(3.8, 0.45, 0.2),
       new THREE.MeshStandardMaterial({ color: venue.accent, emissive: venue.accent, emissiveIntensity: 0.55 }),
@@ -498,6 +547,20 @@ export function nearestVenue(
     if (d <= maxDistance && (!best || d < best.distance)) best = { venue, distance: d }
   }
   return best
+}
+
+/** Street pavilion interior half-extents (metres), measured from the venue centre. */
+export const VENUE_INTERIOR_HALF_WIDTH = 2.4
+export const VENUE_INTERIOR_HALF_DEPTH = 2.0
+
+/** True when a player is standing inside a venue's walkable interior, not at its doorway. */
+export function venueIsInside(
+  venue: Pick<DistrictVenue, 'position' | 'y'>,
+  position: { x: number; z: number; y?: number },
+): boolean {
+  if (venue.y !== undefined && position.y !== undefined && Math.abs(venue.y - position.y) > 2.4) return false
+  return Math.abs(position.x - venue.position.x) <= VENUE_INTERIOR_HALF_WIDTH
+    && Math.abs(position.z - venue.position.z) <= VENUE_INTERIOR_HALF_DEPTH
 }
 
 export function auraStarsCount(params: {

@@ -1,11 +1,31 @@
 import { describe, expect, it } from 'vitest'
-import { auraStarsCount, createDistrict, districtSegmentIsClear, DISTRICT_VENUES, nearestVenue, planDistrictPath } from './district'
+import { auraStarsCount, createDistrict, districtSegmentIsClear, DISTRICT_VENUES, nearestVenue, planDistrictPath, venueIsInside } from './district'
 
 describe('district & GTA HUD helpers', () => {
   it('finds the nearest district venue within range', () => {
     const hit = nearestVenue({ x: 0.5, z: -22.5 }, DISTRICT_VENUES, 5)
     expect(hit?.venue.id).toBe('artisan-plaza')
     expect(nearestVenue({ x: 0, z: 0 }, DISTRICT_VENUES, 5)).toBeNull()
+  })
+
+  it('treats the pavilion interior as inside and the doorway as outside', () => {
+    const venue = DISTRICT_VENUES.find(item => item.id === 'tryon-studio')!
+    expect(venueIsInside(venue, { x: venue.position.x, z: venue.position.z + 1.2 })).toBe(true)
+    expect(venueIsInside(venue, { x: venue.position.x, z: venue.position.z + 2.2 })).toBe(false)
+    expect(venueIsInside(venue, { x: venue.position.x + 4, z: venue.position.z })).toBe(false)
+  })
+
+  it('builds a dressed interior for every street venue', () => {
+    const district = createDistrict()
+    try {
+      for (const venue of district.venues) {
+        const interior = district.group.getObjectByName(`interior:${venue.id}`)
+        expect(interior, `${venue.id} interior`).toBeDefined()
+        expect(interior!.children.length).toBeGreaterThan(4)
+      }
+    } finally {
+      district.dispose()
+    }
   })
 
   it('computes 1 to 5 Aura stars from harmony, outfit, and level', () => {

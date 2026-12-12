@@ -1247,7 +1247,6 @@ class MasteryProgress(Base):
     pillar_xp = Column(JSON, nullable=False, default=dict)
     pillar_levels = Column(JSON, nullable=False, default=dict)
     milestones_claimed = Column(JSON, nullable=False, default=list)
-
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 

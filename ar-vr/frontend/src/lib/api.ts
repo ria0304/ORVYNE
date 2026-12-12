@@ -38,16 +38,14 @@ export function getToken(): string | null {
 }
 
 async function errorMessage(res: Response): Promise<string> {
-  const fallback = `${res.status} ${res.statusText}`.trim()
+  const fallback = res.status + ' ' + res.statusText
   try {
-    const body = JSON.parse(await res.text())
-    const detail = body?.detail ?? body?.message
-    if (typeof detail === 'string') return `${fallback}: ${detail}`
-    if (detail && typeof detail === 'object' && !Array.isArray(detail) && typeof detail.message === 'string') {
-      return `${fallback}: ${detail.message}`
-    }
+    const body = await res.text()
+    const detail = body?.detail
+    if (detail !== undefined && typeof detail === 'string') return fallback + ': ' + detail
+    if (detail && typeof detail === 'object' && detail.message !== undefined) return fallback + ': ' + detail.message
     if (Array.isArray(detail) && detail.length) {
-      return `${fallback}: ${detail.map((d: any) => d?.msg ?? String(d)).join('; ')}`
+      return fallback + ': ' + detail.map((d: any) => d?.msg ?? String(d)).join('; ')
     }
   } catch {
     /* body was not JSON */
@@ -64,13 +62,6 @@ function parseSuccess<T>(text: string, status: number, statusText: string): T {
   }
 }
 
-/**
- * Thin fetch wrapper for the ORVYNE gateway.
- * - sends auth + user headers
- * - lets the browser set Content-Type for FormData bodies
- * - throws ApiError with the server's detail message on non-2xx
- * - tolerates empty (204) responses
- */
 export async function api<T = any>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers)
   if (!headers.has('Accept')) headers.set('Accept', 'application/json')
@@ -88,43 +79,43 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
     throw new ApiError(0, e instanceof Error ? `Network error: ${e.message}` : 'Network error')
   }
   if (!res.ok) {
-    // The ORVYNE session is gone (expired/forged token): sign out everywhere.
-    // Sign-in attempts themselves return 401 for bad credentials and must not trigger this.
-    if (res.status === 401 && token && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
+    if (res.status === 401 && getToken() && !path.startsWith('/api/auth/login') && !path.startsWith('/api/auth/register')) {
       clearToken()
-      globalThis.dispatchEvent?.(new Event(SIGNED_OUT_EVENT))
+      globalThis.dispatchEvent?.(new Event('orvyne:signed-out'))
     }
-    throw new ApiError(res.status, await errorMessage(res))
+    throw new ApiError(res.status, errorMessage(res))
   }
   if (res.status === 204) return undefined as T
   return parseSuccess<T>(await res.text(), res.status, res.statusText)
 }
 
-export async function apiBlob(path: string): Promise<Blob> {
-  const headers = new Headers({ Accept: 'image/png' })
-  const token = getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
-  let res: Response
-  try {
-    res = await fetch(`${BASE_URL}${path}`, { headers })
-  } catch (e) {
-    throw new ApiError(0, e instanceof Error ? `Network error: ${e.message}` : 'Network error')
-  }
-  if (!res.ok) {
-    if (res.status === 401 && token) {
-      clearToken()
-      globalThis.dispatchEvent?.(new Event(SIGNED_OUT_EVENT))
-    }
-    throw new ApiError(res.status, await errorMessage(res))
-  }
-  return res.blob()
+export async function fetchMasteryProgress(userId: string): Promise<{
+  global_xp: number
+  global_level: number
+  active_title: string
+  unlocked_titles: string[]
+  pillar_xp: Record<string, number>
+  pillar_levels: Record<string, number>
+  unlocked_cosmetics: string[]
+}> {
+  const res = await api('/api/user/progression?user_id=' + userId)
+  if (!res) throw new Error('Failed to fetch progression')
+  return res
 }
 
-export const qs = (params: Record<string, string | number | undefined | null>): string => {
-  const sp = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== undefined && v !== null) sp.set(k, String(v))
-  }
-  const s = sp.toString()
-  return s ? `?${s}` : ''
+export async function awardXP(userId: string, pillar: string, xp: number, sourceKind: string, detail?: any, dedupeKey?: string): Promise<{
+  awarded: number
+  replayed: boolean
+  new_titles: string[]
+  new_cosmetics: string[]
+}> {
+  const res = await api('/api/progression/award', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ user_id: userId, pillar, xp, source_kind: sourceKind, detail, dedupe_key: dedupeKey }),
+  })
+  if (!res) throw new Error('Failed to award XP')
+  return await res
 }

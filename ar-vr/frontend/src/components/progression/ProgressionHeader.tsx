@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { fetchMasteryProgress, awardXP } from '../lib/api'
 
 export interface MasteryProgress {
   global_xp: number
@@ -28,8 +29,12 @@ export function useMasteryProgress(userId?: string) {
 
   useEffect(() => {
     if (userId) {
-      // Will be implemented when API is ready
-      setLoading(false)
+      fetchMasteryProgress(userId)
+        .then((data) => {
+          setProgress(data)
+          setLoading(false)
+        })
+        .catch(() => setLoading(false))
     }
   }, [userId])
 

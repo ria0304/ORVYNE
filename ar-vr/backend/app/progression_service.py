@@ -242,6 +242,62 @@ def grant_rewards(
         row.unlocked_titles = sorted(set(row.unlocked_titles or ["Newcomer"]) | set(titles))
     db.flush()
 
+
+
+def award_cash(
+    db: Session,
+    user_id: str,
+    amount: int,
+    source: str,
+    detail: dict[str, Any] | None = None,
+    dedupe_key: str | None = None,
+) -> dict[str, Any]:
+    """Award cash to user (can be negative for penalties)."""
+    amount = max(0, int(amount))
+    row = get_or_create_mastery(db, user_id)
+    row.wealth += amount
+    row.bank_balance += amount
+    row.total_asset_value = row.wealth + sum(
+        (p.get('current_value', 0) for p in (row.property_ownership or {}).values())
+    )
+    # Award XP for significant cash events
+    if amount >= 100:
+        try:
+            emit_world_event(
+                db, user_id, f'cash_awarded_{amount}',
+                detail={**detail, 'amount': amount, 'source': source},
+                dedupe_key=dedupe_key,
+            )
+        except Exception:
+            pass  # Best-effort
+    return {'wealth': row.wealth, 'bank_balance': row.bank_balance, 'awarded': amount}
+
+def pay_penalty(
+    db: Session,
+    user_id: str,
+    amount: int,
+    reason: str,
+) -> dict[str, Any]:
+    """Pay a penalty (reduces wealth and bank balance)."""
+    amount = max(0, int(amount))
+    row = get_or_create_mastery(db, user_id)
+    row.wealth = max(0, row.wealth - amount)
+    row.bank_balance = max(0, row.bank_balance - amount)
+    row.total_asset_value = row.wealth + sum(
+        (p.get('current_value', 0) for p in (row.property_ownership or {}).values())
+    )
+    # Award negative XP for major penalties
+    if amount >= 500:
+        try:
+            emit_world_event(
+                db, user_id, f'penalty_paid_{amount}',
+                detail={'amount': amount, 'reason': reason},
+                dedupe_key=f'penalty_{user_id}_{amount}',
+            )
+        except Exception:
+            pass  # Best-effort
+    return {'wealth': row.wealth, 'bank_balance': row.bank_balance, 'penalty': amount}
+
 def award_cash(
     db: Session,
     user_id: str,

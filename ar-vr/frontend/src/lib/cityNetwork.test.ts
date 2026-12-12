@@ -70,7 +70,7 @@ describe('city network scene', () => {
 
   it('road widths match the design constants', () => {
     const { group } = createCityNetworkScene(plan)
-    const road = group.children.find(child => child.name.startsWith('road:'))!
+    const road = group.children.find(child => child.name.startsWith('road:')) as THREE.Mesh
     expect((road.geometry as THREE.BoxGeometry).parameters.depth).toBe(CITY_ROAD_WIDTH)
   })
 })

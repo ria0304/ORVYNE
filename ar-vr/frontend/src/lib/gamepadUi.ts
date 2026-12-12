@@ -24,6 +24,7 @@ export const GAMEPAD_UI_ACTIONS: GamepadUiAction[] = ['up', 'down', 'left', 'rig
 
 const STORAGE_KEY = 'orvyne.gamepad.uiBindings'
 const buttonIndex = (value: unknown, fallback: number) => {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return fallback
   const parsed = Math.floor(Number(value))
   return Number.isFinite(parsed) && parsed >= 0 && parsed <= 31 ? parsed : fallback
 }
@@ -53,7 +54,7 @@ export function getGamepadUiBindings(): GamepadUiBindings {
 export function setGamepadUiBindings(value: unknown): GamepadUiBindings {
   currentBindings = normalizeGamepadUiBindings(value)
   if (typeof localStorage !== 'undefined') {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(currentBindings)) } catch { /* storage may be unavailable */ }
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(currentBindings)) } catch {}
   }
   listeners.forEach(listener => listener())
   return { ...currentBindings }

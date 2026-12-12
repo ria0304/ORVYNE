@@ -30,7 +30,7 @@
 
 ## Distributed architecture
 
-- Presence state and an append-only event outbox live in the coordination database by default; the Redis adapter exists but is unverified.
+- Presence state and an append-only event outbox live in the coordination database by default; the database transport is verified. The Redis adapter is an optional lower-latency transport and is unverified only because no broker is installed here; it is not required for multiplayer.
 - A `PresenceBridge` per process polls the outbox and delivers remote events to local sockets.
 - Two gateway processes can therefore exchange presence without a broker.
 
@@ -61,14 +61,14 @@
 
 1. Venue presence is real, but movement is not synchronised across one seamless city map; each venue/session remounts at its own spawn.
 2. Shared editing is polling-based (5 s), not cursor-level co-editing; there is no presence list of who is currently editing.
-3. Redis transport unverified.
+3. Redis is an optional transport and remains unverified without a broker; the verified database outbox is the default and requires no extra infrastructure.
 4. Manual multi-host verification outstanding (automated two-process test only).
 5. Remote companion rendering is browser-verified for venue and mall presence; cross-venue position continuity is not carried.
 
 ## Remaining blockers
 
-- No external blocker for further multiplayer work; remaining items are engineering (cursor-level co-editing, whole-world performance, full movement sync).
-- Redis broker for the optional transport.
+- No external blocker. Remaining items are engineering: cursor-level co-editing, whole-world multi-user performance and full movement sync.
+- Redis is an optional performance upgrade, not a blocker; the verified database outbox already provides cross-process delivery.
 
 ## Status
 

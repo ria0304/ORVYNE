@@ -1,7 +1,8 @@
 # ORVYNE AI Model Readiness
 
 **Date**: 2026-12-11
-**Status**: BLOCKED (all learned-model capabilities); adapter/readiness architecture is COMPLETE
+**Status**: Learned-model inference BLOCKED; adapter/readiness architecture is COMPLETE
+**Product blocker policy (2026-12-12)**: only CatVTON blocks a user-facing path. VELARIS classification, avatar creation, Luna and Redis have operational deterministic/local paths; their learned/external versions are optional upgrades.
 
 ## Inspected
 
@@ -35,7 +36,7 @@ Each adapter checks readiness **before** inference and returns an explicit `Adap
 - **Inference test**: not run (no model).
 - **CPU/GPU**: `torch`/`torchvision` absent; GPU absent. CPU inference would be possible with checkpoints; training needs a GPU.
 - **Fallback**: deterministic VELARIS design heuristics, clearly not ML.
-- **Status**: **BLOCKED**.
+- **Status**: **OPTIONAL UPGRADE** (deterministic VELARIS classification is operational).
 
 ### CatVTON photoreal try-on
 - **Architecture**: CatVTON (diffusion-based virtual try-on).
@@ -53,7 +54,7 @@ Each adapter checks readiness **before** inference and returns an explicit `Adap
 - **Inference test**: not run.
 - **CPU/GPU**: GPU expected; CPU possible but slow.
 - **Fallback**: photo-derived parametric avatar.
-- **Status**: **BLOCKED**.
+- **Status**: **OPTIONAL UPGRADE** (parametric avatar is operational).
 
 ### Luna conversational AI
 - **Architecture**: external provider (WYA Luna router / OpenRouter).
@@ -61,7 +62,7 @@ Each adapter checks readiness **before** inference and returns an explicit `Adap
 - **Loading status**: n/a (hosted).
 - **Inference test**: not run.
 - **Fallback**: deterministic commands, movement, reminders, briefing, labelled mock chat.
-- **Status**: **UNVERIFIED**.
+- **Status**: **OPTIONAL UPGRADE** (explicit mock mode operational) / live inference unverified.
 
 ### Similarity search (VELARIS)
 - **Implementation**: deterministic catalog/embedding-free matching exists in the design workflow; no trained similarity model is bundled.
@@ -79,13 +80,13 @@ Each adapter checks readiness **before** inference and returns an explicit `Adap
 - Readiness is computed from package/file/env checks; it does not prove model quality even when resources exist.
 - Checkpoint licences cannot be audited because the checkpoints are absent.
 
-## Remaining blockers
+## Remaining blockers and optional upgrades
 
-1. VELARIS checkpoints + training data + torch stack (+GPU).
-2. CatVTON repository, weights, stand-in photos, diffusers/transformers (+GPU).
-3. Avatar reconstruction checkpoint/provider + dataset (+GPU).
-4. Live Luna provider key.
-5. GPU hardware for all of the above.
+1. **CatVTON repository, weights, stand-in photos, diffusers/transformers (+GPU).** This is the only product blocker.
+2. Optional: VELARIS checkpoints + training data + torch stack (+GPU).
+3. Optional: avatar reconstruction checkpoint/provider + dataset (+GPU).
+4. Optional: live Luna provider key.
+5. Optional: GPU hardware for the upgrades above.
 
 ## Status
 

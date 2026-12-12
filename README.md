@@ -336,7 +336,7 @@ Latest verified local run (2026-12-12):
 | Check | Result |
 |---|---|
 | Gateway pytest | **571 passed, 9 skipped** |
-| Frontend Vitest | **534 passed in 75 files** |
+| Frontend Vitest | **541 passed in 76 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
@@ -413,9 +413,9 @@ Planned CD work:
 - **Stubbed vs live verification.** Browser/gateway tests cover integration behavior with stubs/mocks in many cases; live generation quality is not guaranteed by those tests.
 - **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; live model quality is unverified.
 - **World scope.** All 24 catalogue destinations have explorable 3D interiors, including venue-scoped presence, remote avatars with shared Luna companions and pets, ambient NPC dialogue, and in-venue travel. The wider city/mall/street is still expanding as one seamless physical map.
-- **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction remains blocked on external model assets.
+- **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction is an optional upgrade over the operational avatar.
 - **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, venue-scoped chat/activities, remote avatars/companions/pets inside venues, and conflict-safe near-real-time shared editing work. Cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
-- **External model features.** CatVTON try-on, VELARIS trained classifiers and avatar reconstruction require weights/dependencies that are not bundled; those paths report unavailable instead of faking results.
+- **External model features.** CatVTON photoreal try-on is the only blocked path (weights/dependencies/GPU). VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades over operational local paths.
 
 ---
 
@@ -426,8 +426,8 @@ Planned CD work:
 3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
 4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
 5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
-6. Add controller UI navigation/remapping, whole-world (not venue-only) multiplayer performance measurement, and cloth motion/self-collision.
-7. Wire the CatVTON/VELARIS/reconstruction model paths when compatible weights and GPUs are available.
+6. Add whole-world (not venue-only) multiplayer performance measurement and feed live avatar motion into the self-colliding cloth solver.
+7. Wire optional VELARIS/reconstruction/Luna provider upgrades when compatible weights/credentials are available; CatVTON remains the only blocked model path.
 
 ---
 

@@ -1,6 +1,7 @@
 # Multiplayer Distributed Synchronisation Report
 
 **Date**: 2026-12-11
+**2026-12-12 clarification**: the Redis adapter is optional, not a blocker. The database outbox is the verified default transport and needs no broker; Redis is only an unverified lower-latency upgrade when a broker is present.
 **Sources**: `ar-vr/backend/app/presence.py`, `presence_store.py`, `ar-vr/frontend/src/lib/presence.ts`, `hooks/usePresence.ts`, `components/ThreeViewer.tsx`, `ar-vr/tests/test_presence*.py`
 
 ## 1. Architecture

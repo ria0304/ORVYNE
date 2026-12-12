@@ -471,12 +471,14 @@ def presence_store_status() -> Dict[str, Any]:
     database_store = DatabasePresenceStore()
     redis_store = RedisPresenceStore()
     return {
-        "database": {"available": database_store.available(), "verified": True, "role": "default transport and outbox"},
+        "database": {"available": database_store.available(), "verified": True, "required": True, "role": "default transport and outbox"},
         "redis": {
             "available": redis_store.available(),
             "verified": False,
+            "required": False,
             "configured": bool(redis_store.url),
-            "note": "Requires the redis package, a running broker and the skipped integration test to pass.",
+            "role": "optional lower-latency transport",
+            "note": "Optional; the database outbox is the verified default. Redis requires the redis package, a running broker and the skipped integration test to pass.",
         },
         "session_ttl_seconds": SESSION_TTL_SECONDS,
         "event_retention_seconds": EVENT_RETENTION_SECONDS,

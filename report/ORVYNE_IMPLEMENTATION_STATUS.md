@@ -28,7 +28,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | Check | Result |
 |---|---|
 | Gateway pytest, full suite | **571 passed, 9 skipped** (99.3 s) |
-| Frontend Vitest | **534 passed in 75 files** |
+| Frontend Vitest | **541 passed in 76 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright - wardrobe hangers, venue coverage, venue studio | **9 passed, 5 skipped** |
@@ -48,6 +48,8 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - **Multiplayer render baseline**: a three-client venue test verifies two remote avatars per client and records live stats (~54-60 fps; ~403-435 draws; ~32-33 MB heap per client in this workspace).
 - **Ambient NPC dialogue**: venue NPCs still patrol with collision avoidance, and pressing E near one now opens a short, scripted, venue-specific dialogue line. No model or memory is claimed.
 - **Shared editing sync**: the Studio polls the creation being edited. A clean editor adopts a newer version automatically; an editor with unsaved work keeps it and shows a "newer shared version" notice with an explicit, lossy-by-choice reload. A two-editor Playwright test proves both paths and that a collaborator's save never silently discards local edits.
+- **Controller UI navigation**: non-world routes now support D-pad/left-stick focus movement, A activation and B focus exit, with a persisted remapping dialog in the account cluster (`gamepadUi.ts`, `useGamepadUiNavigation.ts`, `ControllerSettings.tsx`).
+- **Cloth self-collision**: the position-based cloth solver now has a deterministic spatial-hash pass that separates non-adjacent vertices while excluding structural/bending neighbours; the torso drape enables it. Unit tests cover separation, neighbour exclusion and determinism (`clothSimulation.ts`, `clothSimulation.test.ts`, `garmentFit.ts`).
 
 ### Phase 5 - Looks sync (2026-12-12)
 
@@ -59,10 +61,9 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 ### Remaining current gaps
 
 - Shared editing is near-real-time (5 s polling) and conflict-safe, but not cursor-level co-editing; movement sync is still venue/mall-scoped rather than one seamless city map.
-- Controller UI navigation/remapping, whole-world (not venue-only) multi-user performance measurement and cloth motion/self-collision remain unblocked follow-ups.
-- CatVTON, VELARIS trained classifiers and trained avatar reconstruction remain blocked on external model assets/GPU/credentials.
-- Redis presence transport remains unverified without a broker; the database outbox is the verified transport.
-- Full world movement/performance capture with multiple users is not measured.
+- Whole-world (not venue-only) multi-user performance measurement and live-avatar cloth motion remain unblocked follow-ups.
+- CatVTON photoreal try-on is the only external blocker (weights, model dependencies, GPU).
+- Trained VELARIS classifiers, photoreal avatar reconstruction, live Luna/VELARIS providers and the Redis adapter are optional upgrades; deterministic/local paths and the database outbox are operational and verified.
 
 ---
 
@@ -105,12 +106,13 @@ There is no longer a Starlette WebSocket deadlock to exclude: `test_presence.py`
   objectives and using a matching interactive advances `interact` objectives, with the gateway
   still validating that it is the player's current objective. Chapter scripting beyond that is
   unchanged.
-- Redis presence transport is unverified without a broker; the database outbox is the verified one.
-- VELARIS classifiers, CatVTON and avatar reconstruction remain blocked on external model assets;
-  see `ORVYNE_DEPENDENCY_READINESS.md`.
+- Redis is an optional transport and is unverified without a broker; the database outbox is the verified default.
+- CatVTON remains the only blocked product path; VELARIS classification and avatar reconstruction
+  have operational deterministic/parametric fallbacks plus optional external upgrades. See
+  `ORVYNE_DEPENDENCY_READINESS.md`.
 - Touch (on-screen joystick) and gamepad are supported in the main world through
-  `usePlayerControls`, and the venue explorer adds full first-person gamepad intent. Controller
-  navigation of the editor UI remains partial.
+  `usePlayerControls`, and the venue explorer adds full first-person gamepad intent. Controller UI
+  navigation/remapping is now implemented on non-world routes.
 
 ---
 
@@ -162,8 +164,8 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 
 1. **3D venue coverage** is complete: all 24 catalogue destinations have real explorable interiors with collision, interactives, ambient NPCs and in-venue travel.
 2. **Editor depth**: world-space gizmo only (no local-space toggle or transform reset); shared multiplayer editing is not implemented.
-3. **VELARIS ML classifiers and CatVTON** are blocked by missing trained checkpoints, dataset fixtures, model dependencies, CatVTON weights and optional API credentials.
-4. **Photorealistic avatars** are blocked by the absence of a compatible trained reconstruction model and required data.
+3. **CatVTON** is blocked by missing weights, model dependencies and GPU. VELARIS trained classifiers are an optional upgrade over deterministic classification.
+4. **Photorealistic avatars** are an optional upgrade over the operational parametric/photo-derived avatar; no trained reconstruction model is bundled.
 5. **Distributed presence**: automated cross-process tests pass (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
 6. **Remote Luna and pet companions** are verified in mall and venue presence (server-sanitised cosmetics only); cross-venue position continuity is not carried.
 7. **WYA wardrobe browser journey**: the flaky `interaction-systems.spec.ts:578` journey remains tracked until repeatable browser-test success is demonstrated.

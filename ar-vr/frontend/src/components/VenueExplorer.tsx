@@ -17,6 +17,7 @@ import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
 import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../lib/input'
 import { createLuna, type LunaAppearance } from '../lib/luna'
+import { createPet } from '../lib/petModel'
 import { createAvatar } from '../lib/avatar'
 import { advanceStory, listStories, type StoryProgress } from '../lib/studio'
 import { storyTargetMatchesInteraction, storyTargetMatchesVenue } from '../lib/storyLandmarks'
@@ -41,7 +42,8 @@ import {
 import { createWorldGateway } from '../world/worldGateway'
 import { usePresence } from '../hooks/usePresence'
 import type { PlayerState } from '../lib/player'
-import type { PresenceAvatar, PresencePlayer } from '../lib/presence'
+import type { PresenceAvatar, PresenceCompanion, PresencePlayer } from '../lib/presence'
+import { normalizePresenceCompanion } from '../lib/presence'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -93,6 +95,7 @@ interface StreamEntity {
 export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
+  const rootRef = useRef<HTMLDivElement | null>(null)
   const onExitRef = useRef(onExit)
   const onVisitRef = useRef(onVisit)
   onExitRef.current = onExit
@@ -103,6 +106,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const [stats, setStats] = useState<string>('')
   const [ready, setReady] = useState(false)
   const [ambient, setAmbient] = useState(false)
+  const [companionPresence, setCompanionPresence] = useState<PresenceCompanion | null>(null)
   const [travelOpen, setTravelOpen] = useState(false)
   const [travelCategory, setTravelCategory] = useState<DestinationCategory | 'all'>('all')
   const [travelQuery, setTravelQuery] = useState('')
@@ -138,6 +142,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     displayName,
     roomId: destinationId,
     scope: `venue:${destinationId}`,
+    companion: companionPresence,
   })
   const remotePlayersRef = useRef<PresencePlayer[]>(presence.players)
   remotePlayersRef.current = presence.players
@@ -286,7 +291,14 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     })
 
     // Other visitors in the same venue, reconciled from the presence socket.
-    const remoteAvatars = new Map<string, { avatar: ReturnType<typeof createAvatar>; target: THREE.Vector3 }>()
+    const remoteAvatars = new Map<string, {
+      avatar: ReturnType<typeof createAvatar>
+      target: THREE.Vector3
+      companionKey: string
+      companion: { mesh: THREE.Object3D; dispose(): void } | null
+      petKey: string
+      pets: Array<{ group: THREE.Group; dispose(): void }>
+    }>()
 
     const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
     let yaw = 0
@@ -302,12 +314,21 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     scene.add(luna.mesh)
     if (!lunaAppearance) {
       void api<Record<string, unknown>>('/api/luna/companion')
-        .then(data => luna.setAppearance({
-          shellColor: data.shell_color as string,
-          eyeColor: data.eye_color as string,
-          accentColor: data.accent_color as string,
-          accessory: data.accessory as LunaAppearance['accessory'],
-        }))
+        .then(data => {
+          luna.setAppearance({
+            shellColor: data.shell_color as string,
+            eyeColor: data.eye_color as string,
+            accentColor: data.accent_color as string,
+            accessory: data.accessory as LunaAppearance['accessory'],
+          })
+          setCompanionPresence(data.share_in_presence === false
+            ? null
+            : normalizePresenceCompanion({
+              name: data.name,
+              mode: 'following',
+              accessory: data.accessory,
+            }))
+        })
         .catch(() => { /* the default Luna appearance stays in use */ })
     }
 
@@ -612,8 +633,52 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           avatar.mesh.name = `venue-visitor-${visitor.userId}`
           avatar.mesh.position.set(visitor.position.x, 0, visitor.position.z)
           scene.add(avatar.mesh)
-          entry = { avatar, target: new THREE.Vector3() }
+          entry = {
+            avatar,
+            target: new THREE.Vector3(),
+            companionKey: '',
+            companion: null,
+            petKey: '',
+            pets: [],
+          }
           remoteAvatars.set(visitor.userId, entry)
+        }
+        // Remote Luna and pets are server-sanitised identity-only state. They
+        // ride along with the visitor's avatar and are rebuilt only when their
+        // cosmetics change.
+        const companionKey = visitor.companion
+          ? `${visitor.companion.name}:${visitor.companion.mode}:${visitor.companion.accessory}`
+          : ''
+        if (companionKey !== entry.companionKey) {
+          entry.companionKey = companionKey
+          if (entry.companion) {
+            entry.avatar.mesh.remove(entry.companion.mesh)
+            entry.companion.dispose()
+            entry.companion = null
+          }
+          if (visitor.companion) {
+            const remoteLuna = createLuna({ accessory: visitor.companion.accessory })
+            remoteLuna.mesh.scale.setScalar(0.75)
+            const mode = visitor.companion.mode
+            remoteLuna.mesh.position.set(mode === 'following' ? 0.62 : mode === 'waiting' ? -0.6 : 0, 0, 0.18)
+            entry.avatar.mesh.add(remoteLuna.mesh)
+            entry.companion = { mesh: remoteLuna.mesh, dispose: () => remoteLuna.dispose() }
+          }
+        }
+        const petKey = visitor.pets.map(pet => `${pet.species}:${pet.coatColor}:${pet.accessory}`).join('|')
+        if (petKey !== entry.petKey) {
+          entry.petKey = petKey
+          for (const pet of entry.pets) {
+            entry.avatar.mesh.remove(pet.group)
+            pet.dispose()
+          }
+          entry.pets = visitor.pets.map((pet, index) => {
+            const model = createPet({ species: pet.species, coatColor: pet.coatColor, accessory: pet.accessory })
+            model.group.scale.setScalar(0.8)
+            model.group.position.set(-0.5 - index * 0.45, 0, 0.15)
+            entry!.avatar.mesh.add(model.group)
+            return { group: model.group, dispose: () => model.dispose() }
+          })
         }
         entry.target.set(visitor.position.x, 0, visitor.position.z)
         const gap = entry.avatar.mesh.position.distanceTo(entry.target)
@@ -624,8 +689,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       for (const [userId, entry] of remoteAvatars) {
         if (seenRemote.has(userId)) continue
         scene.remove(entry.avatar.mesh)
+        entry.companion?.dispose()
+        for (const pet of entry.pets) pet.dispose()
         entry.avatar.dispose()
         remoteAvatars.delete(userId)
+      }
+      if (rootRef.current) {
+        rootRef.current.dataset.remoteAvatars = String(remoteAvatars.size)
+        rootRef.current.dataset.remoteCompanions = String([...remoteAvatars.values()].filter(entry => entry.companion).length)
+        rootRef.current.dataset.remotePets = String([...remoteAvatars.values()].reduce((total, entry) => total + entry.pets.length, 0))
       }
 
       camera.position.set(player.x, 1.6, player.z)
@@ -801,7 +873,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   }
 
   return (
-    <div className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length} data-luna="present">
+    <div ref={rootRef} className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length} data-luna="present">
       <div ref={mountRef} className="ory-venue-canvas" data-testid="venue-canvas" />
       <header className="ory-venue-head">
         <div>

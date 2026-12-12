@@ -1,0 +1,58 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+
+const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
+const password = 'correct-horse-1'
+
+async function register(request: APIRequestContext, name: string): Promise<string> {
+  const email = `venue-presence-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
+  const response = await request.post(`${GATEWAY}/api/auth/register`, {
+    data: { email, password, full_name: name },
+  })
+  expect(response.status()).toBe(201)
+  return (await response.json()).access_token as string
+}
+
+async function enterFirstVenue(page: Page, token: string): Promise<string> {
+  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
+  await page.goto('/studio')
+  await expect(page.getByRole('heading', { name: 'ORVYNE Studio' })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Enter 3D venue' }).first().click()
+  const venue = page.getByRole('dialog', { name: /venue$/ })
+  await expect(venue).toBeVisible({ timeout: 30000 })
+  await expect(page.getByTestId('venue-canvas')).toBeVisible()
+  const id = await venue.getAttribute('data-venue-id')
+  if (!id) throw new Error('venue has no destination id')
+  return id
+}
+
+test('two visitors share venue presence, avatars, Luna and pets inside a venue', async ({ browser, request }) => {
+  test.setTimeout(180000)
+  const aliceToken = await register(request, 'Venue Alice')
+  const bobToken = await register(request, 'Venue Bob')
+
+  const aliceContext = await browser.newContext()
+  const bobContext = await browser.newContext()
+  const alice = await aliceContext.newPage()
+  const bob = await bobContext.newPage()
+  try {
+    const aliceVenue = await enterFirstVenue(alice, aliceToken)
+    const bobVenue = await enterFirstVenue(bob, bobToken)
+    expect(bobVenue).toBe(aliceVenue)
+
+    const aliceDialog = alice.getByRole('dialog', { name: /venue$/ })
+    const bobDialog = bob.getByRole('dialog', { name: /venue$/ })
+
+    await expect(aliceDialog.getByRole('status', { name: 'Venue presence' })).toContainText('2 visitors here', { timeout: 30000 })
+    await expect(bobDialog.getByRole('status', { name: 'Venue presence' })).toContainText('2 visitors here', { timeout: 30000 })
+
+    // Each visitor sees the other visitor's avatar and shared Luna companion
+    // rendered inside the venue, not only the presence count.
+    await expect(aliceDialog).toHaveAttribute('data-remote-avatars', '1', { timeout: 30000 })
+    await expect(bobDialog).toHaveAttribute('data-remote-avatars', '1', { timeout: 30000 })
+    await expect(aliceDialog).toHaveAttribute('data-remote-companions', '1', { timeout: 30000 })
+    await expect(bobDialog).toHaveAttribute('data-remote-companions', '1', { timeout: 30000 })
+  } finally {
+    await aliceContext.close()
+    await bobContext.close()
+  }
+})

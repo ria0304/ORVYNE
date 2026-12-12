@@ -16,7 +16,7 @@
 
 ORVYNE turns a real floor plan into a walkable 3D home and connects that home to wardrobe, try-on, jewellery, and Luna assistant workflows. The repository is a monorepo of independent projects; **`ar-vr/`** is the integration gateway and unified frontend that coordinates them behind one ORVYNE account.
 
-> **Status: 🚧 In Progress.** Core home/world flows, gateway auth, station workspaces, and gateway-stubbed browser coverage are in place. **CI is live; CD is not yet wired up** (see [CI/CD](#cicd)). Live downstream generation depends on the corresponding services being available and configured.
+> **Status: 🚧 Active development.** Core home/world flows, gateway auth, station workspaces, 24 explorable destination venues, in-world travel, social presence, communities, careers, and Luna briefing are implemented and covered by automated tests. **CI is live; CD is not yet wired up** (see [CI/CD](#cicd)). Live downstream generation still depends on the corresponding services being available and configured; the latest verified regression is in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 ## Table of contents
 
@@ -164,12 +164,14 @@ flowchart TB
 
 - ORVYNE account register/login/session restore/logout and per-service health reporting.
 - BATISSE floor-plan upload/scale/geometry and a walkable 3D home with room polygons, wall collision, openings, doors/windows, and furniture placement.
+- Wardrobe hangers and folded shelves: every owned WYA garment is placed on a real 3D wardrobe (hanging or on the shelf), follows the assigned room, and survives reloads.
 - Inventory, room assignments, complete looks, gallery captures, and personal-space snapshots persisted in the gateway coordination DB.
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
-- Luna HUD/chat state with explicit mock/live mode handling.
-- Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, and avatar/outfit persistence.
+- Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, and in-world Studio travel.
+- Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, personal cruiser, and avatar/outfit persistence.
+- Social layer: friends, presence, chat/emotes, permissioned home visits, persistent communities with roles/moderation, and careers driven by real activity.
+- ORVYNE Studio: a 24-destination discovery catalogue where **all 24 destinations have a real explorable 3D interior** with first-person controls, collision, ambient NPCs, persisted interactive state, and in-venue travel between destinations; plus a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
-- ORVYNE Studio (Phase 6): persistent interactive world objects, a destination discovery catalogue with three explorable 3D venues, a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
 
@@ -327,6 +329,16 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 ```bash
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
+
+Latest verified local run (2026-12-12):
+
+| Check | Result |
+|---|---|
+| Gateway pytest | **569 passed, 9 skipped** |
+| Frontend Vitest | **515 passed in 73 files** |
+| TypeScript `tsc --noEmit` | **passed** |
+| Production build | **passed** |
+| Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
 
 Current verified test results, gaps and known limitations are recorded in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).

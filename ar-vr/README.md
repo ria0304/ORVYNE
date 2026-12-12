@@ -179,6 +179,52 @@ Then run `docker compose up --build`.
 - Some historical verification/boundary sections previously lived in this README; for current behavior rely on code, tests, and `/docs`.
 - Real-time multiplayer is not implemented.
 
+
+
+## Lifestyle Mastery & Rewards
+
+ORVYNE features a unified five-pillar progression system that tracks your experience across all sub-projects. Earn XP for activities in each pillar and level up to unlock titles and cosmetics.
+
+### Five Pillars
+
+| Pillar | Focus | Key Activities | XP |
+|--------|-------|---------------|----|
+| **Architect** | BATISSE home design | Home built, room discovered, room function assigned, room harmony tier, furniture placed | 30, 10, 5, 10, 5 |
+| **Stylist** | TryOn & WYA wardrobe | Wardrobe synced, fabric scanned, outfit scored, try-on generated, look saved | 15, 8, 8, 15, 20 |
+| **Jeweller** | VELARIS jewelry design | Design generated, mesh generated, jewellery displayed | 12, 15, 10 |
+| **Artisan** | Crafting & resources | Resource collected, item crafted, space saved | 1, 12, 15 |
+| **Companion** | Luna & NPCs | NPC conversation, Luna chat, Luna docked, capture saved, memory framed | 8, 6, 8, 10, 8 |
+
+### Progression Mechanics
+
+- **XP Thresholds**: Level up every 300 XP (global); each pillar has its own level curve
+- **Titles**: Unlock at milestones (Novemeter → Home Architect → Personal Stylist → Master Jeweller → Artisan Maker → Kindred Spirit → Cozy Curator → Curator of ORVYNE)
+- **Cosmetics**: Unlock avatar items, decorative lamps, and other visual rewards
+- **Cross-Pillar Synergy**: Certain actions grant bonus XP in related pillars (e.g., saving a look with jewellery grants +10 jeweller XP)
+
+### API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/api/user/progression?user_id=` | GET | Fetch your mastery progress: global level, pillar XP, unlocked titles/cosmetics |
+| `/api/progression/award` | POST | Award XP: `{user_id, pillar, xp, source_kind, detail?, dedupe_key?}` |
+
+### Quick Start
+
+XP is awarded automatically when you use the system:
+
+- **TryOn**: Generating a try-on preview awards 15 Stylist XP
+- **Velaris**: Generating a 3D mesh awards 12 Jeweller XP (plus 15 for mesh generation)
+- **WYA**: Scanning fabric awards 8 Stylist XP; scoring outfits awards 8 Stylist XP
+- **Batisse**: Creating a home project awards 30 Architect XP; assigning room functions awards 5 Architect XP
+- **Luna**: Conversations and interactions award Companion XP (tracked internally)
+
+Run `GET /api/health` to check service status, then `GET /api/user/progression?user_id=YOUR_ID` to view your progression.
+
+### Development
+
+The progression system lives in `backend/app/progression_service.py`. Each service adapter (tryon, velaris, wya, batisse) calls `emit_world_event()` to award XP when key actions occur. The frontend displays progression via the `ProgressionHeader` component.
+
 ## Related docs
 
 - Root overview: [`../README.md`](../README.md)

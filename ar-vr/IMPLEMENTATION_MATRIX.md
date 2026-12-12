@@ -39,6 +39,24 @@
 
 ---
 
+
+
+## Lifestyle Mastery & Rewards
+
+| Status | COMPLETE |
+|---|---|
+| **System** | Unified five-pillar progression tracking XP across all ORVYNE sub-projects |
+| **Pillars** | Architect (BATISSE), Stylist (TryOn/WYA), Jeweller (Velaris), Artisan (Crafting), Companion (Luna/NPCs) |
+| **XP Awards** | Automatic award on key activities: try-on generation, mesh creation, fabric scanning, outfit scoring, home creation, room function assignment, etc. |
+| **Leveling** | Global level every 300 XP; pillar-specific level curves; titles unlock at milestones |
+| **Cosmetics** | Unlockable avatar items, decorative lamps, and visual rewards tracked in user profile |
+| **API** | `GET /api/user/progression?user_id=` and `POST /api/progression/award` |
+| **Frontend** | `ProgressionHeader` component displays level, XP bar, and pillar progress |
+
+**Implementation**: Backend `progression_service.py` integrated with all 5 sub-project adapters (tryon, velaris, wya, batisse). Frontend API client provides `fetchMasteryProgress()` and `awardXP()` functions.
+
+
+
 ## World Exploration
 
 | Feature | Status | Details |

@@ -342,7 +342,7 @@ Latest verified local run (2026-12-12):
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
 | Playwright looks sync | **1 passed** |
 | Playwright venue presence + collaborative studio sync | **2 passed** |
-| Playwright three-visitor venue render baseline | **1 passed** (60.4 / 60.4 / 54.9 fps) |
+| Playwright three-visitor venue render baseline | **1 passed** (~54-60 fps (three clients)) |
 
 Current verified test results, gaps and known limitations are recorded in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).

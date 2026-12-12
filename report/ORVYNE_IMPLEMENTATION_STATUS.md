@@ -35,7 +35,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | Playwright - saved look sync from TryOn | **1 passed** |
 | Playwright - venue-scoped presence and remote companions | **1 passed** |
 | Playwright - two-editor studio sync and conflict preservation | **1 passed** |
-| Playwright - three-visitor venue render baseline | **1 passed** (60.4 / 60.4 / 54.9 fps; 403-407 draws; ~32 MB heap) |
+| Playwright - three-visitor venue render baseline | **1 passed** (~54-60 fps; ~403-435 draws; ~32-33 MB heap per client) |
 
 ### What changed on 2026-12-12
 
@@ -45,7 +45,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - **Wardrobe hangers verified in a browser**: all WYA garments render on hangers or shelves, follow assigned rooms, survive reloads, and complete looks save/restore.
 - **Venue coverage verified**: all 24 catalogue destinations load real explorable venues with clean exits.
 - **Venue-scoped presence**: visitors in the same public venue see one another's coarse position, ordered avatars, a shared Luna companion and shared pets, and can chat, emote and run shared activities inside the venue. The browser test opens two real accounts in the same venue, asserts remote avatars/companions, exchanges chat and completes an activity join.
-- **Multiplayer render baseline**: a three-client venue test verifies two remote avatars per client and records live stats (60.4 / 60.4 / 54.9 fps; 403-407 draws; ~32 MB heap in this workspace).
+- **Multiplayer render baseline**: a three-client venue test verifies two remote avatars per client and records live stats (~54-60 fps; ~403-435 draws; ~32-33 MB heap per client in this workspace).
 - **Ambient NPC dialogue**: venue NPCs still patrol with collision avoidance, and pressing E near one now opens a short, scripted, venue-specific dialogue line. No model or memory is claimed.
 - **Shared editing sync**: the Studio polls the creation being edited. A clean editor adopts a newer version automatically; an editor with unsaved work keeps it and shows a "newer shared version" notice with an explicit, lossy-by-choice reload. A two-editor Playwright test proves both paths and that a collaborator's save never silently discards local edits.
 

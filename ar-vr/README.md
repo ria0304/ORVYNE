@@ -156,7 +156,7 @@ Notes:
 - Playwright expects gateway/BATISSE availability depending on the spec; use `--workers=2` for stability in constrained environments.
 - Many E2E tests use gateway stubs/fixtures; they validate integration behavior, not live model quality.
 
-Latest verified local run (2026-12-12): gateway **571 passed, 9 skipped**; frontend **534 passed in 75 files**; typecheck and production build passed; targeted Playwright for wardrobe hangers, venue coverage and venue studio **9 passed, 5 skipped**; looks-sync browser test **1 passed**; venue presence and collaborative studio sync **2 passed**; three-visitor venue render baseline **1 passed** (60.4 / 60.4 / 54.9 fps).
+Latest verified local run (2026-12-12): gateway **571 passed, 9 skipped**; frontend **534 passed in 75 files**; typecheck and production build passed; targeted Playwright for wardrobe hangers, venue coverage and venue studio **9 passed, 5 skipped**; looks-sync browser test **1 passed**; venue presence and collaborative studio sync **2 passed**; three-visitor venue render baseline **1 passed** (~54-60 fps (three clients)).
 
 ## Docker
 

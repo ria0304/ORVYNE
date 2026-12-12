@@ -42,6 +42,23 @@ export const DISTRICT_VENUES: DistrictVenue[] = [
   { id: 'velaris-atelier', label: 'VELARIS Atelier', station: 'display case', position: { x: -20, z: -18 }, color: 0x2c2a35, accent: BRAND.velaris },
   { id: 'tryon-studio', label: 'TryOn Fitting Studio', station: 'fitting-room', position: { x: 20, z: -18 }, color: 0x332b38, accent: BRAND.tryon },
   { id: 'artisan-plaza', label: 'Artisan Plaza', station: 'decorative workshop', position: { x: 0, z: -24 }, color: 0x27362e, accent: BRAND.gold },
+  {
+    id: 'wya-house',
+    label: 'WYA House',
+    station: 'wardrobe',
+    position: { x: -34, z: -4 },
+    color: 0x2c2a35,
+    accent: 0xb08d57,
+  },
+  {
+    id: 'luna-lounge',
+    label: 'Luna Lounge',
+    station: null,
+    position: { x: 34, z: -4 },
+    color: 0x1e2430,
+    accent: 0x0f172a,
+  },
+
 ]
 
 export const CRUISER_DOCK_POSITION = { x: 11, z: 12 }

@@ -51,7 +51,7 @@ describe('district & GTA HUD helpers', () => {
     const district = createDistrict()
     try {
       expect(district.navigation.reachableVenues).toEqual(DISTRICT_VENUES.map(venue => venue.id))
-      expect(DISTRICT_VENUES.some(v => /wya/i.test(v.id) || /wya/i.test(v.label))).toBe(false)
+      expect(DISTRICT_VENUES.some(v => /wya/i.test(v.id) || /wya/i.test(v.label))).toBe(true)
       const entry = district.navigation.nodes.find(node => node.id === district.navigation.entryId)!
       for (const venue of district.venues) {
         const approach = district.navigation.nodes.find(node => node.id === `venue:${venue.id}:approach`)!

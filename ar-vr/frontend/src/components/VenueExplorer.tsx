@@ -65,7 +65,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const onExitRef = useRef(onExit)
@@ -78,6 +78,10 @@ export function VenueExplorer({ destinationId, onExit, onVisit, onEdit, customOb
   const [stats, setStats] = useState<string>('')
   const [ready, setReady] = useState(false)
   const [ambient, setAmbient] = useState(false)
+  const [travelOpen, setTravelOpen] = useState(false)
+  const [travelCategory, setTravelCategory] = useState<DestinationCategory | 'all'>('all')
+  const currentDestination = findDestination(destinationId)
+  const travelDestinations = travelOptions(destinationId, travelCategory === 'all' ? undefined : travelCategory)
   const inputRef = useRef({ forward: false, backward: false, left: false, right: false, sprint: false })
   const interactRef = useRef<(() => void) | null>(null)
 

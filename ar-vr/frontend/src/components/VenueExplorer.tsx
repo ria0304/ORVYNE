@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as THREE from 'three'
 import { api } from '../lib/api'
-import { buildVenueScene, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
+import { buildVenueScene, createAssetMesh, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
@@ -21,6 +21,24 @@ import { createAvatar } from '../lib/avatar'
 import { advanceStory, listStories, type StoryProgress } from '../lib/studio'
 import { storyTargetMatchesInteraction, storyTargetMatchesVenue } from '../lib/storyLandmarks'
 import { DESTINATION_CATEGORIES, findDestination, travelOptions, type DestinationCategory } from '../lib/worldDestinations'
+import {
+  activitiesForDestination,
+  activityPercent,
+  activityStationAnchors,
+  beginActivity,
+  cancelActivity,
+  destinationActivityProgress,
+  isActivityComplete,
+  loadCompletions,
+  performActivityAction,
+  recordCompletion,
+  remainingSeconds,
+  tickActivity,
+  ACTIVITY_MECHANICS,
+  type ActivityState,
+  type DestinationActivity,
+} from '../lib/destinationActivities'
+import { createWorldGateway } from '../world/worldGateway'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -81,10 +99,39 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const [travelOpen, setTravelOpen] = useState(false)
   const [travelCategory, setTravelCategory] = useState<DestinationCategory | 'all'>('all')
   const [travelQuery, setTravelQuery] = useState('')
+  const [activitiesOpen, setActivitiesOpen] = useState(false)
+  const [completions, setCompletions] = useState<Record<string, string[]>>(() => loadCompletions())
+  const [activeActivity, setActiveActivity] = useState<ActivityState | null>(null)
+  const activities = activitiesForDestination(destinationId)
+  const activityProgress = destinationActivityProgress(destinationId, completions)
   const currentDestination = findDestination(destinationId)
   const travelDestinations = travelOptions(destinationId, travelCategory === 'all' ? undefined : travelCategory, travelQuery)
   const inputRef = useRef({ forward: false, backward: false, left: false, right: false, sprint: false })
   const interactRef = useRef<(() => void) | null>(null)
+  const activityStateRef = useRef<ActivityState | null>(null)
+  const activityActionRef = useRef<(() => void) | null>(null)
+  const timingPhaseRef = useRef(0)
+  const timingMarkerRef = useRef<HTMLDivElement | null>(null)
+  const activitiesByIdRef = useRef(new Map(activities.map(activity => [activity.id, activity])))
+  activitiesByIdRef.current = new Map(activities.map(activity => [activity.id, activity]))
+
+  const markComplete = (activity: DestinationActivity) => {
+    setCompletions(prev => {
+      const list = prev[destinationId] ?? []
+      if (list.includes(activity.id)) return prev
+      return { ...prev, [destinationId]: [...list, activity.id] }
+    })
+    recordCompletion(destinationId, activity.id)
+    void createWorldGateway().completeActivity(destinationId, activity.id).catch(() => undefined)
+  }
+
+  const startActivity = (activity: DestinationActivity) => {
+    const state = beginActivity(activity, performance.now())
+    activityStateRef.current = state
+    setActiveActivity(state)
+    setActivitiesOpen(false)
+    setMessage(`Started: ${activity.label}`)
+  }
 
   useEffect(() => {
     if (!travelOpen) return
@@ -127,6 +174,57 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
     const venue: VenueBuild = buildVenueScene(blueprint, { customObjects })
     scene.add(venue.group)
+
+    // ── Playable activity stations ──────────────────────────────────────────
+    // Every advertised destination activity gets a marker in the room. The
+    // rules live in `destinationActivities`; this only builds and animates the
+    // physical station the player walks up to.
+    const activityDefs = activitiesForDestination(destinationId)
+    const activityAnchors = activityStationAnchors(blueprint.size, blueprint.spawn, activityDefs.length)
+    const activityStations = activityDefs.map((activity, index) => {
+      const group = new THREE.Group()
+      group.name = `venue-activity-${activity.id}`
+      const anchor = activityAnchors[index]
+      group.position.set(anchor.x, 0, anchor.z)
+      const disc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.55, 0.65, 0.12, 24),
+        new THREE.MeshStandardMaterial({
+          color: blueprint.palette.accent, metalness: 0.4, roughness: 0.5,
+          emissive: blueprint.palette.accent, emissiveIntensity: 0.15,
+        }),
+      )
+      disc.position.y = 0.06
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.5, 0.05, 10, 32),
+        new THREE.MeshStandardMaterial({ color: 0xffe6b8, emissive: 0xffe6b8, emissiveIntensity: 0.8 }),
+      )
+      ring.rotation.x = Math.PI / 2
+      ring.position.y = 0.5
+      ring.name = 'activity-ring'
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.16, 16, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfff2d8, emissive: 0xfff2d8, emissiveIntensity: 1.4 }),
+      )
+      beacon.position.y = 1.1
+      const light = new THREE.PointLight(blueprint.palette.light, 6, 6)
+      light.position.y = 1.2
+      group.add(disc, ring, beacon, light)
+      scene.add(group)
+      return { activity, group, ring }
+    })
+
+    activityStateRef.current = null
+    setActiveActivity(null)
+    timingPhaseRef.current = 0
+    void createWorldGateway().loadActivityCompletions(destinationId)
+      .then(rows => {
+        if (!rows.length) return
+        setCompletions(prev => {
+          const list = new Set([...(prev[destinationId] ?? []), ...rows.map(row => row.activity_id)])
+          return { ...prev, [destinationId]: [...list] }
+        })
+      })
+      .catch(() => undefined)
 
     // ── Ambient venue inhabitants ───────────────────────────────────────────
     // Deterministic patrol routes inside the actual room. They use the same
@@ -254,8 +352,39 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
     let interactCooldown = false
     const nearest = { current: null as VenueInteractiveHandle | null }
+    const nearestActivity = { current: null as { activity: DestinationActivity } | null }
+    const finishActivityRun = (activity: DestinationActivity) => {
+      markComplete(activity)
+      setMessage(`Activity complete: ${activity.label} (+${activity.xp} XP)`)
+    }
+    const performActivity = () => {
+      const state = activityStateRef.current
+      if (!state || state.status !== 'active') return
+      const activity = activitiesByIdRef.current.get(state.activityId)
+      if (!activity) return
+      let quality: 'hit' | 'miss' = 'hit'
+      if (activity.mechanic === 'skill') {
+        const phase = timingPhaseRef.current
+        quality = phase >= 0.35 && phase <= 0.65 ? 'hit' : 'miss'
+      }
+      const next = performActivityAction(activity, state, performance.now(), quality)
+      activityStateRef.current = next
+      setActiveActivity(next)
+      setMessage(next.message)
+      if (next.status === 'completed') finishActivityRun(activity)
+    }
+    activityActionRef.current = performActivity
+
     const interact = () => {
-      if (interactCooldown || !nearest.current) return
+      if (activityStateRef.current?.status === 'active') { performActivity(); return }
+      if (interactCooldown) return
+      if (nearestActivity.current) {
+        startActivity(nearestActivity.current.activity)
+        interactCooldown = true
+        window.setTimeout(() => { interactCooldown = false }, 350)
+        return
+      }
+      if (!nearest.current) return
       const handle = nearest.current
       interactCooldown = true
       const kind = SERVER_KIND[handle.kind] ?? 'info_display'

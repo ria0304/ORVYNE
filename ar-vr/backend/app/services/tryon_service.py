@@ -28,6 +28,7 @@ from ..schemas import (
     AssetReference,
     AssetType,
 )
+from .progression_service import emit_world_event
 from .health import health_response_ok
 from .http_client import LoopBoundClient, forward_service_token
 
@@ -232,6 +233,19 @@ class TryOnService:
             raise ValueError("TryOn preview response has no url")
         if url.startswith("/"):
             data["url"] = f"{self.base_url}{url}"
+
+        # Award stylist XP for try-on generation
+        try:
+            emit_world_event(
+                db=None,  # Will be provided by caller
+                user_id=tryon_user_id,
+                kind="tryon_generated",
+                detail={"category": category, "has_garment": True},
+                dedupe_key=f"tryon:{tryon_user_id}:{category}",
+            )
+        except Exception:
+            pass  # Non-critical; progression is best-effort
+
         return data
 
     async def get_tryon_status(self) -> Dict[str, Any]:

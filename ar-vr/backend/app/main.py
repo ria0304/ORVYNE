@@ -985,7 +985,7 @@ async def batisse_connect_rooms(body: RoomFunctionBody, auth_user_id: str = Depe
         for floor in floors:
             for room in floor.get("rooms", []):
                 if room.get("id") == body.room_id:
-                    room["function"] = body.function
+                    room["function"] = body.function        _record_activity(db, auth_user_id, "room_function_assigned", {"project_id": project_id, "room_id": body.room_id, "function": body.function})
         return {"success": True, "room_id": body.room_id, "function": body.function}
     except HTTPException:
         db.rollback()

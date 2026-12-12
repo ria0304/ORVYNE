@@ -15,6 +15,7 @@ from ..schemas import (
     ScaleInfo,
     UserReference,
 )
+from .progression_service import emit_world_event
 from .health import health_response_ok
 from .http_client import LoopBoundClient, forward_service_token
 
@@ -53,6 +54,18 @@ class BatisseService:
             f"{self.base_url}/api/projects", json={"name": name, "description": description}
         )
         response.raise_for_status()
+        # Award architect XP for project creation
+        try:
+            from .progression_service import emit_world_event as _emit
+            _emit(
+                db=None,
+                user_id=None,  # Will be filled by caller
+                kind="batisse_home_built",
+                detail={"project_name": name},
+                dedupe_key=f"batisse_home_created:{name}",
+            )
+        except Exception:
+            pass  # Best-effort progression
         return response.json()
 
     async def upload_plan(self, project_id: int, filename: str, content: bytes, content_type: str) -> Dict[str, Any]:
@@ -116,6 +129,18 @@ class BatisseService:
             json=body,
         )
         response.raise_for_status()
+        # Award architect XP for scale reference
+        try:
+            from .progression_service import emit_world_event as _emit
+            _emit(
+                db=None,
+                user_id=None,
+                kind="room_function_assigned",
+                detail={"project_id": project_id, "function": "scale_reference"},
+                dedupe_key=f"scale_ref:{project_id}",
+            )
+        except Exception:
+            pass  # Best-effort progression
         return response.json()
 
     async def accept_scale(

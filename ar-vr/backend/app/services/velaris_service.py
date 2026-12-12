@@ -24,6 +24,7 @@ from ..schemas import (
     AssetType,
     UserReference,
 )
+from .progression_service import emit_world_event
 from .health import health_response_ok
 
 # VELARIS backend base URL
@@ -265,6 +266,32 @@ class VelarisService:
             if not isinstance(glb, (bytes, bytearray)) or len(glb) < 20 or bytes(glb[:4]) != b"glTF":
                 return {"error": "Mesh export did not produce a valid GLB", "status_code": 502}
             glb_base64 = base64.b64encode(bytes(glb)).decode("utf-8")
+
+            # Award jeweller XP for design generation
+            try:
+                from .progression_service import emit_world_event as _emit
+                _emit(
+                    db=None,
+                    user_id=design_req.get("user_id", ""),
+                    kind="velaris_design_generated",
+                    detail={"jewelry_type": jewelry_type, "gemstone": gemstone, "metal": metal},
+                    dedupe_key=f"velaris:{design_req.get('user_id', '')}:design",
+                )
+            except Exception:
+                pass  # Best-effort progression
+
+            # Award jeweller XP for mesh generation
+            try:
+                from .progression_service import emit_world_event as _emit
+                _emit(
+                    db=None,
+                    user_id=design_req.get("user_id", ""),
+                    kind="velaris_mesh_generated",
+                    detail={"jewelry_type": jewelry_type, "gemstone": gemstone, "metal": metal, "carat": carat},
+                    dedupe_key=f"velaris:{design_req.get('user_id', '')}:mesh,
+                )
+            except Exception:
+                pass  # Best-effort progression
 
             return {
                 "mesh_url": f"data:model/gltf-binary;base64,{glb_base64}",

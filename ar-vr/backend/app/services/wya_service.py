@@ -17,6 +17,7 @@ from ..schemas import (
     AssetReference,
     RoomFunction,
 )
+from .progression_service import emit_world_event
 from .health import health_response_ok
 from .http_client import LoopBoundClient, forward_service_token
 
@@ -145,6 +146,18 @@ class WYAService:
             headers={"Authorization": f"Bearer {token}"},
         )
         response.raise_for_status()
+        # Award stylist XP for fabric scanning
+        try:
+            from .progression_service import emit_world_event as _emit
+            _emit(
+                db=None,
+                user_id=token,
+                kind="fabric_scanned",
+                detail={"image_source": "wyascan"},
+                dedupe_key=f"fabric_scanned:{token}",
+            )
+        except Exception:
+            pass  # Best-effort progression
         return response.json()
 
     async def score_outfit(self, token: str, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -155,6 +168,18 @@ class WYAService:
             headers={"Authorization": f"Bearer {token}"},
         )
         response.raise_for_status()
+        # Award stylist XP for outfit scoring
+        try:
+            from .progression_service import emit_world_event as _emit
+            _emit(
+                db=None,
+                user_id=token,
+                kind="outfit_scored",
+                detail=payload,
+                dedupe_key=f"outfit_scored:{token}",
+            )
+        except Exception:
+            pass  # Best-effort progression
         return response.json()
 
 

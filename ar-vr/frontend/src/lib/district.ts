@@ -10,6 +10,9 @@ export type MallVenueId = 'mall-tryon' | 'mall-velaris'
 export type StreetShopVenueId = `street-shop-${number}`
 export type VenueId = 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | MallVenueId | StreetShopVenueId
 
+/** Half-extents of a venue's walkable interior, in the venue's local frame. */
+export interface VenueInteriorBounds { halfWidth: number; halfDepth: number }
+
 export interface DistrictVenue {
   id: VenueId
   label: string
@@ -19,6 +22,10 @@ export interface DistrictVenue {
   accent: number
   /** Floor height of a venue inside a multi-storey building. Omitted for street-level venues. */
   y?: number
+  /** Optional walkable-interior bounds. Defaults to the street pavilion footprint. */
+  interiorBounds?: VenueInteriorBounds
+  /** Rotation about Y (radians) applied to the venue's local interior frame. */
+  rotation?: number
 }
 export interface NavigableDistrictVenue extends DistrictVenue {
   entrance: { x: number; y: number; z: number }
@@ -555,12 +562,22 @@ export const VENUE_INTERIOR_HALF_DEPTH = 2.0
 
 /** True when a player is standing inside a venue's walkable interior, not at its doorway. */
 export function venueIsInside(
-  venue: Pick<DistrictVenue, 'position' | 'y'>,
+  venue: Pick<DistrictVenue, 'position' | 'y' | 'interiorBounds' | 'rotation'>,
   position: { x: number; z: number; y?: number },
 ): boolean {
   if (venue.y !== undefined && position.y !== undefined && Math.abs(venue.y - position.y) > 2.4) return false
-  return Math.abs(position.x - venue.position.x) <= VENUE_INTERIOR_HALF_WIDTH
-    && Math.abs(position.z - venue.position.z) <= VENUE_INTERIOR_HALF_DEPTH
+  const halfWidth = venue.interiorBounds?.halfWidth ?? VENUE_INTERIOR_HALF_WIDTH
+  const halfDepth = venue.interiorBounds?.halfDepth ?? VENUE_INTERIOR_HALF_DEPTH
+  // Express the player's offset in the venue's local frame so rotated street
+  // shops are tested against the room they actually occupy, not world axes.
+  const dx = position.x - venue.position.x
+  const dz = position.z - venue.position.z
+  const angle = venue.rotation ?? 0
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const localX = dx * cos - dz * sin
+  const localZ = dx * sin + dz * cos
+  return Math.abs(localX) <= halfWidth && Math.abs(localZ) <= halfDepth
 }
 
 export function auraStarsCount(params: {

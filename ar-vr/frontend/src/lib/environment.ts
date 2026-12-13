@@ -59,6 +59,7 @@ export function createEnvironment(): Environment {
     new THREE.PlaneGeometry(500, 500),
     new THREE.MeshStandardMaterial({ color: 0x1f2937 }),
   )
+  ground.name = 'environment-ground'
   ground.rotation.x = -Math.PI / 2
   ground.position.y = -0.02 // below the home floor to avoid z-fighting
   ground.receiveShadow = true

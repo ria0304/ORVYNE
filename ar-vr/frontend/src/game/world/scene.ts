@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import type { WallCollider } from '../../lib/collision'
+import { buildNeighbourhood } from './neighbourhood'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
 
@@ -250,19 +251,6 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   markerLight.position.set(0, 1.2, -22)
   scene.add(markerLight)
 
-  // Warm windows and a few street trees make the Lane feel occupied.
-  for (const [x, z, color] of [[-6.2, -6, 0xffc078], [6.2, -12, 0xf0a860], [-6.2, -19, 0xffd6a0]] as const) {
-    scene.add(box(2.6, 1.5, 0.15, color, x, 2.2, z, 0.7))
-    scene.add(box(3.2, 0.18, 0.5, 0x3d3034, x, 3.1, z, 0.8))
-  }
-  for (const [x, z] of [[-7.3, -3], [7.3, -17]] as const) {
-    scene.add(box(0.35, 2.6, 0.35, 0x4a3428, x, 1.3, z))
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(1.15, 16, 12), mat(0x3e6b55, 0.95))
-    crown.position.set(x, 3.1, z)
-    crown.castShadow = true
-    scene.add(crown)
-  }
-
   // The neighbourhood flanks the Lane between home and Studio 12.
   const { litWindowMaterial } = buildNeighbourhood(scene, colliders)
 
@@ -323,62 +311,3 @@ export function buildLuna(): LunaPresence {
   }
 }
 
-
-export interface InesPresence {
-  group: THREE.Group
-  animate: (dt: number, elapsed: number) => void
-}
-
-export function buildInes(): InesPresence {
-  const group = new THREE.Group()
-  group.name = 'ines'
-  const skin = mat(0xc98d64, 0.72)
-  const dress = mat(0x8d3f3a, 0.88)
-  const hair = mat(0x2a1d1a, 0.92)
-
-  const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.05, 22), dress)
-  skirt.position.y = 0.53
-  skirt.castShadow = true
-  group.add(skirt)
-  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 8, 16), dress)
-  torso.position.y = 1.24
-  torso.castShadow = true
-  group.add(torso)
-  for (const side of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.5, 6, 12), skin)
-    arm.position.set(side * 0.31, 1.18, 0)
-    arm.rotation.z = side * 0.24
-    arm.castShadow = true
-    group.add(arm)
-  }
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 12), skin)
-  neck.position.y = 1.55
-  group.add(neck)
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 16), skin)
-  head.position.y = 1.72
-  head.castShadow = true
-  group.add(head)
-  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), hair)
-  bun.position.set(0.05, 1.86, 0.04)
-  group.add(bun)
-  const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.205, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair)
-  fringe.position.y = 1.77
-  fringe.rotation.x = 0.18
-  group.add(fringe)
-  const eyes = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({ color: 0x231a16 }))
-  for (const side of [-1, 1]) {
-    const eye = eyes.clone()
-    eye.position.set(side * 0.075, 1.73, -0.185)
-    group.add(eye)
-  }
-  group.position.set(1.55, 0, -21.4)
-  group.rotation.y = -0.35
-
-  return {
-    group,
-    animate(dt, elapsed) {
-      group.position.y = Math.sin(elapsed * 1.4) * 0.008
-      group.rotation.y = -0.35 + Math.sin(elapsed * 0.5) * 0.06
-    },
-  }
-}

@@ -29,7 +29,6 @@ const WALK_SPEED = 1.35 // m/s, a Lane stroll
 export class LaneNpcLayer {
   readonly group = new THREE.Group()
   private walkers: NpcWalker[] = []
-  private scratch = new THREE.Vector3()
 
   constructor(startHour: number) {
     this.group.name = 'lane-npcs'
@@ -106,6 +105,5 @@ export class LaneNpcLayer {
       walker.presence.dispose()
     }
     this.walkers = []
-    this.scratch.clear()
   }
 }

@@ -5002,6 +5002,7 @@ def world_state_get(request: Request, auth_user_id: str = Depends(get_current_us
                 "saved": False, "visited_rooms": [], "weather": "clear",
                 "time_of_day": 0.35, "season": "spring", "wind": 0.25,
                 "door_states": {}, "window_states": {}, "vehicle_state": None,
+                "npc_destinations": {},
                 "visiting_host_id": visit.host_user_id if visit else None,
             }
         return {
@@ -5014,6 +5015,7 @@ def world_state_get(request: Request, auth_user_id: str = Depends(get_current_us
             "door_states": _bool_map(state.door_states),
             "window_states": _bool_map(state.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(state, "vehicle_state", None)),
+            "npc_destinations": _npc_destinations(getattr(state, "npc_destinations", None)),
             "visiting_host_id": visit.host_user_id if visit else None,
         }
     finally:
@@ -5039,7 +5041,8 @@ def world_state_put(
                 return {
                     "success": True, "visited_rooms": [], "weather": "clear",
                     "time_of_day": 0.35, "season": "spring", "wind": 0.25,
-                    "door_states": {}, "window_states": {}, "vehicle_state": None, "ignored": True,
+                    "door_states": {}, "window_states": {}, "vehicle_state": None,
+                    "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)), "ignored": True,
                 }
             return {
                 "success": True,
@@ -5051,6 +5054,7 @@ def world_state_put(
                 "door_states": _bool_map(row.door_states),
                 "window_states": _bool_map(row.window_states),
                 "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
+                "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)),
                 "ignored": True,
             }
         finally:
@@ -5079,6 +5083,8 @@ def world_state_put(
             if payload.get("parked"):
                 payload["speed"] = 0.0
             row.vehicle_state = payload
+        if state.npc_destinations is not None:
+            row.npc_destinations = _npc_destinations(state.npc_destinations)
         db.commit()
         for room in visited:
             if room not in previous_rooms:
@@ -5094,6 +5100,7 @@ def world_state_put(
             "time_of_day": float(row.time_of_day), "season": row.season, "wind": float(row.wind),
             "door_states": _bool_map(row.door_states), "window_states": _bool_map(row.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
+            "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)),
         }
     except Exception as e:
         db.rollback()

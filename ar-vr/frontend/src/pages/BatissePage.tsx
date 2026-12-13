@@ -1065,6 +1065,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       door_states?: Record<string, boolean>
       window_states?: Record<string, boolean>
       vehicle_state?: { position?: [number, number, number]; yaw?: number; speed?: number; parked?: boolean; vehicle_id?: string } | null
+      npc_destinations?: Record<string, unknown>
     }>('/api/world/state', { headers: worldHeaders })
       .then(data => {
         setVisitedRooms(normaliseVisitedRooms(data?.visited_rooms))
@@ -1074,6 +1075,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         if (typeof data?.wind === 'number' && Number.isFinite(data.wind)) setWind(Math.min(1, Math.max(0, data.wind)))
         setDoorStates(data?.door_states && typeof data.door_states === 'object' ? data.door_states : {})
         setWindowStates(data?.window_states && typeof data.window_states === 'object' ? data.window_states : {})
+        const savedDestinations: Record<string, VenueId> = {}
+        if (data?.npc_destinations && typeof data.npc_destinations === 'object') {
+          for (const [npcId, destinationId] of Object.entries(data.npc_destinations)) {
+            if (typeof destinationId === 'string' && destinationId && npcId) savedDestinations[npcId] = destinationId as VenueId
+          }
+        }
+        setNpcDestinations(savedDestinations)
         const vs = data?.vehicle_state
         if (vs?.position && Number.isFinite(vs.position[0]) && Number.isFinite(vs.position[2])) {
           const next = { position: [Number(vs.position[0]), 0, Number(vs.position[2])] as [number, number, number], yaw: Number(vs.yaw) || 0, speed: Number(vs.speed) || 0 }
@@ -1436,11 +1444,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           visited_rooms: visitedRooms, weather, time_of_day: worldHour, season, wind,
           door_states: doorStates, window_states: windowStates,
           vehicle_state: cruiserStateRef.current ?? undefined,
+          npc_destinations: npcDestinations,
         }),
       }).catch(() => setWorldNote('World state could not be saved'))
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [visitedRooms, weather, worldHour, season, wind, doorStates, windowStates, worldStateLoaded, savedCruiserState])
+  }, [visitedRooms, weather, worldHour, season, wind, doorStates, windowStates, npcDestinations, worldStateLoaded, savedCruiserState])
 
   const npcHour = Math.round(worldHour * 24)
   useEffect(() => {

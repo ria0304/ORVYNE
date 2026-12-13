@@ -65,6 +65,52 @@ def test_world_environment_and_openings_round_trip(isolated_client):
     assert window["states"]["studio"] is False
 
 
+def test_world_npc_destinations_persist_are_user_scoped_and_clear(isolated_client):
+    client = isolated_client
+    user = "npc-destination-user"
+    other_user = "npc-destination-other-user"
+
+    response = client.put(
+        "/api/world/state",
+        headers=headers(user),
+        json={
+            "npc_destinations": {
+                " juno ": " luxury-shopping-avenue ",
+                "orin": "orvyne-library",
+                "": "nowhere",
+                "mia": "",
+                "x" * 81: "orvyne-museum",
+                "sora": "v" * 81,
+            }
+        },
+    )
+    assert response.status_code == 200, response.text
+    expected = {"juno": "luxury-shopping-avenue", "orin": "orvyne-library"}
+    assert response.json()["npc_destinations"] == expected
+
+    # A partial world-state update must not erase postings the client did not send.
+    partial = client.put(
+        "/api/world/state",
+        headers=headers(user),
+        json={"weather": "rain"},
+    )
+    assert partial.status_code == 200, partial.text
+    assert partial.json()["npc_destinations"] == expected
+
+    restored = client.get("/api/world/state", headers=headers(user)).json()
+    assert restored["npc_destinations"] == expected
+    assert client.get("/api/world/state", headers=headers(other_user)).json()["npc_destinations"] == {}
+
+    cleared = client.put(
+        "/api/world/state",
+        headers=headers(user),
+        json={"npc_destinations": {}},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["npc_destinations"] == {}
+    assert client.get("/api/world/state", headers=headers(user)).json()["npc_destinations"] == {}
+
+
 def test_avatar_identity_and_activity_progress_persist(isolated_client):
     client = isolated_client
     user = "identity-user"

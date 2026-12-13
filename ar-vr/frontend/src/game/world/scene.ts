@@ -112,8 +112,10 @@ function buildSky(scene: THREE.Scene) {
 
 export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.background = new THREE.Color(0x090b12)
-  scene.fog = new THREE.Fog(0x0b0d16, 26, 66)
-  const hemi = new THREE.HemisphereLight(0xbfd2e8, 0x1a1410, 0.55)
+  // Fog starts past Studio 12 (~31 m from spawn) so the destination sign
+  // stays readable down the Lane instead of dissolving into murk.
+  scene.fog = new THREE.Fog(0x0b0d16, 36, 95)
+  const hemi = new THREE.HemisphereLight(0xcfe0f2, 0x2b2018, 0.95)
   scene.add(hemi)
 
   // Sun/moon/ambient now come from lib/environment.createEnvironment()
@@ -122,14 +124,14 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   mirrorLight.position.set(-3.6, 2.2, 8)
   scene.add(mirrorLight)
 
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(70, 55), mat(0x141821, 1))
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(70, 55), mat(0x232836, 1))
   street.rotation.x = -Math.PI / 2
   // Just above the environment ground plane (-0.02) to avoid z-fighting.
   street.position.set(0, -0.005, -8)
   street.receiveShadow = true
   scene.add(street)
 
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 44), mat(0x232733, 0.95))
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 44), mat(0x323947, 0.95))
   road.rotation.x = -Math.PI / 2
   road.position.set(0, 0.01, -13)
   road.receiveShadow = true
@@ -151,7 +153,12 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
         glow.position.set(x, 5.2, z)
         scene.add(glow)
       }
-      scene.add(box(0.75, 0.18, 0.75, 0xffd79b, x, 5.1, z, 0.5))
+      const head = new THREE.Mesh(
+        new THREE.BoxGeometry(0.75, 0.18, 0.75),
+        new THREE.MeshStandardMaterial({ color: 0xffd79b, emissive: 0xffbe78, emissiveIntensity: 1.6, roughness: 0.5 }),
+      )
+      head.position.set(x, 5.1, z)
+      scene.add(head)
       lampIndex++
     }
   }
@@ -167,7 +174,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.16, 0.1, 11.8, 0xd8b98a, -4.95, 0.06, 8, 0.7, 0.2))
   scene.add(box(0.16, 0.1, 11.8, 0xd8b98a, 4.95, 0.06, 8, 0.7, 0.2))
 
-  const wallColor = 0x24222c
+  const wallColor = 0x4a4157
   scene.add(box(10, 4.5, 0.22, wallColor, 0, 2.25, 14))
   scene.add(box(0.22, 4.5, 12, wallColor, -5, 2.25, 8))
   scene.add(box(0.22, 4.5, 12, wallColor, 5, 2.25, 8))
@@ -184,7 +191,9 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   const frame = box(0.18, 2.8, 1.8, 0xd8b98a, -4.82, 1.65, 8, 0.35, 0.55)
   scene.add(frame)
   const glass = new Reflector(new THREE.PlaneGeometry(1.55, 2.45), {
-    color: 0x8f9aa6,
+    // Reflector multiplies the render target by this color; a mid-grey
+    // tint is what made the mirror read nearly black.
+    color: 0xd9e2ec,
     clipBias: 0.003,
     textureWidth: 512,
     textureHeight: 512,
@@ -220,9 +229,9 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   colliders.push(collider(-7, -26.4, 7, -26.4))
   colliders.push(collider(-7.2, -26.4, -7.2, -21))
   colliders.push(collider(7.2, -26.4, 7.2, -21))
-  scene.add(box(13, 6, 0.4, 0x1d1b24, 0, 3, -27))
-  scene.add(box(0.4, 6, 5, 0x1d1b24, -6.5, 3, -24.5))
-  scene.add(box(0.4, 6, 5, 0x1d1b24, 6.5, 3, -24.5))
+  scene.add(box(13, 6, 0.4, 0x352f44, 0, 3, -27))
+  scene.add(box(0.4, 6, 5, 0x352f44, -6.5, 3, -24.5))
+  scene.add(box(0.4, 6, 5, 0x352f44, 6.5, 3, -24.5))
   scene.add(box(3.2, 3.3, 0.22, 0xc69a5d, 0, 1.65, -26.7, 0.45, 0.35))
   scene.add(box(2.6, 2.8, 0.12, 0x1a171d, 0, 1.4, -26.55, 0.4))
   const sign = new THREE.Mesh(
@@ -231,7 +240,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
       color: 0xffffff,
       map: textTexture('STUDIO 12', 'ORVYNE LANE'),
       emissive: 0xd8b98a,
-      emissiveIntensity: 0.22,
+      emissiveIntensity: 0.55,
       roughness: 0.45,
       metalness: 0.35,
     }),

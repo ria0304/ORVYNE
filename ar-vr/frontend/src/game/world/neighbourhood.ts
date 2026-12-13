@@ -45,7 +45,7 @@ const LOTS: Lot[] = [
   { z: -22, depth: 9 },
 ]
 
-const WALL_COLORS = [0x2e2a33, 0x3a3230, 0x27332e, 0x382c28, 0x2b2f3d, 0x342e3d, 0x2f3327, 0x3d2f2b]
+const WALL_COLORS = [0x4a4356, 0x584a44, 0x3f4f46, 0x56443c, 0x434a5e, 0x51465e, 0x4a5042, 0x5c4740]
 export const FRONT_X = 8.7
 const CENTRE_X = 11.3
 const WIDTH = 5.2

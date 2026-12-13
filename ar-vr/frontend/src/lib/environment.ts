@@ -102,12 +102,12 @@ export function createEnvironment(): Environment {
       const seasonalStrength = season === 'summer' ? 0.05 : season === 'winter' ? 0.08 : 0.11
 
       sun.position.set(Math.cos(angle) * 60, Math.max(elevation, 0.05) * 60, 20)
-      sun.intensity = daylight * 1.1 * dimmer
+      sun.intensity = daylight * 1.55 * dimmer
       sun.color.set(elevation < 0.3 ? 0xffc27a : 0xffffff) // golden hour
       sun.color.lerp(seasonalColor, seasonalStrength)
       moonLight.position.set(-Math.cos(angle) * 60, Math.max(-elevation, 0.05) * 60, -20)
       moonLight.intensity = (1 - daylight) * 0.4
-      ambient.intensity = 0.25 + 0.45 * daylight * dimmer
+      ambient.intensity = 0.42 + 0.5 * daylight * dimmer
       moon.position.copy(moonLight.position).multiplyScalar(1.5)
       moon.visible = elevation < 0.1
 

@@ -302,6 +302,37 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     }
     updateCamera()
 
+    // Pack 2 cinematic cameras for the living title/avatar/arrival scenes.
+    // Same renderer + scene; only the camera (and, on title, the clock)
+    // differs. Motion is damped so screen changes glide instead of cutting.
+    const TITLE_ELAPSED = 103 // ~18:40 dusk on day 0 under laneClock's mapping
+    const cineTarget = new THREE.Vector3(0, 1.2, -10)
+    const cinePos = new THREE.Vector3()
+    const cineLook = new THREE.Vector3()
+    const updateCinematicCamera = (dt: number) => {
+      const mode = modeRef.current
+      if (mode === 'avatar') {
+        const angle = elapsed * 0.45
+        cinePos.set(
+          player.position.x + Math.sin(angle) * 2.7,
+          1.55,
+          player.position.z + Math.cos(angle) * 2.7,
+        )
+        cineLook.set(player.position.x, 1.15, player.position.z)
+      } else if (mode === 'arrive') {
+        cinePos.set(2.2, 2.0, 4.2)
+        cineLook.set(player.position.x, 1.2, player.position.z)
+      } else {
+        // title: dusk wide down the Lane from beside the house front.
+        cinePos.set(3.4, 2.4, 7.5)
+        cineLook.set(-0.5, 1.4, -16)
+      }
+      const k = Math.min(1, Math.max(0, dt) * 2.5)
+      camera.position.lerp(cinePos, k)
+      cineTarget.lerp(cineLook, k)
+      camera.lookAt(cineTarget)
+    }
+
     let prevPadButtons: boolean[] = []
     const triggerInteract = () => {
       if (interactionRef.current) onInteractRef.current(interactionRef.current)
@@ -347,7 +378,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const dx = event.clientX - lastX
       const dy = event.clientY - lastY
       if (Math.abs(dx) + Math.abs(dy) > 2) dragMoved = true
-      if (dragMoved) applyLook(player, dx, dy, 0.0034)
+      if (dragMoved && modeRef.current === 'play') applyLook(player, dx, dy, 0.0034)
       lastX = event.clientX
       lastY = event.clientY
     }
@@ -426,7 +457,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       // The parametric face sits at local +Z; player forward is
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
-      avatarPresence.mesh.rotation.y = player.yaw + Math.PI
+      // Avatar creator: slow turntable so form + outfit read from all sides.
+      avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' ? elapsed * 0.55 : player.yaw + Math.PI
       // Pack 2: glance at the nearest neighbour when one is close.
       let playerLookYaw = 0
       let playerLookPitch = 0
@@ -445,7 +477,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: player.onGround, crouching: player.crouching && !driving, sitting: Boolean(sittingSeat), lookYaw: playerLookYaw, lookPitch: playerLookPitch })
 
       // Living Lane: sky, weather, lit windows and neighbour schedules.
-      const clock = clockState(elapsed)
+      // Title scene sits at golden dusk; other screens use the live clock.
+      const clock = modeRef.current === 'title' ? clockState(TITLE_ELAPSED) : clockState(elapsed)
       if (scene.background instanceof THREE.Color) {
         environment.update(clock.timeOfDay, clock.weather, dt, scene.background, {
           season: SEASON, wind: clock.wind,

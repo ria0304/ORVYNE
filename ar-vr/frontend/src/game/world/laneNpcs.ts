@@ -10,6 +10,10 @@ import { LANE_NPCS, placeAt, segmentAt, type LaneNpc } from './npcSchedule'
  * npcSchedule names for the current world hour. At their place they idle
  * with the rig's breathing/blink animation; en route they play the walk
  * cycle. No per-frame allocations in the update loop.
+ *
+ * Pack 2: figures are dressed (per-NPC outfits from npcSchedule) and vary
+ * in rig form (human/elf/cat) — all through the same tested parametric
+ * rig as the player. No external character files (see ASSETS.md).
  */
 
 export interface NpcWalker {
@@ -34,8 +38,13 @@ export class LaneNpcLayer {
     this.group.name = 'lane-npcs'
     for (const npc of LANE_NPCS) {
       const presence = createAvatar(
-        { type: 'human', primary: npc.primary, secondary: npc.secondary },
-        [],
+        { type: npc.avatarType, primary: npc.primary, secondary: npc.secondary },
+        npc.outfit.map(item => ({
+          kind: item.kind,
+          slot: item.slot,
+          color: item.color,
+          name: item.name,
+        })),
       )
       const place = placeAt(npc, startHour)
       const position = new THREE.Vector3(place.x, 0, place.z)

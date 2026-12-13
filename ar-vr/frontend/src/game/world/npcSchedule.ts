@@ -175,6 +175,12 @@ export const LANE_NPCS: LaneNpc[] = [
     role: 'Student stylist',
     primary: 0xe08aa8,
     secondary: 0x6c5ce7,
+    avatarType: 'cat',
+    outfit: [
+      piece('top', 'top', '#E08AA8', 'Rose knit top'),
+      piece('bottom', 'skirt', '#6C5CE7', 'Violet skirt'),
+      piece('shoes', 'shoes', '#F4E8E0', 'Cream flats'),
+    ],
     schedule: [
       seg(0, 8, 'eastHome', 'at home, asleep'),
       seg(8, 13, 'laneMid', 'walking to class'),

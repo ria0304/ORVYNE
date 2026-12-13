@@ -21,6 +21,10 @@ export interface WorldLayout {
   studio: THREE.Vector3
   spawn: THREE.Vector3
   seats: SeatSpot[]
+  /** Lane Boutique counter terminal (opens the shop catalogue). */
+  boutique: THREE.Vector3
+  /** Trial-room TryOn pedestal (opens virtual fitting). */
+  trial: THREE.Vector3
   /** Shared window material; WorldCanvas raises its glow at night. */
   litWindowMaterial: THREE.MeshStandardMaterial
 }
@@ -427,10 +431,17 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   ]
 
   // The neighbourhood flanks the Lane between home and Studio 12.
-  const { litWindowMaterial, seats: laneSeats } = buildNeighbourhood(scene, colliders)
+  const { litWindowMaterial, seats: laneSeats, boutique: boutiquePoints } = buildNeighbourhood(scene, colliders)
   seats.push(...laneSeats)
 
-  return { colliders, mirror, studio, spawn: new THREE.Vector3(0, 0, 9), litWindowMaterial, seats }
+  return {
+    colliders, mirror, studio,
+    spawn: new THREE.Vector3(0, 0, 9),
+    litWindowMaterial,
+    seats,
+    boutique: new THREE.Vector3(boutiquePoints?.terminal.x ?? -9.55, 0, boutiquePoints?.terminal.z ?? -3.6),
+    trial: new THREE.Vector3(boutiquePoints?.trial.x ?? -12.5, 0, boutiquePoints?.trial.z ?? -5.6),
+  }
 }
 
 export interface LunaPresence {

@@ -15,7 +15,7 @@ describe('buildNeighbourhood', () => {
     const fronts = colliders.filter(c =>
       Math.abs(Math.abs(c.ax) - (FRONT_X - 0.15)) < 0.01 &&
       Math.abs(Math.abs(c.bx) - (FRONT_X - 0.15)) < 0.01)
-    expect(fronts).toHaveLength(8)
+    expect(fronts.length).toBeGreaterThanOrEqual(8)  // 8 solid lots + boutique front segments
     expect(colliders.length).toBeGreaterThanOrEqual(8)
     for (const collider of fronts) {
       expect(collider.bz).toBeGreaterThan(collider.az)

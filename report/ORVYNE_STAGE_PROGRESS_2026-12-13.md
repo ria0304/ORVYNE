@@ -133,6 +133,8 @@
 
 - `world/worldSession.ts` owns the continuity that must survive a transition: a versioned snapshot of the city player/cruiser, home, avatar and companion identity, the active destination, and the mode (`city`/`destination`), persisted to storage and validated on restore (unknown destinations fall back to the streets, unsupported versions are ignored).
 - Walking to a city destination entrance now opens its real interior inside the world page instead of navigating to the Studio: `BatissePage` keeps the city scene mounted (paused through `ThreeViewer`'s existing `paused` prop) and hosts `WorldDestinationLayer`, which loads the saved venue layout and renders `VenueExplorer`.
+- The interior shares the city's WebGL renderer and canvas (`ThreeViewer.onRendererReady` → `VenueExplorer.renderer`): the browser keeps one canvas and one GPU context for the world. The venue keeps its own scene graph and swaps it into that renderer, and its chrome is click-through so pointer input reaches the shared canvas.
+- Activities are no longer station-only: `contextualActivityOpportunities` lets social activities start beside people, relax activities at seats and explore/collect activities at the interactive they are about, while skill/timed challenges stay on their stations.
 - Exiting restores the exact street position, yaw, cruiser state and riding flag; travelling between destinations keeps the saved city snapshot; a reload resumes the interior the player was inside, while returning to the streets clears it.
 - The world runtime (`StudioVisits` → `WorldRuntime` → `DestinationSession`) records the enter/exit sessions on the gateway, so the lifecycle is the same one the Studio uses.
 - Tests: `worldSession.test.ts` (18) covers the 24-destination registry, the physical-interior blueprint coverage, snapshot capture/restore without aliasing, enter/travel/exit lifecycle, reload resumption, persistence round-trips, corrupt/unknown payload handling and listener isolation.
@@ -144,7 +146,7 @@
 | Gateway pytest | **592 passed, 9 skipped** |
 | Live downstream smoke (WYA/TryOn/VELARIS/BATISSE running locally) | **7 passed, 1 skipped** |
 | TryOn backend suite | **126 passed** |
-| Frontend Vitest | **634 passed in 84 files** |
+| Frontend Vitest | **641 passed in 84 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 | Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |
@@ -155,7 +157,7 @@ The 9 backend skips are the 8 optional live-downstream smoke tests and the optio
 
 ## Still open (honest)
 
-- **Stage 1**: city destinations now run through one continuous world session - arriving at a street entrance opens the interior in-page (no route change to the Studio), the city scene stays mounted and paused, and the player position, cruiser (parked/riding), avatar and Luna companion snapshots are preserved and restored on exit (`worldSession.ts` + `StudioVisits`). A reload resumes the interior the player was inside; returning to the streets clears it. The interior still renders through the venue renderer as a full-screen layer rather than sharing the city's geometry pipeline, and per-venue activities are still mostly station-driven.
+- **Stage 1**: city destinations now run through one continuous world session - arriving at a street entrance opens the interior in-page (no route change to the Studio), the city scene stays mounted and paused, and the player position, cruiser (parked/riding), avatar and Luna companion snapshots are preserved and restored on exit (`worldSession.ts` + `StudioVisits`). A reload resumes the interior the player was inside; returning to the streets clears it. The venue renders into the city's single WebGL renderer/canvas rather than opening a second GPU context (it keeps a separate scene graph swapped into that renderer), and activities can now begin from people, seats and interactives as well as their stations (skill/timed challenges stay station-bound).
 - **Stage 2**: a three-client whole-world load baseline is now measured; horizontal scaling (multiple gateway processes / Redis transport) remains future work.
 - **Stage 3**: photoreal avatar reconstruction (trained checkpoints/GPU are external blockers), live Luna conversation depth (needs `OPENROUTER_API_KEY`), and navmesh.
 - **Stage 4**: WYA/TryOn/VELARIS end-to-end depth with real weights; long-session and persistence measurement now covered by the harness above.

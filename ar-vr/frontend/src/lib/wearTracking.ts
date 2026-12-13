@@ -1,12 +1,14 @@
 /**
- * Local wear tracking for wardrobe garments.
+ * Wear tracking for wardrobe garments.
  *
  * WYA owns canonical wardrobe data (including its own wear_count when the
  * service reports it), but equipping a garment on the avatar in ORVYNE is an
- * ORVYNE-side event. This log records those wears per user on this device —
- * count + last-worn — so the wardrobe can show "worn ×N" honestly even when
- * the upstream service does not track avatar equips. It never writes back to
- * WYA and never overrides a server-reported count; the UI adds them.
+ * ORVYNE-side event. The gateway's `/api/identity/wear` log is the durable
+ * record (count + last-worn per garment, per user); this device's copy is an
+ * offline cache of the same shape. On load the two merge by max count (never
+ * summed, so a synced wear is not counted twice), and any local wears made
+ * offline are posted to the server as a delta. The log never writes back to
+ * WYA and never overrides a WYA-reported count; the UI adds them.
  */
 
 export interface WearRecord {
@@ -66,6 +68,52 @@ export function recordWear(log: WearLog, itemId: string, nowIso: string): WearLo
 export function wearCount(log: WearLog, itemId: string | null | undefined): number {
   if (!itemId) return 0
   return log[itemId]?.count ?? 0
+}
+
+/** Validate an untrusted log payload (e.g. from the gateway) into a WearLog. */
+export function normalizeWearLog(value: unknown): WearLog {
+  return normalize(value)
+}
+
+/**
+ * Merge the server log with this device's cached log. Per garment the count
+ * is the maximum of the two (the same wear synced to the server must not be
+ * counted twice) and last-worn is the later timestamp.
+ */
+export function mergeWearLogs(server: WearLog, local: WearLog): WearLog {
+  const merged: WearLog = {}
+  for (const itemId of new Set([...Object.keys(server), ...Object.keys(local)])) {
+    const fromServer = server[itemId]
+    const fromLocal = local[itemId]
+    if (!fromServer || !fromLocal) {
+      merged[itemId] = { ...(fromServer ?? fromLocal) }
+      continue
+    }
+    const serverTime = Date.parse(fromServer.lastWornAt)
+    const localTime = Date.parse(fromLocal.lastWornAt)
+    merged[itemId] = {
+      count: Math.max(fromServer.count, fromLocal.count),
+      lastWornAt: Number.isFinite(localTime) && (!Number.isFinite(serverTime) || localTime > serverTime)
+        ? fromLocal.lastWornAt
+        : fromServer.lastWornAt,
+    }
+  }
+  return merged
+}
+
+/**
+ * Wears recorded locally that the server has not seen yet, per garment.
+ * Posted to `/api/identity/wear` as count deltas after a merge.
+ */
+export function wearSyncDelta(local: WearLog, server: WearLog): Record<string, { countDelta: number; lastWornAt: string }> {
+  const delta: Record<string, { countDelta: number; lastWornAt: string }> = {}
+  for (const [itemId, record] of Object.entries(local)) {
+    const serverCount = server[itemId]?.count ?? 0
+    if (record.count > serverCount) {
+      delta[itemId] = { countDelta: record.count - serverCount, lastWornAt: record.lastWornAt }
+    }
+  }
+  return delta
 }
 
 export interface WardrobeItemInsightInput {

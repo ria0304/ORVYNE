@@ -6223,6 +6223,58 @@ def avatar_outfit_delete(slot: str, request: Request, auth_user_id: str = Depend
         db.close()
 
 
+class GarmentWearBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    item_id: str = Field(min_length=1, max_length=255)
+    count_delta: int = Field(default=1, ge=1, le=10000)
+    last_worn_at: Optional[str] = Field(default=None, max_length=64)
+
+
+def _wear_log_payload(db: Any, user_id: str) -> Dict[str, Any]:
+    rows = db.query(database.GarmentWears).filter_by(user_id=user_id).all()
+    return {
+        row.item_id: {"count": int(row.count or 0), "lastWornAt": row.last_worn_at or ""}
+        for row in rows
+    }
+
+
+@app.get("/api/identity/wear", tags=["identity"], summary="Restore the signed-in user's garment wear history")
+def garment_wear_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"items": _wear_log_payload(db, auth_user_id)}
+    finally:
+        db.close()
+
+
+@app.post("/api/identity/wear", tags=["identity"], summary="Record wears of a garment equipped on the avatar")
+def garment_wear_post(body: GarmentWearBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot record wears while visiting another home")
+    db = database.get_db_session()
+    try:
+        row = db.query(database.GarmentWears).filter_by(user_id=auth_user_id, item_id=body.item_id).first()
+        if row is None:
+            row = database.GarmentWears(user_id=auth_user_id, item_id=body.item_id, count=0)
+            db.add(row)
+        row.count = int(row.count or 0) + body.count_delta
+        if body.last_worn_at:
+            row.last_worn_at = body.last_worn_at
+        db.commit()
+        return {
+            "item_id": body.item_id,
+            "count": row.count,
+            "lastWornAt": row.last_worn_at or "",
+            "items": _wear_log_payload(db, auth_user_id),
+        }
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to record garment wear: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
 @app.get("/api/identity/progress", tags=["identity"], summary="Private activity history and creativity progression")
 def identity_progress(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()

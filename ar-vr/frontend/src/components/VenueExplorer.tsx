@@ -50,7 +50,7 @@ import { normalizePresenceCompanion } from '../lib/presence'
 import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
 import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
 import { sunState } from '../lib/realism'
-import { parseLunaCommand } from '../lib/lunaCommands'
+import { parseCompoundFollowUp, parseLunaCommand } from '../lib/lunaCommands'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -381,6 +381,9 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
     // Step in facing the room, not the entrance wall behind you.
     let yaw = venueEntryYaw(blueprint, entryYaw)
+    // Entry dolly: the camera glides in from just behind the spawn (as if
+    // stepping through the doorway) instead of cutting to the room.
+    let introT = 0
     let pitch = 0
     const keys = inputRef.current
 
@@ -860,7 +863,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         rootRef.current.dataset.venueNpcs = String(npcs.length)
       }
 
-      camera.position.set(player.x, 1.6, player.z)
+      introT = Math.min(1, introT + dt / 0.9)
+      const introEase = 1 - (1 - introT) ** 3
+      const introBack = (1 - introEase) * 1.4
+      camera.position.set(player.x - forward.x * introBack, 1.6 - (1 - introEase) * 0.25, player.z - forward.z * introBack)
       camera.rotation.order = 'YXZ'
       camera.rotation.y = yaw
       camera.rotation.x = pitch
@@ -1096,6 +1102,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     if (intent === 'closer') {
       lunaComeCloserRef.current?.()
       setLunaReply('Here I am.')
+      return
+    }
+    if (parseCompoundFollowUp(text) === 'interact') {
+      interactRef.current?.()
+      setLunaReply('Done — I interacted with what is in reach here.')
       return
     }
     setLunaBusy(true)

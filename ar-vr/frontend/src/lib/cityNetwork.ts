@@ -406,15 +406,28 @@ export function createCityNetworkScene(plan: CityNetworkPlan = buildCityNetwork(
     crosswalks.push(orientedBox(new THREE.BoxGeometry(0.4, 0.02, 3.6), position, 0, 1))
   }
 
+  const doorFrames: THREE.BufferGeometry[] = []
   for (const entrance of plan.entrances) {
     const geometry = new THREE.BoxGeometry(2.4, 0.12, 1.4)
     geometry.translate(entrance.position.x, 0.06, entrance.position.z)
     entrancePads.push(geometry)
+    // A physical doorway on the pad: two posts and a lintel you walk between.
+    // The proximity trigger fires before you reach it, so the frame reads as
+    // the threshold you were heading for rather than an obstacle.
+    for (const side of [-1, 1]) {
+      const post = new THREE.BoxGeometry(0.18, 2.6, 0.18)
+      post.translate(entrance.position.x + side * 1.05, 1.3, entrance.position.z)
+      doorFrames.push(post)
+    }
+    const lintel = new THREE.BoxGeometry(2.3, 0.35, 0.22)
+    lintel.translate(entrance.position.x, 2.72, entrance.position.z)
+    doorFrames.push(lintel)
   }
 
   mergedMesh(group, roads, roadMat, 'city-roads')
   mergedMesh(group, sidewalks, sidewalkMat, 'city-sidewalks')
   mergedMesh(group, crosswalks, crosswalkMat, 'city-crosswalks')
   mergedMesh(group, entrancePads, sidewalkMat, 'city-entrance-pads')
+  mergedMesh(group, doorFrames, new THREE.MeshStandardMaterial({ color: 0xc9a96a, roughness: 0.45, metalness: 0.35 }), 'city-entrance-doors')
   return { group }
 }

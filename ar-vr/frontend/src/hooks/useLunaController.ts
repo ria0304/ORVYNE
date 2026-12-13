@@ -3,7 +3,7 @@ import { api } from '../lib/api'
 import type { LunaExpression } from '../lib/environment'
 import type { LunaState } from '../lib/luna'
 import { DESTINATIONS } from '../lib/worldDestinations'
-import { parseLunaCommand, parseLunaNavigation } from '../lib/lunaCommands'
+import { parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation } from '../lib/lunaCommands'
 import { isReminderRequest, parseReminderCommand } from '../lib/lunaReminders'
 import { askLuna, lunaSourceLabel } from '../lib/lunaChat'
 
@@ -386,7 +386,13 @@ export function useLunaController(actions: LunaControllerActions = {}) {
             setFeedback(message); speak(message); result = { ok: false, message }; break
           }
           const r = await onNavigate(target.destinationId, target.label)
-          const message = r.message || (r.ok ? `Heading to ${target.label}.` : `I could not route you to ${target.label}.`)
+          let message = r.message || (r.ok ? `Heading to ${target.label}.` : `I could not route you to ${target.label}.`)
+          // Two-step errand: "…then say hello" runs once the route is set.
+          if (r.ok && parseCompoundFollowUp(cmd) === 'interact' && actionsRef.current.onInteract) {
+            const follow = await actionsRef.current.onInteract()
+            if (follow.ok) message = `${message} ${follow.message || 'Done — I interacted with what is in reach.'}`
+            else message = `${message} ${follow.message || 'Nothing was within reach there.'}`
+          }
           setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }
 

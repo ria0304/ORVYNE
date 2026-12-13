@@ -889,6 +889,25 @@ export function createNpcLayer(
             const history = (entry.presence.history ??= [])
             if (history.length < 50) history.push({ reply: behaviour.dialogue, hour: nowHour, at: 'shop' })
           }
+          // Behaviour execution: the task becomes visible movement. Serving
+          // staff turn to a nearby customer and wave; restocking staff work
+          // with both arms forward; everyone else settles their arms.
+          const playerDistance = focus
+            ? Math.hypot(focus.x - entry.mesh.position.x, focus.z - entry.mesh.position.z)
+            : Number.POSITIVE_INFINITY
+          if (isShopStaff(entry.presence) && behaviour.task === 'working' && playerDistance < 3.5 && focus) {
+            entry.mesh.rotation.y = Math.atan2(focus.x - entry.mesh.position.x, focus.z - entry.mesh.position.z)
+            entry.arms[1].rotation.z = -2.3 + Math.sin(elapsed * 6 + entry.phase) * 0.45
+            entry.arms[1].rotation.x = -0.3
+          } else if (behaviour.task === 'restocking') {
+            entry.arms[0].rotation.x = -0.9 + Math.sin(elapsed * 3 + entry.phase) * 0.25
+            entry.arms[1].rotation.x = -0.9 - Math.sin(elapsed * 3 + entry.phase) * 0.25
+            entry.arms[0].rotation.z = 0
+            entry.arms[1].rotation.z = 0
+          } else {
+            entry.arms[0].rotation.z = 0
+            entry.arms[1].rotation.z = 0
+          }
         }
       }
     },

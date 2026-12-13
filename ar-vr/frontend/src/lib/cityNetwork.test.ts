@@ -104,11 +104,16 @@ describe('city navigation', () => {
 })
 
 describe('city network scene', () => {
-  it('merges roads, sidewalks, crosswalks and entrance pads into four meshes', () => {
+  it('merges roads, sidewalks, crosswalks, entrance pads and doorway frames into five meshes', () => {
     const { group } = createCityNetworkScene(plan)
     expect(group.children.map(child => child.name).sort()).toEqual([
-      'city-crosswalks', 'city-entrance-pads', 'city-roads', 'city-sidewalks',
+      'city-crosswalks', 'city-entrance-doors', 'city-entrance-pads', 'city-roads', 'city-sidewalks',
     ])
+    // One doorway (two posts + lintel) per destination entrance.
+    const doors = group.getObjectByName('city-entrance-doors') as THREE.Mesh
+    const doorPositions = doors.geometry.getAttribute('position')
+    expect(doorPositions.count).toBeGreaterThan(0)
+    expect(plan.entrances.length).toBeGreaterThan(0)
     for (const child of group.children) {
       expect(child).toBeInstanceOf(THREE.Mesh)
       expect((child as THREE.Mesh).geometry.getAttribute('position').count).toBeGreaterThan(0)

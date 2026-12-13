@@ -50,6 +50,20 @@ export function parseLunaCommand(text: string): LunaCommandIntent {
   return 'unknown'
 }
 
+/**
+ * The second half of a two-step request ("take me to the museum, then say
+ * hello"): when the part after "then" is an in-reach interaction, the caller
+ * runs navigation first and the interaction second, so Luna completes whole
+ * little errands instead of single verbs.
+ */
+export function parseCompoundFollowUp(text: string): 'interact' | null {
+  const value = normalizeLunaCommand(text)
+  const parts = value.split(/\s+(?:and\s+)?then\s+/)
+  if (parts.length < 2) return null
+  const followUp = parts.slice(1).join(' then ')
+  return parseLunaCommand(followUp) === 'interact' ? 'interact' : null
+}
+
 export interface LunaNavigationTarget {
   destinationId: string
   label: string

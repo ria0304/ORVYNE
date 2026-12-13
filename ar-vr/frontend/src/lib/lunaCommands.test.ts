@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeLunaCommand, parseLunaCommand, parseLunaNavigation } from './lunaCommands'
+import { normalizeLunaCommand, parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation } from './lunaCommands'
 import { DESTINATIONS } from './worldDestinations'
 
 describe('parseLunaCommand', () => {
@@ -45,6 +45,14 @@ describe('parseLunaCommand', () => {
     expect(parseLunaCommand('talk to her')).toBe('interact')
     // Navigation still wins for place requests.
     expect(parseLunaCommand('go to the museum')).toBe('navigate')
+  })
+
+  it('recognises two-step follow-ups', () => {
+    expect(parseCompoundFollowUp('take me to the museum then say hello')).toBe('interact')
+    expect(parseCompoundFollowUp('go to the beach and then interact')).toBe('interact')
+    expect(parseCompoundFollowUp('take me to the museum')).toBeNull()
+    expect(parseCompoundFollowUp('take me to the museum then follow me')).toBeNull()
+    expect(parseCompoundFollowUp('interact')).toBeNull()
   })
 
   it('understands briefing requests', () => {

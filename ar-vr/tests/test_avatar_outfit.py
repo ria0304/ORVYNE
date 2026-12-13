@@ -34,6 +34,33 @@ def auth_headers(user_id: str):
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 
+def test_garment_wear_log_round_trip_is_user_scoped(isolated_client):
+    u1, u2 = "wear-u1", "wear-u2"
+    first = isolated_client.post(
+        "/api/identity/wear", headers=auth_headers(u1),
+        json={"item_id": "coat-1", "count_delta": 2, "last_worn_at": "2026-12-13T10:00:00Z"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["count"] == 2
+
+    second = isolated_client.post(
+        "/api/identity/wear", headers=auth_headers(u1),
+        json={"item_id": "coat-1", "last_worn_at": "2026-12-14T10:00:00Z"},
+    )
+    assert second.status_code == 200, second.text
+    assert second.json()["count"] == 3
+    assert second.json()["lastWornAt"] == "2026-12-14T10:00:00Z"
+
+    u1_get = isolated_client.get("/api/identity/wear", headers=auth_headers(u1))
+    assert u1_get.json()["items"] == {"coat-1": {"count": 3, "lastWornAt": "2026-12-14T10:00:00Z"}}
+    # Another user's log is independent.
+    u2_get = isolated_client.get("/api/identity/wear", headers=auth_headers(u2))
+    assert u2_get.json()["items"] == {}
+    # Invalid deltas are rejected, never stored.
+    bad = isolated_client.post("/api/identity/wear", headers=auth_headers(u1), json={"item_id": "coat-1", "count_delta": 0})
+    assert bad.status_code == 422
+
+
 def test_avatar_outfit_round_trip_is_user_scoped(isolated_client):
     u1, u2 = "outfit-u1", "outfit-u2"
     payload = {

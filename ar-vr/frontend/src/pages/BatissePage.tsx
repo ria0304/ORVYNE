@@ -71,7 +71,7 @@ import {
 import { normalizeAgentBrief, normalizeAgents, type AgentBrief, type AgentSummary } from '../lib/agents'
 import { useAuth } from '../lib/auth'
 import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
-import { loadWearLog, recordWear, saveWearLog, type WearLog } from '../lib/wearTracking'
+import { loadWearLog, mergeWearLogs, normalizeWearLog, recordWear, saveWearLog, wearSyncDelta, type WearLog } from '../lib/wearTracking'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
 import { LunaRemindersPanel } from '../components/LunaRemindersPanel'
@@ -871,15 +871,47 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const journeyUserId = journeyUser?.id ?? ''
   const [journey, setJourney] = useState(emptyJourney)
   useEffect(() => { setJourney(loadJourney(journeyUserId)) }, [journeyUserId])
-  // Local wear history for garments equipped on the avatar in ORVYNE.
+  // Wear history for garments equipped on the avatar in ORVYNE. The gateway
+  // log (`/api/identity/wear`) is durable across devices; the local copy is
+  // an offline cache. On load they merge (max count, latest worn), and any
+  // wears recorded offline are posted up as deltas.
   const [wearLog, setWearLog] = useState<WearLog>({})
-  useEffect(() => { setWearLog(loadWearLog(journeyUserId)) }, [journeyUserId])
+  useEffect(() => {
+    setWearLog(loadWearLog(journeyUserId))
+    if (!journeyUserId) return
+    let active = true
+    api<{ items?: unknown }>('/api/identity/wear')
+      .then(result => {
+        if (!active) return
+        const server = normalizeWearLog(result?.items)
+        const merged = mergeWearLogs(server, loadWearLog(journeyUserId))
+        setWearLog(merged)
+        saveWearLog(journeyUserId, merged)
+        for (const [itemId, delta] of Object.entries(wearSyncDelta(merged, server))) {
+          void api('/api/identity/wear', {
+            method: 'POST',
+            body: JSON.stringify({ item_id: itemId, count_delta: delta.countDelta, last_worn_at: delta.lastWornAt || undefined }),
+          }).catch(() => undefined)
+        }
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [journeyUserId])
   const recordGarmentWear = useCallback((itemId: string) => {
+    const nowIso = new Date().toISOString()
     setWearLog(prev => {
-      const next = recordWear(prev, itemId, new Date().toISOString())
+      const next = recordWear(prev, itemId, nowIso)
       saveWearLog(journeyUserId, next)
       return next
     })
+    // Fire-and-forget: the local cache above already recorded the wear, and
+    // the load-time merge posts any delta the server missed.
+    if (journeyUserId) {
+      void api('/api/identity/wear', {
+        method: 'POST',
+        body: JSON.stringify({ item_id: itemId, count_delta: 1, last_worn_at: nowIso }),
+      }).catch(() => undefined)
+    }
   }, [journeyUserId])
   const recordJourney = useCallback((event: JourneyEvent) => {
     setJourney(prev => {

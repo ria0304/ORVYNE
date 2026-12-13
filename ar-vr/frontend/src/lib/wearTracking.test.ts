@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadWearLog, recordWear, saveWearLog, summariseWardrobe, wearCount, type WearLog } from './wearTracking'
+import { loadWearLog, mergeWearLogs, normalizeWearLog, recordWear, saveWearLog, summariseWardrobe, wearCount, wearSyncDelta, type WearLog } from './wearTracking'
 
 function memoryStorage(seed: Record<string, string> = {}) {
   const data = new Map(Object.entries(seed))
@@ -44,6 +44,28 @@ describe('wearTracking', () => {
     expect(insights.mostWorn).toEqual({ itemId: 'coat', label: 'Wool coat', count: 5 })
     expect(summariseWardrobe([], {}).averageSustainability).toBeNull()
     expect(summariseWardrobe([], {}).mostWorn).toBeNull()
+  })
+
+  it('merges server and local logs by max count without double-counting', () => {
+    const server: WearLog = {
+      coat: { count: 3, lastWornAt: '2026-12-14T10:00:00Z' },
+      tee: { count: 1, lastWornAt: '2026-12-10T10:00:00Z' },
+    }
+    const local: WearLog = {
+      coat: { count: 3, lastWornAt: '2026-12-14T10:00:00Z' },
+      scarf: { count: 2, lastWornAt: '2026-12-15T10:00:00Z' },
+    }
+    const merged = mergeWearLogs(server, local)
+    expect(merged.coat).toEqual({ count: 3, lastWornAt: '2026-12-14T10:00:00Z' })
+    expect(merged.tee.count).toBe(1)
+    expect(merged.scarf.count).toBe(2)
+    // Only the not-yet-synced local wears are posted back.
+    expect(wearSyncDelta(merged, server)).toEqual({
+      scarf: { countDelta: 2, lastWornAt: '2026-12-15T10:00:00Z' },
+    })
+    expect(normalizeWearLog({ bad: { count: 'x' }, ok: { count: 4, lastWornAt: 't' } })).toEqual({
+      ok: { count: 4, lastWornAt: 't' },
+    })
   })
 
   it('ignores corrupt payloads and invalid records', () => {

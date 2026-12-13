@@ -14,11 +14,11 @@
 
 | Area | Weight | Maturity | Earned |
 |---|---:|---:|---:|
-| ORVYNE Lane and open world | 12% | 71% | 8.52 |
+| ORVYNE Lane and open world | 12% | 72% | 8.64 |
 | NPCs and living world | 5% | 74% | 3.70 |
 | Shared avatar | 6% | 78% | 4.68 |
 | BATISSE | 7% | 68% | 4.76 |
-| Luna | 6% | 77% | 4.62 |
+| Luna | 6% | 79% | 4.74 |
 | WYA | 6% | 76% | 4.56 |
 | TryOn | 6% | 50% | 3.00 |
 | VELARIS | 5% | 52% | 2.60 |
@@ -30,8 +30,8 @@
 | Studio and creation | 4% | 78% | 3.12 |
 | Shared architecture and persistence | 8% | 78% | 6.24 |
 | Visual experience | 4% | 82% | 3.28 |
-| Performance and usability | 3% | 68% | 2.04 |
-| **Total** | **100%** | | **72.52 ≈ 73%** |
+| Performance and usability | 3% | 72% | 2.16 |
+| **Total** | **100%** | | **72.88 ≈ 73%** |
 
 ## 4. Full checklist
 

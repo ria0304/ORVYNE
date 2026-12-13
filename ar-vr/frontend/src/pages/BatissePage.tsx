@@ -4392,6 +4392,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           destinationId={activeCityDestination}
           displayName={journeyUser?.full_name ?? undefined}
           presenceAvatar={presenceAvatar}
+          audioMuted={!hud.settings.audioEnabled || hud.settings.masterVolume <= 0}
+          audioVolume={hud.settings.masterVolume}
           onExit={leaveCityDestination}
           onTravel={travelCityDestination}
         />

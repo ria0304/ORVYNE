@@ -242,3 +242,33 @@ def test_presence_status_is_admin_only_and_aggregate(db_session, monkeypatch):
     assert "local_connections" in body["hub"]
     assert body["store"]["database"]["available"] is True
     assert "REDIS_URL" not in str(body)
+
+
+def test_a_reconnecting_user_resumes_their_session(db_session):
+    from app.presence_store import RECONNECT_GRACE_SECONDS
+
+    async def scenario():
+        store = DatabasePresenceStore()
+        hub_a = presence.PresenceHub(instance_id="instance-a", store=store)
+        ws1 = FakeSocket()
+        await hub_a.join("returning-user", ws1, display_name="Returning", scope="mall")
+        await hub_a.update("returning-user", player_payload("returning-user", x=12.5))
+        await hub_a.leave("returning-user", ws1)
+
+        hub_b = presence.PresenceHub(instance_id="instance-b", store=store)
+        ws2 = FakeSocket()
+        self_payload, _ = await hub_b.join("returning-user", ws2, scope="mall")
+        assert self_payload["position"]["x"] == pytest.approx(12.5)
+        resumed = [message for message in ws2.drain() if message.get("type") == "reconnect"]
+        assert resumed and resumed[0]["player"]["position"]["x"] == pytest.approx(12.5)
+
+        # Outside the grace window the session is no longer resumed.
+        assert store.recent_session("returning-user", now=time.time() + RECONNECT_GRACE_SECONDS + 1) is None
+
+        # A different scope never resumes another place's state.
+        hub_c = presence.PresenceHub(instance_id="instance-c", store=store)
+        ws3 = FakeSocket()
+        other_payload, _ = await hub_c.join("returning-user", ws3, scope="venue:orvyne-museum")
+        assert other_payload["position"]["x"] == pytest.approx(0.0)
+
+    asyncio.run(scenario())

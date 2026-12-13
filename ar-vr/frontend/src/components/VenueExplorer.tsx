@@ -11,6 +11,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as THREE from 'three'
 import { api } from '../lib/api'
+import { playSpatialChime, spatialGain, spatialPan, type ChimeKind } from '../lib/audio'
 import { buildVenueScene, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
@@ -67,6 +68,10 @@ export interface VenueExplorerProps {
   displayName?: string
   /** Palette published to other visitors so they render this avatar. */
   presenceAvatar?: PresenceAvatar
+  /** Interaction chimes are silenced when the host muted audio. */
+  audioMuted?: boolean
+  /** Master volume (0..1) for positional interaction feedback. */
+  audioVolume?: number
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -95,14 +100,18 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7 }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
   const onExitRef = useRef(onExit)
   const onVisitRef = useRef(onVisit)
+  const audioMutedRef = useRef(audioMuted)
+  const audioVolumeRef = useRef(audioVolume)
   onExitRef.current = onExit
   onVisitRef.current = onVisit
+  audioMutedRef.current = audioMuted
+  audioVolumeRef.current = audioVolume
 
   const [prompt, setPrompt] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -456,6 +465,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       setMessage(neighbours > 0
         ? `Activity complete: ${activity.label} · shared with ${neighbours} neighbour${neighbours === 1 ? '' : 's'} (+${activity.xp} XP)`
         : `Activity complete: ${activity.label} (+${activity.xp} XP)`)
+      hear({ x: here.x, y: here.y, z: here.z }, 'levelup')
     }
     const performActivity = () => {
       const state = activityStateRef.current
@@ -475,6 +485,16 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     }
     activityActionRef.current = performActivity
 
+    // Positional feedback: a chime panned and attenuated by where the sound
+    // comes from, so a door across the room sounds different from one nearby.
+    const hear = (source: { x: number; y: number; z: number }, kind: ChimeKind = 'interact') => {
+      const listener = { position: { x: player.x, y: player.y, z: player.z }, yaw }
+      const gain = spatialGain(audioVolumeRef.current, listener, source)
+      if (gain <= 0) return
+      playSpatialChime(kind, spatialPan(listener, source), gain, audioMutedRef.current)
+    }
+    const handlePosition = (handle: VenueInteractiveHandle) => handle.object.getWorldPosition(new THREE.Vector3())
+
     const interact = () => {
       if (isWorldServiceOpen()) return
       if (activityStateRef.current?.status === 'active') { performActivity(); return }
@@ -490,6 +510,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         const line = npc.lines[npc.lineIndex % npc.lines.length]
         npc.lineIndex += 1
         setMessage(`${npc.name}: “${line}”`)
+        hear(npc.avatar.mesh.position)
         interactCooldown = true
         window.setTimeout(() => { interactCooldown = false }, 350)
         return
@@ -500,6 +521,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       if (handle.service) {
         requestWorldService(handle.service)
         setMessage(`Entering ${handle.label}…`)
+        hear(handlePosition(handle))
         window.setTimeout(() => { interactCooldown = false }, 350)
         return
       }
@@ -518,6 +540,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           applyHandle(handle, result.state)
           sendObjectStateRef.current(`venue:${destinationId}:${handle.key}`, kind, result.state as Record<string, unknown>)
           setMessage(`${handle.label}: ${handle.action}`)
+          hear(handlePosition(handle))
           for (const story of activeStories) {
             const objective = story.current_objective
             if (!objective || !['interact', 'hidden-object'].includes(objective.activity) || !storyTargetMatchesInteraction(objective.target, handle.key, handle.label)) continue

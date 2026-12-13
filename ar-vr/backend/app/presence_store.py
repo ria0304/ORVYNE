@@ -70,6 +70,10 @@ class PresenceStore:
     def list_sessions(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
         raise NotImplementedError
 
+    def recent_session(self, user_id: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        """The user's last session within the reconnect grace, open or closed."""
+        return None
+
     def heartbeat(self, instance_id: str, user_ids: List[str], now: Optional[float] = None) -> int:
         raise NotImplementedError
 

@@ -20,9 +20,11 @@ export interface WorldDestinationLayerProps {
   onTravel(destinationId: string): void
   displayName?: string
   presenceAvatar?: PresenceAvatar
+  audioMuted?: boolean
+  audioVolume?: number
 }
 
-export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar }: WorldDestinationLayerProps) {
+export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume }: WorldDestinationLayerProps) {
   const [customObjects, setCustomObjects] = useState<CustomVenueObject[]>([])
   const [layoutLabel, setLayoutLabel] = useState('Loading layout…')
   const [reloadKey, setReloadKey] = useState(0)
@@ -83,6 +85,8 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
       layoutLabel={layoutLabel}
       displayName={displayName}
       presenceAvatar={presenceAvatar}
+      audioMuted={audioMuted}
+      audioVolume={audioVolume}
       onVisit={handleVisit}
       onExit={onExit}
       onTravel={handleTravel}

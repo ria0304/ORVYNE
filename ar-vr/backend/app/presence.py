@@ -671,12 +671,23 @@ class PresenceHub:
         scope: Optional[str] = None,
     ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
         replaced = None
+        resumed = self._resume_session(user_id, scope)
         async with self._lock:
             if user_id not in self._sockets and len(self._sockets) >= MAX_PLAYERS:
                 raise RuntimeError("world is at capacity")
             player = self._players.get(user_id)
             if player is None:
                 player = PresencePlayer(user_id=user_id)
+                if resumed is not None:
+                    # A quick reconnect resumes where the player was instead of
+                    # snapping back to a default position.
+                    player.position = resumed["position"]
+                    player.yaw = resumed["yaw"]
+                    player.room = resumed["room"]
+                    player.avatar = resumed["avatar"]
+                    player.companion = resumed["companion"]
+                    if resumed["display_name"]:
+                        player.display_name = resumed["display_name"]
                 self._players[user_id] = player
             player.display_name = _clean_text(display_name, MAX_DISPLAY_NAME) or player.display_name
             player.avatar = sanitize_avatar(avatar) if avatar is not None else player.avatar
@@ -696,7 +707,25 @@ class PresenceHub:
             # One socket per user: a second connection replaces the first.
             with contextlib.suppress(Exception):
                 await replaced.close(code=4001)
+        if resumed is not None:
+            # The client already understands this message: it restores self.
+            with contextlib.suppress(Exception):
+                await websocket.send_json({"type": "reconnect", "player": self_payload})
         return self_payload, others
+
+    def _resume_session(self, user_id: str, scope: Optional[str]) -> Optional[Dict[str, Any]]:
+        """State of a recent session in the same scope, ready to re-apply."""
+        store = self._store
+        if store is None or scope is None:
+            return None
+        try:
+            entry = store.recent_session(user_id)
+        except Exception:
+            logger.warning("Presence session could not be read for reconnection", exc_info=True)
+            return None
+        if not entry or entry.get("scope") != scope:
+            return None
+        return sanitize_update(entry.get("state") or {})
 
     async def update(self, user_id: str, raw: Any) -> Optional[Dict[str, Any]]:
         update = sanitize_update(raw)

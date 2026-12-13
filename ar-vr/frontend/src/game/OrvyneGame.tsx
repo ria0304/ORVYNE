@@ -113,6 +113,15 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ rating: GameState['missions'][number]['score']; rewards: RewardResult } | null>(null)
   const [near, setNear] = useState<NearTarget>(null)
+  const [npcNear, setNpcNear] = useState<NpcNear | null>(null)
+  const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
+  const [soundOn, setSoundOn] = useState<boolean>(() => {
+    try {
+      return globalThis.localStorage?.getItem('ory-sound-on') !== '0'
+    } catch {
+      return true
+    }
+  })
   const [player, setPlayer] = useState({ x: 0, z: 9, yaw: 0 })
   const [luna, setLuna] = useState('Welcome home. The mirror is on your left; we have a neighbour to impress.')
   const accepted = useRef(false)
@@ -202,6 +211,16 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     if (drawer === 'wardrobe') setDrawer('mirror')
   }
 
+  const toggleSound = (on: boolean) => {
+    setSoundOn(on)
+    try {
+      globalThis.localStorage?.setItem('ory-sound-on', on ? '1' : '0')
+    } catch {
+      /* storage unavailable: the toggle still applies this session */
+    }
+    if (on) playChime('interact', false)
+  }
+
   const confirmLook = async () => {
     if (!draftLook) return
     setBusy(true)
@@ -210,6 +229,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
       await saveOutfit(draftLook)
       setLook(draftLook)
       setDrawer(null)
+      playChime('interact', !soundOn)
       setLuna('Good. Studio 12 is straight down the Lane. Ines is waiting by the amber ring.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The look could not be saved.')

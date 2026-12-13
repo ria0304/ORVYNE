@@ -1,0 +1,148 @@
+import { useState } from 'react'
+import type { AvatarType } from '../avatar/types'
+
+export function TitleScreen({
+  savedName, onNew, onContinue, onSettings,
+}: {
+  savedName: string
+  onNew: () => void
+  onContinue: () => void
+  onSettings: () => void
+}) {
+  return (
+    <section className="ory-title">
+      <div className="ory-title-glow" aria-hidden />
+      <p className="ory-eyebrow">A persistent fashion life</p>
+      <h1>ORVYNE</h1>
+      <p className="ory-title-copy">
+        One avatar. One home. One Lane. Style the day, meet the neighbours,
+        and let every choice stay in the world.
+      </p>
+      <div className="ory-title-actions">
+        <button type="button" className="ory-btn ory-btn--primary" onClick={onNew}>New Game</button>
+        <button type="button" className="ory-btn" onClick={onContinue} disabled={!savedName}>
+          Continue{savedName ? ` · ${savedName}` : ''}
+        </button>
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={onSettings}>Settings</button>
+      </div>
+      <div className="ory-title-foot">
+        <span>WASD move</span><span>Drag look</span><span>E interact</span><span>M map</span>
+      </div>
+    </section>
+  )
+}
+
+const TYPES: { id: AvatarType; label: string; icon: string }[] = [
+  { id: 'human', label: 'Human', icon: '◉' },
+  { id: 'elf', label: 'Elf', icon: '◈' },
+  { id: 'cat', label: 'Cat', icon: '◕' },
+  { id: 'dog', label: 'Dog', icon: '◒' },
+]
+
+const SKINS = ['#F0C9A8', '#D9A57E', '#A9714B', '#6E432C', '#3D261B', '#C8B8D9']
+const ACCENTS = ['#6C5CE7', '#D8B98A', '#7FBFA8', '#E08AA8', '#B49AE0', '#E0A86A']
+
+const hex = (value: string) => Number.parseInt(value.replace('#', ''), 16) || 0
+
+export function AvatarScreen({
+  initialName, initialType, initialPrimary, initialSecondary, onSave, onBack,
+}: {
+  initialName: string
+  initialType: AvatarType
+  initialPrimary: string
+  initialSecondary: string
+  onSave: (input: { name: string; type: AvatarType; primary: string; secondary: string }) => Promise<void>
+  onBack: () => void
+}) {
+  const [name, setName] = useState(initialName || 'Mira')
+  const [type, setType] = useState<AvatarType>(initialType)
+  const [primary, setPrimary] = useState(initialPrimary)
+  const [secondary, setSecondary] = useState(initialSecondary)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+
+  const submit = async () => {
+    if (!name.trim()) return setError('Give your avatar a name.')
+    setSaving(true)
+    setError('')
+    try {
+      await onSave({ name: name.trim(), type, primary, secondary })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the avatar.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="ory-avatar-create">
+      <div className="ory-avatar-preview" style={{ background: `radial-gradient(circle at 50% 35%, ${primary}, ${secondary})` }}>
+        <div className="ory-avatar-silhouette" style={{ background: secondary }}>
+          <span style={{ background: primary }} />
+        </div>
+        <small>Your one persistent avatar</small>
+      </div>
+      <div className="ory-avatar-form">
+        <p className="ory-eyebrow">Create your ORVYNE self</p>
+        <h2>Who walks the Lane?</h2>
+        <label>
+          <span>Name</span>
+          <input value={name} maxLength={24} onChange={event => setName(event.target.value)} />
+        </label>
+        <fieldset>
+          <legend>Form</legend>
+          <div className="ory-chip-row">
+            {TYPES.map(item => (
+              <button key={item.id} type="button" className={type === item.id ? 'active' : ''} onClick={() => setType(item.id)}>
+                <span aria-hidden>{item.icon}</span>{item.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Skin</legend>
+          <div className="ory-swatch-row">
+            {SKINS.map(color => (
+              <button key={color} type="button" style={{ background: color }} className={primary === color ? 'active' : ''} onClick={() => setPrimary(color)} aria-label={`Skin ${color}`} />
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Accent</legend>
+          <div className="ory-swatch-row">
+            {ACCENTS.map(color => (
+              <button key={color} type="button" style={{ background: color }} className={secondary === color ? 'active' : ''} onClick={() => setSecondary(color)} aria-label={`Accent ${color}`} />
+            ))}
+          </div>
+        </fieldset>
+        {error && <p className="ory-error" role="alert">{error}</p>}
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={onBack}>Back</button>
+          <button type="button" className="ory-btn ory-btn--primary" onClick={() => void submit()} disabled={saving}>
+            {saving ? 'Saving…' : 'Enter ORVYNE'}
+          </button>
+        </div>
+        <input type="hidden" value={`${type}-${hex(primary)}-${hex(secondary)}`} readOnly />
+      </div>
+    </section>
+  )
+}
+
+export function SettingsPanel() {
+  return (
+    <div className="ory-settings">
+      <h3>Controls</h3>
+      <dl>
+        <div><dt>Move</dt><dd>W A S D / arrow keys / touch</dd></div>
+        <div><dt>Look</dt><dd>Drag the world</dd></div>
+        <div><dt>Sprint</dt><dd>Shift</dd></div>
+        <div><dt>Interact</dt><dd>E or the prompt</dd></div>
+        <div><dt>Menu</dt><dd>Tab / L or the side bar</dd></div>
+      </dl>
+      <h3>Access</h3>
+      <p>Reduced motion is respected through the system setting. No flashing, energy timers, loot boxes or real-money purchases.</p>
+      <h3>Privacy</h3>
+      <p>Uploaded clothes and photos are never sold, lent or published without explicit opt-in. This slice uses only local procedural assets.</p>
+    </div>
+  )
+}

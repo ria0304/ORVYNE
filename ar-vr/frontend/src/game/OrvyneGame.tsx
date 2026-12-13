@@ -15,7 +15,7 @@ import { objectiveFor, metersBetween, STARTER_LOOKS } from './state/mission'
 import type { DrawerId, GameState, Look, RewardResult, Screen } from './state/types'
 
 const STUDIO = { x: 0, z: -22 }
-const hex = (value: string) => `#${value.toString(16).padStart(6, '0')}`
+const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
 const DEFAULT_AVATAR: AvatarProps = { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe }
 
 function outfitToLook(items: AvatarOutfitItem[]): Look | null {

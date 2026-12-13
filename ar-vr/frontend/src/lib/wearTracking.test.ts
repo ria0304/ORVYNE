@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadWearLog, recordWear, saveWearLog, wearCount, type WearLog } from './wearTracking'
+import { loadWearLog, recordWear, saveWearLog, summariseWardrobe, wearCount, type WearLog } from './wearTracking'
 
 function memoryStorage(seed: Record<string, string> = {}) {
   const data = new Map(Object.entries(seed))

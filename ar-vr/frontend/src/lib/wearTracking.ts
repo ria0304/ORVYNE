@@ -67,3 +67,55 @@ export function wearCount(log: WearLog, itemId: string | null | undefined): numb
   if (!itemId) return 0
   return log[itemId]?.count ?? 0
 }
+
+export interface WardrobeItemInsightInput {
+  item_id: string
+  name?: string
+  wear_count?: number
+  sustainability_score?: number
+}
+
+export interface WardrobeInsights {
+  total: number
+  /** Garments worn at least once (server count + local equips). */
+  worn: number
+  /** Garments never worn yet — the ones sustainability favours rewearing. */
+  unworn: number
+  /** Mean sustainability over scored garments, or null when none are scored. */
+  averageSustainability: number | null
+  mostWorn: { itemId: string; label: string; count: number } | null
+  totalWears: number
+}
+
+/** Wardrobe-level insight: how much is worn, how sustainable, what is loved. */
+export function summariseWardrobe(
+  items: readonly WardrobeItemInsightInput[],
+  log: WearLog,
+): WardrobeInsights {
+  let worn = 0
+  let totalWears = 0
+  let sustainabilitySum = 0
+  let sustainabilityCount = 0
+  let mostWorn: WardrobeInsights['mostWorn'] = null
+  for (const item of items) {
+    const count = (typeof item.wear_count === 'number' && Number.isFinite(item.wear_count) ? item.wear_count : 0)
+      + wearCount(log, item.item_id)
+    totalWears += count
+    if (count > 0) worn += 1
+    if (typeof item.sustainability_score === 'number' && Number.isFinite(item.sustainability_score)) {
+      sustainabilitySum += item.sustainability_score
+      sustainabilityCount += 1
+    }
+    if (count > 0 && (!mostWorn || count > mostWorn.count)) {
+      mostWorn = { itemId: item.item_id, label: item.name?.trim() || item.item_id, count }
+    }
+  }
+  return {
+    total: items.length,
+    worn,
+    unworn: items.length - worn,
+    averageSustainability: sustainabilityCount ? Math.round((sustainabilitySum / sustainabilityCount) * 10) / 10 : null,
+    mostWorn,
+    totalWears,
+  }
+}

@@ -100,6 +100,10 @@ interface NpcEntry {
   blockedSince?: number
   lastReplanAt?: number
   lastShopDialogue?: string
+  /** Neighbour greeting pause: until when (elapsed seconds) and with whom. */
+  socialUntil?: number
+  socialWithId?: string
+  socialCooldownUntil?: number
   arms: THREE.Mesh[]
   legs: THREE.Mesh[]
   head: THREE.Mesh
@@ -722,6 +726,42 @@ export function createNpcLayer(
             while (localYaw > Math.PI) localYaw -= Math.PI * 2
             while (localYaw < -Math.PI) localYaw += Math.PI * 2
             entry.head.rotation.y = Math.max(-0.6, Math.min(0.6, localYaw))
+          }
+        }
+        // Neighbours greet: when paths bring two inhabitants close, they pause,
+        // face each other for a beat, then carry on (with a cooldown so the
+        // same pair does not stop at every meeting).
+        if (entry.socialUntil !== undefined && elapsed < entry.socialUntil) {
+          const partner = entry.socialWithId ? entries.get(entry.socialWithId) : undefined
+          if (partner) {
+            const dx = partner.mesh.position.x - entry.mesh.position.x
+            const dz = partner.mesh.position.z - entry.mesh.position.z
+            if (Math.hypot(dx, dz) > 0.01) entry.mesh.rotation.y = Math.atan2(dx, dz)
+          }
+          entry.arms[0].rotation.x = -0.35 + Math.sin(elapsed * 4 + entry.phase) * 0.12
+          entry.arms[1].rotation.x = -0.35 - Math.sin(elapsed * 4 + entry.phase) * 0.12
+          entry.legs[0].rotation.x = 0
+          entry.legs[1].rotation.x = 0
+          continue
+        }
+        entry.socialUntil = undefined
+        entry.socialWithId = undefined
+        if (!entry.socialCooldownUntil || elapsed >= entry.socialCooldownUntil) {
+          for (const other of entries.values()) {
+            if (other === entry || other.navigationState === 'unreachable') continue
+            if (other.socialUntil !== undefined && elapsed < other.socialUntil) continue
+            const dx = other.mesh.position.x - entry.mesh.position.x
+            const dz = other.mesh.position.z - entry.mesh.position.z
+            const gap = Math.hypot(dx, dz)
+            if (gap > 0.01 && gap < 1.15) {
+              entry.socialUntil = elapsed + 1.4
+              entry.socialWithId = other.presence.npc_id
+              entry.socialCooldownUntil = elapsed + 25
+              other.socialUntil = elapsed + 1.4
+              other.socialWithId = entry.presence.npc_id
+              other.socialCooldownUntil = elapsed + 25
+              break
+            }
           }
         }
         if (distance > 0.12) {

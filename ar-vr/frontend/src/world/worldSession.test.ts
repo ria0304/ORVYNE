@@ -7,6 +7,7 @@ import {
   captureCitySnapshot,
   restoreCitySnapshot,
   resumeDestination,
+  resumeVenuePosition,
   type SessionStorage,
 } from './worldSession'
 
@@ -215,5 +216,50 @@ describe('world session resume', () => {
     const store = new WorldSessionStore({ storage: null, now: clock() })
     store.saveCity(captureCitySnapshot(player(), null, false))
     expect(resumeDestination(store.state)).toBeNull()
+  })
+
+  it('resumes the exact spot inside the venue after a reload', () => {
+    const storage = memoryStorage()
+    const first = new WorldSessionStore({ storage, now: clock() })
+    first.enterDestination('orvyne-museum')
+    first.saveVenuePosition({ destinationId: 'orvyne-museum', position: [2.5, 0, -3.25], yaw: 0.75 })
+
+    const reloaded = new WorldSessionStore({ storage, now: clock() })
+    expect(reloaded.restore()).toBe(true)
+    expect(resumeVenuePosition(reloaded.state, 'orvyne-museum')).toEqual({
+      destinationId: 'orvyne-museum', position: [2.5, 0, -3.25], yaw: 0.75,
+    })
+    // A spot saved for another venue is never applied to this one.
+    expect(resumeVenuePosition(reloaded.state, 'orvyne-beach')).toBeNull()
+  })
+
+  it('clears the venue spot on exit and on travel', () => {
+    const store = new WorldSessionStore({ storage: null, now: clock() })
+    store.enterDestination('orvyne-museum')
+    store.saveVenuePosition({ destinationId: 'orvyne-museum', position: [1, 0, 1], yaw: 0 })
+    store.travelDestination('orvyne-beach')
+    expect(store.state.venue).toBeNull()
+    store.saveVenuePosition({ destinationId: 'orvyne-beach', position: [1, 0, 1], yaw: 0 })
+    store.exitDestination()
+    expect(store.state.venue).toBeNull()
+  })
+
+  it('drops a persisted venue spot for an unknown destination or venue', () => {
+    const storage = memoryStorage({
+      'orvyne:world-session': JSON.stringify({
+        version: 1,
+        mode: 'destination',
+        destination: { id: 'orvyne-museum', category: 'cultural', indoor: true, enteredAt: 5 },
+        city: null,
+        home: null,
+        avatar: null,
+        companion: null,
+        venue: { destinationId: 'gone', position: [1, 0, 2], yaw: 0 },
+        updatedAt: 5,
+      }),
+    })
+    const store = new WorldSessionStore({ storage })
+    expect(store.restore()).toBe(true)
+    expect(store.state.venue).toBeNull()
   })
 })

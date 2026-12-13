@@ -82,7 +82,7 @@ import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
 import { createStreetVisits } from '../world/streetVisits'
 import { createStudioVisits } from '../world/studioVisits'
-import { captureCitySnapshot, resumeDestination, worldSession } from '../world/worldSession'
+import { captureCitySnapshot, resumeDestination, resumeVenuePosition, worldSession } from '../world/worldSession'
 import { WorldDestinationLayer } from '../components/WorldDestinationLayer'
 import { BookOfFate } from '../components/BookOfFate'
 import type { BookChapterId, BookSignals } from '../lib/bookOfFate'
@@ -742,7 +742,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // The controller is the single source of truth for Luna, including the in-world robot.
   const {
-    lunaState, feedback: lunaFeedback, busy: lunaBusy, executeCommand, toggleFollowing, setExpression, reportBattery, reportZone, speak,
+    lunaState, feedback: lunaFeedback, busy: lunaBusy, executeCommand, toggleFollowing, setFollowing, setExpression, reportBattery, reportZone, speak,
   } = useLunaController({
     onComeHome: async () => {
       if (visitingHostId) {
@@ -4632,6 +4632,21 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           entryYaw={venueEntryYaw}
           timeOfDay={worldHour}
           weather={weather}
+          lunaFollowing={lunaState.isFollowing}
+          onLunaFollowingChange={following => { void setFollowing(following) }}
+          initialPosition={(() => {
+            const spot = resumeVenuePosition(worldSession.state, activeCityDestination)
+            return spot ? { x: spot.position[0], z: spot.position[2], yaw: spot.yaw } : null
+          })()}
+          onPlayerPosition={position => {
+            // Ignore a late report from the previous venue after travelling.
+            if (worldSession.destinationId !== activeCityDestination) return
+            worldSession.saveVenuePosition({
+              destinationId: activeCityDestination,
+              position: [position.x, 0, position.z],
+              yaw: position.yaw,
+            })
+          }}
           onExit={leaveCityDestination}
           onTravel={travelCityDestination}
         />

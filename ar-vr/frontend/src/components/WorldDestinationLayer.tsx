@@ -32,6 +32,13 @@ export interface WorldDestinationLayerProps {
   /** City time of day/weather so interior light matches the street. */
   timeOfDay?: number
   weather?: 'clear' | 'cloudy' | 'rain'
+  /** Luna's shared follow state; venue changes are reported back. */
+  lunaFollowing?: boolean
+  onLunaFollowingChange?(following: boolean): void
+  /** Venue-local spot to resume at (from the shared world session). */
+  initialPosition?: { x: number; z: number; yaw: number } | null
+  /** Venue-local position reports for reload resumption. */
+  onPlayerPosition?(position: { x: number; z: number; yaw: number }): void
 }
 
 interface LoadedLayout {
@@ -39,7 +46,7 @@ interface LoadedLayout {
   label: string
 }
 
-export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer, scene, entryYaw, timeOfDay, weather }: WorldDestinationLayerProps) {
+export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer, scene, entryYaw, timeOfDay, weather, lunaFollowing, onLunaFollowingChange, initialPosition, onPlayerPosition }: WorldDestinationLayerProps) {
   const [layout, setLayout] = useState<LoadedLayout | null>(null)
 
   useEffect(() => {
@@ -115,6 +122,10 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
       entryYaw={entryYaw}
       timeOfDay={timeOfDay}
       weather={weather}
+      lunaFollowing={lunaFollowing}
+      onLunaFollowingChange={onLunaFollowingChange}
+      initialPosition={initialPosition}
+      onPlayerPosition={onPlayerPosition}
       onVisit={handleVisit}
       onExit={onExit}
       onTravel={handleTravel}

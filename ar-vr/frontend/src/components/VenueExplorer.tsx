@@ -171,7 +171,6 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   useEffect(() => {
     if (lunaFollowing === undefined) return
     lunaModeRef.current = lunaFollowing ? 'following' : 'waiting'
-    setCompanionPresence(prev => (prev ? { ...prev, mode: lunaFollowing ? 'following' : 'waiting' } : prev))
   }, [lunaFollowing])
   const [stats, setStats] = useState<string>('')
   const [ready, setReady] = useState(false)
@@ -430,12 +429,27 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       pets: Array<{ group: THREE.Group; dispose(): void }>
     }>()
 
-    const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
+    // Resume where the player actually was when the last session ended
+    // inside this venue; a fresh entry starts at the spawn.
+    const resumed = initialPosition && Number.isFinite(initialPosition.x) && Number.isFinite(initialPosition.z)
+      ? initialPosition
+      : null
+    const player = resumed
+      ? new THREE.Vector3(resumed.x, 0, resumed.z)
+      : new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
+    if (resumed) {
+      const halfW = blueprint.size.width / 2 - 0.5
+      const halfD = blueprint.size.depth / 2 - 0.5
+      player.x = Math.max(-halfW, Math.min(halfW, player.x))
+      player.z = Math.max(-halfD, Math.min(halfD, player.z))
+      resolveCollisions(player, venue.colliders, PLAYER_RADIUS)
+    }
     // Step in facing the room, not the entrance wall behind you.
-    let yaw = venueEntryYaw(blueprint, entryYaw)
+    let yaw = resumed && Number.isFinite(resumed.yaw) ? resumed.yaw : venueEntryYaw(blueprint, entryYaw)
     // Entry dolly: the camera glides in from just behind the spawn (as if
-    // stepping through the doorway) instead of cutting to the room.
-    let introT = 0
+    // stepping through the doorway) instead of cutting to the room. A resumed
+    // session is already inside, so it starts settled.
+    let introT = resumed ? 1 : 0
     let pitch = 0
     const keys = inputRef.current
 
@@ -449,6 +463,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     lunaComeCloserRef.current = () => {
       lunaModeRef.current = 'following'
       luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
+      onLunaFollowingChangeRef.current?.(true)
+      setCompanionPresence(prev => (prev ? { ...prev, mode: 'following' } : prev))
     }
     if (!lunaAppearance) {
       void api<Record<string, unknown>>('/api/luna/companion')
@@ -463,7 +479,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
             ? null
             : normalizePresenceCompanion({
               name: data.name,
-              mode: 'following',
+              mode: lunaModeRef.current,
               accessory: data.accessory,
             }))
         })
@@ -752,6 +768,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const monitor = new PerformanceMonitor(90)
     const clock = new THREE.Clock()
     let hudAccumulator = 0
+    let positionAccumulator = 0
     let frame = 0
     let promptRef: { current: string | null } = { current: null }
     let previousPadButtons: readonly boolean[] = []
@@ -864,6 +881,14 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       playerStateRef.current.yaw = yaw
       playerStateRef.current.pitch = pitch
       playerStateRef.current.sprinting = keys.sprint
+
+      // Persist the venue-local spot (throttled) so a reload resumes here
+      // instead of at the spawn. The final spot is reported on cleanup.
+      positionAccumulator += dt
+      if (positionAccumulator >= 1) {
+        positionAccumulator = 0
+        onPlayerPositionRef.current?.({ x: player.x, z: player.z, yaw })
+      }
 
       const remote = remotePlayersRef.current
       const seenRemote = new Set<string>()
@@ -1095,6 +1120,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
     return () => {
       cancelAnimationFrame(frame)
+      onPlayerPositionRef.current?.({ x: player.x, z: player.z, yaw })
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)
@@ -1189,11 +1215,17 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     }
     if (intent === 'stay') {
       lunaModeRef.current = 'waiting'
+      // Luna is one companion: persist the choice with the shared controller
+      // so she is still waiting when you step back onto the street.
+      onLunaFollowingChangeRef.current?.(false)
+      setCompanionPresence(prev => (prev ? { ...prev, mode: 'waiting' } : prev))
       setLunaReply('I will wait here. Say “follow me” when you want me along.')
       return
     }
     if (intent === 'follow') {
       lunaModeRef.current = 'following'
+      onLunaFollowingChangeRef.current?.(true)
+      setCompanionPresence(prev => (prev ? { ...prev, mode: 'following' } : prev))
       setLunaReply('Right behind you.')
       return
     }

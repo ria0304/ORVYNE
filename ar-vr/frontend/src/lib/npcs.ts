@@ -732,6 +732,9 @@ export function createNpcLayer(
           let conflictingNpcId = ''
           const conflicts = (point: THREE.Vector3) => {
             conflictingNpcId = ''
+            // The player is a person too: yield/sidestep rather than walking
+            // through them. (No conflicting id — the sidestep uses our heading.)
+            if (focus && Math.hypot(point.x - focus.x, point.z - focus.z) < NPC_RADIUS * 2 + 0.06) return true
             for (const other of entries.values()) {
               if (other === entry || other.navigationState === 'unreachable') continue
               if (Math.hypot(point.x - other.mesh.position.x, point.z - other.mesh.position.z) < NPC_RADIUS * 2 + 0.06) {

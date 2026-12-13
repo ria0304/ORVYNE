@@ -60,8 +60,8 @@ export interface LunaControllerActions {
   onBriefing?: () => Promise<LunaCommandResult> | LunaCommandResult
   /** Guide the player to a catalogue destination by id. Omitted outside the 3D world. */
   onNavigate?: (destinationId: string, label: string) => Promise<LunaCommandResult> | LunaCommandResult
-  /** Use/open/greet whatever is in reach in the world. Omitted outside the 3D world. */
-  onInteract?: () => Promise<LunaCommandResult> | LunaCommandResult
+  /** Use/open/greet in the world; receives the player's words for targeting. */
+  onInteract?: (text: string) => Promise<LunaCommandResult> | LunaCommandResult
 }
 
 /**
@@ -389,7 +389,7 @@ export function useLunaController(actions: LunaControllerActions = {}) {
           let message = r.message || (r.ok ? `Heading to ${target.label}.` : `I could not route you to ${target.label}.`)
           // Two-step errand: "…then say hello" runs once the route is set.
           if (r.ok && parseCompoundFollowUp(cmd) === 'interact' && actionsRef.current.onInteract) {
-            const follow = await actionsRef.current.onInteract()
+            const follow = await actionsRef.current.onInteract(cmd)
             if (follow.ok) message = `${message} ${follow.message || 'Done — I interacted with what is in reach.'}`
             else message = `${message} ${follow.message || 'Nothing was within reach there.'}`
           }
@@ -402,7 +402,7 @@ export function useLunaController(actions: LunaControllerActions = {}) {
             const message = 'I can only use things around you once the world view is open.'
             setFeedback(message); speak(message); result = { ok: false, message }; break
           }
-          const r = await onInteract()
+          const r = await onInteract(cmd)
           const message = r.message || (r.ok ? 'Done — I used what is in reach.' : 'There was nothing within reach to use.')
           setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }

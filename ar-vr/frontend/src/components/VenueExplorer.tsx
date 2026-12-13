@@ -50,6 +50,7 @@ import { normalizePresenceCompanion } from '../lib/presence'
 import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
 import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
 import { sunState } from '../lib/realism'
+import { BASE_FOV } from '../lib/drive'
 import { parseCompoundFollowUp, parseLunaCommand } from '../lib/lunaCommands'
 
 export interface VenueExplorerProps {
@@ -265,7 +266,9 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     const viewWidth = Math.max(1, ownsRenderer ? mount.clientWidth : renderer.domElement.clientWidth)
     const viewHeight = Math.max(1, ownsRenderer ? mount.clientHeight : renderer.domElement.clientHeight)
-    const camera = new THREE.PerspectiveCamera(62, viewWidth / viewHeight, 0.1, 120)
+    // Same base FOV as the city camera, so the doorway does not change the
+    // perceived lens width when the interior takes over the shared canvas.
+    const camera = new THREE.PerspectiveCamera(BASE_FOV, viewWidth / viewHeight, 0.1, 120)
 
     const hemi = new THREE.HemisphereLight(0xfff4e0, 0x2a2530, 1.05)
     const sun = new THREE.DirectionalLight(blueprint.palette.light, 2.1)

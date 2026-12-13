@@ -815,9 +815,32 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Luna marked the route to ${label}`)
       return { ok: true, message: `Follow the beacon to ${label}.` }
     },
-    onInteract: async () => {
+    onInteract: async (text: string) => {
       if (!model) return { ok: false, message: 'Open your home world and I can use things around you.' }
-      if (activeCityDestination) return { ok: false, message: 'Inside a venue, walk up to something and press E — or simply ask and I will point you to it.' }
+      if (activeCityDestination) return { ok: false, message: 'Use the Luna panel inside the venue — she can aim at named objects and people there.' }
+      const words = text.toLowerCase()
+      // Named targets first: Luna takes you to the thing, not just to "nearby".
+      if (/\b(galleria|shop|shopping|store|mall)\b/.test(words) && !visitingHostId) {
+        setMode('walk')
+        playerRef.current.position.set(25, 0, 25)
+        playerRef.current.velocityY = 0
+        return { ok: true, message: 'Heading to the Galleria — step inside to browse.' }
+      }
+      if (/\bcruiser|car|drive\b/.test(words)) {
+        setMode('walk')
+        const cruiser = cruiserStateRef.current?.position
+        if (cruiser) setLunaWaypoint({ x: cruiser[0], z: cruiser[2], label: 'Your cruiser' })
+        return { ok: true, message: 'Your cruiser is marked — walk up and press E to ride.' }
+      }
+      const destination = DESTINATIONS.find(entry =>
+        words.includes(entry.name.toLowerCase())
+        || entry.name.toLowerCase().split(/\s+/).some(word => word.length > 4 && words.includes(word)),
+      )
+      if (destination && /\b(door|entrance|enter|inside|visit|open)\b/.test(words)) {
+        setMode('walk')
+        setCityGuideId(destination.id)
+        return { ok: true, message: `Follow the beacon to ${destination.name}, then walk through its doorway.` }
+      }
       // Same handler the E key uses: furniture, shops, venues, NPCs, cruiser.
       interact()
       return { ok: true, message: 'Done — I interacted with what is in reach.' }

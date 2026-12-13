@@ -265,6 +265,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       scene.fog = new THREE.Fog(0x0d0e14, 18, 48)
     }
     const VENUE_CELL_OFFSET = new THREE.Vector3(0, 0, -3000)
+    const cellOffsetX = hostScene ? VENUE_CELL_OFFSET.x : 0
+    const cellOffsetZ = hostScene ? VENUE_CELL_OFFSET.z : 0
     const venueRoot: THREE.Object3D = hostScene ? new THREE.Group() : scene
     if (hostScene) {
       venueRoot.name = 'orvyne-venue-cell'
@@ -919,7 +921,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       introT = Math.min(1, introT + dt / 0.9)
       const introEase = 1 - (1 - introT) ** 3
       const introBack = (1 - introEase) * 1.4
-      camera.position.set(player.x - forward.x * introBack, 1.6 - (1 - introEase) * 0.25, player.z - forward.z * introBack)
+      camera.position.set(player.x + cellOffsetX - forward.x * introBack, 1.6 - (1 - introEase) * 0.25, player.z + cellOffsetZ - forward.z * introBack)
       camera.rotation.order = 'YXZ'
       camera.rotation.y = yaw
       camera.rotation.x = pitch
@@ -1076,7 +1078,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       venueRoot.remove(luna.mesh)
       luna.dispose()
       for (const station of activityStations) {
-        scene.remove(station.group)
+        venueRoot.remove(station.group)
         station.group.traverse(child => {
           const mesh = child as THREE.Mesh
           if (!mesh.isMesh) return

@@ -1,5 +1,4 @@
 /**
-import { loadWorldSettings } from '../hooks/useHUD'
  * Live Three.js viewport for the ORVYNE world editor.
  *
  * It renders the exact `EditorState` document the Studio edits: asset meshes,
@@ -18,6 +17,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
 import { createAssetMesh, buildVenueScene, type VenueBlueprint, type VenueBuild } from '../lib/venues3d'
 import { disposeObject } from '../lib/scene'
+import { loadWorldSettings } from '../hooks/useHUD'
 import { applyGamepadToCamera, gamepadCameraDelta, readGamepad } from '../lib/input'
 import { countersFromInfo, formatStats, PerformanceMonitor, type FrameStats } from '../lib/performance'
 import type { EditorState, ObjectTransform } from '../lib/editor'

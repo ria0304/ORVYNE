@@ -88,3 +88,29 @@ Local checkout only. A parallel session was editing/committing the same shared t
 1. **Pre-stream venue shells and collapse the doorway hand-off** — mount the cell within a streaming radius, show the real exterior from the street, hand control inside the threshold, and fix the hosted named-interaction offset.
 2. **Anchor staff to props and unify Luna surfaces** — counter/till posts from blueprint furniture; one command path for street/venue/LunaPage backed by the tool registry (next: read tools + `get_looks`).
 3. **Carry identity everywhere** — add `modelSpec` + outfit to presence, unify standalone `/wardrobe` + `/jewellery` with the in-world workspaces, and verify one live TryOn fit and one VELARIS mesh worn on the shared avatar when resources are available.
+
+---
+
+## Addendum — continuation pass (same day)
+
+### Implemented
+
+4. **Avatar identity through presence.** `sanitize_avatar` now shares a server-canonicalised parametric spec (proportions/palette/hair; source/limitations stripped; only short https/local GLB refs) plus bounded equipped-outfit pieces (kind/slot/colour/name/bounded URLs; data-URI assets rejected). The photo is never published. Frontend `PresenceAvatar` carries `modelSpec`/`outfit`, normalisation re-validates both, moved updates no longer drop identity changes, Batisse publishes the shared spec + worn pieces, and `ThreeViewer`/`VenueExplorer` render/update remote avatars with them.
+5. **Luna `get_looks` is real.** The stub now returns gateway-saved complete looks (`OutfitSaves` envelope/legacy rows) as bounded identity summaries — no WYA token required, other users' looks never returned — and the wardrobe context slice populates `saved_outfits` from the same store instead of `[]`.
+6. **Hosted-venue named interactions fixed.** Luna's hint targeting compared world-space object positions (cell offset included) against venue-local player coordinates; it now uses the same local-space helper as proximity interaction/audio, so named objects resolve in embedded venues.
+
+### Files changed (addendum)
+
+- `ar-vr/backend/app/presence.py`, `ar-vr/backend/app/luna_context.py`, `ar-vr/backend/app/luna_tools.py`
+- `ar-vr/frontend/src/lib/presence.ts`, `ar-vr/frontend/src/lib/presence.test.ts`, `ar-vr/frontend/src/pages/BatissePage.tsx`, `ar-vr/frontend/src/components/ThreeViewer.tsx`, `ar-vr/frontend/src/components/VenueExplorer.tsx`
+- `ar-vr/tests/test_presence.py`, `ar-vr/tests/test_luna_tools.py`
+
+### Verification (addendum)
+
+- Backend: new presence-sanitisation + `get_looks` tests passed; `test_luna_tools` + `test_luna_context` + `test_complete_looks_isolated` + `test_agents` **42 passed**; `test_presence` **16 passed**.
+- Frontend: `presence`/`avatarModel`/`lunaCommands` suites **39 passed**; `tsc --noEmit` clean.
+- Not performed: two-client browser presence visual check, live downstream generation, hardware gamepad.
+
+### Revised estimates
+
+Avatar identity **79% → 82%** (remote players now draw the same parametric body/outfit; uploaded-GLB data bodies and photoreal reconstruction remain out of presence scope). Luna **84% → 85%** (`get_looks` real; chat still executes no tools). Social/creator **84% → 85%** (presence identity carries into venues). Overall **≈79%**. Still next: venue pre-stream/walk-through, prop-anchored staff + full Luna surface parity, standalone wardrobe/jewellery unification, live TryOn/VELARIS verification.

@@ -63,6 +63,39 @@ describe('normalizePresencePlayer', () => {
     expect(result?.pets[1].species).toBe('cat')
   })
 
+  it('normalizes a shared model spec and worn outfit without trusting raw shapes', () => {
+    const result = normalizePresencePlayer({
+      user_id: 'abc',
+      position: { x: 0, y: 0, z: 0 },
+      avatar: {
+        type: 'human',
+        primary: 0x654321,
+        secondary: 0xa29bfe,
+        model_spec: {
+          schema: 'orvyne.avatar/1',
+          fingerprint: 'server-fp',
+          body: { height_m: 1.9, build: 1.1, shoulder_width: 1, head_scale: 1, leg_length: 1 },
+          palette: { skin: '#8d5524', hair: '#191414', top: '#654321', bottom: '#23283a', accent: '#a29bfe' },
+          hair: { style: 'long', color: '#191414' },
+          outfit: { top: '#654321', bottom: '#23283a' },
+        },
+        outfit: [
+          { kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', image_url: 'https://cdn.example/top.png' },
+          { kind: 'dragon', slot: 'top' },
+          { kind: 'accessory', slot: 'ring', asset_url: 'data:model/gltf-binary;base64,AAA' },
+          { kind: 'shoes', slot: 'wings', image_url: 'javascript:alert(1)' },
+        ],
+      },
+    })
+    expect(result?.avatar.modelSpec?.body.height_m).toBe(1.9)
+    expect(result?.avatar.modelSpec?.fingerprint).toBe('server-fp')
+    expect(result?.avatar.outfit).toEqual([
+      { kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', image_url: 'https://cdn.example/top.png' },
+      { kind: 'accessory', slot: 'ring' },
+      { kind: 'shoes' },
+    ])
+  })
+
   it('rejects payloads without an id or numeric position', () => {
     expect(normalizePresencePlayer({ position: { x: 0, y: 0, z: 0 } })).toBeNull()
     expect(normalizePresencePlayer({ user_id: 'a', position: { x: NaN, y: 0, z: 0 } })).toBeNull()
@@ -101,6 +134,17 @@ describe('reducePresence', () => {
       player: { ...player('b', 12), display_name: 'Bea' },
     })
     expect(afterUpdate.find(p => p.userId === 'b')).toMatchObject({ displayName: 'Bea', position: { x: 12 } })
+
+    // A moved update must not drop the freshly-published identity/outfit.
+    const dressed = player('b', 20)
+    dressed.avatar = {
+      type: 'human',
+      primary: 0x654321,
+      secondary: 0xa29bfe,
+      outfit: [{ kind: 'top', slot: 'top', color: '#654321', name: 'Silk top' }],
+    }
+    const afterDressing = reducePresence(afterUpdate, { type: 'update', player: dressed })
+    expect(afterDressing.find(p => p.userId === 'b')?.avatar.outfit).toEqual(dressed.avatar.outfit)
 
     const afterLeave = reducePresence(afterUpdate, { type: 'leave', user_id: 'a' })
     expect(afterLeave.map(p => p.userId)).toEqual(['b'])

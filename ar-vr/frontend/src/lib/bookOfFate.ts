@@ -43,6 +43,8 @@ export interface BookSignals {
   wears?: number
   /** Total conversations held with neighbourhood inhabitants. */
   npcConversations?: number
+  /** Companions adopted and sharing the life (pets). */
+  pets?: number
 }
 
 export interface BookChapter {
@@ -206,11 +208,17 @@ function progressFor(id: BookChapterId, signals: BookSignals, complete: Record<B
     }
     case 'galleria':
       return { depth: complete.galleria ? 1 : 0, progress: '' }
-    case 'wider-world':
+    case 'wider-world': {
+      const remaining = DESTINATIONS.length - venues
       return {
         depth: clamp01(venues / DESTINATIONS.length),
-        progress: venues > 0 ? `${venues} of ${DESTINATIONS.length} doors opened.` : '',
+        progress: venues > 0
+          ? remaining > 0
+            ? `${venues} of ${DESTINATIONS.length} doors opened — ${remaining} still closed.`
+            : `All ${DESTINATIONS.length} doors opened.`
+          : '',
       }
+    }
     case 'open-road':
       return { depth: complete['open-road'] ? 1 : 0, progress: '' }
     case 'neighbours': {
@@ -219,7 +227,11 @@ function progressFor(id: BookChapterId, signals: BookSignals, complete: Record<B
     }
     case 'chronicle': {
       const depth = complete.chronicle ? Math.max(0.4, clamp01(keepsakes / 3)) : 0
-      return { depth, progress: keepsakes > 0 ? `${keepsakes} keepsake${keepsakes === 1 ? '' : 's'} kept.` : '' }
+      const petCount = nonNegative(signals.pets)
+      const keepsakeLine = keepsakes > 0 ? `${keepsakes} keepsake${keepsakes === 1 ? '' : 's'} kept` : ''
+      const petLine = petCount > 0 ? `${petCount} companion${petCount === 1 ? '' : 's'} at your side` : ''
+      const progress = [keepsakeLine, petLine].filter(Boolean).join(', ')
+      return { depth, progress: progress ? `${progress}.` : '' }
     }
     case 'epilogue': {
       const stages = [journey.home, journey.style, journey.shop, journey.discover, journey.drive, journey.belong]

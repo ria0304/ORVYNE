@@ -1,9 +1,17 @@
+import type { AvatarOutfitPiece } from './avatar'
+import { normalizeAvatarModel, type AvatarModelSpec } from './avatarModel'
+import type { GarmentKind } from './garment'
+
 export type PresenceAvatarType = 'human' | 'elf' | 'cat' | 'dog'
 
 export interface PresenceAvatar {
   type: PresenceAvatarType
   primary: number
   secondary: number
+  /** Public parametric body identity (proportions/palette/hair), server-canonicalised. Never the photo. */
+  modelSpec?: AvatarModelSpec | null
+  /** Equipped garment pieces other players should draw on the remote avatar. */
+  outfit?: AvatarOutfitPiece[]
 }
 
 export interface PresenceCompanion {
@@ -105,15 +113,53 @@ export function safeColor(value: unknown, fallback: number): number {
   return number === null ? fallback : Math.round(clamp(number, 0, 0xffffff))
 }
 
+const OUTFIT_KINDS: readonly GarmentKind[] = ['top', 'outer', 'dress', 'bottom', 'skirt', 'shoes', 'bag', 'accessory']
+const OUTFIT_SLOTS = ['top', 'outer', 'dress', 'bottom', 'shoes', 'bag', 'necklace', 'ring', 'earrings', 'bracelet'] as const
+
+const presenceUrl = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const url = value.trim()
+  if (!url || url.length > 256 || /\s/.test(url)) return undefined
+  return url.startsWith('https://') || (url.startsWith('/') && !url.startsWith('//')) ? url : undefined
+}
+
+export function normalizePresenceOutfit(raw: unknown): AvatarOutfitPiece[] {
+  if (!Array.isArray(raw)) return []
+  const pieces: AvatarOutfitPiece[] = []
+  for (const item of raw) {
+    if (pieces.length >= 10) break
+    if (!item || typeof item !== 'object') continue
+    const record = item as Record<string, unknown>
+    const kind = record.kind as GarmentKind
+    if (!OUTFIT_KINDS.includes(kind)) continue
+    const piece: AvatarOutfitPiece = { kind }
+    if (typeof record.slot === 'string' && (OUTFIT_SLOTS as readonly string[]).includes(record.slot)) piece.slot = record.slot
+    const colour = text(record.color, 24)
+    if (colour) piece.color = colour
+    const name = text(record.name, 48)
+    if (name) piece.name = name
+    const imageUrl = presenceUrl(record.image_url)
+    if (imageUrl) piece.image_url = imageUrl
+    const assetUrl = presenceUrl(record.asset_url)
+    if (assetUrl) piece.asset_url = assetUrl
+    pieces.push(piece)
+  }
+  return pieces
+}
+
 export function normalizePresenceAvatar(raw: unknown): PresenceAvatar {
   const avatar = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const type = AVATAR_TYPES.includes(avatar.type as PresenceAvatarType)
     ? avatar.type as PresenceAvatarType
     : 'human'
+  const modelSpec = normalizeAvatarModel(avatar.modelSpec ?? avatar.model_spec)
+  const outfit = normalizePresenceOutfit(avatar.outfit)
   return {
     type,
     primary: safeColor(avatar.primary, 0x6c5ce7),
     secondary: safeColor(avatar.secondary, 0xa29bfe),
+    ...(modelSpec ? { modelSpec } : {}),
+    ...(outfit.length ? { outfit } : {}),
   }
 }
 
@@ -405,6 +451,9 @@ export function reducePresence(
         },
         yaw: player.yaw,
         room: player.room,
+        avatar: player.avatar,
+        companion: player.companion,
+        pets: player.pets,
       }
       const next = [...players]
       next[index] = merged

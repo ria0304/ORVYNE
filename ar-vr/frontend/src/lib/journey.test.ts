@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyJourneyEvent, emptyJourney, journeyProgress, loadJourney, saveJourney, stageForEvent } from './journey'
+import { applyJourneyEvent, emptyJourney, journeyProgress, loadJourney, mergeServerJourney, saveJourney, stageForEvent } from './journey'
 
 const memory = () => {
   const data = new Map<string, string>()
@@ -32,6 +32,24 @@ describe('journey', () => {
     expect(p.done).toBe(2)
     expect(p.next?.id).toBe('style')
   })
+  it('merges server-authoritative stages without un-earning local ones', () => {
+    const local = applyJourneyEvent(emptyJourney(), { type: 'home-walked' })
+    const merged = mergeServerJourney(local, {
+      stages: [
+        { id: 'home', completed: false },
+        { id: 'shop', completed: true },
+        { id: 'drive', completed: true },
+        { id: 'bogus', completed: true },
+        'junk',
+      ],
+    })
+    expect(merged).toEqual({ ...emptyJourney(), home: true, shop: true, drive: true })
+    // Nothing new from the server: same object back (no spurious renders).
+    expect(mergeServerJourney(local, { stages: [{ id: 'home', completed: true }] })).toBe(local)
+    expect(mergeServerJourney(local, null)).toBe(local)
+    expect(mergeServerJourney(local, {})).toBe(local)
+  })
+
   it('persists per user and ignores corrupt data', () => {
     const store = memory()
     saveJourney('a', applyJourneyEvent(emptyJourney(), { type: 'npc-talked' }), store)

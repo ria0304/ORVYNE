@@ -68,7 +68,7 @@ describe('evaluateBook', () => {
     })
     const wider = book.chapters.find(chapter => chapter.id === 'wider-world')!
     expect(wider.depth).toBeCloseTo(6 / 24)
-    expect(wider.progress).toBe('6 of 24 doors opened.')
+    expect(wider.progress).toBe('6 of 24 doors opened — 18 still closed.')
     const mirror = book.chapters.find(chapter => chapter.id === 'mirror')!
     expect(mirror.progress).toBe('You have worn what you chose ×4.')
     expect(mirror.depth).toBeGreaterThan(0)
@@ -78,6 +78,12 @@ describe('evaluateBook', () => {
     const chronicle = book.chapters.find(chapter => chapter.id === 'chronicle')!
     expect(chronicle.complete).toBe(true)
     expect(chronicle.progress).toBe('2 keepsakes kept.')
+    // Companions adopted are part of what the chronicle chapter keeps.
+    const withPets = evaluateBook({ ...fresh, keepsakes: 2, pets: 1 })
+    expect(withPets.chapters.find(chapter => chapter.id === 'chronicle')?.progress)
+      .toBe('2 keepsakes kept, 1 companion at your side.')
+    const allDoors = evaluateBook({ ...fresh, venuesVisited: 24 })
+    expect(allDoors.chapters.find(chapter => chapter.id === 'wider-world')?.progress).toBe('All 24 doors opened.')
     // No deeds yet: no fabricated progress lines.
     const freshBook = evaluateBook(fresh)
     expect(freshBook.chapters.every(chapter => chapter.progress === '')).toBe(true)

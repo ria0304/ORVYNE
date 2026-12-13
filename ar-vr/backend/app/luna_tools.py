@@ -277,15 +277,24 @@ async def _tool_get_memory(user_id: str, db, args: dict[str, Any], wya_token: Op
 
 
 async def _tool_get_looks(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
-    from .services.wya_service import get_wya_service
-    if not wya_token:
-        return ToolResult(ok=False, tool="get_looks", error="WYA session not linked")
+    """Return the user's saved complete looks from the gateway look store.
+
+    These are the same ``OutfitSaves`` rows behind ``GET /api/integrate/looks``
+    (clothing + optional jewellery), so the tool works without a linked WYA
+    session and never invents looks the user did not save.
+    """
+    from .luna_context import saved_look_summaries
     try:
-        service = get_wya_service()
-        # WYA saved outfits live at GET /api/outfit/ (token-scoped)
-        # The WYAService has no dedicated method; call through the gateway's
-        # existing pattern is not available, so we report unavailable honestly.
-        return ToolResult(ok=False, tool="get_looks", error="Saved outfits require a linked WYA outfit service")
+        limit = int(args.get("limit", 10))
+    except (TypeError, ValueError):
+        limit = 10
+    try:
+        looks = saved_look_summaries(db, user_id, limit)
+        return ToolResult(
+            ok=True,
+            tool="get_looks",
+            data={"looks": looks, "total": len(looks), "source": "gateway-saved-looks"},
+        )
     except Exception as exc:  # pragma: no cover - defensive
         return ToolResult(ok=False, tool="get_looks", error=str(exc)[:160])
 
@@ -689,7 +698,7 @@ _read_only_tools = [
         "get_looks",
         ToolSpec(
             name="get_looks",
-            description="Retrieve the user's saved complete looks (requires linked WYA outfit service).",
+            description="Retrieve the user's saved complete looks from the gateway look store.",
             input_schema={"type": "object", "properties": {}, "additionalProperties": False},
             permission=ToolPermission.READ_ONLY,
             category="wardrobe",

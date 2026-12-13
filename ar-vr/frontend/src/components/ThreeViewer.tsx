@@ -566,14 +566,15 @@ export function ThreeViewer(props: ThreeViewerProps) {
       for (const player of incoming) {
         if (seen.has(player.userId)) continue
         seen.add(player.userId)
-        const key = `${player.avatar.type}:${player.avatar.primary}:${player.avatar.secondary}`
+        const key = `${player.avatar.type}:${player.avatar.primary}:${player.avatar.secondary}:${player.avatar.modelSpec?.fingerprint ?? ''}:${JSON.stringify(player.avatar.outfit ?? [])}`
         let entry = remoteAvatars.get(player.userId)
         if (!entry) {
           const remote = createAvatar({
             type: player.avatar.type,
             primary: player.avatar.primary,
             secondary: player.avatar.secondary,
-          })
+            modelSpec: player.avatar.modelSpec ?? null,
+          }, player.avatar.outfit ?? [])
           remote.mesh.name = `remote-avatar-${player.userId}`
           remote.mesh.position.set(player.position.x, player.position.y, player.position.z)
           remote.mesh.rotation.y = player.yaw
@@ -590,7 +591,8 @@ export function ThreeViewer(props: ThreeViewerProps) {
             type: player.avatar.type,
             primary: player.avatar.primary,
             secondary: player.avatar.secondary,
-          })
+            modelSpec: player.avatar.modelSpec ?? null,
+          }, player.avatar.outfit ?? [])
           entry.key = key
         }
         // Remote Luna and pets are server-sanitised state. Rebuild only when

@@ -454,6 +454,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const remoteAvatars = new Map<string, {
       avatar: ReturnType<typeof createAvatar>
       target: THREE.Vector3
+      appearanceKey: string
       companionKey: string
       companion: { mesh: THREE.Object3D; dispose(): void } | null
       petKey: string
@@ -747,7 +748,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       for (const handle of venue.interactives) {
         const haystack = `${handle.label} ${handle.key} ${handle.kind}`.toLowerCase()
         if (!words.some(word => haystack.includes(word))) continue
-        const position = handle.object.getWorldPosition(new THREE.Vector3())
+        const position = handlePosition(handle)
         const distance = Math.hypot(position.x - player.x, position.z - player.z)
         if (distance < bestDistance) { bestDistance = distance; best = handle }
       }
@@ -1000,25 +1001,36 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       const seenRemote = new Set<string>()
       for (const visitor of remote) {
         seenRemote.add(visitor.userId)
+        const appearanceKey = `${visitor.avatar.type}:${visitor.avatar.primary}:${visitor.avatar.secondary}:${visitor.avatar.modelSpec?.fingerprint ?? ''}:${JSON.stringify(visitor.avatar.outfit ?? [])}`
         let entry = remoteAvatars.get(visitor.userId)
         if (!entry) {
           const avatar = createAvatar({
             type: visitor.avatar.type,
             primary: visitor.avatar.primary,
             secondary: visitor.avatar.secondary,
-          })
+            modelSpec: visitor.avatar.modelSpec ?? null,
+          }, visitor.avatar.outfit ?? [])
           avatar.mesh.name = `venue-visitor-${visitor.userId}`
           avatar.mesh.position.set(visitor.position.x, 0, visitor.position.z)
           venueRoot.add(avatar.mesh)
           entry = {
             avatar,
             target: new THREE.Vector3(),
+            appearanceKey,
             companionKey: '',
             companion: null,
             petKey: '',
             pets: [],
           }
           remoteAvatars.set(visitor.userId, entry)
+        } else if (entry.appearanceKey !== appearanceKey) {
+          entry.avatar.setAppearance({
+            type: visitor.avatar.type,
+            primary: visitor.avatar.primary,
+            secondary: visitor.avatar.secondary,
+            modelSpec: visitor.avatar.modelSpec ?? null,
+          }, visitor.avatar.outfit ?? [])
+          entry.appearanceKey = appearanceKey
         }
         // Remote Luna and pets are server-sanitised identity-only state. They
         // ride along with the visitor's avatar and are rebuilt only when their

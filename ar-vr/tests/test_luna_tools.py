@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import sqlalchemy
 from sqlalchemy.orm import sessionmaker
 from unittest.mock import patch
@@ -172,6 +174,51 @@ def test_missing_required_input_rejected(monkeypatch, tmp_path):
         res = asyncio.run(execute_tool("get_npc", "tools-user", db, {}, wya_token=None))
         assert res.ok is False
         assert "Missing required input" in (res.error or "")
+    finally:
+        db.close()
+
+
+def test_get_looks_returns_gateway_saved_looks_without_wya_token(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        db.add(database.OutfitSaves(
+            user_id="tools-user",
+            outfit_name="Gallery evening",
+            garment_type="outfit",
+            items_json=json.dumps({
+                "version": 1,
+                "look_id": "gallery-evening",
+                "items": [
+                    {"kind": "wya_garment", "item_id": "silk-top", "name": "Silk top", "category": "top", "color": "#654321", "url": "https://example.invalid/top.png"},
+                    {"kind": "velaris_design", "name": "Gold band", "jewelry_type": "ring", "gemstone": "diamond", "metal": "gold"},
+                ],
+            }),
+            rating=5,
+        ))
+        db.add(database.OutfitSaves(
+            user_id="other-user",
+            outfit_name="Not yours",
+            garment_type="outfit",
+            items_json=json.dumps({"version": 1, "look_id": "not-yours", "items": []}),
+        ))
+        db.commit()
+
+        res = asyncio.run(execute_tool("get_looks", "tools-user", db, {}, wya_token=None))
+        assert res.ok is True
+        assert res.data["source"] == "gateway-saved-looks"
+        assert res.data["total"] == 1
+        look = res.data["looks"][0]
+        assert look["look_id"] == "gallery-evening"
+        assert look["name"] == "Gallery evening"
+        assert look["rating"] == 5
+        assert look["items"][0]["name"] == "Silk top"
+        assert look["items"][1]["gemstone"] == "diamond"
+        # Bounded summaries only: raw item URLs/metadata are not relayed.
+        assert "url" not in look["items"][0]
+
+        empty = asyncio.run(execute_tool("get_looks", "no-looks-user", db, {}, wya_token=None))
+        assert empty.ok is True and empty.data["looks"] == []
     finally:
         db.close()
 

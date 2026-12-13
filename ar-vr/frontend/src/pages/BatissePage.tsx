@@ -70,7 +70,7 @@ import {
 } from '../lib/memories'
 import { normalizeAgentBrief, normalizeAgents, type AgentBrief, type AgentSummary } from '../lib/agents'
 import { useAuth } from '../lib/auth'
-import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
+import { applyJourneyEvent, emptyJourney, loadJourney, mergeServerJourney, saveJourney, type JourneyEvent } from '../lib/journey'
 import { loadWearLog, mergeWearLogs, normalizeWearLog, recordWear, saveWearLog, wearSyncDelta, type WearLog } from '../lib/wearTracking'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
@@ -872,6 +872,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const journeyUserId = journeyUser?.id ?? ''
   const [journey, setJourney] = useState(emptyJourney)
   useEffect(() => { setJourney(loadJourney(journeyUserId)) }, [journeyUserId])
+  // The gateway keeps the authoritative journey (fed by world-runtime events
+  // on any device); merge its earned stages into the local record so the
+  // journey tracker and the Book of Fate reflect the whole life, not just
+  // this browser's. Union only — both sides are deed-written.
+  useEffect(() => {
+    if (!journeyUserId) return
+    let active = true
+    api('/api/world/journey')
+      .then(payload => {
+        if (!active) return
+        setJourney(prev => {
+          const merged = mergeServerJourney(prev, payload)
+          if (merged !== prev) saveJourney(journeyUserId, merged)
+          return merged
+        })
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [journeyUserId])
   // Wear history for garments equipped on the avatar in ORVYNE. The gateway
   // log (`/api/identity/wear`) is durable across devices; the local copy is
   // an offline cache. On load they merge (max count, latest worn), and any
@@ -964,7 +983,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     type: avatarProps.type,
     primary: avatarProps.primary,
     secondary: avatarProps.secondary,
-  }), [avatarProps.type, avatarProps.primary, avatarProps.secondary])
+    modelSpec: avatarProps.modelSpec ?? null,
+    outfit: avatarOutfitPieces(avatarOutfit),
+  }), [avatarProps.type, avatarProps.primary, avatarProps.secondary, avatarProps.modelSpec, avatarOutfit])
   const captureViewerRef = useRef<(() => string | null) | null>(null)
   const modelRef = useRef<THREE.Object3D | null>(null)
   const furnitureRef = useRef<FurnitureItem[]>([])
@@ -3707,6 +3728,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     venuesVisited: visitedVenueIds.length,
     keepsake: memories.length > 0 || (savedLooks?.length ?? 0) > 0,
     keepsakes: memories.length + (savedLooks?.length ?? 0),
+    pets: pets.length,
     wears: Object.values(wearLog).reduce((sum, record) => sum + record.count, 0),
     npcConversations: npcList.reduce((sum, npc) => sum + (npc.interaction_count ?? 0), 0),
   }

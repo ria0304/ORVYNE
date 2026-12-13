@@ -82,6 +82,32 @@ export function loadJourney(userId: string, storage: Pick<Storage, 'getItem'> | 
   return base
 }
 
+/**
+ * Merge the server-authoritative journey (`GET /api/world/journey`, fed by
+ * world-runtime events on any device) into this device's local record.
+ * Union only: a stage either source has earned stays earned — both sides
+ * are written exclusively by real deeds, so neither can inflate the other.
+ * Returns the same object when the server adds nothing.
+ */
+export function mergeServerJourney(state: JourneyState, payload: unknown): JourneyState {
+  if (!payload || typeof payload !== 'object') return state
+  const stages = (payload as { stages?: unknown }).stages
+  if (!Array.isArray(stages)) return state
+  const known = new Set(JOURNEY_STAGES.map(stage => stage.id))
+  let next: JourneyState | null = null
+  for (const entry of stages) {
+    if (!entry || typeof entry !== 'object') continue
+    const record = entry as { id?: unknown; completed?: unknown }
+    if (typeof record.id !== 'string' || !known.has(record.id as JourneyStageId)) continue
+    const id = record.id as JourneyStageId
+    if (record.completed === true && !state[id]) {
+      next ??= { ...state }
+      next[id] = true
+    }
+  }
+  return next ?? state
+}
+
 export function saveJourney(userId: string, state: JourneyState, storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
   if (!storage || !userId) return
   try { storage.setItem(storageKey(userId), JSON.stringify(state)) } catch { /* quota or privacy mode: progress stays in memory */ }

@@ -78,19 +78,110 @@ def _clean_text(value: Any, limit: int) -> str:
     return value.strip()[:limit]
 
 
+_OUTFIT_KINDS = frozenset({"top", "outer", "dress", "bottom", "skirt", "shoes", "bag", "accessory"})
+_OUTFIT_SLOTS = frozenset({
+    "top", "outer", "dress", "bottom", "shoes", "bag",
+    "necklace", "ring", "earrings", "bracelet",
+})
+MAX_OUTFIT_PIECES_SHARED = 10
+MAX_PRESENCE_URL_CHARS = 256
+
+
+def _presence_url(value: Any) -> Optional[str]:
+    if not isinstance(value, str):
+        return None
+    url = value.strip()
+    if not url or len(url) > MAX_PRESENCE_URL_CHARS or any(ch.isspace() for ch in url):
+        return None
+    if url.startswith("https://") or (url.startswith("/") and not url.startswith("//")):
+        return url
+    return None
+
+
+def _sanitize_presence_model_spec(raw_spec: Any) -> Optional[Dict[str, Any]]:
+    """Share the parametric body (proportions/palette/hair), never the photo.
+
+    The spec is re-canonicalised server-side so ranges/colours are bounded,
+    provenance/source/limitations are stripped to keep frames small, and a
+    client cannot inject an oversized data-URI GLB into presence traffic.
+    A short https/local GLB reference is preserved when present.
+    """
+    if not isinstance(raw_spec, dict):
+        return None
+    try:
+        from .avatar_generation import canonical_manual_spec, validate_glb_url
+        spec = canonical_manual_spec(raw_spec, None, "")
+    except Exception:
+        return None
+    if spec is None:
+        return None
+    for key in ("limitations", "source", "fallback_reason"):
+        spec.pop(key, None)
+    raw_glb = raw_spec.get("glb_url")
+    if isinstance(raw_glb, str) and len(raw_glb) <= 512 and not raw_glb.lower().startswith("data:"):
+        try:
+            spec["glb_url"] = validate_glb_url(raw_glb)
+        except ValueError:
+            pass
+    return spec
+
+
+def _sanitize_presence_outfit(raw: Any) -> List[Dict[str, Any]]:
+    """Share equipped garment kinds/slots/colours only, with bounded URLs."""
+    if not isinstance(raw, (list, tuple)):
+        return []
+    pieces: List[Dict[str, Any]] = []
+    for item in raw[:MAX_OUTFIT_PIECES_SHARED]:
+        if not isinstance(item, dict):
+            continue
+        kind = item.get("kind")
+        if kind not in _OUTFIT_KINDS:
+            continue
+        piece: Dict[str, Any] = {"kind": kind}
+        slot = item.get("slot")
+        if slot in _OUTFIT_SLOTS:
+            piece["slot"] = slot
+        colour = _clean_text(item.get("color"), 24)
+        if colour:
+            piece["color"] = colour.lower() if _HEX_COLOR.match(colour) else colour
+        name = _clean_text(item.get("name"), 48)
+        if name:
+            piece["name"] = name
+        image_url = _presence_url(item.get("image_url"))
+        if image_url:
+            piece["image_url"] = image_url
+        asset_url = _presence_url(item.get("asset_url"))
+        if asset_url:
+            piece["asset_url"] = asset_url
+        pieces.append(piece)
+    return pieces
+
+
 def sanitize_avatar(raw: Any) -> Dict[str, Any]:
-    """Only the palette and body type are shared; nothing biometric is exposed."""
+    """Share palette/body type plus the public parametric spec and worn outfit.
+
+    Nothing biometric is exposed: the full-body photograph is never part of a
+    presence payload, the model spec is re-canonicalised and stripped of
+    source measurements, and outfit URLs are bounded https/local references.
+    """
     avatar = raw if isinstance(raw, dict) else {}
     avatar_type = avatar.get("type")
     if avatar_type not in AVATAR_TYPES:
         avatar_type = "human"
     primary = _finite(avatar.get("primary"))
     secondary = _finite(avatar.get("secondary"))
-    return {
+    result: Dict[str, Any] = {
         "type": avatar_type,
         "primary": int(_clamp(primary, 0, 0xFFFFFF)) if primary is not None else 0x6C5CE7,
         "secondary": int(_clamp(secondary, 0, 0xFFFFFF)) if secondary is not None else 0xA29BFE,
     }
+    spec = _sanitize_presence_model_spec(avatar.get("modelSpec") or avatar.get("model_spec"))
+    if spec is not None:
+        result["model_spec"] = spec
+    outfit = _sanitize_presence_outfit(avatar.get("outfit"))
+    if outfit:
+        result["outfit"] = outfit
+    return result
 
 
 def sanitize_companion(raw: Any) -> Optional[Dict[str, Any]]:

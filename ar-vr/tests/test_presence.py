@@ -50,6 +50,46 @@ def _close(ws) -> None:
     ws.close()
 
 
+def test_sanitize_avatar_shares_canonical_spec_and_outfit_safely():
+    sanitized = presence.sanitize_avatar({
+        "type": "elf",
+        "primary": 0x112233,
+        "secondary": 0x445566,
+        "full_body_image": "data:image/png;base64,SECRET",
+        "modelSpec": {
+            "schema": "orvyne.avatar/1",
+            "method": "manual-parametric-v1",
+            "model_format": "parametric-v1",
+            "fingerprint": "client-supplied",
+            "glb_url": "https://cdn.example/me.glb",
+            "body": {"height_m": 3.5, "build": 1.1, "shoulder_width": 1.0, "head_scale": 1.0, "leg_length": 1.0},
+            "palette": {"skin": "not-a-colour", "hair": "#191414", "top": "#654321", "bottom": "#23283a", "accent": "#a29bfe"},
+            "hair": {"style": "long", "color": "#191414"},
+            "outfit": {"top": "#654321", "bottom": "#23283a"},
+            "source": {"width": 140, "height": 320},
+            "limitations": ["must not be shared in presence frames"],
+        },
+        "outfit": [
+            {"kind": "top", "slot": "top", "color": "#654321", "name": "Silk shirt", "asset_url": "data:model/gltf-binary;base64,AAA"},
+            {"kind": "dragon", "slot": "top"},
+            {"kind": "accessory", "slot": "ring", "color": "gold", "name": "Band", "image_url": "https://cdn.example/ring.png"},
+        ],
+    })
+
+    spec = sanitized["model_spec"]
+    assert spec["body"]["height_m"] == 2.1
+    assert spec["palette"]["skin"].startswith("#")
+    assert spec["fingerprint"] != "client-supplied" and len(spec["fingerprint"]) == 24
+    assert spec["glb_url"] == "https://cdn.example/me.glb"
+    assert "source" not in spec and "limitations" not in spec
+    assert sanitized["outfit"] == [
+        {"kind": "top", "slot": "top", "color": "#654321", "name": "Silk shirt"},
+        {"kind": "accessory", "slot": "ring", "color": "gold", "name": "Band", "image_url": "https://cdn.example/ring.png"},
+    ]
+    assert "SECRET" not in json.dumps(sanitized)
+    assert "data:model" not in json.dumps(sanitized)
+
+
 def test_two_users_share_position_without_private_data(client):
     token_a = _register(client, "Alice Presence")
     token_b = _register(client, "Bob Presence")

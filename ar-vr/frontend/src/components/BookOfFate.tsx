@@ -109,6 +109,15 @@ export function BookOfFate({ open, onClose, signals, onAction }: {
                   <span>
                     <strong style={{ fontWeight: chapter.id === selected.id ? 700 : 500 }}>{chapter.title}</strong>
                     <span style={{ display: 'block', fontSize: '0.78rem', fontStyle: 'italic', opacity: 0.8 }}>{chapter.subtitle}</span>
+                    {chapter.progress && (
+                      <span style={{ display: 'block', fontSize: '0.72rem', color: '#8a6d3b' }}>{chapter.progress}</span>
+                    )}
+                    <span
+                      aria-hidden="true"
+                      style={{ display: 'block', height: 3, borderRadius: 2, background: 'rgba(120,90,40,0.22)', marginTop: 4, overflow: 'hidden' }}
+                    >
+                      <span style={{ display: 'block', height: '100%', width: `${Math.round(chapter.depth * 100)}%`, background: '#a8834a' }} />
+                    </span>
                   </span>
                   <span style={{ marginLeft: 'auto', fontSize: '0.75rem', opacity: 0.75 }}>{index + 1}</span>
                 </button>

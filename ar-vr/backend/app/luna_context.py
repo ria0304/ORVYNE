@@ -9,6 +9,7 @@ and never fabricate unavailable information.
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -119,6 +120,71 @@ def _slice_unavailable(error: str, source: ContextSource) -> ContextSlice:
 
 def _slice_stale(value: Any, source: ContextSource, error: Optional[str] = None) -> ContextSlice:
     return ContextSlice(value, RetrievalStatus.STALE, source, error=error)
+
+
+def saved_look_summaries(db: Session, user_id: str, limit: int = 12) -> list[Dict[str, Any]]:
+    """Bounded summaries of the user's gateway-saved complete looks.
+
+    Reads the same ``OutfitSaves`` rows behind ``GET /api/integrate/looks``
+    (envelope or legacy item lists) and projects each item to identity fields
+    only — no image/audit metadata — so Luna can reference real saved looks
+    without a linked WYA outfit service.
+    """
+    try:
+        capped = max(1, min(int(limit), 25))
+    except (TypeError, ValueError):
+        capped = 12
+    rows = (
+        db.query(database.OutfitSaves)
+        .filter_by(user_id=user_id)
+        .order_by(database.OutfitSaves.created_at.desc(), database.OutfitSaves.id.desc())
+        .limit(capped)
+        .all()
+    )
+    looks: list[Dict[str, Any]] = []
+    for row in rows:
+        raw_items: Any = []
+        look_id = f"legacy-{row.id}"
+        version = 1
+        try:
+            parsed = json.loads(row.items_json) if isinstance(row.items_json, str) else row.items_json
+        except Exception:
+            parsed = None
+        if isinstance(parsed, dict):
+            look_id = str(parsed.get("look_id") or look_id)[:255]
+            try:
+                version = int(parsed.get("version") or 1)
+            except (TypeError, ValueError):
+                version = 1
+            if isinstance(parsed.get("items"), list):
+                raw_items = parsed["items"]
+        elif isinstance(parsed, list):
+            raw_items = parsed
+        items: list[Dict[str, Any]] = []
+        for entry in raw_items[:20]:
+            if not isinstance(entry, dict):
+                continue
+            summary: Dict[str, Any] = {"kind": str(entry.get("kind") or "other")[:64]}
+            for field_name, cap in (
+                ("item_id", 255), ("name", 255), ("category", 100), ("color", 100),
+                ("slot", 32), ("source", 32), ("jewelry_type", 100), ("gemstone", 100),
+                ("metal", 100), ("design_id", 255),
+            ):
+                value = entry.get(field_name)
+                if isinstance(value, str) and value.strip():
+                    summary[field_name] = value.strip()[:cap]
+            items.append(summary)
+        created = row.created_at.isoformat() if hasattr(row.created_at, "isoformat") and row.created_at else ""
+        looks.append({
+            "look_id": look_id,
+            "name": str(row.outfit_name or "")[:255],
+            "garment_type": str(row.garment_type or "outfit")[:100],
+            "rating": row.rating,
+            "created_at": created,
+            "version": version,
+            "items": items,
+        })
+    return looks
 
 
 class LunaContextEngine:
@@ -318,7 +384,7 @@ class LunaContextEngine:
                 preferences = {}
             value = {
                 "garments": garments,
-                "saved_outfits": [],
+                "saved_outfits": saved_look_summaries(self.db, self.user_id, 12),
                 "style_preferences": preferences if isinstance(preferences, dict) else {},
             }
             return _slice_available(value, ContextSource.WYA) if garments or preferences else _slice_available(value, ContextSource.WYA)

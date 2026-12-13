@@ -898,6 +898,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // The venue interior renders into the city's WebGL context instead of
   // opening a second GPU context for the same world.
   const [worldRenderer, setWorldRenderer] = useState<THREE.WebGLRenderer | null>(null)
+  const [worldScene, setWorldScene] = useState<THREE.Scene | null>(null)
   const presenceAvatar = useMemo(() => ({
     type: avatarProps.type,
     primary: avatarProps.primary,
@@ -3864,7 +3865,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             })}
             resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
-            onRendererReady={setWorldRenderer}
+            onRendererReady={(renderer, scene) => { setWorldRenderer(renderer); setWorldScene(scene) }}
             avatar={avatarProps}
             remotePlayers={remotePlayers}
             avatarOutfit={viewerOutfit}

@@ -391,7 +391,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       avatar.mesh.position.copy(route[0])
       avatar.mesh.name = `venue-npc-${index}`
       venueRoot.add(avatar.mesh)
-      return { avatar, route, target: 1, speed: seed.speed, pause: 0, name: seed.name, lines: seed.lines, lineIndex: 0 }
+      return {
+        avatar, route, target: 1, speed: seed.speed, pause: 0, name: seed.name, lines: seed.lines, lineIndex: 0,
+        waveArm: avatar.mesh.getObjectByName('avatar-arm-right') as THREE.Group | undefined,
+      }
     })
 
     // Other visitors in the same venue, reconciled from the presence socket.

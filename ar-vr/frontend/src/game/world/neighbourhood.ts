@@ -14,6 +14,8 @@ import type { WallCollider } from '../../lib/collision'
 export interface NeighbourhoodResult {
   /** Shared window material; raise emissiveIntensity at night. */
   litWindowMaterial: THREE.MeshStandardMaterial
+  /** Bench spots the player can sit on (shape mirrors scene.SeatSpot). */
+  seats: { id: string; label: string; x: number; z: number; yaw: number; surfaceY: number }[]
 }
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
@@ -121,6 +123,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   const trunk = mat(0x4a3428, 0.95)
   const leaf = mat(0x3e6b55, 0.95)
   for (const [x, z] of [[-7.7, 3.2], [7.7, -7], [-7.7, -17], [7.7, -27], [-7.7, -27]] as const) {
+    colliders.push({ ax: x - 0.3, az: z, bx: x + 0.3, bz: z, r: 0.16 })
     scene.add(box(0.34, 2.4, 0.34, trunk, x, 1.2, z))
     const crown = new THREE.Mesh(new THREE.SphereGeometry(1.25, 14, 10), leaf)
     crown.position.set(x, 3.15, z)
@@ -131,13 +134,16 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   // Theo's planters at the north Lane.
   for (let i = 0; i < 3; i++) {
     const z = -16.4 - i * 1.6
+    colliders.push({ ax: -7.25, az: z, bx: -6.55, bz: z, r: 0.16 })
     scene.add(box(0.7, 0.55, 1.2, mat(0x5a4133, 0.95), -6.9, 0.28, z))
     const bush = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 9), leaf)
     bush.position.set(-6.9, 0.85, z)
     bush.castShadow = true
     scene.add(bush)
   }
-  // Benches facing the Lane.
+  // Benches facing the Lane — solid, and sittable.
+  colliders.push({ ax: 7.5, az: -16.9, bx: 7.5, bz: -15.1, r: 0.16 })
+  colliders.push({ ax: -7.5, az: -6.9, bx: -7.5, bz: -5.1, r: 0.16 })
   for (const [x, z] of [[7.8, -16], [-7.8, -6]] as const) {
     scene.add(box(0.55, 0.12, 1.9, mat(0x6b4a33, 0.85), x, 0.48, z))
     scene.add(box(0.12, 0.7, 1.9, mat(0x6b4a33, 0.85), x + (x > 0 ? 0.28 : -0.28), 0.85, z))
@@ -145,5 +151,11 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
     scene.add(box(0.45, 0.45, 0.16, mat(0x2b2e37, 0.7, 0.3), x, 0.22, z + 0.8))
   }
 
-  return { litWindowMaterial }
+  return {
+    litWindowMaterial,
+    seats: [
+      { id: 'bench-east', label: 'Lane bench', x: 7.8, z: -16, yaw: Math.PI / 2, surfaceY: 0.5 },
+      { id: 'bench-west', label: 'Lane bench', x: -7.8, z: -6, yaw: -Math.PI / 2, surfaceY: 0.5 },
+    ],
+  }
 }

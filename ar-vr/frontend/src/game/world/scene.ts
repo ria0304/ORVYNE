@@ -4,11 +4,23 @@ import type { WallCollider } from '../../lib/collision'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
 
+export interface SeatSpot {
+  id: string
+  label: string
+  x: number
+  z: number
+  /** Player yaw while seated (forward = (-sin yaw, -cos yaw)). */
+  yaw: number
+  /** Seat surface height; the avatar mesh rests at surfaceY - 0.38. */
+  surfaceY: number
+}
+
 export interface WorldLayout {
   colliders: WallCollider[]
   mirror: THREE.Vector3
   studio: THREE.Vector3
   spawn: THREE.Vector3
+  seats: SeatSpot[]
   /** Shared window material; WorldCanvas raises its glow at night. */
   litWindowMaterial: THREE.MeshStandardMaterial
 }
@@ -247,18 +259,18 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   rug.rotation.x = -Math.PI / 2
   rug.position.set(1.1, 0.05, 9.2)
   scene.add(rug)
-  scene.add(box(3.2, 0.55, 1.2, 0xa67a5a, 1.2, 0.45, 11.8))
-  scene.add(box(3.2, 0.7, 0.28, 0x8f6448, 1.2, 0.9, 12.25))
+  scene.add(box(3.2, 0.55, 1.2, 0xa67a5a, 1.2, 0.45, 11.0))
+  scene.add(box(3.2, 0.7, 0.28, 0x8f6448, 1.2, 0.9, 11.72))
   scene.add(box(1.7, 0.34, 0.85, 0xc59b72, 1.05, 0.4, 8.9, 0.65))
   scene.add(box(0.3, 1.35, 2.3, 0x0d1016, 4.82, 1.75, 8, 0.25, 0.4))
   scene.add(box(0.45, 0.5, 2.5, 0x3a2d25, 4.68, 0.25, 8, 0.8))
   scene.add(box(0.9, 0.5, 0.95, 0x7d5a76, 3.6, 0.42, 10.4, 0.9))
   scene.add(box(0.24, 0.95, 0.95, 0x6e4e66, 4.06, 0.78, 10.4, 0.9))
-  scene.add(box(1.7, 2.3, 0.38, 0x3a2d25, 0, 1.15, 12.3, 0.85))
+  scene.add(box(1.7, 2.3, 0.38, 0x3a2d25, 0, 1.15, 11.68, 0.85))
   const bookColors = [0x8d3f3a, 0xc9a24a, 0x3f6b56, 0x4a6b8a, 0xe9dcc6, 0x6e2b35]
   for (let shelf = 0; shelf < 3; shelf++) {
     for (let book = 0; book < 5; book++) {
-      scene.add(box(0.16, 0.42, 0.26, bookColors[(shelf * 5 + book) % bookColors.length], -0.56 + book * 0.28, 0.55 + shelf * 0.65, 12.08, 0.9))
+      scene.add(box(0.16, 0.42, 0.26, bookColors[(shelf * 5 + book) % bookColors.length], -0.56 + book * 0.28, 0.55 + shelf * 0.65, 11.44, 0.9))
     }
   }
   scene.add(box(0.5, 0.9, 0.5, 0x3f6b56, -4.3, 0.45, 3.0))
@@ -303,35 +315,34 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.52, 0.07, 0.72, 0x8a939e, 4.48, 1.05, 13.7, 0.35, 0.6))
   scene.add(box(0.12, 0.3, 0.12, 0x8a939e, 4.72, 1.2, 13.7, 0.35, 0.6))
   scene.add(box(1.05, 2.15, 0.9, 0xb9bec7, 2.0, 1.08, 15.45, 0.35, 0.5))
-  scene.add(box(1.9, 0.09, 1.15, 0xc59b72, 2.2, 0.79, 13.7, 0.65))
-  for (const [lx, lz] of [[1.4, 13.3], [3.0, 13.3], [1.4, 14.1], [3.0, 14.1]] as const) {
+  scene.add(box(1.9, 0.09, 1.15, 0xc59b72, 2.2, 0.79, 13.4, 0.65))
+  for (const [lx, lz] of [[1.4, 13.0], [3.0, 13.0], [1.4, 13.8], [3.0, 13.8]] as const) {
     scene.add(box(0.09, 0.75, 0.09, 0x3a2d25, lx, 0.38, lz, 0.8))
   }
-  for (const cz of [13.05, 14.35]) {
+  for (const cz of [12.5, 14.3]) {
     scene.add(box(0.52, 0.07, 0.5, 0x8f6448, 2.2, 0.47, cz, 0.8))
     scene.add(box(0.52, 0.55, 0.07, 0x8f6448, 2.2, 0.78, cz + (cz < 13.7 ? -0.24 : 0.24), 0.8))
   }
   const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 10), mat(0xd8b15a, 0.6))
   bowl.scale.y = 0.45
-  bowl.position.set(2.2, 0.92, 13.7)
+  bowl.position.set(2.2, 0.92, 13.4)
   scene.add(bowl)
-  for (const pendantZ of [13.35, 14.05]) {
+  for (const pendantZ of [13.1, 13.7]) {
     const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffc98a, emissiveIntensity: 1.8, roughness: 0.4 }))
     bulb.position.set(2.2, 2.55, pendantZ)
     scene.add(bulb)
     scene.add(box(0.04, 1.9, 0.04, 0x2b2a31, 2.2, 3.55, pendantZ, 0.6, 0.3))
   }
-  scene.add(new THREE.PointLight(0xffd9a0, 6, 9, 2).translateX(2.2).translateY(2.5).translateZ(13.7))
+  scene.add(new THREE.PointLight(0xffd9a0, 6, 9, 2).translateX(2.2).translateY(2.5).translateZ(13.4))
 
   // Bathroom (far back east): tub, vanity + mirror, toilet, towel.
-  const porcelain = mat(0xe8e2d8, 0.5)
-  scene.add(box(0.95, 0.62, 2.3, porcelain, 4.42, 0.31, 18.1))
-  scene.add(box(0.62, 0.12, 1.9, mat(0x7fb4c9, 0.25), 4.42, 0.6, 18.1, 0.3))
+  scene.add(box(0.95, 0.62, 2.3, 0xe8e2d8, 4.42, 0.31, 18.1, 0.5))
+  scene.add(box(0.62, 0.12, 1.9, 0x7fb4c9, 4.42, 0.6, 18.1, 0.25))
   scene.add(box(1.5, 0.9, 0.62, 0x54423a, 1.55, 0.45, 19.6, 0.7))
   scene.add(box(0.7, 0.1, 0.42, 0xe8e2d8, 1.55, 0.94, 19.55, 0.4))
-  scene.add(box(1.25, 1.4, 0.07, mat(0xbcd2de, 0.15, 0.4), 1.55, 1.95, 19.82, 0.15, 0.4))
-  scene.add(box(0.56, 0.72, 0.22, porcelain, 3.15, 0.82, 19.78))
-  scene.add(box(0.56, 0.42, 0.62, porcelain, 3.15, 0.21, 19.42))
+  scene.add(box(1.25, 1.4, 0.07, 0xbcd2de, 1.55, 1.95, 19.82, 0.15, 0.4))
+  scene.add(box(0.56, 0.72, 0.22, 0xe8e2d8, 3.15, 0.82, 19.78, 0.5))
+  scene.add(box(0.56, 0.42, 0.62, 0xe8e2d8, 3.15, 0.21, 19.42, 0.5))
   scene.add(box(0.08, 0.85, 0.55, mat(0xc68b59, 0.95), 0.62, 1.5, 17.6, 1))
   const bathRug = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), mat(0x7fb4a8, 1))
   bathRug.rotation.x = -Math.PI / 2
@@ -383,10 +394,40 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   markerLight.position.set(0, 1.2, -22)
   scene.add(markerLight)
 
-  // The neighbourhood flanks the Lane between home and Studio 12.
-  const { litWindowMaterial } = buildNeighbourhood(scene, colliders)
+  // Furniture you can crash into: every solid piece gets a wall segment,
+  // so walking through the sofa or the kitchen counter is not possible.
+  colliders.push(
+    collider(-0.4, 11.35, 2.8, 11.35),      // sofa front
+    collider(3.15, 9.9, 3.15, 10.9),       // armchair west face
+    collider(4.45, 6.75, 4.45, 9.25),      // TV console
+    collider(-0.85, 11.5, 0.85, 11.5),     // bookshelf front
+    collider(-4.35, 7.2, -4.35, 8.8),      // mirror bench
+    collider(4.4, 2.75, 4.4, 3.25),        // floor lamp
+    collider(-4.3, 2.75, -4.3, 3.25),      // hall plant
+    collider(-2.85, 16.8, -2.85, 19.4),    // bed east side
+    collider(-4.7, 16.75, -2.9, 16.75),    // bed foot
+    collider(-4.2, 12.9, -4.2, 15.7),      // wardrobe
+    collider(-2.2, 19.2, -0.5, 19.2),      // desk front
+    collider(4.05, 12.3, 4.05, 15.7),      // kitchen counter
+    collider(1.5, 15.0, 2.5, 15.0),        // fridge front
+    collider(1.3, 13.4, 3.1, 13.4),        // dining table
+    collider(3.95, 17.0, 3.95, 19.2),      // bath tub
+    collider(0.8, 19.25, 2.3, 19.25),      // vanity front
+    collider(2.85, 19.35, 3.45, 19.35),    // toilet
+  )
+  const seats: SeatSpot[] = [
+    { id: 'sofa', label: 'Sofa', x: 1.2, z: 11.35, yaw: 0, surfaceY: 0.68 },
+    { id: 'armchair', label: 'Armchair', x: 3.6, z: 10.4, yaw: Math.PI / 2, surfaceY: 0.62 },
+    { id: 'dining-north', label: 'Dining chair', x: 2.2, z: 12.5, yaw: Math.PI, surfaceY: 0.48 },
+    { id: 'dining-south', label: 'Dining chair', x: 2.2, z: 14.3, yaw: 0, surfaceY: 0.48 },
+    { id: 'bed-edge', label: 'Bed', x: -2.95, z: 17.9, yaw: -Math.PI / 2, surfaceY: 0.9 },
+  ]
 
-  return { colliders, mirror, studio, spawn: new THREE.Vector3(0, 0, 9), litWindowMaterial }
+  // The neighbourhood flanks the Lane between home and Studio 12.
+  const { litWindowMaterial, seats: laneSeats } = buildNeighbourhood(scene, colliders)
+  seats.push(...laneSeats)
+
+  return { colliders, mirror, studio, spawn: new THREE.Vector3(0, 0, 9), litWindowMaterial, seats }
 }
 
 export interface LunaPresence {

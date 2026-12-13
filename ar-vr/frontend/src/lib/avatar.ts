@@ -45,6 +45,8 @@ export interface AvatarMotion {
   speed?: number
   moving?: boolean
   crouching?: boolean
+  /** Seated pose: thighs forward, body lowered onto the seat surface. */
+  sitting?: boolean
   onGround?: boolean
   /** Heading change in radians/second; positive turns one way, negative the other. */
   turnRate?: number
@@ -486,11 +488,19 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const moving = !!motion.moving
     const onGround = motion.onGround !== false
     if (moving && onGround) phase += safeDt * (5.5 + speed * 4)
-    const swing = moving && onGround ? Math.sin(phase) * 0.55 * Math.min(1, 0.4 + speed) : 0
-    arms[0].rotation.x = onGround ? swing : -0.45
-    arms[1].rotation.x = onGround ? -swing : -0.45
-    legs[0].rotation.x = onGround ? -swing : 0.35
-    legs[1].rotation.x = onGround ? swing : -0.2
+    const sitting = !!motion.sitting
+    const swing = moving && onGround && !sitting ? Math.sin(phase) * 0.55 * Math.min(1, 0.4 + speed) : 0
+    if (sitting) {
+      arms[0].rotation.x = -0.3
+      arms[1].rotation.x = -0.3
+      legs[0].rotation.x = -1.35
+      legs[1].rotation.x = -1.35
+    } else {
+      arms[0].rotation.x = onGround ? swing : -0.45
+      arms[1].rotation.x = onGround ? -swing : -0.45
+      legs[0].rotation.x = onGround ? -swing : 0.35
+      legs[1].rotation.x = onGround ? swing : -0.2
+    }
     // Live avatar motion feeds the cloth solver: differentiate the swing angle
     // into a tangential velocity and convert its change into inertia.
     const angularVelocity = safeDt > 0 ? (swing - previousSwing) / safeDt : 0
@@ -533,7 +543,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const turnRate = Number.isFinite(motion.turnRate) ? (motion.turnRate as number) : 0
     const targetLean = Math.max(-0.22, Math.min(0.22, turnRate * 0.055)) * (onGround ? 1 : 0.4)
     turnLean += (targetLean - turnLean) * (1 - Math.exp(-Math.max(0, safeDt) * 10))
-    body.position.y = motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
+    body.position.y = sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
     body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
     blinkTimer += safeDt

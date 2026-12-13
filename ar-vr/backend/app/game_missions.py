@@ -44,7 +44,7 @@ MISSIONS: Dict[str, Dict[str, Any]] = {
         "description": "Mara is holding court at the café and wants to see you in one jewel tone. Let the Lane notice you at her table.",
         "dress_code": "One jewel tone, gentle layers",
         "theme": "jewel tone",
-        "theme_tags": ["bright"],
+        "theme_tags": ["bright", "cool"],
         "location_id": "lane-cafe",
         "location_label": "The Lane café",
         "unlock_key": "furniture:cafe-table-set",

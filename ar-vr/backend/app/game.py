@@ -14,7 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 
-from . import database, mall, progression_service
+from . import database, mall, npc_friendship, progression_service
+from .game_achievements import evaluate_achievements
+from .game_missions import MISSIONS
+from .game_scoring import item_key, look_signature, score_outfit
 from .auth import get_current_user
 
 router = APIRouter(prefix="/api/game", tags=["game"])
@@ -27,36 +30,29 @@ RANK_THRESHOLDS: tuple[tuple[int, str], ...] = (
     (3000, "Icon"),
 )
 
-MISSIONS: Dict[str, Dict[str, Any]] = {
-    "lane-welcome": {
-        "id": "lane-welcome",
-        "title": "First Impression",
-        "giver": "Luna",
-        "description": "Luna has booked you a styling introduction at Studio 12. Meet Ines and show the Lane what you brought with you.",
-        "dress_code": "Warm neutrals, smart casual",
-        "theme": "warm neutrals",
-        "location_id": "neighbour-studio",
-        "location_label": "Studio 12 · ORVYNE Lane",
-        "unlock_key": "furniture:amber-floor-lamp",
-        "unlock_kind": "furniture",
-        "unlock_label": "Amber floor lamp",
-        "next_mission": None,
-    }
-}
-
-WARM_WORDS = {
-    "amber", "beige", "bronze", "brown", "burgundy", "camel", "caramel", "champagne",
-    "coral", "cream", "gold", "ivory", "mustard", "orange", "peach", "pink", "red",
-    "rose", "rust", "sand", "terracotta", "tan", "warm", "yellow",
-}
-NEUTRAL_WORDS = {"black", "charcoal", "grey", "gray", "silver", "white", "slate", "stone"}
-
-
 class MissionCompleteBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     location_id: str = Field(default="", max_length=120)
     items: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    # Presentation context (Pack 3): stored with the score so achievements
+    # (rain-ready, night owl, golden hour) and repeat calls are honest.
+    hour: float | None = Field(default=None)
+    weather: str = Field(default="", max_length=24)
+    day_index: int | None = Field(default=None)
+
+
+class NpcTalkBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    items: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    hour: float = Field(default=12)
+    weather: str = Field(default="clear", max_length=24)
+    day_index: int | None = Field(default=None)
+    location_id: str = Field(default="", max_length=120)
+    location_label: str = Field(default="", max_length=120)
+    scheduled_line: str = Field(default="", max_length=400)
+    activity: str = Field(default="", max_length=160)
 
 
 def _rank_for_xp(xp: int) -> tuple[str, int]:
@@ -75,7 +71,7 @@ def _mission_row(db: Any, user_id: str, mission_id: str) -> Optional[database.Ga
     )
 
 
-def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[str, Any]) -> Dict[str, Any]:
+def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[str, Any], locked_reason: Optional[str] = None) -> Dict[str, Any]:
     status = row.status if row else "available"
     step = row.step if row else 0
     objectives = [
@@ -87,18 +83,38 @@ def _mission_payload(row: Optional[database.GameMissionProgress], mission: Dict[
     return {
         "id": mission["id"],
         "title": mission["title"],
+        "season": mission.get("season"),
         "giver": mission["giver"],
+        "giver_id": mission.get("giver_id"),
         "description": mission["description"],
         "dress_code": mission["dress_code"],
         "theme": mission["theme"],
+        "theme_tags": mission.get("theme_tags") or [],
         "location_id": mission["location_id"],
         "location_label": mission["location_label"],
+        "requires": mission.get("requires"),
+        "min_rank_index": int(mission.get("min_rank_index") or 0),
+        "locked_reason": locked_reason,
         "status": status,
         "step": step,
         "stars": row.stars if row else None,
         "score": row.score if row else None,
         "objectives": objectives,
     }
+
+
+def _locked_reason(db: Any, user_id: str, mission: Dict[str, Any], xp: int) -> Optional[str]:
+    requires = mission.get("requires")
+    if requires:
+        prereq = _mission_row(db, user_id, requires)
+        if prereq is None or prereq.status != "completed":
+            prereq_title = MISSIONS.get(requires, {}).get("title", requires)
+            return f"Complete “{prereq_title}” first"
+    _rank, rank_index = _rank_for_xp(int(xp or 0))
+    min_rank = int(mission.get("min_rank_index") or 0)
+    if rank_index < min_rank:
+        return f"Requires {RANK_THRESHOLDS[min_rank][1]} rank"
+    return None
 
 
 def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
@@ -115,7 +131,7 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
     active = None
     for mission in MISSIONS.values():
         row = _mission_row(db, user_id, mission["id"])
-        view = _mission_payload(row, mission)
+        view = _mission_payload(row, mission, _locked_reason(db, user_id, mission, xp))
         missions.append(view)
         if view["status"] in ("accepted", "active", "ready_to_rate"):
             active = view
@@ -126,13 +142,18 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
         .order_by(database.GameUnlock.created_at.asc())
         .all()
     )
+    achievements = evaluate_achievements(db, user_id, wallet, rank_index)
+    friendships = npc_friendship.friendships_payload(db, user_id)
     db.commit()
     return {
         "success": True,
+        "npcs": friendships,
+        "achievements": achievements,
         "player": {
             "display_name": display_name,
             "avatar_saved": avatar_saved,
             "style_level": int(mastery.get("global_level") or 1),
+            "level_base_xp": progression_service.global_xp_threshold_for_level(int(mastery.get("global_level") or 1)),
             "style_xp": xp,
             "next_level_xp": int(mastery.get("next_level_xp") or 0),
             "title": mastery.get("active_title") or rank,
@@ -150,87 +171,6 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
             {"key": row.unlock_key, "kind": row.unlock_kind, "label": row.label, "source": row.source}
             for row in unlocks
         ],
-    }
-
-
-def _color_key(value: Any) -> str:
-    return str(value or "").strip().lower().lstrip("#")
-
-
-def _is_warm(value: Any) -> Optional[bool]:
-    text = _color_key(value)
-    if not text:
-        return None
-    if len(text) == 6 and all(ch in "0123456789abcdef" for ch in text):
-        r, g, b = (int(text[i:i + 2], 16) for i in (0, 2, 4))
-        if r - b >= 18 and r >= g - 10:
-            return True
-        if abs(r - b) <= 16 and r >= 170:
-            return None
-        return False
-    words = set(text.replace("-", " ").replace("_", " ").split())
-    if words & WARM_WORDS:
-        return True
-    if words & NEUTRAL_WORDS:
-        return None
-    return False
-
-
-def _category(item: Dict[str, Any]) -> str:
-    return str(item.get("category") or item.get("slot") or item.get("kind") or "").strip().lower()
-
-
-def score_outfit(items: Iterable[Dict[str, Any]], theme: str) -> Dict[str, Any]:
-    """Deterministic, body-neutral style score used when WYA is unavailable.
-
-    The breakdown is explicit so the UI can explain the result. Body type is
-    never read. Re-wearing is allowed; only the combination is judged.
-    """
-    rows = [item for item in items if isinstance(item, dict)]
-    categories = [_category(item) for item in rows]
-    colours = [item.get("color") for item in rows if _color_key(item.get("color"))]
-
-    warm = [flag for flag in (_is_warm(c) for c in colours) if flag is not None]
-    warm_ratio = (sum(1 for flag in warm if flag) / len(warm)) if warm else 0.0
-    theme_score = round(100 * (0.75 * warm_ratio + 0.25 * (1 if warm else 0)))
-
-    families = {_color_key(c) for c in colours}
-    if len(families) <= 2:
-        harmony = 92
-    elif len(families) == 3:
-        harmony = 74
-    elif len(families) == 4:
-        harmony = 58
-    else:
-        harmony = 40
-
-    has_top = any(c in {"top", "shirt", "blouse", "sweater", "outer", "jacket", "coat"} for c in categories)
-    has_bottom = any(c in {"bottom", "pants", "trousers", "skirt", "jeans"} for c in categories)
-    has_dress = any(c in {"dress", "gown", "jumpsuit"} for c in categories)
-    has_shoes = any(c in {"shoes", "boots", "heels", "sneakers"} for c in categories)
-    occasion = 35
-    occasion += 30 if (has_dress or (has_top and has_bottom)) else 0
-    occasion += 20 if has_shoes else 0
-    occasion += 15 if any(c in {"outer", "bag", "necklace", "earrings", "ring", "bracelet", "accessory", "jewellery"} for c in categories) else 0
-    occasion = min(100, occasion)
-
-    distinct = len(set(categories))
-    originality = min(100, 35 + distinct * 12 + max(0, len(rows) - 2) * 4)
-
-    total = round(theme_score * 0.35 + harmony * 0.25 + occasion * 0.20 + originality * 0.20)
-    stars = 3 if total >= 78 else 2 if total >= 55 else 1
-    return {
-        "total": total,
-        "stars": stars,
-        "breakdown": {
-            "theme": theme_score,
-            "harmony": harmony,
-            "occasion": occasion,
-            "originality": originality,
-        },
-        "theme": theme,
-        "judge": "local-deterministic",
-        "body_neutral": True,
     }
 
 
@@ -341,6 +281,12 @@ def accept_mission(mission_id: str, auth_user_id: str = Depends(get_current_user
             db.add(row)
             db.flush()
         if row.status == "available":
+            mastery = progression_service.mastery_payload(db, auth_user_id)
+            xp_now = int(mastery.get("global_xp") or 0)
+            reason = _locked_reason(db, auth_user_id, mission, xp_now)
+            if reason:
+                db.rollback()
+                raise HTTPException(status_code=409, detail=reason)
             row.status = "accepted"
             row.step = 1
             row.accepted_at = datetime.now(timezone.utc)
@@ -384,7 +330,41 @@ def complete_mission(
         if body.location_id != mission["location_id"]:
             raise HTTPException(status_code=409, detail="You must be at the mission location to submit this look")
 
-        rating = score_outfit(body.items, mission["theme"])
+        previous_rows = (
+            db.query(database.GameMissionProgress)
+            .filter_by(user_id=auth_user_id, status="completed")
+            .all()
+        )
+        previous_sigs = [
+            str((r.score or {}).get("signature"))
+            for r in previous_rows if isinstance(r.score, dict) and (r.score or {}).get("signature")
+        ]
+        previous_keys = [
+            [item_key(i) for i in ((r.score or {}).get("items") or []) if isinstance(i, dict)]
+            for r in previous_rows if isinstance(r.score, dict)
+        ]
+        rating = score_outfit(
+            body.items,
+            mission["theme"],
+            theme_tags=mission.get("theme_tags"),
+            previous_signatures=previous_sigs,
+            previous_item_keys=previous_keys,
+        )
+        rating["items"] = [
+            {
+                "slot": str(i.get("slot") or ""),
+                "category": str(i.get("category") or i.get("slot") or ""),
+                "color": str(i.get("color") or ""),
+                "name": str(i.get("name") or ""),
+            }
+            for i in body.items if isinstance(i, dict)
+        ]
+        rating["context"] = {
+            "location_id": body.location_id or mission["location_id"],
+            "weather": body.weather or "",
+            "hour": body.hour,
+            "day_index": body.day_index,
+        }
         stars = int(rating["stars"])
         coins = 30 + stars * 30
         xp = 10 + stars * 15
@@ -428,6 +408,25 @@ def complete_mission(
     except Exception as exc:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Mission completion failed: {str(exc)[:120]}") from exc
+    finally:
+        db.close()
+
+
+@router.post("/npcs/{npc_id}/talk", summary="Talk with a Lane neighbour (friendship + outfit memory)")
+def talk_to_npc(npc_id: str, body: NpcTalkBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if npc_id not in npc_friendship.PERSONAS:
+        raise HTTPException(status_code=404, detail="Unknown neighbour")
+    db = database.get_db_session()
+    try:
+        result = npc_friendship.process_talk(db, auth_user_id, npc_id, body.model_dump())
+        db.commit()
+        return {"success": True, **result}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Conversation failed: {str(exc)[:120]}") from exc
     finally:
         db.close()
 

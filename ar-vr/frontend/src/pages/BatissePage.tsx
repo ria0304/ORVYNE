@@ -1777,7 +1777,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     toast(`Entering ${destination.name}`)
   }, [hud, playerRef, ridingCruiser, presenceAvatar, lunaState.isFollowing, lunaState.battery, studioVisits, toast, rememberVenue])
 
-  const leaveCityDestination = useCallback(() => {
+  const performLeaveCityDestination = useCallback(() => {
     const restored = worldSession.exitDestination()
     void studioVisits.leave().catch(() => undefined)
     setActiveCityDestination(null)
@@ -1804,7 +1804,27 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
   }, [playerRef, studioVisits])
 
+  // Exit fade: mirror of the entry fade-in. The interior stays mounted for a
+  // beat while it fades, then the streets resume underneath — no hard cut.
+  // Travelling mid-fade cancels the pending exit.
+  const [venueLeaving, setVenueLeaving] = useState(false)
+  const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const leaveCityDestination = useCallback(() => {
+    if (leaveTimerRef.current) return
+    setVenueLeaving(true)
+    leaveTimerRef.current = setTimeout(() => {
+      leaveTimerRef.current = null
+      setVenueLeaving(false)
+      performLeaveCityDestination()
+    }, 350)
+  }, [performLeaveCityDestination])
+
   const travelCityDestination = useCallback((destinationId: string) => {
+    if (leaveTimerRef.current) {
+      clearTimeout(leaveTimerRef.current)
+      leaveTimerRef.current = null
+      setVenueLeaving(false)
+    }
     if (!findDestination(destinationId)) return
     try {
       worldSession.travelDestination(destinationId)
@@ -4547,7 +4567,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </button>
         </div>
       </aside>
-      {activeCityDestination && (worldRenderer ? (
+      {activeCityDestination && (
+        <div style={{ opacity: venueLeaving ? 0 : 1, transition: 'opacity 0.35s ease', pointerEvents: venueLeaving ? 'none' : 'auto' }}>
+      {worldRenderer ? (
         <WorldDestinationLayer
           destinationId={activeCityDestination}
           displayName={journeyUser?.full_name ?? undefined}
@@ -4568,7 +4590,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             <button className="ory-btn ory-btn--ghost" onClick={leaveCityDestination}>Back to the streets</button>
           </div>
         </div>
-      ))}
+      )}
+        </div>
+      )}
     </div>
   )
 }

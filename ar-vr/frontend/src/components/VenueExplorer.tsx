@@ -159,6 +159,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const travelDestinations = travelOptions(destinationId, travelCategory === 'all' ? undefined : travelCategory, travelQuery)
   const inputRef = useRef({ forward: false, backward: false, left: false, right: false, sprint: false })
   const interactRef = useRef<(() => void) | null>(null)
+  /** Luna-driven interaction aimed at a named/kind-matched venue object. */
+  const interactByHintRef = useRef<((hint: string) => boolean) | null>(null)
   const activityStateRef = useRef<ActivityState | null>(null)
   const activityActionRef = useRef<(() => void) | null>(null)
   const timingPhaseRef = useRef(0)

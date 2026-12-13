@@ -46,6 +46,8 @@ export interface AvatarMotion {
   moving?: boolean
   crouching?: boolean
   onGround?: boolean
+  /** Heading change in radians/second; positive turns one way, negative the other. */
+  turnRate?: number
 }
 
 /** Which body is drawn and whether its skeleton passed verification. */
@@ -255,6 +257,9 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   // the avatar's real acceleration instead of only gravity.
   let previousSwing = 0
   let previousAngularVelocity = 0
+  // Smoothed sideways lean while turning, so a sharp heading change reads as
+  // weight shifting rather than a rigid pivot.
+  let turnLean = 0
   let clothInertia = { x: 0, y: 0, z: 0 }
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
@@ -508,12 +513,16 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       ;(position.array as Float32Array).set(draped)
       position.needsUpdate = true
     }
+    const turnRate = Number.isFinite(motion.turnRate) ? (motion.turnRate as number) : 0
+    const targetLean = Math.max(-0.22, Math.min(0.22, turnRate * 0.055)) * (onGround ? 1 : 0.4)
+    turnLean += (targetLean - turnLean) * (1 - Math.exp(-Math.max(0, safeDt) * 10))
     body.position.y = motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
-    body.rotation.z = moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0
+    body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
     if (glbRoot && glbReport) {
       poseSkinnedRig(glbReport.joints, glbRest, swing, !onGround)
       glbRoot.position.y = glbBaseY + body.position.y
+      glbRoot.rotation.z = turnLean
     }
   }
 

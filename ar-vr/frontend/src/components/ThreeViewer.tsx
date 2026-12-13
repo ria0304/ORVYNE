@@ -369,6 +369,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     const mallCarBarrier: WallCollider = { ax: mall.footprint.minX + 17.5, az: mall.footprint.minZ, bx: mall.footprint.maxX - 17.5, bz: mall.footprint.minZ, r: 0.6 }
     vehicleCollidersRef.current = [...vehicleCollidersRef.current, ...cityCollidersRef.current, mallCarBarrier]
     let lastMallPresence = ''
+    let lastPlayerYaw: number | null = null
     let lastVenuePresence: string | null = null
     let lastCityDestination: string | null = null
     let lastCityGuide: CityRouteGuide | null = null
@@ -640,7 +641,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
         // Animation LOD: distant remote avatars keep their authoritative pose
         // but skip skeletal animation work until they are near again.
         if (camera.position.distanceTo(remoteMesh.position) < 60) {
-          entry.avatar.animate(delta, { speed: 0.6, moving: moved, onGround: true })
+          entry.avatar.animate(delta, { speed: 0.6, moving: moved, onGround: true, turnRate: delta > 0 ? (yawDelta * alpha) / delta : 0 })
         }
         entry.lastX = remoteMesh.position.x
         entry.lastZ = remoteMesh.position.z
@@ -1196,7 +1197,11 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const motionInput = p.inputRef.current
       const avatarMoving = p.mode === 'walk' && !movementBlocked && (motionInput.forward || motionInput.backward || motionInput.left || motionInput.right)
       const avatarSpeed = motionInput.sprint ? 1.3 : motionInput.crouch ? 0.5 : 0.85
-      avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround })
+      const turnRate = lastPlayerYaw !== null && dt > 0
+        ? Math.atan2(Math.sin(player.yaw - lastPlayerYaw), Math.cos(player.yaw - lastPlayerYaw)) / dt
+        : 0
+      lastPlayerYaw = player.yaw
+      avatar.animate(dt, { speed: avatarSpeed, moving: avatarMoving, crouching: player.crouching, onGround: player.onGround, turnRate })
       syncRemotePlayers(dt)
       // NPC navigation is time-based. Headless/software-rendered clients can
       // drop to a fraction of a frame per second, so advance inhabitants in

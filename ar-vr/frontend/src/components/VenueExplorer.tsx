@@ -767,8 +767,12 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         entry.target.set(visitor.position.x, 0, visitor.position.z)
         const gap = entry.avatar.mesh.position.distanceTo(entry.target)
         entry.avatar.mesh.position.lerp(entry.target, Math.min(1, dt * 8))
+        const remoteYawDelta = Math.atan2(
+          Math.sin(visitor.yaw - entry.avatar.mesh.rotation.y),
+          Math.cos(visitor.yaw - entry.avatar.mesh.rotation.y),
+        )
         entry.avatar.mesh.rotation.y = visitor.yaw
-        entry.avatar.animate(dt, { moving: gap > 0.05, speed: 1 })
+        entry.avatar.animate(dt, { moving: gap > 0.05, speed: 1, turnRate: dt > 0 ? remoteYawDelta / dt : 0 })
       }
       for (const [userId, entry] of remoteAvatars) {
         if (seenRemote.has(userId)) continue

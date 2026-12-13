@@ -43,6 +43,24 @@ describe('createAvatar', () => {
     expect(arm.rotation.x).toBeLessThan(0)
   })
 
+  it('leans into a turn and settles when the heading stops changing', () => {
+    const avatar = createAvatar(props, outfit)
+    const body = avatar.mesh.getObjectByName('avatar-body') as THREE.Group
+    expect(body).toBeInstanceOf(THREE.Group)
+    avatar.animate(0.1, { moving: true, speed: 1, onGround: true, turnRate: 3 })
+    const leaned = body.rotation.z
+    expect(leaned).toBeGreaterThan(0.05)
+    expect(leaned).toBeLessThanOrEqual(0.22)
+
+    avatar.animate(0.1, { moving: true, speed: 1, onGround: true, turnRate: -3 })
+    expect(body.rotation.z).toBeLessThan(leaned)
+
+    for (let frame = 0; frame < 20; frame += 1) {
+      avatar.animate(0.05, { moving: false, speed: 0, onGround: true, turnRate: 0 })
+    }
+    expect(Math.abs(body.rotation.z)).toBeLessThan(0.02)
+  })
+
   it('feeds live avatar motion into the torso cloth solver', () => {
     const moving = createAvatar(props, outfit)
     const still = createAvatar(props, outfit)

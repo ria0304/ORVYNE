@@ -420,15 +420,16 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     // guide, everywhere else the inhabitants are visiting. Staff hold a post
     // at the head of their rectangle route; the world clock decides whether
     // they are serving or closed for the day.
-    const npcPlan = venueNpcPlan(findDestination(destinationId)?.category, timeOfDayRef.current * 24, blueprint.name)
+    const npcPlan = venueNpcPlan(findDestination(destinationId)?.category, timeOfDayRef.current * 24, blueprint.name, destinationId)
     const npcSeeds = [
-      { primary: 0x6c5ce7, secondary: 0xa29bfe, speed: 0.8, type: 'human' as const },
-      { primary: 0xe17055, secondary: 0xfab1a0, speed: 0.62, type: 'elf' as const },
-      { primary: 0x00b894, secondary: 0x55efc4, speed: 0.72, type: 'human' as const },
+      { speed: 0.8, type: 'human' as const },
+      { speed: 0.62, type: 'elf' as const },
+      { speed: 0.72, type: 'human' as const },
     ]
     const npcs = npcSeeds.map((seed, index) => {
-      const plan = npcPlan[index]
-      const avatar = createAvatar({ type: seed.type, primary: seed.primary, secondary: seed.secondary })
+      const plan = npcPlan[index]!
+      const secondary = new THREE.Color(plan.color).offsetHSL(0, 0, 0.18).getHex()
+      const avatar = createAvatar({ type: seed.type, primary: plan.color, secondary })
       const route = [
         new THREE.Vector3(-blueprint.size.width / 3, 0, -blueprint.size.depth / 4 + index),
         new THREE.Vector3(blueprint.size.width / 3, 0, -blueprint.size.depth / 4 - index),
@@ -436,11 +437,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         new THREE.Vector3(-blueprint.size.width / 3 + index, 0, blueprint.size.depth / 4 - 1),
       ]
       avatar.mesh.position.copy(route[0])
-      avatar.mesh.name = `venue-npc-${index}`
+      avatar.mesh.name = `venue-npc-${plan.npcId}`
+      avatar.mesh.userData.npcId = plan.npcId
       venueRoot.add(avatar.mesh)
       return {
         avatar, route, target: 1, speed: seed.speed, pause: 0, name: plan.name, role: plan.role,
+        npcId: plan.npcId, activity: plan.activity, catalogueRole: plan.catalogueRole,
         stationed: plan.stationed, staffedNow: plan.staffedNow, lines: plan.lines, lineIndex: 0,
+        plan, familiarity: 0, lastTopic: null as string | null, busy: false,
+        socialUntil: 0, socialWith: null as string | null, socialCooldownUntil: 0,
         waveArm: avatar.mesh.getObjectByName('avatar-arm-right') as THREE.Group | undefined,
       }
     })
@@ -652,12 +657,33 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
       if (nearestNpc.current) {
         const npc = nearestNpc.current
-        const line = npc.lines[npc.lineIndex % npc.lines.length]
-        npc.lineIndex += 1
-        setMessage(`${npc.name}: “${line}”`)
-        hear(npc.avatar.mesh.position)
         interactCooldown = true
         window.setTimeout(() => { interactCooldown = false }, 350)
+        hear(npc.avatar.mesh.position)
+        if (npc.busy) return
+        npc.busy = true
+        // Conversation is authored by the gateway NPC persona with the
+        // player's stored familiarity/history; the local line is only a
+        // fallback when the gateway cannot be reached.
+        const hour = timeOfDayRef.current * 24
+        const lunaPresent = lunaModeRef.current === 'following'
+        void api<{ reply?: string; name?: string; tier?: string; familiarity?: number; topic?: string }>(
+          `/api/npcs/${encodeURIComponent(npc.npcId)}/interact?hour=${encodeURIComponent(hour.toFixed(2))}${lunaPresent ? '&luna_present=true' : ''}`,
+          { method: 'POST' },
+        )
+          .then(result => {
+            if (typeof result.familiarity === 'number') npc.familiarity = result.familiarity
+            if (typeof result.topic === 'string') npc.lastTopic = result.topic
+            const tier = result.tier ? ` · ${result.tier.charAt(0).toUpperCase()}${result.tier.slice(1)}` : ''
+            setMessage(`${result.name ?? npc.name}${tier}: ${result.reply ?? npc.lines[npc.lineIndex++ % npc.lines.length]}`)
+          })
+          .catch(() => {
+            // No gateway: answer in character from the local identity, and do
+            // not claim the memory/familiarity the server would have applied.
+            const line = npc.lines[npc.lineIndex++ % npc.lines.length]
+            setMessage(`${npc.name}: “${line}”`)
+          })
+          .finally(() => { npc.busy = false })
         return
       }
       if (!nearest.current) return
@@ -870,6 +896,36 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         luna.animateIdle(dt, clock.elapsedTime)
       }
 
+      // Inhabitants acknowledge each other, not just the player. When two
+      // patrolling inhabitants pass close, they stop, face one another and
+      // exchange a line drawn from their shared relationship graph. Staff stay
+      // at their post, so pairings are between visitors/residents.
+      for (let a = 0; a < npcs.length; a += 1) {
+        const first = npcs[a]
+        if (first.stationed || clock.elapsedTime < first.socialCooldownUntil) continue
+        for (let b = a + 1; b < npcs.length; b += 1) {
+          const second = npcs[b]
+          if (second.stationed || clock.elapsedTime < second.socialCooldownUntil) continue
+          const gap = Math.hypot(
+            first.avatar.mesh.position.x - second.avatar.mesh.position.x,
+            first.avatar.mesh.position.z - second.avatar.mesh.position.z,
+          )
+          if (gap > 2.2) continue
+          first.socialUntil = clock.elapsedTime + 2.6
+          second.socialUntil = clock.elapsedTime + 2.6
+          first.socialWith = second.npcId
+          second.socialWith = first.npcId
+          first.socialCooldownUntil = clock.elapsedTime + 24
+          second.socialCooldownUntil = clock.elapsedTime + 24
+          const playerNear = Math.hypot(
+            player.x - (first.avatar.mesh.position.x + second.avatar.mesh.position.x) / 2,
+            player.z - (first.avatar.mesh.position.z + second.avatar.mesh.position.z) / 2,
+          ) < 4
+          if (playerNear) setMessage(venueSocialExchange(first.plan, second.plan, Math.floor(clock.elapsedTime)))
+          break
+        }
+      }
+
       for (const npc of npcs) {
         const target = npc.route[npc.target]
         const dx = target.x - npc.avatar.mesh.position.x
@@ -881,6 +937,18 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         const toPlayerX = player.x - npc.avatar.mesh.position.x
         const toPlayerZ = player.z - npc.avatar.mesh.position.z
         const playerDistance = Math.hypot(toPlayerX, toPlayerZ)
+        if (npc.socialUntil > clock.elapsedTime && npc.socialWith) {
+          const partner = npcs.find(entry => entry.npcId === npc.socialWith)
+          if (partner) {
+            npc.avatar.mesh.rotation.y = Math.atan2(
+              partner.avatar.mesh.position.x - npc.avatar.mesh.position.x,
+              partner.avatar.mesh.position.z - npc.avatar.mesh.position.z,
+            )
+            npc.avatar.animate(dt, { moving: false, speed: 0, expression: 'happy' })
+            if (npc.waveArm) npc.waveArm.rotation.z = 0
+            continue
+          }
+        }
         if (npc.stationed) {
           // Staff hold their post. While the venue is staffed they greet and
           // wave customers in; after closing they stay put, face whoever is

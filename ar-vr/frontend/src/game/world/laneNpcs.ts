@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
 import { LANE_NPCS, placeAt, segmentAt, type LaneNpc } from './npcSchedule'
+import { lookAngles } from './characterLife'
 
 /**
  * Animated neighbours on the Lane (Pack 1).
@@ -21,11 +22,15 @@ export interface NpcWalker {
   presence: AvatarPresence
   position: THREE.Vector3
   moving: boolean
+  /** Seconds of wave emote remaining (Pack 2). */
+  waveRemaining: number
 }
 
 export interface NearestNpc {
   npc: LaneNpc
   distance: number
+  x: number
+  z: number
 }
 
 const WALK_SPEED = 1.35 // m/s, a Lane stroll
@@ -50,12 +55,22 @@ export class LaneNpcLayer {
       const position = new THREE.Vector3(place.x, 0, place.z)
       presence.mesh.position.copy(position)
       this.group.add(presence.mesh)
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false })
+      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0 })
     }
   }
 
-  /** Advance every neighbour toward their scheduled place for this hour. */
-  update(dt: number, hour: number): void {
+  /** Ask a neighbour to wave (called when the player talks to them). */
+  requestWave(npcId: string): void {
+    const walker = this.walkers.find(item => item.npc.id === npcId)
+    if (walker) walker.waveRemaining = 1.4
+  }
+
+  /**
+   * Advance every neighbour toward their scheduled place for this hour.
+   * When `player` is given and within 3 m, the neighbour turns their head
+   * to look at the player (Pack 2 character life).
+   */
+  update(dt: number, hour: number, player?: { x: number; z: number }): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     for (const walker of this.walkers) {
       const place = placeAt(walker.npc, hour)
@@ -73,10 +88,29 @@ export class LaneNpcLayer {
         walker.moving = false
       }
       walker.presence.mesh.position.copy(walker.position)
+      let lookYaw = 0
+      let lookPitch = 0
+      if (player) {
+        const pd = Math.hypot(player.x - walker.position.x, player.z - walker.position.z)
+        if (pd <= 3 && pd > 0.01) {
+          const angles = lookAngles(
+            walker.presence.mesh.rotation.y,
+            walker.position.x, walker.position.z, 1.5,
+            player.x, player.z, 1.5,
+          )
+          lookYaw = angles.yaw
+          lookPitch = angles.pitch
+        }
+      }
+      const waving = walker.waveRemaining > 0
+      if (waving) walker.waveRemaining = Math.max(0, walker.waveRemaining - step)
       walker.presence.animate(step, {
         moving: walker.moving,
         speed: WALK_SPEED,
         onGround: true,
+        lookYaw,
+        lookPitch,
+        emote: waving ? 'wave' : 'none',
       })
     }
   }
@@ -86,7 +120,7 @@ export class LaneNpcLayer {
     for (const walker of this.walkers) {
       const distance = Math.hypot(walker.position.x - x, walker.position.z - z)
       if (distance <= maxDistance && (!best || distance < best.distance)) {
-        best = { npc: walker.npc, distance }
+        best = { npc: walker.npc, distance, x: walker.position.x, z: walker.position.z }
       }
     }
     return best

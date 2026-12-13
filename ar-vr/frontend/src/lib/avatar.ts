@@ -52,6 +52,11 @@ export interface AvatarMotion {
   turnRate?: number
   /** Facial expression; happy widens the smile (worn/fitted previews, wins). */
   expression?: 'neutral' | 'happy'
+  /** Pack 2: head look-at targets in radians (yaw +right, pitch +up), clamped by the rig. */
+  lookYaw?: number
+  lookPitch?: number
+  /** Pack 2: one-shot emote; 'wave' raises the right arm for ~1.4 s. */
+  emote?: 'wave' | 'none'
 }
 
 /** Which body is drawn and whether its skeleton passed verification. */
@@ -219,9 +224,20 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const faceGroup = new THREE.Group()
   const hairGroup = new THREE.Group()
   const outfitGroup = new THREE.Group()
+  // Pack 2: the head pivots at the neck (0, 1.48, 0) for look-at turns.
+  // Face/hair/head-gear groups keep their original absolute-Y children and
+  // counter-offset by -1.48 so world positions are unchanged at rest.
+  const headPivot = new THREE.Group()
+  headPivot.name = 'avatar-head-pivot'
+  headPivot.position.set(0, 1.48, 0)
+  const headGear = new THREE.Group()
+  headGear.position.set(0, -1.48, 0)
+  faceGroup.position.set(0, -1.48, 0)
+  hairGroup.position.set(0, -1.48, 0)
+  headPivot.add(faceGroup, hairGroup, headGear)
   outfitGroup.name = 'avatar-outfit'
   body.name = 'avatar-body'
-  body.add(accessories, faceGroup, hairGroup, outfitGroup)
+  body.add(accessories, headPivot, outfitGroup)
   meshRoot.add(body)
 
   const spec = initial.modelSpec ?? null
@@ -235,9 +251,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
 
   const torso = mesh(new THREE.CapsuleGeometry(0.19, 0.42, 6, 14), primary, 0, 0.95, 0)
   torso.name = 'avatar-torso'
-  const head = mesh(new THREE.SphereGeometry(0.17, 20, 16), skin, 0, 1.48, 0)
+  const head = mesh(new THREE.SphereGeometry(0.17, 20, 16), skin, 0, 0, 0)
   head.name = 'avatar-head'
-  body.add(torso, head)
+  body.add(torso)
+  headPivot.add(head)
 
   const arms = [-1, 1].map((side, index) => {
     const arm = createLimb(skin, 0.055, 0.42, side * 0.27, 1.25)
@@ -267,6 +284,12 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   // Blinking: a short lid-close every few seconds. Purely cosmetic life —
   // the parametric face has no eyelid meshes, so the eyes scale flat briefly.
   let blinkTimer = 0
+  // Pack 2 life: idle breathing, smoothed head look-at, one-shot wave.
+  let breathPhase = 0
+  let lookYawCurrent = 0
+  let lookPitchCurrent = 0
+  let waveRemaining = 0
+  let waveAge = 0
   let clothInertia = { x: 0, y: 0, z: 0 }
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
@@ -391,9 +414,12 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     dark.color.setHex(hexToNumber(nextSpec?.palette.bottom, 0x23283a))
     hairMat.color.setHex(hexToNumber(nextSpec?.hair.color, 0x2f2620))
 
-    const height = nextSpec ? nextSpec.body.height_m / 1.72 : 1
-    const build = nextSpec ? nextSpec.body.build : 1
-    const shoulder = nextSpec ? nextSpec.body.shoulder_width : 1
+    // Pack 2 preview scale (device-local sliders) multiplies the spec scale.
+    const previewH = Number.isFinite(props.heightScale) ? Math.max(0.9, Math.min(1.1, props.heightScale as number)) : 1
+    const previewB = Number.isFinite(props.buildScale) ? Math.max(0.85, Math.min(1.25, props.buildScale as number)) : 1
+    const height = (nextSpec ? nextSpec.body.height_m / 1.72 : 1) * previewH
+    const build = (nextSpec ? nextSpec.body.build : 1) * previewB
+    const shoulder = (nextSpec ? nextSpec.body.shoulder_width : 1) * previewB
     const headScale = nextSpec ? nextSpec.body.head_scale : 1
     const legScale = nextSpec ? nextSpec.body.leg_length : 1
     body.scale.set(shoulder, height, build)
@@ -407,17 +433,18 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     }
 
     disposeContents(accessories)
+    disposeContents(headGear)
     const accessoryMaterial = new THREE.MeshStandardMaterial({ color: props.secondary, roughness: 0.65 })
     if (props.type === 'elf') {
       for (const side of [-1, 1]) {
         const ear = mesh(new THREE.ConeGeometry(0.055, 0.19, 6), accessoryMaterial.clone(), side * 0.17, 1.55, 0)
         ear.rotation.z = -side * 0.55
-        accessories.add(ear)
+        headGear.add(ear)
       }
     }
     if (props.type === 'cat' || props.type === 'dog') {
       for (const side of [-1, 1]) {
-        accessories.add(mesh(new THREE.ConeGeometry(0.06, 0.16, 5), accessoryMaterial.clone(), side * 0.11, 1.67, 0))
+        headGear.add(mesh(new THREE.ConeGeometry(0.06, 0.16, 5), accessoryMaterial.clone(), side * 0.11, 1.67, 0))
       }
       const tail = mesh(new THREE.CapsuleGeometry(0.035, 0.32, 4, 8), accessoryMaterial.clone(), 0, 0.9, -0.25)
       tail.rotation.x = 0.9
@@ -501,6 +528,17 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       legs[0].rotation.x = onGround ? -swing : 0.35
       legs[1].rotation.x = onGround ? swing : -0.2
     }
+    // Pack 2 wave: right arm raised, forearm sway, eased in/out over ~1.4 s.
+    arms[0].rotation.z = 0
+    arms[1].rotation.z = 0
+    if (motion.emote === 'wave' && waveRemaining <= 0) { waveRemaining = 1.4; waveAge = 0 }
+    if (waveRemaining > 0) {
+      waveRemaining = Math.max(0, waveRemaining - safeDt)
+      waveAge += safeDt
+      const envelope = Math.sin(Math.PI * Math.min(1, waveAge / 1.4))
+      arms[1].rotation.z = envelope * (2.35 + Math.sin(waveAge * 9) * 0.3)
+      arms[1].rotation.x = -0.3 * envelope + arms[1].rotation.x * (1 - envelope)
+    }
     // Live avatar motion feeds the cloth solver: differentiate the swing angle
     // into a tangential velocity and convert its change into inertia.
     const angularVelocity = safeDt > 0 ? (swing - previousSwing) / safeDt : 0
@@ -543,9 +581,20 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const turnRate = Number.isFinite(motion.turnRate) ? (motion.turnRate as number) : 0
     const targetLean = Math.max(-0.22, Math.min(0.22, turnRate * 0.055)) * (onGround ? 1 : 0.4)
     turnLean += (targetLean - turnLean) * (1 - Math.exp(-Math.max(0, safeDt) * 10))
-    body.position.y = sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
+    // Breathing: a slow idle bob (full at rest, damped while moving/sitting).
+    breathPhase += safeDt
+    const breath = Math.sin(breathPhase * 1.7) * 0.01 * (sitting ? 0.3 : moving ? 0.4 : 1)
+    body.position.y = (sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0) + breath
     body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
+    // Pack 2 look-at: ease the neck pivot toward the clamped target angles.
+    const lookEase = 1 - Math.exp(-Math.max(0, safeDt) * 8)
+    const clampLook = (value: number | undefined, limit: number) =>
+      Number.isFinite(value) ? Math.max(-limit, Math.min(limit, value as number)) : 0
+    lookYawCurrent += (clampLook(motion.lookYaw, 0.61) - lookYawCurrent) * lookEase
+    lookPitchCurrent += (clampLook(motion.lookPitch, 0.35) - lookPitchCurrent) * lookEase
+    headPivot.rotation.y = lookYawCurrent
+    headPivot.rotation.x = -lookPitchCurrent
     blinkTimer += safeDt
     const blinkPhase = blinkTimer % 3.4
     const eyeScaleY = blinkPhase < 0.12 ? 0.12 : 1

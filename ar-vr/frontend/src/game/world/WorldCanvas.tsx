@@ -12,6 +12,7 @@ import { buildLuna, buildWorld, type SeatSpot } from './scene'
 import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt } from './npcSchedule'
+import { lookAngles } from './characterLife'
 
 export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | null
 
@@ -282,7 +283,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let prevPadButtons: boolean[] = []
     const triggerInteract = () => {
       if (interactionRef.current) onInteractRef.current(interactionRef.current)
-      else if (npcNearRef.current) onTalkNpcRef.current?.()
+      else if (npcNearRef.current) {
+        npcLayer.requestWave(npcNearRef.current)
+        onTalkNpcRef.current?.()
+      }
     }
 
     const key = (event: KeyboardEvent) => {
@@ -403,7 +407,22 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
       avatarPresence.mesh.rotation.y = player.yaw + Math.PI
-      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: player.onGround, crouching: player.crouching && !driving, sitting: Boolean(sittingSeat) })
+      // Pack 2: glance at the nearest neighbour when one is close.
+      let playerLookYaw = 0
+      let playerLookPitch = 0
+      if (!driving) {
+        const glance = npcLayer.nearest(player.position.x, player.position.z, 3)
+        if (glance) {
+          const angles = lookAngles(
+            avatarPresence.mesh.rotation.y,
+            player.position.x, player.position.z, 1.5,
+            glance.x, glance.z, 1.5,
+          )
+          playerLookYaw = angles.yaw
+          playerLookPitch = angles.pitch
+        }
+      }
+      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: player.onGround, crouching: player.crouching && !driving, sitting: Boolean(sittingSeat), lookYaw: playerLookYaw, lookPitch: playerLookPitch })
 
       // Living Lane: sky, weather, lit windows and neighbour schedules.
       const clock = clockState(elapsed)
@@ -425,7 +444,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           dt,
         })
       }
-      npcLayer.update(dt, clock.hour)
+      npcLayer.update(dt, clock.hour, player.position)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
         onClockRef.current?.({

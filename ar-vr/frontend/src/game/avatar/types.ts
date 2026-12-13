@@ -13,4 +13,7 @@ export interface AvatarProps {
   secondary: number
   fullBodyImage?: string
   modelSpec?: AvatarModelSpec | null
+  /** Pack 2 preview-only scale multipliers (device-local; clamped in characterLife). */
+  heightScale?: number
+  buildScale?: number
 }

@@ -4738,6 +4738,29 @@ def mall_purchases(
 
 
 @app.get(
+    "/api/mall/catalog",
+    tags=["mall"],
+    summary="Browse the authored mall catalogue without buying",
+)
+def mall_catalog(
+    category: str | None = Query(default=None, max_length=40),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Public storefront rows (prices, stock, images) for the in-world shops.
+
+    Auth is required so the catalogue is not an anonymous data scrape, but the
+    response is the authored catalogue only; it carries no user state.
+    """
+    rows = []
+    for product in mall.PRODUCTS.values():
+        if category and str(product.get("category") or "") != category:
+            continue
+        rows.append(dict(product))
+    rows.sort(key=lambda r: (str(r.get("storeId", "")), str(r.get("name", ""))))
+    return {"success": True, "items": rows, "count": len(rows)}
+
+
+@app.get(
     "/api/mall/owned",
     tags=["mall"],
     summary="List purchased mall products with catalogue details for the signed-in user",

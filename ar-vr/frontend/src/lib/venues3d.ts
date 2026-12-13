@@ -634,6 +634,19 @@ export function getVenueBlueprint(destinationId: string): VenueBlueprint | undef
   return VENUE_INDEX.get(destinationId)
 }
 
+/**
+ * Initial heading at a venue spawn: face the room centre. The explorer's
+ * forward vector is (-sin yaw, -cos yaw), so yaw = atan2(-dx, -dz) aims it at
+ * (dx, dz) from the spawn — entering feels like stepping in and looking
+ * around, not spawning facing a wall.
+ */
+export function venueSpawnYaw(blueprint: Pick<VenueBlueprint, 'spawn'>): number {
+  const dx = 0 - blueprint.spawn.x
+  const dz = 0 - blueprint.spawn.z
+  if (dx === 0 && dz === 0) return 0
+  return Math.atan2(-dx, -dz)
+}
+
 export function venueDestinationIds(): string[] {
   return VENUE_BLUEPRINTS.map(venue => venue.destinationId)
 }

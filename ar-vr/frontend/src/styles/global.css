@@ -2184,6 +2184,9 @@ textarea.ory-input:focus {
   grid-template-rows: auto auto 1fr auto;
   padding: var(--ory-space-4);
   gap: 8px;
+  /* Walking through a doorway: the interior fades in over the still-mounted
+     city instead of hard-cutting to a new screen. */
+  animation: ory-fade-in 0.45s ease both;
 }
 .ory-venue-canvas {
   position: absolute;

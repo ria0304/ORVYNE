@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import * as THREE from 'three'
 import { api } from '../lib/api'
 import { playSpatialChime, spatialGain, spatialPan, type ChimeKind } from '../lib/audio'
-import { buildVenueScene, getVenueBlueprint, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
+import { buildVenueScene, getVenueBlueprint, venueSpawnYaw, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
@@ -341,7 +341,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     }>()
 
     const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
-    let yaw = 0
+    // Step in facing the room, not the entrance wall behind you.
+    let yaw = venueSpawnYaw(blueprint)
     let pitch = 0
     const keys = inputRef.current
 

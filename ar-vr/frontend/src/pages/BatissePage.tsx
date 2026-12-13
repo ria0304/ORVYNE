@@ -1987,14 +1987,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   const wearSelectedGarment = useCallback((item: WardrobeItem) => {
     onEquipOutfit(wyaGarmentToOutfitItem(item))
+    recordGarmentWear(item.item_id)
     toast(`Wearing ${item.name ?? item.item_id}`)
-  }, [onEquipOutfit, toast])
+  }, [onEquipOutfit, toast, recordGarmentWear])
 
   const wearVelarisDesign = useCallback(() => {
     if (!velarisDesign) return toast('Generate a VELARIS design before wearing it')
     onEquipOutfit(velarisDesignToOutfitItem(velarisDesign))
+    recordGarmentWear(velarisDesign.id || velarisDesign.name || 'velaris-design')
     toast(`Wearing ${velarisDesign.name ?? 'VELARIS jewellery'}`)
-  }, [onEquipOutfit, toast, velarisDesign])
+  }, [onEquipOutfit, toast, velarisDesign, recordGarmentWear])
 
   const toDataUrl = async (url: string): Promise<string> => {
     if (url.startsWith('data:')) return url
@@ -4272,6 +4274,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                     onUnequip={onClearOutfitSlot}
                     avatarProps={avatarProps}
                     avatarOutfit={avatarOutfit}
+                    wearLog={wearLog}
                   />
                 ) : hud.activeStation === 'fitting-room' ? (
                   <TryOnWorkspace useTryOnService={false}

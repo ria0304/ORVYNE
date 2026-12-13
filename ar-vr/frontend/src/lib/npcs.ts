@@ -53,17 +53,17 @@ export interface NpcNavigationSnapshot {
 }
 
 /** Shop staff roles and their associated tasks. */
-export type ShopStaffRole = 'shopkeeper' | 'cashier' | 'stocker' | 'display_attendant' | 'cleaner'
+export type ShopStaffRole = 'shopkeeper' | 'cashier' | 'stocker' | 'display_attendant' | 'cleaner' | 'shop_assistant' | 'barista'
 export type ShopperRole = 'browser' | 'shopper' | 'window_shopper'
 
 /** Shop task states for staff and shoppers. */
 export type ShopTask = 'working' | 'restocking' | 'on_break' | 'idle' | 'browsing'
 
-/** Shop opening hours schedule (24h format). */
+/** Shop opening hours schedule (24h format), as reported by the gateway. */
 export interface ShopHours {
   opens: number  // 0-23
   closes: number // 0-23
-  is_open_now(opensAt: number, closesAt: number): boolean
+  is_open_now?(opensAt: number, closesAt: number): boolean
 }
 
 export interface NpcLayer {
@@ -448,7 +448,10 @@ function roleBadgeColor(role: string) {
     case 'maker': return '#e0a96d'
     case 'gardener': return '#86efac'
     case 'reader': return '#93c5fd'
-    case 'shopkeeper': return '#8b5a2b'
+    case 'shopkeeper':
+    case 'shop_keeper': return '#8b5a2b'
+    case 'shop_assistant': return '#f59e8b'
+    case 'barista': return '#c49a6c'
     case 'cashier': return '#dc2626'
     case 'stocker': return '#65a30d'
     case 'display_attendant': return '#d97706'
@@ -477,15 +480,19 @@ export function worldHourFromElapsed(elapsed: number): number {
 }
 
 const SHOP_STAFF_ROLES: ReadonlySet<string> = new Set([
-  'shopkeeper', 'cashier', 'stocker', 'display_attendant', 'cleaner',
+  'shopkeeper', 'cashier', 'stocker', 'display_attendant', 'cleaner', 'shop_assistant', 'barista',
 ])
+
+const normaliseRole = (value: string | undefined) => (value ?? '').toLowerCase().replace(/[\s-]+/g, '_')
 
 /** Staff serve and restock; shoppers browse. Accepts either role field. */
 export function isShopStaff(presence: Pick<NpcPresence, 'role'> & { shop_role?: string }): boolean {
-  const shopRole = (presence.shop_role ?? '').toLowerCase()
+  const shopRole = normaliseRole(presence.shop_role)
   if (SHOP_STAFF_ROLES.has(shopRole)) return true
-  const role = (presence.role ?? '').toLowerCase()
-  return role.startsWith('staff') || SHOP_STAFF_ROLES.has(role) || role.includes('shopkeeper') || role.includes('cashier')
+  const role = normaliseRole(presence.role)
+  return role.startsWith('staff') || SHOP_STAFF_ROLES.has(role)
+    || role.includes('shopkeeper') || role.includes('shop_keeper') || role.includes('shop_assistant')
+    || role === 'barista' || role.includes('cashier')
 }
 
 export interface ShopBehaviour {
@@ -943,6 +950,7 @@ export function createNpcLayer(
           if (entry.lastShopDialogue !== behaviour.dialogue) {
             entry.lastShopDialogue = behaviour.dialogue
             entry.presence.shop_task = behaviour.task
+            entry.presence.dialogue = behaviour.dialogue
             const history = (entry.presence.history ??= [])
             if (history.length < 50) history.push({ reply: behaviour.dialogue, hour: nowHour, at: 'shop' })
           }

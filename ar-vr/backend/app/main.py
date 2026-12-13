@@ -5675,6 +5675,7 @@ NPC_CATALOG = [
     },
     {
         "npc_id": "sora", "name": "Sora", "role": "shop_assistant", "color": "#f59e8b",
+        "shop_role": "shop_assistant", "shop_hours": {"opens": 9, "closes": 21},
         "schedule": [
             {"hour": 9, "room_id": "living_room", "activity": "preparing the display", "offset": [0.5, 0, 0.3], "dialogue": "Welcome in. I can help you find what you need."},
             {"hour": 13, "room_id": "hallway", "activity": "guiding visitors", "offset": [-0.4, 0, 0.8], "dialogue": "Looking for something specific? I can point you there."},
@@ -5683,6 +5684,7 @@ NPC_CATALOG = [
     },
     {
         "npc_id": "theo", "name": "Theo", "role": "visitor", "color": "#8bd3c7",
+        "shop_role": "shopper", "shop_hours": {"opens": 9, "closes": 21},
         "schedule": [
             {"hour": 10, "room_id": "courtyard", "activity": "sightseeing", "offset": [0.2, 0, 1.0], "dialogue": "This neighbourhood has a great vibe."},
             {"hour": 15, "room_id": "garden", "activity": "taking photos", "offset": [-1.0, 0, 0.2], "dialogue": "I had to stop and look around. It's peaceful here."},
@@ -5691,6 +5693,7 @@ NPC_CATALOG = [
     },
     {
         "npc_id": "noor", "name": "Noor", "role": "barista", "color": "#c49a6c",
+        "shop_role": "barista", "shop_hours": {"opens": 7, "closes": 19},
         "schedule": [
             {"hour": 7, "room_id": "kitchen", "activity": "opening the cafe counter", "offset": [0.9, 0, -0.2], "dialogue": "Fresh coffee is on. Want a recommendation?"},
             {"hour": 12, "room_id": "living_room", "activity": "serving lunch guests", "offset": [0.3, 0, 0.9], "dialogue": "Today's special is calm and cozy."},
@@ -5699,6 +5702,7 @@ NPC_CATALOG = [
     },
     {
         "npc_id": "juno", "name": "Juno", "role": "shop_keeper", "color": "#f2c94c",
+        "shop_role": "shopkeeper", "shop_hours": {"opens": 9, "closes": 20},
         "schedule": [
             {"hour": 9, "room_id": "studio", "activity": "arranging products", "offset": [-0.8, 0, 0.1], "dialogue": "New items are on display. I can help you compare them."},
             {"hour": 14, "room_id": "wardrobe", "activity": "assisting shoppers", "offset": [0.2, 0, -0.8], "dialogue": "Looking for style or function? I can suggest both."},
@@ -6458,6 +6462,8 @@ def npcs_list(hour: float | None = None, auth_user_id: str = Depends(get_current
                 "tier": npc_dialogue.familiarity_tier(familiarity),
                 "topics": _npc_topics(state) if state else [],
                 "persona": npc_dialogue.persona_summary(npc),
+                "shop_role": npc.get("shop_role"),
+                "shop_hours": npc.get("shop_hours"),
             })
         return {"success": True, "hour": current_hour, "npcs": result}
     finally:

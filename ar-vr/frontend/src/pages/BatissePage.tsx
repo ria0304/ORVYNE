@@ -175,6 +175,8 @@ interface WorldNpc {
   enabled: boolean
   history?: NpcDialogueEntry[]
   destination_id?: VenueId
+  shop_role?: string | null
+  shop_hours?: { opens: number; closes: number } | null
 }
 
 const lookItem = (look: SavedLook, kind: string): SavedLookItem | null =>
@@ -1424,6 +1426,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const offsetY = Number(npc.offset?.[1]) || 0
     const offsetZ = Number(npc.offset?.[2]) || 0
     const live = npcNavigation[npc.npc_id]
+    const destinationId = npcDestinations[npc.npc_id]
+    // Shop duties only run while the inhabitant is actually posted to a shop:
+    // a street boutique or a commercial catalogue venue. At home they simply
+    // follow their residential schedule.
+    const postedToShop = typeof destinationId === 'string' && destinationId.length > 0
+      && (destinationId.startsWith('street-shop-') || findDestination(destinationId)?.category === 'commercial')
     return [{
       npc_id: npc.npc_id,
       name: npc.name,
@@ -1436,7 +1444,12 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       history: npc.history ?? [],
       target: [offsetX, offsetY || room.elevation || 0, offsetZ] as [number, number, number],
       position: live?.position as [number, number, number] | undefined,
-      destination_id: npcDestinations[npc.npc_id],
+      destination_id: destinationId,
+      ...(postedToShop && npc.shop_role ? {
+        shop_assignment: destinationId,
+        shop_role: npc.shop_role as NpcPresence['shop_role'],
+        shop_hours: npc.shop_hours ?? undefined,
+      } : {}),
     }]
   }), [npcList, rooms, npcDestinations, npcNavigation])
 

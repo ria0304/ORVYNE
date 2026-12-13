@@ -47,6 +47,20 @@ def npc_row(client, headers, npc_id="lumi"):
     return next(item for item in listed if item["npc_id"] == npc_id)
 
 
+def test_shop_roles_and_hours_are_reported_for_shop_npcs(isolated_client):
+    headers = auth_headers()
+    by_id = {npc["npc_id"]: npc for npc in isolated_client.get("/api/npcs", headers=headers).json()["npcs"]}
+    assert by_id["juno"]["shop_role"] == "shopkeeper"
+    assert by_id["juno"]["shop_hours"] == {"opens": 9, "closes": 20}
+    assert by_id["sora"]["shop_role"] == "shop_assistant"
+    assert by_id["sora"]["shop_hours"]["opens"] == 9
+    assert by_id["noor"]["shop_role"] == "barista"
+    assert by_id["theo"]["shop_role"] == "shopper"
+    # Residential inhabitants carry no shop posting.
+    assert by_id["lumi"]["shop_role"] is None
+    assert by_id["lumi"]["shop_hours"] is None
+
+
 # ── Pure dialogue composition ─────────────────────────────────────────
 
 def _npc():

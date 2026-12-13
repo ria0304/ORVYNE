@@ -277,6 +277,17 @@ describe('shop routines', () => {
     expect(isShopStaff({ role: 'guide' })).toBe(false)
   })
 
+  it('recognises the gateway catalogue roles (shop_keeper, shop_assistant, barista)', () => {
+    // These are the exact role strings in the backend NPC catalogue.
+    expect(isShopStaff({ role: 'shop_keeper', shop_role: 'shopkeeper' })).toBe(true)
+    expect(isShopStaff({ role: 'shop_keeper' })).toBe(true)
+    expect(isShopStaff({ role: 'shop_assistant', shop_role: 'shop_assistant' })).toBe(true)
+    expect(isShopStaff({ role: 'shop_assistant' })).toBe(true)
+    expect(isShopStaff({ role: 'barista', shop_role: 'barista' })).toBe(true)
+    expect(isShopStaff({ role: 'visitor', shop_role: 'shopper' })).toBe(false)
+    expect(isShopStaff({ role: 'gardener' })).toBe(false)
+  })
+
   it('cycles staff through serve, restock, break and idle while open', () => {
     expect(resolveShopBehaviour({ isStaff: true, isOpen: true, phase: 0.1 }).task).toBe('working')
     expect(resolveShopBehaviour({ isStaff: true, isOpen: true, phase: 0.35 }).task).toBe('restocking')

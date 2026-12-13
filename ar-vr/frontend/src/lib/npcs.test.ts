@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createNpcLayer, nearestNpc, npcLodTier, resolveNpcSpawn, type NpcPresence } from './npcs'
+import { createNpcLayer, isShopStaff, nearestNpc, npcLodTier, resolveNpcSpawn, resolveShopBehaviour, worldHourFromElapsed, type NpcPresence } from './npcs'
 import type { WallCollider } from './collision'
 import { pointInPolygon, type Portal, type SpatialRoom } from './portal'
 

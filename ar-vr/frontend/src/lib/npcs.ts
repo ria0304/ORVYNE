@@ -861,72 +861,33 @@ export function createNpcLayer(
         }
 
         // ── Shop-specific behaviour scheduling ───────────────────────────────────────
+        // Routines run on the world clock (the same elapsed the city uses),
+        // not the player's real-world hour, and staff are detected from their
+        // actual shop role. The badge shows the current task; the outfit keeps
+        // its own colour, and history only records a line when the task changes.
         const shopAssignment = entry.presence.shop_assignment
         if (shopAssignment) {
-          const nowHour = new Date().getHours()
+          const nowHour = worldHourFromElapsed(elapsed)
           const hours = entry.presence.shop_hours
-          const isShopOpen = hours && shopHoursIsOpen(nowHour, hours.opens, hours.closes)
+          const isShopOpen = Boolean(hours && shopHoursIsOpen(nowHour, hours.opens, hours.closes))
           const taskDuration = 60 // seconds per task cycle
-
-          // Cycle through shop tasks based on elapsed time
-          const taskPhase = (elapsed / taskDuration) % 4
-          let task: ShopTask = 'idle'
-          let dialogue: string | undefined
-
-          if (!isShopOpen) {
-            task = 'idle'
-            dialogue = 'Shop closed for the day.'
-          } else {
-            switch (Math.floor(taskPhase)) {
-              case 0:
-                task = 'working'
-                // Staff: serve customers, restock; Shoppers: browse
-                if (entry.presence.role?.startsWith('staff')) {
-                  dialogue = 'Welcome to our shop! Let me know if you need help.'
-                } else {
-                  dialogue = 'Looking for something specific?'
-                }
-                break
-              case 1:
-                task = 'restocking'
-                if (entry.presence.role?.startsWith('staff')) {
-                  dialogue = 'Time to restock the displays.'
-                } else {
-                  dialogue = 'Just browsing, thank you.'
-                }
-                break
-              case 2:
-                task = 'on_break'
-                if (entry.presence.role?.startsWith('staff')) {
-                  dialogue = 'Taking a quick break. Back in a moment.'
-                } else {
-                  dialogue = 'Enjoy your visit!'
-                }
-                break
-              case 3:
-                task = 'idle'
-                if (entry.presence.role?.startsWith('staff')) {
-                  dialogue = 'Another great day at the shop.'
-                } else {
-                  dialogue = 'Have a wonderful day!'
-                }
-                break
-            }
-          }
-
-          // Update badge/outfit to reflect current task
+          const behaviour = resolveShopBehaviour({
+            isStaff: isShopStaff(entry.presence),
+            isOpen: isShopOpen,
+            phase: (elapsed / taskDuration) % 1,
+          })
           const taskColors: Record<ShopTask, string> = {
-            working: '#f59e0b', restocking: '#65a30d', on_break: '#fbbf24', idle: '#8b5a2b', browsing: '#7f1d1d'
-          }
-          if (entry.outfitMaterial) {
-            entry.outfitMaterial.color.set(taskColors[task] || '#6fbf73')
+            working: '#f59e0b', restocking: '#65a30d', on_break: '#fbbf24', idle: '#8b5a2b', browsing: '#7f1d1d',
           }
           if (entry.badgeMaterial) {
-            entry.badgeMaterial.color.set(taskColors[task] || '#6fbf73')
-            entry.badgeMaterial.emissive.set(taskColors[task] || '#6fbf73')
+            entry.badgeMaterial.color.set(taskColors[behaviour.task] || '#6fbf73')
+            entry.badgeMaterial.emissive.set(taskColors[behaviour.task] || '#6fbf73')
           }
-          if (dialogue && (entry.presence.history ?? []).length < 50) {
-            ;(entry.presence.history ??= []).push({ reply: dialogue, hour: nowHour, at: 'shop' })
+          if (entry.lastShopDialogue !== behaviour.dialogue) {
+            entry.lastShopDialogue = behaviour.dialogue
+            entry.presence.shop_task = behaviour.task
+            const history = (entry.presence.history ??= [])
+            if (history.length < 50) history.push({ reply: behaviour.dialogue, hour: nowHour, at: 'shop' })
           }
         }
       }

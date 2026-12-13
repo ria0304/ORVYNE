@@ -1,0 +1,216 @@
+"""NPC friendship + outfit memory for the five Lane neighbours (Pack 3, F3.2).
+
+The gateway owns the relationship state (points, level 0-5, talks, topics,
+last looks seen per NPC) in the `npc_friendships` table. Dialogue itself is
+composed by the existing deterministic `npc_dialogue.build_npc_reply`
+(persona + world conditions + familiarity), with one outfit-specific
+sentence prepended here so neighbours visibly remember what you wore:
+repeats are recognised by look signature, favourite colours earn a bonus,
+and a genuinely new combination is called out as new. No LLM is required;
+everything works offline and deterministically per (npc, talks, hour, look).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from . import database
+from .game_scoring import classify_colour, item_key, look_signature
+from .npc_dialogue import build_npc_reply
+
+MAX_SEEN_LOOKS = 5
+MAX_REPLY = 640
+
+# Level thresholds in friendship points (talk = +1 base via build_npc_reply,
+# outfit bonuses on top). Level 0 = not met yet.
+LEVEL_THRESHOLDS = ((1, 1), (4, 2), (10, 3), (20, 4), (35, 5))
+
+
+def level_for_points(points: int) -> int:
+    level = 0
+    for threshold, lvl in LEVEL_THRESHOLDS:
+        if int(points or 0) >= threshold:
+            level = lvl
+    return level
+
+
+PERSONAS: Dict[str, Dict[str, Any]] = {
+    "ines": {
+        "name": "Ines",
+        "role": "shop_keeper",
+        "interests": ["Studio 12", "first impressions", "warm neutrals"],
+        "fav_tags": ["warm"],
+        "fav_label": "warm camel and cream tones",
+        "relationships": {
+            "mara": "Mara|the heart of the café table by the window",
+            "theo": "Theo|the keeper of the Lane planters",
+            "suki": "Suki|the photographer with the sharpest eye on the Lane",
+        },
+    },
+    "mara": {
+        "name": "Mara",
+        "role": "barista",
+        "interests": ["café gossip", "jewel tones", "slow mornings"],
+        "fav_tags": ["bright"],
+        "fav_label": "rich jewel colour",
+        "relationships": {
+            "ines": "Ines|the keeper of Studio 12",
+            "jun": "Jun|the quiet writer at the corner table",
+        },
+    },
+    "theo": {
+        "name": "Theo",
+        "role": "gardener",
+        "interests": ["planters", "seasonal colour", "morning markets"],
+        "fav_tags": ["warm", "bright"],
+        "fav_label": "sun-warmed colour",
+        "relationships": {
+            "ines": "Ines|the keeper of Studio 12",
+            "suki": "Suki|the photographer who shoots his planters every spring",
+        },
+    },
+    "jun": {
+        "name": "Jun",
+        "role": "reader",
+        "interests": ["quiet corners", "autumn light", "good sentences"],
+        "fav_tags": ["neutral"],
+        "fav_label": "quiet, considered neutrals",
+        "relationships": {
+            "mara": "Mara|the heart of the café",
+            "theo": "Theo|the keeper of the Lane planters",
+        },
+    },
+    "suki": {
+        "name": "Suki",
+        "role": "maker",
+        "interests": ["portraits", "monochrome", "golden hour"],
+        "fav_tags": ["neutral", "bright"],
+        "fav_label": "a clean palette with one bright accent",
+        "relationships": {
+            "ines": "Ines|the keeper of Studio 12",
+            "mara": "Mara|the heart of the café table",
+        },
+    },
+}
+
+
+def _row(db: Any, user_id: str, npc_id: str):
+    return (
+        db.query(database.NpcFriendship)
+        .filter_by(user_id=user_id, npc_id=npc_id)
+        .first()
+    )
+
+
+def outfit_comment(persona: Dict[str, Any], items: List[Dict[str, Any]], seen: List[Dict[str, Any]]):
+    """(sentence, bonus_points, kind) for this look vs what the NPC has seen."""
+    rows = [item for item in (items or []) if isinstance(item, dict)]
+    if not rows:
+        return "", 0, "none"
+    signature = look_signature(rows)
+    for entry in seen or []:
+        if entry.get("sig") == signature:
+            label = entry.get("label") or "that look"
+            day = entry.get("day")
+            where = f" on day {day}" if isinstance(day, int) else ""
+            return f"That {label} again — you wore it to see me{where}. Consistency suits you.", 0, "repeat"
+    fav_tags = set(persona.get("fav_tags") or [])
+    for item in rows:
+        if classify_colour(item.get("color")) & fav_tags:
+            name = item.get("name") or item.get("slot") or "that piece"
+            return (
+                f"Oh — the {name} in {persona.get('fav_label')}. You know my weakness.",
+                2,
+                "favourite",
+            )
+    first = rows[0].get("name") or rows[0].get("slot") or "that piece"
+    second = rows[1].get("name") if len(rows) > 1 else None
+    combo = f"the {first} with the {second}" if second else f"the {first}"
+    return f"That's new — {combo} is a fresh combination on you.", 1, "new"
+
+
+def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+    persona = PERSONAS[npc_id]
+    row = _row(db, user_id, npc_id)
+    if row is None:
+        row = database.NpcFriendship(user_id=user_id, npc_id=npc_id, points=0, talks=0, topics=[], seen_looks=[])
+        db.add(row)
+        db.flush()
+    items = body.get("items") or []
+    seen = list(row.seen_looks or [])
+    sentence, bonus, kind = outfit_comment(persona, items, seen)
+
+    npc_payload = {
+        "npc_id": npc_id,
+        "name": persona["name"],
+        "role": persona["role"],
+        "interests": persona["interests"],
+        "relationships": persona["relationships"],
+    }
+    history = [{"topic": row.topics[-1], "activity": ""}] if row.topics else []
+    base = build_npc_reply(
+        npc_payload,
+        hour=float(body.get("hour") or 12),
+        weather=str(body.get("weather") or "clear"),
+        activity=str(body.get("activity") or "on the Lane"),
+        interaction_count=int(row.talks or 0),
+        familiarity=int(row.points or 0),
+        affinity=int(row.points or 0),
+        topics=list(row.topics or []),
+        luna_present=True,
+        history=history,
+        dialogue=str(body.get("scheduled_line") or ""),
+    )
+    reply = f"{sentence} {base['reply']}" if sentence else base["reply"]
+
+    row.points = int(base.get("familiarity") or 0) + bonus
+    row.talks = int(row.talks or 0) + 1
+    row.topics = list(base.get("topics") or [])
+
+    if items:
+        sig = look_signature(items)
+        if not any(entry.get("sig") == sig for entry in seen):
+            seen = (seen + [{
+                "sig": sig,
+                "label": (items[0].get("name") or items[0].get("slot") or "look") if items else "look",
+                "day": body.get("day_index") if isinstance(body.get("day_index"), int) else None,
+                "location": str(body.get("location_label") or body.get("location_id") or ""),
+                "keys": sorted(item_key(i) for i in items if isinstance(i, dict)),
+            }])[-MAX_SEEN_LOOKS:]
+            row.seen_looks = seen
+    db.flush()
+    return {
+        "npc_id": npc_id,
+        "name": persona["name"],
+        "reply": reply[:MAX_REPLY],
+        "kind": kind,
+        "bonus_points": bonus,
+        "points": int(row.points),
+        "level": level_for_points(int(row.points)),
+        "talks": int(row.talks),
+        "tier": base.get("tier"),
+    }
+
+
+def friendships_payload(db: Any, user_id: str) -> List[Dict[str, Any]]:
+    rows = {
+        row.npc_id: row
+        for row in db.query(database.NpcFriendship).filter_by(user_id=user_id).all()
+    }
+    payload = []
+    for npc_id, persona in PERSONAS.items():
+        row = rows.get(npc_id)
+        points = int(row.points or 0) if row else 0
+        payload.append({
+            "npc_id": npc_id,
+            "name": persona["name"],
+            "role": persona["role"],
+            "points": points,
+            "level": level_for_points(points),
+            "talks": int(row.talks or 0) if row else 0,
+            "seen_looks": [
+                {"label": e.get("label"), "day": e.get("day"), "location": e.get("location")}
+                for e in (row.seen_looks or []) if isinstance(e, dict)
+            ] if row else [],
+        })
+    return payload

@@ -112,5 +112,6 @@ Verdict: **STABLE**; frame rate rose slightly in the second half, draw calls fel
 cd ar-vr/frontend
 PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/venue-performance.spec.ts --workers=1
 PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/world-city-performance.spec.ts --workers=1
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/world-long-session.spec.ts --workers=1
 npx vitest run src/lib/performance.test.ts src/lib/worldStreaming.test.ts src/lib/worldPerformance.test.ts
 ```

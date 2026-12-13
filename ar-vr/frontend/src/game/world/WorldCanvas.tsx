@@ -34,6 +34,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props)
   const onNearRef = useRef(onNear)
   const onInteractRef = useRef(onInteract)
   const interactionRef = useRef<NearTarget>(null)
+  const avatarRef = useRef<AvatarPresence | null>(null)
+  const inputRef = useRef<InputState | null>(null)
   pausedRef.current = paused
   onNearRef.current = onNear
   onInteractRef.current = onInteract
@@ -55,6 +57,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props)
 
     const player = createPlayer(layout.spawn)
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
+    avatarRef.current = avatarPresence
+    inputRef.current = input
     scene.add(avatarPresence.mesh)
     const luna = buildLuna()
     luna.group.position.set(1.2, 1.4, 8)
@@ -178,27 +182,31 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props)
       renderer.domElement.removeEventListener('pointercancel', up)
       renderer.domElement.remove()
       renderer.dispose()
+      avatarRef.current = null
+      inputRef.current = null
       avatarPresence.dispose()
     }
   }, [])
 
-  const avatarRef = useRef<AvatarPresence | null>(null)
   useEffect(() => {
-    // The scene effect owns the avatar; this effect is intentionally empty so
-    // future outfit changes can be added without rebuilding the renderer.
+    avatarRef.current?.setAppearance(avatar, outfitPieces(look))
   }, [avatar, look])
+
+  const touch = (field: keyof InputState, down: boolean) => {
+    if (inputRef.current) inputRef.current[field] = down
+  }
 
   return (
     <div ref={hostRef} className="ory-world" aria-label="ORVYNE Lane 3D world">
       <span ref={fpsRef} className="ory-fps" aria-label="frames per second">— fps</span>
       <div className="ory-touch-move" aria-label="Touch movement">
-        <button type="button" onClick={() => {}} aria-label="Move forward">▲</button>
+        <button type="button" onPointerDown={() => touch('forward', true)} onPointerUp={() => touch('forward', false)} onPointerLeave={() => touch('forward', false)} aria-label="Move forward">▲</button>
         <div>
-          <button type="button" onClick={() => {}} aria-label="Move left">◀</button>
-          <button type="button" onClick={() => {}} aria-label="Interact">E</button>
-          <button type="button" onClick={() => {}} aria-label="Move right">▶</button>
+          <button type="button" onPointerDown={() => touch('left', true)} onPointerUp={() => touch('left', false)} onPointerLeave={() => touch('left', false)} aria-label="Move left">◀</button>
+          <button type="button" onClick={() => onInteract(interactionRef.current)} aria-label="Interact">E</button>
+          <button type="button" onPointerDown={() => touch('right', true)} onPointerUp={() => touch('right', false)} onPointerLeave={() => touch('right', false)} aria-label="Move right">▶</button>
         </div>
-        <button type="button" onClick={() => {}} aria-label="Move backward">▼</button>
+        <button type="button" onPointerDown={() => touch('backward', true)} onPointerUp={() => touch('backward', false)} onPointerLeave={() => touch('backward', false)} aria-label="Move backward">▼</button>
       </div>
     </div>
   )

@@ -281,6 +281,38 @@ def _grant_unlock(db: Any, user_id: str, mission: Dict[str, Any], key: str) -> O
     return key
 
 
+def _reward_key(mission_id: str, kind: str) -> str:
+    """Stable key: one grant per user, mission and reward kind. Never stars."""
+    return f"game:{mission_id}:{kind}"
+
+
+def _grant_audit(
+    db: Any,
+    user_id: str,
+    mission_id: str,
+    kind: str,
+    *,
+    coins: int = 0,
+    xp: int = 0,
+    unlock_key: Optional[str] = None,
+    details: Optional[Dict[str, Any]] = None,
+) -> None:
+    key = _reward_key(mission_id, kind)
+    if db.query(database.GameRewardGrant).filter_by(user_id=user_id, grant_key=key).first() is not None:
+        return
+    db.add(database.GameRewardGrant(
+        user_id=user_id,
+        mission_id=mission_id,
+        reward_kind=kind,
+        grant_key=key,
+        coins=int(coins),
+        xp=int(xp),
+        unlock_key=unlock_key,
+        details=details or {},
+    ))
+    db.flush()
+
+
 @router.get("/state", summary="Load the persistent ORVYNE game state")
 def game_state(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -334,18 +366,19 @@ def complete_mission(
         if row is None or row.status == "available":
             raise HTTPException(status_code=409, detail="Accept the mission before completing it")
         if row.status == "completed":
-            grant = db.query(database.GameRewardGrant).filter_by(
-                user_id=auth_user_id, grant_key=f"mission:{mission_id}"
-            ).first()
+            grants = db.query(database.GameRewardGrant).filter_by(
+                user_id=auth_user_id, mission_id=mission_id
+            ).all()
+            by_kind = {grant.reward_kind: grant for grant in grants}
             return {
                 "success": True,
                 "replayed": True,
                 "mission": _mission_payload(row, mission),
                 "rating": row.score or {},
                 "rewards": {
-                    "coins": int(grant.coins if grant else 0),
-                    "xp": int(grant.xp if grant else 0),
-                    "unlock": grant.unlock_key if grant else None,
+                    "coins": int(by_kind["coins"].coins) if "coins" in by_kind else 0,
+                    "xp": int(by_kind["xp"].xp) if "xp" in by_kind else 0,
+                    "unlock": by_kind["unlock"].unlock_key if "unlock" in by_kind else None,
                 },
             }
         if body.location_id != mission["location_id"]:

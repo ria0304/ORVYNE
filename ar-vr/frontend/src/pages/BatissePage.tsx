@@ -4615,6 +4615,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           audioMuted={!hud.settings.audioEnabled || hud.settings.masterVolume <= 0}
           audioVolume={hud.settings.masterVolume}
           renderer={worldRenderer}
+          scene={worldScene}
           entryYaw={venueEntryYaw}
           timeOfDay={worldHour}
           weather={weather}

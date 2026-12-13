@@ -211,14 +211,13 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.18, 4.5, 8, innerWall, 0.5, 2.25, 16))
   scene.add(box(3.3, 4.5, 0.18, innerWall, 2.15, 2.25, 16))
   // Facade + side windows (glass reads from both sides of the wall).
-  const glassMat = mat(0x9fc4de, 0.18, 0.15)
   for (const wx of [-3.3, 3.3]) {
     scene.add(box(1.7, 1.9, 0.3, 0xd8b98a, wx, 2.35, 2, 0.5, 0.3))
-    scene.add(box(1.45, 1.65, 0.34, glassMat, wx, 2.35, 2, 0.18, 0.15))
+    scene.add(box(1.45, 1.65, 0.34, 0x9fc4de, wx, 2.35, 2, 0.18, 0.15))
   }
-  scene.add(box(0.3, 1.5, 1.8, glassMat, -5, 2.4, 16, 0.18, 0.15))
-  scene.add(box(0.3, 1.5, 1.8, glassMat, 5, 2.4, 18, 0.18, 0.15))
-  scene.add(box(0.3, 1.3, 1.5, glassMat, 5, 2.4, 13.5, 0.18, 0.15))
+  scene.add(box(0.3, 1.5, 1.8, 0x9fc4de, -5, 2.4, 16, 0.18, 0.15))
+  scene.add(box(0.3, 1.5, 1.8, 0x9fc4de, 5, 2.4, 18, 0.18, 0.15))
+  scene.add(box(0.3, 1.3, 1.5, 0x9fc4de, 5, 2.4, 13.5, 0.18, 0.15))
   // Open front door, resting against the inside of the east front wall.
   scene.add(box(1.45, 3.1, 0.09, 0x3d2c22, 2.32, 1.55, 2.28, 0.7))
   // Porch roof, columns and stepping stones to the Lane.
@@ -343,7 +342,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(1.25, 1.4, 0.07, 0xbcd2de, 1.55, 1.95, 19.82, 0.15, 0.4))
   scene.add(box(0.56, 0.72, 0.22, 0xe8e2d8, 3.15, 0.82, 19.78, 0.5))
   scene.add(box(0.56, 0.42, 0.62, 0xe8e2d8, 3.15, 0.21, 19.42, 0.5))
-  scene.add(box(0.08, 0.85, 0.55, mat(0xc68b59, 0.95), 0.62, 1.5, 17.6, 1))
+  scene.add(box(0.08, 0.85, 0.55, 0xc68b59, 0.62, 1.5, 17.6, 0.95))
   const bathRug = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), mat(0x7fb4a8, 1))
   bathRug.rotation.x = -Math.PI / 2
   bathRug.position.set(3.4, 0.05, 18.2)

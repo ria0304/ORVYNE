@@ -113,6 +113,8 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ rating: GameState['missions'][number]['score']; rewards: RewardResult } | null>(null)
   const [near, setNear] = useState<NearTarget>(null)
+  const [seatPrompt, setSeatPrompt] = useState<string | null>(null)
+  const [seatToggle, setSeatToggle] = useState(0)
   const [npcNear, setNpcNear] = useState<NpcNear | null>(null)
   const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
   const [soundOn, setSoundOn] = useState<boolean>(() => {
@@ -289,9 +291,26 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     setLuna(`${npcNear.name}: “${npcNear.line}”`)
   }
 
+  const bumpLines = [
+    'Oof — mind the furniture.',
+    "That's solid, by the way.",
+    'Careful — the furniture bites back.',
+    'Ouch. Walls: undefeated.',
+  ]
+  const bumpCount = useRef(0)
+  const bumpInto = () => {
+    playChime('interact', !soundOn, 0.4)
+    setLuna(bumpLines[bumpCount.current++ % bumpLines.length])
+  }
+
   const interact = (target: NearTarget) => {
     if (!target) {
       talkToNpc()
+      return
+    }
+    if (target === 'seat') {
+      playChime('interact', !soundOn, 0.6)
+      setSeatToggle(v => v + 1)
       return
     }
     playChime('interact', !soundOn)
@@ -332,6 +351,9 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             onClock={setLaneTime}
             onNpcNear={setNpcNear}
             onTalkNpc={talkToNpc}
+            onSeatPrompt={setSeatPrompt}
+            onBump={bumpInto}
+            seatToggle={seatToggle}
           />
           <SideBar state={state} active={drawer} onOpen={sidebarOpen} />
           <Hud
@@ -344,6 +366,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             onInteract={() => interact(near)}
             laneTime={laneTime}
             npcPrompt={npcNear && !near ? npcNear.name : null}
+            seatPrompt={seatPrompt}
           />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>

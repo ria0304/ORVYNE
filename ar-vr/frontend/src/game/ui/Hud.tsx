@@ -13,6 +13,8 @@ interface Props {
   laneTime?: LaneTimeInfo | null
   /** Nearest neighbour within talking range, when mirror/studio are farther. */
   npcPrompt?: string | null
+  /** Seat prompt label ("Sit · Sofa" / "Stand up") when near is 'seat'. */
+  seatPrompt?: string | null
 }
 
 const WEATHER_LABEL: Record<string, string> = {
@@ -74,14 +76,16 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt }: Props) {
   const prompt = near === 'mirror'
     ? 'E · Look in the mirror'
     : near === 'studio'
       ? (completed ? 'E · Studio 12' : 'E · Meet Ines')
-      : npcPrompt
-        ? `E · Talk to ${npcPrompt}`
-        : null
+      : near === 'seat'
+        ? `E · ${seatPrompt ?? 'Sit down'}`
+        : npcPrompt
+          ? `E · Talk to ${npcPrompt}`
+          : null
   return (
     <div className="ory-hud">
       <div className="ory-objective">

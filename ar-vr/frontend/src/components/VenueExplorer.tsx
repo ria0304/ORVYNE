@@ -1381,6 +1381,26 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       setLunaReply('Done — I interacted with what is in reach here.')
       return
     }
+    if (intent === 'wardrobe') {
+      try {
+        const wardrobe = await api<{ items?: Array<{ name?: string }> }>('/api/wardrobe/browse', { method: 'POST' })
+        const items = wardrobe?.items ?? []
+        setLunaReply(items.length
+          ? `Your top wardrobe items: ${items.slice(0, 5).map(item => item?.name ?? 'an item').join(', ')}.`
+          : 'Your wardrobe is empty right now.')
+      } catch {
+        setLunaReply('I cannot reach your wardrobe right now.')
+      }
+      return
+    }
+    if (intent === 'help') {
+      setLunaReply('Here I can follow or stay, come closer, use what is in reach (“open the door”, “talk to Juno”), take you to another destination, open the Studio editor, show your wardrobe, or answer questions about this place.')
+      return
+    }
+    if (intent === 'status') {
+      setLunaReply(`I am ${lunaModeRef.current === 'following' ? 'following you' : 'waiting here'} in ${blueprint.name}.`)
+      return
+    }
     if (intent === 'studio') {
       if (!onEdit) {
         setLunaReply('The Studio editor is not available for this venue visit.')

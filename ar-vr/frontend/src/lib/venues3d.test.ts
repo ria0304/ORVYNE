@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { EDITOR_ASSETS } from './editor'
-import { buildVenueScene, buildVenueShellPreview, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueSpawnYaw } from './venues3d'
+import { buildVenueScene, buildVenueShellPreview, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueShellWorldColliders, venueSpawnYaw } from './venues3d'
 import { DESTINATIONS } from './worldDestinations'
 
 const blueprintOf = (venue: (typeof VENUE_BLUEPRINTS)[number]) => venue
@@ -181,6 +181,19 @@ describe('venue build', () => {
       preview.dispose()
       expect(preview.group.children).toHaveLength(0)
     }
+  })
+
+  it('places solid shell colliders at the street entrance with the gap open', () => {
+    const venue = getVenueBlueprint('orvyne-museum')!
+    const colliders = venueShellWorldColliders(venue, { x: 24, z: 40 })
+    expect(colliders).toHaveLength(5)
+    const placement = venueCellPlacement({ x: 24, z: 40 }, venue.size)
+    // Front wall z equals the shell front; the two front segments stop at the 3.6 m gap.
+    const front = colliders.filter(c => Math.abs(c.az - (placement.z + venue.size.depth / 2)) < 0.001)
+    expect(front).toHaveLength(2)
+    const gapEdges = front.flatMap(c => [c.ax, c.bx]).sort((a, b) => a - b)
+    expect(gapEdges[1]).toBeCloseTo(24 - 1.8)
+    expect(gapEdges[2]).toBeCloseTo(24 + 1.8)
   })
 
   it('applies interactive state without throwing', () => {

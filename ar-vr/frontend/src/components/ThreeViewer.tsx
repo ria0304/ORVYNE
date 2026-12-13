@@ -283,6 +283,29 @@ export function ThreeViewer(props: ThreeViewerProps) {
     if ((props.paused || props.uiOpen) && document.pointerLockElement) document.exitPointerLock()
   }, [props.paused, props.uiOpen])
 
+  // Graphics quality applies live (pixel ratio + shadow mode) instead of only
+  // at renderer creation, so the PauseMenu setting takes effect immediately.
+  useEffect(() => {
+    const renderer = rendererRef.current
+    if (!renderer) return
+    const quality = props.settings?.graphicsQuality ?? 'high'
+    const dprCap = quality === 'high' ? 2 : quality === 'balanced' ? 1.5 : 1
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap))
+    const shadowsEnabled = quality !== 'low'
+    const shadowType = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
+    if (renderer.shadowMap.enabled !== shadowsEnabled || renderer.shadowMap.type !== shadowType) {
+      renderer.shadowMap.enabled = shadowsEnabled
+      renderer.shadowMap.type = shadowType
+      sceneRef.current?.traverse(child => {
+        const mesh = child as THREE.Mesh
+        if (mesh.isMesh) {
+          const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+          materials.forEach(material => { if (material) material.needsUpdate = true })
+        }
+      })
+    }
+  }, [props.settings?.graphicsQuality])
+
   useEffect(() => {
     const update = () => {
       const element = document.pointerLockElement as Node | null

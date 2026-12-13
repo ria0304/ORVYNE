@@ -25,6 +25,11 @@ export interface WorldDestinationLayerProps {
   audioVolume?: number
   /** The city's live renderer, so the interior shares one WebGL context. */
   renderer?: THREE.WebGLRenderer | null
+  /** Street heading at the doorway, blended into the spawn heading. */
+  entryYaw?: number | null
+  /** City time of day/weather so interior light matches the street. */
+  timeOfDay?: number
+  weather?: 'clear' | 'cloudy' | 'rain'
 }
 
 interface LoadedLayout {
@@ -32,7 +37,7 @@ interface LoadedLayout {
   label: string
 }
 
-export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer }: WorldDestinationLayerProps) {
+export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer, entryYaw, timeOfDay, weather }: WorldDestinationLayerProps) {
   const [layout, setLayout] = useState<LoadedLayout | null>(null)
 
   useEffect(() => {
@@ -104,6 +109,9 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
       audioVolume={audioVolume}
       renderer={renderer}
       embedded
+      entryYaw={entryYaw}
+      timeOfDay={timeOfDay}
+      weather={weather}
       onVisit={handleVisit}
       onExit={onExit}
       onTravel={handleTravel}

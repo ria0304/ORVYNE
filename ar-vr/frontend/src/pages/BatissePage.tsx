@@ -1194,6 +1194,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // The destination currently open over the city (null on the streets/home).
   // Declared here so presence below can hand over to the venue scope.
   const [activeCityDestination, setActiveCityDestination] = useState<string | null>(null)
+  // Street heading at the doorway, carried into the interior spawn.
+  const [venueEntryYaw, setVenueEntryYaw] = useState<number | null>(null)
   // Whole-world presence: the public city scope is shared by everyone in the
   // neighbourhood, so avatars move together across streets, venues and the mall.
   // Visiting another user's home switches to that host's private home scope.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { EDITOR_ASSETS } from './editor'
-import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, venueDestinationIds, venueSpawnYaw } from './venues3d'
+import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, venueDestinationIds, venueEntryYaw, venueSpawnYaw } from './venues3d'
 import { DESTINATIONS } from './worldDestinations'
 
 describe('venue blueprints', () => {
@@ -49,6 +49,23 @@ describe('venue blueprints', () => {
       expect(dot, `${venue.destinationId} spawn heading`).toBeGreaterThan(0.99)
     }
     expect(venueSpawnYaw({ spawn: { x: 0, y: 0, z: 0 } })).toBe(0)
+  })
+
+  it('keeps part of the approach heading without losing the room', () => {
+    const venue = getVenueBlueprint('orvyne-museum')!
+    const centre = venueSpawnYaw(venue)
+    expect(venueEntryYaw(venue)).toBe(centre)
+    expect(venueEntryYaw(venue, centre)).toBeCloseTo(centre)
+    const blended = venueEntryYaw(venue, centre + Math.PI / 2)
+    // Partially turned toward the approach direction, still mostly facing in.
+    const fx = -Math.sin(blended)
+    const fz = -Math.cos(blended)
+    const dx = -venue.spawn.x
+    const dz = -venue.spawn.z
+    const length = Math.hypot(dx, dz)
+    expect((fx * dx + fz * dz) / length).toBeGreaterThan(0.7)
+    // Wrapping: an approach heading a full turn on reads the same as centre.
+    expect(venueEntryYaw(venue, centre + Math.PI * 2)).toBeCloseTo(centre)
   })
 
   it('resolves blueprints by destination id', () => {

@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import * as THREE from 'three'
 import { api } from '../lib/api'
 import { playSpatialChime, spatialGain, spatialPan, type ChimeKind } from '../lib/audio'
-import { buildVenueScene, getVenueBlueprint, venueSpawnYaw, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
+import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
@@ -49,6 +49,7 @@ import type { PresenceAvatar, PresenceCompanion, PresencePlayer } from '../lib/p
 import { normalizePresenceCompanion } from '../lib/presence'
 import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
 import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
+import { sunState } from '../lib/realism'
 import { parseLunaCommand } from '../lib/lunaCommands'
 
 export interface VenueExplorerProps {
@@ -81,6 +82,12 @@ export interface VenueExplorerProps {
   renderer?: THREE.WebGLRenderer | null
   /** The host page owns the canvas, so the venue chrome stays click-through. */
   embedded?: boolean
+  /** Heading the player had on the street; entry blends it toward the room. */
+  entryYaw?: number | null
+  /** City time of day (0..1) so interior light matches the street outside. */
+  timeOfDay?: number
+  /** City weather, dimming interior light on rainy days. */
+  weather?: 'clear' | 'cloudy' | 'rain'
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -109,7 +116,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, entryYaw = null, timeOfDay = 0.35, weather = 'clear' }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -117,10 +124,14 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const onVisitRef = useRef(onVisit)
   const audioMutedRef = useRef(audioMuted)
   const audioVolumeRef = useRef(audioVolume)
+  const timeOfDayRef = useRef(timeOfDay)
+  const weatherRef = useRef(weather)
   onExitRef.current = onExit
   onVisitRef.current = onVisit
   audioMutedRef.current = audioMuted
   audioVolumeRef.current = audioVolume
+  timeOfDayRef.current = timeOfDay
+  weatherRef.current = weather
 
   const [prompt, setPrompt] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -369,7 +380,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
     const player = new THREE.Vector3(blueprint.spawn.x, 0, blueprint.spawn.z)
     // Step in facing the room, not the entrance wall behind you.
-    let yaw = venueSpawnYaw(blueprint)
+    let yaw = venueEntryYaw(blueprint, entryYaw)
     let pitch = 0
     const keys = inputRef.current
 
@@ -661,6 +672,20 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const loop = () => {
       frame = requestAnimationFrame(loop)
       const dt = Math.min(clock.getDelta(), 0.05)
+      // Interior light follows the street outside: the same time of day and
+      // weather dim the room, so stepping in at noon vs. midnight reads
+      // differently (the venue's own palette lights carry the interior).
+      const daylight = sunState(timeOfDayRef.current).daylight
+      const weatherDim = weatherRef.current === 'rain' ? 0.55 : weatherRef.current === 'cloudy' ? 0.8 : 1
+      const lightLevel = (0.25 + daylight * 0.75) * weatherDim
+      hemi.intensity = 1.05 * lightLevel
+      sun.intensity = 2.1 * lightLevel
+      fill.intensity = 18 * (0.4 + lightLevel * 0.6)
+      if (scene.background instanceof THREE.Color) {
+        const base = 0x0d0e14
+        const lift = Math.round(daylight * 22 * weatherDim)
+        scene.background.setHex(base + lift)
+      }
       forward.set(-Math.sin(yaw), 0, -Math.cos(yaw))
       const right = new THREE.Vector3(-forward.z, 0, forward.x)
       const move = new THREE.Vector3()

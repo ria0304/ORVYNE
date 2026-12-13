@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
-import { playChime } from '../lib/audio'
+import { audioEngine, loadAudioSettings, moodForContext, playChime, saveAudioSettings, sanitiseAudioSettings, type AudioSettings } from '../lib/audioEngine'
 import type { AvatarProps } from './avatar/types'
 import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
@@ -65,13 +65,28 @@ function GameShell() {
   const [seatToggle, setSeatToggle] = useState(0)
   const [npcNear, setNpcNear] = useState<NpcNear | null>(null)
   const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
-  const [soundOn, setSoundOn] = useState<boolean>(() => {
-    try {
-      return globalThis.localStorage?.getItem('ory-sound-on') !== '0'
-    } catch {
-      return true
-    }
-  })
+  // Pack 4 audio buses (music/ambience/sfx); SFX on/off replaces the old toggle.
+  const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings())
+  const soundOn = audioSettings.sfx.on
+  const chooseAudioSettings = (next: AudioSettings) => {
+    const clean = sanitiseAudioSettings(next)
+    setAudioSettings(clean)
+    saveAudioSettings(clean)
+    audioEngine.applySettings(clean)
+  }
+  // Pack 4 camera + emote UI state.
+  const [cameraMode, setCameraMode] = useState<'follow' | 'first' | 'photo'>('follow')
+  const [photoFov, setPhotoFov] = useState(55)
+  const [photoToggle, setPhotoToggle] = useState(0)
+  const [emoteOpen, setEmoteOpen] = useState(false)
+  const [emoteRequest, setEmoteRequest] = useState<{ emote: 'wave' | 'twirl' | 'pose' | 'dance'; nonce: number } | null>(null)
+  const emoteNonceRef = useRef(0)
+  const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
+    if (emote === 'sit') setSeatToggle(v => v + 1)
+    else { emoteNonceRef.current++; setEmoteRequest({ emote, nonce: emoteNonceRef.current }) }
+    setEmoteOpen(false)
+    playChime('interact', !soundOn, 0.5)
+  }
   const [player, setPlayer] = useState({ x: 0, z: 9, yaw: 0 })
   const [wardrobeVersion, setWardrobeVersion] = useState(0)
   const [briefing, setBriefing] = useState(false)
@@ -124,6 +139,26 @@ function GameShell() {
       setLuna('Graphics eased off a notch to keep the Lane smooth on this device.')
     }
   }
+
+  // Audio unlocks on the first gesture (browser autoplay rules), then the
+  // mood follows night + open drawer, and rain ambience follows the weather.
+  useEffect(() => {
+    const unlock = () => audioEngine.unlock()
+    globalThis.addEventListener('pointerdown', unlock)
+    globalThis.addEventListener('keydown', unlock)
+    return () => {
+      globalThis.removeEventListener('pointerdown', unlock)
+      globalThis.removeEventListener('keydown', unlock)
+    }
+  }, [])
+
+  useEffect(() => {
+    audioEngine.setMood(moodForContext({ isNight: laneTime?.isNight ?? false, drawer }))
+  }, [laneTime?.isNight, drawer])
+
+  useEffect(() => {
+    audioEngine.setRain(laneTime?.weather === 'rain')
+  }, [laneTime?.weather])
 
   const refresh = useCallback(async () => {
     const next = await loadGameState()
@@ -214,13 +249,8 @@ function GameShell() {
   }
 
   const toggleSound = (on: boolean) => {
-    setSoundOn(on)
-    try {
-      globalThis.localStorage?.setItem('ory-sound-on', on ? '1' : '0')
-    } catch {
-      /* storage unavailable: the toggle still applies this session */
-    }
-    if (on) playChime('interact', false)
+    chooseAudioSettings({ ...audioSettings, sfx: { ...audioSettings.sfx, on } })
+    if (on) { audioEngine.unlock(); playChime('interact', false) }
   }
 
   const { confirmLook, wearFromWardrobe, fashionChanged, submit, talkToNpc, acceptMissionById, tryOnPiece, wearPreview } =
@@ -314,6 +344,11 @@ function GameShell() {
             seatToggle={seatToggle}
             quality={resolvedQuality}
             onQualityEffective={onQualityEffective}
+            photoFov={photoFov}
+            photoToggle={photoToggle}
+            onCameraMode={setCameraMode}
+            emoteRequest={emoteRequest}
+            onFootstep={surface => audioEngine.playFootstep(surface)}
       />
       {screen === 'play' && (
         <>
@@ -329,6 +364,13 @@ function GameShell() {
             laneTime={laneTime}
             npcPrompt={npcNear && !near ? npcNear.name : null}
             seatPrompt={seatPrompt}
+            emoteOpen={emoteOpen}
+            onToggleEmotes={() => setEmoteOpen(v => !v)}
+            onEmote={handleEmote}
+            cameraMode={cameraMode}
+            photoFov={photoFov}
+            onPhotoFov={setPhotoFov}
+            onExitPhoto={() => setPhotoToggle(v => v + 1)}
           />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>
@@ -389,6 +431,8 @@ function GameShell() {
         qualityTier={qualityTierSel}
         effectiveTier={effectiveTier}
         onQualityTier={chooseQualityTier}
+        audioSettings={audioSettings}
+        onAudioSettings={chooseAudioSettings}
         lunaVoice={lunaVoice}
         onLunaVoice={chooseLunaVoice}
         onTestLunaVoice={() => speakLuna('Hello, traveller. Luna at your side.', { ...lunaVoiceRef.current, enabled: true })}

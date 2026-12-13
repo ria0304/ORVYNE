@@ -1,0 +1,38 @@
+# Autonomous decisions (overnight run, started 2026-12-13 23:18 IST)
+
+## D-OV-1: Driving kept, not removed (supersedes prompt default)
+- Decision: Keep the parallel session's finished driving implementation
+  (car model, stepVehicle, chase camera, carToggle wiring).
+- Alternatives: (a) remove wholesale per Pack 10 deferral — rejected: owner
+  explicitly chose "let driving finish" earlier tonight after being asked;
+  (b) keep as-is. 
+- Reason: Owner decision this evening outranks the generic overnight
+  default; work is complete and green. Pack 10 will extend (radio,
+  autopilot already partly in lib).
+
+## D-OV-2: Height/build stays preview-only
+- Decision: Keep device-local preview sliders from Pack 2; no backend
+  fields added overnight (prompt allows additive optional fields, but
+  preview-only already ships and works; avoid churn).
+- Alternatives: additive backend height/build fields with round-trip test.
+- Reason: Simpler, testable, already verified live in Pack 2.
+
+## D-OV-3: Photo-to-avatar scan deferred to Pack 11 settings/QA if time
+- Decision: Local-only colour extraction (no upload) when implemented;
+  not in Pack 4-10 critical path.
+- Reason: Prompt pre-made decision allows it; low pillar value vs packs.
+
+## D-OV-4: Snapshots replace git commits
+- Decision: tar snapshots to ../orvyne_snapshots/ at baseline and after
+  every GREEN item; keep newest 12 of mine. The environment watcher may
+  still auto-commit locally (observed all evening) — that is pre-existing
+  environment behaviour, not initiated by this agent; no git commands run.
+- Reason: Hard limit 1 forbids git history changes.
+
+## D-OV-5: WorldCanvas.tsx over 500 lines (646-818 during Pack 4)
+- Decision: Pack 4 adds camera/emote/dust wiring there; split deferred to
+  Pack 11 performance pass (extract input handling) rather than risky
+  mid-night refactor of the most-edited file.
+- Alternatives: split now (camera extraction done via cameraRig.ts pure
+  math; remaining bulk is driving + input + render loop interwoven).
+- Reason: Simpler/safer; debt recorded in HANDOFF each pack.

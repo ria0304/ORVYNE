@@ -4,6 +4,7 @@ import type { EffectiveTier, QualityTier } from '../world/quality'
 import {
   listLunaVoices, lunaVoiceSupported, sanitiseLunaVoice, type LunaVoiceSettings,
 } from '../luna/lunaVoice'
+import { sanitiseAudioSettings, type AudioSettings } from '../../lib/audioEngine'
 import { STARTER_LOOKS } from '../state/mission'
 import type { Look, Mission } from '../state/types'
 
@@ -179,6 +180,8 @@ export function SettingsPanel({
   lunaVoice,
   onLunaVoice,
   onTestLunaVoice,
+  audioSettings,
+  onAudioSettings,
 }: {
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
@@ -188,7 +191,12 @@ export function SettingsPanel({
   lunaVoice?: LunaVoiceSettings
   onLunaVoice?: (settings: LunaVoiceSettings) => void
   onTestLunaVoice?: () => void
+  audioSettings?: AudioSettings
+  onAudioSettings?: (settings: AudioSettings) => void
 } = {}) {
+  const audio = sanitiseAudioSettings(audioSettings)
+  const setBus = (bus: 'music' | 'ambience' | 'sfx', patch: { on?: boolean; volume?: number }) =>
+    onAudioSettings?.(sanitiseAudioSettings({ ...audio, [bus]: { ...audio[bus], ...patch } }))
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const voiceSupported = lunaVoiceSupported()
   useEffect(() => {
@@ -213,6 +221,34 @@ export function SettingsPanel({
         <span>Lane sounds (chimes, interactions)</span>
       </label>
       <p className="ory-note">Synthesised in your browser — no audio files, nothing uploaded.</p>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={audio.music.on}
+          onChange={event => setBus('music', { on: event.target.checked })} />
+        <span>Adaptive music (calm Lane, upbeat shop, dreamy night)</span>
+      </label>
+      <label className="ory-settings-row">
+        <span>Music volume · {Math.round(audio.music.volume * 100)}%</span>
+        <input type="range" min={0} max={1} step={0.05} value={audio.music.volume}
+          disabled={!audio.music.on}
+          onChange={event => setBus('music', { volume: Number(event.target.value) })} />
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={audio.ambience.on}
+          onChange={event => setBus('ambience', { on: event.target.checked })} />
+        <span>Ambience (soft air, rain on the Lane, café chatter)</span>
+      </label>
+      <label className="ory-settings-row">
+        <span>Ambience volume · {Math.round(audio.ambience.volume * 100)}%</span>
+        <input type="range" min={0} max={1} step={0.05} value={audio.ambience.volume}
+          disabled={!audio.ambience.on}
+          onChange={event => setBus('ambience', { volume: Number(event.target.value) })} />
+      </label>
+      <label className="ory-settings-row">
+        <span>SFX volume · {Math.round(audio.sfx.volume * 100)}%</span>
+        <input type="range" min={0} max={1} step={0.05} value={audio.sfx.volume}
+          disabled={!audio.sfx.on}
+          onChange={event => setBus('sfx', { volume: Number(event.target.value) })} />
+      </label>
       <h3>Graphics</h3>
       <label className="ory-settings-row">
         <span>Quality</span>

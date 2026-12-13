@@ -1,5 +1,6 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { playChime } from '../../lib/audio'
+import { audioEngine, playChime } from '../../lib/audioEngine'
+import { rumbleGamepad } from '../../lib/haptics'
 import {
   acceptMission, saveOutfit, submitLook,
   talkToNpc as talkToNpcApi,
@@ -21,7 +22,7 @@ export interface LookFlowDeps {
   draftLook: Look | null
   previewLook: Look | null
   npcNear: NpcNear | null
-  player: { x: number; z: number }
+  player: { x: number; z: number; yaw: number }
   laneTime: LaneTimeInfo | null
   soundOn: boolean
   setBusy: Dispatch<SetStateAction<boolean>>
@@ -34,13 +35,15 @@ export interface LookFlowDeps {
   setWardrobeVersion: Dispatch<SetStateAction<number>>
   setResult: Dispatch<SetStateAction<{ rating: GameState['missions'][number]['score']; rewards: RewardResult; giver?: string } | null>>
   refresh: () => Promise<GameState>
+  /** Pack 4 reward juice (coin arc + edge glow); rumble fires here too. */
+  onRewardFx?: () => void
 }
 
 export function useLookFlow(deps: LookFlowDeps) {
   const {
     mission, look, draftLook, previewLook, npcNear, player, laneTime, soundOn,
     setBusy, setError, setLuna, setLook, setDraftLook, setPreviewLook,
-    setDrawer, setWardrobeVersion, setResult, refresh,
+    setDrawer, setWardrobeVersion, setResult, refresh, onRewardFx,
   } = deps
   const confirmLook = async () => {
     if (!draftLook) return
@@ -98,6 +101,7 @@ export function useLookFlow(deps: LookFlowDeps) {
       setResult({ rating: response.rating, rewards: response.rewards, giver: mission.giver })
       await refresh()
       playChime(response.replayed ? 'interact' : 'mission', !soundOn)
+      if (!response.replayed) { onRewardFx?.(); rumbleGamepad('reward') }
       setLuna(response.replayed ? `${mission.giver} already rated this look. The reward stays paid once.` : `${mission.giver} loved it. The stars, coins, XP and unlock are saved.`)
     } catch (err) {
       setError(err instanceof Error ? err.message : `${mission.giver} could not rate the look.`)
@@ -121,6 +125,11 @@ export function useLookFlow(deps: LookFlowDeps) {
       scheduled_line: npc.line,
       activity: npc.activity ?? '',
     }).then(response => {
+      audioEngine.playSpatialChime(
+        'interact',
+        { position: { x: player.x, y: 0, z: player.z }, yaw: player.yaw },
+        { x: npc.x, y: 1.4, z: npc.z },
+      )
       setLuna(`${npc.name}: “${response.reply}”`)
       void refresh().catch(() => undefined)
     }).catch(() => {

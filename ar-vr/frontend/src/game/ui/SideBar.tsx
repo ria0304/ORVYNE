@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import type { DrawerId, GameState } from '../state/types'
 
 export interface NavItem {
@@ -40,6 +41,25 @@ export function SideBar({ state, active, onOpen }: Props) {
   const level = state?.player.style_level ?? 1
   const rank = state?.player.rank ?? 'Newcomer'
   const coins = state?.wallet.credits ?? 0
+  // Pack 4 count-up: the wallet number ticks toward the server total.
+  const [shownCoins, setShownCoins] = useState(coins)
+  useEffect(() => {
+    if (shownCoins === coins) return
+    if (typeof globalThis.matchMedia === 'function'
+      && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShownCoins(coins)
+      return
+    }
+    const id = globalThis.setInterval(() => {
+      setShownCoins(current => {
+        if (current === coins) return current
+        const diff = coins - current
+        return current + Math.sign(diff) * Math.max(1, Math.ceil(Math.abs(diff) * 0.22))
+      })
+    }, 30)
+    return () => globalThis.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coins])
 
   return (
     <>
@@ -55,7 +75,7 @@ export function SideBar({ state, active, onOpen }: Props) {
           <div><span style={{ width: `${progress}%` }} /></div>
           <small>{xp} / {next} XP</small>
         </div>
-        <div className="ory-side-coins"><span aria-hidden>⛁</span> {coins} ORV</div>
+        <div className="ory-side-coins"><span aria-hidden>⛁</span> {shownCoins} ORV</div>
         <div className="ory-side-items">
           {NAV_ITEMS.map(item => (
             <button

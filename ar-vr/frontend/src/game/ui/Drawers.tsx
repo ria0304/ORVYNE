@@ -3,6 +3,7 @@ import type { DrawerId, GameState, Look, LookItem, RewardResult } from '../state
 import { SettingsPanel } from '../screens/Screens'
 import type { EffectiveTier, QualityTier } from '../world/quality'
 import type { LunaVoiceSettings } from '../luna/lunaVoice'
+import type { AudioSettings } from '../../lib/audioEngine'
 import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 
@@ -27,6 +28,8 @@ interface Props {
   lunaVoice?: LunaVoiceSettings
   onLunaVoice?: (settings: LunaVoiceSettings) => void
   onTestLunaVoice?: () => void
+  audioSettings?: AudioSettings
+  onAudioSettings?: (settings: AudioSettings) => void
   wardrobeVersion?: number
   onWearWardrobe?: (look: Look) => void
   onFashionChanged?: () => void
@@ -352,6 +355,8 @@ export function Drawers(props: Props) {
             lunaVoice={lunaVoice}
             onLunaVoice={onLunaVoice}
             onTestLunaVoice={onTestLunaVoice}
+            audioSettings={props.audioSettings}
+            onAudioSettings={props.onAudioSettings}
           />
         )}
         {drawer === 'luna' && (

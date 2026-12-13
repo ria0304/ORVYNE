@@ -25,6 +25,8 @@ export interface NpcNear {
   name: string
   line: string
   activity?: string
+  x: number
+  z: number
 }
 
 export interface LaneTimeInfo {
@@ -744,6 +746,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           name: npcNear.npc.name,
           line: lineAt(npcNear.npc, clock.hour),
           activity: segmentAt(npcNear.npc, clock.hour).activity,
+          x: npcNear.x,
+          z: npcNear.z,
         } : null)
       }
 

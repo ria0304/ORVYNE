@@ -175,3 +175,47 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
     </div>
   )
 }
+
+
+/**
+ * Pack 4 reward flight: gold coins arc from screen centre into the wallet
+ * chip (top-left) whenever `flyKey` increments. Purely decorative —
+ * aria-hidden, pointer-events none, skipped under reduced motion.
+ */
+export function CoinArc({ flyKey }: { flyKey: number }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!flyKey) return
+    const host = ref.current
+    if (!host) return
+    if (typeof globalThis.matchMedia === 'function'
+      && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const wallet = document.querySelector('.ory-side-coins')?.getBoundingClientRect()
+    const start = host.getBoundingClientRect()
+    const sx = start.left + start.width / 2
+    const sy = start.top + start.height * 0.45
+    const tx = wallet ? wallet.left + wallet.width / 2 : 70
+    const ty = wallet ? wallet.top + wallet.height / 2 : 130
+    const dx = tx - sx
+    const dy = ty - sy
+    for (let i = 0; i < 8; i++) {
+      const coin = document.createElement('span')
+      coin.className = 'ory-coin-fly'
+      coin.textContent = '⛁'
+      host.appendChild(coin)
+      const animation = coin.animate([
+        { transform: 'translate(-50%, -50%) scale(1)', opacity: 1 },
+        { offset: 0.55, transform: `translate(calc(-50% + ${dx * 0.5}px), calc(-50% + ${dy * 0.5 - 110}px)) scale(1.05)`, opacity: 1 },
+        { transform: `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px)) scale(0.45)`, opacity: 0.15 },
+      ], { duration: 720 + i * 55, delay: i * 50, easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)', fill: 'forwards' })
+      animation.onfinish = () => coin.remove()
+    }
+  }, [flyKey])
+  return <div ref={ref} className="ory-coin-arc" aria-hidden />
+}
+
+/** Pack 4 screen-edge glow on discoveries (mission rewards, new Codex entries). */
+export function EdgeGlow({ glowKey }: { glowKey: number }) {
+  if (!glowKey) return null
+  return <div key={glowKey} className="ory-edge-glow" aria-hidden />
+}

@@ -98,10 +98,22 @@ Verdict: **PASS** on the headless software-GL regression floor; heap grew ~11 MB
 
 Verdict: **STABLE**; frame rate rose slightly in the second half, draw calls fell, heap slope 25.9 MB/min with no leak suspected.
 
+### Three-client whole-world load
+
+`world-multiplayer-performance.spec.ts` loads the full city for three authenticated clients, drives them concurrently and scores each against the world budget.
+
+| Client | min FPS | p95 | draw calls | heap |
+|---|---:|---:|---:|---:|
+| Alice | 11.0 | 139 ms | 1688 | 168 MB |
+| Bob | 10.7 | 139 ms | 1131 | 129 MB |
+| Cara | 5.3 | 218 ms | 1318 | 165 MB |
+
+Verdict: **PASS** for all three on the headless software-GL floor. These are concurrent-load numbers, not GPU capability claims.
+
 ## Not validated (honest limitations)
 
 1. **Repeated-transition leaks**: disposal is unit-tested, and the whole-world session shows bounded heap growth, but GPU memory across many enter/leave cycles is still not profiled.
-2. **Multiplayer conditions**: no measurement with several remote avatars, companions and pets in one scene.
+2. **Multiplayer conditions**: three clients now load the whole world concurrently (above), but many remote avatars/companions/pets in one scene and multi-host scaling are still unmeasured.
 3. **Whole-world budget**: a sustained whole-world walking session is now measured (above); a heavy furniture/NPC stress variant is still future work.
 4. **GPU usage**: no GPU timer is exposed; only CPU frame time and renderer counters are available.
 5. **Texture/geometry budgets**: procedural assets are small, but no texture-resolution audit was performed.
@@ -113,5 +125,6 @@ cd ar-vr/frontend
 PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/venue-performance.spec.ts --workers=1
 PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/world-city-performance.spec.ts --workers=1
 PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/world-long-session.spec.ts --workers=1
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/world-multiplayer-performance.spec.ts --workers=1
 npx vitest run src/lib/performance.test.ts src/lib/worldStreaming.test.ts src/lib/worldPerformance.test.ts
 ```

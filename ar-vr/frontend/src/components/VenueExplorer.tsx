@@ -46,6 +46,7 @@ import type { PlayerState } from '../lib/player'
 import type { PresenceAvatar, PresenceCompanion, PresencePlayer } from '../lib/presence'
 import { normalizePresenceCompanion } from '../lib/presence'
 import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
+import { setLunaWorldZone } from '../lib/lunaChat'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -166,6 +167,12 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     setActivitiesOpen(false)
     setMessage(`Started: ${activity.label}`)
   }
+
+  // Luna's chat context follows the venue the player is standing in.
+  useEffect(() => {
+    setLunaWorldZone(`venue:${destinationId}`)
+    return () => setLunaWorldZone(null)
+  }, [destinationId])
 
   useEffect(() => {
     if (!travelOpen) return

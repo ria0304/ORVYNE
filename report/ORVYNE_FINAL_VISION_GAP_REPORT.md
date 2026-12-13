@@ -94,6 +94,59 @@ trained VELARIS classifiers, photoreal avatar reconstruction, live Luna/VELARIS 
 }
 ```
 
-## Next recommended action
+## Next recommended action (2026-12-12, retained)
 
 **Measure whole-world multiplayer load, then feed live avatar motion into the self-colliding cloth solver.** Controller navigation/remapping and cloth self-collision are now implemented and tested; the next unblocked gaps are whole-world performance and cursor-level co-editing, not missing external models.
+
+## 2026-12-13 update: the four unblocked gaps are closed, with evidence
+
+All four items listed as "remaining work (unblocked)" on 2026-12-12 are now implemented and verified:
+
+| Former gap | Delivered | Evidence |
+|---|---|---|
+| Seamless street/neighbourhood network | `cityNetwork.ts` grid with roads/sidewalks/crosswalks/entrance pads for all 24 destinations; category-clustered entrances; `planCityPath` snap fix; `nextCityWaypoint` route guide; `cruiserAutopilot.ts` drives the cruiser along the route | `cityNetwork.test.ts`, `cruiserAutopilot.test.ts`; city guide + autopilot in `ThreeViewer`/`BatissePage` |
+| Whole-world multiplayer harness | 3 authenticated clients each load the full city, walk concurrently, and are scored against the world budget | `world-multiplayer-performance.spec.ts` **passed**: 11.0 / 10.7 / 5.3 fps, p95 139 / 139 / 218 ms, 1688 / 1131 / 1318 draws, heap 168 / 129 / 165 MB (headless software-GL floor, not a GPU claim) |
+| Avatar motion into the cloth solver | torso tagged as cloth, live angular velocity + inertia fed into the solver, bounded inertia | `avatar.test.ts` torso-cloth case; `clothSimulation.test.ts` inertia cases |
+| Cursor-level co-editing | presence heartbeats publish selection/cursor; `EditorViewport` draws peer cursors; merge-on-conflict | `collab.test.ts`, `studio-collab-sync.spec.ts`, stage report section 3/5 |
+
+Also added since the baseline: whole-world performance budget harness (`world-city-performance.spec.ts`, 29 samples / 12 s **PASS**), long-session trend analysis (`analyseWorldSessionTrend`, 47 samples / 24 s **STABLE**, heap slope 25.9 MB/min, no leak), and formal position/vehicle persistence via `/api/navigation/state` plus the cruiser state endpoint.
+
+### Revised weighted score (2026-12-13)
+
+Only categories with new verified evidence move; the rest keep their 2026-12-12 values. Blocked model categories remain capped because their external upgrades are still unprovisioned.
+
+| Category | Weight | 2026-12-12 | 2026-12-13 | Earned | Why it moved |
+|---|---:|---:|---:|---:|---|
+| Persistent world and neighbourhood | 15% | 82% | 90% | 13.50 | seamless street network + routed cruiser + verified persistence |
+| BATISSE and home building | 10% | 90% | 90% | 9.00 | unchanged |
+| Avatar identity and reconstruction | 10% | 50% | 55% | 5.50 | live motion → torso cloth coupling; reconstruction still external |
+| Luna companion | 10% | 72% | 72% | 7.20 | unchanged (live provider still optional) |
+| WYA wardrobe | 8% | 80% | 80% | 6.40 | unchanged |
+| TryOn | 8% | 60% | 62% | 4.96 | more stable self-colliding cloth under motion |
+| VELARIS | 7% | 60% | 60% | 4.20 | unchanged (trained classifiers still external) |
+| Destinations and exploration | 10% | 90% | 90% | 9.00 | unchanged |
+| Multiplayer and shared world | 10% | 75% | 85% | 8.50 | cursor co-editing + measured 3-client whole-world load |
+| Marketplace, economy and inventory | 5% | 75% | 75% | 3.75 | unchanged |
+| Stories, creation and memories | 3% | 80% | 82% | 2.46 | unchanged logic, more creation surfaces verified |
+| Performance, reliability and integration | 4% | 74% | 88% | 3.52 | whole-world + long-session + multiplayer budgets |
+| **Total** | **100%** | **74.51** | | **78.0** | |
+
+**No category is COMPLETE** under the strict "implemented and verified at the level its nature requires" definition. The remaining 22 points are dominated by externally blocked model quality (photoreal reconstruction, trained VELARIS classifiers, live Luna) and the deliberate one-place-at-a-time session model; they are not unpicked engineering tasks.
+
+```json
+{
+  "date": "2026-12-13",
+  "model": "original-vision-weighted",
+  "weighted_total": 78.0,
+  "previous_total": 74.51,
+  "verified_this_pass": [
+    "seamless_city_network_and_cruiser_autopilot",
+    "whole_world_three_client_load",
+    "world_long_session_trend",
+    "torso_cloth_motion_coupling",
+    "position_and_cruiser_persistence"
+  ],
+  "blocked": [],
+  "optional_upgrades": ["avatar_reconstruction", "velaris_classifiers", "luna_live_ai", "redis_transport"]
+}
+```

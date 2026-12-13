@@ -141,7 +141,7 @@ export async function getLunaHistory(): Promise<LunaHistoryResponse> {
   return api<LunaHistoryResponse>('/api/luna/history')
 }
 
-export type LunaWorldZone = 'orvyne-lane' | 'home' | 'galleria-ground' | 'galleria-level-1' | 'galleria-level-2'
+export type LunaWorldZone = 'orvyne-lane' | 'home' | 'galleria-ground' | 'galleria-level-1' | 'galleria-level-2' | `venue:${string}`
 
 let currentZone: LunaWorldZone | null = null
 /** Set by the world view so Luna's answers can refer to where the player actually is. */

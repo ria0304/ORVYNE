@@ -56,7 +56,13 @@
 - Leaving a venue that was entered by walking to its street entrance returns to the city (the player position is restored from the saved navigation state) instead of the Studio list; the arrival router state is consumed once.
 - Tests: presence scope sanitisation test extended.
 
-### 9. Live avatar motion into the cloth solver (P1 #4)
+### 9. Luna knows which venue you are in (P1 #5)
+
+- The chat `zone` may now be a validated catalogue venue id (`venue:<id>`) in addition to the five named world zones; anything else is rejected with 422, so a client still cannot inject text.
+- `VenueExplorer` publishes `venue:<destinationId>` for the mounted venue and clears it on unmount, so Luna's answers follow the player from the street into an interior.
+- Tests: `test_luna_chat.py` covers an accepted venue zone and rejected malformed ones.
+
+### 10. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -70,6 +76,12 @@
 - Tests: `cruiserAutopilot.test.ts` (9) and six new `analyseWorldSessionTrend` cases.
 - `tests/e2e/world-long-session.spec.ts`: a 24 s guided city walk (47 samples) measured **STABLE**, fps drift +12.4%, draw-call drift −6%, heap slope 25.9 MB/min, no leak suspected.
 
+### 10. Whole-world multiplayer load, measured
+
+- `world-multiplayer-performance.spec.ts` now loads the full city for three authenticated clients (starter/plan home, walk mode), drives them concurrently, and scores each client against the world budget. Background-render throttling flags keep all three windows rendering.
+- Measured (headless software GL floor): **11.0 / 10.7 / 5.3 fps**, p95 **139 / 139 / 218 ms**, **1688 / 1131 / 1318** draw calls, heap **168 / 129 / 165 MB**. All three **PASS** the catastrophic-regression budget.
+- The revised original-vision scorecard is recorded in `ORVYNE_FINAL_VISION_GAP_REPORT.md` (74.51 → 78.0), moving only categories with new verified evidence.
+
 ## Verification
 
 | Check | Result |
@@ -80,12 +92,13 @@
 | Production build | passed |
 | Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |
 | Long-session Playwright (`world-long-session`) | passed (47 samples / 24 s, STABLE) |
+| Multi-client Playwright (`world-multiplayer-performance`) | passed (3 clients, whole world) |
 
 The 9 backend skips are the 8 optional live-downstream smoke tests and the optional Redis contract test, unchanged.
 
 ## Still open (honest)
 
 - **Stage 1**: the session is still one place at a time (venue panels overlay the city rather than co-existing); player position and cruiser state do persist between visits via `/api/navigation/state` and the cruiser state endpoint; per-venue activities are still mostly station-driven.
-- **Stage 2**: multi-host concurrency remains unmeasured (the whole-world and long-session harnesses run one client each).
+- **Stage 2**: a three-client whole-world load baseline is now measured; horizontal scaling (multiple gateway processes / Redis transport) remains future work.
 - **Stage 3**: photoreal avatar reconstruction (CatVTON/trained checkpoints/GPU are external blockers), live Luna conversation depth (needs `OPENROUTER_API_KEY`), and navmesh.
 - **Stage 4**: WYA/TryOn/VELARIS end-to-end depth with real weights; long-session and persistence measurement now covered by the harness above.

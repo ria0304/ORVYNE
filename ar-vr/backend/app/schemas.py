@@ -324,10 +324,23 @@ class LunaChatBody(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     intent: str | None = None
     want_context: bool = Field(default=False)
-    # Where the user currently is in the world. Optional and restricted to known places so a client cannot inject text.
-    zone: Literal[
-        "orvyne-lane", "home", "galleria-ground", "galleria-level-1", "galleria-level-2",
-    ] | None = None
+    # Where the user currently is in the world. Optional and restricted to known
+    # places or a catalogue venue id, so a client cannot inject free text.
+    zone: str | None = None
+
+    @field_validator("zone")
+    @classmethod
+    def _validate_zone(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        known = {"orvyne-lane", "home", "galleria-ground", "galleria-level-1", "galleria-level-2"}
+        if value in known:
+            return value
+        if value.startswith("venue:"):
+            venue = value[6:]
+            if venue and len(venue) <= 64 and all(ch.isalnum() or ch in "-_" for ch in venue):
+                return value
+        raise ValueError("unknown zone")
 
 
 class MemoryCreateBody(BaseModel):

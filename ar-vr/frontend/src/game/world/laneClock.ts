@@ -14,8 +14,8 @@ import type { Season, Weather } from '../../lib/environment'
  */
 
 export const DAY_LENGTH_SECONDS = 240
-/** Start just after sunrise so the first minutes are golden morning. */
-export const START_ELAPSED_SECONDS = 30
+/** Start at 08:24 world time so the first minutes are a bright morning. */
+export const START_ELAPSED_SECONDS = 84
 export const SEASON: Season = 'spring'
 
 export interface LaneClockState {

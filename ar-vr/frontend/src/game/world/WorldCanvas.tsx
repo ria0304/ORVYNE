@@ -59,6 +59,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     host.appendChild(renderer.domElement)
 
     const player = createPlayer(layout.spawn)
+    ;(globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer = player
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
     avatarRef.current = avatarPresence
     scene.add(avatarPresence.mesh)
@@ -191,6 +192,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       renderer.domElement.removeEventListener('pointercancel', up)
       renderer.domElement.remove()
       renderer.dispose()
+      delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
       avatarRef.current = null
       inputRef.current = null
       avatarPresence.dispose()

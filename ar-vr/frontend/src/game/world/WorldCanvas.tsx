@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { applyLook, createPlayer, emptyInput, stepPlayer, type InputState } from '../../lib/player'
 import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
 import { garmentKind } from '../../lib/garment'
+import { createEnvironment } from '../../lib/environment'
 import type { AvatarProps } from '../avatar/types'
 import type { Look } from '../state/types'
 import { buildLuna, buildWorld } from './scene'
@@ -68,6 +69,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onPositionRef.current = onPosition
   onClockRef.current = onClock
   onNpcNearRef.current = onNpcNear
+  onTalkNpcRef.current = onTalkNpc
 
   useEffect(() => {
     const host = hostRef.current
@@ -134,7 +136,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
       if (event.type === 'keydown') {
         pressed.add(k)
-        if (k === 'e' && !pausedRef.current) onInteractRef.current(interactionRef.current)
+        if (k === 'e' && !pausedRef.current) {
+          if (interactionRef.current) onInteractRef.current(interactionRef.current)
+          else if (npcNearRef.current) onTalkNpcRef.current?.()
+        }
         if (k === 'r' && !pausedRef.current) {
           player.yaw = 0
           player.pitch = 0

@@ -61,6 +61,31 @@ describe('createAvatar', () => {
     expect(Math.abs(body.rotation.z)).toBeLessThan(0.02)
   })
 
+  it('applies photo/manual body proportions to the drawn body', () => {
+    const base = createAvatar(props, outfit)
+    const wide = createAvatar({
+      ...props,
+      modelSpec: {
+        schema: 'orvyne.avatar/1',
+        method: 'manual-parametric-v1',
+        model_format: 'parametric-v1',
+        body: { height_m: 2.1, build: 1.25, shoulder_width: 1.25, head_scale: 1.15, leg_length: 1.1 },
+        palette: { skin: '#8d5524', hair: '#111111', top: '#112233', bottom: '#445566', accent: '#778899' },
+        hair: { style: 'long', color: '#111111' },
+        outfit: { top: '#112233', bottom: '#445566' },
+        limitations: [],
+      },
+    }, outfit)
+    const baseBody = base.mesh.getObjectByName('avatar-body') as THREE.Group
+    const wideBody = wide.mesh.getObjectByName('avatar-body') as THREE.Group
+    const baseHead = base.mesh.getObjectByName('avatar-head') as THREE.Object3D
+    const wideHead = wide.mesh.getObjectByName('avatar-head') as THREE.Object3D
+    expect(wideBody.scale.y).toBeGreaterThan(baseBody.scale.y)
+    expect(wideBody.scale.x).toBeGreaterThan(baseBody.scale.x)
+    expect(wideBody.scale.z).toBeGreaterThan(baseBody.scale.z)
+    expect(wideHead.scale.x).toBeGreaterThan(baseHead.scale.x)
+  })
+
   it('feeds live avatar motion into the torso cloth solver', () => {
     const moving = createAvatar(props, outfit)
     const still = createAvatar(props, outfit)

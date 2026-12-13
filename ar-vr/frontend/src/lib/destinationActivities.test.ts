@@ -8,6 +8,7 @@ import {
   beginActivity,
   cancelActivity,
   classifyActivity,
+  contextualActivityOpportunities,
   destinationActivityProgress,
   activitiesForDestination,
   findActivity,
@@ -122,6 +123,41 @@ describe('activity engine', () => {
     expect(cancelActivity(active).status).toBe('cancelled')
     const done = { ...active, status: 'completed' as const }
     expect(cancelActivity(done).status).toBe('completed')
+  })
+})
+
+describe('contextual activity opportunities', () => {
+  const byMechanic = (mechanic: string) => allDestinationActivities().find(activity => activity.mechanic === mechanic)!
+  const social = byMechanic('social')
+  const relax = byMechanic('relax')
+  const explore = byMechanic('explore')
+  const skill = byMechanic('skill')
+  const idle = { nearNpc: false, nearSeat: false, nearInteractive: false, nearbyVisitors: 0 }
+
+  it('offers a social activity beside a person or when visitors are present', () => {
+    expect(contextualActivityOpportunities([social], idle)).toEqual([])
+    expect(contextualActivityOpportunities([social], { ...idle, nearNpc: true }))
+      .toEqual([{ activity: social, source: 'npc' }])
+    expect(contextualActivityOpportunities([social], { ...idle, nearbyVisitors: 2 }))
+      .toEqual([{ activity: social, source: 'npc' }])
+  })
+
+  it('offers a relax activity at a seat and an explore activity at an interactive', () => {
+    expect(contextualActivityOpportunities([relax, explore], { ...idle, nearSeat: true }))
+      .toEqual([{ activity: relax, source: 'seat' }])
+    expect(contextualActivityOpportunities([relax, explore], { ...idle, nearInteractive: true }))
+      .toEqual([{ activity: explore, source: 'interactive' }])
+  })
+
+  it('keeps skill and timed challenges on their stations', () => {
+    expect(contextualActivityOpportunities([skill], { nearNpc: true, nearSeat: true, nearInteractive: true, nearbyVisitors: 3 }))
+      .toEqual([])
+  })
+
+  it('hides completed and currently active activities', () => {
+    const context = { ...idle, nearNpc: true }
+    expect(contextualActivityOpportunities([social], context, { completed: [social.id] })).toEqual([])
+    expect(contextualActivityOpportunities([social], context, { activeId: social.id })).toEqual([])
   })
 })
 

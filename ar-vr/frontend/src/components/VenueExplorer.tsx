@@ -29,6 +29,7 @@ import {
   activityStationAnchors,
   beginActivity,
   cancelActivity,
+  contextualActivityOpportunities,
   destinationActivityProgress,
   isActivityComplete,
   loadCompletions,
@@ -138,6 +139,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const timingMarkerRef = useRef<HTMLDivElement | null>(null)
   const activitiesByIdRef = useRef(new Map(activities.map(activity => [activity.id, activity])))
   activitiesByIdRef.current = new Map(activities.map(activity => [activity.id, activity]))
+  // The scene effect outlives completions updates; a ref keeps the contextual
+  // activity filter current without rebuilding the venue.
+  const completionsRef = useRef(completions)
+  completionsRef.current = completions
 
   const playerStateRef = useRef<PlayerState>({
     position: new THREE.Vector3(),
@@ -846,6 +851,43 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           closestNpcDistance = distance
         }
       }
+      // Activities do not live only on their stations: a social activity can
+      // start beside a person, a relax activity by a seat, an explore/collect
+      // activity at the object it is about. The nearest valid source wins.
+      let closestSeatDistance = Infinity
+      for (const handle of venue.interactives) {
+        if (handle.kind !== 'bench') continue
+        const distance = Math.hypot(handle.object.position.x - player.x, handle.object.position.z - player.z)
+        if (distance < closestSeatDistance) closestSeatDistance = distance
+      }
+      const run = activityStateRef.current
+      const opportunities = contextualActivityOpportunities(
+        [...activitiesByIdRef.current.values()],
+        {
+          nearNpc: closestNpc !== null,
+          nearSeat: closestSeatDistance <= 2.2,
+          nearInteractive: closest !== null,
+          nearbyVisitors: remoteAvatars.size,
+        },
+        { completed: completionsRef.current[destinationId] ?? [], activeId: run?.activityId ?? null },
+      )
+      let closestOpportunity: DestinationActivity | null = null
+      let closestOpportunityDistance = Infinity
+      for (const opportunity of opportunities) {
+        const distance = opportunity.source === 'npc'
+          ? closestNpcDistance
+          : opportunity.source === 'seat'
+            ? closestSeatDistance
+            : closestDistance
+        if (distance < closestOpportunityDistance) {
+          closestOpportunity = opportunity.activity
+          closestOpportunityDistance = distance
+        }
+      }
+      if (closestOpportunity && closestOpportunityDistance < closestActivityDistance) {
+        closestActivity = closestOpportunity
+        closestActivityDistance = closestOpportunityDistance
+      }
       nearestNpc.current = closestNpc && (!closest || closestNpcDistance < closestDistance) &&
         (!closestActivity || closestNpcDistance < closestActivityDistance)
         ? closestNpc
@@ -855,7 +897,6 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         : null
       if (closest !== nearest.current) nearest.current = closest
 
-      const run = activityStateRef.current
       if (run && run.status === 'active') {
         const activity = activitiesByIdRef.current.get(run.activityId)
         if (activity && run.deadline !== null) {

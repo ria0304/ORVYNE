@@ -812,6 +812,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast(`Luna marked the route to ${label}`)
       return { ok: true, message: `Follow the beacon to ${label}.` }
     },
+    onInteract: async () => {
+      if (!model) return { ok: false, message: 'Open your home world and I can use things around you.' }
+      if (activeCityDestination) return { ok: false, message: 'Inside a venue, walk up to something and press E — or simply ask and I will point you to it.' }
+      // Same handler the E key uses: furniture, shops, venues, NPCs, cruiser.
+      interact()
+      return { ok: true, message: 'Done — I interacted with what is in reach.' }
+    },
   })
 
   const handleLunaCommand = useCallback(async (cmd: string) => executeCommand(cmd), [executeCommand])

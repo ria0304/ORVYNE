@@ -60,6 +60,8 @@ export interface LunaControllerActions {
   onBriefing?: () => Promise<LunaCommandResult> | LunaCommandResult
   /** Guide the player to a catalogue destination by id. Omitted outside the 3D world. */
   onNavigate?: (destinationId: string, label: string) => Promise<LunaCommandResult> | LunaCommandResult
+  /** Use/open/greet whatever is in reach in the world. Omitted outside the 3D world. */
+  onInteract?: () => Promise<LunaCommandResult> | LunaCommandResult
 }
 
 /**
@@ -185,6 +187,7 @@ export function useLunaController(actions: LunaControllerActions = {}) {
     • Follow you around the home or stay where I am.
     • Show your wardrobe items from WYA.
     • Take you home ("come home"), head to shops ("go shopping"), or suggest an outfit match ("find a match").
+    • Guide you to a place ("take me to the museum") or use what is in reach ("interact", "say hello").
     • Answer other questions through the configured Luna chat provider.
     • Tell you my status. Try "status" or "help".`, [])
 
@@ -384,6 +387,17 @@ export function useLunaController(actions: LunaControllerActions = {}) {
           }
           const r = await onNavigate(target.destinationId, target.label)
           const message = r.message || (r.ok ? `Heading to ${target.label}.` : `I could not route you to ${target.label}.`)
+          setFeedback(message); speak(message); result = { ok: r.ok, message }; break
+        }
+
+        case 'interact': {
+          const onInteract = actionsRef.current.onInteract
+          if (!onInteract) {
+            const message = 'I can only use things around you once the world view is open.'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const r = await onInteract()
+          const message = r.message || (r.ok ? 'Done — I used what is in reach.' : 'There was nothing within reach to use.')
           setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }
 

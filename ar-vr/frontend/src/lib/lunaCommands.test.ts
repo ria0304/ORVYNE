@@ -36,6 +36,17 @@ describe('parseLunaCommand', () => {
     expect(normalizeLunaCommand('  PLEASE   status!!  ')).toBe('status')
   })
 
+  it('understands in-reach interaction requests', () => {
+    expect(parseLunaCommand('interact')).toBe('interact')
+    expect(parseLunaCommand('use that')).toBe('interact')
+    expect(parseLunaCommand('open the door')).toBe('interact')
+    expect(parseLunaCommand('say hello')).toBe('interact')
+    expect(parseLunaCommand('please greet them')).toBe('interact')
+    expect(parseLunaCommand('talk to her')).toBe('interact')
+    // Navigation still wins for place requests.
+    expect(parseLunaCommand('go to the museum')).toBe('navigate')
+  })
+
   it('understands briefing requests', () => {
     expect(parseLunaCommand('brief me')).toBe('briefing')
     expect(parseLunaCommand("what's on today?")).toBe('briefing')

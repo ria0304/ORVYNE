@@ -9,6 +9,7 @@ export type LunaCommandIntent =
   | 'find_match'
   | 'briefing'
   | 'navigate'
+  | 'interact'
   | 'help'
   | 'status'
   | 'unknown'
@@ -39,6 +40,8 @@ export function parseLunaCommand(text: string): LunaCommandIntent {
   if (/^(?:go shopping|take me shopping|let's go shopping|lets go shopping|shop|shopping)$/.test(value)) return 'go_shopping'
   if (/^(?:find a match|find match|match this|find an outfit|find outfit match|match my outfit)$/.test(value)) return 'find_match'
   if (/^(?:brief me|briefing|daily briefing|what'?s on today|what is on today|plan my day|what should i do today|what'?s happening today)$/.test(value)) return 'briefing'
+  // Act on whatever is in reach: a door, a bench, a shopkeeper, a station.
+  if (/^(?:interact|use (?:that|this|it)|open (?:that|this|it(?: now)?|the door)|greet (?:them|him|her)|say hello|talk to (?:them|him|her))$/.test(value)) return 'interact'
   // Generic city navigation: "go to the museum", "take me to the beach".
   // Specific commands above (studio, home, shopping) win by being checked first.
   if (/^(?:go to|take me to|walk to|navigate to|find|where is)\s+\S/.test(value)) return 'navigate'

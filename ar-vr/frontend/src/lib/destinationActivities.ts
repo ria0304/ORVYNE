@@ -176,6 +176,53 @@ export function activityStationAnchors(
 
 // ── Pure activity engine ─────────────────────────────────────────────────────
 
+/** Where the player can begin an activity from, beyond a dedicated station. */
+export type ActivitySource = 'station' | 'npc' | 'seat' | 'interactive'
+
+export interface ActivityContext {
+  /** An NPC is within talking distance. */
+  nearNpc: boolean
+  /** A seat/bench is within reach. */
+  nearSeat: boolean
+  /** Any interactive venue object is within reach. */
+  nearInteractive: boolean
+  /** Other people are present in the venue. */
+  nearbyVisitors: number
+}
+
+export interface ActivityOpportunity {
+  activity: DestinationActivity
+  source: Exclude<ActivitySource, 'station'>
+}
+
+/**
+ * Contextual ways to begin an activity without walking to its station.
+ *
+ * Skill and timed challenges stay tied to their station (you cannot play an
+ * arcade cabinet from across the room), but social, relax and explore/collect
+ * activities can begin from what they are actually about: the people, the
+ * seating or the object the player is standing beside.
+ */
+export function contextualActivityOpportunities(
+  activities: readonly DestinationActivity[],
+  context: ActivityContext,
+  options: { completed?: readonly string[]; activeId?: string | null } = {},
+): ActivityOpportunity[] {
+  const completed = new Set(options.completed ?? [])
+  const result: ActivityOpportunity[] = []
+  for (const activity of activities) {
+    if (completed.has(activity.id) || activity.id === options.activeId) continue
+    if (activity.mechanic === 'social' && (context.nearNpc || context.nearbyVisitors > 0)) {
+      result.push({ activity, source: 'npc' })
+    } else if (activity.mechanic === 'relax' && context.nearSeat) {
+      result.push({ activity, source: 'seat' })
+    } else if ((activity.mechanic === 'explore' || activity.mechanic === 'collect') && context.nearInteractive) {
+      result.push({ activity, source: 'interactive' })
+    }
+  }
+  return result
+}
+
 export type ActivityStatus = 'active' | 'completed' | 'failed' | 'cancelled'
 
 export interface ActivityState {

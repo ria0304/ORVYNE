@@ -86,6 +86,21 @@ describe('createAvatar', () => {
     expect(wideHead.scale.x).toBeGreaterThan(baseHead.scale.x)
   })
 
+  it('blinks periodically', () => {
+    const avatar = createAvatar(props, outfit)
+    const eye = avatar.mesh.getObjectByName('avatar-eye-left') as THREE.Mesh
+    expect(eye).toBeInstanceOf(THREE.Mesh)
+    let minScale = 1
+    let maxScale = 0
+    for (let frame = 0; frame < 140; frame += 1) {
+      avatar.animate(0.05, { moving: false, speed: 0, onGround: true })
+      minScale = Math.min(minScale, eye.scale.y)
+      maxScale = Math.max(maxScale, eye.scale.y)
+    }
+    expect(maxScale).toBe(1)
+    expect(minScale).toBeLessThan(0.5)
+  })
+
   it('feeds live avatar motion into the torso cloth solver', () => {
     const moving = createAvatar(props, outfit)
     const still = createAvatar(props, outfit)

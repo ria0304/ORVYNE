@@ -260,6 +260,9 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   // Smoothed sideways lean while turning, so a sharp heading change reads as
   // weight shifting rather than a rigid pivot.
   let turnLean = 0
+  // Blinking: a short lid-close every few seconds. Purely cosmetic life —
+  // the parametric face has no eyelid meshes, so the eyes scale flat briefly.
+  let blinkTimer = 0
   let clothInertia = { x: 0, y: 0, z: 0 }
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
@@ -331,13 +334,18 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     })
   }
 
+  // Live eye meshes for blinking; refreshed whenever the face is rebuilt.
+  let eyeMeshes: THREE.Mesh[] = []
+
   const buildFace = () => {
     disposeContents(faceGroup)
+    eyeMeshes = []
     const eyeGeometry = new THREE.SphereGeometry(0.024, 8, 8)
     for (const side of [-1, 1]) {
       const eye = mesh(eyeGeometry.clone(), eyeMat.clone(), side * 0.058, 1.505, 0.148)
       eye.name = side < 0 ? 'avatar-eye-left' : 'avatar-eye-right'
       faceGroup.add(eye)
+      eyeMeshes.push(eye)
     }
     const nose = mesh(new THREE.ConeGeometry(0.026, 0.06, 6), skin.clone(), 0, 1.468, 0.172)
     nose.rotation.x = Math.PI / 2
@@ -519,6 +527,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     body.position.y = motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
     body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
+    blinkTimer += safeDt
+    const blinkPhase = blinkTimer % 3.4
+    const eyeScaleY = blinkPhase < 0.12 ? 0.12 : 1
+    for (const eye of eyeMeshes) eye.scale.y = eyeScaleY
     if (glbRoot && glbReport) {
       poseSkinnedRig(glbReport.joints, glbRest, swing, !onGround)
       glbRoot.position.y = glbBaseY + body.position.y

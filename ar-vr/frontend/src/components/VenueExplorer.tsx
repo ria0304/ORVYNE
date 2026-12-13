@@ -8,7 +8,7 @@
  * (frustum culling, distance LOD, bounded proxy-geometry cache) with real
  * frame-time instrumentation.
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import * as THREE from 'three'
 import { api } from '../lib/api'
 import { playSpatialChime, spatialGain, spatialPan, type ChimeKind } from '../lib/audio'
@@ -48,7 +48,8 @@ import type { PlayerState } from '../lib/player'
 import type { PresenceAvatar, PresenceCompanion, PresencePlayer } from '../lib/presence'
 import { normalizePresenceCompanion } from '../lib/presence'
 import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
-import { setLunaWorldZone } from '../lib/lunaChat'
+import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
+import { parseLunaCommand } from '../lib/lunaCommands'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -73,6 +74,13 @@ export interface VenueExplorerProps {
   audioMuted?: boolean
   /** Master volume (0..1) for positional interaction feedback. */
   audioVolume?: number
+  /**
+   * Render into an existing world renderer instead of creating a second WebGL
+   * context. The host owns canvas size, disposal and the animation surface.
+   */
+  rendererRef?: MutableRefObject<THREE.WebGLRenderer | null>
+  /** The host page owns the canvas, so the venue chrome stays click-through. */
+  embedded?: boolean
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -101,7 +109,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7 }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, rendererRef, embedded = false }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -116,6 +124,13 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
   const [prompt, setPrompt] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  // Luna inside the venue: the same companion as the street/home, with local
+  // follow/stay/interact actions executed against this venue's world.
+  const [lunaText, setLunaText] = useState('')
+  const [lunaBusy, setLunaBusy] = useState(false)
+  const [lunaReply, setLunaReply] = useState<string | null>(null)
+  const lunaModeRef = useRef<'following' | 'waiting'>('following')
+  const lunaComeCloserRef = useRef<(() => void) | null>(null)
   const [stats, setStats] = useState<string>('')
   const [ready, setReady] = useState(false)
   const [ambient, setAmbient] = useState(false)
@@ -224,13 +239,21 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     scene.background = new THREE.Color(0x0d0e14)
     scene.fog = new THREE.Fog(0x0d0e14, 18, 48)
 
-    const camera = new THREE.PerspectiveCamera(62, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), 0.1, 120)
-    const renderer = new THREE.WebGLRenderer({ antialias: true })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
-    renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight))
+    // When the city page hosts the venue, render into its WebGL context so the
+    // browser keeps exactly one canvas and one GPU context for the world.
+    const sharedRenderer = rendererRef?.current ?? null
+    const ownsRenderer = !sharedRenderer
+    const renderer = sharedRenderer ?? new THREE.WebGLRenderer({ antialias: true })
+    if (ownsRenderer) {
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight))
+      mount.appendChild(renderer.domElement)
+    }
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
-    mount.appendChild(renderer.domElement)
+    const viewWidth = Math.max(1, ownsRenderer ? mount.clientWidth : renderer.domElement.clientWidth)
+    const viewHeight = Math.max(1, ownsRenderer ? mount.clientHeight : renderer.domElement.clientHeight)
+    const camera = new THREE.PerspectiveCamera(62, viewWidth / viewHeight, 0.1, 120)
 
     const hemi = new THREE.HemisphereLight(0xfff4e0, 0x2a2530, 1.05)
     const sun = new THREE.DirectionalLight(blueprint.palette.light, 2.1)
@@ -358,6 +381,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     luna.mesh.name = 'venue-luna'
     luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
     scene.add(luna.mesh)
+    lunaComeCloserRef.current = () => {
+      lunaModeRef.current = 'following'
+      luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
+    }
     if (!lunaAppearance) {
       void api<Record<string, unknown>>('/api/luna/companion')
         .then(data => {
@@ -618,7 +645,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       const height = Math.max(1, mount.clientHeight)
       camera.aspect = width / height
       camera.updateProjectionMatrix()
-      renderer.setSize(width, height)
+      if (ownsRenderer) renderer.setSize(width, height)
     }
     const observer = new ResizeObserver(resize)
     observer.observe(mount)
@@ -673,14 +700,19 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       player.x = Math.max(-halfWidth, Math.min(halfWidth, player.x))
       player.z = Math.max(-halfDepth, Math.min(halfDepth, player.z))
 
-      luna.follow(
-        { position: player, yaw, velocityY: 0, onGround: true, pitch: 0, crouching: false, sprinting: keys.sprint },
-        dt,
-        clock.elapsedTime,
-        venue.colliders,
-      )
-      if (moved) luna.animateWalking(dt, 1, clock.elapsedTime)
-      else luna.animateIdle(dt, clock.elapsedTime)
+      if (lunaModeRef.current === 'following') {
+        luna.follow(
+          { position: player, yaw, velocityY: 0, onGround: true, pitch: 0, crouching: false, sprinting: keys.sprint },
+          dt,
+          clock.elapsedTime,
+          venue.colliders,
+        )
+        if (moved) luna.animateWalking(dt, 1, clock.elapsedTime)
+        else luna.animateIdle(dt, clock.elapsedTime)
+      } else {
+        // Told to stay: hold position here and idle until called back.
+        luna.animateIdle(dt, clock.elapsedTime)
+      }
 
       for (const npc of npcs) {
         const target = npc.route[npc.target]
@@ -976,8 +1008,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
       remoteAvatars.clear()
       venue.dispose()
-      renderer.dispose()
-      if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
+      if (ownsRenderer) {
+        renderer.dispose()
+        if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
+      }
       interactRef.current = null
       activityActionRef.current = null
     }
@@ -1011,6 +1045,45 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       void context.close().catch(() => undefined)
     }
   }, [ambient, blueprint])
+
+  // Luna in this venue: local actions run against this room's world;
+  // everything else goes through the shared Luna chat with the venue zone.
+  const submitLuna = async (event: { preventDefault(): void }) => {
+    event.preventDefault()
+    const text = lunaText.trim()
+    if (!text || lunaBusy) return
+    setLunaText('')
+    const intent = parseLunaCommand(text)
+    if (intent === 'interact') {
+      interactRef.current?.()
+      setLunaReply('Done — I interacted with what is in reach here.')
+      return
+    }
+    if (intent === 'stay') {
+      lunaModeRef.current = 'waiting'
+      setLunaReply('I will wait here. Say “follow me” when you want me along.')
+      return
+    }
+    if (intent === 'follow') {
+      lunaModeRef.current = 'following'
+      setLunaReply('Right behind you.')
+      return
+    }
+    if (intent === 'closer') {
+      lunaComeCloserRef.current?.()
+      setLunaReply('Here I am.')
+      return
+    }
+    setLunaBusy(true)
+    try {
+      const response = await askLuna(text)
+      setLunaReply(response.reply)
+    } catch {
+      setLunaReply('I could not reach the Luna service just now — try again in a moment.')
+    } finally {
+      setLunaBusy(false)
+    }
+  }
 
   const hold = (key: 'forward' | 'backward' | 'left' | 'right') => ({
     onPointerDown: (event: ReactPointerEvent) => { event.preventDefault(); inputRef.current[key] = true },
@@ -1191,6 +1264,19 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           </section>
         )
       })()}
+      <form onSubmit={submitLuna} aria-label="Ask Luna in this venue" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <label htmlFor="venue-luna-input" className="ory-eyebrow">Luna</label>
+        <input
+          id="venue-luna-input"
+          value={lunaText}
+          onChange={event => setLunaText(event.target.value)}
+          placeholder="Ask Luna — or say “interact” / “stay”"
+          disabled={lunaBusy}
+          style={{ flex: '1 1 220px', minWidth: 160, padding: '0.4rem 0.55rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
+        />
+        <button type="submit" className="ory-btn ory-btn--ghost" disabled={lunaBusy || !lunaText.trim()}>{lunaBusy ? '…' : 'Ask'}</button>
+        {lunaReply && <span role="status" aria-label="Luna reply" style={{ flexBasis: '100%', fontSize: '0.85rem', color: 'var(--ory-text)' }}>{lunaReply}</span>}
+      </form>
       <div className="ory-venue-controls" aria-label="Touch controls">
         <button type="button" aria-label="Move forward" {...hold('forward')}>▲</button>
         <button type="button" aria-label="Move backward" {...hold('backward')}>▼</button>

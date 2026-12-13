@@ -852,6 +852,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [journeyUserId])
   useEffect(() => { if (hud.activeStation) recordJourney({ type: 'station-opened', station: hud.activeStation }) }, [hud.activeStation, recordJourney])
   const playerRef = useRef(createPlayer())
+  // The venue interior renders into the city's WebGL context instead of
+  // opening a second GPU context for the same world.
+  const [worldRenderer, setWorldRenderer] = useState<THREE.WebGLRenderer | null>(null)
   const presenceAvatar = useMemo(() => ({
     type: avatarProps.type,
     primary: avatarProps.primary,
@@ -1799,6 +1802,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     void studioVisits.enter(destinationId).catch(() => undefined)
     toast(`Travelling to ${findDestination(destinationId)?.name ?? 'destination'}`)
   }, [studioVisits, toast])
+
+  // The home studio drawer sits above the world canvas; while an interior is
+  // the active view it would cover the venue, so tuck it away and restore it
+  // when the player walks back out.
+  const drawerBeforeDestinationRef = useRef<boolean | null>(null)
+  useEffect(() => {
+    if (activeCityDestination) {
+      if (drawerBeforeDestinationRef.current === null) drawerBeforeDestinationRef.current = homeDrawerOpen
+      setHomeDrawerOpen(false)
+      return
+    }
+    if (drawerBeforeDestinationRef.current !== null) {
+      setHomeDrawerOpen(drawerBeforeDestinationRef.current)
+      drawerBeforeDestinationRef.current = null
+    }
+    // Deliberately keyed on the destination: reading homeDrawerOpen here would
+    // immediately undo the player's own toggle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCityDestination])
 
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
@@ -3723,6 +3745,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             })}
             resourceNodes={craftingState?.nodes ?? []}
             onCaptureReady={capture => { captureViewerRef.current = capture }}
+            onRendererReady={setWorldRenderer}
             avatar={avatarProps}
             remotePlayers={remotePlayers}
             avatarOutfit={viewerOutfit}
@@ -4461,17 +4484,25 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </button>
         </div>
       </aside>
-      {activeCityDestination && (
+      {activeCityDestination && (worldRenderer ? (
         <WorldDestinationLayer
           destinationId={activeCityDestination}
           displayName={journeyUser?.full_name ?? undefined}
           presenceAvatar={presenceAvatar}
           audioMuted={!hud.settings.audioEnabled || hud.settings.masterVolume <= 0}
           audioVolume={hud.settings.masterVolume}
+          renderer={worldRenderer}
           onExit={leaveCityDestination}
           onTravel={travelCityDestination}
         />
-      )}
+      ) : (
+        <div className="ory-venue" role="dialog" aria-label="Entering destination">
+          <div className="ory-venue-empty">
+            <p className="ory-eyebrow" role="status">Entering destination…</p>
+            <button className="ory-btn ory-btn--ghost" onClick={leaveCityDestination}>Back to the streets</button>
+          </div>
+        </div>
+      ))}
     </div>
   )
 }

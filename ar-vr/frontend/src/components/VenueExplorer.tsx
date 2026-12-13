@@ -8,7 +8,7 @@
  * (frustum culling, distance LOD, bounded proxy-geometry cache) with real
  * frame-time instrumentation.
  */
-import { useEffect, useRef, useState, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import * as THREE from 'three'
 import { api } from '../lib/api'
 import { playSpatialChime, spatialGain, spatialPan, type ChimeKind } from '../lib/audio'
@@ -78,7 +78,7 @@ export interface VenueExplorerProps {
    * Render into an existing world renderer instead of creating a second WebGL
    * context. The host owns canvas size, disposal and the animation surface.
    */
-  rendererRef?: MutableRefObject<THREE.WebGLRenderer | null>
+  renderer?: THREE.WebGLRenderer | null
   /** The host page owns the canvas, so the venue chrome stays click-through. */
   embedded?: boolean
 }
@@ -109,7 +109,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, rendererRef, embedded = false }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -241,7 +241,6 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
     // When the city page hosts the venue, render into its WebGL context so the
     // browser keeps exactly one canvas and one GPU context for the world.
-    const sharedRenderer = rendererRef?.current ?? null
     const ownsRenderer = !sharedRenderer
     const renderer = sharedRenderer ?? new THREE.WebGLRenderer({ antialias: true })
     if (ownsRenderer) {
@@ -1015,7 +1014,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       interactRef.current = null
       activityActionRef.current = null
     }
-  }, [blueprint, destinationId, customObjects])
+  }, [blueprint, destinationId, customObjects, sharedRenderer])
 
   // Location-specific ambience: a quiet procedural chord derived from the
   // venue palette. It is opt-in so the browser never plays sound unasked.

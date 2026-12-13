@@ -919,7 +919,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
     resizeObserver.observe(mount)
 
     const onClickPick = (e: MouseEvent) => {
-      if (!live.current.onPickWardrobe || renderer.xr.isPresenting) return
+      // While a destination interior owns the shared canvas, clicks belong to
+      // the venue — never pick city wardrobe objects behind it.
+      if (live.current.paused || !live.current.onPickWardrobe || renderer.xr.isPresenting) return
       const rect = canvas.getBoundingClientRect()
       const ndc = document.pointerLockElement === canvas
         ? new THREE.Vector2(0, 0)

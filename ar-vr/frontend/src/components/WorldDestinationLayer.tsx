@@ -13,6 +13,7 @@ import { fromSceneDocument } from '../lib/editor'
 import { getCreation, listCreations, visitDestination } from '../lib/studio'
 import { findDestination } from '../lib/worldDestinations'
 import type { PresenceAvatar } from '../lib/presence'
+import type * as THREE from 'three'
 
 export interface WorldDestinationLayerProps {
   destinationId: string
@@ -22,6 +23,8 @@ export interface WorldDestinationLayerProps {
   presenceAvatar?: PresenceAvatar
   audioMuted?: boolean
   audioVolume?: number
+  /** The city's live renderer, so the interior shares one WebGL context. */
+  renderer?: THREE.WebGLRenderer | null
 }
 
 interface LoadedLayout {
@@ -29,7 +32,7 @@ interface LoadedLayout {
   label: string
 }
 
-export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume }: WorldDestinationLayerProps) {
+export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer }: WorldDestinationLayerProps) {
   const [layout, setLayout] = useState<LoadedLayout | null>(null)
 
   useEffect(() => {
@@ -99,6 +102,8 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
       presenceAvatar={presenceAvatar}
       audioMuted={audioMuted}
       audioVolume={audioVolume}
+      renderer={renderer}
+      embedded
       onVisit={handleVisit}
       onExit={onExit}
       onTravel={handleTravel}

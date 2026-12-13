@@ -28,7 +28,22 @@
 - Frontend `collab.ts` (presence reducer, visible cursors, badge, client-side merge), `studio.ts` API functions, and `StudioPage` wiring: join while editing, heartbeat the selection every 3 s, active-editor colours in the toolbar, and merge-on-409 instead of losing work.
 - Tests: `test_creation_collab.py` (3) and `collab.test.ts` (5).
 
-### 4. Live avatar motion into the cloth solver (P1 #4)
+### 4. Luna navigation and world awareness (P1 #5, first slice)
+
+- `parseLunaNavigation` resolves "go to / take me to / walk to <place>" against the destination catalogue (id, exact name, prefix, then word overlap), and `parseLunaCommand` classifies it as a new `navigate` intent (specific commands like "go to studio" keep priority).
+- `useLunaController` gained an `onNavigate` action; `BatissePage` plans a city route with `planCityPath`, drops the beacon waypoint at the destination entrance and confirms through Luna's speech.
+- Tests: `lunaCommands.test.ts` navigation cases.
+
+### 5. Live collaborator cursors in the editor viewport (P1 #3)
+
+- `EditorViewport` accepts `collaborators` and draws a coloured cone + ground ring per peer cursor, disposed with the scene.
+- The Studio heartbeat now publishes the primary selected object's position as the cursor, and peers' cursors are passed into the viewport.
+
+### 6. Whole-world multiplayer performance harness (Stage 2)
+
+- New Playwright spec `world-multiplayer-performance.spec.ts`: three authenticated clients explore the full world concurrently and their live frame stats (fps, avg/p95 frame time, draw calls, heap) are asserted and logged as a baseline.
+
+### 7. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -39,7 +54,7 @@
 | Check | Result |
 |---|---|
 | Gateway pytest | **574 passed, 9 skipped** |
-| Frontend Vitest | **555 passed in 78 files** |
+| Frontend Vitest | **570 passed in 79 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 
@@ -48,6 +63,6 @@ The 9 backend skips are the 8 optional live-downstream smoke tests and the optio
 ## Still open (honest)
 
 - **Stage 1**: after entering a destination the session is still one place at a time and player position resets between venues; the cruiser is not yet routed by the new street graph; per-venue activities are still mostly station-driven.
-- **Stage 2**: whole-world multiplayer load measurement, live cursor rendering in the 3D viewport (presence data and merge exist; the viewport draws no peer cursors yet), multi-host testing.
-- **Stage 3**: photoreal avatar reconstruction (CatVTON/trained checkpoints/GPU are external blockers), Luna navigation between destinations and contextual world actions, navmesh.
+- **Stage 2**: the whole-world harness exists but has not been executed here (no browser/server); multi-host testing.
+- **Stage 3**: photoreal avatar reconstruction (CatVTON/trained checkpoints/GPU are external blockers), Luna contextual conversation depth and navmesh.
 - **Stage 4**: WYA/TryOn/VELARIS end-to-end depth, long-session performance and persistence measurement.

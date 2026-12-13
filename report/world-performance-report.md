@@ -57,13 +57,32 @@ These are proposed budgets derived from the measured baseline. Only the ones mar
 | JS heap (venue) | ≤ 100 MB | validated (36 MB) |
 | Memory growth over 20 enter/leave cycles | ≤ 10 MB | **not measured** |
 | Multiplayer load (8 avatars + companions) | 60 fps | **not measured** |
+| Whole-world session (city + district + mall + 24 destinations, walking) | floor: ≥ 5 fps, p95 ≤ 250 ms, heap growth ≤ 256 MB | validated locally (see below) |
 | GPU utilisation | report only | **not measurable** in this environment (renderer exposes no GPU timer) |
+
+### Whole-world harness (2026-12-13)
+
+`tests/e2e/world-city-performance.spec.ts` loads the full world (home, district, mall, the 24-destination city network, NPCs and streaming), activates a city route guide, walks for 12 s and samples the renderer's live `__ORVYNE_WORLD_STATS__`. The sample sequence is evaluated by the reusable budget module `src/lib/worldPerformance.ts` (unit-tested in `worldPerformance.test.ts`).
+
+```json
+{
+  "samples": 29,
+  "durationMs": 11656,
+  "minFps": 16.3,
+  "meanFps": 39.1,
+  "maxP95FrameMs": 104.5,
+  "maxDrawCalls": 1189,
+  "heapGrowthBytes": 11115814
+}
+```
+
+Verdict: **PASS** on the headless software-GL regression floor; heap grew ~11 MB over the session. This is a floor, not a GPU capability claim.
 
 ## Not validated (honest limitations)
 
-1. **Repeated-transition leaks**: disposal is unit-tested, but GPU memory across many enter/leave cycles was not profiled. A loop test is the next step.
+1. **Repeated-transition leaks**: disposal is unit-tested, and the whole-world session shows bounded heap growth, but GPU memory across many enter/leave cycles is still not profiled.
 2. **Multiplayer conditions**: no measurement with several remote avatars, companions and pets in one scene.
-3. **Whole-world budget**: the home world has a streaming policy but no recorded FPS/memory budget under a heavy furniture/NPC load.
+3. **Whole-world budget**: a sustained whole-world walking session is now measured (above); a heavy furniture/NPC stress variant is still future work.
 4. **GPU usage**: no GPU timer is exposed; only CPU frame time and renderer counters are available.
 5. **Texture/geometry budgets**: procedural assets are small, but no texture-resolution audit was performed.
 
@@ -72,5 +91,6 @@ These are proposed budgets derived from the measured baseline. Only the ones mar
 ```bash
 cd ar-vr/frontend
 PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/venue-performance.spec.ts --workers=1
-npx vitest run src/lib/performance.test.ts src/lib/worldStreaming.test.ts
+PLAYWRIGHT_CHANNEL=chrome npx playwright test tests/e2e/world-city-performance.spec.ts --workers=1
+npx vitest run src/lib/performance.test.ts src/lib/worldStreaming.test.ts src/lib/worldPerformance.test.ts
 ```

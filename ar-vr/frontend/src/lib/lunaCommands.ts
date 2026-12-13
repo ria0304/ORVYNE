@@ -8,6 +8,7 @@ export type LunaCommandIntent =
   | 'go_shopping'
   | 'find_match'
   | 'briefing'
+  | 'navigate'
   | 'help'
   | 'status'
   | 'unknown'
@@ -38,7 +39,45 @@ export function parseLunaCommand(text: string): LunaCommandIntent {
   if (/^(?:go shopping|take me shopping|let's go shopping|lets go shopping|shop|shopping)$/.test(value)) return 'go_shopping'
   if (/^(?:find a match|find match|match this|find an outfit|find outfit match|match my outfit)$/.test(value)) return 'find_match'
   if (/^(?:brief me|briefing|daily briefing|what'?s on today|what is on today|plan my day|what should i do today|what'?s happening today)$/.test(value)) return 'briefing'
+  // Generic city navigation: "go to the museum", "take me to the beach".
+  // Specific commands above (studio, home, shopping) win by being checked first.
+  if (/^(?:go to|take me to|walk to|navigate to|find|where is)\s+\S/.test(value)) return 'navigate'
   if (/^(?:help|what can you do|what are you|what do you do)$/.test(value)) return 'help'
   if (/^(?:status|where are you|what is your battery|what is your zone)$/.test(value)) return 'status'
   return 'unknown'
+}
+
+export interface LunaNavigationTarget {
+  destinationId: string
+  label: string
+}
+
+/**
+ * Resolve "go to <place>" against the destination catalogue. Exact id, then
+ * label prefix, then any word overlap, so "take me to the museum" finds the
+ * ORVYNE Museum without a rigid phrase list.
+ */
+export function parseLunaNavigation(
+  text: string,
+  destinations: ReadonlyArray<{ id: string; name: string }>,
+): LunaNavigationTarget | null {
+  const value = normalizeLunaCommand(text)
+  const match = value.match(/^(?:go to|take me to|walk to|navigate to|find|where is)\s+(.+)$/)
+  if (!match) return null
+  const query = match[1].replace(/^(?:the|a|an)\s+/, '').trim()
+  if (!query) return null
+  const byId = destinations.find(destination => destination.id === query)
+  if (byId) return { destinationId: byId.id, label: byId.name }
+  const exact = destinations.find(destination => destination.name.toLowerCase() === query)
+  if (exact) return { destinationId: exact.id, label: exact.name }
+  const prefix = destinations.find(destination => destination.name.toLowerCase().startsWith(query))
+  if (prefix) return { destinationId: prefix.id, label: prefix.name }
+  const words = query.split(/\s+/).filter(word => word.length > 2)
+  let best: { destination: { id: string; name: string }; score: number } | null = null
+  for (const destination of destinations) {
+    const name = destination.name.toLowerCase()
+    const score = words.filter(word => name.includes(word)).length
+    if (score > 0 && (!best || score > best.score)) best = { destination, score }
+  }
+  return best ? { destinationId: best.destination.id, label: best.destination.name } : null
 }

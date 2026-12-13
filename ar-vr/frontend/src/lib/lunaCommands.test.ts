@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeLunaCommand, parseLunaCommand } from './lunaCommands'
+import { normalizeLunaCommand, parseLunaCommand, parseLunaNavigation } from './lunaCommands'
+import { DESTINATIONS } from './worldDestinations'
 
 describe('parseLunaCommand', () => {
   it('understands polite and punctuated follow requests', () => {
@@ -47,5 +48,27 @@ describe('parseLunaCommand', () => {
     expect(parseLunaCommand('find_match')).toBe('find_match')
     expect(parseLunaCommand('closer')).toBe('closer')
     expect(parseLunaCommand('studio')).toBe('studio')
+  })
+})
+
+describe('parseLunaNavigation', () => {
+  it('classifies generic go-to requests as navigation', () => {
+    expect(parseLunaCommand('go to the museum')).toBe('navigate')
+    expect(parseLunaCommand('take me to the beach')).toBe('navigate')
+    // Specific commands keep priority.
+    expect(parseLunaCommand('go to studio')).toBe('studio')
+    expect(parseLunaCommand('take me home')).toBe('come_home')
+  })
+
+  it('resolves a destination by id, prefix or word overlap', () => {
+    expect(parseLunaNavigation('go to orvyne-museum', DESTINATIONS)?.destinationId).toBe('orvyne-museum')
+    const beach = parseLunaNavigation('take me to the beach', DESTINATIONS)
+    expect(beach?.destinationId).toBe('orvyne-beach')
+    expect(parseLunaNavigation('walk to the museum', DESTINATIONS)?.destinationId).toBe('orvyne-museum')
+  })
+
+  it('returns null for unknown places and non-navigation text', () => {
+    expect(parseLunaNavigation('go to atlantis', DESTINATIONS)).toBeNull()
+    expect(parseLunaNavigation('follow me', DESTINATIONS)).toBeNull()
   })
 })

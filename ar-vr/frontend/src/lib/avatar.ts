@@ -254,20 +254,24 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   // Previous swing angle and the cloth inertia it produced, so the solver feels
   // the avatar's real acceleration instead of only gravity.
   let previousSwing = 0
+  let previousAngularVelocity = 0
   let clothInertia = { x: 0, y: 0, z: 0 }
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
   const attachParent = (point: AttachPoint): THREE.Object3D =>
     point === 'arm-left' ? arms[0] : point === 'arm-right' ? arms[1] : point === 'leg-left' ? legs[0] : point === 'leg-right' ? legs[1] : outfitGroup
   const attachedParts: THREE.Object3D[] = []
+  const clothParts: THREE.Mesh[] = []
   const clearAttached = () => {
     for (const part of attachedParts) { part.removeFromParent(); disposeObject(part) }
     attachedParts.length = 0
+    clothParts.length = 0
   }
   const addOutfitPart = (part: THREE.Object3D) => {
     const parent = attachParent((part.userData.attach as AttachPoint) ?? 'body')
     parent.add(part)
     if (parent !== outfitGroup) attachedParts.push(part)
+    if ((part as THREE.Mesh).isMesh && part.userData.clothTorso) clothParts.push(part as THREE.Mesh)
   }
 
   // Optional uploaded GLB body. Drawn only when its skeleton verifies; otherwise the parametric body stays.
@@ -469,15 +473,21 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // into a tangential velocity and convert its change into inertia.
     const angularVelocity = safeDt > 0 ? (swing - previousSwing) / safeDt : 0
     previousSwing = swing
-    const previousAngular = clothInertia.x
-    clothInertia = inertiaFromMotion({
+    const rawInertia = inertiaFromMotion({
       velocity: { x: angularVelocity, y: 0, z: angularVelocity * 0.35 },
-      previousVelocity: { x: previousAngular, y: 0, z: previousAngular * 0.35 },
+      previousVelocity: { x: previousAngularVelocity, y: 0, z: previousAngularVelocity * 0.35 },
       dt: safeDt,
       gain: 0.05,
     })
-    for (const part of attachedParts) {
-      const mesh = part as THREE.Mesh
+    previousAngularVelocity = angularVelocity
+    // Clamp so a large animation step cannot fling the fabric.
+    const maxInertia = 8
+    clothInertia = {
+      x: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.x)),
+      y: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.y)),
+      z: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.z)),
+    }
+    for (const mesh of clothParts) {
       const position = mesh.geometry?.getAttribute?.('position')
       if (!position) continue
       const rest = mesh.userData.clothRest as Float32Array | undefined

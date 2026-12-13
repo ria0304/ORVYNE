@@ -42,6 +42,26 @@ describe('createAvatar', () => {
     avatar.animate(0.1, { moving: true, speed: 1, onGround: false })
     expect(arm.rotation.x).toBeLessThan(0)
   })
+
+  it('feeds live avatar motion into the torso cloth solver', () => {
+    const moving = createAvatar(props, outfit)
+    const still = createAvatar(props, outfit)
+    const movingMesh = moving.mesh.getObjectByName('garment-top') as THREE.Mesh
+    const stillMesh = still.mesh.getObjectByName('garment-top') as THREE.Mesh
+    expect(movingMesh).toBeInstanceOf(THREE.Mesh)
+    expect(stillMesh).toBeInstanceOf(THREE.Mesh)
+    for (let frame = 0; frame < 8; frame += 1) {
+      moving.animate(0.05, { moving: true, speed: 1, onGround: true })
+      still.animate(0.05, { moving: false, onGround: true })
+    }
+    const movingPositions = movingMesh.geometry.getAttribute('position').array as Float32Array
+    const stillPositions = stillMesh.geometry.getAttribute('position').array as Float32Array
+    let maxDelta = 0
+    for (let i = 0; i < movingPositions.length; i += 1) {
+      maxDelta = Math.max(maxDelta, Math.abs(movingPositions[i] - stillPositions[i]))
+    }
+    expect(maxDelta).toBeGreaterThan(1e-4)
+  })
 })
 
 describe('avatar asset loading', () => {

@@ -109,6 +109,7 @@ import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, venueIsInside, type DistrictVenue, type VenueId } from '../lib/district'
+import { buildCityNetwork, planCityPath } from '../lib/cityNetwork'
 import { DESTINATIONS } from '../lib/worldDestinations'
 import type { WorldHarmonyState } from '../lib/harmony'
 import { getHomeBatisseGeometryFor } from '../lib/social'
@@ -787,6 +788,18 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     },
     onCreateReminder: createReminder,
     onBriefing: fetchBriefing,
+    onNavigate: async (destinationId, label) => {
+      if (!model) return { ok: false, message: 'Open your home world and I can guide you there.' }
+      const plan = buildCityNetwork()
+      const entrance = plan.entrances.find(item => item.destinationId === destinationId)
+      if (!entrance) return { ok: false, message: `I do not have a street entrance for ${label}.` }
+      const route = planCityPath({ x: playerRef.current.position.x, z: playerRef.current.position.z }, destinationId, plan)
+      if (!route.length) return { ok: false, message: `I could not find a walkable route to ${label} from here.` }
+      const end = route[route.length - 1]
+      setLunaWaypoint({ x: end.x, z: end.z, label })
+      toast(`Luna marked the route to ${label}`)
+      return { ok: true, message: `Follow the beacon to ${label}.` }
+    },
   })
 
   const handleLunaCommand = useCallback(async (cmd: string) => executeCommand(cmd), [executeCommand])
@@ -974,6 +987,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
+  const [lunaWaypoint, setLunaWaypoint] = useState<{ x: number; z: number; label: string } | null>(null)
   const [cityGuideId, setCityGuideId] = useState<string>('')
   const [cityGuideStatus, setCityGuideStatus] = useState<string | null>(null)
   const [mallShops, setMallShops] = useState<MallShopfront[]>([])
@@ -3485,7 +3499,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             resetCruiserToken={resetCruiserToken}
             onCruiserState={handleCruiserState}
             mannequin={mannequin}
-            waypoint={activeMission?.waypoint ?? null}
+            waypoint={lunaWaypoint ?? activeMission?.waypoint ?? null}
             onDistrictVenues={setDistrictVenues}
             onMallShops={setMallShops}
             onMallPresence={handleMallPresence}
@@ -3657,7 +3671,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                 currentRoomId={currentRoom}
                 visitedRooms={visitedRooms}
                 venues={districtVenues}
-                waypoint={activeMission?.waypoint ?? null}
+                waypoint={lunaWaypoint ?? activeMission?.waypoint ?? null}
               />
             )}
             <GtaStatusHud

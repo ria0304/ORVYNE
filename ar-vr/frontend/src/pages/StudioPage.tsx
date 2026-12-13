@@ -218,6 +218,12 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setVenueId(destinationId)
   })
 
+  // The cursor follows the primary selected object as it moves, without
+  // re-joining the session on every transform.
+  const primarySelected = editor.objects.find(object => object.id === editor.selection[0])
+  const collabCursorRef = useRef(primarySelected?.position)
+  collabCursorRef.current = primarySelected?.position
+
   // Live collaboration: while editing a saved creation, join the session,
   // publish this editor's selection, and show everyone else's presence.
   useEffect(() => {
@@ -227,11 +233,12 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     }
     let cancelled = false
     const selection = editor.selection
-    void joinCollabSession(editingCreationId, { label: displayName ?? 'Editor', selection })
+    const cursor = collabCursorRef.current
+    void joinCollabSession(editingCreationId, { label: displayName ?? 'Editor', selection, ...(cursor ? { cursor } : {}) })
       .then(result => { if (!cancelled) setCollabPeers(result.peers) })
       .catch(() => undefined)
     const timer = window.setInterval(() => {
-      void heartbeatCollab(editingCreationId, { selection })
+      void heartbeatCollab(editingCreationId, { selection, ...(cursor ? { cursor } : {}) })
         .then(result => { if (!cancelled) setCollabPeers(result.peers) })
         .catch(() => undefined)
     }, 3000)
@@ -664,6 +671,9 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
               space={gizmoSpace}
               venue={venueId && venueEditing ? getVenueBlueprint(venueId) : undefined}
               marqueeMode={marqueeMode}
+              collaborators={collabPeers
+                .filter(peer => peer.cursor)
+                .map(peer => ({ user_id: peer.user_id, label: peer.label, color: peer.color, cursor: peer.cursor! }))}
               onSelect={(id, additive) => setEditor(current => selectObject(current, id, additive))}
               onTransform={transforms => setEditor(current => applyObjectTransforms(current, transforms))}
               onMarqueeSelect={(ids, additive) => setEditor(current => ({

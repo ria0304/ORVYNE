@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 import type { LunaExpression } from '../lib/environment'
 import type { LunaState } from '../lib/luna'
-import { parseLunaCommand } from '../lib/lunaCommands'
+import { DESTINATIONS } from '../lib/worldDestinations'
+import { parseLunaCommand, parseLunaNavigation } from '../lib/lunaCommands'
 import { isReminderRequest, parseReminderCommand } from '../lib/lunaReminders'
 import { askLuna, lunaSourceLabel } from '../lib/lunaChat'
 
@@ -57,6 +58,8 @@ export interface LunaControllerActions {
   onCreateReminder?: (text: string, dueAt: Date) => Promise<LunaCommandResult> | LunaCommandResult
   /** Build a cross-system daily briefing. Omitted where the gateway is not mounted. */
   onBriefing?: () => Promise<LunaCommandResult> | LunaCommandResult
+  /** Guide the player to a catalogue destination by id. Omitted outside the 3D world. */
+  onNavigate?: (destinationId: string, label: string) => Promise<LunaCommandResult> | LunaCommandResult
 }
 
 /**
@@ -365,6 +368,22 @@ export function useLunaController(actions: LunaControllerActions = {}) {
           }
           const r = await actionsRef.current.onFindMatch()
           const message = r.message || (r.ok ? 'I found a match.' : 'I could not find a match.')
+          setFeedback(message); speak(message); result = { ok: r.ok, message }; break
+        }
+
+        case 'navigate': {
+          const target = parseLunaNavigation(cmd, DESTINATIONS)
+          if (!target) {
+            const message = 'I could not find that place. Try a destination like the museum, the beach or the mall.'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const onNavigate = actionsRef.current.onNavigate
+          if (!onNavigate) {
+            const message = `I can guide you to ${target.label} once the world view is open.`
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
+          const r = await onNavigate(target.destinationId, target.label)
+          const message = r.message || (r.ok ? `Heading to ${target.label}.` : `I could not route you to ${target.label}.`)
           setFeedback(message); speak(message); result = { ok: r.ok, message }; break
         }
 

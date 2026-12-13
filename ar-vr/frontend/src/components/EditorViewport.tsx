@@ -23,6 +23,14 @@ import type { EditorState, ObjectTransform } from '../lib/editor'
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale'
 
+/** Another editor's live presence, drawn as a coloured marker in the viewport. */
+export interface ViewportCollaborator {
+  user_id: string
+  label: string
+  color: string
+  cursor: { x: number; y: number; z: number }
+}
+
 export interface EditorViewportProps {
   state: EditorState
   gizmo: GizmoMode
@@ -37,6 +45,8 @@ export interface EditorViewportProps {
   venue?: VenueBlueprint
   /** Keep marquee mode active for touch users (Shift also works with a mouse). */
   marqueeMode?: boolean
+  /** Live collaborators; their cursors are drawn as coloured markers. */
+  collaborators?: readonly ViewportCollaborator[]
   className?: string
 }
 
@@ -55,7 +65,7 @@ interface Engine {
 
 const SELECTION_COLOR = 0xffd166
 
-export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, className }: EditorViewportProps) {
+export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, collaborators, className }: EditorViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const marqueeRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<Engine | null>(null)
@@ -379,6 +389,40 @@ export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTran
       engineRef.current = null
     }
   }, [venue])
+
+  // Collaborator cursors: a small coloured cone above a ring at each peer's
+  // position, kept in one group so it can be updated without touching the scene.
+  useEffect(() => {
+    const engine = engineRef.current
+    if (!engine) return
+    const group = new THREE.Group()
+    group.name = 'collaborator-cursors'
+    for (const collaborator of collaborators ?? []) {
+      const color = new THREE.Color(collaborator.color)
+      const marker = new THREE.Group()
+      marker.name = `collaborator:${collaborator.user_id}`
+      marker.position.set(collaborator.cursor.x, collaborator.cursor.y, collaborator.cursor.z)
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.34, 10), new THREE.MeshBasicMaterial({ color }))
+      cone.rotation.x = Math.PI
+      cone.position.y = 1.5
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.32, 20), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.8 }))
+      ring.rotation.x = -Math.PI / 2
+      ring.position.y = 0.03
+      marker.add(cone, ring)
+      group.add(marker)
+    }
+    engine.scene.add(group)
+    return () => {
+      engine.scene.remove(group)
+      group.traverse(child => {
+        const mesh = child as THREE.Mesh
+        mesh.geometry?.dispose()
+        const material = mesh.material as THREE.Material | THREE.Material[] | undefined
+        if (Array.isArray(material)) material.forEach(entry => entry.dispose())
+        else material?.dispose()
+      })
+    }
+  }, [collaborators])
 
   useEffect(() => {
     const engine = engineRef.current

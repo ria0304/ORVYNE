@@ -149,7 +149,9 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   }
   const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 6, 16)
   drapeTorsoGeometry(torsoGeometry, shape.torsoRadius)
-  const meshes = [place(torsoGeometry, mat(), 0, 0.96, 0, name, order)]
+  const torso = place(torsoGeometry, mat(), 0, 0.96, 0, name, order)
+  torso.userData.clothTorso = true
+  const meshes = [torso]
   if (kind === 'outer' || kind === 'dress') {
     for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 4, 8), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }

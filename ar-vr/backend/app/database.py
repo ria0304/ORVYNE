@@ -1412,6 +1412,109 @@ class GameAchievementUnlock(Base):
     )
 
 
+class StyleProfiles(Base):
+    """Per-user style identity: colour season, Green Score and thrift history."""
+
+    __tablename__ = "style_profiles"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    colour_season = Column(String(24), nullable=True)
+    season_scores = Column(JSON, nullable=False, default=dict)
+    season_answers = Column(JSON, nullable=False, default=dict)
+    green_score = Column(Integer, nullable=False, default=0)
+    thrift_buys = Column(Integer, nullable=False, default=0)
+    upcycled = Column(JSON, nullable=False, default=list)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class ThriftPurchases(Base):
+    """One second-hand piece bought at the weekly Thrift Market (idempotent)."""
+
+    __tablename__ = "thrift_purchases"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    listing_id = Column(String(120), nullable=False)
+    item = Column(JSON, nullable=False, default=dict)
+    price = Column(Integer, nullable=False, default=0)
+    green_gain = Column(Integer, nullable=False, default=0)
+    week_index = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "listing_id", name="ux_thrift_purchase_user_listing"),)
+
+
+class ForecastClaims(Base):
+    """One morning Outfit Weather Forecast rating per world day (idempotent)."""
+
+    __tablename__ = "forecast_claims"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    day_index = Column(Integer, nullable=False)
+    weather = Column(String(24), nullable=False, default="clear")
+    rating = Column(JSON, nullable=False, default=dict)
+    coins = Column(Integer, nullable=False, default=0)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "day_index", name="ux_forecast_claim_user_day"),)
+
+
+class DanceSessions(Base):
+    """Forgiving rhythm club-night sessions and their graded scores."""
+
+    __tablename__ = "dance_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    session_id = Column(String(120), nullable=False, index=True)
+    day_index = Column(Integer, nullable=False, default=0)
+    chart = Column(JSON, nullable=False, default=dict)
+    score = Column(JSON, nullable=True)
+    status = Column(String(24), nullable=False, default="open")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    scored_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (UniqueConstraint("user_id", "session_id", name="ux_dance_session_user_id"),)
+
+
+class CostumeChallengeProgress(Base):
+    """Best costume-design submission per NPC brief (resubmits never re-pay)."""
+
+    __tablename__ = "costume_challenge_progress"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    brief_id = Column(String(120), nullable=False)
+    attempts = Column(Integer, nullable=False, default=0)
+    best_total = Column(Integer, nullable=False, default=0)
+    best_stars = Column(Integer, nullable=False, default=0)
+    last_score = Column(JSON, nullable=False, default=dict)
+    signatures = Column(JSON, nullable=False, default=list)
+    rewarded = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "brief_id", name="ux_costume_progress_user_brief"),)
+
+
+class MagazineCovers(Base):
+    """A generated Fashion Magazine cover per season (one per user + season)."""
+
+    __tablename__ = "magazine_covers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    cover_id = Column(String(120), nullable=False, index=True)
+    season_label = Column(String(64), nullable=False)
+    headline = Column(String(200), nullable=False, default="")
+    cover = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (UniqueConstraint("user_id", "cover_id", name="ux_magazine_cover_user_id"),)
+
+
 class RoomHarmonyState(Base):
     """Server-computed Room Harmony score and tier per user and room."""
 

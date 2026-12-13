@@ -38,6 +38,10 @@ export interface EditorViewportProps {
   space?: 'world' | 'local'
   onSelect(id: string, additive: boolean): void
   onTransform(transforms: Record<string, ObjectTransform>): void
+  /** Pointer position projected onto the ground plane, for live collaborator cursors. */
+  onPointerMove?(position: { x: number; y: number; z: number } | null): void
+  /** In-progress gizmo transforms, so collaborators see a drag as it happens. */
+  onLiveTransform?(transforms: Record<string, ObjectTransform>): void
   /** Replace the whole selection from a marquee rectangle. */
   onMarqueeSelect?(ids: string[], additive: boolean): void
   onClearSelection?(): void
@@ -65,17 +69,18 @@ interface Engine {
 
 const SELECTION_COLOR = 0xffd166
 
-export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, collaborators, className }: EditorViewportProps) {
+export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTransform, onPointerMove, onLiveTransform, onMarqueeSelect, onClearSelection, venue, marqueeMode, collaborators, className }: EditorViewportProps) {
   const mountRef = useRef<HTMLDivElement | null>(null)
   const marqueeRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<Engine | null>(null)
   const stateRef = useRef(state)
-  const callbacksRef = useRef({ onSelect, onTransform, onMarqueeSelect, onClearSelection })
+  const callbacksRef = useRef({ onSelect, onTransform, onPointerMove, onLiveTransform, onMarqueeSelect, onClearSelection })
   const marqueeModeRef = useRef(Boolean(marqueeMode))
   const dragStartRef = useRef<Map<string, ObjectTransform> | null>(null)
+  const lastLiveEmitRef = useRef(0)
   const [stats, setStats] = useState<FrameStats | null>(null)
   stateRef.current = state
-  callbacksRef.current = { onSelect, onTransform, onMarqueeSelect, onClearSelection }
+  callbacksRef.current = { onSelect, onTransform, onPointerMove, onLiveTransform, onMarqueeSelect, onClearSelection }
   marqueeModeRef.current = Boolean(marqueeMode)
 
   useEffect(() => {
@@ -186,8 +191,15 @@ export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTran
     }
 
     const onPointerMove = (event: PointerEvent) => {
-      if (!marquee) return
       const rect = renderer.domElement.getBoundingClientRect()
+      if (callbacksRef.current.onPointerMove) {
+        pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1)
+        raycaster.setFromCamera(pointer, camera)
+        const hit = new THREE.Vector3()
+        const ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+        callbacksRef.current.onPointerMove(raycaster.ray.intersectPlane(ground, hit) ? { x: hit.x, y: hit.y, z: hit.z } : null)
+      }
+      if (!marquee) return
       marquee.x1 = event.clientX - rect.left
       marquee.y1 = event.clientY - rect.top
       const overlay = marqueeRef.current
@@ -268,14 +280,13 @@ export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTran
       }
       dragStartRef.current = selected
     })
-    gizmoControl.addEventListener('mouseUp', () => {
+    const gizmoTransforms = (): Record<string, ObjectTransform> | null => {
       const attached = gizmoControl.object
       const start = dragStartRef.current
-      dragStartRef.current = null
-      if (!attached || !start) return
+      if (!attached || !start) return null
       const id = attached.userData?.editorObjectId as string | undefined
       const before = id ? start.get(id) : undefined
-      if (!id || !before) return
+      if (!id || !before) return null
       const mode = gizmoControl.getMode()
       const transforms: Record<string, ObjectTransform> = {}
       if (mode === 'translate') {
@@ -315,7 +326,20 @@ export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTran
           }
         }
       }
-      callbacksRef.current.onTransform(transforms)
+      return transforms
+    }
+    gizmoControl.addEventListener('objectChange', () => {
+      if (!gizmoControl.dragging || !callbacksRef.current.onLiveTransform) return
+      const now = performance.now()
+      if (now - lastLiveEmitRef.current < 50) return
+      lastLiveEmitRef.current = now
+      const transforms = gizmoTransforms()
+      if (transforms) callbacksRef.current.onLiveTransform(transforms)
+    })
+    gizmoControl.addEventListener('mouseUp', () => {
+      const transforms = gizmoTransforms()
+      dragStartRef.current = null
+      if (transforms) callbacksRef.current.onTransform(transforms)
     })
 
     const resize = () => {

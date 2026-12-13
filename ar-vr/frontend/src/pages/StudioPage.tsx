@@ -9,6 +9,8 @@ import {
 } from '../lib/editor'
 import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
 import { editorBadge } from '../lib/collab'
+import { applyLiveTransforms, studioCursors } from '../lib/studioCollab'
+import { useStudioCollab } from '../hooks/useStudioCollab'
 import { createStudioVisits } from '../world/studioVisits'
 import { VenueExplorer } from '../components/VenueExplorer'
 import type { AvatarProps } from '../components/AvatarCustomisation'
@@ -75,6 +77,8 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
   const [venueLayout, setVenueLayout] = useState<{ title: string; role: 'owner' | 'editor' | 'viewer' } | null>(null)
   const [marqueeMode, setMarqueeMode] = useState(false)
   const [editingCreationId, setEditingCreationId] = useState<string | null>(null)
+  // Real-time channel: cursors, selections and live transforms over one socket.
+  const studioCollab = useStudioCollab(editingCreationId, tab === 'editor')
   const [editingVersion, setEditingVersion] = useState<number | null>(null)
   const [creationTitle, setCreationTitle] = useState('My ORVYNE space')
   const [creationKind, setCreationKind] = useState('environment')
@@ -224,6 +228,17 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
   const primarySelected = editor.objects.find(object => object.id === editor.selection[0])
   const collabCursorRef = useRef(primarySelected?.position)
   collabCursorRef.current = primarySelected?.position
+
+  // Peers' in-progress gizmo drags appear live. Objects the local editor has
+  // selected are protected, so two people dragging never fight over one object.
+  useEffect(() => {
+    const updates = studioCollab.peers.flatMap(peer => peer.transforms)
+    if (!updates.length) return
+    setEditor(current => {
+      const objects = applyLiveTransforms(current.objects, updates, new Set(current.selection))
+      return objects === current.objects ? current : { ...current, objects }
+    })
+  }, [studioCollab.peers])
 
   // Live collaboration: while editing a saved creation, join the session,
   // publish this editor's selection, and show everyone else's presence.
@@ -677,9 +692,11 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
               space={gizmoSpace}
               venue={venueId && venueEditing ? getVenueBlueprint(venueId) : undefined}
               marqueeMode={marqueeMode}
-              collaborators={collabPeers
-                .filter(peer => peer.cursor)
-                .map(peer => ({ user_id: peer.user_id, label: peer.label, color: peer.color, cursor: peer.cursor! }))}
+              collaborators={studioCursors({ peers: Object.fromEntries(studioCollab.peers.map(peer => [peer.userId, { ...peer, lastSeen: peer.at }])) })}
+              onPointerMove={position => studioCollab.send({ cursor: position })}
+              onLiveTransform={transforms => studioCollab.send({
+                transforms: Object.entries(transforms).map(([id, transform]) => ({ id, ...transform })),
+              })}
               onSelect={(id, additive) => setEditor(current => selectObject(current, id, additive))}
               onTransform={transforms => setEditor(current => applyObjectTransforms(current, transforms))}
               onMarqueeSelect={(ids, additive) => setEditor(current => ({

@@ -1066,14 +1066,14 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       renderer.domElement.removeEventListener('pointercancel', onPointerUp)
       observer.disconnect()
       for (const entity of streamEntities) {
-        scene.remove(entity.proxy)
+        venueRoot.remove(entity.proxy)
         ;(entity.proxy.material as THREE.Material).dispose()
       }
       for (const npc of npcs) {
-        scene.remove(npc.avatar.mesh)
+        venueRoot.remove(npc.avatar.mesh)
         npc.avatar.dispose()
       }
-      scene.remove(luna.mesh)
+      venueRoot.remove(luna.mesh)
       luna.dispose()
       for (const station of activityStations) {
         scene.remove(station.group)

@@ -8,6 +8,9 @@
  * these neighbours deliberately carry no relationship state yet.
  */
 
+import type { GarmentKind } from '../../lib/garment'
+import type { AvatarType } from '../avatar/types'
+
 export type PlaceId =
   | 'studio' | 'cafe' | 'laneNorth' | 'laneMid' | 'laneSouth' | 'eastHome' | 'westHome'
 
@@ -34,15 +37,30 @@ export interface ScheduleSegment {
   activity: string
 }
 
+/** One worn piece for a neighbour figure (Pack 2: dressed, not bare rigs). */
+export interface NpcOutfitPiece {
+  slot: string
+  kind: GarmentKind
+  color: string
+  name: string
+}
+
 export interface LaneNpc {
   id: string
   name: string
   role: string
   primary: number
   secondary: number
+  /** Rig form drawn by lib/avatar.createAvatar (Pack 2 variety). */
+  avatarType: AvatarType
+  /** Garments worn on the rig, fed to createAvatar as outfit pieces. */
+  outfit: NpcOutfitPiece[]
   schedule: ScheduleSegment[]
   lines: { morning: string; day: string; evening: string; night: string }
 }
+
+const piece = (slot: string, kind: GarmentKind, color: string, name: string): NpcOutfitPiece =>
+  ({ slot, kind, color, name })
 
 const seg = (from: number, to: number, place: PlaceId, activity: string): ScheduleSegment =>
   ({ from, to, place, activity })
@@ -54,6 +72,12 @@ export const LANE_NPCS: LaneNpc[] = [
     role: 'Studio 12 keeper',
     primary: 0x8d3f3a,
     secondary: 0xd8b98a,
+    avatarType: 'human',
+    outfit: [
+      piece('dress', 'dress', '#8D3F3A', 'Burgundy wrap dress'),
+      piece('shoes', 'shoes', '#2A2320', 'Dark loafers'),
+      piece('bag', 'bag', '#D8B98A', 'Champagne tote'),
+    ],
     schedule: [
       seg(0, 9, 'eastHome', 'at home, asleep'),
       seg(9, 18, 'studio', 'welcoming visitors at Studio 12'),

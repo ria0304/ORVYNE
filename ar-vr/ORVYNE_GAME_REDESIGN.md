@@ -617,6 +617,20 @@ Privacy rule for all of them: never sell, lend or publish a user's real uploaded
 
 ---
 
+## 11b. Implemented addendum — house, points economy, UPI packs, embodied interactions (2026-12-13)
+
+**Full house, not one room.** The home is now a walkable ground floor (x −5..5, z 2..20): entrance hall and living room with the dressing mirror (front), bedroom with bed/nightstand/wardrobe (back west), kitchen/dining with counters, fridge, table and pendant lights (back east), and a bathroom with tub, vanity and toilet (far back east). Porch, facade/side windows, roof slab and chimney complete the exterior. Doorway gaps and partition colliders keep every room reachable on foot; nothing tall blocks a doorway.
+
+**Points economy.** Every new wallet opens with **10,000 ORV** (`INITIAL_CREDITS` in `backend/app/mall.py`; existing users keep their balances). Tasks keep paying on top — Studio 12 pays 120 coins + 55 XP — and the shop spends from the same wallet.
+
+**UPI point packs (Razorpay, server-side).** Packs: Starter ₹99 → 1,000 pts, Popular ₹299 → 3,500 pts, Best value ₹999 → 15,000 pts (`POINT_PACKS`). Flow: `POST /api/mall/points/order` creates a Razorpay order and stores a `point_purchase_orders` row; points are credited **only** after HMAC-SHA256 signature verification (`POST /api/mall/points/verify`) or a verified `payment.captured` webhook (`POST /api/mall/points/webhook`), exactly once per order (ledger idempotency key `points:<order_id>`, kind `points_purchase`). Without `RAZORPAY_KEY_ID`/`RAZORPAY_KEY_SECRET`/`RAZORPAY_WEBHOOK_SECRET` the API returns `checkout_enabled: false` (503 on order creation) and the shop UI disables buying with an honest explanation — **no fake charges or fake credits**. To go live: create a Razorpay merchant account, set the three env vars (see `backend/env.example`), and point the webhook at `/api/mall/points/webhook`.
+
+**Embodied interactions.** Every solid furniture piece has a collider — you crash into sofas, counters, beds and tubs instead of walking through them. Walking head-on into something solid triggers bump feedback (Luna reacts: "Oof — mind the furniture."). Sofas, armchair, dining chairs, bed edge and the two Lane benches are sittable: `E` sits (avatar sitting pose), any movement key stands. The third-person camera now clamps against wall segments so it stops parking inside partitions indoors, and swings to a front-side view while seated.
+
+**Verification (2026-12-13).** Frontend: typecheck clean, 712 unit tests, production build OK. Backend: wallet/game/points suites pass (32 tests incl. new `tests/test_points_packs.py`: disabled-without-keys, unknown pack, verified credit + replay, webhook credit + replay, cross-user claim rejected). Browser: new account starts at 10,000 ORV; house tour reaches bedroom/kitchen/bathroom; sofa sit/stand works; bump line fires; full mission loop still completes (★★★, +120) and persists after reload; zero console errors.
+
+---
+
 ## 12. Approval gate
 
 This document stops the work order at **A5 step 1**.

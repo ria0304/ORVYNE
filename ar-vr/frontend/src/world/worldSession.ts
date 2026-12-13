@@ -372,8 +372,8 @@ export class WorldSessionStore {
 
   reset(): void {
     this.snapshot = emptySnapshot(this.now())
-    try { this.storage?.removeItem(this.key) } catch { /* ignore */ }
     this.commit('reset')
+    try { this.storage?.removeItem(this.key) } catch { /* ignore */ }
   }
 
   private requireDestination(destinationId: string): Destination {

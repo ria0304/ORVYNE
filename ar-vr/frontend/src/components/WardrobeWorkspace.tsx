@@ -1,5 +1,6 @@
 import { useMemo, type CSSProperties } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
+import { wearCount, type WearLog } from '../lib/wearTracking'
 import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
 import { avatarOutfitPieces } from '../lib/avatarOutfit'
 import { buildFitting } from '../lib/tryOnFitting'
@@ -19,6 +20,8 @@ export interface WardrobeWorkspaceProps {
   /** The saved avatar and what it wears. When both are given, the selected garment is previewed on the same avatar used in the world, TryOn and VELARIS. */
   avatarProps?: AvatarProps
   avatarOutfit?: AvatarOutfitItem[]
+  /** Local avatar-equip wear log (adds to any WYA-reported wear_count). */
+  wearLog?: WearLog
 }
 
 const stackStyle: CSSProperties = { display: 'grid', gap: 8 }
@@ -94,7 +97,7 @@ const sustainabilityHint = (score?: number) => {
   return 'Higher impact — balance with sustainable pieces or rewear often.'
 }
 
-export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip, avatarProps, avatarOutfit }: WardrobeWorkspaceProps) {
+export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect, onRetry, equippedItem, onEquip, onUnequip, avatarProps, avatarOutfit, wearLog }: WardrobeWorkspaceProps) {
   const selected = items?.find(item => item.item_id === selectedId) ?? null
   const fitting = useMemo(() => buildFitting(avatarOutfit ?? [], selected), [avatarOutfit, selected])
   const fittingPieces = useMemo(() => avatarOutfitPieces(fitting.outfit), [fitting.outfit])
@@ -164,6 +167,12 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
             <div role="region" aria-label="Workspace selected garment" style={detailStyle}>
               <strong>{itemName(selected)}</strong>
               {itemMeta(selected) && <div style={metaStyle}>{itemMeta(selected)}</div>}
+              {(typeof selected.wear_count === 'number' || (wearLog && wearCount(wearLog, selected.item_id) > 0)) && (
+                <div style={metaStyle}>
+                  Worn ×{((typeof selected.wear_count === 'number' ? selected.wear_count : 0) + (wearLog ? wearCount(wearLog, selected.item_id) : 0))}
+                  {wearLog?.[selected.item_id]?.lastWornAt ? ` · last worn ${wearLog[selected.item_id].lastWornAt.slice(0, 10)}` : ''}
+                </div>
+              )}
               {typeof selected.sustainability_score === 'number' && Number.isFinite(selected.sustainability_score) && (
                 <div style={{ ...metaStyle, marginTop: 4, color: selected.sustainability_score >= 75 ? '#86efac' : selected.sustainability_score >= 45 ? '#fcd34d' : '#fca5a5' }}>
                   Sustainability: {selected.sustainability_score}/100 · {sustainabilityHint(selected.sustainability_score)}

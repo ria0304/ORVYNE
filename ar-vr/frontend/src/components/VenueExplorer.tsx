@@ -1116,8 +1116,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     setLunaText('')
     const intent = parseLunaCommand(text)
     if (intent === 'interact') {
-      interactRef.current?.()
-      setLunaReply('Done — I interacted with what is in reach here.')
+      const aimed = interactByHintRef.current?.(text) ?? false
+      if (aimed) {
+        setLunaReply('Done — I used that for you.')
+      } else {
+        // Named something Luna cannot reach here: say so instead of faking it.
+        const named = /^(?:open|use|talk to|greet|sit on)\s+(.+)$/i.test(text.trim())
+        setLunaReply(named ? 'I could not find that within reach here — walk a little closer and ask again.' : 'Done — I interacted with what is in reach here.')
+        if (!named) interactRef.current?.()
+      }
       return
     }
     if (intent === 'stay') {

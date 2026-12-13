@@ -71,6 +71,7 @@ import {
 import { normalizeAgentBrief, normalizeAgents, type AgentBrief, type AgentSummary } from '../lib/agents'
 import { useAuth } from '../lib/auth'
 import { applyJourneyEvent, emptyJourney, loadJourney, saveJourney, type JourneyEvent } from '../lib/journey'
+import { loadWearLog, recordWear, saveWearLog, type WearLog } from '../lib/wearTracking'
 import { LunaHUD } from '../components/LunaHUD'
 import { LunaCompanion } from '../components/LunaCompanion'
 import { LunaRemindersPanel } from '../components/LunaRemindersPanel'
@@ -845,6 +846,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const journeyUserId = journeyUser?.id ?? ''
   const [journey, setJourney] = useState(emptyJourney)
   useEffect(() => { setJourney(loadJourney(journeyUserId)) }, [journeyUserId])
+  // Local wear history for garments equipped on the avatar in ORVYNE.
+  const [wearLog, setWearLog] = useState<WearLog>({})
+  useEffect(() => { setWearLog(loadWearLog(journeyUserId)) }, [journeyUserId])
+  const recordGarmentWear = useCallback((itemId: string) => {
+    setWearLog(prev => {
+      const next = recordWear(prev, itemId, new Date().toISOString())
+      saveWearLog(journeyUserId, next)
+      return next
+    })
+  }, [journeyUserId])
   const recordJourney = useCallback((event: JourneyEvent) => {
     setJourney(prev => {
       const next = applyJourneyEvent(prev, event)

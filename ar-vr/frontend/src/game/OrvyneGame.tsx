@@ -246,6 +246,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
       const response = await submitLook(mission.id, look)
       setResult({ rating: response.rating, rewards: response.rewards })
       await refresh()
+      playChime(response.replayed ? 'interact' : 'mission', !soundOn)
       setLuna(response.replayed ? 'Ines already rated this look. The reward stays paid once.' : 'Ines loved it. The stars, coins, XP and unlock are saved.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ines could not rate the look.')

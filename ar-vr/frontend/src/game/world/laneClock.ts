@@ -65,8 +65,9 @@ export function clockState(elapsedSeconds: number): LaneClockState {
   const timeOfDay = withinDay / DAY_LENGTH_SECONDS
   const hour = timeOfDay * 24
   const weather = weatherForDay(dayIndex)
-  const wholeHour = Math.floor(hour)
-  const minute = Math.floor((hour - wholeHour) * 60)
+  const totalMinutes = Math.floor(timeOfDay * 24 * 60 + 1e-6)
+  const wholeHour = Math.floor(totalMinutes / 60) % 24
+  const minute = totalMinutes % 60
   const label = `${String(wholeHour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
   return {
     timeOfDay,

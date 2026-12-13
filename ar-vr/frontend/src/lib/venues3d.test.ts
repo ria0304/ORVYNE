@@ -35,6 +35,22 @@ describe('venue blueprints', () => {
     expect(new Set(VENUE_BLUEPRINTS.map(venue => venue.description)).size).toBe(VENUE_BLUEPRINTS.length)
   })
 
+  it('spawns facing the room centre, not the entrance wall', () => {
+    for (const venue of VENUE_BLUEPRINTS) {
+      const yaw = venueSpawnYaw(venue)
+      // Forward is (-sin yaw, -cos yaw); it must point from spawn toward centre.
+      const fx = -Math.sin(yaw)
+      const fz = -Math.cos(yaw)
+      const dx = -venue.spawn.x
+      const dz = -venue.spawn.z
+      const length = Math.hypot(dx, dz)
+      if (length === 0) continue
+      const dot = (fx * dx + fz * dz) / length
+      expect(dot, `${venue.destinationId} spawn heading`).toBeGreaterThan(0.99)
+    }
+    expect(venueSpawnYaw({ spawn: { x: 0, y: 0, z: 0 } })).toBe(0)
+  })
+
   it('resolves blueprints by destination id', () => {
     expect(getVenueBlueprint('orvyne-museum')?.name).toContain('Museum')
     expect(getVenueBlueprint('missing')).toBeUndefined()

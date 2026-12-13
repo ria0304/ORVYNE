@@ -6,6 +6,7 @@ import {
   WorldSessionStore,
   captureCitySnapshot,
   restoreCitySnapshot,
+  resumeDestination,
   type SessionStorage,
 } from './worldSession'
 
@@ -186,5 +187,33 @@ describe('world session persistence', () => {
     store.reset()
     expect(storage.data.has('orvyne:world-session')).toBe(false)
     expect(store.state.city).toBeNull()
+  })
+})
+
+describe('world session resume', () => {
+  it('resumes the destination the player was inside after a reload', () => {
+    const storage = memoryStorage()
+    const first = new WorldSessionStore({ storage, now: clock() })
+    first.saveCity(captureCitySnapshot(player(), cruiser(), true))
+    first.enterDestination('orvyne-beach')
+
+    const reloaded = new WorldSessionStore({ storage, now: clock() })
+    expect(reloaded.restore()).toBe(true)
+    expect(resumeDestination(reloaded.state)).toBe('orvyne-beach')
+    expect(reloaded.state.city?.vehicle?.riding).toBe(true)
+  })
+
+  it('does not resume an interior after the player returned to the streets', () => {
+    const storage = memoryStorage()
+    const store = new WorldSessionStore({ storage, now: clock() })
+    store.enterDestination('orvyne-museum')
+    store.exitDestination()
+    expect(resumeDestination(store.state)).toBeNull()
+  })
+
+  it('resumes a city session at home/streets rather than an interior', () => {
+    const store = new WorldSessionStore({ storage: null, now: clock() })
+    store.saveCity(captureCitySnapshot(player(), null, false))
+    expect(resumeDestination(store.state)).toBeNull()
   })
 })

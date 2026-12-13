@@ -75,7 +75,15 @@
 - `ColliderIndex` (uniform grid over wall colliders) replaces brute-force collider scans in the district navigation graph and its edge validation: `createDistrict` fell from ~2.3 s to ~0.74 s with identical routes for all 24 venues.
 - Tests: directional stretch and determinism cases for anisotropy; district and world-navigation suites pass.
 
-### 12. Live avatar motion into the cloth solver (P1 #4)
+### 12. Real-time Studio collaboration over presence (P1 #3)
+
+- New `studio:<creationId>` presence scope, access-checked at the WebSocket handshake against the creation's owner/editor/viewer roles (a stranger is rejected with HTTP 403 before a socket is accepted).
+- New `studio` presence message carrying cursor, selection and live object transforms, sanitized server-side (bounded vectors, ids and lists) and relayed locally and across gateway instances through the outbox.
+- `EditorViewport` now reports the mouse pointer projected onto the ground plane and emits in-progress gizmo transforms (throttled); `useStudioCollab` sends them over the socket with coalescing, heartbeat and reconnect; peer transforms are applied to objects the local editor is not touching.
+- `lib/studioCollab.ts` holds the pure rules: peer upsert/prune, cursor list and protected-object transform merge.
+- Verified live against a running gateway: owner/editor exchange cursor and transforms; a stranger is refused. Tests: gateway presence sanitizer/scope tests and 7 frontend collaboration tests.
+
+### 13. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -112,8 +120,8 @@
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **587 passed, 9 skipped** |
-| Frontend Vitest | **592 passed in 80 files** |
+| Gateway pytest | **590 passed, 9 skipped** |
+| Frontend Vitest | **617 passed in 82 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 | Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |

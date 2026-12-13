@@ -81,7 +81,7 @@ import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorkspace'
 import { createStreetVisits } from '../world/streetVisits'
 import { createStudioVisits } from '../world/studioVisits'
-import { captureCitySnapshot, worldSession } from '../world/worldSession'
+import { captureCitySnapshot, resumeDestination, worldSession } from '../world/worldSession'
 import { WorldDestinationLayer } from '../components/WorldDestinationLayer'
 import { createMallVisits } from '../world/mallVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
@@ -1688,6 +1688,19 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [activeCityDestination, setActiveCityDestination] = useState<string | null>(null)
   useEffect(() => () => { void studioVisits.leave() }, [studioVisits])
 
+  // A reload is not a transition: if the last session ended inside an
+  // interior, come back there. The saved city snapshot is used on exit.
+  const resumedRef = useRef(false)
+  useEffect(() => {
+    if (resumedRef.current) return
+    resumedRef.current = true
+    if (!worldSession.restore()) return
+    const destinationId = resumeDestination(worldSession.state)
+    if (!destinationId) return
+    setActiveCityDestination(destinationId)
+    void studioVisits.enter(destinationId).catch(() => undefined)
+  }, [studioVisits])
+
   const enterCityDestination = useCallback((destinationId: string) => {
     const destination = findDestination(destinationId)
     if (!destination) return
@@ -1710,6 +1723,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const player = playerRef.current
     player.position.set(restored.position[0], restored.position[1], restored.position[2])
     player.yaw = restored.yaw
+    player.velocityY = 0
+    // The city stays mounted behind the interior; restore the cruiser and
+    // whether we were driving it so walking and driving resume identically.
     if (restored.vehicle) {
       cruiserStateRef.current = {
         vehicle_id: restored.vehicle.vehicleId,
@@ -1718,6 +1734,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         speed: restored.vehicle.speed,
         parked: restored.vehicle.parked,
       }
+      setRidingCruiser(restored.vehicle.riding)
+    } else {
+      setRidingCruiser(false)
     }
   }, [playerRef, studioVisits])
 

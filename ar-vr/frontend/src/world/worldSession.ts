@@ -405,6 +405,19 @@ export class WorldSessionStore {
   }
 }
 
+/**
+ * The destination to re-open after a reload, or null when the player was in
+ * the streets/home (or the saved destination no longer exists).
+ *
+ * A reload is not a transition: the world should come back where the player
+ * left it, so the host resumes the interior recorded by the last session.
+ */
+export function resumeDestination(snapshot: WorldSessionSnapshot): string | null {
+  if (snapshot.mode !== 'destination') return null
+  const id = snapshot.destination?.id
+  return id && findDestination(id) ? id : null
+}
+
 /** Shared session used by the city host and the venue host. */
 export const worldSession = new WorldSessionStore()
 

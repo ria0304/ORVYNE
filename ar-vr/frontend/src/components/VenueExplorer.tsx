@@ -604,6 +604,35 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         .finally(() => { window.setTimeout(() => { interactCooldown = false }, 350) })
     }
     interactRef.current = interact
+    // Luna aims here: "open the door", "talk to Bryn", "sit on the bench".
+    // Named targets resolve to the nearest matching inhabitant/object; with
+    // no match (or nothing within reach) her caller reports honestly.
+    interactByHintRef.current = (hint: string) => {
+      const stop = new Set(['that', 'this', 'open', 'talk', 'greet', 'with', 'what', 'hello', 'please', 'interact', 'use', 'turn', 'toggle', 'read', 'sit', 'the', 'and'])
+      const words = hint.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 2 && !stop.has(word))
+      if (!words.length) { interact(); return true }
+      const npc = npcs.find(entry => words.some(word => entry.name.toLowerCase().includes(word)))
+      if (npc) {
+        const d = Math.hypot(npc.avatar.mesh.position.x - player.x, npc.avatar.mesh.position.z - player.z)
+        if (d > 6) return false
+        nearestNpc.current = npc
+        interact()
+        return true
+      }
+      let best: VenueInteractiveHandle | null = null
+      let bestDistance = Number.POSITIVE_INFINITY
+      for (const handle of venue.interactives) {
+        const haystack = `${handle.label} ${handle.key} ${handle.kind}`.toLowerCase()
+        if (!words.some(word => haystack.includes(word))) continue
+        const position = handle.object.getWorldPosition(new THREE.Vector3())
+        const distance = Math.hypot(position.x - player.x, position.z - player.z)
+        if (distance < bestDistance) { bestDistance = distance; best = handle }
+      }
+      if (!best || bestDistance > 6) return false
+      nearest.current = best
+      interact()
+      return true
+    }
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (isWorldServiceOpen()) return

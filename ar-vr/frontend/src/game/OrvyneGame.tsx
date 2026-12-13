@@ -366,6 +366,8 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         onPickLook={onPickLook}
         onConfirmLook={() => void confirmLook()}
         onSubmit={() => void submit()}
+        soundOn={soundOn}
+        onToggleSound={toggleSound}
       />
 
       {error && screen === 'play' && !drawerActive && (

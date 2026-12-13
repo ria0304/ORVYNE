@@ -35,8 +35,9 @@ test('living lane: register, enter the world, clock and canvas are alive', async
   await expect(page.locator('.ory-clock')).toContainText(/\d{2}:\d{2}/, { timeout: 30000 })
   await expect(page.locator('.ory-fps')).not.toHaveText('— fps', { timeout: 30000 })
 
-  // Walk a little; movement must not throw.
-  await page.locator('.ory-world canvas').click({ position: { x: 40, y: 40 } })
+  // Walk a little; movement must not throw. (No canvas click: HUD
+  // overlays legitimately intercept pointer events over the canvas,
+  // and WorldCanvas listens for keys on window.)
   await page.keyboard.down('KeyW')
   await page.waitForTimeout(1200)
   await page.keyboard.up('KeyW')

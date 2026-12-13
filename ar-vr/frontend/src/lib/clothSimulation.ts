@@ -338,3 +338,25 @@ export function ellipseCollision(radiusX: number, radiusZ: number, margin = 0.01
     return { x: point.x * scale, y: point.y, z: point.z * scale }
   }
 }
+
+/**
+ * Per-joint acceleration from a change in linear/angular motion. The avatar
+ * animation loop computes each joint's world velocity, differentiates it and
+ * passes the result to the solver as `inertia`, so fabric swings when the body
+ * accelerates instead of only sagging under gravity.
+ */
+export function inertiaFromMotion(motion: {
+  velocity: ClothPoint
+  previousVelocity?: ClothPoint
+  dt: number
+  gain?: number
+}): ClothPoint {
+  const dt = motion.dt > 0 ? motion.dt : 1 / 60
+  const previous = motion.previousVelocity ?? { x: 0, y: 0, z: 0 }
+  const gain = motion.gain ?? 1
+  return {
+    x: ((motion.velocity.x - previous.x) / dt) * gain,
+    y: ((motion.velocity.y - previous.y) / dt) * gain,
+    z: ((motion.velocity.z - previous.z) / dt) * gain,
+  }
+}

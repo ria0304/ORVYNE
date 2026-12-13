@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bendingList, CLOTH_QUALITY_PRESETS, edgeList, ellipseCollision, relaxCloth } from './clothSimulation'
+import { bendingList, CLOTH_QUALITY_PRESETS, edgeList, ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'
 
 function grid(size: number, spacing = 0.1) {
   const vertices: number[] = []
@@ -155,5 +155,19 @@ describe('cloth simulation', () => {
     const low = relaxCloth(vertices, indices, { quality: 'low' })
     const high = relaxCloth(vertices, indices, { quality: 'high' })
     expect(Array.from(low)).not.toEqual(Array.from(high))
+  })
+})
+
+describe('inertiaFromMotion', () => {
+  it('turns a change in joint velocity into acceleration', () => {
+    const steady = inertiaFromMotion({ velocity: { x: 2, y: 0, z: 0 }, previousVelocity: { x: 2, y: 0, z: 0 }, dt: 0.5 })
+    expect(steady).toEqual({ x: 0, y: 0, z: 0 })
+    const accel = inertiaFromMotion({ velocity: { x: 3, y: 1, z: 0 }, previousVelocity: { x: 1, y: 0, z: 0 }, dt: 0.5, gain: 2 })
+    expect(accel.x).toBeCloseTo(8)
+    expect(accel.y).toBeCloseTo(4)
+  })
+  it('is safe with a zero timestep', () => {
+    const value = inertiaFromMotion({ velocity: { x: 1, y: 0, z: 0 }, previousVelocity: { x: 0, y: 0, z: 0 }, dt: 0 })
+    expect(Number.isFinite(value.x)).toBe(true)
   })
 })

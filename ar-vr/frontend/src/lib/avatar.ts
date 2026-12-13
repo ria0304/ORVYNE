@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
+import { ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'
 import { buildGarmentMeshes, layerIndexFor, visiblePieces, type AttachPoint } from './garmentFit'
 import { captureRestPose, fitGlbToHeight, isSafeGlbUrl, poseSkinnedRig, verifyRig, type RigReport } from './avatarRig'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
@@ -250,6 +251,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
 
   let outfitGeneration = 0
   let phase = 0
+  // Previous swing angle and the cloth inertia it produced, so the solver feels
+  // the avatar's real acceleration instead of only gravity.
+  let previousSwing = 0
+  let clothInertia = { x: 0, y: 0, z: 0 }
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
   const attachParent = (point: AttachPoint): THREE.Object3D =>
@@ -460,6 +465,38 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     arms[1].rotation.x = onGround ? -swing : -0.45
     legs[0].rotation.x = onGround ? -swing : 0.35
     legs[1].rotation.x = onGround ? swing : -0.2
+    // Live avatar motion feeds the cloth solver: differentiate the swing angle
+    // into a tangential velocity and convert its change into inertia.
+    const angularVelocity = safeDt > 0 ? (swing - previousSwing) / safeDt : 0
+    previousSwing = swing
+    const previousAngular = clothInertia.x
+    clothInertia = inertiaFromMotion({
+      velocity: { x: angularVelocity, y: 0, z: angularVelocity * 0.35 },
+      previousVelocity: { x: previousAngular, y: 0, z: previousAngular * 0.35 },
+      dt: safeDt,
+      gain: 0.05,
+    })
+    for (const part of attachedParts) {
+      const mesh = part as THREE.Mesh
+      const position = mesh.geometry?.getAttribute?.('position')
+      if (!position) continue
+      const rest = mesh.userData.clothRest as Float32Array | undefined
+      if (!rest || rest.length !== position.array.length) {
+        mesh.userData.clothRest = Float32Array.from(position.array as ArrayLike<number>)
+        continue
+      }
+      const draped = relaxCloth(rest, mesh.geometry.getIndex()?.array ?? [], {
+        isPinned: (_index, point) => point.y > 0.18,
+        collide: ellipseCollision(0.21, 0.13),
+        quality: 'low',
+        steps: 4,
+        iterations: 1,
+        bendingStiffness: 0.12,
+        inertia: clothInertia,
+      })
+      ;(position.array as Float32Array).set(draped)
+      position.needsUpdate = true
+    }
     body.position.y = motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0
     body.rotation.z = moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02

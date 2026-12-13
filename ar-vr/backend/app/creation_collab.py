@@ -1,0 +1,220 @@
+"""Live collaboration sessions for the ORVYNE creation studio.
+
+Ephemeral presence for people editing the same creation at once: who is in the
+session, where their cursor is and what they have selected. Presence is kept in
+memory and expires automatically, so it never becomes durable state; the saved
+document itself stays in the immutable version history (see creation_studio).
+
+Saves are merged per object: a collaborator's change to an object you did not
+touch is kept, while editing the same object from a stale base version is a
+conflict you are told about instead of silently overwriting.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+import uuid
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.orm import Session
+
+from . import creation_studio, database
+
+# Presence older than this is dropped from the active-editor list.
+SESSION_TTL_SECONDS = 30.0
+MAX_LABEL = 60
+MAX_SELECTION = 64
+
+
+class CollabError(Exception):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+class _Session:
+    def __init__(self) -> None:
+        # creation_id -> user_id -> presence dict
+        self.members: Dict[str, Dict[str, Dict[str, Any]]] = {}
+
+    def _entry(self, creation_id: str, user_id: str) -> Dict[str, Any]:
+        members = self.members.setdefault(creation_id, {})
+        if user_id not in members:
+            members[user_id] = {
+                "user_id": user_id,
+                "label": user_id,
+                "cursor": None,
+                "selection": [],
+                "color": _member_color(user_id),
+                "joined_at": time.time(),
+                "updated_at": time.time(),
+            }
+        return members[user_id]
+
+    def heartbeat(
+        self,
+        creation_id: str,
+        user_id: str,
+        *,
+        label: Optional[str] = None,
+        cursor: Optional[Dict[str, Any]] = None,
+        selection: Optional[List[str]] = None,
+    ) -> List[Dict[str, Any]]:
+        entry = self._entry(creation_id, user_id)
+        if label is not None:
+            entry["label"] = _clean(label, MAX_LABEL) or user_id
+        if cursor is not None:
+            entry["cursor"] = _cursor(cursor)
+        if selection is not None:
+            entry["selection"] = _selection(selection)
+        entry["updated_at"] = time.time()
+        return self.peers(creation_id, user_id)
+
+    def leave(self, creation_id: str, user_id: str) -> None:
+        self.members.get(creation_id, {}).pop(user_id, None)
+
+    def peers(self, creation_id: str, user_id: str) -> List[Dict[str, Any]]:
+        now = time.time()
+        members = self.members.get(creation_id, {})
+        for stale in [key for key, value in members.items() if now - value["updated_at"] > SESSION_TTL_SECONDS]:
+            members.pop(stale, None)
+        return [
+            {key: value for key, value in member.items() if key != "joined_at"}
+            for member in members.values() if member["user_id"] != user_id
+        ]
+
+    def active_editors(self, creation_id: str) -> List[Dict[str, Any]]:
+        now = time.time()
+        return [
+            {"user_id": member["user_id"], "label": member["label"], "color": member["color"]}
+            for member in self.members.get(creation_id, {}).values()
+            if now - member["updated_at"] <= SESSION_TTL_SECONDS
+        ]
+
+
+_SESSIONS = _Session()
+
+
+def _clean(value: str, limit: int) -> str:
+    return " ".join((value or "").split())[:limit]
+
+
+def _member_color(user_id: str) -> str:
+    palette = ("#60a5fa", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#22d3ee", "#fb923c")
+    return palette[int(uuid.uuid5(uuid.NAMESPACE_URL, user_id).int % len(palette))]
+
+
+def _cursor(value: Any) -> Optional[Dict[str, float]]:
+    if not isinstance(value, dict):
+        return None
+    out: Dict[str, float] = {}
+    for axis in ("x", "y", "z"):
+        number = value.get(axis, 0)
+        if isinstance(number, bool) or not isinstance(number, (int, float)):
+            raise CollabError(422, f"cursor.{axis} must be a number")
+        out[axis] = float(number)
+    return out
+
+
+def _selection(value: Any) -> List[str]:
+    if not isinstance(value, list):
+        raise CollabError(422, "selection must be a list of object ids")
+    cleaned = []
+    for item in value[:MAX_SELECTION]:
+        if not isinstance(item, str) or not item.strip():
+            raise CollabError(422, "selection entries must be non-empty object ids")
+        cleaned.append(item.strip()[:80])
+    return cleaned
+
+
+def _require_editor(db: Session, user_id: str, creation_id: str) -> None:
+    row = creation_studio._creation_row(db, creation_id)
+    creation_studio._require_role(db, row, user_id, ("owner", "editor"))
+
+
+def join_session(
+    db: Session,
+    user_id: str,
+    creation_id: str,
+    *,
+    label: Optional[str] = None,
+    cursor: Optional[Dict[str, Any]] = None,
+    selection: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    _require_editor(db, user_id, creation_id)
+    peers = _SESSIONS.heartbeat(creation_id, user_id, label=label, cursor=cursor, selection=selection)
+    return {"creation_id": creation_id, "self": user_id, "peers": peers, "active_editors": _SESSIONS.active_editors(creation_id)}
+
+
+def heartbeat(
+    db: Session,
+    user_id: str,
+    creation_id: str,
+    *,
+    cursor: Optional[Dict[str, Any]] = None,
+    selection: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    _require_editor(db, user_id, creation_id)
+    peers = _SESSIONS.heartbeat(creation_id, user_id, cursor=cursor, selection=selection)
+    return {"creation_id": creation_id, "peers": peers, "active_editors": _SESSIONS.active_editors(creation_id)}
+
+
+def leave_session(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
+    row = creation_studio._creation_row(db, creation_id)
+    creation_studio._require_role(db, row, user_id, ("owner", "editor", "viewer"))
+    _SESSIONS.leave(creation_id, user_id)
+    return {"left": True, "creation_id": creation_id}
+
+
+def active_editors(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
+    row = creation_studio._creation_row(db, creation_id)
+    creation_studio._require_role(db, row, user_id, ("owner", "editor", "viewer"))
+    return {"creation_id": creation_id, "active_editors": _SESSIONS.active_editors(creation_id)}
+
+
+def _object_key(item: Any) -> str:
+    if isinstance(item, dict) and (item.get("id") or item.get("asset_id")):
+        return str(item.get("id") or item.get("asset_id"))
+    return json.dumps(item, sort_keys=True, separators=(",", ":"))
+
+
+def merge_scene(
+    base: Dict[str, Any],
+    local: Dict[str, Any],
+    remote: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Three-way merge of scene documents, object by object.
+
+    Objects are matched by their stable id. A local edit wins over the base for
+    objects the local document changed; a remote edit wins for objects only the
+    remote document changed; the same object changed differently on both sides
+    is reported as a conflict so the caller can reload rather than lose work.
+    """
+    base_objects = {_object_key(item): item for item in base.get("objects", [])}
+    local_objects = {_object_key(item): item for item in local.get("objects", [])}
+    remote_objects = {_object_key(item): item for item in remote.get("objects", [])}
+    keys = set(base_objects) | set(local_objects) | set(remote_objects)
+    merged: List[Any] = []
+    conflicts: List[str] = []
+    for key in sorted(keys):
+        base_item = base_objects.get(key)
+        local_item = local_objects.get(key)
+        remote_item = remote_objects.get(key)
+        local_changed = local_item != base_item
+        remote_changed = remote_item != base_item
+        if local_changed and remote_changed and local_item != remote_item:
+            conflicts.append(key)
+            merged.append(local_item if local_item is not None else remote_item)
+        elif local_changed:
+            if local_item is not None:
+                merged.append(local_item)
+        elif remote_changed:
+            if remote_item is not None:
+                merged.append(remote_item)
+        elif local_item is not None:
+            merged.append(local_item)
+    result = {key: value for key, value in remote.items() if key != "objects"}
+    result["objects"] = merged
+    return {"data": result, "conflicts": conflicts}

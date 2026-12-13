@@ -2,13 +2,14 @@ import * as THREE from 'three'
 import { BRAND } from './brand'
 import type { WallCollider } from './collision'
 import type { StationKind } from './furniture'
+import type { WorldObjectKind } from './interactions'
 import type { Portal } from './portal'
 import { createResidentialLane, type ResidentialLane } from './residential'
 import { decorateStorefront } from './storefront'
 
 export type MallVenueId = 'mall-tryon' | 'mall-velaris'
 export type StreetShopVenueId = `street-shop-${number}`
-export type VenueId = 'tryon-studio' | 'velaris-atelier' | 'artisan-plaza' | 'wya-house' | 'luna-lounge' | MallVenueId | StreetShopVenueId
+export type VenueId = string
 
 /** Half-extents of a venue's walkable interior, in the venue's local frame. */
 export interface VenueInteriorBounds { halfWidth: number; halfDepth: number }
@@ -16,7 +17,7 @@ export interface VenueInteriorBounds { halfWidth: number; halfDepth: number }
 export interface DistrictVenue {
   id: VenueId
   label: string
-  station: StationKind | null
+  station: StationKind | WorldObjectKind | null
   position: { x: number; z: number }
   color: number
   accent: number
@@ -42,143 +43,27 @@ export const DISTRICT_VENUES: DistrictVenue[] = [
   { id: 'velaris-atelier', label: 'VELARIS Atelier', station: 'display case', position: { x: -20, z: -18 }, color: 0x2c2a35, accent: BRAND.velaris },
   { id: 'tryon-studio', label: 'TryOn Fitting Studio', station: 'fitting-room', position: { x: 20, z: -18 }, color: 0x332b38, accent: BRAND.tryon },
   { id: 'artisan-plaza', label: 'Artisan Plaza', station: 'decorative workshop', position: { x: 0, z: -24 }, color: 0x27362e, accent: BRAND.gold },
-  {
-    id: 'wya-house',
-    label: 'WYA House',
-    station: 'wardrobe',
-    position: { x: -34, z: -4 },
-    color: 0x2c2a35,
-    accent: 0xb08d57,
-  },
-  {
-    id: 'luna-lounge',
-    label: 'Luna Lounge',
-    station: null,
-    position: { x: 34, z: -4 },
-    color: 0x1e2430,
-    accent: 0x0f172a,
-  },
-
-  {
-    id: 'orvyne-museum',
-    label: 'ORVYNE Museum',
-    station: 'info_display',
-    position: { x: -30, z: -8 },
-    color: 0x2c2a35,
-    accent: 0xb08d57,
-  },
-  {
-    id: 'library',
-    label: 'Libraries & Bookstores',
-    station: 'info_display',
-    position: { x: -25, z: -4 },
-    color: 0x6b4f32,
-    accent: 0xd8b98a,
-  },
-  {
-    id: 'tech-lab',
-    label: 'Tech Lab',
-    station: 'info_display',
-    position: { x: -20, z: 4 },
-    color: 0x5a4a3a,
-    accent: 0x9c6b3f,
-  },
-  {
-    id: 'art-gallery',
-    label: 'Art Gallery',
-    station: 'info_display',
-    position: { x: -15, z: 12 },
-    color: 0x8b7d6a,
-    accent: 0xb08d57,
-  },
-  {
-    id: 'fitness-center',
-    label: 'Fitness Center',
-    station: 'bench',
-    position: { x: -10, z: 16 },
-    color: 0x2ecc71,
-    accent: 0x27362e,
-  },
-  {
-    id: 'concert-hall',
-    label: 'Concert Hall',
-    station: 'bench',
-    position: { x: -5, z: 20 },
-    color: 0x3498db,
-    accent: 0x2c3e50,
-  },
-  {
-    id: 'spa-retreat',
-    label: 'Spa Retreat',
-    station: 'bench',
-    position: { x: 0, z: 24 },
-    color: 0x9b59b6,
-    accent: 0x8e44ad,
-  },
-  {
-    id: 'food-court',
-    label: 'Food Court',
-    station: 'bench',
-    position: { x: 5, z: 20 },
-    color: 0xe67e22,
-    accent: 0xc0392b,
-  },
-  {
-    id: 'children-park',
-    label: "Children's Park",
-    station: 'bench',
-    position: { x: 10, z: 16 },
-    color: 0x1abc9c,
-    accent: 0x16a085,
-  },
-  {
-    id: 'flower-market',
-    label: 'Flower Market',
-    station: 'info_display',
-    position: { x: 15, z: 12 },
-    color: 0xf1c40f,
-    accent: 0xd4a017,
-  },
-  {
-    id: 'orvyne-museum',
-    label: 'ORVYNE Museum',
-    station: 'info_display',
-    position: { x: -30, z: -8 },
-    color: 0x2c2a35,
-    accent: 0xb08d57,
-  },
-  {
-    id: 'library',
-    label: 'Libraries & Bookstores',
-    station: 'info_display',
-    position: { x: -25, z: -4 },
-    color: 0x6b4f32,
-    accent: 0xd8b98a,
-  },
-  {
-    id: 'tech-lab',
-    label: 'Tech Lab',
-    station: 'info_display',
-    position: { x: -20, z: 4 },
-    color: 0x5a4a3a,
-    accent: 0x9c6b3f,
-  },
-  {
-    id: 'art-gallery',
-    label: 'Art Gallery',
-    station: 'info_display',
-    position: { x: -15, z: 12 },
-    color: 0x8b7d6a,
-    accent: 0xb08d57,
-  },
-  {
-    id: 'fitness-center',
-    label: 'Fitness Center',
-    station: 'bench',
-    position: { x: -10, z: 16 },
-    color: 0x2ecc71,
-    accent: 0x27362e,
-  },
+  { id: 'wya-house', label: 'WYA House', station: 'wardrobe', position: { x: -34, z: -4 }, color: 0x2c2a35, accent: 0xb08d57 },
+  { id: 'luna-lounge', label: 'Luna Lounge', station: null, position: { x: 34, z: -4 }, color: 0x1e2430, accent: 0x0f172a },
+  { id: 'orvyne-museum', label: 'ORVYNE Museum', station: 'info_display', position: { x: -30, z: -8 }, color: 0x2c2a35, accent: 0xb08d57 },
+  { id: 'library', label: 'Libraries & Bookstores', station: 'info_display', position: { x: -25, z: -4 }, color: 0x6b4f32, accent: 0xd8b98a },
+  { id: 'tech-lab', label: 'Tech Lab', station: 'workbench', position: { x: -20, z: 4 }, color: 0x5a4a3a, accent: 0x9c6b3f },
+  { id: 'art-gallery', label: 'Art Gallery', station: 'info_display', position: { x: -15, z: 9 }, color: 0x8b7d6a, accent: 0xb08d57 },
+  { id: 'fitness-center', label: 'Fitness Center', station: 'bench', position: { x: -10, z: 16 }, color: 0x2ecc71, accent: 0x27362e },
+  { id: 'concert-hall', label: 'Concert Hall', station: 'bench', position: { x: -5, z: 20 }, color: 0x3498db, accent: 0x2c3e50 },
+  { id: 'spa-retreat', label: 'Spa Retreat', station: 'bench', position: { x: 0, z: 24 }, color: 0x9b59b6, accent: 0x8e44ad },
+  { id: 'food-court', label: 'Food Court', station: 'bench', position: { x: 5, z: 20 }, color: 0xe67e22, accent: 0xc0392b },
+  { id: 'children-park', label: "Children's Park", station: 'bench', position: { x: 10, z: 16 }, color: 0x1abc9c, accent: 0x16a085 },
+  { id: 'flower-market', label: 'Flower Market', station: 'info_display', position: { x: 15, z: 12 }, color: 0xf1c40f, accent: 0xd4a017 },
+  { id: 'post-office', label: 'Post Office', station: 'info_display', position: { x: -33, z: 15 }, color: 0x3b6e8f, accent: 0x9ad1f0 },
+  { id: 'bank', label: 'Bank', station: 'info_display', position: { x: -33, z: 24 }, color: 0x35506b, accent: 0xd4af37 },
+  { id: 'bakery', label: 'Bakery', station: 'bench', position: { x: -27, z: 30 }, color: 0xc98b5a, accent: 0xf2d6b3 },
+  { id: 'cafe', label: 'Cafe', station: 'bench', position: { x: 33, z: 15 }, color: 0x7b5e46, accent: 0xe8c39e },
+  { id: 'bookshop', label: 'Bookshop', station: 'info_display', position: { x: 33, z: 24 }, color: 0x5d6b3a, accent: 0xd9e6b3 },
+  { id: 'cinema', label: 'Cinema', station: 'bench', position: { x: 27, z: 30 }, color: 0x2b2b3c, accent: 0xe4572e },
+  { id: 'arcade', label: 'Arcade', station: 'workbench', position: { x: -24, z: -33 }, color: 0x3b2b52, accent: 0x9b59ff },
+  { id: 'music-store', label: 'Music Store', station: 'info_display', position: { x: 24, z: -33 }, color: 0x4a3b2b, accent: 0xf0c987 },
+  { id: 'community-centre', label: 'Community Centre', station: 'workbench', position: { x: 0, z: -33 }, color: 0x2f5d50, accent: 0x7fd8be },
 ]
 
 export const CRUISER_DOCK_POSITION = { x: 11, z: 12 }

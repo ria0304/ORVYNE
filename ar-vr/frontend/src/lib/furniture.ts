@@ -20,6 +20,10 @@ export interface FurnitureItem {
 
 export type StationKind = 'wardrobe' | 'fitting-room' | 'display case' | 'workbench' | 'decorative workshop'
 
+export function isStationKind(value: unknown): value is StationKind {
+  return typeof value === 'string' && value in STATION_DEFINITIONS
+}
+
 export interface StationInfo {
   kind: StationKind
   label: string

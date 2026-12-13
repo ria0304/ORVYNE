@@ -1,0 +1,113 @@
+"""Live collaboration: presence, active editors and three-way scene merge."""
+
+from __future__ import annotations
+
+import pytest
+import sqlalchemy
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, database
+from app.main import app
+from auth_support import ensure_account
+
+SCENE = {
+    "objects": [
+        {"asset_id": "sofa-modern", "position": {"x": 1, "y": 0, "z": 2}},
+        {"asset_id": "lamp-floor", "position": {"x": 0, "y": 0, "z": 0}},
+    ],
+}
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = sqlalchemy.create_engine(
+        f"sqlite:///{tmp_path / 'collab.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def auth_headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def seed_creation(owner: str) -> str:
+    from app import creation_studio
+    db = database.get_db_session()
+    try:
+        payload = creation_studio.create_creation(
+            db, owner, kind="environment", title="Shared studio", description="", data=SCENE, visibility="private"
+        )
+        creation_id = payload["creation_id"]
+        creation_studio.add_collaborator(db, owner, creation_id, "editor-user", "editor")
+        return creation_id
+    finally:
+        db.close()
+
+
+def test_collaborator_cursor_and_selection_are_shared(isolated_client):
+    creation_id = seed_creation("owner-user")
+    owner = auth_headers("owner-user")
+    editor = auth_headers("editor-user")
+
+    joined = isolated_client.post(
+        f"/api/creations/{creation_id}/collab/join",
+        headers=owner,
+        json={"label": "Owner", "cursor": {"x": 1, "y": 0, "z": 2}, "selection": ["sofa"]},
+    )
+    assert joined.status_code == 200, joined.text
+    assert joined.json()["active_editors"][0]["user_id"] == "owner-user"
+
+    beat = isolated_client.post(
+        f"/api/creations/{creation_id}/collab/heartbeat",
+        headers=editor,
+        json={"cursor": {"x": 3, "y": 0, "z": 4}, "selection": ["lamp"]},
+    )
+    assert beat.status_code == 200, beat.text
+    peers = beat.json()["peers"]
+    owner_peer = next(peer for peer in peers if peer["user_id"] == "owner-user")
+    assert owner_peer["cursor"] == {"x": 1.0, "y": 0.0, "z": 2.0}
+    assert owner_peer["selection"] == ["sofa"]
+
+    editors = isolated_client.get(f"/api/creations/{creation_id}/collab/editors", headers=owner)
+    assert {entry["user_id"] for entry in editors.json()["active_editors"]} == {"owner-user", "editor-user"}
+
+    left = isolated_client.delete(f"/api/creations/{creation_id}/collab", headers=editor)
+    assert left.status_code == 200
+    remaining = isolated_client.get(f"/api/creations/{creation_id}/collab/editors", headers=owner).json()
+    assert [entry["user_id"] for entry in remaining["active_editors"]] == ["owner-user"]
+
+
+def test_viewer_cannot_join_the_editing_session(isolated_client):
+    creation_id = seed_creation("owner-user")
+    viewer = auth_headers("viewer-user")
+    response = isolated_client.post(f"/api/creations/{creation_id}/collab/join", headers=viewer, json={})
+    assert response.status_code == 403
+
+
+def test_three_way_merge_keeps_disjoint_edits_and_reports_conflicts(isolated_client):
+    creation_id = seed_creation("owner-user")
+    headers = auth_headers("owner-user")
+    base = {"objects": [{"id": "sofa", "x": 0}, {"id": "lamp", "x": 0}]}
+    local = {"objects": [{"id": "sofa", "x": 5}, {"id": "lamp", "x": 0}]}
+    remote = {"objects": [{"id": "sofa", "x": 0}, {"id": "lamp", "x": 9}]}
+    response = isolated_client.post(f"/api/creations/{creation_id}/merge", headers=headers, json={"base": base, "local": local, "remote": remote})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["conflicts"] == []
+    assert {item["id"]: item["x"] for item in body["data"]["objects"]} == {"sofa": 5, "lamp": 9}
+
+    conflicting = {"objects": [{"id": "sofa", "x": 7}, {"id": "lamp", "x": 0}]}
+    response = isolated_client.post(f"/api/creations/{creation_id}/merge", headers=headers, json={"base": base, "local": local, "remote": conflicting})
+    assert response.json()["conflicts"] == ["sofa"]

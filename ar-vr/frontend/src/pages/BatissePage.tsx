@@ -18,7 +18,7 @@ import { applyRoomAssignments, normalizeRoomFunction, type RoomAssignments } fro
 import { advanceWorldHour } from '../lib/worldSimulation'
 import { useLunaController } from '../hooks/useLunaController'
 import {
-  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, nearestFurniture, nearestStation, stationForFurniture,
+  buildFurnitureForRooms, createFurniture, disposeFurniture, FURNITURE_SPECS, isStationKind, nearestFurniture, nearestStation, stationForFurniture,
   type FurnitureItem, type FurnitureType,
 } from '../lib/furniture'
 import { applyLook, createPlayer, defaultOptions, type InputState } from '../lib/player'
@@ -2897,7 +2897,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const insideShop = mallShops.find(shop => storeContains(shop, position))
     if (insideShop) {
       const store = MALL_STORES.find(s => s.id === insideShop.id)
-      if (store && store.kind === 'station' && store.station) {
+      if (store && store.kind === 'station' && isStationKind(store.station)) {
         recordJourney({ type: 'station-opened', station: store.station })
         hud.openStation(store.station)
         playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
@@ -2912,7 +2912,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const shopHit = nearestShopfront(position, mallShops, 5.2)
     if (shopHit) {
       const store = MALL_STORES.find(s => s.id === shopHit.shop.id)
-      if (store && store.kind === 'station' && store.station) {
+      if (store && store.kind === 'station' && isStationKind(store.station)) {
         recordJourney({ type: 'station-opened', station: store.station })
         hud.openStation(store.station)
         playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
@@ -2943,7 +2943,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         return
       }
       if (venueHit.venue.station) {
-        hud.openStation(venueHit.venue.station)
+        if (isStationKind(venueHit.venue.station)) hud.openStation(venueHit.venue.station)
+        else toast(`Visited ${venueHit.venue.label}`)
       }
       toast(`Visited ${venueHit.venue.label}`)
       return

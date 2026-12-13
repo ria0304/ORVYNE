@@ -1038,6 +1038,22 @@ class CreationUpdateBody(BaseModel):
     note: str = Field(default="", max_length=240)
 
 
+class CreationCollabPresenceBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: Optional[str] = Field(default=None, max_length=60)
+    cursor: Optional[dict[str, float]] = None
+    selection: Optional[list[str]] = Field(default=None, max_length=64)
+
+
+class CreationMergeBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    base: dict[str, Any]
+    local: dict[str, Any]
+    remote: dict[str, Any]
+
+
 class CreationCollaboratorBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

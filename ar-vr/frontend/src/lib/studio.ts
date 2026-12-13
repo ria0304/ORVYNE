@@ -156,6 +156,15 @@ export const addCollaborator = (creationId: string, userId: string, role: 'viewe
   api<{ user_id: string; role: string }>(`/api/creations/${encodeURIComponent(creationId)}/collaborators`, {
     method: 'POST', body: JSON.stringify({ user_id: userId, role }),
   })
+export interface CollabEditor { user_id: string; label: string; color: string; cursor?: { x: number; y: number; z: number } | null; selection?: string[] }
+export const joinCollabSession = (creationId: string, body: { label?: string; cursor?: { x: number; y: number; z: number }; selection?: string[] } = {}) =>
+  api<{ creation_id: string; self: string; peers: CollabEditor[]; active_editors: CollabEditor[] }>(`/api/creations/${encodeURIComponent(creationId)}/collab/join`, { method: 'POST', body: JSON.stringify(body) })
+export const heartbeatCollab = (creationId: string, body: { cursor?: { x: number; y: number; z: number }; selection?: string[] } = {}) =>
+  api<{ creation_id: string; peers: CollabEditor[]; active_editors: CollabEditor[] }>(`/api/creations/${encodeURIComponent(creationId)}/collab/heartbeat`, { method: 'POST', body: JSON.stringify(body) })
+export const leaveCollab = (creationId: string) =>
+  api<{ left: boolean }>(`/api/creations/${encodeURIComponent(creationId)}/collab`, { method: 'DELETE' })
+export const mergeCreationDocuments = (creationId: string, base: SceneDocument, local: SceneDocument, remote: SceneDocument) =>
+  api<{ data: SceneDocument; conflicts: string[] }>(`/api/creations/${encodeURIComponent(creationId)}/merge`, { method: 'POST', body: JSON.stringify({ base, local, remote }) })
 export const getCreatorProfile = () => api<CreatorProfile>('/api/creators/me')
 export const updateCreatorProfile = (body: { display_name?: string; bio?: string; attribution_name?: string }) =>
   api<CreatorProfile>('/api/creators/me', { method: 'PUT', body: JSON.stringify(body) })

@@ -8,6 +8,7 @@ import {
   toSceneDocument, togglePreview, transformSelection, undo, ungroupSelection, type EditorState,
 } from '../lib/editor'
 import { EditorViewport, type GizmoMode } from '../components/EditorViewport'
+import { editorBadge } from '../lib/collab'
 import { createStudioVisits } from '../world/studioVisits'
 import { VenueExplorer } from '../components/VenueExplorer'
 import type { AvatarProps } from '../components/AvatarCustomisation'
@@ -20,8 +21,8 @@ import {
   addAlbumItem, advanceStory, buyListing, createAlbum, createCreation, deleteAlbum,
   deleteCreation, getAiCapabilities, getAlbum, getCreation, generateAiExperience, listAlbums,
   listCreations, listDestinationVisits, listStories, listStoryAchievements, publishListing,
-  reportListing, reviewListing, searchMarketplace, startStory, unwishlistListing, updateCreation,
-  visitDestination, wishlistListing, type AiCapabilities, type Album, type CreationSummary,
+  heartbeatCollab, joinCollabSession, leaveCollab, mergeCreationDocuments, reportListing, reviewListing, searchMarketplace, startStory, unwishlistListing, updateCreation,
+  visitDestination, wishlistListing, type AiCapabilities, type Album, type CollabEditor, type CreationSummary,
   type Listing, type StoryProgress,
 } from '../lib/studio'
 
@@ -48,6 +49,7 @@ const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewell
 export function StudioPage({ toast, avatarProps, displayName }: { toast: (message: string) => void; avatarProps?: AvatarProps; displayName?: string }) {
   const location = useLocation()
   const [tab, setTab] = useState<Tab>('explore')
+  const [collabPeers, setCollabPeers] = useState<CollabEditor[]>([])
   const [studioVisits] = useState(() => createStudioVisits())
   useEffect(() => () => { void studioVisits.leave() }, [studioVisits])
   const [error, setError] = useState<string | null>(null)
@@ -216,6 +218,30 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setVenueId(destinationId)
   })
 
+  // Live collaboration: while editing a saved creation, join the session,
+  // publish this editor's selection, and show everyone else's presence.
+  useEffect(() => {
+    if (tab !== 'editor' || !editingCreationId) {
+      setCollabPeers([])
+      return
+    }
+    let cancelled = false
+    const selection = editor.selection
+    void joinCollabSession(editingCreationId, { label: displayName ?? 'Editor', selection })
+      .then(result => { if (!cancelled) setCollabPeers(result.peers) })
+      .catch(() => undefined)
+    const timer = window.setInterval(() => {
+      void heartbeatCollab(editingCreationId, { selection })
+        .then(result => { if (!cancelled) setCollabPeers(result.peers) })
+        .catch(() => undefined)
+    }, 3000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      void leaveCollab(editingCreationId).catch(() => undefined)
+    }
+  }, [tab, editingCreationId, editor.selection, displayName])
+
   // Walking to a destination's street entrance in the world routes here with
   // the destination in router state, so ordinary navigation never needs the
   // Travel panel. The state is consumed once.
@@ -273,12 +299,40 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     setEditor({ ...editor, objects: [...editor.objects, object], selection: [object.id] })
   }
 
+  /**
+   * Save with optimistic concurrency. When a collaborator saved first, merge
+   * their version with ours object by object; only genuinely conflicting
+   * objects stop the save and ask the editor to reload.
+   */
+  const saveWithMerge = async (creationId: string, data: ReturnType<typeof toSceneDocument>, meta: { venue_id?: string; title?: string; note?: string }) => {
+    try {
+      return await updateCreation(creationId, { ...meta, data, base_version: editingVersion ?? undefined })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      if (!/409|updated by someone else/i.test(message)) throw error
+      const remote = await getCreation(creationId)
+      const local = data as unknown as { objects: Array<Record<string, unknown>> }
+      const remoteDoc = (remote.data ?? { objects: [] }) as unknown as { objects: Array<Record<string, unknown>> }
+      let baseDoc: { objects: Array<Record<string, unknown>> } = { objects: [] }
+      try { baseDoc = JSON.parse(savedSnapshot) } catch { /* first save: no base */ }
+      const merged = await mergeCreationDocuments(creationId, baseDoc as any, local as any, remoteDoc as any)
+      if (merged.conflicts.length) {
+        setRemoteEdit({ version: remote.current_version, title: remote.title })
+        throw new Error(`Someone else edited ${merged.conflicts.length} of the same object(s); reload before saving`)
+      }
+      const saved = await updateCreation(creationId, { ...meta, data: merged.data as any, base_version: remote.current_version })
+      setEditor(prev => ({ ...prev, objects: fromSceneDocument(saved.data ?? { objects: [] }).objects, groups: fromSceneDocument(saved.data ?? { objects: [] }).groups, selection: prev.selection }))
+      toast('Merged your changes with the newer shared version')
+      return saved
+    }
+  }
+
   const saveCreation = () => run(async () => {
     const data = toSceneDocument(editor)
     if (venueId) {
       let savedId = editingCreationId
       if (savedId) {
-        const saved = await updateCreation(savedId, { venue_id: venueId, title: creationTitle, data, note: 'Saved from the venue editor', base_version: editingVersion ?? undefined })
+        const saved = await saveWithMerge(savedId, data, { venue_id: venueId, title: creationTitle, note: 'Saved from the venue editor' })
         setEditingVersion(saved.current_version)
       } else {
         const created = await createCreation({ kind: 'environment', title: creationTitle, data, visibility: 'private', venue_id: venueId })
@@ -297,8 +351,8 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       return
     }
     if (editingCreationId) {
-      const updated = await updateCreation(editingCreationId, {
-        title: creationTitle, data, note: 'Saved from the ORVYNE world editor', base_version: editingVersion ?? undefined,
+      const updated = await saveWithMerge(editingCreationId, data, {
+        title: creationTitle, note: 'Saved from the ORVYNE world editor',
       })
       setEditingVersion(updated.current_version)
       setSavedSnapshot(sceneSnapshot(data))
@@ -538,6 +592,14 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
                 {CREATION_KINDS.map(kind => <option key={kind} value={kind}>{kind}</option>)}
               </select>
               <button type="button" className="ory-btn" onClick={() => void saveCreation()}>{editingCreationId ? 'Save version' : 'Save creation'}</button>
+              {editingCreationId && (
+                <span className="ory-studio-inline" role="status" aria-label="Active editors" title={collabPeers.map(peer => peer.label).join(', ')}>
+                  {collabPeers.map(peer => (
+                    <span key={peer.user_id} aria-label={`${peer.label} editing`} style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', background: peer.color, marginRight: 2 }} />
+                  ))}
+                  {editorBadge({ self: null, peers: collabPeers, activeEditors: [displayName ?? 'me', ...collabPeers.map(peer => peer.user_id)] })}
+                </span>
+              )}
             </div>
             <div className="ory-studio-row">
               <select aria-label="Asset" value={assetId} onChange={event => setAssetId(event.target.value)}>

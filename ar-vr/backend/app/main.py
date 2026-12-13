@@ -64,6 +64,7 @@ from . import progression_service
 from . import presence
 from . import presence_store
 from . import album_service
+from . import creation_collab
 from . import creation_studio
 from . import experience_ai
 from . import story_service
@@ -143,6 +144,8 @@ from .schemas import (
     CreationCreateBody,
     CreationUpdateBody,
     CreationCollaboratorBody,
+    CreationCollabPresenceBody,
+    CreationMergeBody,
     ListingCreateBody,
     ListingModerateBody,
     ListingReviewBody,
@@ -6974,6 +6977,53 @@ async def creation_remove_collaborator(creation_id: str, user_id: str, auth_user
     db = database.get_db_session()
     try:
         return creation_studio.remove_collaborator(db, auth_user_id, creation_id, user_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/creations/{creation_id}/collab/join", tags=["creations"], summary="Join a live editing session")
+async def creation_collab_join(creation_id: str, body: CreationCollabPresenceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_collab.join_session(db, auth_user_id, creation_id, label=body.label, cursor=body.cursor, selection=body.selection)
+    finally:
+        db.close()
+
+
+@app.post("/api/creations/{creation_id}/collab/heartbeat", tags=["creations"], summary="Publish cursor and selection to the editing session")
+async def creation_collab_heartbeat(creation_id: str, body: CreationCollabPresenceBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_collab.heartbeat(db, auth_user_id, creation_id, cursor=body.cursor, selection=body.selection)
+    finally:
+        db.close()
+
+
+@app.delete("/api/creations/{creation_id}/collab", tags=["creations"], summary="Leave the editing session")
+async def creation_collab_leave(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_collab.leave_session(db, auth_user_id, creation_id)
+    finally:
+        db.close()
+
+
+@app.get("/api/creations/{creation_id}/collab/editors", tags=["creations"], summary="Active editors in a creation")
+async def creation_collab_editors(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_collab.active_editors(db, auth_user_id, creation_id)
+    finally:
+        db.close()
+
+
+@app.post("/api/creations/{creation_id}/merge", tags=["creations"], summary="Three-way merge of scene documents")
+async def creation_merge(creation_id: str, body: CreationMergeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = creation_studio._creation_row(db, creation_id)
+        creation_studio._require_role(db, row, auth_user_id, ("owner", "editor", "viewer"))
+        return creation_collab.merge_scene(body.base, body.local, body.remote)
     finally:
         db.close()
 

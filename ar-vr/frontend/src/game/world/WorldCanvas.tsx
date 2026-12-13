@@ -11,7 +11,7 @@ import type { Look } from '../state/types'
 import { buildLuna, buildWorld, type SeatSpot } from './scene'
 import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
-import { lineAt } from './npcSchedule'
+import { lineAt, segmentAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
@@ -22,6 +22,7 @@ export interface NpcNear {
   id: string
   name: string
   line: string
+  activity?: string
 }
 
 export interface LaneTimeInfo {
@@ -59,7 +60,7 @@ interface Props {
    * title/avatar/arrive keep the same renderer mounted with cinematic
    * cameras (the world never unmounts).
    */
-  mode?: 'play' | 'title' | 'avatar' | 'arrive'
+  mode?: 'play' | 'title' | 'avatar' | 'arrive' | 'reveal'
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -312,14 +313,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const cineLook = new THREE.Vector3()
     const updateCinematicCamera = (dt: number) => {
       const mode = modeRef.current
-      if (mode === 'avatar') {
-        const angle = elapsed * 0.45
+      if (mode === 'avatar' || mode === 'reveal') {
+        // Reveal: slow push-in orbit while the judge's stars land.
+        const reveal = mode === 'reveal'
+        const angle = elapsed * (reveal ? 0.3 : 0.45)
+        const radius = reveal ? 2.1 : 2.7
         cinePos.set(
-          player.position.x + Math.sin(angle) * 2.7,
-          1.55,
-          player.position.z + Math.cos(angle) * 2.7,
+          player.position.x + Math.sin(angle) * radius,
+          reveal ? 1.45 : 1.55,
+          player.position.z + Math.cos(angle) * radius,
         )
-        cineLook.set(player.position.x, 1.15, player.position.z)
+        cineLook.set(player.position.x, reveal ? 1.2 : 1.15, player.position.z)
       } else if (mode === 'arrive') {
         cinePos.set(2.2, 2.0, 4.2)
         cineLook.set(player.position.x, 1.2, player.position.z)
@@ -573,6 +577,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           id: npcNear.npc.id,
           name: npcNear.npc.name,
           line: lineAt(npcNear.npc, clock.hour),
+          activity: segmentAt(npcNear.npc, clock.hour).activity,
         } : null)
       }
 

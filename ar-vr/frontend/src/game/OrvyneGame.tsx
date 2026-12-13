@@ -7,13 +7,14 @@ import { SideBar } from './ui/SideBar'
 import { Hud } from './ui/Hud'
 import { Drawers } from './ui/Drawers'
 import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './screens/Screens'
+import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
 import {
-  acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar, saveOutfit, submitLook,
+  acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar,
 } from './net/gameApi'
-import { objectiveFor, metersBetween, outfitToLook, STARTER_LOOKS } from './state/mission'
-import type { DrawerId, GameState, Look, LookItem, RewardResult, Screen } from './state/types'
+import { activeMissionFor, locationForMission, locationIdNear, objectiveFor, metersBetween, outfitToLook, STARTER_LOOKS } from './state/mission'
+import type { DrawerId, GameState, Look, RewardResult, Screen } from './state/types'
 import {
   loadQualityTier, resolveQuality, saveQualityTier,
   type EffectiveTier, type QualityTier,
@@ -156,11 +157,12 @@ function GameShell() {
     void hydrate()
   }, [])
 
-  const mission = state?.missions.find(item => item.id === 'lane-welcome') ?? null
+  const mission = state?.active_mission ?? (state ? activeMissionFor(state.missions) : null)
   const completed = mission?.status === 'completed'
   const hasLook = Boolean(look)
   const objective = objectiveFor(mission, hasLook)
-  const distance = metersBetween(player.x, player.z, STUDIO.x, STUDIO.z)
+  const missionLocation = locationForMission(mission)
+  const distance = metersBetween(player.x, player.z, missionLocation.x, missionLocation.z)
 
   useEffect(() => {
     if (screen !== 'play' || !mission || mission.status !== 'available' || accepted.current) return
@@ -173,9 +175,9 @@ function GameShell() {
   }, [screen, mission, refresh])
 
   useEffect(() => {
-    if (completed) setLuna('That was the first impression. The Lane will remember it; the next chapter is not in this slice.')
-    else if (mission?.status === 'accepted' && !hasLook) setLuna('The mirror is on your left. Pick a look for Studio 12 — warm neutrals, smart casual.')
-    else if (mission?.status === 'accepted' && hasLook) setLuna('Studio 12 is straight down the Lane. Follow the amber ring.')
+    if (completed) setLuna(`${mission?.title ?? 'Chapter'} complete. The Lane will remember it — the Missions drawer holds the next chapter.`)
+    else if (mission?.status === 'accepted' && !hasLook) setLuna(`The mirror is on your left. Pick a look for ${mission.giver} — ${mission.dress_code.toLowerCase()}.`)
+    else if (mission?.status === 'accepted' && hasLook) setLuna(`${mission.location_label} is your stage. Head there and present the look.`)
   }, [completed, mission?.status, hasLook])
 
   const enterPlay = () => {
@@ -221,70 +223,12 @@ function GameShell() {
     if (on) playChime('interact', false)
   }
 
-  const confirmLook = async () => {
-    if (!draftLook) return
-    setBusy(true)
-    setError('')
-    try {
-      await saveOutfit(draftLook)
-      setLook(draftLook)
-      setWardrobeVersion(v => v + 1)
-      setDrawer(null)
-      playChime('interact', !soundOn)
-      setLuna('Good. Studio 12 is straight down the Lane. Ines is waiting by the amber ring.')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The look could not be saved.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const wearFromWardrobe = async (next: Look) => {
-    setBusy(true)
-    setError('')
-    try {
-      await saveOutfit(next)
-      setLook(next)
-      setDraftLook(next)
-      setWardrobeVersion(v => v + 1)
-      playChime('interact', !soundOn)
-      setLuna(`Wearing ${next.items.map(item => item.name).slice(0, 3).join(', ')}. The mirror agrees.`)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'That piece could not be worn.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const fashionChanged = () => {
-    setWardrobeVersion(v => v + 1)
-    void refresh().catch(() => undefined)
-    playChime('mission', !soundOn)
-    setLuna('Bought and delivered to your WYA wardrobe. Try it on at the mirror.')
-  }
-
-  const submit = async () => {
-    if (!mission || !look) return
-    setBusy(true)
-    setError('')
-    try {
-      const response = await submitLook(mission.id, look)
-      setResult({ rating: response.rating, rewards: response.rewards })
-      await refresh()
-      playChime(response.replayed ? 'interact' : 'mission', !soundOn)
-      setLuna(response.replayed ? 'Ines already rated this look. The reward stays paid once.' : 'Ines loved it. The stars, coins, XP and unlock are saved.')
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ines could not rate the look.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const talkToNpc = () => {
-    if (!npcNear) return
-    playChime('interact', !soundOn, 0.6)
-    setLuna(`${npcNear.name}: “${npcNear.line}”`)
-  }
+  const { confirmLook, wearFromWardrobe, fashionChanged, submit, talkToNpc, acceptMissionById, tryOnPiece, wearPreview } =
+    useLookFlow({
+      mission, look, draftLook, previewLook, npcNear, player, laneTime, soundOn,
+      setBusy, setError, setLuna, setLook, setDraftLook, setPreviewLook,
+      setDrawer, setWardrobeVersion, setResult, refresh,
+    })
 
   const bumpLines = [
     'Oof — mind the furniture.',
@@ -296,23 +240,6 @@ function GameShell() {
   const bumpInto = () => {
     playChime('interact', !soundOn, 0.4)
     setLuna(bumpLines[bumpCount.current++ % bumpLines.length])
-  }
-
-  const tryOnPiece = (piece: LookItem) => {
-    const base = previewLook ?? look ?? { id: 'preview', name: 'Try-on preview', note: 'Virtual fitting (TryOn).', items: [] }
-    let items = base.items.filter(item => item.slot !== piece.slot)
-    if (piece.slot === 'dress') items = items.filter(item => item.slot !== 'top' && item.slot !== 'bottom')
-    else if (piece.slot === 'top' || piece.slot === 'bottom') items = items.filter(item => item.slot !== 'dress')
-    setPreviewLook({ ...base, id: 'preview', name: 'Try-on preview', items: [...items, piece] })
-    playChime('interact', !soundOn, 0.6)
-    setLuna(`Trying on the ${piece.name}. Check the fit in the mirror — nothing saves from a preview.`)
-  }
-
-  const wearPreview = async () => {
-    if (!previewLook) return
-    const next = previewLook
-    setPreviewLook(null)
-    await wearFromWardrobe(next)
   }
 
   const interact = (target: NearTarget) => {
@@ -327,7 +254,8 @@ function GameShell() {
     }
     if (target === 'boutique') {
       playChime('interact', !soundOn, 0.6)
-      open('shop')
+      if (mission?.status === 'accepted' && mission.location_id === 'lane-boutique') open('challenge')
+      else open('shop')
       return
     }
     if (target === 'trial') {
@@ -337,7 +265,8 @@ function GameShell() {
     }
     if (target === 'cafe') {
       playChime('interact', !soundOn, 0.6)
-      open('friends')
+      if (mission?.status === 'accepted' && mission.location_id === 'lane-cafe') open('challenge')
+      else open('friends')
       return
     }
     playChime('interact', !soundOn)
@@ -372,7 +301,7 @@ function GameShell() {
       <WorldCanvas
             avatar={avatarHex}
             look={screen === 'avatar' ? (starterPreview ?? look) : (previewLook ?? look)}
-            mode={screen}
+            mode={screen === 'play' ? (result && drawer === 'challenge' ? 'reveal' : 'play') : screen}
             paused={paused}
             onNear={setNear}
             onInteract={interact}
@@ -463,6 +392,7 @@ function GameShell() {
         lunaVoice={lunaVoice}
         onLunaVoice={chooseLunaVoice}
         onTestLunaVoice={() => speakLuna('Hello, traveller. Luna at your side.', { ...lunaVoiceRef.current, enabled: true })}
+        onAcceptMission={acceptMissionById}
         wardrobeVersion={wardrobeVersion}
         onWearWardrobe={next => void wearFromWardrobe(next)}
         previewLook={previewLook}

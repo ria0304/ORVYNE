@@ -1,4 +1,4 @@
-import { STARTER_LOOKS } from '../state/mission'
+import { STARTER_LOOKS, activeMissionFor, breakdownHints } from '../state/mission'
 import type { DrawerId, GameState, Look, LookItem, RewardResult } from '../state/types'
 import { SettingsPanel } from '../screens/Screens'
 import type { EffectiveTier, QualityTier } from '../world/quality'
@@ -18,6 +18,7 @@ interface Props {
   onPickLook: (look: Look) => void
   onConfirmLook: () => void
   onSubmit: () => void
+  onAcceptMission?: (id: string) => void
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
   qualityTier?: QualityTier
@@ -116,27 +117,39 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
   onSubmit: () => void
   onClose: () => void
 }) {
-  const mission = state?.missions.find(item => item.id === 'lane-welcome') ?? null
+  const mission = state?.active_mission ?? (state ? activeMissionFor(state.missions) : null)
+    ?? state?.missions.find(item => item.status === 'accepted') ?? null
   if (result?.rating) {
+    const rating = result.rating
     return (
       <div className="ory-result">
-        <p className="ory-eyebrow">Ines has rated the look</p>
-        <div className="ory-stars" aria-label={`${result.rating.stars} out of 3 stars`}>
-          {'★'.repeat(result.rating.stars)}{'☆'.repeat(3 - result.rating.stars)}
+        <p className="ory-eyebrow">{mission?.giver ?? 'The Lane'} has rated the look</p>
+        <div className="ory-stars ory-stars--reveal" aria-label={`${rating.stars} out of 3 stars`}>
+          {[0, 1, 2].map(index => (
+            <span key={index} className={`ory-star-pop${index < rating.stars ? ' ory-star-pop--on' : ''}`}
+              style={{ animationDelay: `${0.25 + index * 0.45}s` }} aria-hidden>
+              {index < rating.stars ? '★' : '☆'}
+            </span>
+          ))}
         </div>
-        <strong>{result.rating.total} / 100</strong>
+        <strong>{rating.total} / 100</strong>
         <ul className="ory-breakdown">
-          <li>Theme <b>{result.rating.breakdown.theme}</b></li>
-          <li>Harmony <b>{result.rating.breakdown.harmony}</b></li>
-          <li>Occasion <b>{result.rating.breakdown.occasion}</b></li>
-          <li>Originality <b>{result.rating.breakdown.originality}</b></li>
+          {breakdownHints(rating).map(hint => (
+            <li key={hint.key}>
+              <span>{hint.label} <b>{hint.score}</b></span>
+              <small className={hint.positive ? 'ory-hint-good' : 'ory-hint-bad'}>{hint.hint}</small>
+            </li>
+          ))}
         </ul>
         <div className="ory-rewards">
           <span>⛁ +{result.rewards.coins} ORV</span>
           <span>✧ +{result.rewards.xp} XP</span>
           <span>▤ {result.rewards.unlock_label ?? result.rewards.unlock}</span>
         </div>
-        <p className="ory-note">Judged locally and deterministically for this slice. WYA scoring is not claimed.</p>
+        <p className="ory-note">
+          Judged by {rating.judge}{rating.source && rating.source !== rating.judge ? ` (${rating.source})` : ''}.
+          Body type is never scored — only theme, harmony, occasion and originality.
+        </p>
         <div className="ory-drawer-actions">
           <button type="button" className="ory-btn ory-btn--primary" onClick={onClose}>Back to the Lane</button>
         </div>
@@ -145,36 +158,124 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
   }
   return (
     <>
-      <p className="ory-lead">{mission?.description ?? 'Show Ines what you brought to the Lane.'}</p>
-      <div className="ory-code">Dress code · {mission?.dress_code ?? 'Warm neutrals, smart casual'}</div>
+      <p className="ory-eyebrow">{mission ? `${mission.season ?? ''} · ${mission.giver}` : 'Mission'}</p>
+      <p className="ory-lead">{mission?.description ?? 'Show the Lane what you brought with you.'}</p>
+      <div className="ory-code">Dress code · {mission?.dress_code ?? 'Style something you love'}</div>
       {look ? <LookList look={look} onPick={() => {}} /> : <p className="ory-error">Pick a look at home first.</p>}
       {error && <p className="ory-error" role="alert">{error}</p>}
       <div className="ory-drawer-actions">
         <button type="button" className="ory-btn ory-btn--ghost" onClick={onClose}>Step outside</button>
-        <button type="button" className="ory-btn ory-btn--primary" disabled={!look || busy} onClick={onSubmit}>
-          {busy ? 'Ines is looking…' : 'Show Ines the look'}
+        <button type="button" className="ory-btn ory-btn--primary" disabled={!look || busy || !mission} onClick={onSubmit}>
+          {busy ? 'The look is being judged…' : `Show ${mission?.giver ?? 'them'} the look`}
         </button>
       </div>
     </>
   )
 }
 
-function Missions({ state, onOpen }: { state: GameState | null; onOpen: (id: Exclude<DrawerId, null>) => void }) {
-  const mission = state?.missions[0]
-  if (!mission) return <p>No missions loaded.</p>
+function Missions({ state, onOpen, onAcceptMission }: {
+  state: GameState | null
+  onOpen: (id: Exclude<DrawerId, null>) => void
+  onAcceptMission?: (id: string) => void
+}) {
+  const missions = state?.missions ?? []
+  if (!missions.length) return <p>No missions loaded yet.</p>
+  const seasons: string[] = []
+  for (const mission of missions) {
+    const season = mission.season ?? 'Season'
+    if (!seasons.includes(season)) seasons.push(season)
+  }
+  const completed = missions.filter(m => m.status === 'completed').length
   return (
-    <div className="ory-mission-card">
-      <p className="ory-eyebrow">{mission.giver} · {mission.status}</p>
-      <h3>{mission.title}</h3>
-      <p>{mission.description}</p>
-      <div className="ory-code">Dress code · {mission.dress_code}</div>
-      <ul className="ory-objectives">
-        {mission.objectives.map(item => (
-          <li key={item.id} className={item.done ? 'done' : ''}><span aria-hidden>{item.done ? '✓' : '○'}</span>{item.label}</li>
-        ))}
-      </ul>
-      {mission.stars && <div className="ory-stars">{'★'.repeat(mission.stars)}{'☆'.repeat(3 - mission.stars)}</div>}
-      {mission.status === 'accepted' && <button type="button" className="ory-btn" onClick={() => onOpen('map')}>Open the Lane map</button>}
+    <>
+      <p className="ory-lead">{completed} of {missions.length} chapters complete. Chapters open in order — each one needs the last, and the finale needs Regular rank.</p>
+      {seasons.map(season => (
+        <div key={season}>
+          <h3 className="ory-mission-season">{season}</h3>
+          {missions.filter(m => (m.season ?? 'Season') === season).map(mission => (
+            <div key={mission.id} className={`ory-mission-card${mission.locked_reason ? ' ory-mission-card--locked' : ''}`}>
+              <p className="ory-eyebrow">{mission.giver} · {mission.locked_reason ? 'locked' : mission.status}</p>
+              <h3>{mission.title}</h3>
+              <p>{mission.description}</p>
+              <div className="ory-code">Dress code · {mission.dress_code}</div>
+              <p className="ory-note">At · {mission.location_label}</p>
+              {mission.locked_reason && <p className="ory-note">{mission.locked_reason}</p>}
+              {mission.status === 'accepted' && (
+                <>
+                  <ul className="ory-objectives">
+                    {mission.objectives.map(item => (
+                      <li key={item.id} className={item.done ? 'done' : ''}><span aria-hidden>{item.done ? '✓' : '○'}</span>{item.label}</li>
+                    ))}
+                  </ul>
+                  <div className="ory-drawer-actions">
+                    <button type="button" className="ory-btn ory-btn--ghost" onClick={() => onOpen('map')}>Lane map</button>
+                    <button type="button" className="ory-btn ory-btn--primary" onClick={() => onOpen('challenge')}>Present the look</button>
+                  </div>
+                </>
+              )}
+              {mission.status === 'available' && !mission.locked_reason && (
+                <div className="ory-drawer-actions">
+                  <button type="button" className="ory-btn ory-btn--primary" onClick={() => onAcceptMission?.(mission.id)}>Accept mission</button>
+                </div>
+              )}
+              {mission.stars ? <div className="ory-stars">{'★'.repeat(mission.stars)}{'☆'.repeat(3 - mission.stars)}</div> : null}
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
+  )
+}
+
+function Codex({ state, onClose }: { state: GameState | null; onClose: () => void }) {
+  const achievements = state?.achievements ?? []
+  const unlockedCount = achievements.filter(a => a.unlocked).length
+  const categories: string[] = []
+  for (const a of achievements) if (!categories.includes(a.category)) categories.push(a.category)
+  return (
+    <>
+      <p className="ory-lead">Your Codex — colours worn, places visited, people befriended, moments kept. {unlockedCount} of {achievements.length} collected.</p>
+      {categories.map(category => (
+        <div key={category}>
+          <h3 className="ory-mission-season">{category}</h3>
+          {achievements.filter(a => a.category === category).map(a => (
+            <div key={a.id} className={`ory-codex-item${a.unlocked ? ' ory-codex-item--unlocked' : ''}`}>
+              <span aria-hidden>{a.unlocked ? '★' : '☆'}</span>
+              <div>
+                <strong>{a.label}</strong>
+                <p>{a.description}</p>
+                {a.unlocked && <small>Collected{a.unlocked_at ? ` · ${a.unlocked_at.slice(0, 10)}` : ''}</small>}
+              </div>
+            </div>
+          ))}
+        </div>
+      ))}
+      <div className="ory-drawer-actions">
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={onClose}>Back to the Lane</button>
+      </div>
+    </>
+  )
+}
+
+function FriendshipList({ state }: { state: GameState | null }) {
+  const npcs = state?.npcs ?? []
+  if (!npcs.length) return null
+  return (
+    <div className="ory-friendships">
+      <h3 className="ory-mission-season">Friendships</h3>
+      {npcs.map(npc => (
+        <div key={npc.npc_id} className="ory-friend-row">
+          <strong>{npc.name}</strong>
+          <span aria-label={`Friendship level ${npc.level} of 5`}>
+            {'●'.repeat(npc.level)}{'○'.repeat(5 - npc.level)}
+          </span>
+          <small>
+            Level {npc.level} · {npc.talks} conversation{npc.talks === 1 ? '' : 's'}
+            {npc.seen_looks.length ? ` · last seen: ${npc.seen_looks[npc.seen_looks.length - 1].label ?? 'a look'}` : ''}
+          </small>
+        </div>
+      ))}
+      <p className="ory-note">Neighbours remember what you wore when you talk to them — new combinations and their favourite colours stand out.</p>
     </div>
   )
 }
@@ -209,7 +310,7 @@ export function Drawers(props: Props) {
       <div className="ory-drawer-body">
         {drawer === 'mirror' && <Mirror look={look} busy={busy} onPick={onPickLook} onConfirm={onConfirmLook} onClose={onClose} />}
         {drawer === 'challenge' && <Challenge state={state} look={look} busy={busy} error={error} result={result} onSubmit={onSubmit} onClose={onClose} />}
-        {drawer === 'missions' && <Missions state={state} onOpen={onOpen} />}
+        {drawer === 'missions' && <Missions state={state} onOpen={onOpen} onAcceptMission={props.onAcceptMission} />}
         {drawer === 'map' && (
           <>
             <div className="ory-map-card">
@@ -273,9 +374,14 @@ export function Drawers(props: Props) {
         )}
         {drawer === 'jewellery' && <Placeholder title="Jewellery boutique" body="VELARIS has no real priced catalogue yet. The boutique cannot honestly sell pieces until an authored catalogue with prices and stock exists." onClose={onClose} />}
         {drawer === 'home' && <Placeholder title="Home build" body="Your starter home is walkable. Structural editing and furniture placement arrive with the home-build system." onClose={onClose} />}
-        {drawer === 'friends' && <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />}
+        {drawer === 'friends' && (
+          <>
+            <FriendshipList state={state} />
+            <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />
+          </>
+        )}
         {drawer === 'stories' && <Placeholder title="Stories" body="The Book of Fate continues after the first mission." onClose={onClose} />}
-        {drawer === 'memories' && <Placeholder title="Memories" body="Worn looks, photos and moments will collect here." onClose={onClose} />}
+        {drawer === 'memories' && <Codex state={state} onClose={onClose} />}
         {drawer === 'studio' && <Placeholder title="Studio" body="Creation tools arrive after the core slice." onClose={onClose} />}
       </div>
     </aside>

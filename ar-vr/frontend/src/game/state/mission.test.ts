@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { STARTER_LOOKS, canSubmit, lookById, metersBetween, objectiveFor } from './mission'
+import {
+  MISSION_LOCATIONS, STARTER_LOOKS, activeMissionFor, breakdownHints, canSubmit,
+  locationForMission, locationIdNear, lookById, metersBetween, objectiveFor,
+} from './mission'
 import type { Mission } from './types'
 
 const mission = (status: Mission['status']): Mission => ({
@@ -21,7 +24,7 @@ const mission = (status: Mission['status']): Mission => ({
 describe('mission state helpers', () => {
   it('walks the objective through availability, styling and travel', () => {
     expect(objectiveFor(null, false)).toBe('Explore ORVYNE Lane')
-    expect(objectiveFor(mission('available'), false)).toBe('Talk to Luna')
+    expect(objectiveFor(mission('available'), false)).toContain('First Impression')
     expect(objectiveFor(mission('accepted'), false)).toBe('Pick a look at the mirror')
     expect(objectiveFor(mission('accepted'), true)).toContain('Studio 12')
     expect(objectiveFor(mission('completed'), true)).toContain('complete')
@@ -55,5 +58,57 @@ describe('mission state helpers', () => {
       }
     }
     expect(lookById('does-not-exist')).toBeNull()
+  })
+})
+
+
+describe('pack3 mission engine helpers', () => {
+  const base = mission('accepted')
+
+  it('explains locked missions instead of inviting them', () => {
+    const locked = { ...mission('available'), locked_reason: 'Complete “First Impression” first' }
+    expect(objectiveFor(locked, false)).toContain('locked')
+    expect(objectiveFor(locked, false)).toContain('Complete')
+  })
+
+  it('has world points for every mission location id used by the backend data', () => {
+    for (const id of ['neighbour-studio', 'lane-cafe', 'lane-boutique', 'home-mirror']) {
+      expect(MISSION_LOCATIONS[id]).toBeTruthy()
+    }
+    expect(locationForMission(base).label).toBe('Studio 12')
+    expect(locationForMission({ ...base, location_id: 'lane-cafe' }).label).toContain('café')
+    expect(locationForMission(null).label).toBe('Studio 12')
+  })
+
+  it('names the nearest location for talk context, else the lane', () => {
+    expect(locationIdNear(0, -21).id).toBe('neighbour-studio')
+    expect(locationIdNear(6.5, -12).id).toBe('lane-cafe')
+    expect(locationIdNear(40, 40).id).toBe('lane')
+  })
+
+  it('prefers the accepted mission, then the next unlocked available one', () => {
+    const available = mission('available')
+    const accepted = mission('accepted')
+    const locked = { ...mission('available'), id: 'cafe-colours', locked_reason: 'Complete first' }
+    expect(activeMissionFor([available, accepted])?.status).toBe('accepted')
+    expect(activeMissionFor([locked, available])?.id).toBe('lane-welcome')
+    expect(activeMissionFor([locked])).toBeNull()
+    expect(activeMissionFor([])).toBeNull()
+  })
+
+  it('turns score breakdowns into learner hints', () => {
+    const hints = breakdownHints({
+      total: 80,
+      stars: 3,
+      theme: 'warm neutrals',
+      judge: 'local-deterministic',
+      body_neutral: true,
+      breakdown: { theme: 95, harmony: 58, occasion: 40, originality: 88 },
+    })
+    const byKey = Object.fromEntries(hints.map(h => [h.key, h]))
+    expect(byKey.theme.hint).toContain('+ theme match')
+    expect(byKey.occasion.positive).toBe(false)
+    expect(byKey.occasion.hint).toContain('occasion fit mismatch')
+    expect(hints).toHaveLength(4)
   })
 })

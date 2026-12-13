@@ -34,7 +34,8 @@ interface Props {
 export function SideBar({ state, active, onOpen }: Props) {
   const xp = state?.player.style_xp ?? 0
   const next = state?.player.next_level_xp ?? 0
-  const progress = next > 0 ? Math.min(100, Math.round((xp / next) * 100)) : 0
+  const base = state?.player.level_base_xp ?? 0
+  const progress = next > base ? Math.min(100, Math.max(0, Math.round(((xp - base) / (next - base)) * 100))) : 0
   const name = state?.player.display_name || 'Newcomer'
   const level = state?.player.style_level ?? 1
   const rank = state?.player.rank ?? 'Newcomer'

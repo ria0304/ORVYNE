@@ -97,6 +97,12 @@ export const LANE_NPCS: LaneNpc[] = [
     role: 'Café keeper',
     primary: 0x3f6b56,
     secondary: 0xf1e6d4,
+    avatarType: 'human',
+    outfit: [
+      piece('top', 'top', '#3F6B56', 'Sage café smock'),
+      piece('bottom', 'bottom', '#5A3E2B', 'Espresso trousers'),
+      piece('shoes', 'shoes', '#8B5E3C', 'Tan work shoes'),
+    ],
     schedule: [
       seg(0, 7, 'westHome', 'at home, asleep'),
       seg(7, 15, 'cafe', 'running the café counter'),
@@ -116,6 +122,13 @@ export const LANE_NPCS: LaneNpc[] = [
     role: 'Florist neighbour',
     primary: 0x4a6b8a,
     secondary: 0xa8c686,
+    avatarType: 'elf',
+    outfit: [
+      piece('top', 'top', '#4A6B8A', 'Slate-blue florist shirt'),
+      piece('bottom', 'bottom', '#2E3B33', 'Deep-green trousers'),
+      piece('shoes', 'shoes', '#4A3428', 'Brown boots'),
+      piece('accessory', 'accessory', '#A8C686', 'Leaf-green scarf'),
+    ],
     schedule: [
       seg(0, 8, 'westHome', 'at home, asleep'),
       seg(8, 12, 'laneNorth', 'tending the planters'),
@@ -136,6 +149,12 @@ export const LANE_NPCS: LaneNpc[] = [
     role: 'Early runner',
     primary: 0x23202a,
     secondary: 0xc9a24a,
+    avatarType: 'human',
+    outfit: [
+      piece('top', 'top', '#23202A', 'Black running tee'),
+      piece('bottom', 'bottom', '#6B6F78', 'Grey running shorts'),
+      piece('shoes', 'shoes', '#F1E6D4', 'Pale trainers'),
+    ],
     schedule: [
       seg(0, 6, 'westHome', 'at home, asleep'),
       seg(6, 8, 'laneNorth', 'on the dawn run'),

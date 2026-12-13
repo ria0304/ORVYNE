@@ -18,7 +18,7 @@
 | NPCs and living world | 5% | 74% | 3.70 |
 | Shared avatar | 6% | 78% | 4.68 |
 | BATISSE | 7% | 68% | 4.76 |
-| Luna | 6% | 79% | 4.74 |
+| Luna | 6% | 80% | 4.80 |
 | WYA | 6% | 76% | 4.56 |
 | TryOn | 6% | 50% | 3.00 |
 | VELARIS | 5% | 52% | 2.60 |
@@ -31,7 +31,7 @@
 | Shared architecture and persistence | 8% | 78% | 6.24 |
 | Visual experience | 4% | 82% | 3.28 |
 | Performance and usability | 3% | 72% | 2.16 |
-| **Total** | **100%** | | **72.88 ≈ 73%** |
+| **Total** | **100%** | | **72.94 ≈ 73%** |
 
 ## 4. Full checklist
 
@@ -186,3 +186,13 @@ Revised: Lane 71%, Luna 77%, Multiplayer 80%, Performance 68%. **Overall ≈73%.
 - Posted street NPCs already route to their destination via the district navigation graph (`planDoorwayPath` district branch) using the durable `destination_id`; no change needed — verified by source trace.
 - Browser: `world-long-session` **STABLE** (46 samples/23 s, fps drift +17.1%, draws −6.3%, heap slope 0.00 MB/min, no leak suspected) and `venue-resource-lifecycle` **passed** (8 enter/leave cycles, heap flat at 36 MB, growth 0 MB).
 - Revised: Lane 72%, Luna 79%, Performance 72%. **Overall ≈73%** (72.9 weighted). Remaining PARTIAL: threshold hand-off mechanics, street-NPC/Luna physical crossing between separate street/venue sims (Luna now traverses indoors; street-side crossing still represented), chunk unloading beyond group hide.
+
+
+## Addendum 4 — live Luna context + assessed no-changes
+
+- **Live Luna context completed:** gateway `_luna_world_context` now includes bounded saved-look summaries (names + item names) and equipped colours; WYA's Luna router allowlists `saved_looks` so the live provider actually receives them (previously stripped/gateway-only). Backend test added (`test_luna_context` legacy-payload case); Luna suites 43 passed. WYA's own luna test harness errors at setup (registration 404 against the stale local server) — pre-existing environment issue, unrelated to the allowlist change.
+- **Wear counting assessed, intentionally unchanged:** ORVYNE equips record only in the gateway log and WYA-app wears only in WYA, so the UI sum is disjoint-source accurate; forwarding to WYA would double-count under the current display. A single-writer migration needs a product decision + backfill, documented here rather than silently changed.
+- **Resize/materials assessed:** Studio's editor already supports scale transforms (gizmo scale mode); BATISSE home placement has no per-object resize UI found, and wall/floor materials come from the BATISSE geometry pipeline with no client override path — left PARTIAL/UNVERIFIED honestly.
+- **Sandbox inventory assessed, intentionally unchanged:** free catalogue spawning is the intended home-decoration sandbox; ownership-gating it would break that loop and needs a product decision (separate entitled vs sandbox stacks).
+
+Revised: Luna 80%. **Overall ≈73%** (72.94 weighted).

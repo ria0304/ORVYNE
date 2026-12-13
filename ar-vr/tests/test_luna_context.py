@@ -153,6 +153,41 @@ def test_distinguishes_unavailable_from_empty(monkeypatch, tmp_path):
         db.close()
 
 
+def test_legacy_world_context_includes_saved_looks_and_equipped_colours(monkeypatch, tmp_path):
+    """The live (WYA-facing) Luna payload carries saved looks + equipped colours."""
+    import json
+
+    from app.main import _luna_world_context
+
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        db.add(database.OutfitSaves(
+            user_id="ctx-looks",
+            outfit_name="Gallery evening",
+            garment_type="outfit",
+            items_json=json.dumps({
+                "version": 1,
+                "look_id": "gallery-evening",
+                "items": [
+                    {"kind": "wya_garment", "name": "Silk top", "category": "top"},
+                    {"kind": "velaris_design", "name": "Gold band", "jewelry_type": "ring"},
+                ],
+            }),
+        ))
+        db.add(database.AvatarEquippedItems(
+            user_id="ctx-looks", slot="top", source="wya", item_id="silk-top",
+            name="Silk top", category="top", color="#654321",
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    context = _luna_world_context("ctx-looks")
+    assert context["saved_looks"] == [{"name": "Gallery evening", "items": ["Silk top", "Gold band"]}]
+    assert context["equipped"] == [{"slot": "top", "name": "Silk top", "category": "top", "color": "#654321"}]
+    assert _luna_world_context("ctx-other")["saved_looks"] == []
+
+
 # ── API surface ────────────────────────────────────────────────────────
 
 def test_context_in_chat_response(isolated_client, monkeypatch):

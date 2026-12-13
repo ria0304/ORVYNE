@@ -3915,7 +3915,30 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </div>
 
       {mode === 'walk' && touchCapable && (
-        <TouchJoystick onChange={value => { virtualInputRef.current = value }} />
+        <>
+          <TouchJoystick onChange={value => { virtualInputRef.current = { ...value, jump: virtualInputRef.current.jump ?? false } }} />
+          <div role="group" aria-label="Touch actions" style={{ position: 'fixed', right: 16, bottom: 96, display: 'grid', gap: 8, zIndex: 30 }}>
+            <button
+              type="button"
+              aria-label="Interact"
+              style={{ width: 56, height: 56, borderRadius: '50%', border: '1px solid var(--ory-gold)', background: 'var(--ory-glass-strong)', color: 'var(--ory-ivory)', fontSize: '0.72rem' }}
+              onClick={() => { if (!hud.isBlocked && activeShopId === null) interact() }}
+            >
+              Interact
+            </button>
+            <button
+              type="button"
+              aria-label="Jump"
+              style={{ width: 56, height: 56, borderRadius: '50%', border: '1px solid var(--ory-line-strong)', background: 'var(--ory-glass-strong)', color: 'var(--ory-ivory)', fontSize: '0.72rem' }}
+              onPointerDown={() => { virtualInputRef.current = { ...virtualInputRef.current, jump: true } }}
+              onPointerUp={() => { virtualInputRef.current = { ...virtualInputRef.current, jump: false } }}
+              onPointerCancel={() => { virtualInputRef.current = { ...virtualInputRef.current, jump: false } }}
+              onPointerLeave={() => { virtualInputRef.current = { ...virtualInputRef.current, jump: false } }}
+            >
+              Jump
+            </button>
+          </div>
+        </>
       )}
 
       <div className="ory-world-canvas">

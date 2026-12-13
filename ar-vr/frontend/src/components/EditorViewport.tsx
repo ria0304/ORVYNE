@@ -1,4 +1,5 @@
 /**
+import { loadWorldSettings } from '../hooks/useHUD'
  * Live Three.js viewport for the ORVYNE world editor.
  *
  * It renders the exact `EditorState` document the Studio edits: asset meshes,
@@ -94,11 +95,12 @@ export function EditorViewport({ state, gizmo, space = 'world', onSelect, onTran
     const camera = new THREE.PerspectiveCamera(55, Math.max(1, mount.clientWidth) / Math.max(1, mount.clientHeight), 0.1, 200)
     camera.position.set(6, 5, 8)
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false })
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    const quality = loadWorldSettings().graphicsQuality
+    const renderer = new THREE.WebGLRenderer({ antialias: quality !== 'low', alpha: false })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'balanced' ? 1.5 : 1))
     renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight))
-    renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.shadowMap.enabled = quality !== 'low'
+    renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
     mount.appendChild(renderer.domElement)
 
     const controls = new OrbitControls(camera, renderer.domElement)

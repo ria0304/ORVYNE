@@ -104,3 +104,11 @@ Continuous-world area **86% → 87%**, overall **≈81%**.
 - Street NPCs posted to a destination already route there over the district graph (`planDoorwayPath`); verified by trace, no change required.
 - Browser endurance: long-session city walk **STABLE** (heap slope 0.00 MB/min, 46 samples); 8× venue enter/leave heap flat (36 MB, growth 0). Criteria 11 (streaming/unloading) and 10 (restoration) evidence strengthened; single-controller threshold and cross-sim agent crossing remain PARTIAL.
 - Continuous-world estimate: **88% → 89%**.
+
+
+---
+
+## Addendum 4 — live context + assessed items
+
+- Live Luna payload now carries saved looks and equipped colours end-to-end (gateway legacy context + WYA allowlist), closing the mock/live context gap.
+- Wear forwarding, BATISSE resize/materials, and sandbox-inventory gating were assessed and deliberately left unchanged with rationale recorded in the checklist audit (addendum 4) — no behaviour was silently altered.

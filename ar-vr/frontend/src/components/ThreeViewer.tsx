@@ -400,6 +400,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let lastPlayerYaw: number | null = null
     let lastVenuePresence: string | null = null
     let lastCityDestination: string | null = null
+    let entranceCandidate: { id: string; since: number } | null = null
     let lastNearCityDestination: string | null = null
     let lastCityGuide: CityRouteGuide | null = null
     let lastCityGuideKey = 'none'
@@ -1433,7 +1434,15 @@ export function ThreeViewer(props: ThreeViewerProps) {
         const destinationAtEntrance = p.onCityDestinationArrive
           ? findCityDestinationAt({ x: player.position.x, z: player.position.z }, CITY_ENTRANCE_RADIUS, cityNetworkPlan)
           : null
-        const arrivedId = destinationAtEntrance?.destinationId ?? null
+        // Hand off only after dwelling at the entrance briefly, so walking
+        // or driving past a doorway never captures the player into a venue.
+        const candidateId = destinationAtEntrance?.destinationId ?? null
+        if (candidateId !== entranceCandidate?.id) {
+          entranceCandidate = candidateId ? { id: candidateId, since: elapsed } : null
+        }
+        const arrivedId = candidateId && entranceCandidate && elapsed - entranceCandidate.since >= 0.75
+          ? candidateId
+          : null
         if (arrivedId !== lastCityDestination) {
           lastCityDestination = arrivedId
           if (arrivedId) live.current.onCityDestinationArrive?.(arrivedId)

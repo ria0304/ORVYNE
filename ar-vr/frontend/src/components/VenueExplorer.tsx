@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import * as THREE from 'three'
 import { api } from '../lib/api'
 import { playSpatialChime, spatialGain, spatialPan, type ChimeKind } from '../lib/audio'
-import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
+import { buildVenueScene, getVenueBlueprint, venueCellPlacement, venueEntryYaw, type CustomVenueObject, type VenueBuild, type VenueInteractiveHandle } from '../lib/venues3d'
 import { PLAYER_RADIUS, resolveCollisions } from '../lib/collision'
 import { formatStats, PerformanceMonitor } from '../lib/performance'
 import { LruAssetCache, visibleItems, type Point3, type StreamableItem } from '../lib/worldStreaming'
@@ -105,6 +105,14 @@ export interface VenueExplorerProps {
    */
   lunaFollowing?: boolean
   onLunaFollowingChange?(following: boolean): void
+  /**
+   * Street entrance (world x/z) this venue belongs to. When given with a
+   * host scene, the venue cell is placed at that entrance — front wall just
+   * behind the doorframe — instead of a far offset, and the host's bulk city
+   * groups are hidden while inside so their geometry cannot intersect the
+   * room. Omitted falls back to the far cell (standalone/studio hosting).
+   */
+  cellOrigin?: { x: number; z: number } | null
   /** Venue-local spot to resume at after a reload (see worldSession). */
   initialPosition?: { x: number; z: number; yaw: number } | null
   /** Throttled venue-local position reports so a reload resumes mid-room. */
@@ -137,7 +145,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, timeOfDay = 0.35, weather = 'clear', lunaFollowing, onLunaFollowingChange, initialPosition = null, onPlayerPosition }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, timeOfDay = 0.35, weather = 'clear', lunaFollowing, onLunaFollowingChange, cellOrigin = null, initialPosition = null, onPlayerPosition }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -280,21 +288,39 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const mount = mountRef.current
 
     // Standalone: our own scene. Hosted: the city's scene, with this venue
-    // as a cell at a far world offset (beyond the venue camera's far plane
-    // from the street, and vice versa) — one graph, simulation still local.
+    // as a world cell. When the host supplies the street entrance, the cell
+    // sits at that entrance (front wall just behind its doorframe) so the
+    // interior is where the building is; the host's bulk city groups are
+    // hidden while inside so their geometry cannot intersect the room.
+    // Without an entrance the cell falls back to a far offset. Either way
+    // there is one scene graph and simulation stays venue-local.
     const scene = hostScene ?? new THREE.Scene()
     if (!hostScene) {
       scene.background = new THREE.Color(0x0d0e14)
       scene.fog = new THREE.Fog(0x0d0e14, 18, 48)
     }
-    const VENUE_CELL_OFFSET = new THREE.Vector3(0, 0, -3000)
+    const placedAtEntrance = Boolean(hostScene && cellOrigin && Number.isFinite(cellOrigin.x) && Number.isFinite(cellOrigin.z))
+    const VENUE_CELL_OFFSET = placedAtEntrance
+      ? (() => { const p = venueCellPlacement(cellOrigin!, blueprint.size); return new THREE.Vector3(p.x, p.y, p.z) })()
+      : new THREE.Vector3(0, 0, -3000)
     const cellOffsetX = hostScene ? VENUE_CELL_OFFSET.x : 0
+    const cellOffsetY = hostScene ? VENUE_CELL_OFFSET.y : 0
     const cellOffsetZ = hostScene ? VENUE_CELL_OFFSET.z : 0
     const venueRoot: THREE.Object3D = hostScene ? new THREE.Group() : scene
+    const hiddenHostGroups: THREE.Object3D[] = []
     if (hostScene) {
       venueRoot.name = 'orvyne-venue-cell'
       venueRoot.position.copy(VENUE_CELL_OFFSET)
       hostScene.add(venueRoot)
+      if (placedAtEntrance) {
+        for (const name of ['orvyne-city', 'orvyne-district', 'orvyne-galleria']) {
+          const group = hostScene.getObjectByName(name)
+          if (group && group.visible) {
+            group.visible = false
+            hiddenHostGroups.push(group)
+          }
+        }
+      }
     }
 
     // When the city page hosts the venue, render into its WebGL context so the
@@ -323,7 +349,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     sun.shadow.camera.right = 14
     sun.shadow.camera.top = 14
     sun.shadow.camera.bottom = -14
-    venueRoot.add(hemi, sun)
+    // Parent the light target to the cell: an unparented target sits at the
+    // world origin, which skews shadow direction whenever the cell is
+    // offset from it (at the street entrance, not just far away).
+    sun.target.position.set(0, 0, 0)
+    venueRoot.add(hemi, sun, sun.target)
     const fill = new THREE.PointLight(blueprint.palette.light, 18, 24)
     fill.position.set(0, blueprint.size.height - 0.8, 0)
     venueRoot.add(fill)
@@ -987,7 +1017,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       introT = Math.min(1, introT + dt / 0.9)
       const introEase = 1 - (1 - introT) ** 3
       const introBack = (1 - introEase) * 1.4
-      camera.position.set(player.x + cellOffsetX - forward.x * introBack, 1.6 - (1 - introEase) * 0.25, player.z + cellOffsetZ - forward.z * introBack)
+      camera.position.set(player.x + cellOffsetX - forward.x * introBack, 1.6 + cellOffsetY - (1 - introEase) * 0.25, player.z + cellOffsetZ - forward.z * introBack)
       camera.rotation.order = 'YXZ'
       camera.rotation.y = yaw
       camera.rotation.x = pitch
@@ -1162,7 +1192,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
       remoteAvatars.clear()
       venue.dispose()
-      if (hostScene) hostScene.remove(venueRoot)
+      if (hostScene) {
+        hostScene.remove(venueRoot)
+        for (const group of hiddenHostGroups) group.visible = true
+      }
       if (ownsRenderer) {
         renderer.dispose()
         if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)

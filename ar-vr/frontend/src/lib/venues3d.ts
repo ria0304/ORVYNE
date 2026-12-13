@@ -653,6 +653,30 @@ export function venueSpawnYaw(blueprint: Pick<VenueBlueprint, 'spawn'>): number 
  * doorway does not snap the view. Without an entry heading this is exactly
  * `venueSpawnYaw`.
  */
+/**
+ * Where a hosted venue cell sits in the city scene for a street entrance.
+ *
+ * The venue shell's front wall (local +z, with the entrance gap) lands just
+ * behind the entrance pad's doorframe, so the spawn — a few metres inside the
+ * front wall — is immediately inside the threshold the player walked up to.
+ * The cell is lifted slightly so the venue floor (top at local y=0) clears
+ * the street slabs (tops at y≈0.12) it now stands on; the entry fade hides
+ * the small threshold step. Simulation stays venue-local under the cell root.
+ */
+export const VENUE_CELL_FRONT_GAP = 1.4
+export const VENUE_CELL_Y = 0.3
+
+export function venueCellPlacement(
+  entrance: { x: number; z: number },
+  size: Pick<VenueBlueprint['size'], 'depth'>,
+): { x: number; y: number; z: number } {
+  return {
+    x: entrance.x,
+    y: VENUE_CELL_Y,
+    z: entrance.z - size.depth / 2 - VENUE_CELL_FRONT_GAP,
+  }
+}
+
 export function venueEntryYaw(blueprint: Pick<VenueBlueprint, 'spawn'>, entryYaw?: number | null): number {
   const centre = venueSpawnYaw(blueprint)
   if (entryYaw === undefined || entryYaw === null || !Number.isFinite(entryYaw)) return centre

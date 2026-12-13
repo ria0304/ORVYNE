@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DESTINATIONS, findDestination } from '../lib/worldDestinations'
+import { getVenueBlueprint, venueDestinationIds } from '../lib/venues3d'
 import {
   KNOWN_DESTINATION_IDS,
   WorldSessionStore,

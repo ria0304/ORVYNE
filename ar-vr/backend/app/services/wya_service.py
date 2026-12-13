@@ -107,6 +107,29 @@ class WYAService:
                 raise ValueError("WYA wardrobe item is missing item_id")
         return data
 
+    async def add_wardrobe_item(self, token: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+        """Add one garment to WYA's wardrobe: WYA `POST /api/wardrobe` (multipart form)."""
+        data = {key: value for key, value in fields.items() if value is not None}
+        response = await self.client.post(
+            f"{self.base_url}/api/wardrobe",
+            headers={"Authorization": f"Bearer {token}"},
+            data=data,
+        )
+        response.raise_for_status()
+        result = response.json()
+        if not isinstance(result, dict) or not str(result.get("item_id") or "").strip():
+            raise ValueError("WYA add-item response has no item_id")
+        return result
+
+    async def delete_wardrobe_item(self, token: str, item_id: str) -> Dict[str, Any]:
+        """Remove one garment from WYA's wardrobe: WYA `DELETE /api/wardrobe/{item_id}`."""
+        response = await self.client.delete(
+            f"{self.base_url}/api/wardrobe/{item_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        response.raise_for_status()
+        return response.json()
+
     async def get_preferences(self, user_id: str, token: str) -> Dict[str, Any]:
         """Get user color/brand preferences from WYA backend."""
         response = await self.client.get(

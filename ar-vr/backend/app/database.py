@@ -1336,6 +1336,24 @@ class GameRewardGrant(Base):
     )
 
 
+class MallWardrobePurchase(Base):
+    """Links one idempotent mall clothing checkout to the WYA wardrobe item it created."""
+
+    __tablename__ = "mall_wardrobe_purchases"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    idempotency_key = Column(String(128), nullable=False)
+    product_id = Column(String(120), nullable=False)
+    wya_item_id = Column(String(120), nullable=False)
+    order_id = Column(String(64), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "idempotency_key", name="ux_mall_wardrobe_user_key"),
+    )
+
+
 class GameUnlock(Base):
     """An item, title, street or invitation permanently unlocked by a player."""
 

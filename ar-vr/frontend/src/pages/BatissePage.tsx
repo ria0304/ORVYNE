@@ -83,6 +83,8 @@ import { createStreetVisits } from '../world/streetVisits'
 import { createStudioVisits } from '../world/studioVisits'
 import { captureCitySnapshot, resumeDestination, worldSession } from '../world/worldSession'
 import { WorldDestinationLayer } from '../components/WorldDestinationLayer'
+import { BookOfFate } from '../components/BookOfFate'
+import type { BookChapterId, BookSignals } from '../lib/bookOfFate'
 import { createMallVisits } from '../world/mallVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
@@ -851,6 +853,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     })
   }, [journeyUserId])
   useEffect(() => { if (hud.activeStation) recordJourney({ type: 'station-opened', station: hud.activeStation }) }, [hud.activeStation, recordJourney])
+
+  // The Book of Fate: your life story, written by what you actually do.
+  const [bookOpen, setBookOpen] = useState(false)
+  const [visitedVenueIds, setVisitedVenueIds] = useState<string[]>([])
+  const rememberVenue = useCallback((venueId: string) => {
+    setVisitedVenueIds(prev => (prev.includes(venueId) ? prev : [...prev, venueId]))
+  }, [])
   const playerRef = useRef(createPlayer())
   // The venue interior renders into the city's WebGL context instead of
   // opening a second GPU context for the same world.
@@ -1762,10 +1771,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     })
     worldSession.enterDestination(destination.id)
     setVenueEntryYaw(playerRef.current.yaw)
+    rememberVenue(destination.id)
     setActiveCityDestination(destination.id)
     void studioVisits.enter(destination.id).catch(() => undefined)
     toast(`Entering ${destination.name}`)
-  }, [hud, playerRef, ridingCruiser, presenceAvatar, lunaState.isFollowing, lunaState.battery, studioVisits, toast])
+  }, [hud, playerRef, ridingCruiser, presenceAvatar, lunaState.isFollowing, lunaState.battery, studioVisits, toast, rememberVenue])
 
   const leaveCityDestination = useCallback(() => {
     const restored = worldSession.exitDestination()
@@ -3135,6 +3145,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           body: JSON.stringify({ venue_id: venueHit.venue.id }),
         }).then(() => refreshGamification()).catch(() => undefined)
         recordJourney({ type: 'venue-visited', venueId: venueHit.venue.id })
+        rememberVenue(venueHit.venue.id)
         void streetVisits.enter(venueHit.venue.id).catch(() => undefined)
       }
       playChime('interact', !hud.settings.audioEnabled || lunaState.voiceMuted, hud.settings.masterVolume)
@@ -3543,6 +3554,46 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const openHudPanel = (name: 'world' | 'creations' | 'gallery' | 'objects') => {
     if (mode !== 'walk') setMode('walk')
     hud.togglePanel(name)
+  }
+
+  // The Book of Fate reads the life actually lived: journey stages, a home,
+  // a shaped/worn avatar, destinations entered, and keepsakes kept.
+  const bookSignals: BookSignals = {
+    journey,
+    hasHome: homeConfig === 'generated' || homeConfig === 'starter',
+    styled: journey.style || avatarOutfit.length > 0 || Boolean(avatarProps.modelSpec),
+    venuesVisited: visitedVenueIds.length,
+    keepsake: memories.length > 0 || (savedLooks?.length ?? 0) > 0,
+  }
+  const handleBookAction = (chapterId: BookChapterId) => {
+    setBookOpen(false)
+    if (chapterId === 'threshold') {
+      setMode('walk')
+    } else if (chapterId === 'mirror') {
+      setMode('walk')
+      hud.openStation('wardrobe')
+    } else if (chapterId === 'galleria') {
+      setMode('walk')
+      playerRef.current.position.set(25, 0, 25)
+      playerRef.current.velocityY = 0
+      toast('Heading toward the Galleria — step inside to browse.')
+    } else if (chapterId === 'wider-world') {
+      setMode('walk')
+      const first = DESTINATIONS[0]
+      if (first) setCityGuideId(first.id)
+      toast('Follow the city route guide to a glowing entrance, then walk in.')
+    } else if (chapterId === 'open-road') {
+      setMode('walk')
+      const cruiser = cruiserStateRef.current?.position
+      if (cruiser) setLunaWaypoint({ x: cruiser[0], z: cruiser[2], label: 'Your cruiser' })
+      toast('Your cruiser is marked on the horizon — walk up and press E to ride.')
+    } else if (chapterId === 'neighbours') {
+      setMode('walk')
+      hud.togglePanel('social')
+    } else if (chapterId === 'chronicle') {
+      setMode('walk')
+      hud.togglePanel('memories')
+    }
   }
 
   return (

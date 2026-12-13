@@ -38,6 +38,7 @@ const eyebrowStyle: CSSProperties = { fontSize: '0.68rem', letterSpacing: '0.22e
 const titleStyle: CSSProperties = { fontFamily: 'var(--ory-font-display), Georgia, serif', fontSize: '1.5rem', lineHeight: 1.2, margin: '0 0 0.6rem', color: '#43311d' }
 const bodyStyle: CSSProperties = { fontSize: '0.98rem', lineHeight: 1.65, margin: '0 0 0.8rem' }
 const hintStyle: CSSProperties = { ...bodyStyle, fontStyle: 'italic', color: '#6b5322', borderTop: '1px solid rgba(120,90,40,0.3)', paddingTop: '0.7rem' }
+const progressStyle: CSSProperties = { ...bodyStyle, fontSize: '0.9rem', color: '#6b5322', marginTop: '-0.2rem' }
 const chapterButtonStyle = (active: boolean, status: string): CSSProperties => ({
   display: 'flex', width: '100%', alignItems: 'baseline', gap: 8, textAlign: 'left',
   background: active ? 'rgba(150,110,50,0.16)' : 'transparent', border: 'none', borderRadius: 6,
@@ -123,6 +124,7 @@ export function BookOfFate({ open, onClose, signals, onAction }: {
             {selected.narration.map((paragraph, index) => (
               <p key={index} style={bodyStyle}>{paragraph}</p>
             ))}
+            {selected.progress && <p style={progressStyle}>{selected.progress}</p>}
             {!selected.complete && selected.status === 'current' && (
               <>
                 <p style={hintStyle}>{selected.hint}</p>

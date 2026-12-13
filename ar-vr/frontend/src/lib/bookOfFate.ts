@@ -266,3 +266,46 @@ export function evaluateBook(signals: BookSignals): BookEvaluation {
     total: chapters.length,
   }
 }
+
+/**
+ * Distinct destination ids from a gateway sessions payload
+ * (`GET /api/world/sessions`). Unknown ids are dropped, so the book only
+ * ever counts doors that exist in the catalogue.
+ */
+export function distinctSessionVenueIds(payload: unknown): string[] {
+  if (!payload || typeof payload !== 'object') return []
+  const sessions = (payload as { sessions?: unknown }).sessions
+  if (!Array.isArray(sessions)) return []
+  const known = new Set(DESTINATIONS.map(destination => destination.id))
+  const ids = new Set<string>()
+  for (const entry of sessions) {
+    if (!entry || typeof entry !== 'object') continue
+    const id = (entry as { destination_id?: unknown }).destination_id
+    if (typeof id === 'string' && known.has(id)) ids.add(id)
+  }
+  return [...ids]
+}
+
+const visitedStorageKey = (userId: string) => `orvyne.book-venues.v1.${userId}`
+
+function safeStorage(): Pick<Storage, 'getItem' | 'setItem'> | null {
+  try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
+}
+
+/** This device's record of destinations entered, scoped per user. */
+export function loadVisitedVenues(userId: string, storage: Pick<Storage, 'getItem'> | null = safeStorage()): string[] {
+  if (!storage || !userId) return []
+  try {
+    const raw = storage.getItem(visitedStorageKey(userId))
+    if (!raw) return []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const known = new Set(DESTINATIONS.map(destination => destination.id))
+    return [...new Set(parsed.filter((id): id is string => typeof id === 'string' && known.has(id)))]
+  } catch { return [] }
+}
+
+export function saveVisitedVenues(userId: string, venueIds: readonly string[], storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
+  if (!storage || !userId) return
+  try { storage.setItem(visitedStorageKey(userId), JSON.stringify([...new Set(venueIds)])) } catch { /* keep in memory */ }
+}

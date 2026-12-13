@@ -1,0 +1,205 @@
+import { useEffect, useRef } from 'react'
+import * as THREE from 'three'
+import { applyLook, createPlayer, emptyInput, stepPlayer, type InputState } from '../../lib/player'
+import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
+import { garmentKind } from '../../lib/garment'
+import type { AvatarProps } from '../avatar/types'
+import type { Look } from '../state/types'
+import { buildLuna, buildWorld, type LunaPresence } from './scene'
+
+export type NearTarget = 'mirror' | 'studio' | null
+
+interface Props {
+  avatar: AvatarProps
+  look: Look | null
+  paused: boolean
+  onNear: (target: NearTarget) => void
+  onInteract: (target: NearTarget) => void
+}
+
+function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
+  if (!look) return []
+  return look.items.map(item => ({
+    kind: garmentKind(item.category),
+    slot: item.slot,
+    color: item.color,
+    name: item.name,
+  }))
+}
+
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const fpsRef = useRef<HTMLSpanElement>(null)
+  const pausedRef = useRef(paused)
+  const onNearRef = useRef(onNear)
+  const onInteractRef = useRef(onInteract)
+  const interactionRef = useRef<NearTarget>(null)
+  pausedRef.current = paused
+  onNearRef.current = onNear
+  onInteractRef.current = onInteract
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const scene = new THREE.Scene()
+    const layout = buildWorld(scene)
+    const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120)
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
+    renderer.shadowMap.enabled = true
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    renderer.outputColorSpace = THREE.SRGBColorSpace
+    renderer.toneMapping = THREE.ACESFilmicToneMapping
+    renderer.toneMappingExposure = 1.08
+    host.appendChild(renderer.domElement)
+
+    const player = createPlayer(layout.spawn)
+    const avatarPresence = createAvatar(avatar, outfitPieces(look))
+    scene.add(avatarPresence.mesh)
+    const luna = buildLuna()
+    luna.group.position.set(1.2, 1.4, 8)
+    scene.add(luna.group)
+
+    const input = emptyInput()
+    const pressed = new Set<string>()
+    let dragging = false
+    let lastX = 0
+    let lastY = 0
+    let frame = 0
+    let fpsFrames = 0
+    let fpsStart = performance.now()
+    let elapsed = 0
+    let last = performance.now()
+
+    const updateCamera = () => {
+      const distance = 4.8
+      const offset = new THREE.Vector3(0, 2.25 + player.pitch * 1.6, distance)
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw)
+      camera.position.copy(player.position).add(offset)
+      const lookAt = player.position.clone().add(new THREE.Vector3(0, 1.15, 0))
+      lookAt.add(new THREE.Vector3(0, player.pitch * 2.2, 0))
+      camera.lookAt(lookAt)
+    }
+    updateCamera()
+
+    const key = (event: KeyboardEvent) => {
+      const k = event.key.toLowerCase()
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+        event.preventDefault()
+      }
+      if (event.type === 'keydown') {
+        pressed.add(k)
+        if (k === 'e' && !pausedRef.current) onInteractRef.current(interactionRef.current)
+      } else {
+        pressed.delete(k)
+      }
+      input.forward = pressed.has('w') || pressed.has('arrowup')
+      input.backward = pressed.has('s') || pressed.has('arrowdown')
+      input.left = pressed.has('a') || pressed.has('arrowleft')
+      input.right = pressed.has('d') || pressed.has('arrowright')
+      input.sprint = pressed.has('shift')
+      input.jump = pressed.has(' ')
+    }
+    const down = (event: PointerEvent) => {
+      if (event.button !== 0) return
+      dragging = true
+      lastX = event.clientX
+      lastY = event.clientY
+      ;(event.target as HTMLElement).setPointerCapture?.(event.pointerId)
+    }
+    const move = (event: PointerEvent) => {
+      if (!dragging) return
+      applyLook(player, event.clientX - lastX, event.clientY - lastY, 0.0034)
+      lastX = event.clientX
+      lastY = event.clientY
+    }
+    const up = () => { dragging = false }
+
+    globalThis.addEventListener('keydown', key)
+    globalThis.addEventListener('keyup', key)
+    renderer.domElement.addEventListener('pointerdown', down)
+    renderer.domElement.addEventListener('pointermove', move)
+    renderer.domElement.addEventListener('pointerup', up)
+    renderer.domElement.addEventListener('pointercancel', up)
+
+    const resize = () => {
+      const width = Math.max(1, host.clientWidth)
+      const height = Math.max(1, host.clientHeight)
+      renderer.setSize(width, height, false)
+      camera.aspect = width / height
+      camera.updateProjectionMatrix()
+    }
+    resize()
+    const observer = new ResizeObserver(resize)
+    observer.observe(host)
+
+    const animate = (now: number) => {
+      frame = requestAnimationFrame(animate)
+      const dt = Math.min(0.05, (now - last) / 1000)
+      last = now
+      elapsed += dt
+      if (!pausedRef.current) {
+        stepPlayer(player, input, dt, { canJump: false, canSprint: true, canCrouch: false }, layout.colliders)
+      }
+      const moving = input.forward || input.backward || input.left || input.right
+      avatarPresence.mesh.position.copy(player.position)
+      avatarPresence.mesh.rotation.y = player.yaw
+      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: true })
+      luna.animate(dt, player.position, elapsed)
+      updateCamera()
+
+      const mirrorDistance = player.position.distanceTo(layout.mirror)
+      const studioDistance = player.position.distanceTo(layout.studio)
+      const next: NearTarget = mirrorDistance < 2.4 ? 'mirror' : studioDistance < 3.4 ? 'studio' : null
+      if (next !== interactionRef.current) {
+        interactionRef.current = next
+        onNearRef.current(next)
+      }
+
+      fpsFrames += 1
+      if (now - fpsStart >= 700) {
+        const fps = Math.round((fpsFrames * 1000) / (now - fpsStart))
+        if (fpsRef.current) fpsRef.current.textContent = `${fps} fps`
+        fpsFrames = 0
+        fpsStart = now
+      }
+      renderer.render(scene, camera)
+    }
+    frame = requestAnimationFrame(animate)
+
+    return () => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+      globalThis.removeEventListener('keydown', key)
+      globalThis.removeEventListener('keyup', key)
+      renderer.domElement.removeEventListener('pointerdown', down)
+      renderer.domElement.removeEventListener('pointermove', move)
+      renderer.domElement.removeEventListener('pointerup', up)
+      renderer.domElement.removeEventListener('pointercancel', up)
+      renderer.domElement.remove()
+      renderer.dispose()
+      avatarPresence.dispose()
+    }
+  }, [])
+
+  const avatarRef = useRef<AvatarPresence | null>(null)
+  useEffect(() => {
+    // The scene effect owns the avatar; this effect is intentionally empty so
+    // future outfit changes can be added without rebuilding the renderer.
+  }, [avatar, look])
+
+  return (
+    <div ref={hostRef} className="ory-world" aria-label="ORVYNE Lane 3D world">
+      <span ref={fpsRef} className="ory-fps" aria-label="frames per second">— fps</span>
+      <div className="ory-touch-move" aria-label="Touch movement">
+        <button type="button" onClick={() => {}} aria-label="Move forward">▲</button>
+        <div>
+          <button type="button" onClick={() => {}} aria-label="Move left">◀</button>
+          <button type="button" onClick={() => {}} aria-label="Interact">E</button>
+          <button type="button" onClick={() => {}} aria-label="Move right">▶</button>
+        </div>
+        <button type="button" onClick={() => {}} aria-label="Move backward">▼</button>
+      </div>
+    </div>
+  )
+}

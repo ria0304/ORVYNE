@@ -15,7 +15,8 @@
  */
 
 import * as THREE from 'three'
-import { DESTINATIONS } from './worldDestinations'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { DESTINATIONS, type DestinationCategory } from './worldDestinations'
 
 export const CITY_GRID_STEP = 24
 export const CITY_GRID_LIMIT = 96
@@ -25,6 +26,19 @@ export const CITY_SNAP_DISTANCE = 2.5
 export const CITY_ENTRANCE_RADIUS = 5
 
 export type CityNodeKind = 'home' | 'plaza' | 'city' | 'mall' | 'junction' | 'destination'
+
+/**
+ * Each destination category clusters around a landmark, so the city reads as a
+ * set of real neighbourhoods rather than entrances dropped in catalogue order:
+ * homes near the personal home, shops by the mall, culture by the civic centre
+ * and leisure by the plaza.
+ */
+export const CITY_CATEGORY_ANCHORS: Record<DestinationCategory, CityPoint> = {
+  residential: { x: 0, z: 0 },
+  commercial: { x: 48, z: 48 },
+  cultural: { x: 0, z: 48 },
+  recreational: { x: 0, z: -48 },
+}
 
 export interface CityPoint { x: number; z: number }
 export interface CityNode extends CityPoint { id: string; kind: CityNodeKind; destinationId?: string }
@@ -101,13 +115,21 @@ export function buildCityNetwork(options: BuildCityNetworkOptions = {}): CityNet
     }
   }
 
-  // Destination entrances sit on distinct street nodes, spread around the grid.
+  // Destination entrances sit on distinct street nodes, clustered by category
+  // around their landmark so neighbourhoods are spatially meaningful.
   const requestedIds = options.destinationIds ?? DESTINATIONS.map(destination => destination.id)
+  const categoryById = new Map(DESTINATIONS.map(destination => [destination.id, destination.category]))
   const usedNodes = new Set<string>()
-  const available = nodes.filter(node => node.kind === 'junction').sort((a, b) => (a.z - b.z) || (a.x - b.x))
   const entrances: CityEntrance[] = []
   for (const destinationId of requestedIds) {
-    const best = available.find(node => !usedNodes.has(node.id))
+    const anchor = CITY_CATEGORY_ANCHORS[categoryById.get(destinationId) ?? 'recreational']
+    const best = nodes
+      .filter(node => node.kind === 'junction' && !usedNodes.has(node.id))
+      .sort((a, b) => {
+        const da = Math.hypot(a.x - anchor.x, a.z - anchor.z)
+        const db = Math.hypot(b.x - anchor.x, b.z - anchor.z)
+        return (da - db) || (a.id < b.id ? -1 : 1)
+      })[0]
     if (!best) throw new Error(`City network limit too small for destination ${destinationId}`)
     usedNodes.add(best.id)
     entrances.push({ destinationId, nodeId: best.id, position: { x: best.x, z: best.z } })
@@ -140,7 +162,7 @@ export function planCityPath(
   if (!entrance) return []
   const goalId = entrance.nodeId
   const startNode = plan.nodes
-    .filter(node => pointDistance(node, start) <= CITY_SNAP_DISTANCE)
+    .slice()
     .sort((a, b) => pointDistance(a, start) - pointDistance(b, start))[0]
   if (!startNode) return []
   const costs = new Map<string, number>()
@@ -190,6 +212,52 @@ export function planCityPath(
   return path
 }
 
+export interface CityRouteGuide {
+  destinationId: string
+  /** Next street point the player should walk toward. */
+  next: CityPoint
+  distanceToNext: number
+  /** Approximate distance left to the destination entrance along the streets. */
+  remaining: number
+}
+
+/**
+ * Route guidance for a walking player: returns the next waypoint toward a
+ * destination's entrance. Recomputes from the player's live position, so it
+ * works from anywhere in the city rather than only on a grid node.
+ */
+export function nextCityWaypoint(
+  position: CityPoint,
+  destinationId: string,
+  plan: CityNetworkPlan,
+  ahead = 2.5,
+): CityRouteGuide | null {
+  const path = planCityPath(position, destinationId, plan)
+  if (path.length === 0) return null
+  if (path.length === 1) {
+    const only = path[0]
+    return {
+      destinationId,
+      next: { x: only.x, z: only.z },
+      distanceToNext: 0,
+      remaining: pointDistance(position, only),
+    }
+  }
+  let index = 1
+  while (index < path.length - 1 && pointDistance(position, path[index]) < ahead) index += 1
+  const next = path[index]
+  let remaining = pointDistance(position, next)
+  for (let i = index + 1; i < path.length; i++) {
+    remaining += pointDistance(path[i - 1], path[i])
+  }
+  return {
+    destinationId,
+    next: { x: next.x, z: next.z },
+    distanceToNext: pointDistance(position, next),
+    remaining,
+  }
+}
+
 /** Nearest destination entrance within `maxDistance`, or null. */
 export function findCityDestinationAt(
   position: CityPoint,
@@ -206,62 +274,70 @@ export function findCityDestinationAt(
   return best
 }
 
-function addBox(
-  group: THREE.Group,
+function orientedBox(
   geometry: THREE.BufferGeometry,
-  material: THREE.Material,
   position: THREE.Vector3,
-  name: string,
-): THREE.Mesh {
-  const mesh = new THREE.Mesh(geometry, material)
-  mesh.name = name
-  mesh.position.copy(position)
-  group.add(mesh)
-  return mesh
-}
-
-function orientAlongX(mesh: THREE.Mesh, dx: number, dz: number) {
+  dx = 1,
+  dz = 0,
+): THREE.BufferGeometry {
   const direction = new THREE.Vector3(dx, 0, dz).normalize()
-  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction)
+  const quaternion = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), direction)
+  geometry.applyMatrix4(new THREE.Matrix4().compose(position, quaternion, new THREE.Vector3(1, 1, 1)))
+  return geometry
 }
 
-/** Turn a city network plan into road slabs, sidewalks and crosswalk markings. */
+function mergedMesh(group: THREE.Group, parts: THREE.BufferGeometry[], material: THREE.Material, name: string) {
+  if (!parts.length) return
+  const merged = mergeGeometries(parts, false)
+  parts.forEach(part => part.dispose())
+  if (!merged) return
+  const mesh = new THREE.Mesh(merged, material)
+  mesh.name = name
+  group.add(mesh)
+}
+
+/** Turn a city network plan into merged road slabs, sidewalks and crosswalk markings. */
 export function createCityNetworkScene(plan: CityNetworkPlan = buildCityNetwork()): { group: THREE.Group } {
   const group = new THREE.Group()
   group.name = 'orvyne-city-network'
   const roadMat = new THREE.MeshStandardMaterial({ color: 0x1e2430, roughness: 0.9 })
   const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85 })
   const crosswalkMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+  const roads: THREE.BufferGeometry[] = []
+  const sidewalks: THREE.BufferGeometry[] = []
+  const crosswalks: THREE.BufferGeometry[] = []
+  const entrancePads: THREE.BufferGeometry[] = []
 
   for (const segment of plan.segments) {
     const dx = segment.b.x - segment.a.x
     const dz = segment.b.z - segment.a.z
     const length = Math.hypot(dx, dz) || 1
-    const midpoint = new THREE.Vector3((segment.a.x + segment.b.x) / 2, 0, (segment.a.z + segment.b.z) / 2)
-    const road = addBox(group, new THREE.BoxGeometry(length, 0.12, CITY_ROAD_WIDTH), roadMat, new THREE.Vector3(midpoint.x, 0.06, midpoint.z), `road:${segment.id}`)
-    orientAlongX(road, dx, dz)
+    const midpoint = new THREE.Vector3((segment.a.x + segment.b.x) / 2, 0.06, (segment.a.z + segment.b.z) / 2)
+    roads.push(orientedBox(new THREE.BoxGeometry(length, 0.12, CITY_ROAD_WIDTH), midpoint, dx, dz))
     // Two sidewalks flank every street segment.
     const perp = new THREE.Vector3(-dz / length, 0, dx / length)
     const offset = CITY_ROAD_WIDTH / 2 + CITY_SIDEWALK_WIDTH / 2 + 0.04
     for (const side of [-1, 1]) {
       const sidewalkPosition = new THREE.Vector3(midpoint.x + perp.x * offset * side, 0.04, midpoint.z + perp.z * offset * side)
-      const sidewalk = addBox(group, new THREE.BoxGeometry(length, 0.08, CITY_SIDEWALK_WIDTH), sidewalkMat, sidewalkPosition, `sidewalk:${segment.id}:${side > 0 ? 'left' : 'right'}`)
-      orientAlongX(sidewalk, dx, dz)
+      sidewalks.push(orientedBox(new THREE.BoxGeometry(length, 0.08, CITY_SIDEWALK_WIDTH), sidewalkPosition, dx, dz))
     }
   }
 
   for (const crosswalk of plan.crosswalks) {
     const position = new THREE.Vector3(crosswalk.x, 0.02, crosswalk.z)
-    const alongX = addBox(group, new THREE.BoxGeometry(3.6, 0.02, 0.4), crosswalkMat, position, `crosswalk:${crosswalk.id}:x`)
-    const alongZ = addBox(group, new THREE.BoxGeometry(0.4, 0.02, 3.6), crosswalkMat, position, `crosswalk:${crosswalk.id}:z`)
-    orientAlongX(alongX, 1, 0)
-    orientAlongX(alongZ, 0, 1)
+    crosswalks.push(orientedBox(new THREE.BoxGeometry(3.6, 0.02, 0.4), position, 1, 0))
+    crosswalks.push(orientedBox(new THREE.BoxGeometry(0.4, 0.02, 3.6), position, 0, 1))
   }
 
   for (const entrance of plan.entrances) {
-    const position = new THREE.Vector3(entrance.position.x, 0.06, entrance.position.z)
-    addBox(group, new THREE.BoxGeometry(2.4, 0.12, 1.4), sidewalkMat, position, `entrance:${entrance.destinationId}`)
+    const geometry = new THREE.BoxGeometry(2.4, 0.12, 1.4)
+    geometry.translate(entrance.position.x, 0.06, entrance.position.z)
+    entrancePads.push(geometry)
   }
 
+  mergedMesh(group, roads, roadMat, 'city-roads')
+  mergedMesh(group, sidewalks, sidewalkMat, 'city-sidewalks')
+  mergedMesh(group, crosswalks, crosswalkMat, 'city-crosswalks')
+  mergedMesh(group, entrancePads, sidewalkMat, 'city-entrance-pads')
   return { group }
 }

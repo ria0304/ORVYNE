@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import {
-  CITY_ROAD_WIDTH, buildCityNetwork, createCityNetworkScene,
-  findCityDestinationAt, planCityPath,
+  CITY_CATEGORY_ANCHORS, CITY_ROAD_WIDTH, buildCityNetwork, createCityNetworkScene,
+  findCityDestinationAt, nextCityWaypoint, planCityPath,
 } from './cityNetwork'
 import { DESTINATIONS } from './worldDestinations'
 
@@ -26,6 +26,29 @@ describe('city street network plan', () => {
       expect(plan.nodeById.get(entrance.nodeId)?.kind).toBe('destination')
       expect(plan.nodeById.get(entrance.nodeId)?.destinationId).toBe(entrance.destinationId)
     }
+  })
+
+  it('clusters destination entrances around their category landmark', () => {
+    const byId = new Map(DESTINATIONS.map(destination => [destination.id, destination]))
+    const categories = ['residential', 'commercial', 'cultural', 'recreational'] as const
+    const meanDistanceTo = (category: typeof categories[number], anchor: { x: number; z: number }) => {
+      const points = plan.entrances.filter(entrance => byId.get(entrance.destinationId)!.category === category)
+      const total = points.reduce((sum, entrance) => sum + Math.hypot(entrance.position.x - anchor.x, entrance.position.z - anchor.z), 0)
+      return total / points.length
+    }
+    for (const category of categories) {
+      const own = meanDistanceTo(category, CITY_CATEGORY_ANCHORS[category])
+      for (const other of categories) {
+        if (other === category) continue
+        expect(own).toBeLessThan(meanDistanceTo(category, CITY_CATEGORY_ANCHORS[other]))
+      }
+    }
+  })
+
+  it('assigns entrances deterministically across builds', () => {
+    const again = buildCityNetwork()
+    expect(again.entrances.map(entrance => [entrance.destinationId, entrance.nodeId]))
+      .toEqual(plan.entrances.map(entrance => [entrance.destinationId, entrance.nodeId]))
   })
 
   it('builds roads along the grid, two sidewalks per segment and crosswalks at nodes', () => {
@@ -56,21 +79,39 @@ describe('city navigation', () => {
     expect(findCityDestinationAt({ x: entrance.position.x, z: entrance.position.z }, 1, plan)?.destinationId).toBe(entrance.destinationId)
     expect(findCityDestinationAt({ x: 500, z: 500 }, 5, plan)).toBeNull()
   })
+
+  it('plans from any walking position, not only grid nodes', () => {
+    const destination = DESTINATIONS[0]
+    const path = planCityPath({ x: 7.3, z: 11.1 }, destination.id, plan)
+    expect(path.length).toBeGreaterThan(1)
+    const entrance = plan.entrances.find(item => item.destinationId === destination.id)!
+    const end = path[path.length - 1]
+    expect(Math.hypot(end.x - entrance.position.x, end.z - entrance.position.z)).toBeLessThanOrEqual(0.01)
+  })
+
+  it('guides along the streets and shrinks the remaining distance', () => {
+    const destination = DESTINATIONS[0]
+    const start = { x: 5, z: 5 }
+    const first = nextCityWaypoint(start, destination.id, plan)
+    expect(first).not.toBeNull()
+    expect(first!.distanceToNext).toBeGreaterThan(0)
+    expect(first!.remaining).toBeGreaterThan(0)
+    const nearer = nextCityWaypoint(first!.next, destination.id, plan)
+    expect(nearer).not.toBeNull()
+    expect(nearer!.remaining).toBeLessThan(first!.remaining)
+    expect(nextCityWaypoint(start, 'not-a-destination', plan)).toBeNull()
+  })
 })
 
 describe('city network scene', () => {
-  it('builds road, sidewalk, crosswalk and entrance objects', () => {
+  it('merges roads, sidewalks, crosswalks and entrance pads into four meshes', () => {
     const { group } = createCityNetworkScene(plan)
-    const names = group.children.map(child => child.name)
-    expect(names.filter(name => name.startsWith('road:')).length).toBe(plan.segments.length)
-    expect(names.filter(name => name.startsWith('sidewalk:')).length).toBe(plan.segments.length * 2)
-    expect(names.filter(name => name.startsWith('crosswalk:')).length).toBe(plan.crosswalks.length * 2)
-    expect(names.filter(name => name.startsWith('entrance:')).length).toBe(plan.entrances.length)
-  })
-
-  it('road widths match the design constants', () => {
-    const { group } = createCityNetworkScene(plan)
-    const road = group.children.find(child => child.name.startsWith('road:')) as THREE.Mesh
-    expect((road.geometry as THREE.BoxGeometry).parameters.depth).toBe(CITY_ROAD_WIDTH)
+    expect(group.children.map(child => child.name).sort()).toEqual([
+      'city-crosswalks', 'city-entrance-pads', 'city-roads', 'city-sidewalks',
+    ])
+    for (const child of group.children) {
+      expect(child).toBeInstanceOf(THREE.Mesh)
+      expect((child as THREE.Mesh).geometry.getAttribute('position').count).toBeGreaterThan(0)
+    }
   })
 })

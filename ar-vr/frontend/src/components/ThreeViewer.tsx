@@ -7,7 +7,7 @@ import { createEnvironment, hourOf, type LunaExpression, type Season, type Weath
 import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DOCK_POSITION, venueIsInside } from '../lib/district'
 import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
-import { buildCityNetwork, createCityNetworkScene, findCityDestinationAt, CITY_ENTRANCE_RADIUS } from '../lib/cityNetwork'
+import { buildCityNetwork, createCityNetworkScene, findCityDestinationAt, nextCityWaypoint, CITY_ENTRANCE_RADIUS, type CityRouteGuide } from '../lib/cityNetwork'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { avatarBodyKey } from '../lib/avatarIdentity'
@@ -135,6 +135,10 @@ export interface ThreeViewerProps {
   onVenuePresence?: (venueId: string | null) => void
   /** Fires once when the player walks up to a catalogue destination's street entrance. */
   onCityDestinationArrive?: (destinationId: string) => void
+  /** When set, the world draws a street-route guide toward this destination's entrance. */
+  cityGuideDestinationId?: string | null
+  /** Receives the live route guidance (next waypoint and remaining street distance). */
+  onCityGuide?: (guide: CityRouteGuide | null) => void
   /** Persistent residential lot assignment for the signed-in user. */
   homeAssignment?: { lot_index: number; lot_count: number; address: string } | null
   /** User-facing quality/performance/audio settings. */
@@ -366,6 +370,9 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let lastMallPresence = ''
     let lastVenuePresence: string | null = null
     let lastCityDestination: string | null = null
+    let lastCityGuide: CityRouteGuide | null = null
+    let lastCityGuideKey = 'none'
+    let lastCityGuideAt = -1
     let lastCruiserStateReport = ''
     let lastCruiserStateAt = 0
     let initialCruiserApplied = false
@@ -1211,9 +1218,34 @@ export function ThreeViewer(props: ThreeViewerProps) {
           live.current.onCruiserState?.(state)
         }
       }
-      if (p.waypoint) {
+      if (p.cityGuideDestinationId) {
+        if (elapsed - lastCityGuideAt > 0.2) {
+          lastCityGuideAt = elapsed
+          lastCityGuide = nextCityWaypoint(
+            { x: player.position.x, z: player.position.z },
+            p.cityGuideDestinationId,
+            cityNetworkPlan,
+          )
+          const key = lastCityGuide
+            ? `${Math.round(lastCityGuide.next.x)}:${Math.round(lastCityGuide.next.z)}:${Math.round(lastCityGuide.remaining / 5)}`
+            : 'none'
+          if (key !== lastCityGuideKey) {
+            lastCityGuideKey = key
+            p.onCityGuide?.(lastCityGuide)
+          }
+        }
+      } else if (lastCityGuideKey !== 'none') {
+        lastCityGuide = null
+        lastCityGuideKey = 'none'
+        p.onCityGuide?.(null)
+      }
+      const guideWaypoint = lastCityGuide
+        ? { x: lastCityGuide.next.x, z: lastCityGuide.next.z, label: 'Destination' }
+        : null
+      const activeWaypoint = p.waypoint ?? guideWaypoint
+      if (activeWaypoint) {
         beaconGroup.visible = true
-        beaconGroup.position.set(p.waypoint.x, 0, p.waypoint.z)
+        beaconGroup.position.set(activeWaypoint.x, 0, activeWaypoint.z)
         beaconRing.scale.setScalar(1 + Math.sin(elapsed * 4) * 0.14)
       } else {
         beaconGroup.visible = false

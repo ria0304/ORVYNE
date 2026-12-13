@@ -109,6 +109,7 @@ import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, venueIsInside, type DistrictVenue, type VenueId } from '../lib/district'
+import { DESTINATIONS } from '../lib/worldDestinations'
 import type { WorldHarmonyState } from '../lib/harmony'
 import { getHomeBatisseGeometryFor } from '../lib/social'
 import type { Notify } from '../hooks/useToast'
@@ -973,6 +974,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
   const [commissions, setCommissions] = useState<Commission[]>([])
   const [districtVenues, setDistrictVenues] = useState<DistrictVenue[]>(DISTRICT_VENUES)
+  const [cityGuideId, setCityGuideId] = useState<string>('')
+  const [cityGuideStatus, setCityGuideStatus] = useState<string | null>(null)
   const [mallShops, setMallShops] = useState<MallShopfront[]>([])
   const [activeShopId, setActiveShopId] = useState<string | null>(null)
   const [activeShopProductId, setActiveShopProductId] = useState<string | null>(null)
@@ -3434,6 +3437,27 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       )}
 
       <div className="ory-world-canvas">
+        {mode === 'walk' && !ridingCruiser && (
+          <div
+            role="group"
+            aria-label="City route guide"
+            style={{ position: 'absolute', top: 12, right: 12, zIndex: 20, display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 10px', borderRadius: 8, background: 'rgba(20,20,24,0.85)', color: '#fff', maxWidth: 240 }}
+          >
+            <label htmlFor="city-guide-destination" style={{ fontSize: 11, opacity: 0.8 }}>City route guide</label>
+            <select
+              id="city-guide-destination"
+              value={cityGuideId}
+              onChange={event => { setCityGuideId(event.target.value); if (!event.target.value) setCityGuideStatus(null) }}
+              style={{ fontSize: 12 }}
+            >
+              <option value="">Off — explore freely</option>
+              {DESTINATIONS.map(destination => (
+                <option key={destination.id} value={destination.id}>{destination.name}</option>
+              ))}
+            </select>
+            {cityGuideId && <span role="status" style={{ fontSize: 11 }}>{cityGuideStatus ?? 'Plotting route…'}</span>}
+          </div>
+        )}
         {visitingHostId && (
           <div role="status" style={{ position:'absolute', top:12, left:12, zIndex:30, background:'rgba(20,20,24,0.9)', color:'#fff', padding:'8px 12px', borderRadius:8, display:'flex', gap:8, alignItems:'center' }}>
             <span>Visitor mode: viewing another user's home.</span>
@@ -3467,6 +3491,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onMallPresence={handleMallPresence}
             onVenuePresence={setStreetVenuePresence}
             onCityDestinationArrive={destinationId => navigate('/studio', { state: { destinationId } })}
+            cityGuideDestinationId={cityGuideId || null}
+            onCityGuide={guide => setCityGuideStatus(guide
+              ? `${Math.max(0, Math.round(guide.remaining))} m · ${DESTINATIONS.find(destination => destination.id === guide.destinationId)?.name ?? 'Destination'}`
+              : null)}
             homeAssignment={homeAssignment}
             colliders={colliders}
             portals={portals}

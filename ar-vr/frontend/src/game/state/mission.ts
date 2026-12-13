@@ -1,4 +1,4 @@
-import type { Look, Mission } from './types'
+import type { Look, Mission, Rating, ScoreBreakdown } from './types'
 import type { AvatarOutfitItem } from '../../lib/avatarOutfit'
 
 export const STARTER_LOOKS: Look[] = [
@@ -41,14 +41,76 @@ export const lookById = (id: string): Look | null => STARTER_LOOKS.find(look => 
 
 export function objectiveFor(mission: Mission | null, hasLook: boolean): string {
   if (!mission) return 'Explore ORVYNE Lane'
-  if (mission.status === 'completed') return 'First Impression complete — next chapter soon'
-  if (mission.status === 'available') return 'Talk to Luna'
+  if (mission.status === 'completed') return `${mission.title} complete — open Missions for the next chapter`
+  if (mission.status === 'available') {
+    return mission.locked_reason
+      ? `${mission.title} is locked — ${mission.locked_reason}`
+      : `Accept “${mission.title}” from ${mission.giver}`
+  }
   if (!hasLook) return 'Pick a look at the mirror'
-  return `Walk to ${mission.location_label}`
+  const undone = mission.objectives?.find(item => !item.done && item.id !== 'accept')
+  return undone ? undone.label : `Walk to ${mission.location_label}`
 }
 
-export function canSubmit(mission: Mission | null, hasLook: boolean, atStudio: boolean): boolean {
-  return Boolean(mission && mission.status === 'accepted' && hasLook && atStudio)
+export function canSubmit(mission: Mission | null, hasLook: boolean, atMission: boolean): boolean {
+  return Boolean(mission && mission.status === 'accepted' && hasLook && atMission)
+}
+
+/** World points for each mission location id (matches WorldCanvas interact spots). */
+export const MISSION_LOCATIONS: Record<string, { x: number; z: number; label: string }> = {
+  'neighbour-studio': { x: 0, z: -22, label: 'Studio 12' },
+  'lane-cafe': { x: 6.9, z: -12, label: 'The Lane café' },
+  'lane-boutique': { x: -9.5, z: -3.6, label: 'Lane Boutique' },
+  'home-mirror': { x: -3.9, z: 8, label: 'Your dressing mirror' },
+}
+
+export function locationForMission(mission: Mission | null): { x: number; z: number; label: string } {
+  return (mission && MISSION_LOCATIONS[mission.location_id]) || MISSION_LOCATIONS['neighbour-studio']
+}
+
+/** Nearest named location id for a world position (for talk context), else 'lane'. */
+export function locationIdNear(x: number, z: number): { id: string; label: string } {
+  let best: { id: string; label: string } = { id: 'lane', label: 'ORVYNE Lane' }
+  let bestDist = 4
+  for (const [id, loc] of Object.entries(MISSION_LOCATIONS)) {
+    const d = Math.hypot(x - loc.x, z - loc.z)
+    if (d < bestDist) { bestDist = d; best = { id, label: loc.label } }
+  }
+  return best
+}
+
+/** The mission the HUD should track: accepted first, then the next unlocked one. */
+export function activeMissionFor(missions: Mission[]): Mission | null {
+  return missions.find(m => m.status === 'accepted')
+    ?? missions.find(m => m.status === 'available' && !m.locked_reason)
+    ?? null
+}
+
+export interface BreakdownHint {
+  key: keyof ScoreBreakdown
+  label: string
+  score: number
+  /** Learner-friendly explainer, e.g. "+ colour harmony" / "− occasion mismatch". */
+  hint: string
+  positive: boolean
+}
+
+const BREAKDOWN_LABELS: Record<keyof ScoreBreakdown, { label: string; tip: string }> = {
+  theme: { label: 'Theme match', tip: 'match the dress-code colours' },
+  harmony: { label: 'Colour harmony', tip: 'fewer, related colours harmonise best' },
+  occasion: { label: 'Occasion fit', tip: 'a complete look with shoes and a finishing piece' },
+  originality: { label: 'Originality', tip: 'new combinations score higher than repeats' },
+}
+
+/** Score breakdown with plain-language learning hints (F3.3). Body type is never an input. */
+export function breakdownHints(rating: Rating): BreakdownHint[] {
+  return (Object.keys(BREAKDOWN_LABELS) as (keyof ScoreBreakdown)[]).map(key => {
+    const score = rating.breakdown?.[key] ?? 0
+    const { label, tip } = BREAKDOWN_LABELS[key]
+    if (score >= 70) return { key, label, score, hint: `+ ${label.toLowerCase()}`, positive: true }
+    if (score < 55) return { key, label, score, hint: `− ${label.toLowerCase()} mismatch — ${tip}`, positive: false }
+    return { key, label, score, hint: `${label} is getting there — ${tip}`, positive: true }
+  })
 }
 
 export function metersBetween(ax: number, az: number, bx: number, bz: number): number {

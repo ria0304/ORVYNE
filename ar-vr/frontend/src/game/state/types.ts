@@ -11,6 +11,8 @@ export interface Rating {
   breakdown: ScoreBreakdown
   theme: string
   judge: string
+  /** Pack 3: 'local-deterministic' when the gateway judged it; WYA scores are labelled when really used. */
+  source?: string
   body_neutral: boolean
 }
 
@@ -23,17 +25,42 @@ export interface MissionObjective {
 export interface Mission {
   id: string
   title: string
+  season?: string | null
   giver: string
+  giver_id?: string | null
   description: string
   dress_code: string
   theme: string
+  theme_tags?: string[]
   location_id: string
   location_label: string
+  requires?: string | null
+  min_rank_index?: number
+  locked_reason?: string | null
   status: 'available' | 'accepted' | 'completed'
   step: number
   stars: number | null
   score: Rating | null
   objectives: MissionObjective[]
+}
+
+export interface NpcFriendshipState {
+  npc_id: string
+  name: string
+  role: string
+  points: number
+  level: number
+  talks: number
+  seen_looks: { label: string | null; day: number | null; location: string }[]
+}
+
+export interface AchievementState {
+  id: string
+  category: string
+  label: string
+  description: string
+  unlocked: boolean
+  unlocked_at: string | null
 }
 
 export interface GameState {
@@ -43,6 +70,7 @@ export interface GameState {
     avatar_saved: boolean
     style_level: number
     style_xp: number
+    level_base_xp?: number
     next_level_xp: number
     title: string
     rank: string
@@ -51,6 +79,8 @@ export interface GameState {
   wallet: { credits: number; currency: string; owned_count: number }
   missions: Mission[]
   active_mission: Mission | null
+  npcs?: NpcFriendshipState[]
+  achievements?: AchievementState[]
   unlocks: { key: string; kind: string; label: string; source: string }[]
 }
 

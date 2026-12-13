@@ -56,7 +56,14 @@ export async function acceptMission(id: string) {
   )
 }
 
-export async function submitLook(id: string, look: Look) {
+export interface SubmitContext {
+  location_id: string
+  weather?: string
+  hour?: number
+  day_index?: number
+}
+
+export async function submitLook(id: string, look: Look, context?: SubmitContext) {
   return api<{
     success: boolean
     replayed: boolean
@@ -67,7 +74,10 @@ export async function submitLook(id: string, look: Look) {
   }>(`/api/game/missions/${encodeURIComponent(id)}/complete`, {
     method: 'POST',
     body: JSON.stringify({
-      location_id: 'neighbour-studio',
+      location_id: context?.location_id ?? 'neighbour-studio',
+      weather: context?.weather ?? '',
+      hour: context?.hour ?? null,
+      day_index: context?.day_index ?? null,
       items: look.items.map(item => ({
         slot: item.slot,
         category: item.category,
@@ -80,3 +90,35 @@ export async function submitLook(id: string, look: Look) {
 }
 
 export const profileToAvatar = avatarFromProfile
+
+
+export interface NpcTalkPayload {
+  items: Look['items']
+  hour: number
+  weather: string
+  day_index: number
+  location_id: string
+  location_label: string
+  scheduled_line: string
+  activity: string
+}
+
+export interface NpcTalkResult {
+  success: boolean
+  npc_id: string
+  name: string
+  reply: string
+  kind: 'none' | 'new' | 'repeat' | 'favourite'
+  bonus_points: number
+  points: number
+  level: number
+  talks: number
+}
+
+/** Talk with a Lane neighbour; the gateway owns friendship + outfit memory. */
+export async function talkToNpc(npcId: string, payload: NpcTalkPayload): Promise<NpcTalkResult> {
+  return api<NpcTalkResult>(`/api/game/npcs/${encodeURIComponent(npcId)}/talk`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}

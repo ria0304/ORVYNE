@@ -1,6 +1,8 @@
 import { STARTER_LOOKS } from '../state/mission'
 import type { DrawerId, GameState, Look, LookItem, RewardResult } from '../state/types'
 import { SettingsPanel } from '../screens/Screens'
+import type { EffectiveTier, QualityTier } from '../world/quality'
+import type { LunaVoiceSettings } from '../luna/lunaVoice'
 import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 
@@ -18,6 +20,12 @@ interface Props {
   onSubmit: () => void
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
+  qualityTier?: QualityTier
+  effectiveTier?: EffectiveTier | null
+  onQualityTier?: (tier: QualityTier) => void
+  lunaVoice?: LunaVoiceSettings
+  onLunaVoice?: (settings: LunaVoiceSettings) => void
+  onTestLunaVoice?: () => void
   wardrobeVersion?: number
   onWearWardrobe?: (look: Look) => void
   onFashionChanged?: () => void
@@ -186,7 +194,8 @@ function Phone({ onOpen }: { onOpen: (id: Exclude<DrawerId, null>) => void }) {
 export function Drawers(props: Props) {
   const {
     drawer, state, look, busy, error, result, onClose, onOpen, onPickLook, onConfirmLook, onSubmit,
-    soundOn, onToggleSound, wardrobeVersion = 0, onWearWardrobe, onFashionChanged, laneHour = 12, onSay, previewLook = null, onTryPiece, onClearPreview, onWearPreview,
+    soundOn, onToggleSound, qualityTier, effectiveTier, onQualityTier, lunaVoice, onLunaVoice, onTestLunaVoice,
+    wardrobeVersion = 0, onWearWardrobe, onFashionChanged, laneHour = 12, onSay, previewLook = null, onTryPiece, onClearPreview, onWearPreview,
   } = props
   if (!drawer) return null
   const title = TITLES[drawer] ?? 'ORVYNE'
@@ -232,7 +241,18 @@ export function Drawers(props: Props) {
         )}
         {drawer === 'phone' && <Phone onOpen={onOpen} />}
         {drawer === 'more' && <Phone onOpen={onOpen} />}
-        {drawer === 'settings' && <SettingsPanel soundOn={soundOn} onToggleSound={onToggleSound} />}
+        {drawer === 'settings' && (
+          <SettingsPanel
+            soundOn={soundOn}
+            onToggleSound={onToggleSound}
+            qualityTier={qualityTier}
+            effectiveTier={effectiveTier}
+            onQualityTier={onQualityTier}
+            lunaVoice={lunaVoice}
+            onLunaVoice={onLunaVoice}
+            onTestLunaVoice={onTestLunaVoice}
+          />
+        )}
         {drawer === 'luna' && (
           <>
             <p className="ory-lead">“I’m right here. The mirror first, then Studio 12 down the Lane. I’ll keep the objective visible.”</p>

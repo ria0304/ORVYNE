@@ -3,6 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import type { WallCollider } from '../../lib/collision'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
+import { buildSkyline, buildStreetBase, buildStreetProps } from './props'
 
 export interface SeatSpot {
   id: string
@@ -31,6 +32,10 @@ export interface WorldLayout {
   car: THREE.Vector3
   /** Shared window material; WorldCanvas raises its glow at night. */
   litWindowMaterial: THREE.MeshStandardMaterial
+  /** Road surface material; WorldCanvas wets it in rain (Pack 2, F2.4). */
+  roadMaterial: THREE.MeshStandardMaterial
+  /** Puddle material; WorldCanvas raises opacity in rain (Pack 2, F2.4). */
+  puddleMaterial: THREE.MeshStandardMaterial
 }
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
@@ -144,44 +149,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   mirrorLight.position.set(-3.6, 2.2, 8)
   scene.add(mirrorLight)
 
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(70, 55), mat(0x232836, 1))
-  street.rotation.x = -Math.PI / 2
-  // Just above the environment ground plane (-0.02) to avoid z-fighting.
-  street.position.set(0, -0.005, -8)
-  street.receiveShadow = true
-  scene.add(street)
-
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 44), mat(0x323947, 0.95))
-  road.rotation.x = -Math.PI / 2
-  road.position.set(0, 0.01, -13)
-  road.receiveShadow = true
-  scene.add(road)
-  for (let z = 4; z > -34; z -= 4) {
-    scene.add(box(0.18, 0.02, 1.4, 0xcbb27d, 0, 0.03, z, 0.8))
-  }
-  let lampIndex = 0
-  for (const x of [-5.2, 5.2]) {
-    for (let z = 1; z > -34; z -= 8) {
-      scene.add(box(0.12, 0.06, 0.12, 0x9d8254, x, 0.04, z))
-      const lamp = box(0.15, 5.2, 0.15, 0x2b2e37, x, 2.6, z, 0.6, 0.4)
-      scene.add(lamp)
-      // Every second lamp glows without a real PointLight: fifteen point
-      // lights were the Lane's main frame cost, and emissive heads read
-      // the same from the street. Real lights stay on alternate lamps.
-      if (lampIndex % 2 === 0) {
-        const glow = new THREE.PointLight(0xffc078, 4, 9, 2)
-        glow.position.set(x, 5.2, z)
-        scene.add(glow)
-      }
-      const head = new THREE.Mesh(
-        new THREE.BoxGeometry(0.75, 0.18, 0.75),
-        new THREE.MeshStandardMaterial({ color: 0xffd79b, emissive: 0xffbe78, emissiveIntensity: 1.6, roughness: 0.5 }),
-      )
-      head.position.set(x, 5.1, z)
-      scene.add(head)
-      lampIndex++
-    }
-  }
+  // Street, road, dashes and lamps live in props.ts (Pack 2 split).
+  const { roadMaterial } = buildStreetBase(scene)
 
   // The house: a full ground floor, x -5..5, z 2..20.
   //   Front (z 2..12): living room + dressing mirror on the west wall.
@@ -438,6 +407,10 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   const { litWindowMaterial, seats: laneSeats, boutique: boutiquePoints, cafe: cafePoint } = buildNeighbourhood(scene, colliders)
   seats.push(...laneSeats)
 
+  // Pack 2 depth layers: foreground props on the pavement, skyline behind.
+  const { puddleMaterial } = buildStreetProps(scene, colliders)
+  buildSkyline(scene, litWindowMaterial)
+
   return {
     colliders, mirror, studio,
     spawn: new THREE.Vector3(0, 0, 9),
@@ -447,6 +420,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     trial: new THREE.Vector3(boutiquePoints?.trial.x ?? -12.5, 0, boutiquePoints?.trial.z ?? -5.6),
     cafe: cafePoint ? new THREE.Vector3(cafePoint.x, 0, cafePoint.z) : null,
     car: new THREE.Vector3(3.4, 0, -7),
+    roadMaterial,
+    puddleMaterial,
   }
 }
 

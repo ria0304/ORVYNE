@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
-import { ApiError } from '../lib/api'
 import { playChime } from '../lib/audio'
 import type { AvatarOutfitItem } from '../lib/avatarOutfit'
 import type { AvatarProps } from './avatar/types'
@@ -9,11 +8,20 @@ import { SideBar } from './ui/SideBar'
 import { Hud } from './ui/Hud'
 import { Drawers } from './ui/Drawers'
 import { TitleScreen, AvatarScreen } from './screens/Screens'
+import { Gate } from './screens/AuthScreens'
 import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar, saveOutfit, submitLook,
 } from './net/gameApi'
 import { objectiveFor, metersBetween, STARTER_LOOKS } from './state/mission'
 import type { DrawerId, GameState, Look, LookItem, RewardResult, Screen } from './state/types'
+import {
+  loadQualityTier, resolveQuality, saveQualityTier,
+  type EffectiveTier, type QualityTier,
+} from './world/quality'
+import {
+  loadLunaVoiceSettings, saveLunaVoiceSettings, speakLuna, stopLunaVoice,
+  type LunaVoiceSettings,
+} from './luna/lunaVoice'
 
 const STUDIO = { x: 0, z: -22 }
 const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
@@ -39,68 +47,8 @@ function outfitToLook(items: AvatarOutfitItem[]): Look | null {
   }
 }
 
-function LoginPanel() {
-  const { login, register } = useAuth()
-  const [mode, setMode] = useState<'login' | 'register'>('login')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [fullName, setFullName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const submit = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      if (mode === 'login') await login(email, password)
-      else await register(email, password, fullName || email.split('@')[0])
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Could not sign in.')
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <main className="ory-login">
-      <div className="ory-login-card">
-        <p className="ory-eyebrow">One login · one avatar · one world</p>
-        <h1>ORVYNE</h1>
-        <p>{mode === 'login' ? 'Return to your Lane.' : 'Create one ORVYNE account and keep everything in the world.'}</p>
-        <label><span>Email</span><input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" /></label>
-        {mode === 'register' && <label><span>Name</span><input value={fullName} onChange={e => setFullName(e.target.value)} autoComplete="name" /></label>}
-        <label><span>Password</span><input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} /></label>
-        {error && <p className="ory-error" role="alert">{error}</p>}
-        <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !email || !password} onClick={() => void submit()}>
-          {busy ? 'Connecting…' : mode === 'login' ? 'Sign in' : 'Create account'}
-        </button>
-        <button type="button" className="ory-btn ory-btn--ghost" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError('') }}>
-          {mode === 'login' ? 'Create an account' : 'I already have an account'}
-        </button>
-        <p className="ory-note">No service logins, no embedded service frontends. ORVYNE talks to its gateway only.</p>
-      </div>
-    </main>
-  )
-}
-
-function Gate() {
-  const { user, checking, restoreError, retryRestore, logout } = useAuth()
-  if (checking) return <main className="ory-boot"><p className="ory-eyebrow">Entering ORVYNE…</p></main>
-  if (restoreError) {
-    return (
-      <main className="ory-boot">
-        <div className="ory-login-card">
-          <p className="ory-error" role="alert">{restoreError}</p>
-          <div className="ory-row">
-            <button type="button" className="ory-btn" onClick={retryRestore}>Retry</button>
-            <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void logout()}>Use another account</button>
-          </div>
-        </div>
-      </main>
-    )
-  }
-  return user ? <GameShell onLogout={() => void logout()} /> : <LoginPanel />
-}
-
-function GameShell({ onLogout }: { onLogout: () => void }) {
+function GameShell() {
+  const { logout } = useAuth()
   const [screen, setScreen] = useState<Screen>('title')
   const [drawer, setDrawer] = useState<DrawerId>(null)
   const [state, setState] = useState<GameState | null>(null)
@@ -129,8 +77,54 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
   const [wardrobeVersion, setWardrobeVersion] = useState(0)
   const [briefing, setBriefing] = useState(false)
   const [luna, setLuna] = useState('Welcome home. The mirror is on your left; we have a neighbour to impress.')
+  // Pack 2: graphics tier choice + what the governor actually settled on.
+  const [qualityTierSel, setQualityTierSel] = useState<QualityTier>(() => loadQualityTier())
+  const [effectiveTier, setEffectiveTier] = useState<EffectiveTier | null>(null)
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() =>
+    typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches)
+  // Pack 2: Luna's spoken voice (opt-in, device voices, text stays primary).
+  const [lunaVoice, setLunaVoice] = useState<LunaVoiceSettings>(() => loadLunaVoiceSettings())
+  const lunaVoiceRef = useRef(lunaVoice)
+  lunaVoiceRef.current = lunaVoice
+  const prevLunaRef = useRef<string | null>(null)
   const accepted = useRef(false)
   const loaded = useRef(false)
+
+  useEffect(() => {
+    if (typeof globalThis.matchMedia !== 'function') return
+    const query = globalThis.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = () => setReducedMotion(query.matches)
+    query.addEventListener?.('change', onChange)
+    return () => query.removeEventListener?.('change', onChange)
+  }, [])
+
+  // Speak new Luna lines when voice is on (never the very first line).
+  useEffect(() => {
+    const prev = prevLunaRef.current
+    prevLunaRef.current = luna
+    if (prev === null || prev === luna) return
+    speakLuna(luna, lunaVoiceRef.current)
+  }, [luna])
+
+  const resolvedQuality = useMemo(
+    () => resolveQuality(qualityTierSel, globalThis.devicePixelRatio || 1, reducedMotion),
+    [qualityTierSel, reducedMotion],
+  )
+  const chooseQualityTier = (tier: QualityTier) => {
+    setQualityTierSel(tier)
+    saveQualityTier(tier)
+  }
+  const chooseLunaVoice = (settings: LunaVoiceSettings) => {
+    setLunaVoice(settings)
+    saveLunaVoiceSettings(settings)
+    if (!settings.enabled) stopLunaVoice()
+  }
+  const onQualityEffective = (tier: EffectiveTier) => {
+    setEffectiveTier(tier)
+    if (tier === 'low' && resolvedQuality.tier !== 'low') {
+      setLuna('Graphics eased off a notch to keep the Lane smooth on this device.')
+    }
+  }
 
   const refresh = useCallback(async () => {
     const next = await loadGameState()
@@ -387,6 +381,8 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             onSeatPrompt={setSeatPrompt}
             onBump={bumpInto}
             seatToggle={seatToggle}
+            quality={resolvedQuality}
+            onQualityEffective={onQualityEffective}
           />
           <SideBar state={state} active={drawer} onOpen={sidebarOpen} />
           <Hud
@@ -403,7 +399,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
           />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>
-            <button type="button" className="ory-signout-mini" onClick={onLogout}>Sign out</button>
+            <button type="button" className="ory-signout-mini" onClick={() => void logout()}>Sign out</button>
           </div>
         </>
       )}
@@ -470,6 +466,12 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         onSubmit={() => void submit()}
         soundOn={soundOn}
         onToggleSound={toggleSound}
+        qualityTier={qualityTierSel}
+        effectiveTier={effectiveTier}
+        onQualityTier={chooseQualityTier}
+        lunaVoice={lunaVoice}
+        onLunaVoice={chooseLunaVoice}
+        onTestLunaVoice={() => speakLuna('Hello, traveller. Luna at your side.', { ...lunaVoiceRef.current, enabled: true })}
         wardrobeVersion={wardrobeVersion}
         onWearWardrobe={next => void wearFromWardrobe(next)}
         previewLook={previewLook}
@@ -494,7 +496,9 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
 export default function OrvyneGame() {
   return (
     <AuthProvider>
-      <Gate />
+      <Gate>
+        <GameShell />
+      </Gate>
     </AuthProvider>
   )
 }

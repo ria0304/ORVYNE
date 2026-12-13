@@ -1,5 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { AvatarType } from '../avatar/types'
+import type { EffectiveTier, QualityTier } from '../world/quality'
+import {
+  listLunaVoices, lunaVoiceSupported, sanitiseLunaVoice, type LunaVoiceSettings,
+} from '../luna/lunaVoice'
 
 export function TitleScreen({
   savedName, onNew, onContinue, onSettings,
@@ -131,10 +135,34 @@ export function AvatarScreen({
 export function SettingsPanel({
   soundOn = true,
   onToggleSound,
+  qualityTier = 'auto',
+  effectiveTier = null,
+  onQualityTier,
+  lunaVoice,
+  onLunaVoice,
+  onTestLunaVoice,
 }: {
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
+  qualityTier?: QualityTier
+  effectiveTier?: EffectiveTier | null
+  onQualityTier?: (tier: QualityTier) => void
+  lunaVoice?: LunaVoiceSettings
+  onLunaVoice?: (settings: LunaVoiceSettings) => void
+  onTestLunaVoice?: () => void
 } = {}) {
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
+  const voiceSupported = lunaVoiceSupported()
+  useEffect(() => {
+    if (!voiceSupported) return
+    const refresh = () => setVoices(listLunaVoices())
+    refresh()
+    globalThis.speechSynthesis?.addEventListener?.('voiceschanged', refresh)
+    return () => globalThis.speechSynthesis?.removeEventListener?.('voiceschanged', refresh)
+  }, [voiceSupported])
+  const voice = sanitiseLunaVoice(lunaVoice)
+  const updateVoice = (patch: Partial<LunaVoiceSettings>) =>
+    onLunaVoice?.(sanitiseLunaVoice({ ...voice, ...patch }))
   return (
     <div className="ory-settings">
       <h3>Sound</h3>
@@ -147,6 +175,78 @@ export function SettingsPanel({
         <span>Lane sounds (chimes, interactions)</span>
       </label>
       <p className="ory-note">Synthesised in your browser — no audio files, nothing uploaded.</p>
+      <h3>Graphics</h3>
+      <label className="ory-settings-row">
+        <span>Quality</span>
+        <select
+          value={qualityTier}
+          onChange={event => onQualityTier?.(event.target.value as QualityTier)}
+          aria-label="Graphics quality"
+        >
+          <option value="auto">Auto (recommended)</option>
+          <option value="low">Low — fastest</option>
+          <option value="medium">Medium</option>
+          <option value="high">High — glow & grain</option>
+        </select>
+      </label>
+      <p className="ory-note">
+        {effectiveTier
+          ? `Currently running at ${effectiveTier}. If the device slows down, effects step down automatically.`
+          : 'Auto eases effects down if the device slows down, so the Lane stays smooth.'}
+      </p>
+      <h3>Luna’s voice</h3>
+      {voiceSupported ? (
+        <>
+          <label className="ory-sound-toggle">
+            <input
+              type="checkbox"
+              checked={voice.enabled}
+              onChange={event => updateVoice({ enabled: event.target.checked })}
+            />
+            <span>Speak Luna’s lines aloud</span>
+          </label>
+          <label className="ory-settings-row">
+            <span>Voice</span>
+            <select
+              value={voice.voiceURI}
+              onChange={event => updateVoice({ voiceURI: event.target.value })}
+              aria-label="Luna voice"
+              disabled={!voice.enabled}
+            >
+              <option value="">Device default</option>
+              {voices.map(item => (
+                <option key={item.voiceURI} value={item.voiceURI}>
+                  {item.name} ({item.lang})
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="ory-settings-row">
+            <span>Pitch · {voice.pitch.toFixed(2)}</span>
+            <input type="range" min={0.5} max={1.5} step={0.05} value={voice.pitch}
+              disabled={!voice.enabled}
+              onChange={event => updateVoice({ pitch: Number(event.target.value) })} />
+          </label>
+          <label className="ory-settings-row">
+            <span>Speed · {voice.rate.toFixed(2)}</span>
+            <input type="range" min={0.7} max={1.3} step={0.05} value={voice.rate}
+              disabled={!voice.enabled}
+              onChange={event => updateVoice({ rate: Number(event.target.value) })} />
+          </label>
+          <label className="ory-settings-row">
+            <span>Volume · {Math.round(voice.volume * 100)}%</span>
+            <input type="range" min={0} max={1} step={0.05} value={voice.volume}
+              disabled={!voice.enabled}
+              onChange={event => updateVoice({ volume: Number(event.target.value) })} />
+          </label>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => onTestLunaVoice?.()}>
+            Hear Luna
+          </button>
+          <p className="ory-note">Text always stays on screen. Voices come from your own device — nothing is recorded or uploaded.</p>
+        </>
+      ) : (
+        <p className="ory-note">This browser has no speech voices installed, so Luna can’t speak aloud here. Her text lines are unaffected.</p>
+      )}
       <h3>Controls</h3>
       <dl>
         <div><dt>Move</dt><dd>W A S D / arrow keys / touch</dd></div>

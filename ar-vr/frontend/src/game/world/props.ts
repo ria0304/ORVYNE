@@ -1,0 +1,327 @@
+import * as THREE from 'three'
+import type { WallCollider } from '../../lib/collision'
+
+/**
+ * Street base, skyline and street props for the Lane (Pack 2, F2.3/F2.4).
+ *
+ * Extracted from scene.ts (which was over the 500-line budget) and extended:
+ * the street/road/lamps moved here verbatim, then café tables, planters,
+ * bins, a bicycle, poster boards, a window display, background skyline
+ * silhouettes and rain puddles were added. Everything is procedural
+ * (Three.js primitives + canvas textures, see ar-vr/ASSETS.md) and repeated
+ * geometry/materials are shared module constants so draw-call growth stays
+ * small. Solid props push colliders onto the shared list in scene.ts.
+ */
+
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
+const UNIT_SPHERE = new THREE.SphereGeometry(0.5, 12, 9)
+const UNIT_CYLINDER = new THREE.CylinderGeometry(0.5, 0.5, 1, 14)
+const WINDOW_PLANE = new THREE.PlaneGeometry(0.9, 1.25)
+
+const mat = (color: number, roughness = 0.85, metalness = 0) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness })
+
+function box(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, ry = 0) {
+  const mesh = new THREE.Mesh(UNIT_BOX, material)
+  mesh.scale.set(w, h, d)
+  mesh.position.set(x, y, z)
+  mesh.rotation.y = ry
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  return mesh
+}
+
+function seg(colliders: WallCollider[], ax: number, az: number, bx: number, bz: number) {
+  colliders.push({ ax, az, bx, bz, r: 0.16 })
+}
+
+/** Deterministic 0..1 hash (same family as laneClock.dayHash). */
+function hash(n: number): number {
+  let x = (Math.floor(n) + 1) * 2654435761
+  x = (x ^ (x >>> 15)) >>> 0
+  x = (x * 2246822519) >>> 0
+  x = (x * 2654435761) >>> 0
+  return ((x * 2246822519) >>> 0) / 4294967296
+}
+
+/**
+ * Street plane, road with centre dashes, and lamps. The lamp rhythm is
+ * unchanged from scene.ts: alternate lamps carry a real PointLight, the
+ * rest are emissive heads only (the Lane's main frame-cost saving).
+ * Returns the road material so rain can wet it (F2.4).
+ */
+export function buildStreetBase(scene: THREE.Scene): { roadMaterial: THREE.MeshStandardMaterial } {
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(70, 55), mat(0x232836, 1))
+  street.rotation.x = -Math.PI / 2
+  // Just above the environment ground plane (-0.02) to avoid z-fighting.
+  street.position.set(0, -0.005, -8)
+  street.receiveShadow = true
+  scene.add(street)
+
+  const roadMaterial = mat(0x323947, 0.95)
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(8, 44), roadMaterial)
+  road.rotation.x = -Math.PI / 2
+  road.position.set(0, 0.01, -13)
+  road.receiveShadow = true
+  scene.add(road)
+
+  const dashMat = mat(0xcbb27d, 0.8)
+  for (let z = 4; z > -34; z -= 4) {
+    scene.add(box(0.18, 0.02, 1.4, dashMat, 0, 0.03, z))
+  }
+
+  const postMat = mat(0x2b2e37, 0.6, 0.4)
+  const baseMat = mat(0x9d8254, 0.85)
+  const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xffd79b, emissive: 0xffbe78, emissiveIntensity: 1.6, roughness: 0.5 })
+  let lampIndex = 0
+  for (const x of [-5.2, 5.2]) {
+    for (let z = 1; z > -34; z -= 8) {
+      scene.add(box(0.12, 0.06, 0.12, baseMat, x, 0.04, z))
+      scene.add(box(0.15, 5.2, 0.15, postMat, x, 2.6, z))
+      if (lampIndex % 2 === 0) {
+        const glow = new THREE.PointLight(0xffc078, 4, 9, 2)
+        glow.position.set(x, 5.2, z)
+        scene.add(glow)
+      }
+      scene.add(box(0.75, 0.18, 0.75, lampHeadMat, x, 5.1, z))
+      lampIndex++
+    }
+  }
+  return { roadMaterial }
+}
+
+/**
+ * Background skyline: a ring of distant blocks beyond the fog start so the
+ * spawn view has a third depth layer (foreground props → Lane buildings →
+ * skyline). Lit windows reuse the neighbourhood's shared emissive material
+ * via a single InstancedMesh. Deterministic placement (hash-seeded).
+ */
+export function buildSkyline(
+  scene: THREE.Scene,
+  litWindowMaterial: THREE.MeshStandardMaterial,
+): void {
+  const blockMat = mat(0x2c3242, 1)
+  const group = new THREE.Group()
+  group.name = 'lane-skyline'
+  const windowMats: THREE.Matrix4[] = []
+  const m4 = new THREE.Matrix4()
+  const quat = new THREE.Quaternion()
+  const pos = new THREE.Vector3()
+  const scl = new THREE.Vector3(1, 1, 1)
+  const up = new THREE.Vector3(0, 1, 0)
+
+  const addBlock = (x: number, z: number, w: number, d: number, h: number, seed: number, faceRy: number) => {
+    const block = box(w, h, d, blockMat, x, h / 2, z)
+    block.castShadow = false
+    block.receiveShadow = false
+    group.add(block)
+    quat.setFromAxisAngle(up, faceRy)
+    const cols = Math.max(2, Math.floor(w / 2.4))
+    for (let c = 0; c < cols; c++) {
+      for (let r = 0; r < Math.floor(h / 2.6); r++) {
+        if (hash(seed * 31 + c * 7 + r * 13) < 0.45) continue
+        const lx = -w / 2 + (c + 0.5) * (w / cols)
+        const ly = 1.6 + r * 2.6
+        const local = new THREE.Vector3(lx, ly, d / 2 + 0.06).applyAxisAngle(up, faceRy)
+        pos.set(x + local.x, ly, z + local.z)
+        m4.compose(pos, quat, scl)
+        windowMats.push(m4.clone())
+      }
+    }
+  }
+
+  for (let i = 0; i < 16; i++) {
+    const x = -62 + i * 8 + hash(i * 3) * 3
+    const h = 9 + hash(i * 7 + 1) * 13
+    addBlock(x, -58 - hash(i * 5) * 8, 6 + hash(i * 11) * 4, 6, h, i, 0)
+  }
+  for (let i = 0; i < 6; i++) {
+    const z = 14 - i * 11
+    const h = 8 + hash(i * 17 + 2) * 11
+    addBlock(-52 - hash(i * 19) * 6, z, 6, 6 + hash(i * 23) * 4, h, 100 + i, Math.PI / 2)
+    addBlock(52 + hash(i * 29 + 4) * 6, z - 4, 6, 6 + hash(i * 31) * 4, h * 0.9, 200 + i, -Math.PI / 2)
+  }
+
+  if (windowMats.length) {
+    const windows = new THREE.InstancedMesh(WINDOW_PLANE, litWindowMaterial, windowMats.length)
+    windowMats.forEach((matrix, index) => windows.setMatrixAt(index, matrix))
+    windows.instanceMatrix.needsUpdate = true
+    group.add(windows)
+  }
+  scene.add(group)
+}
+
+/** Canvas poster texture (runtime-generated; 1px fallback under node tests). */
+function posterTexture(title: string, sub: string, bg: string, fg: string): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([36, 29, 22, 255]), 1, 1)
+    tex.needsUpdate = true
+    return tex
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = 256
+  canvas.height = 384
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, 256, 384)
+  ctx.strokeStyle = fg
+  ctx.lineWidth = 5
+  ctx.strokeRect(14, 14, 228, 356)
+  ctx.fillStyle = fg
+  ctx.textAlign = 'center'
+  ctx.font = '600 34px Georgia, serif'
+  ctx.fillText(title, 128, 150)
+  ctx.font = '16px Inter, sans-serif'
+  ctx.fillText(sub, 128, 190)
+  // Simple garment-silhouette motif: two hanging shapes.
+  ctx.fillRect(88, 230, 26, 70)
+  ctx.fillRect(142, 230, 26, 70)
+  ctx.beginPath()
+  ctx.moveTo(88, 230)
+  ctx.lineTo(128, 208)
+  ctx.lineTo(168, 230)
+  ctx.stroke()
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}
+
+export interface StreetPropsResult {
+  /** Shared puddle material; WorldCanvas raises opacity in rain (F2.4). */
+  puddleMaterial: THREE.MeshStandardMaterial
+}
+
+/**
+ * Foreground street dressing: café tables on the east pavement, planters,
+ * bins, a leaning bicycle, poster boards and a lit window display —
+ * the foreground layer of the Pack 2 spawn screenshot. Solid pieces push
+ * colliders; flush wall pieces don't.
+ */
+export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]): StreetPropsResult {
+  const group = new THREE.Group()
+  group.name = 'lane-props'
+  const woodMat = mat(0x8f6448, 0.8)
+  const darkMetal = mat(0x2b2e37, 0.6, 0.4)
+  const shrubMat = mat(0x4f8a68, 0.95)
+  const binMat = mat(0x33524f, 0.7, 0.2)
+
+  // Café tables: round top + pedestal + two chairs, east pavement by the café.
+  for (const z of [-10.2, -12.4, -14.6]) {
+    const table = new THREE.Mesh(UNIT_CYLINDER, woodMat)
+    table.scale.set(1.1, 0.06, 1.1)
+    table.position.set(6.9, 0.74, z)
+    table.castShadow = true
+    table.receiveShadow = true
+    group.add(table)
+    const leg = new THREE.Mesh(UNIT_CYLINDER, darkMetal)
+    leg.scale.set(0.08, 0.72, 0.08)
+    leg.position.set(6.9, 0.37, z)
+    group.add(leg)
+    group.add(box(0.45, 0.05, 0.45, woodMat, 6.15, 0.46, z - 0.3))
+    group.add(box(0.45, 0.55, 0.05, woodMat, 5.95, 0.75, z - 0.3))
+    group.add(box(0.45, 0.05, 0.45, woodMat, 7.65, 0.46, z + 0.3))
+    group.add(box(0.05, 0.55, 0.45, woodMat, 7.85, 0.75, z + 0.3))
+    seg(colliders, 6.35, z - 0.55, 6.35, z + 0.55)
+    seg(colliders, 7.45, z - 0.55, 7.45, z + 0.55)
+  }
+
+  // Planters along both pavements (clear of doorways and the spawn view axis).
+  for (const [x, z] of [[-5.9, 0.5], [-5.9, -17], [5.9, -2], [5.9, -19]] as const) {
+    group.add(box(1.5, 0.55, 0.6, mat(0x6b4a3a, 0.9), x, 0.28, z))
+    for (const off of [-0.4, 0.15, 0.55]) {
+      const shrub = new THREE.Mesh(UNIT_SPHERE, shrubMat)
+      shrub.scale.set(0.55, 0.5, 0.55)
+      shrub.position.set(x + off, 0.78, z + (off % 0.3))
+      shrub.castShadow = true
+      group.add(shrub)
+    }
+    seg(colliders, x - 0.8, z, x + 0.8, z)
+  }
+
+  // Litter bins.
+  for (const [x, z] of [[5.6, -6], [-5.6, -14]] as const) {
+    const bin = new THREE.Mesh(UNIT_CYLINDER, binMat)
+    bin.scale.set(0.55, 0.85, 0.55)
+    bin.position.set(x, 0.43, z)
+    bin.castShadow = true
+    group.add(bin)
+    const lid = new THREE.Mesh(UNIT_CYLINDER, darkMetal)
+    lid.scale.set(0.62, 0.08, 0.62)
+    lid.position.set(x, 0.89, z)
+    group.add(lid)
+    seg(colliders, x - 0.3, z, x + 0.3, z)
+  }
+
+  // Bicycle leaning on the west pavement: two torus wheels + frame tubes.
+  const bike = new THREE.Group()
+  const tyreMat = mat(0x1a171d, 0.9)
+  const frameMat = mat(0x8d3f3a, 0.45, 0.5)
+  for (const wx of [-0.42, 0.42]) {
+    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.035, 8, 20), tyreMat)
+    wheel.position.set(wx, 0.3, 0)
+    wheel.castShadow = true
+    bike.add(wheel)
+  }
+  const tube = (x1: number, y1: number, x2: number, y2: number) => {
+    const len = Math.hypot(x2 - x1, y2 - y1)
+    const bar = new THREE.Mesh(UNIT_CYLINDER, frameMat)
+    bar.scale.set(0.05, len, 0.05)
+    bar.position.set((x1 + x2) / 2, (y1 + y2) / 2, 0)
+    bar.rotation.z = Math.atan2(x2 - x1, y2 - y1) * -1
+    bike.add(bar)
+  }
+  tube(-0.42, 0.3, -0.05, 0.62)
+  tube(-0.05, 0.62, 0.34, 0.66)
+  tube(0.34, 0.66, 0.42, 0.3)
+  tube(-0.42, 0.3, 0.1, 0.34)
+  bike.position.set(-5.85, 0, -5)
+  bike.rotation.z = 0.16
+  bike.rotation.y = Math.PI / 2
+  group.add(bike)
+  seg(colliders, -5.85, -5.55, -5.85, -4.45)
+
+  // Poster boards flush on opposite building fronts.
+  const posters: Array<[string, string, string, string, number, number, number]> = [
+    ['ATELIER', 'spring showing', '#241d16', '#d8b98a', 8.52, -18, -Math.PI / 2],
+    ['CAFÉ LANE', 'morning coffee', '#1d2b26', '#e9dcc6', -8.52, -14, Math.PI / 2],
+  ]
+  for (const [title, sub, bg, fg, x, z, ry] of posters) {
+    const board = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.25, 1.85),
+      new THREE.MeshStandardMaterial({ map: posterTexture(title, sub, bg, fg), roughness: 0.85 }),
+    )
+    board.position.set(x, 1.7, z)
+    board.rotation.y = ry
+    group.add(board)
+  }
+
+  // Window display: frame, coloured garment blocks and a glass sheen.
+  group.add(box(0.18, 2.1, 3.4, mat(0x3d2c22, 0.7), -8.55, 1.35, -22))
+  const displayCols = [0x8d3f3a, 0xd8b98a, 0x33524f]
+  displayCols.forEach((color, i) => {
+    group.add(box(0.1, 1.5, 0.62, mat(color, 0.85), -8.42, 1.3, -23 + i * 1.0))
+  })
+  const glass = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 1.9),
+    new THREE.MeshStandardMaterial({ color: 0xbfd4e2, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.28 }),
+  )
+  glass.position.set(-8.38, 1.35, -22)
+  glass.rotation.y = Math.PI / 2
+  group.add(glass)
+
+  // Rain puddles: glossy flattened discs on the road (opacity driven by weather).
+  const puddleMaterial = new THREE.MeshStandardMaterial({
+    color: 0x39465c, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0,
+  })
+  for (const [x, z, sx, sz] of [[-1.6, -6, 2.4, 1.2], [1.8, -14, 3.0, 1.5], [-1.2, -20, 2.2, 1.1], [2.2, -3, 1.8, 0.9]] as const) {
+    const puddle = new THREE.Mesh(UNIT_CYLINDER, puddleMaterial)
+    puddle.scale.set(sx, 0.015, sz)
+    puddle.position.set(x, 0.025, z)
+    puddle.receiveShadow = true
+    group.add(puddle)
+  }
+
+  scene.add(group)
+  return { puddleMaterial }
+}

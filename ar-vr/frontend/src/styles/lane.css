@@ -27,3 +27,30 @@
   accent-color: var(--ory-gold);
   cursor: pointer;
 }
+
+/* Settings rows: quality select + Luna voice sliders (Pack 2) */
+.ory-settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.45rem 0;
+  font-size: 0.9rem;
+  color: var(--ory-text);
+}
+
+.ory-settings-row select {
+  max-width: 55%;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line);
+  background: var(--ory-elevated);
+  color: var(--ory-text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.ory-settings-row input[type="range"] {
+  width: 45%;
+  accent-color: var(--ory-luna);
+}

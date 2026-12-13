@@ -13,6 +13,8 @@ import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
+import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
+import { RenderPipeline } from './rendererPipeline'
 
 export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | null
 
@@ -48,6 +50,10 @@ interface Props {
   seatToggle?: number
   /** Increment to enter/exit the Lane car (HUD pill / touch E). */
   carToggle?: number
+  /** Resolved graphics tier (Pack 2, F2.5); defaults to auto→medium. */
+  quality?: ResolvedQuality
+  /** Fired when the perf governor steps the effective tier down. */
+  onQualityEffective?: (tier: EffectiveTier) => void
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -60,7 +66,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0 }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
@@ -72,6 +78,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onTalkNpcRef = useRef(onTalkNpc)
   const onSeatPromptRef = useRef(onSeatPrompt)
   const onBumpRef = useRef(onBump)
+  const qualityRef = useRef<ResolvedQuality>(quality ?? resolveQuality('auto', 1, false))
+  const onQualityEffectiveRef = useRef(onQualityEffective)
   const seatActionRef = useRef<(() => void) | null>(null)
   const seatToggleSeenRef = useRef(seatToggle)
   const carActionRef = useRef<(() => void) | null>(null)
@@ -90,6 +98,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onTalkNpcRef.current = onTalkNpc
   onSeatPromptRef.current = onSeatPrompt
   onBumpRef.current = onBump
+  qualityRef.current = quality ?? qualityRef.current
+  onQualityEffectiveRef.current = onQualityEffective
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -122,6 +132,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     renderer.toneMapping = THREE.ACESFilmicToneMapping
     renderer.toneMappingExposure = 1.5
     host.appendChild(renderer.domElement)
+    // Pack 2 graphics tiers: composer behind direct-render fallback.
+    const pipeline = new RenderPipeline(renderer, scene, camera, tier => onQualityEffectiveRef.current?.(tier))
+    pipeline.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
+    pipeline.applyTier(qualityRef.current)
 
     const player = createPlayer(layout.spawn)
     ;(globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer = player
@@ -339,16 +353,14 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     renderer.domElement.addEventListener('pointercancel', up)
 
     const resize = () => {
-      const width = Math.max(1, host.clientWidth)
-      const height = Math.max(1, host.clientHeight)
-      renderer.setSize(width, height, false)
-      camera.aspect = width / height
-      camera.updateProjectionMatrix()
+      pipeline.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
     }
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(host)
 
+    const DRY_ROAD = new THREE.Color(0x323947)
+    const WET_ROAD = new THREE.Color(0x222938)
     const animate = (now: number) => {
       frame = requestAnimationFrame(animate)
       const dt = Math.min(0.05, (now - last) / 1000)
@@ -433,6 +445,21 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(scene.background)
       }
       layout.litWindowMaterial.emissiveIntensity = 0.12 + (1 - daylightFor(clock.timeOfDay)) * 1.35
+      // Pack 2 lighting (F2.4): exposure follows daylight (mornings stop
+      // reading dark), rain wets the road, raises puddles and tightens fog.
+      const daylight = daylightFor(clock.timeOfDay)
+      const isRain = clock.weather === 'rain'
+      const exposureTarget = exposureForDaylight(daylight, isRain)
+      renderer.toneMappingExposure += (exposureTarget - renderer.toneMappingExposure) * Math.min(1, dt * 2)
+      const wetK = Math.min(1, dt * 1.5)
+      layout.roadMaterial.roughness += ((isRain ? 0.35 : 0.95) - layout.roadMaterial.roughness) * wetK
+      layout.roadMaterial.metalness += ((isRain ? 0.12 : 0) - layout.roadMaterial.metalness) * wetK
+      layout.roadMaterial.color.lerp(isRain ? WET_ROAD : DRY_ROAD, wetK)
+      layout.puddleMaterial.opacity += ((isRain ? 0.85 : 0) - layout.puddleMaterial.opacity) * wetK
+      if (scene.fog instanceof THREE.Fog) {
+        scene.fog.near += ((isRain ? 20 : 36) - scene.fog.near) * wetK
+        scene.fog.far += ((isRain ? 62 : 95) - scene.fog.far) * wetK
+      }
       if (driving) {
         car.group.position.copy(player.position)
         car.group.rotation.y = player.yaw
@@ -508,7 +535,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         fpsFrames = 0
         fpsStart = now
       }
-      renderer.render(scene, camera)
+      pipeline.applyTier(qualityRef.current)
+      pipeline.render(dt)
     }
     frame = requestAnimationFrame(animate)
 
@@ -522,7 +550,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       renderer.domElement.removeEventListener('pointerup', up)
       renderer.domElement.removeEventListener('pointercancel', up)
       renderer.domElement.remove()
-      renderer.dispose()
+      pipeline.dispose()
       npcLayer.dispose()
       environment.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer

@@ -101,6 +101,22 @@ describe('createAvatar', () => {
     expect(minScale).toBeLessThan(0.5)
   })
 
+  it('smiles when happy and settles back to neutral', () => {
+    const avatar = createAvatar(props, outfit)
+    const mouth = avatar.mesh.getObjectByName('avatar-mouth') as THREE.Mesh
+    expect(mouth).toBeInstanceOf(THREE.Mesh)
+    const neutralWidth = mouth.scale.x
+    for (let frame = 0; frame < 30; frame += 1) {
+      avatar.animate(0.05, { moving: false, speed: 0, onGround: true, expression: 'happy' })
+    }
+    expect(mouth.scale.x).toBeGreaterThan(neutralWidth + 0.2)
+    expect(mouth.scale.y).toBeGreaterThan(1)
+    for (let frame = 0; frame < 40; frame += 1) {
+      avatar.animate(0.05, { moving: false, speed: 0, onGround: true })
+    }
+    expect(mouth.scale.x).toBeLessThan(neutralWidth + 0.15)
+  })
+
   it('feeds live avatar motion into the torso cloth solver', () => {
     const moving = createAvatar(props, outfit)
     const still = createAvatar(props, outfit)

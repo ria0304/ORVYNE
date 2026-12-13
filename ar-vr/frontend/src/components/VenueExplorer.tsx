@@ -832,6 +832,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           npc.avatar.mesh.position.z += (dz / distance) * step
           npc.avatar.mesh.rotation.y = Math.atan2(dx, dz)
           resolveCollisions(npc.avatar.mesh.position, venue.colliders, PLAYER_RADIUS)
+          if (npc.waveArm) npc.waveArm.rotation.z = 0
           npc.avatar.animate(dt, { moving: true, speed: 1 })
         }
       }

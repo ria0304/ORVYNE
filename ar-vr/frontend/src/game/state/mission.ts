@@ -1,4 +1,5 @@
 import type { Look, Mission } from './types'
+import type { AvatarOutfitItem } from '../../lib/avatarOutfit'
 
 export const STARTER_LOOKS: Look[] = [
   {
@@ -52,4 +53,26 @@ export function canSubmit(mission: Mission | null, hasLook: boolean, atStudio: b
 
 export function metersBetween(ax: number, az: number, bx: number, bz: number): number {
   return Math.round(Math.hypot(ax - bx, az - bz))
+}
+
+
+/** Convert the gateway worn-outfit payload into a game Look (null when empty). */
+export function outfitToLook(items: AvatarOutfitItem[]): Look | null {
+  if (!items.length) return null
+  return {
+    id: 'worn',
+    name: 'Saved look',
+    note: 'The look your avatar is wearing.',
+    items: items.flatMap(item => {
+      const slot = item.slot
+      if (!slot) return []
+      return [{
+        slot,
+        category: item.category || slot,
+        item_id: item.item_id,
+        name: item.name || slot,
+        color: item.color || '#C68B59',
+      }]
+    }),
+  }
 }

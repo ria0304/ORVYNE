@@ -521,7 +521,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         })
       }
       luna.animate(dt, player.position, elapsed, player.yaw, clock.hour)
-      updateCamera()
+      if (modeRef.current === 'play') updateCamera()
+      else updateCinematicCamera(dt)
       positionClock += dt
       if (positionClock > 0.12) {
         positionClock = 0

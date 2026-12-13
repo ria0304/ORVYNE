@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
 import { playChime } from '../lib/audio'
-import type { AvatarOutfitItem } from '../lib/avatarOutfit'
 import type { AvatarProps } from './avatar/types'
 import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
 import { Hud } from './ui/Hud'
 import { Drawers } from './ui/Drawers'
-import { TitleScreen, AvatarScreen } from './screens/Screens'
-import { Gate } from './screens/AuthScreens'
+import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './screens/Screens'
+import { Gate, LoadingPanel } from './screens/AuthScreens'
+import { clampPreviewScale } from './world/characterLife'
 import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar, saveOutfit, submitLook,
 } from './net/gameApi'
-import { objectiveFor, metersBetween, STARTER_LOOKS } from './state/mission'
+import { objectiveFor, metersBetween, outfitToLook, STARTER_LOOKS } from './state/mission'
 import type { DrawerId, GameState, Look, LookItem, RewardResult, Screen } from './state/types'
 import {
   loadQualityTier, resolveQuality, saveQualityTier,
@@ -23,29 +23,8 @@ import {
   type LunaVoiceSettings,
 } from './luna/lunaVoice'
 
-const STUDIO = { x: 0, z: -22 }
-const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
 const DEFAULT_AVATAR: AvatarProps = { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe }
 
-function outfitToLook(items: AvatarOutfitItem[]): Look | null {
-  if (!items.length) return null
-  return {
-    id: 'worn',
-    name: 'Saved look',
-    note: 'The look your avatar is wearing.',
-    items: items.flatMap(item => {
-      const slot = item.slot
-      if (!slot) return []
-      return [{
-        slot,
-        category: item.category || slot,
-        item_id: item.item_id,
-        name: item.name || slot,
-        color: item.color || '#C68B59',
-      }]
-    }),
-  }
-}
 
 function GameShell() {
   const { logout } = useAuth()
@@ -55,6 +34,23 @@ function GameShell() {
   const [avatar, setAvatar] = useState<AvatarProps>(DEFAULT_AVATAR)
   const [avatarName, setAvatarName] = useState('')
   const [savedAvatar, setSavedAvatar] = useState(false)
+  const [hydrating, setHydrating] = useState(true)
+  // Pack 2 preview-only height/build (device-local; sliders in the creator).
+  const [previewScale, setPreviewScale] = useState(() => {
+    try {
+      const raw = globalThis.localStorage?.getItem('ory-avatar-scale')
+      const parsed = raw ? JSON.parse(raw) : null
+      return clampPreviewScale(parsed?.height, parsed?.build)
+    } catch {
+      return { height: 1, build: 1 }
+    }
+  })
+  const choosePreviewScale = (height: number, build: number) => {
+    const next = clampPreviewScale(height, build)
+    setPreviewScale(next)
+    try { globalThis.localStorage?.setItem('ory-avatar-scale', JSON.stringify(next)) } catch { /* session-only */ }
+  }
+  const [starterPreview, setStarterPreview] = useState<Look | null>(null)
   const [look, setLook] = useState<Look | null>(null)
   const [draftLook, setDraftLook] = useState<Look | null>(null)
   const [busy, setBusy] = useState(false)
@@ -151,6 +147,8 @@ function GameShell() {
         setLuna('Welcome home. The mirror is on your left; we have a neighbour to impress.')
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not load your ORVYNE state.')
+      } finally {
+        setHydrating(false)
       }
     }
     void hydrate()
@@ -359,18 +357,20 @@ function GameShell() {
     secondary: avatar.secondary,
     modelSpec: avatar.modelSpec,
     fullBodyImage: avatar.fullBodyImage,
-  }), [avatar])
+    heightScale: previewScale.height,
+    buildScale: previewScale.build,
+  }), [avatar, previewScale])
 
   const drawerActive = drawer !== null
   const paused = screen !== 'play' || drawerActive
 
   return (
     <div className="ory-game">
-      {screen === 'play' && (
-        <>
-          <WorldCanvas
+      {/* Pack 2: one renderer for every screen — the world never unmounts. */}
+      <WorldCanvas
             avatar={avatarHex}
-            look={previewLook ?? look}
+            look={screen === 'avatar' ? (starterPreview ?? look) : (previewLook ?? look)}
+            mode={screen}
             paused={paused}
             onNear={setNear}
             onInteract={interact}
@@ -383,7 +383,9 @@ function GameShell() {
             seatToggle={seatToggle}
             quality={resolvedQuality}
             onQualityEffective={onQualityEffective}
-          />
+      />
+      {screen === 'play' && (
+        <>
           <SideBar state={state} active={drawer} onOpen={sidebarOpen} />
           <Hud
             objective={objective}
@@ -404,6 +406,8 @@ function GameShell() {
         </>
       )}
 
+      {hydrating && <LoadingPanel />}
+
       {screen === 'title' && (
         <TitleScreen
           savedName={savedAvatar ? avatarName : ''}
@@ -418,38 +422,23 @@ function GameShell() {
           initialType={avatar.type}
           initialPrimary={hex(avatar.primary)}
           initialSecondary={hex(avatar.secondary)}
+          initialHeight={previewScale.height}
+          initialBuild={previewScale.build}
+          onScaleChange={choosePreviewScale}
+          onPreviewLook={setStarterPreview}
+          onPreviewAvatar={patch => setAvatar(prev => ({ ...prev, ...patch }))}
           onSave={onSaveAvatar}
           onBack={() => setScreen('title')}
         />
       )}
-      {screen === 'arrive' && (
-        <div className="ory-arrival">
-          <div className="ory-arrival-card">
-            <p className="ory-eyebrow">Home · ORVYNE Lane</p>
-            <h2>You made it.</h2>
-            <p>Your suitcase is by the door. Luna settles onto your shoulder and the mirror catches the morning light.</p>
-            <div className="ory-luna-card"><span aria-hidden>❋</span><p>Welcome home. Pick a look at the mirror — Ines at Studio 12 asked for warm neutrals, smart casual.</p></div>
-            <button type="button" className="ory-btn ory-btn--primary" onClick={enterPlay}>Step inside</button>
-          </div>
-        </div>
-      )}
+      {screen === 'arrive' && <ArrivalScreen onEnter={enterPlay} />}
 
       {screen === 'play' && briefing && mission && !completed && (
-        <div className="ory-briefing" role="dialog" aria-label="New mission">
-          <div className="ory-briefing-card">
-            <p className="ory-eyebrow">New mission · {mission.giver}</p>
-            <h2>{mission.title}</h2>
-            <p>{mission.description}</p>
-            <div className="ory-code">Dress code · {mission.dress_code}</div>
-            <div className="ory-briefing-rewards">
-              <span>★ Stars</span><span>⛁ Coins</span><span>✧ Style XP</span><span>▤ Amber floor lamp</span>
-            </div>
-            <div className="ory-row">
-              <button type="button" className="ory-btn ory-btn--primary" onClick={() => { setBriefing(false); open('missions') }}>Open mission</button>
-              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setBriefing(false)}>Explore first</button>
-            </div>
-          </div>
-        </div>
+        <MissionBriefing
+          mission={mission}
+          onOpenMission={() => { setBriefing(false); open('missions') }}
+          onExplore={() => setBriefing(false)}
+        />
       )}
 
       <Drawers

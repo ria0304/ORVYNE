@@ -1,6 +1,34 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useAuth } from '../../lib/auth'
 import { ApiError } from '../../lib/api'
+
+const STYLE_TIPS = [
+  'Warm neutrals read smart-casual at Studio 12.',
+  'Rainy days reward layers — neighbours notice practical shoes.',
+  'Re-wearing a favourite in a new combination earns originality.',
+  'The Lane crowns at dusk: lamps, windows and the café sign all wake.',
+  'Luna remembers what Ines said about your last look.',
+]
+
+/**
+ * Elegant loading overlay (Pack 2, F2.6): honest staged steps — the tips
+ * rotate while real gateway hydration runs; no fake progress percentage.
+ */
+export function LoadingPanel() {
+  const [tipIndex, setTipIndex] = useState(0)
+  useEffect(() => {
+    const id = globalThis.setInterval(() => setTipIndex(i => (i + 1) % STYLE_TIPS.length), 2600)
+    return () => globalThis.clearInterval(id)
+  }, [])
+  return (
+    <div className="ory-loading" role="status" aria-label="Loading ORVYNE">
+      <p className="ory-eyebrow">Entering ORVYNE Lane</p>
+      <div className="ory-loading-bar" aria-hidden><span /></div>
+      <p className="ory-loading-step">Account · avatar · outfit · the Lane…</p>
+      <p className="ory-loading-tip">Style tip — {STYLE_TIPS[tipIndex]}</p>
+    </div>
+  )
+}
 
 /**
  * Sign-in gate (extracted from OrvyneGame.tsx in Pack 2 to keep the shell
@@ -51,7 +79,7 @@ export function LoginPanel() {
 
 export function Gate({ children }: { children: ReactNode }) {
   const { user, checking, restoreError, retryRestore, logout } = useAuth()
-  if (checking) return <main className="ory-boot"><p className="ory-eyebrow">Entering ORVYNE…</p></main>
+  if (checking) return <main className="ory-boot"><LoadingPanel /></main>
   if (restoreError) {
     return (
       <main className="ory-boot">

@@ -4,6 +4,8 @@ import type { EffectiveTier, QualityTier } from '../world/quality'
 import {
   listLunaVoices, lunaVoiceSupported, sanitiseLunaVoice, type LunaVoiceSettings,
 } from '../luna/lunaVoice'
+import { STARTER_LOOKS } from '../state/mission'
+import type { Look, Mission } from '../state/types'
 
 export function TitleScreen({
   savedName, onNew, onContinue, onSettings,
@@ -50,6 +52,7 @@ const hex = (value: string) => Number.parseInt(value.replace('#', ''), 16) || 0
 
 export function AvatarScreen({
   initialName, initialType, initialPrimary, initialSecondary, onSave, onBack,
+  initialHeight = 1, initialBuild = 1, onScaleChange, onPreviewLook, onPreviewAvatar,
 }: {
   initialName: string
   initialType: AvatarType
@@ -57,6 +60,11 @@ export function AvatarScreen({
   initialSecondary: string
   onSave: (input: { name: string; type: AvatarType; primary: string; secondary: string }) => Promise<void>
   onBack: () => void
+  initialHeight?: number
+  initialBuild?: number
+  onScaleChange?: (height: number, build: number) => void
+  onPreviewLook?: (look: Look | null) => void
+  onPreviewAvatar?: (patch: { type: AvatarType; primary: number; secondary: number }) => void
 }) {
   const [name, setName] = useState(initialName || 'Mira')
   const [type, setType] = useState<AvatarType>(initialType)
@@ -64,6 +72,15 @@ export function AvatarScreen({
   const [secondary, setSecondary] = useState(initialSecondary)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [heightScale, setHeightScale] = useState(initialHeight)
+  const [buildScale, setBuildScale] = useState(initialBuild)
+  const [starterId, setStarterId] = useState<string | null>(null)
+  // Live 3D preview: every picker change also updates the world avatar.
+  const preview = (patch: { type: AvatarType; primary: number; secondary: number }) =>
+    onPreviewAvatar?.(patch)
+  const pickType = (next: AvatarType) => { setType(next); preview({ type: next, primary: hex(primary), secondary: hex(secondary) }) }
+  const pickPrimary = (next: string) => { setPrimary(next); preview({ type, primary: hex(next), secondary: hex(secondary) }) }
+  const pickSecondary = (next: string) => { setSecondary(next); preview({ type, primary: hex(primary), secondary: hex(next) }) }
 
   const submit = async () => {
     if (!name.trim()) return setError('Give your avatar a name.')
@@ -80,11 +97,8 @@ export function AvatarScreen({
 
   return (
     <section className="ory-avatar-create">
-      <div className="ory-avatar-preview" style={{ background: `radial-gradient(circle at 50% 35%, ${primary}, ${secondary})` }}>
-        <div className="ory-avatar-silhouette" style={{ background: secondary }}>
-          <span style={{ background: primary }} />
-        </div>
-        <small>Your one persistent avatar</small>
+      <div className="ory-avatar-preview">
+        <small>Your one persistent avatar — live in the Lane, turning as you style it</small>
       </div>
       <div className="ory-avatar-form">
         <p className="ory-eyebrow">Create your ORVYNE self</p>
@@ -97,7 +111,7 @@ export function AvatarScreen({
           <legend>Form</legend>
           <div className="ory-chip-row">
             {TYPES.map(item => (
-              <button key={item.id} type="button" className={type === item.id ? 'active' : ''} onClick={() => setType(item.id)}>
+              <button key={item.id} type="button" className={type === item.id ? 'active' : ''} onClick={() => pickType(item.id)}>
                 <span aria-hidden>{item.icon}</span>{item.label}
               </button>
             ))}
@@ -107,7 +121,7 @@ export function AvatarScreen({
           <legend>Skin</legend>
           <div className="ory-swatch-row">
             {SKINS.map(color => (
-              <button key={color} type="button" style={{ background: color }} className={primary === color ? 'active' : ''} onClick={() => setPrimary(color)} aria-label={`Skin ${color}`} />
+              <button key={color} type="button" style={{ background: color }} className={primary === color ? 'active' : ''} onClick={() => pickPrimary(color)} aria-label={`Skin ${color}`} />
             ))}
           </div>
         </fieldset>
@@ -115,7 +129,31 @@ export function AvatarScreen({
           <legend>Accent</legend>
           <div className="ory-swatch-row">
             {ACCENTS.map(color => (
-              <button key={color} type="button" style={{ background: color }} className={secondary === color ? 'active' : ''} onClick={() => setSecondary(color)} aria-label={`Accent ${color}`} />
+              <button key={color} type="button" style={{ background: color }} className={secondary === color ? 'active' : ''} onClick={() => pickSecondary(color)} aria-label={`Accent ${color}`} />
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Height · {heightScale.toFixed(2)}</legend>
+          <input type="range" min={0.9} max={1.1} step={0.01} value={heightScale}
+            aria-label="Height preview"
+            onChange={event => { const v = Number(event.target.value); setHeightScale(v); onScaleChange?.(v, buildScale) }} />
+        </fieldset>
+        <fieldset>
+          <legend>Build · {buildScale.toFixed(2)}</legend>
+          <input type="range" min={0.85} max={1.25} step={0.01} value={buildScale}
+            aria-label="Build preview"
+            onChange={event => { const v = Number(event.target.value); setBuildScale(v); onScaleChange?.(heightScale, v) }} />
+          <p className="ory-note">Height/build preview is kept on this device with your saved look.</p>
+        </fieldset>
+        <fieldset>
+          <legend>Starter look</legend>
+          <div className="ory-chip-row">
+            <button type="button" className={starterId === null ? 'active' : ''}
+              onClick={() => { setStarterId(null); onPreviewLook?.(null) }}>Everyday</button>
+            {STARTER_LOOKS.map(item => (
+              <button key={item.id} type="button" className={starterId === item.id ? 'active' : ''}
+                onClick={() => { setStarterId(item.id); onPreviewLook?.(item) }}>{item.name}</button>
             ))}
           </div>
         </fieldset>
@@ -260,6 +298,47 @@ export function SettingsPanel({
       <p>Reduced motion is respected through the system setting. No flashing, energy timers, loot boxes or real-money purchases.</p>
       <h3>Privacy</h3>
       <p>Uploaded clothes and photos are never sold, lent or published without explicit opt-in. This slice uses only local procedural assets.</p>
+    </div>
+  )
+}
+
+
+/** Arrival card over the living doorway scene (Pack 2, F2.6). */
+export function ArrivalScreen({ onEnter }: { onEnter: () => void }) {
+  return (
+    <div className="ory-arrival">
+      <div className="ory-arrival-card">
+        <p className="ory-eyebrow">Home · ORVYNE Lane</p>
+        <h2>You made it.</h2>
+        <p>Your suitcase is by the door. Luna settles onto your shoulder and the mirror catches the morning light.</p>
+        <div className="ory-luna-card"><span aria-hidden>❋</span><p>Welcome home. Pick a look at the mirror — Ines at Studio 12 asked for warm neutrals, smart casual.</p></div>
+        <button type="button" className="ory-btn ory-btn--primary" onClick={onEnter}>Step inside</button>
+      </div>
+    </div>
+  )
+}
+
+/** First-mission briefing card over the live Lane (Pack 2, F2.6). */
+export function MissionBriefing({ mission, onOpenMission, onExplore }: {
+  mission: Mission
+  onOpenMission: () => void
+  onExplore: () => void
+}) {
+  return (
+    <div className="ory-briefing" role="dialog" aria-label="New mission">
+      <div className="ory-briefing-card">
+        <p className="ory-eyebrow">New mission · {mission.giver}</p>
+        <h2>{mission.title}</h2>
+        <p>{mission.description}</p>
+        <div className="ory-code">Dress code · {mission.dress_code}</div>
+        <div className="ory-briefing-rewards">
+          <span>★ Stars</span><span>⛁ Coins</span><span>✧ Style XP</span><span>▤ Amber floor lamp</span>
+        </div>
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--primary" onClick={onOpenMission}>Open mission</button>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={onExplore}>Explore first</button>
+        </div>
+      </div>
     </div>
   )
 }

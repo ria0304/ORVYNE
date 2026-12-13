@@ -3399,6 +3399,15 @@ async def jewellery_advisor(req: dict, auth_user_id: str = Depends(get_current_u
 # ── Luna — AI fashion stylist chatbot ──────────────────────────────────────────
 
 
+def _saved_look_summaries_for_luna(db: Any, user_id: str) -> list[Dict[str, Any]]:
+    """Gateway saved-look summaries for the live Luna payload; never fatal."""
+    try:
+        from .luna_context import saved_look_summaries
+        return saved_look_summaries(db, user_id, 8)
+    except Exception:
+        return []
+
+
 def _luna_world_context(user_id: str) -> Dict[str, Any]:
     """Legacy world context snapshot (WYA-facing shape).
 
@@ -3435,8 +3444,15 @@ def _luna_world_context(user_id: str) -> Dict[str, Any]:
             "season": getattr(world, "season", None),
             "inventory": inventory_items,
             "equipped": [
-                {"slot": row.slot, "name": row.name, "category": row.category}
+                {"slot": row.slot, "name": row.name, "category": row.category, "color": row.color}
                 for row in equipped
+            ],
+            "saved_looks": [
+                {
+                    "name": look["name"],
+                    "items": [item.get("name") for item in look["items"] if item.get("name")][:6],
+                }
+                for look in _saved_look_summaries_for_luna(db, user_id)
             ],
             "crafting": [
                 {"recipe": row.recipe_id, "status": row.status, "output": row.output_item_id}

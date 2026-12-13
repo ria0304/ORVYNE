@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/luna", tags=["Luna AI Orchestrator"])
 
 _ALLOWED_CONTEXT_KEYS = {
     "room", "zone", "weather", "time_of_day", "season",
-    "inventory", "equipped", "crafting", "recent_activity",
+    "inventory", "equipped", "crafting", "recent_activity", "saved_looks",
 }
 
 

@@ -61,13 +61,13 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const player = createPlayer(layout.spawn)
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
     avatarRef.current = avatarPresence
-    inputRef.current = input
     scene.add(avatarPresence.mesh)
     const luna = buildLuna()
     luna.group.position.set(1.2, 1.4, 8)
     scene.add(luna.group)
 
     const input = emptyInput()
+    inputRef.current = input
     const pressed = new Set<string>()
     let dragging = false
     let lastX = 0

@@ -7,11 +7,11 @@ import { WorldCanvas, type NearTarget } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
 import { Hud } from './ui/Hud'
 import { Drawers } from './ui/Drawers'
-import { TitleScreen, AvatarScreen, SettingsPanel } from './screens/Screens'
+import { TitleScreen, AvatarScreen } from './screens/Screens'
 import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar, saveOutfit, submitLook,
 } from './net/gameApi'
-import { objectiveFor, lookById, metersBetween, STARTER_LOOKS } from './state/mission'
+import { objectiveFor, metersBetween, STARTER_LOOKS } from './state/mission'
 import type { DrawerId, GameState, Look, RewardResult, Screen } from './state/types'
 
 const STUDIO = { x: 0, z: -22 }
@@ -317,16 +317,6 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         </div>
       )}
 
-      {screen === 'title' && drawer === 'settings' && (
-        <div className="ory-modal" role="dialog" aria-label="Settings">
-          <div className="ory-modal-card">
-            <header><h2>Settings</h2><button type="button" onClick={() => setDrawer(null)} aria-label="Close">×</button></header>
-            <SettingsPanel />
-            <button type="button" className="ory-btn ory-btn--ghost" onClick={onLogout}>Sign out</button>
-          </div>
-        </div>
-      )}
-
       <Drawers
         drawer={drawer}
         state={state}
@@ -347,13 +337,8 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
       {busy && screen === 'play' && !drawerActive && (
         <div className="ory-toast" role="status">Talking to the gateway…</div>
       )}
-      {lookByTitle(state) }
     </div>
   )
-}
-
-function lookByTitle(_state: GameState | null) {
-  return null
 }
 
 export default function OrvyneGame() {

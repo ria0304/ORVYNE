@@ -1078,9 +1078,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
   // Luna in this venue: local actions run against this room's world;
   // everything else goes through the shared Luna chat with the venue zone.
-  const submitLuna = async (event: { preventDefault(): void }) => {
-    event.preventDefault()
-    const text = lunaText.trim()
+  const runLuna = async (rawText: string) => {
+    const text = rawText.trim()
     if (!text || lunaBusy) return
     setLunaText('')
     const intent = parseLunaCommand(text)
@@ -1118,6 +1117,11 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     } finally {
       setLunaBusy(false)
     }
+  }
+
+  const submitLuna = (event: { preventDefault(): void }) => {
+    event.preventDefault()
+    void runLuna(lunaText)
   }
 
   const hold = (key: 'forward' | 'backward' | 'left' | 'right') => ({
@@ -1310,6 +1314,13 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           style={{ flex: '1 1 220px', minWidth: 160, padding: '0.4rem 0.55rem', borderRadius: 6, border: '1px solid var(--ory-line-strong)', background: 'var(--ory-panel)', color: 'var(--ory-text)' }}
         />
         <button type="submit" className="ory-btn ory-btn--ghost" disabled={lunaBusy || !lunaText.trim()}>{lunaBusy ? '…' : 'Ask'}</button>
+        <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flexBasis: '100%' }} aria-label="Quick Luna actions">
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={lunaBusy} onClick={() => void runLuna('interact')}>Interact</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={lunaBusy} onClick={() => void runLuna('stay')}>Stay here</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={lunaBusy} onClick={() => void runLuna('follow me')}>Follow me</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={lunaBusy} onClick={() => void runLuna('come closer')}>Come closer</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={lunaBusy} onClick={() => void runLuna('What is there to do here?')}>What's here?</button>
+        </span>
         {lunaReply && <span role="status" aria-label="Luna reply" style={{ flexBasis: '100%', fontSize: '0.85rem', color: 'var(--ory-text)' }}>{lunaReply}</span>}
       </form>
       <div className="ory-venue-controls" aria-label="Touch controls">

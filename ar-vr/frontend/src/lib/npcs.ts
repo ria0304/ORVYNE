@@ -676,6 +676,7 @@ export function createNpcLayer(
     update(dt, elapsed, dynamicColliders = [], focus = null, talkingNpcId = null) {
       const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.1, dt)) : 0
       const frameColliders = dynamicColliders.length ? [...(activeContext.colliders ?? []), ...dynamicColliders] : (activeContext.colliders ?? [])
+      const talkingEntry = talkingNpcId ? entries.get(talkingNpcId) : undefined
       for (const entry of entries.values()) {
         if (focus) {
           const d = Math.hypot(entry.mesh.position.x - focus.x, entry.mesh.position.z - focus.z)
@@ -709,6 +710,19 @@ export function createNpcLayer(
           entry.head.rotation.y = Math.sin(elapsed * 2.2 + entry.phase) * 0.18
           entry.head.position.y = 1.46 + Math.sin(elapsed * 3 + entry.phase) * 0.01
           continue
+        }
+        // Neighbours notice a nearby conversation: turn the head toward the
+        // speaker (clamped — heads do not spin) without stopping their feet.
+        if (talkingEntry && talkingEntry !== entry) {
+          const tx = talkingEntry.mesh.position.x - entry.mesh.position.x
+          const tz = talkingEntry.mesh.position.z - entry.mesh.position.z
+          if (Math.hypot(tx, tz) < 5) {
+            const worldYaw = Math.atan2(tx, tz)
+            let localYaw = worldYaw - entry.mesh.rotation.y
+            while (localYaw > Math.PI) localYaw -= Math.PI * 2
+            while (localYaw < -Math.PI) localYaw += Math.PI * 2
+            entry.head.rotation.y = Math.max(-0.6, Math.min(0.6, localYaw))
+          }
         }
         if (distance > 0.12) {
           // Inhabitants walk at a believable human pace; the dt clamp keeps

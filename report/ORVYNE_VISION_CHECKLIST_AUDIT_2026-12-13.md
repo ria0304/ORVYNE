@@ -179,3 +179,10 @@ WYA 76%, VELARIS 52%, Galleria 70%, Multiplayer/social 78%, Albums/memories 68%,
 - Frontend: **687 passed**, build passed, `tsc` clean.
 
 Revised: Lane 71%, Luna 77%, Multiplayer 80%, Performance 68%. **Overall ≈73%.** Still blocked: photoreal/clf checkpoints, live-provider verification, hardware/second-machine checks.
+
+## Addendum 3 — Luna door traversal + long-session proof
+
+- Fresh venue entries place Luna just inside the entrance gap; she follows in through the doorway with venue colliders instead of appearing beside the player mid-room. Walk-out exits wait (bounded 6 s, anti-soft-lock) until a following Luna reaches the doorway, with an honest notice.
+- Posted street NPCs already route to their destination via the district navigation graph (`planDoorwayPath` district branch) using the durable `destination_id`; no change needed — verified by source trace.
+- Browser: `world-long-session` **STABLE** (46 samples/23 s, fps drift +17.1%, draws −6.3%, heap slope 0.00 MB/min, no leak suspected) and `venue-resource-lifecycle` **passed** (8 enter/leave cycles, heap flat at 36 MB, growth 0 MB).
+- Revised: Lane 72%, Luna 79%, Performance 72%. **Overall ≈73%** (72.9 weighted). Remaining PARTIAL: threshold hand-off mechanics, street-NPC/Luna physical crossing between separate street/venue sims (Luna now traverses indoors; street-side crossing still represented), chunk unloading beyond group hide.

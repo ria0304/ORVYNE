@@ -95,3 +95,12 @@ Continuous-world area **86% → 87%**, overall **≈81%**.
 - Venue Luna gained wardrobe/help/status parity.
 - Browser: `world-hosted-resume`, `venue-presence` (two visitors, avatars/Luna/pets), `world-services` — **3 passed**. Criteria 11/12 evidence upgraded accordingly; doorway hand-off and agent door-traversal remain PARTIAL.
 - Continuous-world estimate: **87% → 88%**; overall **≈81% → 82%** on the mission-report scale (audit-scale ≈73% weighted — see checklist audit).
+
+---
+
+## Addendum 3 — Luna door traversal + endurance proof
+
+- Luna now enters through the doorway behind the player on fresh entries and, when following, walk-out exits wait (bounded) until she reaches the threshold — she traverses, rather than teleporting/yanking.
+- Street NPCs posted to a destination already route there over the district graph (`planDoorwayPath`); verified by trace, no change required.
+- Browser endurance: long-session city walk **STABLE** (heap slope 0.00 MB/min, 46 samples); 8× venue enter/leave heap flat (36 MB, growth 0). Criteria 11 (streaming/unloading) and 10 (restoration) evidence strengthened; single-controller threshold and cross-sim agent crossing remain PARTIAL.
+- Continuous-world estimate: **88% → 89%**.

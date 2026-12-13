@@ -70,7 +70,7 @@ export class LaneNpcLayer {
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     for (const walker of this.walkers) {
       const place = placeAt(walker.npc, hour)
@@ -111,6 +111,7 @@ export class LaneNpcLayer {
         lookYaw,
         lookPitch,
         emote: waving ? 'wave' : 'none',
+        wind,
       })
     }
   }

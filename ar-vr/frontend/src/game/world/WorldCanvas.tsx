@@ -2,7 +2,8 @@ import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
 import { applyLook, createPlayer, createVehicleState, emptyInput, stepPlayer, stepVehicle, type InputState, type VehicleState } from '../../lib/player'
 import { createCarModel, type CarModel } from '../../lib/vehicleModel'
-import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
+import { createAvatar, type AvatarEmote, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
+import { surfaceAt, SURFACE_DUST_COLOR, type FootstepSurface } from './footsteps'
 import { garmentKind } from '../../lib/garment'
 import { createEnvironment } from '../../lib/environment'
 import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../../lib/input'
@@ -13,6 +14,7 @@ import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt, segmentAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
+import { dampFactor, firstPersonPose, followPose, fovForSpeed, photoPose } from './cameraRig'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
 
@@ -61,6 +63,16 @@ interface Props {
    * cameras (the world never unmounts).
    */
   mode?: 'play' | 'title' | 'avatar' | 'arrive' | 'reveal'
+  /** Photo-mode focal length as vertical FOV (Pack 4); default 55. */
+  photoFov?: number
+  /** Increment to toggle photo mode from React UI (HUD exit button). */
+  photoToggle?: number
+  /** Fired when the camera mode changes (follow / first-person / photo). */
+  onCameraMode?: (mode: 'follow' | 'first' | 'photo') => void
+  /** Pack 4 emote request from the radial wheel; nonce increments per trigger. */
+  emoteRequest?: { emote: Exclude<AvatarEmote, 'none'>; nonce: number } | null
+  /** Fired on each footfall with the surface underfoot (audio footsteps). */
+  onFootstep?: (surface: FootstepSurface) => void
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -73,7 +85,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play' }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
@@ -88,6 +100,14 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const qualityRef = useRef<ResolvedQuality>(quality ?? resolveQuality('auto', 1, false))
   const onQualityEffectiveRef = useRef(onQualityEffective)
   const modeRef = useRef(mode)
+  const cameraModeRef = useRef<'follow' | 'first' | 'photo'>('follow')
+  const photoFovRef = useRef(photoFov)
+  const onCameraModeRef = useRef(onCameraMode)
+  const photoActionRef = useRef<(() => void) | null>(null)
+  const photoToggleSeenRef = useRef(photoToggle)
+  const emoteActionRef = useRef<((emote: Exclude<AvatarEmote, 'none'>) => void) | null>(null)
+  const emoteSeenRef = useRef(0)
+  const onFootstepRef = useRef(onFootstep)
   const seatActionRef = useRef<(() => void) | null>(null)
   const seatToggleSeenRef = useRef(seatToggle)
   const carActionRef = useRef<(() => void) | null>(null)
@@ -109,12 +129,27 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   qualityRef.current = quality ?? qualityRef.current
   onQualityEffectiveRef.current = onQualityEffective
   modeRef.current = mode
+  photoFovRef.current = photoFov
+  onCameraModeRef.current = onCameraMode
+  onFootstepRef.current = onFootstep
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
     seatToggleSeenRef.current = seatToggle
     seatActionRef.current?.()
   }, [seatToggle])
+
+  useEffect(() => {
+    if (photoToggleSeenRef.current === photoToggle) return
+    photoToggleSeenRef.current = photoToggle
+    photoActionRef.current?.()
+  }, [photoToggle])
+
+  useEffect(() => {
+    if (!emoteRequest || emoteSeenRef.current === emoteRequest.nonce) return
+    emoteSeenRef.current = emoteRequest.nonce
+    emoteActionRef.current?.(emoteRequest.emote)
+  }, [emoteRequest])
 
   useEffect(() => {
     if (carToggleSeenRef.current === carToggle) return
@@ -155,6 +190,36 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     luna.group.position.set(1.2, 1.4, 8)
     luna.group.scale.setScalar(0.62)
     scene.add(luna.group)
+
+    // Pack 4 footstep dust: a small recycled Points pool at the feet.
+    const DUST_N = 90
+    const dustPos = new Float32Array(DUST_N * 3).fill(-10)
+    const dustVel = new Float32Array(DUST_N * 3)
+    const dustLife = new Float32Array(DUST_N)
+    let dustCursor = 0
+    const dustGeo = new THREE.BufferGeometry()
+    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
+    const dustMat = new THREE.PointsMaterial({
+      color: SURFACE_DUST_COLOR.pavement, size: 0.09, transparent: true, opacity: 0.5,
+      depthWrite: false, sizeAttenuation: true,
+    })
+    const dust = new THREE.Points(dustGeo, dustMat)
+    dust.frustumCulled = false
+    scene.add(dust)
+    const spawnDust = (x: number, z: number, surface: FootstepSurface) => {
+      dustMat.color.setHex(SURFACE_DUST_COLOR[surface])
+      for (let n = 0; n < 2; n++) {
+        const i = dustCursor
+        dustCursor = (dustCursor + 1) % DUST_N
+        dustPos[i * 3] = x + (Math.random() - 0.5) * 0.22
+        dustPos[i * 3 + 1] = 0.06
+        dustPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.22
+        dustVel[i * 3] = (Math.random() - 0.5) * 0.35
+        dustVel[i * 3 + 1] = 0.35 + Math.random() * 0.3
+        dustVel[i * 3 + 2] = (Math.random() - 0.5) * 0.35
+        dustLife[i] = 0.55
+      }
+    }
 
     const input = emptyInput()
     inputRef.current = input
@@ -258,50 +323,63 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         }
     }
 
-    const updateCamera = () => {
-      // Driving uses a longer, higher chase boom; walking keeps the
-      // closer over-shoulder framing.
-      const distance = driving ? 7.6 : 4.35
-      const offset = new THREE.Vector3(0, driving ? 2.9 + player.pitch * 1.6 : 2.15 + player.pitch * 1.4, distance)
-        .applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw)
-      const desired = player.position.clone().add(offset)
-      desired.y = Math.max(1.15, desired.y)
-      const lookAt = player.position.clone().add(new THREE.Vector3(0, driving ? 0.95 : 1.25, 0))
-      lookAt.add(new THREE.Vector3(0, player.pitch * 2, 0))
-      if (sittingSeat) {
-        // Seated: swing to a front-side three-quarter view. The behind-the-
-        // back boom only has the wall it is usually parked against.
-        const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw))
-        const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw))
-        desired.copy(lookAt).addScaledVector(fwd, 3.0).addScaledVector(right, 1.15)
-        desired.y = lookAt.y + 0.55
+    // Pack 4 camera modes: follow (smoothed) / first-person / photo free-cam.
+    let bobPhase = 0
+    let photoYaw = player.yaw
+    let photoPitch = 0.18
+    let photoDist = 5
+    const photoFocus = new THREE.Vector3(player.position.x, 1.3, player.position.z)
+    const smoothedLook = new THREE.Vector3(player.position.x, 1.25, player.position.z)
+    const camTmp = new THREE.Vector3()
+    const setCameraMode = (next: 'follow' | 'first' | 'photo') => {
+      if (cameraModeRef.current === next) return
+      cameraModeRef.current = next
+      if (next === 'photo') {
+        photoFocus.set(player.position.x, 1.3, player.position.z)
+        photoYaw = player.yaw
+        photoPitch = 0.18
       }
-      // Keep the camera out of walls/furniture: clamp the head->camera
-      // segment against the collider segments (2D, XZ). Without this the
-      // 4.35 m boom spends most indoor time inside a partition.
-      let tHit = 1
-      const dx = desired.x - lookAt.x
-      const dz = desired.z - lookAt.z
-      for (const c of layout.colliders) {
-        const ex = c.bx - c.ax
-        const ez = c.bz - c.az
-        const denom = dx * ez - dz * ex
-        if (Math.abs(denom) < 1e-9) continue
-        const wx = c.ax - lookAt.x
-        const wz = c.az - lookAt.z
-        const segT = (wx * ez - wz * ex) / denom
-        const u = (wx * dz - wz * dx) / denom
-        if (segT > 0.02 && segT < 1 && u >= 0 && u <= 1 && segT < tHit) tHit = segT
-      }
-      if (tHit < 1) {
-        const delta = desired.clone().sub(lookAt)
-        desired.copy(lookAt).addScaledVector(delta, Math.max(0.14, tHit * 0.85))
-        desired.y = Math.max(1.15, desired.y)
-      }
-      camera.position.copy(desired)
-      camera.lookAt(lookAt)
+      onCameraModeRef.current?.(next)
     }
-    updateCamera()
+    photoActionRef.current = () =>
+      setCameraMode(cameraModeRef.current === 'photo' ? 'follow' : 'photo')
+
+    const updateCamera = (dt = 0.016, snap = false) => {
+      const cm = cameraModeRef.current
+      const movingNow = !driving && (input.forward || input.backward || input.left || input.right)
+      let pose
+      let fovTarget: number
+      if (cm === 'photo') {
+        pose = photoPose(photoFocus, photoYaw, photoPitch, photoDist)
+        fovTarget = photoFovRef.current
+      } else if (cm === 'first' && !driving) {
+        if (movingNow && player.onGround) bobPhase += dt * (input.sprint ? 2.8 : 1.9)
+        pose = firstPersonPose(
+          { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
+          bobPhase, movingNow,
+        )
+        fovTarget = 68
+      } else {
+        pose = followPose({
+          player: { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
+          driving,
+          sitting: Boolean(sittingSeat),
+          seatYaw: sittingSeat?.yaw ?? player.yaw,
+          colliders: layout.colliders,
+        })
+        fovTarget = fovForSpeed(driving ? Math.abs(vehicle.speed) : movingNow ? (input.sprint ? 7 : 4) : 0, driving)
+      }
+      const posK = snap ? 1 : dampFactor(dt, 14)
+      camera.position.lerp(camTmp.set(pose.position.x, pose.position.y, pose.position.z), posK)
+      smoothedLook.lerp(camTmp.set(pose.look.x, pose.look.y, pose.look.z), snap ? 1 : dampFactor(dt, 12))
+      camera.lookAt(smoothedLook)
+      const newFov = camera.fov + (fovTarget - camera.fov) * (snap ? 1 : dampFactor(dt, 4))
+      if (Math.abs(newFov - camera.fov) > 0.01) {
+        camera.fov = newFov
+        camera.updateProjectionMatrix()
+      }
+    }
+    updateCamera(0.016, true)
 
     // Pack 2 cinematic cameras for the living title/avatar/arrival scenes.
     // Same renderer + scene; only the camera (and, on title, the clock)
@@ -341,6 +419,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
     let prevPadButtons: boolean[] = []
     const triggerInteract = () => {
+      if (cameraModeRef.current === 'photo') return
       if (interactionRef.current) onInteractRef.current(interactionRef.current)
       else if (npcNearRef.current) {
         npcLayer.requestWave(npcNearRef.current)
@@ -360,6 +439,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         if (k === 'r' && !pausedRef.current) {
           player.yaw = 0
           player.pitch = 0
+        }
+        if (k === 'v' && !pausedRef.current && modeRef.current === 'play' && !driving) {
+          setCameraMode(cameraModeRef.current === 'first' ? 'follow' : 'first')
+        }
+        if (k === 'p' && !pausedRef.current && modeRef.current === 'play') {
+          photoActionRef.current?.()
+        }
+        if (k === 'escape' && cameraModeRef.current !== 'follow') {
+          setCameraMode('follow')
         }
       } else {
         pressed.delete(k)
@@ -384,11 +472,22 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const dx = event.clientX - lastX
       const dy = event.clientY - lastY
       if (Math.abs(dx) + Math.abs(dy) > 2) dragMoved = true
-      if (dragMoved && modeRef.current === 'play') applyLook(player, dx, dy, 0.0034)
+      if (dragMoved && modeRef.current === 'play') {
+        if (cameraModeRef.current === 'photo') {
+          photoYaw -= dx * 0.005
+          photoPitch = Math.max(-1.2, Math.min(1.2, photoPitch + dy * 0.005))
+        } else {
+          applyLook(player, dx, dy, 0.0034)
+        }
+      }
       lastX = event.clientX
       lastY = event.clientY
     }
     const up = () => { dragging = false; dragMoved = false }
+    const onWheel = (event: WheelEvent) => {
+      if (cameraModeRef.current !== 'photo') return
+      photoDist = Math.max(1.5, Math.min(14, photoDist * (1 + event.deltaY * 0.001)))
+    }
 
     globalThis.addEventListener('keydown', key)
     globalThis.addEventListener('keyup', key)
@@ -396,6 +495,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     renderer.domElement.addEventListener('pointermove', move)
     renderer.domElement.addEventListener('pointerup', up)
     renderer.domElement.addEventListener('pointercancel', up)
+    renderer.domElement.addEventListener('wheel', onWheel)
 
     const resize = () => {
       pipeline.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
@@ -403,6 +503,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     resize()
     const observer = new ResizeObserver(resize)
     observer.observe(host)
+
+    // Pack 4 emote playback window + wind carried into next frame's rig call.
+    let activeEmote: AvatarEmote = 'none'
+    let emoteUntil = -1
+    let windNow = 0
+    let prevFootX = player.position.x
+    let prevFootZ = player.position.z
+    let stepAcc = 0
+    emoteActionRef.current = emote => {
+      const durations: Record<string, number> = { wave: 1.4, twirl: 0.9, pose: 1.8, dance: 4 }
+      activeEmote = emote
+      emoteUntil = elapsed + (durations[emote] ?? 1)
+    }
 
     const DRY_ROAD = new THREE.Color(0x323947)
     const WET_ROAD = new THREE.Color(0x222938)
@@ -417,7 +530,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const pad = currentGamepadState()
       if (pad.connected && !pausedRef.current) {
         const intent = gamepadFirstPersonIntent(pad, dt)
-        applyLook(player, -intent.yaw / 0.0034, -intent.pitch / 0.0034, 0.0034)
+        if (cameraModeRef.current === 'photo') {
+          photoYaw -= intent.yaw
+          photoPitch = Math.max(-1.2, Math.min(1.2, photoPitch - intent.pitch))
+        } else {
+          applyLook(player, -intent.yaw / 0.0034, -intent.pitch / 0.0034, 0.0034)
+        }
         if (gamepadButtonPressed(pad, 0, prevPadButtons)) triggerInteract()
       }
       prevPadButtons = pad.buttons
@@ -431,15 +549,27 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       input.jump = pressed.has(' ')
       input.crouch = pressed.has('c') || touchHeld.has('crouch')
       const wantsMove = input.forward || input.backward || input.left || input.right
-      if (sittingSeat && wantsMove && !pausedRef.current) standUp()
-      if (!pausedRef.current && driving) {
+      const photoActive = cameraModeRef.current === 'photo'
+      if (photoActive && !pausedRef.current) {
+        // Photo free-cam pan: WASD relative to camera, Space up, C down.
+        const pan = (input.sprint ? 12 : 6) * dt
+        const s = Math.sin(photoYaw)
+        const c = Math.cos(photoYaw)
+        const fwdAmt = (input.forward ? 1 : 0) - (input.backward ? 1 : 0)
+        const rightAmt = (input.right ? 1 : 0) - (input.left ? 1 : 0)
+        photoFocus.x = Math.max(-35, Math.min(35, photoFocus.x + (-s * fwdAmt + c * rightAmt) * pan))
+        photoFocus.z = Math.max(-45, Math.min(35, photoFocus.z + (-c * fwdAmt - s * rightAmt) * pan))
+        photoFocus.y = Math.max(0.2, Math.min(10, photoFocus.y + ((input.jump ? 1 : 0) - (input.crouch ? 1 : 0)) * 3 * dt))
+      }
+      if (sittingSeat && wantsMove && !pausedRef.current && !photoActive) standUp()
+      if (!pausedRef.current && driving && !photoActive) {
         const beforeSpeed = vehicle.speed
         stepVehicle(player, vehicle, input, dt, layout.colliders, vehicleScratch, { minX: -7.3, maxX: 7.3, minZ: -25.4, maxZ: 8 })
         if (beforeSpeed > 7 && vehicle.speed === 0 && elapsed - lastBumpAt > 3.5) {
           lastBumpAt = elapsed
           onBumpRef.current?.()
         }
-      } else if (!pausedRef.current && !sittingSeat) {
+      } else if (!pausedRef.current && !sittingSeat && !photoActive) {
         const beforeX = player.position.x
         const beforeZ = player.position.z
         stepPlayer(player, input, dt, { canJump: true, canSprint: true, canCrouch: true }, layout.colliders)
@@ -457,7 +587,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           bumpTime = 0
         }
       }
-      const moving = !sittingSeat && !driving && wantsMove
+      const moving = !sittingSeat && !driving && wantsMove && !photoActive
       // Title scene: stage the avatar on the porch so she is in frame
       // (the player state itself stays at spawn, untouched).
       if (modeRef.current === 'title') avatarPresence.mesh.position.copy(TITLE_SPOT)
@@ -467,6 +597,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
       // Avatar creator: slow turntable so form + outfit read from all sides.
+      if (!driving) avatarPresence.mesh.visible = cameraModeRef.current !== 'first'
       avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' ? elapsed * 0.55
         : modeRef.current === 'title' ? elapsed * 0.3 + Math.PI : player.yaw + Math.PI
       // Pack 2: glance at the nearest neighbour when one is close.
@@ -484,7 +615,41 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           playerLookPitch = angles.pitch
         }
       }
-      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: player.onGround, crouching: player.crouching && !driving, sitting: Boolean(sittingSeat), lookYaw: playerLookYaw, lookPitch: playerLookPitch })
+      avatarPresence.animate(dt, {
+        moving, speed: input.sprint ? 7 : 4, onGround: player.onGround,
+        crouching: player.crouching && !driving, sitting: Boolean(sittingSeat),
+        lookYaw: playerLookYaw, lookPitch: playerLookPitch,
+        emote: elapsed < emoteUntil ? activeEmote : 'none',
+        wind: windNow,
+      })
+
+      // Footstep dust + sound hook, every ~0.75 m of travel on foot.
+      {
+        const frameMoved = Math.hypot(player.position.x - prevFootX, player.position.z - prevFootZ)
+        prevFootX = player.position.x
+        prevFootZ = player.position.z
+        if (moving && player.onGround && !driving) {
+          stepAcc += frameMoved
+          if (stepAcc >= 0.75) {
+            stepAcc = 0
+            const surface = surfaceAt(player.position.x, player.position.z)
+            spawnDust(player.position.x, player.position.z, surface)
+            onFootstepRef.current?.(surface)
+          }
+        } else {
+          stepAcc = 0
+        }
+        for (let i = 0; i < DUST_N; i++) {
+          if (dustLife[i] <= 0) continue
+          dustLife[i] -= dt
+          if (dustLife[i] <= 0) { dustPos[i * 3 + 1] = -5; continue }
+          dustPos[i * 3] += dustVel[i * 3] * dt
+          dustPos[i * 3 + 1] += dustVel[i * 3 + 1] * dt
+          dustPos[i * 3 + 2] += dustVel[i * 3 + 2] * dt
+          dustVel[i * 3 + 1] -= 0.25 * dt
+        }
+        dustGeo.getAttribute('position').needsUpdate = true
+      }
 
       // Living Lane: sky, weather, lit windows and neighbour schedules.
       // Title scene sits at golden dusk; other screens use the live clock.
@@ -498,6 +663,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       layout.litWindowMaterial.emissiveIntensity = 0.12 + (1 - daylightFor(clock.timeOfDay)) * 1.35
       // Pack 2 lighting (F2.4): exposure follows daylight (mornings stop
       // reading dark), rain wets the road, raises puddles and tightens fog.
+      windNow = clock.wind
       const daylight = daylightFor(clock.timeOfDay)
       const isRain = clock.weather === 'rain'
       const exposureTarget = exposureForDaylight(daylight, isRain)
@@ -522,7 +688,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           dt,
         })
       }
-      npcLayer.update(dt, clock.hour, player.position)
+      npcLayer.update(dt, clock.hour, player.position, clock.wind)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
         onClockRef.current?.({
@@ -531,7 +697,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         })
       }
       luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)
-      if (modeRef.current === 'play') updateCamera()
+      if (modeRef.current === 'play') updateCamera(dt)
       else updateCinematicCamera(dt)
       positionClock += dt
       if (positionClock > 0.12) {
@@ -602,6 +768,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       renderer.domElement.removeEventListener('pointermove', move)
       renderer.domElement.removeEventListener('pointerup', up)
       renderer.domElement.removeEventListener('pointercancel', up)
+      renderer.domElement.removeEventListener('wheel', onWheel)
       renderer.domElement.remove()
       pipeline.dispose()
       npcLayer.dispose()
@@ -611,6 +778,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       avatarRef.current = null
       inputRef.current = null
       seatActionRef.current = null
+      photoActionRef.current = null
+      emoteActionRef.current = null
+      dustGeo.dispose()
+      dustMat.dispose()
       carActionRef.current = null
       car.dispose()
       avatarPresence.dispose()

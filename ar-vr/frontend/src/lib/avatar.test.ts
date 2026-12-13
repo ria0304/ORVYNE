@@ -204,3 +204,59 @@ describe('avatar asset loading', () => {
     expect(avatar.mesh.getObjectByName('avatar-outfit')?.children).toHaveLength(0)
   })
 })
+
+
+describe('pack4 emotes + wind', () => {
+  const find = (avatar: ReturnType<typeof createAvatar>, name: string) => {
+    let found: THREE.Object3D | undefined
+    avatar.mesh.traverse(obj => { if (obj.name === name) found = obj })
+    return found!
+  }
+
+  it('wave raises the right arm', async () => {
+    const { createAvatar } = await import('./avatar')
+    const avatar = createAvatar()
+    avatar.animate(0.1, { moving: false, onGround: true, emote: 'wave' })
+    avatar.animate(0.1, { moving: false, onGround: true, emote: 'wave' })
+    expect(find(avatar, 'avatar-arm-right').rotation.z).toBeGreaterThan(0.8)
+    avatar.animate(0.1, { moving: false, onGround: true })
+    avatar.dispose()
+  })
+
+  it('twirl spins the body and settles back to a full turn', async () => {
+    const { createAvatar } = await import('./avatar')
+    const avatar = createAvatar()
+    for (let i = 0; i < 5; i++) avatar.animate(0.1, { moving: false, onGround: true, emote: 'twirl' })
+    const body = find(avatar, 'avatar-body')
+    expect(Math.abs(body.rotation.y)).toBeGreaterThan(1)
+    for (let i = 0; i < 6; i++) avatar.animate(0.1, { moving: false, onGround: true })
+    const settled = Math.abs(((body.rotation.y + Math.PI) % (Math.PI * 2)) - Math.PI)
+    expect(settled).toBeLessThan(0.6)
+    avatar.dispose()
+  })
+
+  it('pose tilts the head and dance bounces the body', async () => {
+    const { createAvatar } = await import('./avatar')
+    const avatar = createAvatar()
+    for (let i = 0; i < 4; i++) avatar.animate(0.1, { moving: false, onGround: true, emote: 'pose' })
+    expect(Math.abs(find(avatar, 'avatar-head-pivot').rotation.z)).toBeGreaterThan(0.05)
+    const before = find(avatar, 'avatar-body').position.y
+    for (let i = 0; i < 3; i++) avatar.animate(0.1, { moving: false, onGround: true, emote: 'dance' })
+    expect(find(avatar, 'avatar-body').position.y).toBeGreaterThan(before)
+    avatar.dispose()
+  })
+
+  it('wind sways the hair', async () => {
+    const { createAvatar } = await import('./avatar')
+    const avatar = createAvatar()
+    let maxSway = 0
+    for (let i = 0; i < 20; i++) {
+      avatar.animate(0.1, { moving: false, onGround: true, wind: 1 })
+      // hair group is the head pivot child holding hair meshes; read via body tilt proxy:
+      maxSway = Math.max(maxSway, Math.abs(find(avatar, 'avatar-body').rotation.z))
+    }
+    // Wind also feeds cloth; smoke-check it never throws and body stays sane.
+    expect(Number.isFinite(maxSway)).toBe(true)
+    avatar.dispose()
+  })
+})

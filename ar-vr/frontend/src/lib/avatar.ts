@@ -55,9 +55,13 @@ export interface AvatarMotion {
   /** Pack 2: head look-at targets in radians (yaw +right, pitch +up), clamped by the rig. */
   lookYaw?: number
   lookPitch?: number
-  /** Pack 2: one-shot emote; 'wave' raises the right arm for ~1.4 s. */
-  emote?: 'wave' | 'none'
+  /** Pack 4: one-shot emotes (durations owned by the rig). */
+  emote?: AvatarEmote
+  /** Pack 4: wind strength 0..1 — hair sway + cloth flutter. */
+  wind?: number
 }
+
+export type AvatarEmote = 'wave' | 'twirl' | 'pose' | 'dance' | 'none'
 
 /** Which body is drawn and whether its skeleton passed verification. */
 export interface AvatarRigStatus {
@@ -290,6 +294,12 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   let lookPitchCurrent = 0
   let waveRemaining = 0
   let waveAge = 0
+  let twirlRemaining = 0
+  let twirlAge = 0
+  let poseRemaining = 0
+  let poseAge = 0
+  let danceRemaining = 0
+  let danceAge = 0
   let clothInertia = { x: 0, y: 0, z: 0 }
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
@@ -539,6 +549,44 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       arms[1].rotation.z = envelope * (2.35 + Math.sin(waveAge * 9) * 0.3)
       arms[1].rotation.x = -0.3 * envelope + arms[1].rotation.x * (1 - envelope)
     }
+    // Pack 4 emotes: twirl (one spin), pose (held attitude), dance (bounce + sway).
+    let danceBounce = 0
+    body.rotation.y = 0
+    headPivot.rotation.z = 0
+    if (motion.emote === 'twirl' && twirlRemaining <= 0) { twirlRemaining = 0.9; twirlAge = 0 }
+    if (motion.emote === 'pose' && poseRemaining <= 0) { poseRemaining = 1.8; poseAge = 0 }
+    if (motion.emote === 'dance' && danceRemaining <= 0) { danceRemaining = 4; danceAge = 0 }
+    if (twirlRemaining > 0) {
+      twirlRemaining = Math.max(0, twirlRemaining - safeDt)
+      twirlAge += safeDt
+      const p = Math.min(1, twirlAge / 0.9)
+      const eased = p * p * (3 - 2 * p)
+      body.rotation.y = eased * Math.PI * 2
+      arms[1].rotation.z = Math.sin(Math.PI * p) * 1.2
+    }
+    if (poseRemaining > 0) {
+      poseRemaining = Math.max(0, poseRemaining - safeDt)
+      poseAge += safeDt
+      const envelope = Math.sin(Math.PI * Math.min(1, poseAge / 1.8))
+      arms[0].rotation.x = arms[0].rotation.x * (1 - envelope) - 0.9 * envelope
+      arms[0].rotation.z = 0.7 * envelope
+      arms[1].rotation.x = arms[1].rotation.x * (1 - envelope) - 2.1 * envelope
+      arms[1].rotation.z = -0.4 * envelope
+      headPivot.rotation.z = 0.18 * envelope
+      body.rotation.y = 0.3 * envelope
+    }
+    if (danceRemaining > 0) {
+      danceRemaining = Math.max(0, danceRemaining - safeDt)
+      danceAge += safeDt
+      const envelope = Math.min(1, danceAge * 2) * Math.min(1, Math.max(0, danceRemaining))
+      const beat = Math.sin(danceAge * 5)
+      arms[0].rotation.x = beat * 0.9 * envelope
+      arms[1].rotation.x = -beat * 0.9 * envelope
+      arms[0].rotation.z = 0.5 * envelope
+      arms[1].rotation.z = -0.5 * envelope
+      danceBounce = Math.abs(Math.sin(danceAge * 10)) * 0.07 * envelope
+      headPivot.rotation.z = beat * 0.1 * envelope
+    }
     // Live avatar motion feeds the cloth solver: differentiate the swing angle
     // into a tangential velocity and convert its change into inertia.
     const angularVelocity = safeDt > 0 ? (swing - previousSwing) / safeDt : 0
@@ -556,6 +604,12 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       x: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.x)),
       y: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.y)),
       z: Math.max(-maxInertia, Math.min(maxInertia, rawInertia.z)),
+    }
+    // Wind flutter rides on the same inertia channel as locomotion cloth.
+    const windStrength = Number.isFinite(motion.wind) ? Math.max(0, Math.min(1, motion.wind as number)) : 0
+    if (windStrength > 0) {
+      clothInertia.x += Math.sin(breathPhase * 3.1) * windStrength * 1.6
+      clothInertia.z += Math.cos(breathPhase * 2.3) * windStrength * 0.8
     }
     for (const mesh of clothParts) {
       const position = mesh.geometry?.getAttribute?.('position')
@@ -584,9 +638,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // Breathing: a slow idle bob (full at rest, damped while moving/sitting).
     breathPhase += safeDt
     const breath = Math.sin(breathPhase * 1.7) * 0.01 * (sitting ? 0.3 : moving ? 0.4 : 1)
-    body.position.y = (sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0) + breath
-    body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean
+    body.position.y = (sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0) + breath + danceBounce
+    body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean + (danceRemaining > 0 ? Math.sin(danceAge * 5) * 0.07 : 0)
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
+    hairGroup.rotation.x = windStrength * 0.3 * Math.sin(breathPhase * 2.6)
     // Pack 2 look-at: ease the neck pivot toward the clamped target angles.
     const lookEase = 1 - Math.exp(-Math.max(0, safeDt) * 8)
     const clampLook = (value: number | undefined, limit: number) =>

@@ -15,7 +15,24 @@ interface Props {
   npcPrompt?: string | null
   /** Seat prompt label ("Sit · Sofa" / "Stand up") when near is 'seat'. */
   seatPrompt?: string | null
+  /** Pack 4 radial emote wheel. */
+  emoteOpen?: boolean
+  onToggleEmotes?: () => void
+  onEmote?: (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => void
+  /** Pack 4 camera modes + photo overlay. */
+  cameraMode?: 'follow' | 'first' | 'photo'
+  photoFov?: number
+  onPhotoFov?: (fov: number) => void
+  onExitPhoto?: () => void
 }
+
+const EMOTES: { id: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit'; label: string; icon: string; angle: number }[] = [
+  { id: 'wave', label: 'Wave', icon: '👋', angle: -72 },
+  { id: 'twirl', label: 'Twirl', icon: '🌀', angle: -36 },
+  { id: 'pose', label: 'Pose', icon: '✨', angle: 0 },
+  { id: 'dance', label: 'Dance', icon: '💃', angle: 36 },
+  { id: 'sit', label: 'Sit', icon: '🪑', angle: 72 },
+]
 
 const WEATHER_LABEL: Record<string, string> = {
   clear: 'clear', cloudy: 'cloudy', rain: 'rain',
@@ -76,7 +93,7 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto }: Props) {
   const prompt = near === 'mirror'
     ? 'E · Look in the mirror'
     : near === 'studio'
@@ -104,7 +121,57 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
         <span className="ory-luna-dot" aria-hidden />
         <p>{luna}</p>
       </div>
-      {prompt && <button type="button" className="ory-interact" onClick={onInteract}>{prompt}</button>}
+      {prompt && cameraMode !== 'photo' && <button type="button" className="ory-interact" onClick={onInteract}>{prompt}</button>}
+      <button
+        type="button"
+        className={`ory-emote-btn${emoteOpen ? ' ory-emote-btn--open' : ''}`}
+        onClick={() => onToggleEmotes?.()}
+        aria-label="Emotes"
+        aria-expanded={emoteOpen}
+      >
+        ✦
+      </button>
+      {emoteOpen && (
+        <div className="ory-emote-wheel" role="menu" aria-label="Emotes">
+          {EMOTES.map(item => {
+            const rad = (item.angle * Math.PI) / 180
+            const x = Math.sin(rad) * 78
+            const y = -Math.cos(rad) * 78
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                className="ory-emote-item"
+                style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+                onClick={() => onEmote?.(item.id)}
+                aria-label={item.label}
+                title={item.label}
+              >
+                <span aria-hidden>{item.icon}</span>
+                <small>{item.label}</small>
+              </button>
+            )
+          })}
+        </div>
+      )}
+      {cameraMode === 'photo' && (
+        <div className="ory-photo-bar" role="status">
+          <span>Photo mode — drag to aim · WASD + Space/C move · wheel zooms · P exits</span>
+          <label>
+            Lens
+            <input
+              type="range" min={35} max={90} step={1} value={photoFov}
+              aria-label="Photo lens field of view"
+              onChange={event => onPhotoFov?.(Number(event.target.value))}
+            />
+          </label>
+          <button type="button" className="ory-btn ory-btn--primary" onClick={() => onExitPhoto?.()}>Done</button>
+        </div>
+      )}
+      {cameraMode === 'first' && (
+        <div className="ory-cam-hint" role="status">First-person — V returns to follow</div>
+      )}
     </div>
   )
 }

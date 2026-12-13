@@ -1372,6 +1372,46 @@ class GameUnlock(Base):
     )
 
 
+class NpcFriendship(Base):
+    """Per-user friendship with one Lane neighbour (Pack 3, F3.2).
+
+    Points accumulate from conversations (+1 base, outfit bonuses on top);
+    level 0-5 derives from LEVEL_THRESHOLDS in npc_friendship.py. seen_looks
+    keeps the last few outfit signatures this neighbour has seen, so repeats
+    are recognised ("you wore that here on day N").
+    """
+
+    __tablename__ = "npc_friendships"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    npc_id = Column(String(64), nullable=False)
+    points = Column(Integer, nullable=False, default=0)
+    talks = Column(Integer, nullable=False, default=0)
+    topics = Column(JSON, nullable=False, default=list)
+    seen_looks = Column(JSON, nullable=False, default=list)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "npc_id", name="ux_npc_friendship_user_npc"),
+    )
+
+
+class GameAchievementUnlock(Base):
+    """One row per earned Codex achievement (Pack 3, F3.5). Idempotent."""
+
+    __tablename__ = "game_achievement_unlocks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    achievement_id = Column(String(120), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "achievement_id", name="ux_game_achievement_user_id"),
+    )
+
+
 class RoomHarmonyState(Base):
     """Server-computed Room Harmony score and tier per user and room."""
 

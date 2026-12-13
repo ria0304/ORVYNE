@@ -12,10 +12,9 @@ achievements whose moment has not happened yet stay locked, honestly.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from . import database, mall
+from . import database
 from .game_missions import MISSIONS
 from .npc_friendship import level_for_points
 
@@ -76,6 +75,7 @@ def _metrics(db: Any, user_id: str, wallet: Dict[str, Any], rank_index: int) -> 
     completed = (
         db.query(database.GameMissionProgress)
         .filter_by(user_id=user_id, status="completed")
+        .order_by(database.GameMissionProgress.id.asc())
         .all()
     )
     looks: List[Dict[str, Any]] = []

@@ -58,11 +58,13 @@ def classify_colour(value: Any) -> Set[str]:
             tags.add("warm")
         if b - r >= 18 and b >= g - 10:
             tags.add("cool")
+        if g - r >= 18 and g >= b - 15:
+            tags.add("cool")
         if max(r, g, b) - min(r, g, b) <= 30:
             tags.add("neutral")
         if min(r, g, b) >= 150 and max(r, g, b) - min(r, g, b) <= 110:
             tags.add("pale")
-        if max(r, g, b) - min(r, g, b) >= 70:
+        if max(r, g, b) - min(r, g, b) >= 55:
             tags.add("bright")
         if max(r, g, b) <= 110:
             tags.add("dark")

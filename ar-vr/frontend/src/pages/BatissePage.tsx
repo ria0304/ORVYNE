@@ -3607,7 +3607,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   <p style={{ margin:0, fontSize:11, letterSpacing:'0.12em', textTransform:'uppercase', color:'var(--ory-gold)' }}>Welcome to ORVYNE</p>
                   <p style={{ margin:'6px 0 8px', fontSize:'0.9rem', lineHeight:1.5 }}>Your neighbourhood is ready. Walk your home, visit the mall, and customise everything at your pace.</p>
                   <div style={{ fontSize:'0.75rem', color:'var(--ory-muted)', lineHeight:1.6 }}>
-                    Click the world to look around · WASD move · E interact · I inventory · L Luna · O world · Esc pause/settings.
+                    Click the world to look around · WASD move · E interact · I inventory · L Luna · O world · 📖 Book of Fate (top-left) · Esc pause/settings.
                   </div>
                 </div>
                 <button type="button" className="ory-btn ory-btn--ghost" style={{ whiteSpace:'nowrap', pointerEvents:'auto' }} onClick={() => { try { localStorage.setItem('orvyne_onboarding_seen_v1','1') } catch {}; setShowOnboarding(false) }}>Got it</button>
@@ -3714,6 +3714,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             <button type="button" className="ory-station-close" onClick={() => void loadHome()}>Return to my home</button>
           </div>
         )}
+        <button
+          type="button"
+          aria-label="Open the Book of Fate"
+          onClick={() => setBookOpen(true)}
+          style={{ position: 'absolute', top: 60, left: 12, zIndex: 30, padding: '0.45rem 0.85rem', borderRadius: 999, background: 'rgba(20,16,10,0.85)', color: '#f3e9d2', border: '1px solid rgba(216,185,138,0.5)', cursor: 'pointer', fontFamily: 'Georgia, serif' }}
+        >
+          📖 Book of Fate
+        </button>
+        <BookOfFate open={bookOpen} onClose={() => setBookOpen(false)} signals={bookSignals} onAction={handleBookAction} />
         {loading && !model ? (
           <p style={{ color: 'var(--ory-dim)' }}>Loading…</p>
         ) : (

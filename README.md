@@ -64,6 +64,7 @@ It is not one app. It is **six independent projects stitched together by one gat
 | 5 | Design and display jewellery | **VELARIS** |
 | 6 | Ask for help, navigation or styling advice | **Luna** |
 | 7 | Explore the street and mall, craft, meet friends | World simulation, NPCs, social layer |
+| 8 | Read — and live — your life story | **Book of Fate**: your journey narrated as an open book whose chapters turn only when you actually live them |
 
 ### Who it is for
 
@@ -175,6 +176,7 @@ flowchart TB
 - One continuous world: walking to a street entrance opens the interior **in place over the still-mounted city, rendered in the city's own WebGL context** (single canvas, fade entry, spawn facing into the room). A shared world session preserves exact player position/yaw, cruiser state (including whether you were driving), avatar and companion identity through every transition — including reloads (last interior resumes; offline fallback restores position/vehicle when the server has nothing saved) and destination-to-destination travel. Venue interactions play positional audio (stereo pan + distance attenuation) and ambient NPCs pause to greet you.
 - Real-time Studio collaboration: co-editors publish live mouse pointers projected in the viewport, their selection, and in-progress gizmo transforms over one authenticated presence socket (`studio:<creation>`), with reconnect/backoff and cross-gateway delivery via the presence outbox. Objects you have selected are protected during drags; durable saves still go through versioned documents with three-way merge on conflict.
 - Avatar identity: one saved body (type, colours, photo-derived or manually refined spec — skin, hair, height, build, shoulders, head, legs — plus outfit) is drawn identically in the home, street, mall, TryOn, wardrobe, jewellery and multiplayer presence. Walking/running/turning animation includes swing, bob, a smoothed turn lean, and live motion fed into the cloth solver (bending constraints, wind/inertia, self-collision).
+- **Book of Fate** (top-left in the world): your life in ORVYNE as an open book — a prologue, seven chapters and an epilogue narrated in-universe and written only by things you actually did (walking your home, shaping/wearing an avatar, stepping into the Galleria, entering destinations, driving your cruiser, talking to neighbours, saving looks/memories). The contents page marks each chapter written / being lived / unwritten, unwritten chapters say exactly what turns the page, and a button carries you to where that chapter is waiting. Progress reuses the same per-user journey record as the HUD tracker, so the book and the tracker can never disagree.
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.

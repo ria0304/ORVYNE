@@ -666,6 +666,9 @@ class WorldStates(Base):
     door_states = Column(JSON, nullable=False, default=dict)
     window_states = Column(JSON, nullable=False, default=dict)
     vehicle_state = Column(JSON, nullable=False, default=dict)
+    # Per-user NPC postings (npc_id -> venue/destination id). Kept beside the
+    # rest of the world state so inhabitants stay where the player left them.
+    npc_destinations = Column(JSON, nullable=False, default=dict)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 class VehicleSessions(Base):
@@ -1805,6 +1808,7 @@ _ADDITIVE_COLUMNS = {
         "door_states": "TEXT DEFAULT '{}' NOT NULL",
         "window_states": "TEXT DEFAULT '{}' NOT NULL",
         "vehicle_state": "JSON DEFAULT '{}' NOT NULL",
+        "npc_destinations": "JSON DEFAULT '{}' NOT NULL",
     },
     "accounts": {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",
@@ -1854,7 +1858,7 @@ _ADDITIVE_COLUMNS = {
 
 
 def _column_definition(table: str, name: str, definition: str) -> str:
-    if table == "world_states" and name in ("door_states", "window_states") and engine.dialect.name == "postgresql":
+    if table == "world_states" and name in ("door_states", "window_states", "npc_destinations") and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
     if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"

@@ -1536,6 +1536,22 @@ def _bool_map(value: Any) -> Dict[str, bool]:
     }
 
 
+def _npc_destinations(value: Any) -> Dict[str, str]:
+    """Normalise the persisted npc_id -> venue posting map."""
+    if not isinstance(value, dict):
+        return {}
+    clean: Dict[str, str] = {}
+    for npc_id, destination_id in value.items():
+        key = str(npc_id).strip()
+        venue = str(destination_id).strip()
+        if not key or not venue or len(key) > 80 or len(venue) > 80:
+            continue
+        clean[key] = venue
+        if len(clean) >= 40:
+            break
+    return clean
+
+
 def _vehicle_state_payload(value: Any) -> Dict[str, Any] | None:
     if not isinstance(value, dict):
         return None

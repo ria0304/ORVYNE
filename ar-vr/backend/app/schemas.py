@@ -477,6 +477,19 @@ class WorldStateBody(BaseModel):
     door_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
     window_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
     vehicle_state: Optional[WorldVehicleStateBody] = None
+    npc_destinations: Optional[dict[str, str]] = Field(default=None, max_length=40)
+
+    @field_validator("npc_destinations")
+    @classmethod
+    def _npc_destinations(cls, value: dict[str, str]) -> dict[str, str]:
+        clean: dict[str, str] = {}
+        for npc_id, destination_id in value.items():
+            key = str(npc_id).strip()
+            venue = str(destination_id).strip()
+            if not key or not venue or len(key) > 80 or len(venue) > 80:
+                continue
+            clean[key] = venue
+        return clean
 
 
 class AvatarProfileBody(BaseModel):

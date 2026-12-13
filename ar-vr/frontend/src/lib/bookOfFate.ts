@@ -12,6 +12,7 @@
  */
 
 import type { JourneyState } from './journey'
+import { DESTINATIONS } from './worldDestinations'
 
 export type BookChapterId =
   | 'prologue'
@@ -36,6 +37,12 @@ export interface BookSignals {
   venuesVisited: number
   /** A look worth keeping has been saved, or a memory kept. */
   keepsake: boolean
+  /** Total keepsakes kept (saved looks + memories). Defaults to the boolean. */
+  keepsakes?: number
+  /** Total garment wears recorded for the shared avatar. */
+  wears?: number
+  /** Total conversations held with neighbourhood inhabitants. */
+  npcConversations?: number
 }
 
 export interface BookChapter {
@@ -49,6 +56,10 @@ export interface BookChapter {
   hint: string
   status: BookChapterStatus
   complete: boolean
+  /** 0..1: how far into this chapter the lived life currently is. */
+  depth: number
+  /** One earned line reporting the actual deeds behind depth ('' when none). */
+  progress: string
 }
 
 export const BOOK_CHAPTER_ORDER: readonly BookChapterId[] = [
@@ -154,6 +165,9 @@ const TEXT: Record<BookChapterId, ChapterText> = {
   },
 }
 
+const clamp01 = (value: number) => (Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0)
+const nonNegative = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0)
+
 /** Which life-chapters the signals have already written. */
 function completionFor(signals: BookSignals): Record<BookChapterId, boolean> {
   const { journey } = signals
@@ -164,9 +178,53 @@ function completionFor(signals: BookSignals): Record<BookChapterId, boolean> {
     galleria: journey.shop,
     'wider-world': journey.discover || signals.venuesVisited > 0,
     'open-road': journey.drive,
-    neighbours: journey.belong,
-    chronicle: signals.keepsake,
+    neighbours: journey.belong || nonNegative(signals.npcConversations) > 0,
+    chronicle: signals.keepsake || nonNegative(signals.keepsakes) > 0,
     epilogue: journey.home && journey.style && journey.shop && journey.discover && journey.drive && journey.belong,
+  }
+}
+
+/**
+ * How far into each chapter the lived life is, and the one earned line that
+ * reports the deeds behind it. Every number here comes straight from a
+ * signal the world recorded — a chapter never claims depth it cannot show.
+ */
+function progressFor(id: BookChapterId, signals: BookSignals, complete: Record<BookChapterId, boolean>): { depth: number; progress: string } {
+  const { journey } = signals
+  const venues = nonNegative(signals.venuesVisited)
+  const keepsakes = Math.max(nonNegative(signals.keepsakes), signals.keepsake ? 1 : 0)
+  const wears = nonNegative(signals.wears)
+  const conversations = nonNegative(signals.npcConversations)
+  switch (id) {
+    case 'prologue':
+      return { depth: 1, progress: '' }
+    case 'threshold':
+      return { depth: complete.threshold ? 1 : 0, progress: '' }
+    case 'mirror': {
+      const depth = complete.mirror ? 0.5 + clamp01(wears / 10) * 0.5 : clamp01(wears / 10) * 0.5
+      return { depth, progress: wears > 0 ? `You have worn what you chose ×${wears}.` : '' }
+    }
+    case 'galleria':
+      return { depth: complete.galleria ? 1 : 0, progress: '' }
+    case 'wider-world':
+      return {
+        depth: clamp01(venues / DESTINATIONS.length),
+        progress: venues > 0 ? `${venues} of ${DESTINATIONS.length} doors opened.` : '',
+      }
+    case 'open-road':
+      return { depth: complete['open-road'] ? 1 : 0, progress: '' }
+    case 'neighbours': {
+      const depth = Math.max(complete.neighbours ? 0.4 : 0, clamp01(conversations / 5))
+      return { depth, progress: conversations > 0 ? `You have talked with your neighbours ×${conversations}.` : '' }
+    }
+    case 'chronicle': {
+      const depth = complete.chronicle ? Math.max(0.4, clamp01(keepsakes / 3)) : 0
+      return { depth, progress: keepsakes > 0 ? `${keepsakes} keepsake${keepsakes === 1 ? '' : 's'} kept.` : '' }
+    }
+    case 'epilogue': {
+      const stages = [journey.home, journey.style, journey.shop, journey.discover, journey.drive, journey.belong]
+      return { depth: complete.epilogue ? 1 : clamp01(stages.filter(Boolean).length / stages.length), progress: '' }
+    }
   }
 }
 
@@ -189,6 +247,7 @@ export function evaluateBook(signals: BookSignals): BookEvaluation {
     hint: TEXT[id].hint,
     complete: complete[id],
     status: 'unwritten' as BookChapterStatus,
+    ...progressFor(id, signals, complete),
   }))
   const currentIndex = chapters.findIndex(chapter => !chapter.complete)
   const currentId = currentIndex >= 0 ? chapters[currentIndex].id : 'epilogue'

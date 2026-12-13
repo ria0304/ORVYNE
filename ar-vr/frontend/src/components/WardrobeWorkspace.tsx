@@ -1,6 +1,6 @@
 import { useMemo, type CSSProperties } from 'react'
 import type { WardrobeItem } from '../lib/wardrobe3d'
-import { wearCount, type WearLog } from '../lib/wearTracking'
+import { summariseWardrobe, wearCount, type WearLog } from '../lib/wearTracking'
 import type { AvatarOutfitItem, AvatarOutfitSlot } from '../lib/avatarOutfit'
 import { avatarOutfitPieces } from '../lib/avatarOutfit'
 import { buildFitting } from '../lib/tryOnFitting'
@@ -126,6 +126,17 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
           <p style={{ ...messageStyle, color: 'var(--ory-muted)' }}>
             {items.length} garment{items.length === 1 ? '' : 's'} in your personal wardrobe (WYA) · select one to preview or wear
           </p>
+          {(() => {
+            const insights = summariseWardrobe(items, wearLog ?? {})
+            return (
+              <p role="status" aria-label="Wardrobe insights" style={{ ...messageStyle, color: 'var(--ory-muted)', fontSize: '0.82rem' }}>
+                {insights.worn} of {insights.total} worn ({insights.totalWears} wears)
+                {insights.mostWorn ? ` · most loved: ${insights.mostWorn.label} ×${insights.mostWorn.count}` : ''}
+                {insights.averageSustainability !== null ? ` · avg sustainability ${insights.averageSustainability}/100` : ''}
+                {insights.unworn > 0 ? ` · ${insights.unworn} still unworn` : ''}
+              </p>
+            )
+          })()}
           {showAvatar && (
             <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="wya-avatar-fit" data-fit-status={fitting.status}>
               <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} />

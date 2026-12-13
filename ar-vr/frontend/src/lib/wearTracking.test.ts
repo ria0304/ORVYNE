@@ -29,6 +29,23 @@ describe('wearTracking', () => {
     expect(loadWearLog('user-b', storage)).toEqual({})
   })
 
+  it('summarises wear and sustainability across the wardrobe', () => {
+    const log: WearLog = { coat: { count: 2, lastWornAt: '2026-12-13T10:00:00Z' } }
+    const insights = summariseWardrobe([
+      { item_id: 'coat', name: 'Wool coat', wear_count: 3, sustainability_score: 80 },
+      { item_id: 'tee', name: 'Tee', sustainability_score: 60 },
+      { item_id: 'scarf' },
+    ], log)
+    expect(insights.total).toBe(3)
+    expect(insights.worn).toBe(1)
+    expect(insights.unworn).toBe(2)
+    expect(insights.totalWears).toBe(5)
+    expect(insights.averageSustainability).toBe(70)
+    expect(insights.mostWorn).toEqual({ itemId: 'coat', label: 'Wool coat', count: 5 })
+    expect(summariseWardrobe([], {}).averageSustainability).toBeNull()
+    expect(summariseWardrobe([], {}).mostWorn).toBeNull()
+  })
+
   it('ignores corrupt payloads and invalid records', () => {
     const corrupt = memoryStorage({ 'orvyne.wear.v1.u': '{nope' })
     expect(loadWearLog('u', corrupt)).toEqual({})

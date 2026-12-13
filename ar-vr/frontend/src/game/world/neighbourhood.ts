@@ -21,7 +21,14 @@ export interface NeighbourhoodResult {
   boutique: { terminal: { x: number; z: number }; trial: { x: number; z: number } } | null
 }
 
-function signTexture(text: string, sub = ''): THREE.CanvasTexture {
+function signTexture(text: string, sub = ''): THREE.Texture {
+  // Node test environment has no document: fall back to a 1px texture so
+  // headless unit tests can still construct the neighbourhood.
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([36, 29, 22, 255]), 1, 1)
+    tex.needsUpdate = true
+    return tex
+  }
   const canvas = document.createElement('canvas')
   canvas.width = 1024
   canvas.height = 256

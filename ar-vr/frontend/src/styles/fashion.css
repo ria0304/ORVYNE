@@ -71,32 +71,58 @@
 .ory-garment strong { font-size: 11px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ory-garment small { font-size: 9px; color: var(--ory-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ory-garment em { font-style: normal; font-size: 9px; color: var(--ory-gold); white-space: nowrap; }
+/* A garment on a hanger: hook + angled arms over a shirt-silhouette body. */
 .ory-garment-tile {
   position: relative;
-  width: 40px;
-  height: 48px;
+  width: 44px;
+  height: 56px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 8px 8px 4px 4px;
+  padding-top: 10px;
   background:
     linear-gradient(160deg, color-mix(in srgb, var(--ory-garment) 92%, white), var(--ory-garment) 60%, color-mix(in srgb, var(--ory-garment) 80%, black));
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16), 0 4px 12px rgba(0,0,0,0.3);
+  clip-path: polygon(22% 14%, 78% 14%, 100% 34%, 86% 45%, 86% 100%, 14% 100%, 14% 45%, 0 34%);
+  filter: drop-shadow(0 4px 8px rgba(0,0,0,0.35));
 }
-.ory-garment-tile::before, .ory-garment-tile::after {
-  content: '';
+.ory-hanger-hook {
   position: absolute;
-  top: 4px;
-  width: 12px;
-  height: 14px;
-  border-radius: 50% 50% 0 0;
-  background: var(--ory-garment);
-  filter: brightness(0.92);
+  top: 0;
+  left: 50%;
+  width: 9px;
+  height: 12px;
+  margin-left: -4.5px;
+  border: 2px solid #c9a24a;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
 }
-.ory-garment-tile::before { left: -5px; transform: rotate(-18deg); }
-.ory-garment-tile::after { right: -5px; transform: rotate(18deg); }
-.ory-garment-tile i { position: absolute; inset: 6px 4px 3px; border-radius: 5px; background: rgba(0,0,0,0.12); }
-.ory-garment-tile b { position: relative; font-family: var(--ory-font-display); font-weight: 500; font-size: 15px; color: rgba(255,255,255,0.85); text-shadow: 0 1px 4px rgba(0,0,0,0.4); }
+.ory-hanger-arm {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  width: 30px;
+  height: 2.5px;
+  border-radius: 2px;
+  background: #c9a24a;
+  transform-origin: left center;
+}
+.ory-hanger-arm--left { transform: rotate(155deg); }
+.ory-hanger-arm--right { transform: rotate(25deg); }
+.ory-garment-tile b { position: relative; align-self: center; margin-top: 16px; font-family: var(--ory-font-display); font-weight: 500; font-size: 15px; color: rgba(255,255,255,0.88); text-shadow: 0 1px 4px rgba(0,0,0,0.45); }
+.ory-tryon-panel { display: flex; flex-direction: column; gap: 14px; }
+.ory-tryon-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid rgba(224,138,168,0.45);
+  background: rgba(224,138,168,0.12);
+  color: var(--ory-ivory);
+  font-size: var(--ory-text-xs);
+}
 
 /* ---------- Shop ---------- */
 .ory-shop-head { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
@@ -109,7 +135,8 @@
   border: 1px solid var(--ory-line);
   background: var(--ory-glass);
 }
-.ory-shop-card .ory-garment-tile { width: 62px; height: 74px; }
+.ory-shop-card .ory-garment-tile { width: 62px; height: 78px; }
+.ory-shop-card .ory-hanger-arm { width: 44px; }
 .ory-shop-card.owned { opacity: 0.62; }
 .ory-shop-copy { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
 .ory-shop-copy small { font-size: 8px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ory-dim); }

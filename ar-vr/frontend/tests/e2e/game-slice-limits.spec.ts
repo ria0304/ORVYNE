@@ -75,12 +75,15 @@ test('gpu: live renderer string and measured fps', async ({ page }) => {
     const vendor = debug
       ? String(gl.getParameter(debug.UNMASKED_VENDOR_WEBGL))
       : String(gl.getParameter(gl.VENDOR))
+    // Warm up (shader compiles, first-frame hitches) then measure 5s of
+    // idle-world rendering at the spawn view.
+    await new Promise(r => setTimeout(r, 2500))
     const fps = await new Promise<number>(resolve => {
       let frames = 0
       const start = performance.now()
       const tick = () => {
         frames++
-        if (performance.now() - start < 3000) requestAnimationFrame(tick)
+        if (performance.now() - start < 5000) requestAnimationFrame(tick)
         else resolve(Math.round(frames / ((performance.now() - start) / 1000)))
       }
       requestAnimationFrame(tick)

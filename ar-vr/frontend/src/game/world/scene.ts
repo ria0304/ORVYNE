@@ -163,30 +163,67 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     }
   }
 
-  // Home shell: x -5..5, z 2..14, with a 3 m front doorway.
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 12), mat(0x3a2d25, 0.92))
+  // The house: a full ground floor, x -5..5, z 2..20.
+  //   Front (z 2..12): living room + dressing mirror on the west wall.
+  //   Back west (z 12..20): bedroom. Back east: kitchen/dining (z 12..16)
+  //   and bathroom (z 16..20). Front door gap x -1.5..1.5 at z=2.
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 18), mat(0x3a2d25, 0.92))
   floor.rotation.x = -Math.PI / 2
-  floor.position.set(0, 0, 8)
+  floor.position.set(0, 0, 11)
   floor.receiveShadow = true
   scene.add(floor)
-  scene.add(box(9.2, 0.04, 10.8, 0x5a4133, 0, 0.03, 8, 1))
+  scene.add(box(9.2, 0.04, 17.6, 0x5a4133, 0, 0.03, 11, 1))
   scene.add(box(9.4, 0.1, 0.16, 0xd8b98a, 0, 0.06, 2.1, 0.7, 0.2))
-  scene.add(box(0.16, 0.1, 11.8, 0xd8b98a, -4.95, 0.06, 8, 0.7, 0.2))
-  scene.add(box(0.16, 0.1, 11.8, 0xd8b98a, 4.95, 0.06, 8, 0.7, 0.2))
+  scene.add(box(0.16, 0.1, 17.8, 0xd8b98a, -4.95, 0.06, 11, 0.7, 0.2))
+  scene.add(box(0.16, 0.1, 17.8, 0xd8b98a, 4.95, 0.06, 11, 0.7, 0.2))
 
   const wallColor = 0x4a4157
-  scene.add(box(10, 4.5, 0.22, wallColor, 0, 2.25, 14))
-  scene.add(box(0.22, 4.5, 12, wallColor, -5, 2.25, 8))
-  scene.add(box(0.22, 4.5, 12, wallColor, 5, 2.25, 8))
+  const innerWall = 0x5b4c63
+  // Outer shell.
+  scene.add(box(10, 4.5, 0.22, wallColor, 0, 2.25, 20))
+  scene.add(box(0.22, 4.5, 18, wallColor, -5, 2.25, 11))
+  scene.add(box(0.22, 4.5, 18, wallColor, 5, 2.25, 11))
   scene.add(box(3.5, 4.5, 0.22, wallColor, -3.25, 2.25, 2))
   scene.add(box(3.5, 4.5, 0.22, wallColor, 3.25, 2.25, 2))
+  // Roof slab + chimney. castShadow stays off so the rooms keep daylight.
+  const roof = box(11, 0.28, 19.6, 0x2e2a38, 0, 4.72, 11, 0.9)
+  roof.castShadow = false
+  scene.add(roof)
+  scene.add(box(11.2, 0.3, 0.3, 0xd8b98a, 0, 4.6, 1.35, 0.6, 0.3))
+  scene.add(box(0.9, 1.6, 0.9, 0x6b4a3a, 3.4, 5.5, 17.5, 0.95))
+  // Interior partitions with doorway gaps (bedroom x -2.2..-0.8, kitchen
+  // x 0.8..2.2 at z=12; bathroom door x 3.8..4.8 at z=16).
+  scene.add(box(2.8, 4.5, 0.18, innerWall, -3.6, 2.25, 12))
+  scene.add(box(1.6, 4.5, 0.18, innerWall, 0, 2.25, 12))
+  scene.add(box(2.8, 4.5, 0.18, innerWall, 3.6, 2.25, 12))
+  scene.add(box(0.18, 4.5, 8, innerWall, 0.5, 2.25, 16))
+  scene.add(box(3.3, 4.5, 0.18, innerWall, 2.15, 2.25, 16))
+  // Facade + side windows (glass reads from both sides of the wall).
+  const glassMat = mat(0x9fc4de, 0.18, 0.15)
+  for (const wx of [-3.3, 3.3]) {
+    scene.add(box(1.7, 1.9, 0.3, 0xd8b98a, wx, 2.35, 2, 0.5, 0.3))
+    scene.add(box(1.45, 1.65, 0.34, glassMat, wx, 2.35, 2, 0.18, 0.15))
+  }
+  scene.add(box(0.3, 1.5, 1.8, glassMat, -5, 2.4, 16, 0.18, 0.15))
+  scene.add(box(0.3, 1.5, 1.8, glassMat, 5, 2.4, 18, 0.18, 0.15))
+  scene.add(box(0.3, 1.3, 1.5, glassMat, 5, 2.4, 13.5, 0.18, 0.15))
+  // Open front door, resting against the inside of the east front wall.
+  scene.add(box(1.45, 3.1, 0.09, 0x3d2c22, 2.32, 1.55, 2.28, 0.7))
+  // Porch roof, columns and stepping stones to the Lane.
+  scene.add(box(4.6, 0.16, 1.7, 0x8d3f3a, 0, 3.25, 1.15, 0.85))
+  scene.add(box(0.2, 3.1, 0.2, 0xd8b98a, -2.0, 1.55, 0.45, 0.5, 0.3))
+  scene.add(box(0.2, 3.1, 0.2, 0xd8b98a, 2.0, 1.55, 0.45, 0.5, 0.3))
+  scene.add(box(2.4, 0.08, 1.1, 0x8a7a63, 0, 0.04, 0.6, 1))
+  scene.add(box(2.4, 0.08, 1.1, 0x8a7a63, 0, 0.04, -0.8, 1))
 
   const colliders: WallCollider[] = [
-    collider(-5, 14, 5, 14), collider(-5, 2, -5, 14), collider(5, 2, 5, 14),
+    collider(-5, 20, 5, 20), collider(-5, 2, -5, 20), collider(5, 2, 5, 20),
     collider(-5, 2, -1.5, 2), collider(1.5, 2, 5, 2),
+    collider(-5, 12, -2.2, 12), collider(-0.8, 12, 0.8, 12), collider(2.2, 12, 5, 12),
+    collider(0.5, 12, 0.5, 20), collider(0.5, 16, 3.8, 16),
   ]
 
-  // Mirror on the west wall.
+  // Mirror on the west wall of the living/dressing room.
   const mirror = new THREE.Vector3(-3.9, 0, 8)
   const frame = box(0.18, 2.8, 1.8, 0xd8b98a, -4.82, 1.65, 8, 0.35, 0.55)
   scene.add(frame)
@@ -202,8 +239,10 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   glass.position.set(-4.71, 1.65, 8)
   scene.add(glass)
   scene.add(new THREE.PointLight(0xffe0b0, 5, 6, 2).translateX(-4.2).translateY(3).translateZ(8))
+  // Dressing bench under the mirror.
+  scene.add(box(0.55, 0.5, 1.6, 0x8f6448, -4.35, 0.25, 8, 0.7))
 
-  // A compact lived-in room: rug, sofa, low table, plant, lamp.
+  // Living room: rug, sofa, low table, TV wall, bookshelf, armchair, lamp.
   const rug = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 3.8), mat(0x6e3c34, 1))
   rug.rotation.x = -Math.PI / 2
   rug.position.set(1.1, 0.05, 9.2)
@@ -211,16 +250,94 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(3.2, 0.55, 1.2, 0xa67a5a, 1.2, 0.45, 11.8))
   scene.add(box(3.2, 0.7, 0.28, 0x8f6448, 1.2, 0.9, 12.25))
   scene.add(box(1.7, 0.34, 0.85, 0xc59b72, 1.05, 0.4, 8.9, 0.65))
-  scene.add(box(0.5, 0.9, 0.5, 0x3f6b56, -2.6, 0.45, 12.7))
+  scene.add(box(0.3, 1.35, 2.3, 0x0d1016, 4.82, 1.75, 8, 0.25, 0.4))
+  scene.add(box(0.45, 0.5, 2.5, 0x3a2d25, 4.68, 0.25, 8, 0.8))
+  scene.add(box(0.9, 0.5, 0.95, 0x7d5a76, 3.6, 0.42, 10.4, 0.9))
+  scene.add(box(0.24, 0.95, 0.95, 0x6e4e66, 4.06, 0.78, 10.4, 0.9))
+  scene.add(box(1.7, 2.3, 0.38, 0x3a2d25, 0, 1.15, 12.3, 0.85))
+  const bookColors = [0x8d3f3a, 0xc9a24a, 0x3f6b56, 0x4a6b8a, 0xe9dcc6, 0x6e2b35]
+  for (let shelf = 0; shelf < 3; shelf++) {
+    for (let book = 0; book < 5; book++) {
+      scene.add(box(0.16, 0.42, 0.26, bookColors[(shelf * 5 + book) % bookColors.length], -0.56 + book * 0.28, 0.55 + shelf * 0.65, 12.08, 0.9))
+    }
+  }
+  scene.add(box(0.5, 0.9, 0.5, 0x3f6b56, -4.3, 0.45, 3.0))
   const plant = new THREE.Mesh(new THREE.SphereGeometry(0.75, 16, 12), mat(0x4f8a68, 0.9))
-  plant.position.set(-2.6, 1.5, 12.7)
+  plant.position.set(-4.3, 1.5, 3.0)
   plant.castShadow = true
   scene.add(plant)
-  scene.add(box(0.6, 3.4, 0.6, 0x2b2a31, 3.8, 1.7, 12.7, 0.6, 0.3))
-  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.75, 0.8, 24, 1, true), mat(0xffd79b, 0.7))
-  shade.position.set(3.8, 3.6, 12.7)
+  scene.add(box(0.55, 1.7, 0.55, 0x2b2a31, 4.4, 0.85, 3.0, 0.6, 0.3))
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.62, 0.7, 24, 1, true), mat(0xffd79b, 0.7))
+  shade.position.set(4.4, 1.95, 3.0)
   scene.add(shade)
-  scene.add(new THREE.PointLight(0xffc078, 7, 9, 2).translateX(3.8).translateY(3.2).translateZ(12.7))
+  scene.add(new THREE.PointLight(0xffc078, 6, 9, 2).translateX(4.4).translateY(2.0).translateZ(3.0))
+  // Hall runner from the front door.
+  const runner = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.6), mat(0x54423a, 1))
+  runner.rotation.x = -Math.PI / 2
+  runner.position.set(0, 0.05, 3.9)
+  scene.add(runner)
+
+  // Bedroom (back west): bed, nightstand + lamp, wardrobe, rug, desk.
+  const bedRug = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.8), mat(0x33524f, 1))
+  bedRug.rotation.x = -Math.PI / 2
+  bedRug.position.set(-2.4, 0.05, 16.8)
+  scene.add(bedRug)
+  scene.add(box(1.9, 1.15, 0.18, 0x4a3428, -3.8, 0.85, 19.55, 0.85))
+  scene.add(box(1.85, 0.45, 2.7, 0x3a2d25, -3.8, 0.35, 18.1, 0.85))
+  scene.add(box(1.72, 0.32, 2.55, 0xe9dcc6, -3.8, 0.68, 18.15, 0.95))
+  scene.add(box(1.78, 0.14, 1.55, 0x6e2b35, -3.8, 0.88, 17.55, 0.95))
+  scene.add(box(0.62, 0.18, 0.4, 0xf4efe7, -4.15, 0.92, 19.15, 0.95))
+  scene.add(box(0.62, 0.18, 0.4, 0xf4efe7, -3.45, 0.92, 19.15, 0.95))
+  scene.add(box(0.62, 0.55, 0.46, 0x8f6448, -2.45, 0.28, 19.35, 0.8))
+  const bedShade = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.4, 20, 1, true), mat(0xffd79b, 0.7))
+  bedShade.position.set(-2.45, 1.05, 19.35)
+  scene.add(bedShade)
+  scene.add(new THREE.PointLight(0xffc98a, 5, 7, 2).translateX(-2.45).translateY(1.35).translateZ(19.35))
+  scene.add(box(0.72, 2.6, 3.0, 0x5a4133, -4.6, 1.3, 14.3, 0.8))
+  scene.add(box(1.7, 0.78, 0.62, 0x8f6448, -1.35, 0.39, 19.5, 0.8))
+  scene.add(box(0.5, 0.5, 0.5, 0x3f6b56, -4.3, 0.25, 12.9))
+
+  // Kitchen/dining (back east): cabinets, fridge, table + chairs, pendants.
+  scene.add(box(0.82, 0.95, 3.4, 0x33524f, 4.5, 0.48, 14.0, 0.7))
+  scene.add(box(0.98, 0.09, 3.6, 0xd9cdb8, 4.48, 1.0, 14.0, 0.5))
+  scene.add(box(0.52, 0.07, 0.72, 0x8a939e, 4.48, 1.05, 13.7, 0.35, 0.6))
+  scene.add(box(0.12, 0.3, 0.12, 0x8a939e, 4.72, 1.2, 13.7, 0.35, 0.6))
+  scene.add(box(1.05, 2.15, 0.9, 0xb9bec7, 2.0, 1.08, 15.45, 0.35, 0.5))
+  scene.add(box(1.9, 0.09, 1.15, 0xc59b72, 2.2, 0.79, 13.7, 0.65))
+  for (const [lx, lz] of [[1.4, 13.3], [3.0, 13.3], [1.4, 14.1], [3.0, 14.1]] as const) {
+    scene.add(box(0.09, 0.75, 0.09, 0x3a2d25, lx, 0.38, lz, 0.8))
+  }
+  for (const cz of [13.05, 14.35]) {
+    scene.add(box(0.52, 0.07, 0.5, 0x8f6448, 2.2, 0.47, cz, 0.8))
+    scene.add(box(0.52, 0.55, 0.07, 0x8f6448, 2.2, 0.78, cz + (cz < 13.7 ? -0.24 : 0.24), 0.8))
+  }
+  const bowl = new THREE.Mesh(new THREE.SphereGeometry(0.3, 16, 10), mat(0xd8b15a, 0.6))
+  bowl.scale.y = 0.45
+  bowl.position.set(2.2, 0.92, 13.7)
+  scene.add(bowl)
+  for (const pendantZ of [13.35, 14.05]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffc98a, emissiveIntensity: 1.8, roughness: 0.4 }))
+    bulb.position.set(2.2, 2.55, pendantZ)
+    scene.add(bulb)
+    scene.add(box(0.04, 1.9, 0.04, 0x2b2a31, 2.2, 3.55, pendantZ, 0.6, 0.3))
+  }
+  scene.add(new THREE.PointLight(0xffd9a0, 6, 9, 2).translateX(2.2).translateY(2.5).translateZ(13.7))
+
+  // Bathroom (far back east): tub, vanity + mirror, toilet, towel.
+  const porcelain = mat(0xe8e2d8, 0.5)
+  scene.add(box(0.95, 0.62, 2.3, porcelain, 4.42, 0.31, 18.1))
+  scene.add(box(0.62, 0.12, 1.9, mat(0x7fb4c9, 0.25), 4.42, 0.6, 18.1, 0.3))
+  scene.add(box(1.5, 0.9, 0.62, 0x54423a, 1.55, 0.45, 19.6, 0.7))
+  scene.add(box(0.7, 0.1, 0.42, 0xe8e2d8, 1.55, 0.94, 19.55, 0.4))
+  scene.add(box(1.25, 1.4, 0.07, mat(0xbcd2de, 0.15, 0.4), 1.55, 1.95, 19.82, 0.15, 0.4))
+  scene.add(box(0.56, 0.72, 0.22, porcelain, 3.15, 0.82, 19.78))
+  scene.add(box(0.56, 0.42, 0.62, porcelain, 3.15, 0.21, 19.42))
+  scene.add(box(0.08, 0.85, 0.55, mat(0xc68b59, 0.95), 0.62, 1.5, 17.6, 1))
+  const bathRug = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), mat(0x7fb4a8, 1))
+  bathRug.rotation.x = -Math.PI / 2
+  bathRug.position.set(3.4, 0.05, 18.2)
+  scene.add(bathRug)
+  scene.add(new THREE.PointLight(0xffe8c8, 4, 7, 2).translateX(2.6).translateY(2.6).translateZ(18.2))
 
   // Studio 12 facade at the end of the Lane.
   const studio = new THREE.Vector3(0, 0, -22)

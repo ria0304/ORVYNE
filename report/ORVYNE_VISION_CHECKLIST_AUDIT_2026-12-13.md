@@ -8,7 +8,7 @@
 
 ## 2. Overall completion
 
-**≈71%** (weighted by the prescribed area weights; see scorecard). This supersedes earlier ~78–81% estimates, which used unweighted area averages and did not price in the disconnected-module gaps below.
+**≈72%** (weighted by the prescribed area weights; see scorecard, after the continuation-pass addendum below). This supersedes earlier ~78–81% estimates, which used unweighted area averages and did not price in the disconnected-module gaps.
 
 ## 3. Area-weighted scorecard
 
@@ -16,22 +16,22 @@
 |---|---:|---:|---:|
 | ORVYNE Lane and open world | 12% | 70% | 8.40 |
 | NPCs and living world | 5% | 74% | 3.70 |
-| Shared avatar | 6% | 76% | 4.56 |
+| Shared avatar | 6% | 78% | 4.68 |
 | BATISSE | 7% | 68% | 4.76 |
 | Luna | 6% | 76% | 4.56 |
-| WYA | 6% | 72% | 4.32 |
+| WYA | 6% | 76% | 4.56 |
 | TryOn | 6% | 50% | 3.00 |
-| VELARIS | 5% | 48% | 2.40 |
-| Galleria and marketplace | 6% | 64% | 3.84 |
+| VELARIS | 5% | 52% | 2.60 |
+| Galleria and marketplace | 6% | 70% | 4.20 |
 | Destinations and Explore | 7% | 84% | 5.88 |
-| Multiplayer and social | 8% | 76% | 6.08 |
+| Multiplayer and social | 8% | 78% | 6.24 |
 | Stories and quests | 4% | 72% | 2.88 |
-| Albums and memories | 3% | 58% | 1.74 |
-| Studio and creation | 4% | 74% | 2.96 |
+| Albums and memories | 3% | 68% | 2.04 |
+| Studio and creation | 4% | 78% | 3.12 |
 | Shared architecture and persistence | 8% | 78% | 6.24 |
 | Visual experience | 4% | 82% | 3.28 |
 | Performance and usability | 3% | 66% | 1.98 |
-| **Total** | **100%** | | **70.58 ≈ 71%** |
+| **Total** | **100%** | | **72.12 ≈ 72%** |
 
 ## 4. Full checklist
 
@@ -47,7 +47,7 @@ Doors P · Furniture P · Pick up/use objects P · Sit (bench state exists; avat
 Street population C · Distinct identities/appearances P (7 canonical identities, limited look variety) · Natural movement P · Idle/walk/interact behaviours C · Daily/context routines C · Shop staff in interiors C · Shoppers C · React to player C · Ambient/conversation dialogue P (persona-composed, memory-backed, not generative) · Interact with surroundings P (shop-task arms; limited prop interaction) · Enter/leave buildings P (same identities indoors; no door walking from street sim) · Consistent across transitions P (street layer hidden indoors; identities stable) · Not static decoration C
 
 ### 3. Shared Avatar & Identity
-Photo upload C · Photo→avatar P (parametric/photo-derived, not photoreal) · Consistent identity C · Rigged+animated C · Proportions/customisation C · Editable C (manual edits now persist) · Persists C · Same in Lane C · Same in BATISSE C · Same in WYA P (in-world worn; standalone route stub) · Same in TryOn P · Same in VELARIS P (procedural jewellery; generated mesh not worn) · Luna recognises avatar P (context outfit awareness) · Clothing/jewellery reflected P (capsule garments/procedural pieces) · Not recreated per module P
+Photo upload C · Photo→avatar P (parametric/photo-derived, not photoreal) · Consistent identity C · Rigged+animated C · Proportions/customisation C · Editable C (manual edits now persist) · Persists C · Same in Lane C · Same in BATISSE C · Same in WYA C (route now mounts the real workspace on the shared avatar) · Same in TryOn P · Same in VELARIS P (route now designs/equips on shared avatar; generated mesh itself not worn) · Luna recognises avatar P (context outfit awareness) · Clothing/jewellery reflected P (capsule garments/procedural pieces) · Not recreated per module P
 
 ### 4. BATISSE
 Assigned home C · Floor-plan upload C · Plan interpretation P (BATISSE-service dependent) · Room geometry C · Doors/walls/floors/boundaries C · Navigable interior C · Walk-through home C · Add furniture C · Remove C · Move C · Rotate C · Resize objects U · Wall materials U · Floor materials U · Customise appearance P · Furniture categories C · Collision-aware placement C · Edits saved C · Layout persists C · Reflected in shared world C · 2D floor-plan editor N (none found) · 2D/3D sync N · Interactive objects C · Visitable by others C · Permissions/privacy C · Collaborative editing P (shared layouts; home cursor co-edit limited)
@@ -62,10 +62,10 @@ Persistent wardrobe C · Assets/metadata C · Add clothing C · Remove clothing 
 Select garments C · Preview on shared avatar P (local parametric path; service path dead) · Proportions respected P · Positioning/fitting P · Outfit combinations P · Multiple garments combined P · Reusable assets P · WYA integration P · Save/transfer outfits P (looks save; fit transfer partial) · Consistent with shared avatar P · Realistic garment appearance N (honestly not photoreal) · Cloth deformation C · Responds to avatar movement C (inertia-fed live drape) · Fabric behaviour P (anisotropy/presets; not measured cloth) · Interactive fitting P
 
 ### 8. VELARIS
-Boutique experience P (in-world workspace; standalone stub) · Catalogue P · Categories P · 3D models P (gateway-local GLB generation) · Inspect P · Rotate/view angles P · Avatar preview P (procedural jewellery; mesh not worn) · Consistent appearance P · Selection/customisation C · Gemstone/material info P (deterministic metadata) · Design functionality C · Style/type classification B (trained checkpoints missing; deterministic fallback only) · Gemstone classification B · Similarity/recommendation N · Real ML models B · Save/purchase P (designs API exists, UI doesn't surface; mall purchase works) · Ownership persists P (mall inventory; saved designs not surfaced)
+Boutique experience P (route now real design/mesh/equip flow; standalone workspace parity incomplete) · Catalogue P · Categories P · 3D models P (gateway-local GLB generation) · Inspect P · Rotate/view angles P · Avatar preview P (procedural jewellery; mesh not worn) · Consistent appearance P · Selection/customisation C · Gemstone/material info P (deterministic metadata) · Design functionality C · Style/type classification B (trained checkpoints missing; deterministic fallback only) · Gemstone classification B · Similarity/recommendation N · Real ML models B · Save/purchase P (designs API exists, UI doesn't surface; mall purchase works) · Ownership persists P (mall inventory; saved designs not surfaced)
 
 ### 9. Galleria, Wallet & Marketplace
-Physical shops C · Enterable interiors C · Distinct shop identities C · Browse products C · Descriptions/assets P · Shop interactions P · NPC staff/shoppers C · WYA/VELARIS connection P (service doors) · Persistent wallet C · Balance C · Transaction history C · Purchase C (idempotent wallet) · Purchase validation C · Ownership records C · Inventory management P (free sandbox spawn undermines ownership) · Purchased items in modules P (bought creations invisible in Studio lists) · Wallet/purchases persist C · Marketplace P · Publish creations C · Discover creations P (no previews/weak search) · Ownership/purchase records C · Creator attribution P (field exists; UI unverified) · Creator earnings N (no payout mechanism found) · Permissions/validation C · Marketplace-world integration P
+Physical shops C · Enterable interiors C · Distinct shop identities C · Browse products C · Descriptions/assets P · Shop interactions P · NPC staff/shoppers C · WYA/VELARIS connection P (service doors) · Persistent wallet C · Balance C · Transaction history C · Purchase C (idempotent wallet) · Purchase validation C · Ownership records C · Inventory management P (free sandbox spawn undermines ownership) · Purchased items in modules P (bought creations now listed/openable in Studio; mall item use still partial) · Wallet/purchases persist C · Marketplace P · Publish creations C · Discover creations P (no listing previews) · Ownership/purchase records C · Creator attribution P (field exists; UI unverified) · Creator earnings C (purchase transfers full price to seller wallet via mall ledger — correction: found in creation_studio.purchase_listing) · Permissions/validation C · Marketplace-world integration P (owned copies open in editor; trade UI added)
 
 ### 10. Destinations & Explore
 24-destination catalogue C · All 24 usable 3D environments C · Distinct visual identities C · Accessible entrances C · Meaningful interiors C · Connected to city C · Physically reachable P (walk to pad/shell; threshold hand-off) · Enter/leave P (walk-out added; entry pad/prompt-assisted) · Destination interactions C · Destination NPCs/activities C · Destination state maintained C · Explore discovery P · Studio/Explore shared-world integration P · Honest loading (no fake seamlessness) P (cells mount on entry; product copy is honest in reports, doorway still a transition)
@@ -142,3 +142,27 @@ Visual identity is the strongest layer (consistent tokens, palette, typography, 
 ## 12. One world or separate systems?
 
 ORVYNE now behaves increasingly like one world in the city core loop — home → street → entrance shell → interior → walk-out, with the same avatar, Luna, NPC identities, vehicle and outfit carried through, and multiplayer presence sharing that identity. It still behaves like separate systems at the edges: threshold hand-off instead of continuous walking, standalone wardrobe/jewellery pages, Luna chat that cannot act, split wear/ownership stores, and dual story systems. The honest summary: **one connected world with visible seams**, strongest inside the city/venue loop, weakest where satellite modules re-implement rather than reuse the shared runtime.
+
+
+---
+
+## Addendum — continuation pass (standalone routes, economy/social surfaces)
+
+### Implemented
+
+- **`/wardrobe` is the real workspace.** `WyaPage` (route + in-world service overlay) now auto-browses, mounts `WardrobeWorkspace` with avatar preview, equips via `wyaGarmentToOutfitItem` on the shared avatar, unequips by slot, loads server wear log and records wears (local + `POST /api/identity/wear` delta) — the same paths as the BATISSE station.
+- **`/jewellery` is a real atelier flow.** `VelarisPage` (route + overlay) now has type/gemstone/metal/shape/carat/notes form → real design generation → mesh generation with stats → AvatarPreview fitting → equip on the shared avatar (with wear recording). Deterministic classification only; no fake ML claims.
+- **Marketplace owned surface.** Studio loads `listOwned`, refreshes it after purchase, lists purchased creations with "Open owned copy", and purchased marketplace cards get the same action (backend already grants viewer role).
+- **Creator-earnings correction:** purchases already transfer the full price buyer→seller through the mall ledger with idempotency (`creation_studio.purchase_listing`); the checklist previously marked this NOT IMPLEMENTED in error.
+- **Trade + gift-item UI** in Social economy tab: friend picker, offer/request credits, note, `createTrade`; gift-by-product-id via `giftItem`.
+- **Community edit/search:** discover search query + category filter wired to `listCommunities(query, category)`; owners get an edit form (name/description/category/visibility/rules) via `updateCommunity`.
+- **Album item removal** for owners (`removeAlbumItem` + refresh) and **memory detail text** (detail/ref fields rendered in timeline and favourites).
+
+### Verification
+
+- `tsc --noEmit` clean; full frontend Vitest **686 passed**; production build passed; backend `test_creation_studio` **11 passed**.
+- Not performed: browser click-through of the new route forms, live design/mesh generation quality, hardware checks.
+
+### Revised scores
+
+WYA 76%, VELARIS 52%, Galleria 70%, Multiplayer/social 78%, Albums/memories 68%, Studio 78%, Shared avatar 78%. **Overall ≈72%.** Blocked items (photoreal reconstruction, trained classifiers, live-provider verification, hardware/second-machine checks) remain blocked and are not credited toward 100%.

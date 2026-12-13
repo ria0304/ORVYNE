@@ -1354,6 +1354,29 @@ class MallWardrobePurchase(Base):
     )
 
 
+class PointPurchaseOrder(Base):
+    """One UPI point-pack purchase via Razorpay, credited exactly once.
+
+    ``id`` is the Razorpay order id. Points are credited (through the mall
+    ledger, idempotency key ``points:<order_id>``) only after a verified
+    checkout signature or a verified webhook — never on client say-so.
+    """
+
+    __tablename__ = "point_purchase_orders"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(String(255), nullable=False, index=True)
+    pack_id = Column(String(32), nullable=False)
+    points = Column(Integer, nullable=False)
+    amount_paise = Column(Integer, nullable=False)
+    currency = Column(String(8), nullable=False, default="INR")
+    status = Column(String(16), nullable=False, default="created", index=True)
+    payment_id = Column(String(64), nullable=True, unique=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    paid_at = Column(DateTime(timezone=True), nullable=True)
+
+
+
 class GameUnlock(Base):
     """An item, title, street or invitation permanently unlocked by a player."""
 

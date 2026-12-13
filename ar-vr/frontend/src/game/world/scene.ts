@@ -253,18 +253,20 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   // Dressing bench under the mirror.
   scene.add(box(0.55, 0.5, 1.6, 0x8f6448, -4.35, 0.25, 8, 0.7))
 
-  // Living room: rug, sofa, low table, TV wall, bookshelf, armchair, lamp.
-  const rug = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 3.8), mat(0x6e3c34, 1))
+  // Living room: sofa on the east wall facing the TV (west wall), armchair
+  // by the mirror, coffee table between. The z=12 doorways stay clear —
+  // nothing tall stands in front of the bedroom or kitchen doors.
+  const rug = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 4.5), mat(0x6e3c34, 1))
   rug.rotation.x = -Math.PI / 2
-  rug.position.set(1.1, 0.05, 9.2)
+  rug.position.set(2.4, 0.075, 9.4)
   scene.add(rug)
-  scene.add(box(3.2, 0.55, 1.2, 0xa67a5a, 1.2, 0.45, 11.0))
-  scene.add(box(3.2, 0.7, 0.28, 0x8f6448, 1.2, 0.9, 11.72))
-  scene.add(box(1.7, 0.34, 0.85, 0xc59b72, 1.05, 0.4, 8.9, 0.65))
-  scene.add(box(0.3, 1.35, 2.3, 0x0d1016, 4.82, 1.75, 8, 0.25, 0.4))
-  scene.add(box(0.45, 0.5, 2.5, 0x3a2d25, 4.68, 0.25, 8, 0.8))
-  scene.add(box(0.9, 0.5, 0.95, 0x7d5a76, 3.6, 0.42, 10.4, 0.9))
-  scene.add(box(0.24, 0.95, 0.95, 0x6e4e66, 4.06, 0.78, 10.4, 0.9))
+  scene.add(box(1.2, 0.55, 3.2, 0xa67a5a, 4.1, 0.45, 9.5))
+  scene.add(box(0.28, 0.7, 3.2, 0x8f6448, 4.72, 0.9, 9.5))
+  scene.add(box(0.85, 0.34, 1.7, 0xc59b72, 2.6, 0.4, 9.5, 0.65))
+  scene.add(box(0.3, 1.35, 2.3, 0x0d1016, -4.82, 1.75, 10.6, 0.25, 0.4))
+  scene.add(box(0.45, 0.5, 2.5, 0x3a2d25, -4.68, 0.25, 10.6, 0.8))
+  scene.add(box(0.95, 0.5, 0.9, 0x7d5a76, -3.8, 0.42, 6.5, 0.9))
+  scene.add(box(0.24, 0.95, 0.95, 0x6e4e66, -4.28, 0.78, 6.5, 0.9))
   scene.add(box(1.7, 2.3, 0.38, 0x3a2d25, 0, 1.15, 11.68, 0.85))
   const bookColors = [0x8d3f3a, 0xc9a24a, 0x3f6b56, 0x4a6b8a, 0xe9dcc6, 0x6e2b35]
   for (let shelf = 0; shelf < 3; shelf++) {
@@ -285,13 +287,13 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   // Hall runner from the front door.
   const runner = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 3.6), mat(0x54423a, 1))
   runner.rotation.x = -Math.PI / 2
-  runner.position.set(0, 0.05, 3.9)
+  runner.position.set(0, 0.075, 3.9)
   scene.add(runner)
 
   // Bedroom (back west): bed, nightstand + lamp, wardrobe, rug, desk.
   const bedRug = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 2.8), mat(0x33524f, 1))
   bedRug.rotation.x = -Math.PI / 2
-  bedRug.position.set(-2.4, 0.05, 16.8)
+  bedRug.position.set(-2.4, 0.075, 16.8)
   scene.add(bedRug)
   scene.add(box(1.9, 1.15, 0.18, 0x4a3428, -3.8, 0.85, 19.55, 0.85))
   scene.add(box(1.85, 0.45, 2.7, 0x3a2d25, -3.8, 0.35, 18.1, 0.85))
@@ -309,10 +311,10 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.5, 0.5, 0.5, 0x3f6b56, -4.3, 0.25, 12.9))
 
   // Kitchen/dining (back east): cabinets, fridge, table + chairs, pendants.
-  scene.add(box(0.82, 0.95, 3.4, 0x33524f, 4.5, 0.48, 14.0, 0.7))
-  scene.add(box(0.98, 0.09, 3.6, 0xd9cdb8, 4.48, 1.0, 14.0, 0.5))
-  scene.add(box(0.52, 0.07, 0.72, 0x8a939e, 4.48, 1.05, 13.7, 0.35, 0.6))
-  scene.add(box(0.12, 0.3, 0.12, 0x8a939e, 4.72, 1.2, 13.7, 0.35, 0.6))
+  scene.add(box(0.82, 0.95, 2.4, 0x33524f, 4.5, 0.48, 13.6, 0.7))
+  scene.add(box(0.98, 0.09, 2.6, 0xd9cdb8, 4.48, 1.0, 13.6, 0.5))
+  scene.add(box(0.52, 0.07, 0.72, 0x8a939e, 4.48, 1.05, 13.3, 0.35, 0.6))
+  scene.add(box(0.12, 0.3, 0.12, 0x8a939e, 4.72, 1.2, 13.3, 0.35, 0.6))
   scene.add(box(1.05, 2.15, 0.9, 0xb9bec7, 2.0, 1.08, 15.45, 0.35, 0.5))
   scene.add(box(1.9, 0.09, 1.15, 0xc59b72, 2.2, 0.79, 13.4, 0.65))
   for (const [lx, lz] of [[1.4, 13.0], [3.0, 13.0], [1.4, 13.8], [3.0, 13.8]] as const) {
@@ -345,7 +347,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.08, 0.85, 0.55, 0xc68b59, 0.62, 1.5, 17.6, 0.95))
   const bathRug = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.1), mat(0x7fb4a8, 1))
   bathRug.rotation.x = -Math.PI / 2
-  bathRug.position.set(3.4, 0.05, 18.2)
+  bathRug.position.set(3.4, 0.075, 18.2)
   scene.add(bathRug)
   scene.add(new THREE.PointLight(0xffe8c8, 4, 7, 2).translateX(2.6).translateY(2.6).translateZ(18.2))
 
@@ -396,9 +398,10 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   // Furniture you can crash into: every solid piece gets a wall segment,
   // so walking through the sofa or the kitchen counter is not possible.
   colliders.push(
-    collider(-0.4, 11.35, 2.8, 11.35),      // sofa front
-    collider(3.15, 9.9, 3.15, 10.9),       // armchair west face
-    collider(4.45, 6.75, 4.45, 9.25),      // TV console
+    collider(3.45, 7.9, 3.45, 11.1),       // sofa front (west face)
+    collider(2.17, 8.7, 2.17, 10.3),       // coffee table west face
+    collider(-3.3, 6.05, -3.3, 6.95),      // armchair east face
+    collider(-4.45, 9.4, -4.45, 11.8),     // TV console front
     collider(-0.85, 11.5, 0.85, 11.5),     // bookshelf front
     collider(-4.35, 7.2, -4.35, 8.8),      // mirror bench
     collider(4.4, 2.75, 4.4, 3.25),        // floor lamp
@@ -407,16 +410,17 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     collider(-4.7, 16.75, -2.9, 16.75),    // bed foot
     collider(-4.2, 12.9, -4.2, 15.7),      // wardrobe
     collider(-2.2, 19.2, -0.5, 19.2),      // desk front
-    collider(4.05, 12.3, 4.05, 15.7),      // kitchen counter
+    collider(4.05, 12.5, 4.05, 14.7),      // kitchen counter
     collider(1.5, 15.0, 2.5, 15.0),        // fridge front
     collider(1.3, 13.4, 3.1, 13.4),        // dining table
-    collider(3.95, 17.0, 3.95, 19.2),      // bath tub
+    collider(3.95, 17.0, 3.95, 19.2),      // bath tub west face
+    collider(3.95, 17.0, 4.9, 17.0),       // bath tub north cap
     collider(0.8, 19.25, 2.3, 19.25),      // vanity front
     collider(2.85, 19.35, 3.45, 19.35),    // toilet
   )
   const seats: SeatSpot[] = [
-    { id: 'sofa', label: 'Sofa', x: 1.2, z: 11.35, yaw: 0, surfaceY: 0.68 },
-    { id: 'armchair', label: 'Armchair', x: 3.6, z: 10.4, yaw: Math.PI / 2, surfaceY: 0.62 },
+    { id: 'sofa', label: 'Sofa', x: 4.15, z: 9.5, yaw: Math.PI / 2, surfaceY: 0.68 },
+    { id: 'armchair', label: 'Armchair', x: -3.8, z: 6.5, yaw: -Math.PI / 2, surfaceY: 0.62 },
     { id: 'dining-north', label: 'Dining chair', x: 2.2, z: 12.5, yaw: Math.PI, surfaceY: 0.48 },
     { id: 'dining-south', label: 'Dining chair', x: 2.2, z: 14.3, yaw: 0, surfaceY: 0.48 },
     { id: 'bed-edge', label: 'Bed', x: -2.95, z: 17.9, yaw: -Math.PI / 2, surfaceY: 0.9 },

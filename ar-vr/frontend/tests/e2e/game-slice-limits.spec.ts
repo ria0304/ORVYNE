@@ -250,7 +250,9 @@ test.describe('touch + reduced motion (mobile context)', () => {
       return el ? globalThis.getComputedStyle(el).animationDuration : 'missing'
     })
     console.log(`REDUCEDMOTIONINFO animationDuration=${duration}`)
-    expect(duration).toContain('0.001ms')
+    // Chrome serializes 0.001ms as "1e-06s"; compare numerically in ms.
+    const durationMs = duration.endsWith('ms') ? parseFloat(duration) : parseFloat(duration) * 1000
+    expect(durationMs).toBeLessThanOrEqual(1)
     expect(pageErrors, pageErrors.join('\n')).toEqual([])
   })
 })

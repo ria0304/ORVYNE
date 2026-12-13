@@ -186,10 +186,41 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const distance = 4.35
       const offset = new THREE.Vector3(0, 2.15 + player.pitch * 1.4, distance)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw)
-      camera.position.copy(player.position).add(offset)
-      camera.position.y = Math.max(1.15, camera.position.y)
+      const desired = player.position.clone().add(offset)
+      desired.y = Math.max(1.15, desired.y)
       const lookAt = player.position.clone().add(new THREE.Vector3(0, 1.25, 0))
       lookAt.add(new THREE.Vector3(0, player.pitch * 2, 0))
+      if (sittingSeat) {
+        // Seated: swing to a front-side three-quarter view. The behind-the-
+        // back boom only has the wall it is usually parked against.
+        const fwd = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw))
+        const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw))
+        desired.copy(lookAt).addScaledVector(fwd, 3.0).addScaledVector(right, 1.15)
+        desired.y = lookAt.y + 0.55
+      }
+      // Keep the camera out of walls/furniture: clamp the head->camera
+      // segment against the collider segments (2D, XZ). Without this the
+      // 4.35 m boom spends most indoor time inside a partition.
+      let tHit = 1
+      const dx = desired.x - lookAt.x
+      const dz = desired.z - lookAt.z
+      for (const c of layout.colliders) {
+        const ex = c.bx - c.ax
+        const ez = c.bz - c.az
+        const denom = dx * ez - dz * ex
+        if (Math.abs(denom) < 1e-9) continue
+        const wx = c.ax - lookAt.x
+        const wz = c.az - lookAt.z
+        const segT = (wx * ez - wz * ex) / denom
+        const u = (wx * dz - wz * dx) / denom
+        if (segT > 0.02 && segT < 1 && u >= 0 && u <= 1 && segT < tHit) tHit = segT
+      }
+      if (tHit < 1) {
+        const delta = desired.clone().sub(lookAt)
+        desired.copy(lookAt).addScaledVector(delta, Math.max(0.14, tHit * 0.85))
+        desired.y = Math.max(1.15, desired.y)
+      }
+      camera.position.copy(desired)
       camera.lookAt(lookAt)
     }
     updateCamera()

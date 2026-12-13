@@ -164,3 +164,13 @@
 .ory-bonds { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ory-bonds > span { color: var(--ory-luna); letter-spacing: 0.12em; font-size: 12px; }
 .ory-bonds .ory-btn { padding: 5px 10px; font-size: 9px; }
+.ory-points { display: flex; flex-direction: column; gap: 10px; padding-top: 6px; border-top: 1px solid var(--ory-line); }
+.ory-points-title { font-size: 1.05rem; color: var(--ory-gold-bright); }
+.ory-pack-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.ory-pack-card { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 12px; border-radius: var(--ory-radius-sm); border: 1px solid var(--ory-line); background: linear-gradient(150deg, rgba(216,185,138,0.10), rgba(127,191,168,0.05)); }
+.ory-pack-tag { position: absolute; top: -8px; right: 10px; padding: 2px 8px; border-radius: 999px; background: var(--ory-gold); color: #1a1409; font-size: 8px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.ory-pack-card > strong { font-family: var(--ory-font-display); font-size: 1.15rem; color: var(--ory-ivory); }
+.ory-pack-card > strong span { font-size: 10px; color: var(--ory-muted); }
+.ory-pack-card p { font-size: 10px; color: var(--ory-dim); }
+.ory-pack-price { font-size: 12px; font-weight: 600; color: var(--ory-gold-bright); }
+@media (max-width: 560px) { .ory-pack-grid { grid-template-columns: 1fr; } }

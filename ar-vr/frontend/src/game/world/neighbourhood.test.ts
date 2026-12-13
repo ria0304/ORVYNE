@@ -9,11 +9,15 @@ describe('buildNeighbourhood', () => {
     const colliders: WallCollider[] = []
     const { litWindowMaterial } = buildNeighbourhood(scene, colliders)
 
-    // 4 lots per side, one front-face collider each.
-    expect(colliders).toHaveLength(8)
-    for (const collider of colliders) {
-      expect(Math.abs(collider.ax)).toBeCloseTo(FRONT_X - 0.15, 3)
-      expect(Math.abs(collider.bx)).toBeCloseTo(FRONT_X - 0.15, 3)
+    // 4 lots per side, one front-face collider each. (Trees, planters and
+    // benches gained their own prop colliders in later work, so filter to
+    // the lot fronts at |x| = FRONT_X - 0.15.)
+    const fronts = colliders.filter(c =>
+      Math.abs(Math.abs(c.ax) - (FRONT_X - 0.15)) < 0.01 &&
+      Math.abs(Math.abs(c.bx) - (FRONT_X - 0.15)) < 0.01)
+    expect(fronts).toHaveLength(8)
+    expect(colliders.length).toBeGreaterThanOrEqual(8)
+    for (const collider of fronts) {
       expect(collider.bz).toBeGreaterThan(collider.az)
     }
     // Real geometry was added and windows start dim (daytime).

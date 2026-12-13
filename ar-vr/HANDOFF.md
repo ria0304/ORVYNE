@@ -126,9 +126,67 @@ fixed without starting Pack 2:
 - **`main.tsx` CSS imports:** concurrent edits had dropped the `lane.css`
   import (Pack 1 clock/toggle styles); restored. Current order:
   tokens → drawers → game → fashion → lane.
-- Still honestly **NOT TESTED**: sound audibility (no audio device in
-  headless), real-GPU 60 fps (headless ANGLE readout only), mobile touch /
-  reduced motion / gamepad, live downstream services.
+- At that point still **NOT TESTED**: sound audibility, real-GPU 60 fps,
+  mobile touch / reduced motion / gamepad, live downstream services.
+  All attacked in the second follow-up below.
+
+## Second follow-up session: the remaining NOT TESTED items
+
+At the user's request, each previously NOT TESTED item was attacked
+directly. New spec: `tests/e2e/game-slice-limits.spec.ts` (4 tests).
+Honest per-item outcomes (details also in the table below):
+
+- **GPU/fps — renderer VERIFIED real; 60 fps met in one measurement,
+  load-dependent.** Live `WEBGL_debug_renderer_info` string:
+  `ANGLE (Intel, Mesa Intel(R) Iris(R) Xe Graphics (RPL-U), OpenGL ES 3.2)`
+  — a real Intel GPU via Mesa/ANGLE, not SwiftShader. Measured rAF fps
+  varied with machine load: 6–15 fps while load average was ~6 (concurrent
+  agent + services), then **60 fps measured + 60 fps HUD readout** in the
+  final sweep at idle spawn view. So: real-GPU execution VERIFIED; the
+  60 fps target was met in that measurement but is **not guaranteed**
+  under load or busier scenes — do not quote "60 fps" without the load
+  caveat. (Earlier sessions' 49–60 HUD readouts were this same ANGLE/Intel
+  path, unknowingly.)
+- **Sound — synthesis VERIFIED, audibility NOT TESTED.** The spec spies on
+  `AudioContext.createOscillator` from before page load; a real E-key
+  mirror interaction scheduled triangle oscillators at exactly
+  587.33 + 783.99 Hz (the `interact` chime). That proves notes are
+  generated and scheduled in-browser. Whether a human hears them clearly
+  needs ears + a real output device — still not tested, permanently.
+- **Touch + reduced motion — VERIFIED emulated.** Mobile context
+  (390×844, hasTouch): phone bottom bar shows; holding the on-screen
+  forward button moves the player (>0.5 m asserted; gamepad run showed
+  3.67 m for comparison). `reducedMotion:'reduce'`: `matchMedia` matches
+  and the interact prompt's computed `animationDuration` collapses to
+  ≤1 ms (`1e-06s` serialized). Real physical-device touch NOT TESTED.
+- **Gamepad — wired + VERIFIED synthetic; physical pad NOT TESTED.**
+  The game shell previously had *no* gamepad path (`lib/gamepadUi` is
+  menu-focus only). `WorldCanvas` now merges keyboard + touch + gamepad
+  every frame using the tested `lib/input` helpers
+  (`currentGamepadState`, `gamepadFirstPersonIntent`,
+  `gamepadButtonPressed`): left stick move (0.25 deadzone), right stick
+  look, bottom button = interact (same routing as E), right trigger =
+  sprint. Touch-held state moved to a set so the three sources merge
+  cleanly. Synthetic-pad browser test: stick up 0.9 s → z 9 → 5.33,
+  right stick changes yaw, button 0 opens the mirror drawer. Settings
+  controls list now documents gamepad.
+- **Downstream services — VERIFIED LIVE through the gateway** (all were
+  already running on 9001–9004; gateway :8001):
+  `GET /api/wardrobe` → 200 `source:"wya+mall"` (WYA);
+  `GET /api/tryon/status` → 200 `ready:true` with its honest
+  parametric-fitting note (TryOn);
+  `GET /api/jewellery/designs` → 200 trend content (VELARIS — trends,
+  still not a priced catalogue);
+  `GET /api/batisse/geometry` → 404 "No BATISSE home yet" (BATISSE
+  reachable; its `/api/health` is ok but tesseract/OCR unavailable);
+  `GET /api/luna/history` → 200 via gateway/WYA Luna. Standalone
+  luna-stylist (`luna-stylist-main/server`) starts on demand
+  (`uvicorn main:app --port 9010`, `/health` ok) but is **not** in the
+  default stack and the gateway has no URL for it — game Luna works via
+  the gateway path above. (Started it only to probe; killed after.)
+- Test maintenance note: `neighbourhood.test.ts` was updated for
+  concurrent work that added tree/planter/bench colliders (18 total;
+  test now filters to the 8 lot fronts).
 
 ## Verification (actually run this session)
 
@@ -139,12 +197,13 @@ fixed without starting Pack 2:
 | Production build | `npm run build` | **VERIFIED** — exits 0 (three.js chunk-size warning only) |
 | Backend game slice | `PYTHONPATH=backend python3 -m pytest -q tests/test_game_slice.py` (in `ar-vr`) | **VERIFIED** — 5 passed (includes clothing purchase charge-once + WYA-down no-charge) |
 | Browser slice | `npx playwright test tests/e2e/game-slice-lane.spec.ts` (gateway already on :8001) | **VERIFIED (headless)** — 2 tests pass (smoke + NPC-talk/night-seek); screenshots in `/tmp/opencode/orvyne-lane-*.png` inspected |
-| Runtime fps | fps readout in headless Chromium (ANGLE) | **PARTIALLY VERIFIED** — 49–60 fps headless; **NOT TESTED** on a real GPU, so no 60 fps claim |
+| Runtime fps / GPU | `game-slice-limits.spec.ts` gpu test: UNMASKED_RENDERER + 5s rAF count | **VERIFIED real-GPU renderer** (`ANGLE (Intel, Mesa Intel Iris Xe, OpenGL ES 3.2)`); fps **PARTIALLY VERIFIED** — 60 measured in final sweep at idle view, 6–15 under load average ~6 earlier same session. 60 fps target met in that measurement, load-dependent, no blanket claim |
 | Night / rain visuals | e2e test 2 via dev-only `__orySeekLane` | **VERIFIED (headless)** — HUD asserts `☾ 21:xx · rain · Day N`; night screenshot shows dark Lane + lit shopfront/windows. Rain particles faint in stills (state asserted, pixels not) |
 | NPC talk in browser | e2e test 2 (prompt → E key → speech) | **VERIFIED (headless)** — `E · Talk to Mara` prompt appears, pressing E shows Mara's line in the speech bubble. Player placement uses the `__oryPlayer` test hook, not walked locomotion (walking covered by the W-key smoke + unit tests) |
-| Sound audibility | — | **NOT TESTED** (headless has no audio device; calls are gesture-triggered and mute-guarded) |
-| Mobile/touch, reduced motion, gamepad | — | **NOT TESTED** this session |
-| Downstream services (WYA/TryOn/…) live | — | **NOT TESTED**; slice needs gateway only, failures surface as in-game errors |
+| Sound | oscillator spy in `game-slice-limits.spec.ts` | **VERIFIED (synthesis scheduled)** — real E interaction started triangle oscillators at 587.33/783.99 Hz. **Audibility NOT TESTED** (no ears/output device to judge by) |
+| Touch / reduced motion | mobile-context test in `game-slice-limits.spec.ts` | **VERIFIED (emulated)** — bottom bar + touch-hold movement; reduced-motion CSS collapses durations to ≤1 ms. Real-device touch NOT TESTED |
+| Gamepad | synthetic-pad test in `game-slice-limits.spec.ts` (wired via tested `lib/input`) | **VERIFIED (synthetic)** — move/look/button-interact all drive the player. Physical gamepad NOT TESTED (none available) |
+| Downstream services live | gateway probes with a real registered account + per-service `/health` | **VERIFIED LIVE** — WYA wardrobe 200, TryOn status ready, VELARIS designs 200 (trends), BATISSE reachable (geometry 404 honest: no plan yet; OCR unavailable), gateway Luna history 200. Standalone luna-stylist starts on :9010 on demand but is not in the default stack |
 
 At takeover (before changes): build **VERIFIED then too** (contrary to the
 brief — see discrepancy note), unit tests 86 files / 685 passed, backend
@@ -175,9 +234,10 @@ Also pre-existing and untouched: `src/lib/city.ts` 801, `src/lib/npcs.ts`
 3. **Packs 4–10** as listed in the brief, one at a time, stopping after each.
 4. **Debt:** consider splitting `city.ts`/`npcs.ts` per redesign §5.2 before
    reusing more of them; keep `game.css` under 500 (append panel styles to
-   `fashion.css`); run one real-GPU fps session before claiming the 60 fps
-   target. Done in the follow-up session: NPC-talk + night browser coverage
-   via the dev-only clock seek, and the `game.css` split.
+   `fashion.css`). Done in follow-ups: NPC-talk + night browser coverage
+   via the dev-only clock seek; the `game.css` split; real-GPU renderer +
+   fps measurement (60 fps idle at spawn on Intel Iris Xe, load-dependent —
+   re-measure before quoting); live downstream probes; gamepad wiring.
 
 ## How to run
 

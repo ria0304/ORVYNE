@@ -153,6 +153,7 @@ export function SettingsPanel({
         <div><dt>Look</dt><dd>Drag the world</dd></div>
         <div><dt>Sprint</dt><dd>Shift</dd></div>
         <div><dt>Interact</dt><dd>E or the prompt</dd></div>
+        <div><dt>Gamepad</dt><dd>Left stick move · right stick look · bottom button interact · right trigger sprint</dd></div>
         <div><dt>Menu</dt><dd>Tab / L or the side bar</dd></div>
       </dl>
       <h3>Access</h3>

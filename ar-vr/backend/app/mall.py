@@ -12,8 +12,14 @@ both the gateway and the frontend, so there is one source of prices and stock.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
 import json
+import os
 import threading
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -779,3 +785,199 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
             "receiver_wallet": _row_payload(receiver),
         }
 
+
+# ── UPI point packs (Razorpay) ────────────────────────────────────────────────
+# Real-money top-ups for Orvyne points. Points are credited only after a
+# signature-verified Razorpay checkout or webhook; without gateway keys the
+# checkout reports itself disabled (never a fake success). Configure via
+# RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET / RAZORPAY_WEBHOOK_SECRET.
+
+POINT_PACKS: list[dict[str, Any]] = [
+    {"id": "starter", "name": "Starter", "points": 1000, "price_paise": 9900, "currency": "INR", "tag": None},
+    {"id": "popular", "name": "Popular", "points": 3500, "price_paise": 29900, "currency": "INR", "tag": "Most popular"},
+    {"id": "value", "name": "Best value", "points": 15000, "price_paise": 99900, "currency": "INR", "tag": "Best value"},
+]
+
+_RAZORPAY_API = "https://api.razorpay.com/v1/orders"
+
+
+def _razorpay_config() -> dict[str, str]:
+    return {
+        "key_id": os.environ.get("RAZORPAY_KEY_ID", "").strip(),
+        "key_secret": os.environ.get("RAZORPAY_KEY_SECRET", "").strip(),
+        "webhook_secret": os.environ.get("RAZORPAY_WEBHOOK_SECRET", "").strip(),
+    }
+
+
+def _checkout_enabled(config: dict[str, str]) -> bool:
+    return bool(config["key_id"] and config["key_secret"])
+
+
+def points_catalog() -> dict[str, Any]:
+    config = _razorpay_config()
+    return {
+        "packs": [
+            {**pack, "price_inr": pack["price_paise"] / 100} for pack in POINT_PACKS
+        ],
+        "checkout_enabled": _checkout_enabled(config),
+        "key_id": config["key_id"] or None,
+        "payment_methods": ["upi", "card", "netbanking", "wallet"] if _checkout_enabled(config) else [],
+    }
+
+
+def _razorpay_post_order(payload: dict[str, Any], key_id: str, key_secret: str) -> dict[str, Any]:
+    """Create a Razorpay order. Isolated so tests can stub the gateway call."""
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(_RAZORPAY_API, data=body, method="POST")
+    token = base64.b64encode(f"{key_id}:{key_secret}".encode("utf-8")).decode("ascii")
+    request.add_header("Authorization", f"Basic {token}")
+    request.add_header("Content-Type", "application/json")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        return json.loads(response.read().decode("utf-8"))
+
+
+def _pack_or_raise(pack_id: str) -> dict[str, Any]:
+    pack = next((item for item in POINT_PACKS if item["id"] == pack_id), None)
+    if pack is None:
+        raise MallError(422, "Unknown points pack. Nothing was charged.", "unknown-pack")
+    return pack
+
+
+def create_points_order(db: Any, user_id: str, pack_id: str) -> dict[str, Any]:
+    pack = _pack_or_raise(pack_id)
+    config = _razorpay_config()
+    if not _checkout_enabled(config):
+        raise MallError(503, "UPI point purchases are not configured yet.", "points-checkout-not-configured")
+    receipt = f"oryv-{uuid.uuid4().hex[:16]}"
+    try:
+        created = _razorpay_post_order(
+            {
+                "amount": pack["price_paise"],
+                "currency": "INR",
+                "receipt": receipt,
+                "notes": {"user_id": user_id, "pack_id": pack["id"]},
+            },
+            config["key_id"],
+            config["key_secret"],
+        )
+    except MallError:
+        raise
+    except Exception as exc:
+        raise MallError(502, f"Payment gateway unavailable: {str(exc)[:120]}", "payment-gateway-error") from exc
+    order_id = str(created.get("id") or "")
+    if not order_id:
+        raise MallError(502, "Payment gateway returned no order id.", "payment-gateway-error")
+    db.add(database.PointPurchaseOrder(
+        id=order_id,
+        user_id=user_id,
+        pack_id=pack["id"],
+        points=int(pack["points"]),
+        amount_paise=int(pack["price_paise"]),
+        currency="INR",
+        status="created",
+    ))
+    db.commit()
+    return {
+        "success": True,
+        "order_id": order_id,
+        "pack_id": pack["id"],
+        "points": int(pack["points"]),
+        "amount_paise": int(pack["price_paise"]),
+        "currency": "INR",
+        "key_id": config["key_id"],
+    }
+
+
+def verify_points_signature(order_id: str, payment_id: str, signature: str, key_secret: str) -> bool:
+    if not order_id or not payment_id or not signature or not key_secret:
+        return False
+    expected = hmac.new(
+        key_secret.encode("utf-8"),
+        f"{order_id}|{payment_id}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+
+def _mark_points_order_paid(db: Any, order_id: str, payment_id: str) -> None:
+    row = db.query(database.PointPurchaseOrder).filter_by(id=order_id).first()
+    if row is None or row.status == "paid":
+        return
+    row.status = "paid"
+    row.payment_id = payment_id
+    row.paid_at = datetime.now(timezone.utc)
+    db.commit()
+
+
+def _credit_points_order(db: Any, row: database.PointPurchaseOrder, payment_id: str) -> dict[str, Any]:
+    """Credit the wallet once for a verified payment (idempotent by order id)."""
+    credited = apply_credit_delta(
+        db,
+        row.user_id,
+        amount=int(row.points),
+        kind="points_purchase",
+        description=f"UPI points pack {row.pack_id} (+{row.points} ORV)",
+        idempotency_key=f"points:{row.id}",
+        details={"order_id": row.id, "payment_id": payment_id, "pack_id": row.pack_id, "amount_paise": int(row.amount_paise), "currency": "INR"},
+    )
+    _mark_points_order_paid(db, row.id, payment_id)
+    return credited
+
+
+def confirm_points_payment(db: Any, user_id: str, order_id: str, payment_id: str, signature: str) -> dict[str, Any]:
+    config = _razorpay_config()
+    if not _checkout_enabled(config):
+        raise MallError(503, "UPI point purchases are not configured yet.", "points-checkout-not-configured")
+    if not verify_points_signature(order_id, payment_id, signature, config["key_secret"]):
+        raise MallError(422, "Payment signature verification failed. No points were added.", "invalid-signature")
+    row = db.query(database.PointPurchaseOrder).filter_by(id=order_id).first()
+    if row is None or row.user_id != user_id:
+        raise MallError(404, "Points order not found.", "order-not-found")
+    if row.status == "paid":
+        if row.payment_id and row.payment_id != payment_id:
+            raise MallError(409, "This order was already paid with a different payment.", "already-paid")
+        wallet = get_wallet(db, user_id)
+        return {"success": True, "replayed": True, "pack_id": row.pack_id, "points": int(row.points), "wallet": wallet}
+    credited = _credit_points_order(db, row, payment_id)
+    return {
+        "success": True,
+        "replayed": bool(credited.get("replayed")),
+        "pack_id": row.pack_id,
+        "points": int(row.points),
+        "wallet": credited["wallet"],
+    }
+
+
+def handle_points_webhook(db: Any, raw_body: bytes, signature: str | None) -> dict[str, Any]:
+    config = _razorpay_config()
+    secret = config["webhook_secret"]
+    if not secret:
+        raise MallError(503, "Payment webhooks are not configured yet.", "points-checkout-not-configured")
+    if not signature:
+        raise MallError(422, "Missing webhook signature.", "invalid-webhook-signature")
+    expected = hmac.new(secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, signature):
+        raise MallError(422, "Webhook signature verification failed.", "invalid-webhook-signature")
+    try:
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception as exc:
+        raise MallError(422, "Webhook body is not valid JSON.", "invalid-webhook-payload") from exc
+    if payload.get("event") != "payment.captured":
+        return {"success": True, "ignored": True, "event": payload.get("event")}
+    entity = ((payload.get("payload") or {}).get("payment") or {}).get("entity") or {}
+    order_id = str(entity.get("order_id") or "")
+    payment_id = str(entity.get("id") or "")
+    row = db.query(database.PointPurchaseOrder).filter_by(id=order_id).first() if order_id else None
+    if row is None:
+        return {"success": True, "ignored": True, "reason": "order-not-found"}
+    if row.status == "paid":
+        return {"success": True, "replayed": True, "order_id": order_id}
+    credited = _credit_points_order(db, row, payment_id)
+    return {
+        "success": True,
+        "replayed": bool(credited.get("replayed")),
+        "order_id": order_id,
+        "pack_id": row.pack_id,
+        "points": int(row.points),
+        "wallet": credited["wallet"],
+    }

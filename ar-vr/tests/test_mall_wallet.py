@@ -55,7 +55,7 @@ def test_wallet_starts_at_10000_and_purchase_persists(isolated_client):
     body = response.json()
     assert body["success"] is True
     assert body["total"] == 280
-    assert body["wallet"]["credits"] == 220
+    assert body["wallet"]["credits"] == 9720
     assert body["wallet"]["stock"]["mall-bags-0"] == 2
     assert body["wallet"]["owned"]["mall-bags-0"] == 2
 
@@ -74,7 +74,7 @@ def test_wallet_is_isolated_per_user(isolated_client):
 
     alice = wallet(client, "mall-alice")
     bob = wallet(client, "mall-bob")
-    assert alice["credits"] == 360
+    assert alice["credits"] == 9860
     assert alice["stock"]["mall-bags-0"] == 3
     assert bob["credits"] == 10000
     assert bob["stock"]["mall-bags-0"] == 4
@@ -94,6 +94,17 @@ def test_wallet_is_isolated_per_user(isolated_client):
 def test_failed_purchases_are_atomic(isolated_client, items, status, reason):
     client = isolated_client
     before = wallet(client, "mall-atomic")
+    if reason == "insufficient-credits":
+        # A fresh 10000-credit wallet can afford any single-store cart;
+        # drain it directly so the credit check itself is exercised.
+        session = database.SessionLocal()
+        try:
+            row = session.query(database.MallWallets).filter_by(user_id="mall-atomic").one()
+            row.credits = 100
+            session.commit()
+        finally:
+            session.close()
+        before = wallet(client, "mall-atomic")
     response = client.post(
         "/api/mall/purchase",
         headers=headers("mall-atomic"),
@@ -119,7 +130,7 @@ def test_server_computes_prices_and_ignores_client_fields(isolated_client):
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["total"] == 64
-    assert body["wallet"]["credits"] == 436
+    assert body["wallet"]["credits"] == 9936
 
 
 def test_purchase_requires_authentication(isolated_client):
@@ -151,7 +162,7 @@ def test_purchase_writes_an_append_only_ledger_and_order_snapshot(isolated_clien
     purchase_entry, opening_entry = ledger_body["transactions"]
     assert purchase_entry["type"] == "purchase"
     assert purchase_entry["amount"] == -280
-    assert purchase_entry["balance_after"] == 220
+    assert purchase_entry["balance_after"] == 9720
     assert purchase_entry["order_id"] == body["order_id"]
     assert opening_entry["type"] == "initial_allocation"
     assert opening_entry["amount"] == 10000
@@ -199,7 +210,7 @@ def test_purchase_is_idempotent_per_user_and_key(isolated_client):
     assert replay.json()["replayed"] is True
     assert replay.json()["order_id"] == first_body["order_id"]
 
-    assert wallet(client, "mall-replay")["credits"] == 220
+    assert wallet(client, "mall-replay")["credits"] == 9720
     ledger = client.get("/api/mall/transactions", headers=headers("mall-replay")).json()
     assert ledger["pagination"]["total"] == 2
     purchases = client.get("/api/mall/purchases", headers=headers("mall-replay")).json()
@@ -210,7 +221,7 @@ def test_purchase_is_idempotent_per_user_and_key(isolated_client):
     assert other.status_code == 200, other.text
     assert other.json()["replayed"] is False
     assert other.json()["order_id"] != first_body["order_id"]
-    assert wallet(client, "mall-replay-other")["credits"] == 220
+    assert wallet(client, "mall-replay-other")["credits"] == 9720
 
 
 def test_purchase_history_and_ledger_are_isolated_per_user(isolated_client):
@@ -298,7 +309,7 @@ def test_concurrent_replay_with_same_key_debits_once(isolated_client):
 
     assert {result["replayed"] for result in results} == {False, True}
     assert len({result["order_id"] for result in results}) == 1
-    assert wallet(client, "mall-replay-race")["credits"] == 360
+    assert wallet(client, "mall-replay-race")["credits"] == 9860
     purchases = client.get("/api/mall/purchases", headers=headers("mall-replay-race")).json()
     assert purchases["pagination"]["total"] == 1
     ledger = client.get("/api/mall/transactions", headers=headers("mall-replay-race")).json()
@@ -372,6 +383,15 @@ def test_wallet_reads_do_not_duplicate_the_initial_ledger(isolated_client):
 def test_failed_purchase_does_not_write_an_order_or_ledger_entry(isolated_client):
     client = isolated_client
     wallet(client, "mall-audit-atomic")
+    # Drain directly (no ledger/order writes) so the couture cart below
+    # fails on credits, as it did when wallets opened at 500.
+    session = database.SessionLocal()
+    try:
+        row = session.query(database.MallWallets).filter_by(user_id="mall-audit-atomic").one()
+        row.credits = 100
+        session.commit()
+    finally:
+        session.close()
     before_ledger = client.get("/api/mall/transactions", headers=headers("mall-audit-atomic")).json()
     before_orders = client.get("/api/mall/purchases", headers=headers("mall-audit-atomic")).json()
     response = client.post(
@@ -456,4 +476,4 @@ def test_idempotency_key_can_be_sent_as_a_header(isolated_client):
     assert first.json()["replayed"] is False
     assert second.json()["replayed"] is True
     assert first.json()["order_id"] == second.json()["order_id"]
-    assert wallet(client, "mall-header-key")["credits"] == 360
+    assert wallet(client, "mall-header-key")["credits"] == 9860

@@ -48,7 +48,9 @@ const colorOf = (value: string | undefined, index: number): string => {
 function GarmentTile({ color, name }: { color: string; name: string }) {
   return (
     <span className="ory-garment-tile" style={{ '--ory-garment': color } as React.CSSProperties} aria-hidden>
-      <i />
+      <i className="ory-hanger-hook" />
+      <i className="ory-hanger-arm ory-hanger-arm--left" />
+      <i className="ory-hanger-arm ory-hanger-arm--right" />
       <b>{name.slice(0, 1).toUpperCase()}</b>
     </span>
   )
@@ -230,6 +232,140 @@ export function WardrobePanel({
       ))}
 
       <p className="ory-note">Changes save to your avatar and stay after reload. No body type is ever scored or stored.</p>
+    </div>
+  )
+}
+
+
+export function TryOnPanel({
+  look, preview, onTry, onClearPreview, onWearPreview, onBought, onOpenShop, onOpenWardrobe,
+}: {
+  look: Look | null
+  preview: Look | null
+  onTry: (piece: LookItem) => void
+  onClearPreview: () => void
+  onWearPreview: () => void
+  onBought: () => void
+  onOpenShop: () => void
+  onOpenWardrobe: () => void
+}) {
+  const [catalog, setCatalog] = useState<MallProduct[]>([])
+  const [owned, setOwned] = useState<Record<string, number>>({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    Promise.all([loadMallCatalog(), loadOwnedMall()])
+      .then(([catalogue, ownedRows]) => {
+        if (!active) return
+        setCatalog(catalogue)
+        setOwned(ownedRows)
+      })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'The fitting room is busy right now.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  const rows = useMemo(() => catalog
+    .map((product, index) => ({
+      product,
+      slot: slotFor(product.subcategory) ?? slotFor(product.category),
+      color: colorOf(product.colors?.[0], index),
+    }))
+    .filter((row): row is { product: MallProduct; slot: Slot; color: string } => Boolean(row.slot)
+      && (['clothing', 'footwear', 'accessories'].includes(row.product.category) || ['tryon', 'avatar'].includes(row.product.destination)))
+    .sort((a, b) => a.product.price - b.product.price), [catalog])
+
+  const effective = preview ?? look
+  const tryOn = (product: MallProduct, slot: Slot, color: string) => {
+    setError('')
+    setMessage('')
+    onTry({
+      slot,
+      category: product.subcategory || product.category,
+      item_id: product.id,
+      name: product.name,
+      color,
+    })
+  }
+
+  const buy = async (product: MallProduct) => {
+    setBusyId(product.id)
+    setError('')
+    setMessage('')
+    try {
+      const response = await buyClothing(product)
+      setOwned(prev => ({ ...prev, [product.id]: 1 }))
+      setMessage(response.replayed ? `${product.name} was already yours. Nothing was charged twice.` : `${product.name} bought — it is in your WYA wardrobe.`)
+      onBought()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The purchase could not be completed. Nothing was charged.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div className="ory-tryon-panel">
+      <p className="ory-lead">Virtual fitting (TryOn). Tap a garment to see it on your avatar in the trial room — previews never save. Buy puts the piece in your WYA wardrobe; wear it from there or right here.</p>
+      {preview && (
+        <div className="ory-tryon-preview" role="status">
+          <span>Previewing: <strong>{preview.items.map(item => item.name).slice(-3).join(', ')}</strong></span>
+          <span className="ory-row">
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={onClearPreview}>Remove preview</button>
+            <button type="button" className="ory-btn ory-btn--primary" onClick={onWearPreview}>Wear this look</button>
+          </span>
+        </div>
+      )}
+      {loading && <p className="ory-note">Bringing the rails over…</p>}
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {message && <p className="ory-shop-message" role="status">{message}</p>}
+      <div className="ory-shop-grid">
+        {rows.map(({ product, slot, color }) => {
+          const isOwned = Boolean(owned[product.id])
+          const isPreviewed = effective?.items.some(item => item.item_id === product.id) && Boolean(preview)
+          return (
+            <article key={product.id} className={`ory-shop-card${isOwned ? ' owned' : ''}`}>
+              <GarmentTile color={color} name={product.name} />
+              <div className="ory-shop-copy">
+                <small>{product.storeId.replace('mall-', '').replace('-', ' ')} · {product.subcategory || product.category}</small>
+                <h3>{product.name}</h3>
+                <p>{product.description}</p>
+                <div className="ory-shop-buy">
+                  <strong>⛁ {product.price}</strong>
+                  <span className="ory-row">
+                    <button
+                      type="button"
+                      className="ory-btn ory-btn--ghost"
+                      disabled={isPreviewed}
+                      onClick={() => tryOn(product, slot, color)}
+                    >
+                      {isPreviewed ? 'Previewing ✓' : 'Try on'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ory-btn ory-btn--primary"
+                      disabled={isOwned || busyId !== null}
+                      onClick={() => void buy(product)}
+                    >
+                      {isOwned ? 'Owned ✓' : busyId === product.id ? 'Buying…' : 'Buy'}
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+      <div className="ory-row">
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={onOpenShop}>Full shop catalogue</button>
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={onOpenWardrobe}>Open wardrobe</button>
+      </div>
+      <p className="ory-note">Fitting previews live only on your avatar here in the trial room. Nothing is stored or charged until you buy, and buys land in WYA — the one wardrobe.</p>
     </div>
   )
 }

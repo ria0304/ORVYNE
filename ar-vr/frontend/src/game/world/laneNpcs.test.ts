@@ -1,3 +1,4 @@
+import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { LaneNpcLayer } from './laneNpcs'
 import { LANE_PLACES } from './npcSchedule'
@@ -15,6 +16,21 @@ describe('LaneNpcLayer', () => {
     // 10:00 is inside Ines's 09–18 Studio 12 segment.
     expect(ines.x).toBeCloseTo(LANE_PLACES.studio.x, 3)
     expect(ines.z).toBeCloseTo(LANE_PLACES.studio.z, 3)
+    layer.dispose()
+  })
+
+  it('Pack 2: neighbours are dressed rigs, not bare figures', () => {
+    const layer = new LaneNpcLayer(10)
+    // Every walker's outfit group gained garment meshes from createAvatar.
+    const walkers = (layer as unknown as { walkers: { presence: { mesh: THREE.Object3D } }[] }).walkers
+    expect(walkers.length).toBeGreaterThan(0)
+    for (const walker of walkers) {
+      let outfitMeshes = 0
+      walker.presence.mesh.traverse(obj => {
+        if (obj.name === 'avatar-outfit') outfitMeshes = obj.children.length
+      })
+      expect(outfitMeshes, 'outfit pieces rendered').toBeGreaterThan(0)
+    }
     layer.dispose()
   })
 

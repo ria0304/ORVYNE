@@ -14,6 +14,23 @@ describe('npcSchedule', () => {
     }
   })
 
+  it('Pack 2: every neighbour has a valid rig form and a dressed outfit', () => {
+    const kinds = new Set(['top', 'outer', 'dress', 'bottom', 'skirt', 'shoes', 'bag', 'accessory'])
+    const types = new Set<string>()
+    for (const npc of LANE_NPCS) {
+      expect(['human', 'elf', 'cat', 'dog']).toContain(npc.avatarType)
+      types.add(npc.avatarType)
+      expect(npc.outfit.length, npc.id).toBeGreaterThanOrEqual(3)
+      for (const item of npc.outfit) {
+        expect(kinds.has(item.kind), `${npc.id}:${item.kind}`).toBe(true)
+        expect(item.color).toMatch(/^#[0-9a-f]{6}$/i)
+        expect(item.name.length).toBeGreaterThan(0)
+      }
+    }
+    // Variety, not five identical figures.
+    expect(types.size).toBeGreaterThanOrEqual(3)
+  })
+
   it('gives every neighbour a place at every hour of the day', () => {
     for (const npc of LANE_NPCS) {
       for (let hour = 0; hour < 24; hour++) {

@@ -12,7 +12,7 @@ import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt } from './npcSchedule'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | null
 
 export interface NpcNear {
   id: string
@@ -370,15 +370,28 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
       const mirrorDistance = player.position.distanceTo(layout.mirror)
       const studioDistance = player.position.distanceTo(layout.studio)
+      const boutiqueDistance = player.position.distanceTo(layout.boutique)
+      const trialDistance = player.position.distanceTo(layout.trial)
+      const cafeDistance = layout.cafe ? player.position.distanceTo(layout.cafe) : Infinity
+      const carDistance = layout.car ? player.position.distanceTo(layout.car) : Infinity
       seatNear = sittingSeat ? null : nearestSeat()
       const next: NearTarget = sittingSeat
         ? 'seat'
-        : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio' : seatNear ? 'seat' : null
+        : driving
+          ? 'car'
+          : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
+            : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
+              : cafeDistance < 2.6 ? 'cafe' : carDistance < 3.2 ? 'car'
+                : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next
         onNearRef.current(next)
       }
-      const seatPrompt = sittingSeat ? 'Stand up' : seatNear && next === 'seat' ? `Sit · ${seatNear.label}` : null
+      const seatPrompt = driving
+        ? 'Park the car'
+        : sittingSeat ? 'Stand up'
+          : next === 'car' ? 'Drive the car'
+            : seatNear && next === 'seat' ? `Sit · ${seatNear.label}` : null
       if (seatPrompt !== lastSeatPrompt) {
         lastSeatPrompt = seatPrompt
         onSeatPromptRef.current?.(seatPrompt)

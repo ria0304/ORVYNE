@@ -83,6 +83,14 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
       ? (completed ? 'E · Studio 12' : 'E · Meet Ines')
       : near === 'seat'
         ? `E · ${seatPrompt ?? 'Sit down'}`
+        : near === 'boutique'
+          ? 'E · Browse the boutique'
+          : near === 'trial'
+            ? 'E · TryOn fitting room'
+            : near === 'cafe'
+              ? 'E · Café counter — meet neighbours'
+              : near === 'car'
+                ? `E · ${seatPrompt ?? 'Drive the car'}`
         : npcPrompt
           ? `E · Talk to ${npcPrompt}`
           : null

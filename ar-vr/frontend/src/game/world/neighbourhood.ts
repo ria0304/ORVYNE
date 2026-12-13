@@ -430,18 +430,36 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
     }
   }
 
-  // Street trees and planters in the gaps between lots.
-  const trunk = mat(0x4a3428, 0.95)
-  const leaf = mat(0x3e6b55, 0.95)
+  // Street trees and planters in the gaps between lots. Pack 2: tapered
+  // trunks with clustered canopies instead of box-trunk lollipops.
+  const trunkMat = mat(0x4a3428, 0.95)
+  const leafMats = [mat(0x3e6b55, 0.95), mat(0x4c7a5c, 0.95), mat(0x35604a, 0.95)]
+  const planterMat = mat(0x3d3034, 0.9)
+  const makeTree = (x: number, z: number, seed: number): THREE.Group => {
+    const tree = new THREE.Group()
+    tree.position.set(x, 0, z)
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.26, 2.7, 7), trunkMat)
+    trunk.position.y = 1.35
+    trunk.castShadow = true
+    tree.add(trunk)
+    const blobs: [number, number, number, number][] = [
+      [0, 3.2, 0, 1.05], [0.62, 2.65, 0.25, 0.72], [-0.55, 2.8, -0.3, 0.68], [0.1, 3.75, -0.15, 0.6],
+    ]
+    blobs.forEach(([bx, by, bz, r], i) => {
+      const blob = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), leafMats[(seed + i) % leafMats.length])
+      blob.position.set(bx, by, bz)
+      blob.castShadow = true
+      tree.add(blob)
+    })
+    tree.add(box(1.15, 0.5, 1.15, planterMat, 0, 0.25, 0))
+    return tree
+  }
+  let treeIndex = 0
   for (const [x, z] of [[-7.7, 3.2], [7.7, -7], [-7.7, -17], [7.7, -27], [-7.7, -27]] as const) {
     colliders.push({ ax: x - 0.3, az: z, bx: x + 0.3, bz: z, r: 0.16 })
-    scene.add(box(0.34, 2.4, 0.34, trunk, x, 1.2, z))
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(1.25, 14, 10), leaf)
-    crown.position.set(x, 3.15, z)
-    crown.castShadow = true
-    scene.add(crown)
-    scene.add(box(1.1, 0.5, 1.1, mat(0x3d3034, 0.9), x, 0.25, z))
+    scene.add(makeTree(x, z, treeIndex++))
   }
+  const leaf = leafMats[0]
   // Theo's planters at the north Lane.
   for (let i = 0; i < 3; i++) {
     const z = -16.4 - i * 1.6

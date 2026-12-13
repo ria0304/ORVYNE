@@ -22,6 +22,13 @@ describe('buildNeighbourhood', () => {
     }
     // Real geometry was added and windows start dim (daytime).
     expect(scene.children.length).toBeGreaterThan(40)
+    // Pack 2: hip roofs are 4-sided cones - at least the non-flat lots have them.
+    let cones = 0
+    scene.traverse(obj => {
+      if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.ConeGeometry) cones++
+    })
+    expect(cones).toBeGreaterThan(0)
+    expect(cones).toBeLessThanOrEqual(8)
     expect(litWindowMaterial.emissiveIntensity).toBeGreaterThanOrEqual(0)
     expect(litWindowMaterial.emissiveIntensity).toBeLessThan(0.5)
   })

@@ -681,9 +681,18 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         const dx = target.x - npc.avatar.mesh.position.x
         const dz = target.z - npc.avatar.mesh.position.z
         const distance = Math.hypot(dx, dz)
+        // Routine: greet the player instead of walking through them. Within
+        // greeting range the NPC stops, faces the player and idles; once the
+        // player moves away it resumes its patrol (and its waypoint pause).
+        const toPlayerX = player.x - npc.avatar.mesh.position.x
+        const toPlayerZ = player.z - npc.avatar.mesh.position.z
+        const playerDistance = Math.hypot(toPlayerX, toPlayerZ)
         if (distance < 0.5) {
           npc.target = (npc.target + 1) % npc.route.length
           npc.pause = 1.2
+          npc.avatar.animate(dt, { moving: false, speed: 0 })
+        } else if (playerDistance < 2) {
+          npc.avatar.mesh.rotation.y = Math.atan2(toPlayerX, toPlayerZ)
           npc.avatar.animate(dt, { moving: false, speed: 0 })
         } else if (npc.pause > 0) {
           npc.pause -= dt

@@ -138,5 +138,7 @@ def test_live_gateway_auth_propagation():
     assert wardrobe.status_code in (200, 424, 503), wardrobe.text
     if wardrobe.status_code == 200:
         body = wardrobe.json()
-        assert body["source"] == "wya"
+        # The gateway merges WYA items with mall purchases, so the source is
+        # "wya" or "wya+mall" depending on what the user owns.
+        assert str(body.get("source", "")).startswith("wya")
         assert isinstance(body["items"], list)

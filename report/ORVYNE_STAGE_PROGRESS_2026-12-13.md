@@ -135,7 +135,7 @@
 | Check | Result |
 |---|---|
 | Gateway pytest | **591 passed, 9 skipped** |
-| Frontend Vitest | **617 passed in 82 files** |
+| Frontend Vitest | **634 passed in 84 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 | Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |

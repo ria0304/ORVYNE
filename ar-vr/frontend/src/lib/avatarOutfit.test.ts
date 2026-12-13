@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   avatarOutfitPieces,
   normalizeAvatarOutfit,
+  suggestJewelleryForOutfit,
   upsertAvatarOutfitItem,
   velarisDesignToOutfitItem,
   wyaGarmentToOutfitItem,
@@ -68,6 +69,22 @@ describe('avatarOutfit', () => {
     expect(upsertAvatarOutfitItem(withDress, top).map(i => i.item_id).sort()).toEqual(['o', 's', 't'])
     expect(upsertAvatarOutfitItem(withDress, bottom).map(i => i.item_id).sort()).toEqual(['b', 'o', 's'])
     expect(upsertAvatarOutfitItem([top], outer).map(i => i.item_id).sort()).toEqual(['o', 't'])
+  })
+
+  it('suggests jewellery from the colours actually worn', () => {
+    const base = { source: 'wya' as const, metadata: {} }
+    const warm: AvatarOutfitItem = { ...base, slot: 'dress', item_id: 'd', name: 'Burgundy dress', category: 'Dress', color: 'burgundy' }
+    expect(suggestJewelleryForOutfit([warm])).toMatchObject({ metal: 'rose gold', gemstone: 'ruby' })
+
+    const cool: AvatarOutfitItem = { ...base, slot: 'top', item_id: 't', name: 'Blue tee', category: 'Top', color: 'blue' }
+    expect(suggestJewelleryForOutfit([cool])).toMatchObject({ metal: 'white gold', gemstone: 'sapphire' })
+
+    const neutral: AvatarOutfitItem = { ...base, slot: 'top', item_id: 'n', name: 'White tee', category: 'Top', color: 'white' }
+    expect(suggestJewelleryForOutfit([neutral])).toMatchObject({ metal: 'platinum', gemstone: 'diamond' })
+
+    const ringOnly: AvatarOutfitItem = { ...base, slot: 'ring', item_id: 'r', name: 'Ring', category: 'ring', color: 'gold' }
+    expect(suggestJewelleryForOutfit([ringOnly])).toBeNull()
+    expect(suggestJewelleryForOutfit([])).toBeNull()
   })
 
   it('converts equipped items to procedural avatar pieces', () => {

@@ -19,7 +19,7 @@ import httpx
 import pytest
 from websockets.exceptions import ConnectionClosed
 
-from ws_support import _free_port, open_socket
+from ws_support import _free_port, open_socket, SocketRefused
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 SHARED_SECRET = "phase5-multiprocess-test-secret-0123456789"
@@ -150,6 +150,76 @@ def test_presence_crosses_two_real_gateway_processes():
 
         ws_two.close()
         sockets.remove(ws_two)
+    finally:
+        for socket in sockets:
+            socket.close()
+        for process in processes:
+            _stop(process)
+
+
+def _user_id(token: str) -> str:
+    import base64
+    import json
+    payload = token.split(".")[1]
+    payload += "=" * (-len(payload) % 4)
+    return json.loads(base64.urlsafe_b64decode(payload))["sub"]
+
+
+def test_studio_collaboration_crosses_two_real_gateway_processes():
+    ports = [_free_port(), _free_port()]
+    while ports[1] == ports[0]:
+        ports[1] = _free_port()
+    bases = [f"http://127.0.0.1:{port}" for port in ports]
+    env = {
+        **os.environ,
+        "PYTHONPATH": str(BACKEND),
+        "INTEGRATION_JWT_SECRET": SHARED_SECRET,
+        "ORVYNE_ENV": "test",
+    }
+    processes = [_start_gateway(port, env) for port in ports]
+    sockets: list = []
+    try:
+        for base in bases:
+            _wait_healthy(base)
+        http = httpx.Client(base_url=bases[0], timeout=30)
+
+        def register(name: str) -> str:
+            email = f"studio-multiproc-{uuid.uuid4().hex[:10]}@example.com"
+            response = http.post("/api/auth/register", json={"email": email, "password": "correct-horse-1", "full_name": name})
+            assert response.status_code == 201, response.text
+            return response.json()["access_token"]
+
+        owner = register("Studio Owner")
+        editor = register("Studio Editor")
+        stranger = register("Studio Stranger")
+        headers = {"Authorization": f"Bearer {owner}"}
+        created = http.post("/api/creations", headers=headers, json={"kind": "environment", "title": "Cross-process studio", "data": {"objects": []}})
+        assert created.status_code == 201, created.text
+        creation_id = created.json()["creation_id"]
+        invited = http.post(f"/api/creations/{creation_id}/collaborators", headers=headers, json={"user_id": _user_id(editor), "role": "editor"})
+        assert invited.status_code == 200, invited.text
+
+        ws_owner = open_socket(bases[0], f"/api/world/presence?token={owner}&scope=studio:{creation_id}")
+        sockets.append(ws_owner)
+        assert ws_owner.receive_json()["type"] == "welcome"
+        ws_editor = open_socket(bases[1], f"/api/world/presence?token={editor}&scope=studio:{creation_id}")
+        sockets.append(ws_editor)
+        assert ws_editor.receive_json()["type"] == "welcome"
+
+        # A live transform from the editor's process reaches the owner's socket.
+        ws_editor.send_json({
+            "type": "studio", "cursor": {"x": 2, "y": 0, "z": 3}, "selection": ["obj-1"],
+            "transforms": [{"id": "obj-1", "position": {"x": 7, "y": 0, "z": 8}}],
+        })
+        update = _receive_until(ws_owner, lambda m: m.get("type") == "studio" and m.get("transforms"))
+        assert update["cursor"] == {"x": 2.0, "y": 0.0, "z": 3.0}
+        assert update["transforms"][0]["id"] == "obj-1"
+        assert update["transforms"][0]["position"]["x"] == 7.0
+        assert update["user_id"] == _user_id(editor)
+
+        # A stranger cannot open the editing session at all.
+        with pytest.raises(SocketRefused):
+            open_socket(bases[1], f"/api/world/presence?token={stranger}&scope=studio:{creation_id}")
     finally:
         for socket in sockets:
             socket.close()

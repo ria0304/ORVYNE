@@ -73,6 +73,66 @@ export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {
   }
 }
 
+/** A neutral parametric body used when the player edits identity by hand instead of from a photo. */
+export function defaultAvatarSpec(): AvatarModelSpec {
+  const spec = normalizeAvatarModel({
+    schema: 'orvyne.avatar/1',
+    method: 'manual-parametric-v1',
+    model_format: 'parametric-v1',
+    body: { height_m: 1.72, build: 1, shoulder_width: 1, head_scale: 1, leg_length: 1 },
+    palette: { skin: '#e8b899', hair: '#3c302a', top: '#6c5ce7', bottom: '#23283a', accent: '#a29bfe' },
+    hair: { style: 'medium', color: '#3c302a' },
+    outfit: { top: '#6c5ce7', bottom: '#23283a' },
+    limitations: [],
+  })
+  // normalizeAvatarModel only returns null for a non-object/wrong schema.
+  return spec as AvatarModelSpec
+}
+
+export interface ManualAvatarPatch {
+  skin?: string
+  hairColor?: string
+  hairStyle?: AvatarModelSpec['hair']['style']
+  height_m?: number
+  build?: number
+  shoulderWidth?: number
+  headScale?: number
+  legLength?: number
+}
+
+/**
+ * Apply hand edits (skin, hair, height, build …) to a spec, starting from the
+ * default body when there is no generated one. The result always passes
+ * through the same normaliser as server specs, so ranges/colours are clamped
+ * identically everywhere the body is drawn.
+ */
+export function withManualAvatarSpec(base: AvatarModelSpec | null, patch: ManualAvatarPatch): AvatarModelSpec {
+  const start = base ?? defaultAvatarSpec()
+  const candidate = {
+    ...start,
+    method: base ? start.method : 'manual-parametric-v1',
+    palette: {
+      ...start.palette,
+      ...(patch.skin ? { skin: patch.skin } : {}),
+      ...(patch.hairColor ? { hair: patch.hairColor } : {}),
+    },
+    hair: {
+      ...start.hair,
+      ...(patch.hairColor ? { color: patch.hairColor } : {}),
+      ...(patch.hairStyle ? { style: patch.hairStyle } : {}),
+    },
+    body: {
+      ...start.body,
+      ...(patch.height_m !== undefined ? { height_m: patch.height_m } : {}),
+      ...(patch.build !== undefined ? { build: patch.build } : {}),
+      ...(patch.shoulderWidth !== undefined ? { shoulder_width: patch.shoulderWidth } : {}),
+      ...(patch.headScale !== undefined ? { head_scale: patch.headScale } : {}),
+      ...(patch.legLength !== undefined ? { leg_length: patch.legLength } : {}),
+    },
+  }
+  return normalizeAvatarModel(candidate) ?? start
+}
+
 export interface AvatarGenerationResponse {
   success: boolean
   generation_status: string

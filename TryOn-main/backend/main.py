@@ -20,7 +20,7 @@ from config import (
     WARPED_DIR,
 )
 from database.database import init_db
-from routers import garments, meta, outfits, strap_analysis, uploads, users
+from routers import garments, meta, outfits, strap_analysis, tryon, uploads, users
 
 app = FastAPI(
     title="TryOn Backend",
@@ -75,6 +75,7 @@ app.include_router(outfits.router)
 app.include_router(uploads.router)
 app.include_router(meta.router)
 app.include_router(strap_analysis.router)
+app.include_router(tryon.router)
 
 
 @app.get("/api/health")

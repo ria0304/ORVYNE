@@ -1704,6 +1704,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const enterCityDestination = useCallback((destinationId: string) => {
     const destination = findDestination(destinationId)
     if (!destination) return
+    // The interior takes over the screen; close any city panel so nothing
+    // stays open behind it and re-appears stale on exit.
+    hud.closeStation()
+    hud.closePanel()
+    setActiveShopId(null)
     worldSession.saveCity(captureCitySnapshot(playerRef.current, cruiserStateRef.current, ridingCruiser))
     worldSession.saveIdentity({
       avatar: presenceAvatar,
@@ -1713,7 +1718,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     setActiveCityDestination(destination.id)
     void studioVisits.enter(destination.id).catch(() => undefined)
     toast(`Entering ${destination.name}`)
-  }, [playerRef, ridingCruiser, presenceAvatar, lunaState.isFollowing, lunaState.battery, studioVisits, toast])
+  }, [hud, playerRef, ridingCruiser, presenceAvatar, lunaState.isFollowing, lunaState.battery, studioVisits, toast])
 
   const leaveCityDestination = useCallback(() => {
     const restored = worldSession.exitDestination()
@@ -1727,12 +1732,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     // The city stays mounted behind the interior; restore the cruiser and
     // whether we were driving it so walking and driving resume identically.
     if (restored.vehicle) {
+      // Mark it unparked before the riding effect runs, otherwise leaving on
+      // foot docks a cruiser that was simply parked where it was.
       cruiserStateRef.current = {
         vehicle_id: restored.vehicle.vehicleId,
         position: [restored.vehicle.position[0], restored.vehicle.position[1], restored.vehicle.position[2]],
         yaw: restored.vehicle.yaw,
         speed: restored.vehicle.speed,
-        parked: restored.vehicle.parked,
+        parked: restored.vehicle.riding ? restored.vehicle.parked : false,
       }
       setRidingCruiser(restored.vehicle.riding)
     } else {
@@ -2254,6 +2261,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const room = roomsRef.current.find(r => r.room_id === roomId)
     const name = room?.room_name || room?.room_function || `room ${roomId}`
     setVisitedRooms(prev => markRoomVisited(prev, roomId))
+    // Home is part of the same session: remember where in the home the player
+    // was, so city/destination round trips can restore it exactly.
+    worldSession.saveHome(captureCitySnapshot(playerRef.current, null, false))
     toast(`Entered ${name} through the ${portal.kind || 'door'}`)
     savePosition()
   }, [savePosition, setActiveRoom, toast])
@@ -3370,7 +3380,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   )
 
   useEffect(() => {
-    if (mode !== 'walk') return
+    if (mode !== 'walk' || activeCityDestination) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'KeyQ') return
       const tag = (event.target as HTMLElement | null)?.tagName
@@ -3381,7 +3391,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [mode, hud])
+  }, [mode, hud, activeCityDestination])
 
   const virtualInputRef = useRef<Partial<InputState>>({})
   const [touchCapable, setTouchCapable] = useState(false)
@@ -3416,7 +3426,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     onLook: (dx, dy) => applyLook(playerRef.current, dx, dy, 0.0022),
     onGamepad: (connected, id) => toast(connected ? `Gamepad connected: ${id.slice(0, 40)}` : 'Gamepad disconnected'),
     onEscape: handleEscape,
-  }, { blocked: hud.isBlocked || activeShopId !== null, virtualInput: virtualInputRef })
+  }, { blocked: hud.isBlocked || activeShopId !== null || activeCityDestination !== null, virtualInput: virtualInputRef })
 
   const userFurnitureCount = furniture.filter(f => f.id.startsWith('user-')).length
   const roomGraph = useMemo(() => {

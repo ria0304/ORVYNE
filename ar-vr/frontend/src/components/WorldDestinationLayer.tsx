@@ -24,44 +24,45 @@ export interface WorldDestinationLayerProps {
   audioVolume?: number
 }
 
+interface LoadedLayout {
+  objects: CustomVenueObject[]
+  label: string
+}
+
 export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume }: WorldDestinationLayerProps) {
-  const [customObjects, setCustomObjects] = useState<CustomVenueObject[]>([])
-  const [layoutLabel, setLayoutLabel] = useState('Loading layout…')
-  const [reloadKey, setReloadKey] = useState(0)
+  const [layout, setLayout] = useState<LoadedLayout | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    setCustomObjects([])
-    setLayoutLabel('Loading layout…')
+    setLayout(null)
     void (async () => {
+      let next: LoadedLayout = { objects: [], label: 'No saved layout yet' }
       try {
         const result = await listCreations('environment', false, destinationId)
         const creations = result.creations
         const summary = creations.find(entry => entry.role === 'owner')
           ?? creations.find(entry => entry.role === 'editor')
           ?? creations[0]
-        if (cancelled) return
-        if (!summary) {
-          setLayoutLabel('No saved layout yet')
-          return
+        if (summary) {
+          const creation = await getCreation(summary.creation_id)
+          const state = fromSceneDocument(creation.data ?? { objects: [] })
+          next = {
+            objects: state.objects.map(object => ({
+              id: object.id,
+              assetId: object.assetId,
+              position: object.position,
+              rotation: object.rotation,
+              scale: object.scale,
+              group: object.groupId,
+              label: object.name,
+            })),
+            label: `${creation.title} · ${creation.role === 'owner' ? 'your layout' : `shared as ${creation.role}`}`,
+          }
         }
-        const creation = await getCreation(summary.creation_id)
-        if (cancelled) return
-        const state = fromSceneDocument(creation.data ?? { objects: [] })
-        setCustomObjects(state.objects.map(object => ({
-          id: object.id,
-          assetId: object.assetId,
-          position: object.position,
-          rotation: object.rotation,
-          scale: object.scale,
-          group: object.groupId,
-          label: object.name,
-        })))
-        setLayoutLabel(`${creation.title} · ${creation.role === 'owner' ? 'your layout' : `shared as ${creation.role}`}`)
-        setReloadKey(key => key + 1)
       } catch {
-        if (!cancelled) setLayoutLabel('No saved layout yet')
+        /* A missing layout is not a failure: the venue's own blueprint still renders. */
       }
+      if (!cancelled) setLayout(next)
     })()
     return () => { cancelled = true }
   }, [destinationId])
@@ -73,16 +74,27 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
   }, [destinationId])
 
   const handleTravel = useCallback((nextId: string) => {
-    setCustomObjects([])
     onTravel(nextId)
   }, [onTravel])
 
+  if (!layout) {
+    const destination = findDestination(destinationId)
+    return (
+      <div className="ory-venue" role="dialog" aria-label="Entering destination">
+        <div className="ory-venue-empty">
+          <p className="ory-eyebrow" role="status">Entering {destination?.name ?? destinationId}…</p>
+          <button className="ory-btn ory-btn--ghost" onClick={onExit}>Back to the streets</button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <VenueExplorer
-      key={`${destinationId}:${reloadKey}`}
+      key={destinationId}
       destinationId={destinationId}
-      customObjects={customObjects}
-      layoutLabel={layoutLabel}
+      customObjects={layout.objects}
+      layoutLabel={layout.label}
       displayName={displayName}
       presenceAvatar={presenceAvatar}
       audioMuted={audioMuted}

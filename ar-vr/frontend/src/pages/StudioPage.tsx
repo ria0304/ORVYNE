@@ -12,6 +12,7 @@ import { editorBadge } from '../lib/collab'
 import { applyLiveTransforms, studioCursors } from '../lib/studioCollab'
 import { useStudioCollab } from '../hooks/useStudioCollab'
 import { createStudioVisits } from '../world/studioVisits'
+import { worldSession } from '../world/worldSession'
 import { VenueExplorer } from '../components/VenueExplorer'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import { getVenueBlueprint, type CustomVenueObject } from '../lib/venues3d'
@@ -218,6 +219,15 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
     await visitDestination(destinationId, category)
     setVisits((await listDestinationVisits()).visits)
     await loadVenueLayout(destinationId)
+    // One world session across catalogue, city and interiors: entering the
+    // first interior records it, travelling swaps it, exiting (below) returns
+    // to the streets. A reload therefore resumes where the player was.
+    try {
+      if (worldSession.mode === 'destination') worldSession.travelDestination(destinationId)
+      else worldSession.enterDestination(destinationId)
+    } catch {
+      /* unknown catalogue id: the venue load below still reports the error */
+    }
     await studioVisits.enter(destinationId)
     setVenueEditing(false)
     setVenueId(destinationId)
@@ -228,6 +238,13 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
   const primarySelected = editor.objects.find(object => object.id === editor.selection[0])
   const collabCursorRef = useRef(primarySelected?.position)
   collabCursorRef.current = primarySelected?.position
+
+  // Selection is part of the real-time presence stream, not only the slower
+  // session heartbeat below: peers protect the objects being edited.
+  useEffect(() => {
+    if (tab !== 'editor') return
+    studioCollab.send({ selection: editor.selection })
+  }, [tab, editor.selection, studioCollab.send])
 
   // Peers' in-progress gizmo drags appear live. Objects the local editor has
   // selected are protected, so two people dragging never fight over one object.
@@ -961,6 +978,9 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
           onTravel={(destinationId, category) => void enterVenue(destinationId, category)}
           onExit={() => {
             void studioVisits.leave()
+            // Leaving the interior ends the destination half of the session;
+            // the saved city snapshot (if any) is what the world restores.
+            try { worldSession.exitDestination() } catch { /* already in the streets */ }
             setVenueId(null)
             if (returnToCity) {
               setReturnToCity(false)

@@ -1,5 +1,5 @@
 import { useMemo, type CSSProperties } from 'react'
-import { avatarOutfitPieces, velarisDesignToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { avatarOutfitPieces, suggestJewelleryForOutfit, velarisDesignToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
 import { buildItemFitting } from '../lib/tryOnFitting'
 import { AvatarPreview } from './AvatarPreview'
 import type { AvatarProps } from './AvatarCustomisation'
@@ -174,6 +174,7 @@ export function VelarisWorkspace({
     [avatarOutfit, design, designState],
   )
   const fittingPieces = useMemo(() => avatarOutfitPieces(fitting.outfit), [fitting.outfit])
+  const outfitSuggestion = useMemo(() => suggestJewelleryForOutfit(avatarOutfit ?? []), [avatarOutfit])
 
   return (
     <div aria-label="VELARIS jewellery workspace" style={stackStyle}>
@@ -220,6 +221,22 @@ export function VelarisWorkspace({
           {meshState === 'generating' ? 'Building mesh…' : 'Build 3D mesh'}
         </button>
       </div>
+
+      {outfitSuggestion && (
+        <div role="region" aria-label="Outfit jewellery suggestion" style={panelStyle}>
+          <p style={{ ...hintStyle, color: 'var(--ory-velaris)', margin: 0 }}>
+            For what you are wearing: <strong>{outfitSuggestion.metal}</strong> with <strong>{outfitSuggestion.gemstone}</strong>. {outfitSuggestion.reason}
+          </p>
+          <button
+            type="button"
+            aria-label="Apply outfit suggestion"
+            style={actionStyle(true)}
+            onClick={() => { onFormChange('metal', outfitSuggestion.metal); onFormChange('gemstone', outfitSuggestion.gemstone) }}
+          >
+            Apply suggestion
+          </button>
+        </div>
+      )}
 
       {showFit && (
         <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="velaris-avatar-fit" data-fit-status={fitting.status}>

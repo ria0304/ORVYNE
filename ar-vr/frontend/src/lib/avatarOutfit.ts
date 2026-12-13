@@ -144,6 +144,38 @@ export function velarisDesignToOutfitItem(design: VelarisDesignSummary): AvatarO
   }
 }
 
+export interface JewellerySuggestion {
+  metal: string
+  gemstone: string
+  reason: string
+}
+
+const WARM_WORDS = ['gold', 'amber', 'yellow', 'warm', 'bronze', 'copper', 'rose', 'red', 'orange', 'burgundy']
+const COOL_WORDS = ['silver', 'blue', 'cool', 'grey', 'gray', 'mint', 'teal', 'green', 'violet', 'purple', 'lavender']
+
+/**
+ * A deterministic VELARIS suggestion grounded in what is actually worn: warm
+ * outfit colours pair with rose/yellow gold and warm stones, cool colours
+ * with white gold/platinum and cool stones. Neutrals fall back to platinum
+ * with a diamond, which reads correctly against almost anything.
+ */
+export function suggestJewelleryForOutfit(items: readonly AvatarOutfitItem[]): JewellerySuggestion | null {
+  const clothing = items.filter(item => !JEWELLERY_SLOTS.includes(item.slot))
+  if (!clothing.length) return null
+  const words = clothing
+    .map(item => `${item.color ?? ''} ${item.name ?? ''} ${item.category ?? ''}`.toLowerCase())
+    .join(' ')
+  const warm = WARM_WORDS.some(word => words.includes(word))
+  const cool = COOL_WORDS.some(word => words.includes(word))
+  if (warm && !cool) {
+    return { metal: 'rose gold', gemstone: words.includes('red') || words.includes('burgundy') ? 'ruby' : 'diamond', reason: 'Your warm-toned outfit pairs best with rose gold.' }
+  }
+  if (cool && !warm) {
+    return { metal: 'white gold', gemstone: words.includes('blue') ? 'sapphire' : words.includes('green') || words.includes('teal') || words.includes('mint') ? 'emerald' : 'diamond', reason: 'Your cool-toned outfit pairs best with white gold.' }
+  }
+  return { metal: 'platinum', gemstone: 'diamond', reason: 'A neutral platinum and diamond piece works with this outfit.' }
+}
+
 const SLOT_ORDER: Record<AvatarOutfitSlot, number> = {
   bottom: 0, dress: 1, top: 2, outer: 3, shoes: 4, bag: 5, necklace: 6, earrings: 7, bracelet: 8, ring: 9,
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
 import { api } from '../lib/api'
-import { generateAvatar, normalizeAvatarModel, saveGlbAvatar, type AvatarModelSpec } from '../lib/avatarModel'
+import { defaultAvatarSpec, generateAvatar, normalizeAvatarModel, saveGlbAvatar, withManualAvatarSpec, type AvatarModelSpec, type ManualAvatarPatch } from '../lib/avatarModel'
 import { isSafeGlbUrl } from '../lib/avatarRig'
 import type { AvatarColors, AvatarProps, AvatarType } from '../components/AvatarCustomisation'
 import type { AvatarOutfitPiece } from '../lib/avatar'
@@ -149,6 +149,16 @@ export function AvatarStudio({
     }
   }
 
+  // Hand-edited identity (skin/hair/height/build) goes through the same
+  // normaliser as a generated spec, then becomes the saved body everywhere.
+  const applyManual = (patch: ManualAvatarPatch) => {
+    const next = withManualAvatarSpec(spec, patch)
+    setSpec(next)
+    setStatus('ready')
+    setAvatarProps(prev => ({ ...prev, modelSpec: next }))
+  }
+  const manualBase = spec ?? defaultAvatarSpec()
+
   const swatches = spec ? [
     ['Skin', spec.palette.skin], ['Hair', spec.palette.hair], ['Top', spec.palette.top],
     ['Bottom', spec.palette.bottom], ['Accent', spec.palette.accent],
@@ -186,6 +196,38 @@ export function AvatarStudio({
           <button style={buttonStyle('var(--ory-velaris)')} onClick={() => void applyGlb(glbInput)} disabled={!glbInput.trim()}>Use GLB</button>
           {spec?.glb_url && <button style={buttonStyle('var(--ory-line-strong)')} onClick={() => void applyGlb(null)}>Remove GLB</button>}
         </div>
+        <fieldset style={{ border: '1px solid var(--ory-line-strong)', borderRadius: 8, marginTop: '1rem', padding: '0.75rem' }}>
+          <legend style={{ color: 'var(--ory-text)', fontSize: '0.85rem' }}>Refine by hand</legend>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'end' }}>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Skin tone
+              <input aria-label="Skin tone" type="color" value={manualBase.palette.skin} onChange={e => applyManual({ skin: e.target.value })} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Hair colour
+              <input aria-label="Hair colour" type="color" value={manualBase.hair.color} onChange={e => applyManual({ hairColor: e.target.value })} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Hair style
+              <select aria-label="Hair style" value={manualBase.hair.style} onChange={e => applyManual({ hairStyle: e.target.value as AvatarModelSpec['hair']['style'] })} style={{ background: 'var(--ory-panel)', color: 'var(--ory-text)', border: '1px solid var(--ory-line-strong)', borderRadius: 6, padding: '0.35rem' }}>
+                <option value="short">Short</option>
+                <option value="medium">Medium</option>
+                <option value="long">Long</option>
+              </select>
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Height ({manualBase.body.height_m.toFixed(2)} m)
+              <input aria-label="Height" type="range" min="1.4" max="2.1" step="0.01" value={manualBase.body.height_m} onChange={e => applyManual({ height_m: Number(e.target.value) })} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Build ({manualBase.body.build.toFixed(2)})
+              <input aria-label="Build" type="range" min="0.8" max="1.25" step="0.01" value={manualBase.body.build} onChange={e => applyManual({ build: Number(e.target.value) })} />
+            </label>
+          </div>
+          <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', margin: '0.5rem 0 0' }}>
+            Edits apply to the same body in your home, the street, WYA, TryOn and jewellery.
+          </p>
+        </fieldset>
         {status === 'generating' && (
           <p role="status" style={{ color: 'var(--ory-velaris)' }}>
             Analysing silhouette, skin, hair and clothing colours, then building a rigged humanoid mesh…

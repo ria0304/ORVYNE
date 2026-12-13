@@ -2194,6 +2194,18 @@ textarea.ory-input:focus {
   z-index: 0;
   touch-action: none;
 }
+/* Hosted inside the world page: the city canvas underneath is the render
+   surface, so the venue chrome must not paint over it or swallow its input. */
+.ory-venue--embedded {
+  background: transparent;
+  pointer-events: none;
+}
+.ory-venue--embedded > * {
+  pointer-events: auto;
+}
+.ory-venue--embedded .ory-venue-canvas {
+  pointer-events: none;
+}
 .ory-venue-canvas canvas { display: block; width: 100%; height: 100%; }
 .ory-venue-head,
 .ory-venue-description,

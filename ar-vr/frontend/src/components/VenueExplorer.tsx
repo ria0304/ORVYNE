@@ -1104,7 +1104,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   }
 
   return (
-    <div ref={rootRef} className="ory-venue" role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length} data-luna="present">
+    <div ref={rootRef} className={`ory-venue${embedded ? ' ory-venue--embedded' : ''}`} role="dialog" aria-label={`${blueprint.name} venue`} data-venue-id={destinationId} data-custom-objects={customObjects.length} data-luna="present" data-embedded={embedded ? 'true' : undefined}>
       <div ref={mountRef} className="ory-venue-canvas" data-testid="venue-canvas" />
       <header className="ory-venue-head">
         <div>

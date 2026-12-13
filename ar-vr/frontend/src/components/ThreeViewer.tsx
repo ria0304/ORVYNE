@@ -101,6 +101,8 @@ export interface ThreeViewerProps {
   onPickFurniture?: (itemId: string | null) => void
   /** Receives a synchronous PNG capture function once the renderer exists. */
   onCaptureReady?: (capture: (() => string | null) | null) => void
+  /** Shares the live WebGL renderer with an in-world venue host (null on teardown). */
+  onRendererReady?: (renderer: THREE.WebGLRenderer | null) => void
   /** Persistent avatar identity shown in third person. */
   avatar?: AvatarProps
   /** Garments currently represented on the avatar. */
@@ -309,6 +311,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       canvas = renderer.domElement
       mount.appendChild(canvas)
       rendererRef.current = renderer
+      live.current.onRendererReady?.(renderer)
       setWebglError('')
     } catch (error) {
       console.error('WebGL could not start:', error)
@@ -1499,6 +1502,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       scene.remove(remoteLayer)
       avatar.dispose()
       avatarRef.current = null
+      live.current.onRendererReady?.(null)
       renderer.dispose()
       renderer.forceContextLoss()
       if (canvas.parentNode === mount) mount.removeChild(canvas)

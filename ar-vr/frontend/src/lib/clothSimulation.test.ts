@@ -171,3 +171,52 @@ describe('inertiaFromMotion', () => {
     expect(Number.isFinite(value.x)).toBe(true)
   })
 })
+
+describe('fabric anisotropy', () => {
+  const hanging = (n = 5, spacing = 0.25) => {
+    const vertices: number[] = []
+    for (let row = 0; row < n; row++) for (let column = 0; column < n; column++) {
+      vertices.push(column * spacing, -row * spacing, 0)
+    }
+    const indices: number[] = []
+    for (let row = 0; row < n - 1; row++) for (let column = 0; column < n - 1; column++) {
+      const a = row * n + column, b = a + 1, c = a + n, d = c + 1
+      indices.push(a, c, b, b, c, d)
+    }
+    return { vertices, indices }
+  }
+  const meanEdge = (result: Float32Array, n: number, horizontal: boolean) => {
+    let total = 0, count = 0
+    for (let row = 0; row < n; row++) for (let column = 0; column < n; column++) {
+      const neighbour = horizontal ? column + 1 : row + 1
+      if (horizontal ? column + 1 >= n : row + 1 >= n) continue
+      const a = row * n + column
+      const b = horizontal ? a + 1 : a + n
+      total += Math.hypot(
+        result[b * 3] - result[a * 3],
+        result[b * 3 + 1] - result[a * 3 + 1],
+        result[b * 3 + 2] - result[a * 3 + 2],
+      )
+      count += 1
+    }
+    return total / Math.max(1, count)
+  }
+
+  it('stretches along the warp more than the weft when anisotropic', () => {
+    const { vertices, indices } = hanging()
+    const options = { isPinned: (_index: number, point: { y: number }) => point.y > -1e-6, steps: 30, iterations: 8, gravity: 9.81 }
+    const isotropic = relaxCloth(vertices, indices, { ...options, anisotropy: 0 })
+    const anisotropic = relaxCloth(vertices, indices, { ...options, anisotropy: 0.9 })
+    // Isotropic weave stretches both directions alike.
+    expect(meanEdge(isotropic, 5, true)).toBeCloseTo(meanEdge(isotropic, 5, false), 1)
+    // Anisotropic weave: vertical (warp) edges stretch, horizontal (weft) stay taut.
+    expect(meanEdge(anisotropic, 5, false)).toBeGreaterThan(meanEdge(anisotropic, 5, true))
+    expect(meanEdge(anisotropic, 5, true)).toBeLessThan(meanEdge(isotropic, 5, true) + 1e-6)
+  })
+
+  it('stays deterministic with anisotropy', () => {
+    const { vertices, indices } = hanging()
+    const options = { isPinned: (_index: number, point: { y: number }) => point.y > -1e-6, steps: 12, gravity: 9.81, anisotropy: 0.5 }
+    expect(relaxCloth(vertices, indices, options)).toEqual(relaxCloth(vertices, indices, options))
+  })
+})

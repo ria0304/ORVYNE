@@ -64,6 +64,12 @@ export interface ClothOptions {
   selfCollisionDistance?: number
   /** Self-collision correction strength in 0..1 (defaults to 1). */
   selfCollisionStiffness?: number
+  /**
+   * Fabric anisotropy in 0..1. 0 is an isotropic weave; 1 makes the weft
+   * (horizontal) threads fully stiff while the warp (vertical) threads are
+   * fully slack, so the cloth stretches along one axis more than the other.
+   */
+  anisotropy?: number
 }
 
 const DEFAULT_GRAVITY = 9.81
@@ -163,6 +169,22 @@ export function relaxCloth(
     return lengths
   }
   const rest = restLengths(edges)
+  // Per-edge stiffness for an anisotropic weave: an edge aligned with the weft
+  // keeps full stiffness, an edge along the warp keeps (1 - anisotropy).
+  const anisotropy = Math.max(0, Math.min(1, options.anisotropy ?? 0))
+  const edgeWeights = new Float32Array(rest.length).fill(1)
+  if (anisotropy > 0) {
+    for (let e = 0; e < edgeWeights.length; e++) {
+      const a = edges[e * 2]
+      const b = edges[e * 2 + 1]
+      const dx = Math.abs(position[b * 3] - position[a * 3])
+      const dy = Math.abs(position[b * 3 + 1] - position[a * 3 + 1])
+      const dz = Math.abs(position[b * 3 + 2] - position[a * 3 + 2])
+      const total = dx + dy + dz
+      const weft = total > 1e-9 ? dx / total : 0.5
+      edgeWeights[e] = 1 - anisotropy * (1 - weft)
+    }
+  }
   const bending = bendingList(indices)
   const bendingRest = restLengths(bending)
 
@@ -249,7 +271,7 @@ export function relaxCloth(
     z: (options.wind?.z ?? 0) + (options.inertia?.z ?? 0),
   }
 
-  const project = (list: Uint32Array, lengths: Float32Array, stiffness: number) => {
+  const project = (list: Uint32Array, lengths: Float32Array, stiffness: number, weights?: Float32Array) => {
     if (stiffness <= 0) return
     for (let e = 0; e < lengths.length; e++) {
       const a = list[e * 2]
@@ -263,7 +285,7 @@ export function relaxCloth(
       const dz = position[b * 3 + 2] - position[a * 3 + 2]
       const length = Math.hypot(dx, dy, dz)
       if (length < 1e-6) continue
-      const difference = ((length - lengths[e]) / length) * stiffness
+      const difference = ((length - lengths[e]) / length) * stiffness * (weights ? weights[e] : 1)
       if (wa) {
         position[a * 3] += dx * difference * (wa / weight)
         position[a * 3 + 1] += dy * difference * (wa / weight)
@@ -297,7 +319,7 @@ export function relaxCloth(
 
     // Structural constraint projection (stretch resistance).
     for (let iteration = 0; iteration < iterations; iteration++) {
-      project(edges, rest, 1)
+      project(edges, rest, 1, edgeWeights)
       if (options.collide) {
         for (let i = 0; i < count; i++) {
           if (pinned[i]) continue

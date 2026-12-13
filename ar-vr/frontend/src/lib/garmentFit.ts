@@ -84,6 +84,7 @@ export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: 
     steps: 18,
     iterations: 3,
     bendingStiffness: 0.18,
+    anisotropy: 0.25,
     selfCollision: true,
     selfCollisionDistance: 0.012,
     selfCollisionStiffness: 0.6,

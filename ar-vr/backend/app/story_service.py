@@ -139,6 +139,43 @@ STORIES: tuple[Dict[str, Any], ...] = (
 
 _STORY_INDEX = {story["story_id"]: story for story in STORIES}
 
+# Narrative voice for each chapter, kept separate from the objective data so a
+# story can be re-worded without touching progression logic. The client shows
+# the current chapter's narration and the current objective's hint.
+CHAPTER_NARRATION: Dict[str, str] = {
+    "arrival": "Salt hangs in the air along the waterfront. Somewhere in the archive a ledger is missing a page, and the archivist is pretending not to notice you.",
+    "clue": "The page was never filed. It was tucked where no one would look — and now that you have found it, someone will want it back.",
+    "resolution": "The record only matters if it returns home. Carry the page back before the tide turns.",
+    "first-wall": "The gallery is quiet except for three paintings that seem to be listening. Start with the opening, then meet the first wall.",
+    "second-wall": "The portrait's subject and the plaque disagree. One of them is lying, and the triptych is the key.",
+    "closing": "You have heard all three voices. The community wall is where interpretations become part of the story.",
+    "trailhead": "The path begins where the houses end. Stop at the overlook; the valley is the point of the climb.",
+    "summit": "The last stretch is steep and honest. Reach the shelter, then let yourself rest.",
+    "opening": "The market is already loud with festival stalls. Begin at the entrance and follow your nose.",
+    "shared": "A festival is only half-finished alone. Find a friend, share a table, and leave with a photograph.",
+}
+
+OBJECTIVE_HINTS: Dict[str, str] = {
+    "visit-archive": "The waterfront archive sits by the old harbour wall.",
+    "inspect-desk": "Look closely at the archivist's desk before you leave.",
+    "find-ledger": "Search the archive shelves for a page that does not belong.",
+    "photograph-page": "Use your camera on the ledger page to keep a copy.",
+    "return-ledger": "Bring the page back to the waterfront archive.",
+    "attend-opening": "Be present at the gallery opening before the first wall.",
+    "view-triptych": "Step up to the triptych and study all three panels.",
+    "view-portrait": "The portrait hangs on the second wall; give it time.",
+    "photograph-plaque": "Photograph the plaque so the wording is preserved.",
+    "share-finding": "Post your interpretation at the community wall.",
+    "reach-trailhead": "Follow the path until the trailhead marker.",
+    "photograph-valley": "Turn around at the overlook and photograph the valley.",
+    "reach-summit": "Keep climbing to the summit shelter.",
+    "rest-bench": "Sit on the summit bench to finish the ascent.",
+    "visit-market": "Enter the food market at the festival entrance.",
+    "taste-stall": "Try something from the cooking stall.",
+    "invite-friend": "Invite a friend to join you at the festival.",
+    "shared-photo": "Take a photograph together at the festival.",
+}
+
 
 def _objectives(story: Dict[str, Any]) -> list[Dict[str, Any]]:
     flattened: list[Dict[str, Any]] = []
@@ -175,6 +212,18 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
         if isinstance(raw, list):
             completed = {str(value) for value in raw}
     current = objectives[index] if row is not None and index < len(objectives) else None
+    current_chapter = None
+    if current is not None:
+        chapter = next((item for item in story["chapters"] if item["chapter_id"] == current["chapter_id"]), None)
+        if chapter is not None:
+            current_chapter = {
+                "chapter_id": chapter["chapter_id"],
+                "title": chapter["title"],
+                "narration": CHAPTER_NARRATION.get(chapter["chapter_id"]),
+            }
+    current_payload = None
+    if current is not None:
+        current_payload = {**current, "hint": OBJECTIVE_HINTS.get(current["objective_id"])}
     return {
         "story_id": story["story_id"],
         "title": story["title"],
@@ -185,7 +234,8 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
         "total_objectives": len(objectives),
         "objective_index": index,
         "completed_objectives": [item["objective_id"] for item in objectives if item["objective_id"] in completed],
-        "current_objective": current,
+        "current_objective": current_payload,
+        "current_chapter": current_chapter,
         "status": row.status if row else "available",
         "started_at": row.started_at.isoformat() if row and row.started_at else None,
         "completed_at": row.completed_at.isoformat() if row and row.completed_at else None,
@@ -204,7 +254,15 @@ def get_story(db: Session, user_id: str, story_id: str) -> Dict[str, Any]:
     row = db.query(database.StoryProgress).filter_by(user_id=user_id, story_id=story["story_id"]).first()
     payload = _progress_payload(story, row)
     payload["chapters"] = [
-        {"chapter_id": chapter["chapter_id"], "title": chapter["title"], "objectives": list(chapter["objectives"])}
+        {
+            "chapter_id": chapter["chapter_id"],
+            "title": chapter["title"],
+            "narration": CHAPTER_NARRATION.get(chapter["chapter_id"]),
+            "objectives": [
+                {**objective, "hint": OBJECTIVE_HINTS.get(objective["objective_id"])}
+                for objective in chapter["objectives"]
+            ],
+        }
         for chapter in story["chapters"]
     ]
     return payload

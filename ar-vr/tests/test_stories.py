@@ -102,3 +102,28 @@ def test_story_progress_is_per_user(isolated_client):
     catalog = isolated_client.get("/api/stories", headers=other).json()["stories"]
     gallery = next(story for story in catalog if story["story_id"] == "gallery-voices")
     assert gallery["status"] == "available"
+
+
+def test_story_progress_includes_chapter_narration_and_objective_hints(isolated_client):
+    headers = auth_headers("story-narration")
+    isolated_client.post("/api/stories/harbour-ledger/start", headers=headers, json={"replay": False})
+
+    catalog = isolated_client.get("/api/stories", headers=headers).json()["stories"]
+    active = next(story for story in catalog if story["story_id"] == "harbour-ledger")
+    assert active["current_chapter"]["chapter_id"] == "arrival"
+    assert active["current_chapter"]["narration"]
+    assert active["current_objective"]["hint"]
+
+    detail = isolated_client.get("/api/stories/harbour-ledger", headers=headers).json()
+    assert detail["chapters"]
+    for chapter in detail["chapters"]:
+        assert chapter["narration"]
+        for objective in chapter["objectives"]:
+            assert objective["hint"]
+
+
+def test_gap_analysis_style_words_do_not_leak_into_story_targets(isolated_client):
+    headers = auth_headers("story-targets")
+    detail = isolated_client.get("/api/stories/gallery-voices", headers=headers).json()
+    targets = [objective["target"] for chapter in detail["chapters"] for objective in chapter["objectives"]]
+    assert len(targets) == len(set(targets))

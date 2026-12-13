@@ -502,6 +502,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         steps: 4,
         iterations: 1,
         bendingStiffness: 0.12,
+        anisotropy: 0.2,
         inertia: clothInertia,
       })
       ;(position.array as Float32Array).set(draped)

@@ -843,9 +843,16 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
               <p className="ory-studio-muted">{story.kind} · {story.location_id} · {story.status}</p>
               <p>{story.summary}</p>
               <progress max={story.total_objectives} value={story.objective_index} />
+              {story.current_chapter?.narration && (
+                <p className="ory-studio-muted"><em>{story.current_chapter.title}: {story.current_chapter.narration}</em></p>
+              )}
               <p className="ory-studio-muted">
                 {story.current_objective ? `Next: ${story.current_objective.label}` : `${story.objective_index}/${story.total_objectives} objectives`}
               </p>
+              {story.current_objective?.hint && (
+                <p className="ory-studio-muted">Hint: {story.current_objective.hint}</p>
+              )}
+              <p className="ory-studio-muted">{story.objective_index}/{story.total_objectives} objectives{story.status === 'completed' ? ' · complete' : ''}</p>
               <button type="button" className="ory-btn" onClick={() => void storyAction(story)}>
                 {story.status === 'available' ? 'Start' : story.status === 'active' ? 'Complete objective' : 'Replay'}
               </button>

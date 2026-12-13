@@ -51,7 +51,9 @@ export interface Listing {
 
 export interface MarketSearch { listings: Listing[]; total: number; categories: Record<string, string> }
 
-export interface StoryObjective { objective_id: string; label: string; activity: string; target: string; chapter_id: string; chapter_title: string }
+export interface StoryObjective { objective_id: string; label: string; activity: string; target: string; chapter_id: string; chapter_title: string; hint?: string | null }
+
+export interface StoryChapter { chapter_id: string; title: string; narration?: string | null; objectives: StoryObjective[] }
 
 export interface StoryProgress {
   story_id: string
@@ -64,12 +66,13 @@ export interface StoryProgress {
   objective_index: number
   completed_objectives: string[]
   current_objective: StoryObjective | null
+  current_chapter?: StoryChapter | null
   status: 'available' | 'active' | 'completed'
   started_at: string | null
   completed_at: string | null
   last_played_at: string | null
   replayable: boolean
-  chapters?: Array<{ chapter_id: string; title: string; objectives: StoryObjective[] }>
+  chapters?: StoryChapter[]
 }
 
 export interface AlbumItem {

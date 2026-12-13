@@ -52,6 +52,7 @@ import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
 import { sunState } from '../lib/realism'
 import { BASE_FOV } from '../lib/drive'
 import { parseCompoundFollowUp, parseLunaCommand } from '../lib/lunaCommands'
+import { isVenueStaff, venueNpcPlan } from '../lib/venueNpcs'
 
 export interface VenueExplorerProps {
   destinationId: string
@@ -385,24 +386,18 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     // Deterministic patrol routes inside the actual room. They use the same
     // avatar renderer and collision solver as the player, and are pure scene
     // dressing: they never claim to be a specific user's companion.
+    // The roster follows the destination: shops are staffed, museums have a
+    // guide, everywhere else the inhabitants are visiting. Staff hold a post
+    // at the head of their rectangle route; the world clock decides whether
+    // they are serving or closed for the day.
+    const npcPlan = venueNpcPlan(findDestination(destinationId)?.category, timeOfDayRef.current * 24, blueprint.name)
     const npcSeeds = [
-      { name: 'Aster', primary: 0x6c5ce7, secondary: 0xa29bfe, speed: 0.8, type: 'human' as const,
-        lines: [
-          `${blueprint.name} always feels different when the light shifts.`,
-          'Take your time; the best corners are the quiet ones.',
-        ] },
-      { name: 'Bryn', primary: 0xe17055, secondary: 0xfab1a0, speed: 0.62, type: 'elf' as const,
-        lines: [
-          'I heard the next district gathering is going to be worth the walk.',
-          'If you find something you love here, save it before you leave.',
-        ] },
-      { name: 'Cato', primary: 0x00b894, secondary: 0x55efc4, speed: 0.72, type: 'human' as const,
-        lines: [
-          'Every venue has a station worth trying at least once.',
-          'Luna seems to know this place as well as you do.',
-        ] },
+      { primary: 0x6c5ce7, secondary: 0xa29bfe, speed: 0.8, type: 'human' as const },
+      { primary: 0xe17055, secondary: 0xfab1a0, speed: 0.62, type: 'elf' as const },
+      { primary: 0x00b894, secondary: 0x55efc4, speed: 0.72, type: 'human' as const },
     ]
     const npcs = npcSeeds.map((seed, index) => {
+      const plan = npcPlan[index]
       const avatar = createAvatar({ type: seed.type, primary: seed.primary, secondary: seed.secondary })
       const route = [
         new THREE.Vector3(-blueprint.size.width / 3, 0, -blueprint.size.depth / 4 + index),
@@ -414,7 +409,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       avatar.mesh.name = `venue-npc-${index}`
       venueRoot.add(avatar.mesh)
       return {
-        avatar, route, target: 1, speed: seed.speed, pause: 0, name: seed.name, lines: seed.lines, lineIndex: 0,
+        avatar, route, target: 1, speed: seed.speed, pause: 0, name: plan.name, role: plan.role,
+        stationed: plan.stationed, staffedNow: plan.staffedNow, lines: plan.lines, lineIndex: 0,
         waveArm: avatar.mesh.getObjectByName('avatar-arm-right') as THREE.Group | undefined,
       }
     })
@@ -855,7 +851,19 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         const toPlayerX = player.x - npc.avatar.mesh.position.x
         const toPlayerZ = player.z - npc.avatar.mesh.position.z
         const playerDistance = Math.hypot(toPlayerX, toPlayerZ)
-        if (distance < 0.5) {
+        if (npc.stationed) {
+          // Staff hold their post. While the venue is staffed they greet and
+          // wave customers in; after closing they stay put, face whoever is
+          // near, and do not wave — the counter really is closed.
+          if (playerDistance < 2) {
+            npc.avatar.mesh.rotation.y = Math.atan2(toPlayerX, toPlayerZ)
+            npc.avatar.animate(dt, { moving: false, speed: 0, expression: npc.staffedNow ? 'happy' : 'neutral' })
+            if (npc.waveArm) npc.waveArm.rotation.z = npc.staffedNow ? -2.2 + Math.sin(clock.elapsedTime * 6) * 0.45 : 0
+          } else {
+            if (npc.waveArm) npc.waveArm.rotation.z = 0
+            npc.avatar.animate(dt, { moving: false, speed: 0 })
+          }
+        } else if (distance < 0.5) {
           npc.target = (npc.target + 1) % npc.route.length
           npc.pause = 1.2
           npc.avatar.animate(dt, { moving: false, speed: 0 })

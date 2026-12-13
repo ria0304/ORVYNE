@@ -1105,6 +1105,27 @@ class AvatarEquippedItems(Base):
     __table_args__ = (Index("ux_avatar_equipped_user_slot", "user_id", "slot", unique=True),)
 
 
+class GarmentWears(Base):
+    """Server-side wear history for garments equipped on the avatar.
+
+    WYA owns canonical wardrobe data; equipping a garment on the ORVYNE
+    avatar is an ORVYNE-side event. This table is its durable record
+    (count + last worn per garment, per user) so the history survives
+    devices and browsers instead of living only in one browser's storage.
+    """
+
+    __tablename__ = "garment_wears"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    item_id = Column(String(255), nullable=False)
+    count = Column(Integer, nullable=False, default=0)
+    last_worn_at = Column(String(64), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_garment_wears_user_item", "user_id", "item_id", unique=True),)
+
+
 class NpcStates(Base):
     """Per-user interaction history for the world's scheduled inhabitants."""
 

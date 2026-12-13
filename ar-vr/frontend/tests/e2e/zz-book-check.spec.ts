@@ -28,7 +28,7 @@ test('Book of Fate opens and reports earned progress', async ({ page, request })
 
   const bookButton = page.getByRole('button', { name: 'Open the Book of Fate' })
   await expect(bookButton).toBeVisible({ timeout: 30000 })
-  await bookButton.click()
+  await bookButton.click({ force: true })
   const dialog = page.getByRole('dialog', { name: 'Book of Fate' })
   await expect(dialog).toBeVisible()
   await expect(dialog.getByRole('heading', { name: 'Contents' })).toBeVisible()

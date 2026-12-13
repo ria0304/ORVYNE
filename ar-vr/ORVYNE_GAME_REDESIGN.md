@@ -1,9 +1,19 @@
 # ORVYNE — Game Redesign Document (Phase 1)
 
-**Status:** design only. No application code has been rewritten or deleted.
+**Status:** approved with changes. First playable slice implementation in progress.
 **Baseline commit:** `01c6fed` (`main` worktree clean at audit time).
 **Date:** 2026-12-13.
-**Source of truth:** Part B of the redesign prompt, narrowed only by A0.
+**Source of truth:** Part B of the redesign prompt, narrowed only by A0 and the seven approved changes below.
+
+## Approved changes
+
+1. Reward idempotency keys are one per **user + mission + reward kind**. Keys never include stars. Replaying a mission pays nothing extra; this is tested.
+2. WYA is the only wardrobe and outfit store. TryOn fits and previews only; its garment and outfit storage endpoints are removed.
+3. Mall clothing purchase is a real flow: try on, buy, the item appears in the player's WYA wardrobe, and the player is charged exactly once. VELARIS has **no real priced catalogue** today (`/api/trends` is trend content, not shop inventory), so the jewellery boutique stays out until an authored priced catalogue exists.
+4. Only endpoints required by the first slice are built now. Later systems add their own endpoints.
+5. Slice: title → avatar → arrive home → pick a look at the mirror → walk to the neighbour → stars, coins, XP, unlock → reload.
+6. Assets: all slice assets are procedural (no third-party files). Future CC0 proposals are recorded in §8.0 with licences.
+7. Side bar is exactly **Missions, Map, Wardrobe, Shop, Phone, Settings**. Everything else lives inside Phone. Fitting rooms and the jewellery boutique are places the player walks to.
 
 ---
 
@@ -217,42 +227,36 @@ All client calls go through the gateway. The game never iframes, embeds or links
 
 ### 4.2 TryOn — fitting room (mall)
 
-**In-game job:** fit a garment to the persistent avatar, preview, compare, save the look.
+**In-game job:** fit and preview only. TryOn does not own garments, outfits or wardrobe records.
 **Client consumes:** physical fitting room with curtain and three-way mirror; full-screen fitting mode with the 3D scene still central.
-**Leave out:** its own wardrobe, login, outfit builder, photobooth, quests, its React UI.
+**Leave out:** its own wardrobe, garment storage, outfit storage, login, outfit builder, photobooth, quests, its React UI.
 
 | Game action | Gateway endpoint | Status | Upstream call |
 |---|---|---|---|
 | Pipeline status | `GET /api/tryon/status` | existing | TryOn `GET /api/tryon/status` |
-| List TryOn garments | `GET /api/tryon/garments` | **new** | TryOn `GET /api/garments` |
-| Add TryOn garment | `POST /api/tryon/garments` | **new** | TryOn `POST /api/garments` |
-| Fit / preview | `POST /api/tryon/fit` | **new** | TryOn `POST /api/tryon` plus gateway 3D mesh |
-| 3D garment mesh | `GET /api/tryon/garment-3d/{garment_id}` | existing | TryOn `GET /api/garments/{garment_id}` + procedural GLB |
-| Save TryOn outfit | `POST /api/tryon/outfits` | **new** | TryOn `POST /api/outfits` |
-| List / delete TryOn outfits | `GET /api/tryon/outfits`, `DELETE /api/tryon/outfits/{id}` | **new** | TryOn `GET/DELETE /api/outfits...` |
+| Fit / preview | `POST /api/tryon/generate` | existing | TryOn `POST /api/tryon`; upload is ephemeral fitting input only |
 | Save the final look | `POST /api/integrate/save-look` | existing | gateway look record |
 | Wear final look | `PUT /api/identity/outfit` | existing | gateway identity tables |
 
-**TryOn files inspected / used server-side:** `backend/routers/tryon.py`, `routers/garments.py`, `routers/outfits.py`, `routers/uploads.py`, `routers/users.py`, `backend/main.py`.
-**UI to copy:** none. The game keeps `top`, `dress`, `jacket`, `bottom`, `shoes`, `bag`, `accessory` category semantics only.
-**Honest limitation:** image try-on is a stand-in body. The game uses the 3D mesh + local garment fit for avatar previews and labels approximations.
+**Removed from the design:** TryOn garment listing/upload, TryOn outfit save/list/delete, and `/api/tryon/garment-3d/{garment_id}`. The wardrobe is WYA; the worn outfit is gateway identity state; a fitted preview is ephemeral.
+**TryOn files inspected / used server-side:** `backend/routers/tryon.py`, `routers/uploads.py`, `routers/users.py`, `backend/main.py`.
+**Honest limitation:** image try-on is a stand-in body. The game labels previews as image-based approximations.
 
 ### 4.3 VELARIS — jewellery boutique
 
-**In-game job:** browse, inspect in 3D, try on the avatar, buy.
-**Client consumes:** boutique with rotating glass display; full-screen inspect mode.
+**In-game job:** eventually browse a priced boutique, inspect in 3D, try on the avatar, buy. **Not in the first slice.**
+**Client consumes:** a walkable boutique with rotating glass display; inspect mode.
 **Leave out:** sketch-to-design studio, blueprints, PDFs, presentation boards, CAD, realistic/beauty render, its React UI.
+
+**Catalogue finding (2026-12-13):** VELARIS has no real priced catalogue. `backend/trends.py` serves trend/style content from `GET /api/trends`; it has no product IDs, prices or stock. There is no purchase endpoint in VELARIS. The boutique therefore cannot honestly sell anything yet. Do **not** treat `/api/trends` as shop inventory.
 
 | Game action | Gateway endpoint | Status | Upstream call |
 |---|---|---|---|
-| Browse collections | `GET /api/jewellery/designs` | existing | VELARIS `GET /api/trends` |
-| Saved designs | `GET /api/jewellery/saved-designs` | existing | VELARIS `GET /api/saved-designs` |
+| Trend content (not shop inventory) | `GET /api/jewellery/designs` | existing | VELARIS `GET /api/trends` |
+| Saved designs | `GET /api/jewellery/saved-designs` | existing | gateway design saves |
 | Inspect in 3D | `POST /api/velaris/mesh` | existing | gateway parametric GLB (no remote required) |
-| Optional classification | `POST /api/velaris/classify-type` | existing | VELARIS `POST /api/classify-type` |
-| Optional similar pieces | `POST /api/velaris/find-similar` | existing | VELARIS `POST /api/find-similar` |
-| Optional advisor | `POST /api/jewellery-advisor` | existing | VELARIS `POST /api/jewellery-advisor` |
 | Try on avatar | `PUT /api/identity/outfit` | existing | gateway identity tables |
-| Buy | `POST /api/jewellery/purchase` | **new** | gateway wallet/ledger + ownership |
+| Priced catalogue + buy | none | **BLOCKED** | Needs an authored catalogue with product IDs, prices and stock, then gateway wallet/ledger |
 
 **VELARIS files inspected / used server-side:** `backend/trends.py`, `backend/design.py`, `backend/storage.py`, `backend/classify.py`, `backend/similar.py`, `backend/advisor.py`, `main.py`.
 **Explicitly excluded:** `sketch_processor.py`, `pdf_generator.py`, `presentation.py`, `cad/`, `render/`, `beauty/`, `ml_training/`, `src/`.

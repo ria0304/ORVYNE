@@ -1,0 +1,307 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  buyClothing, loadMallCatalog, loadOwnedMall, loadWardrobe,
+  type MallProduct, type WardrobeItem,
+} from '../net/fashionApi'
+import type { Look, LookItem } from '../state/types'
+
+type Slot = LookItem['slot']
+
+const SLOT_FOR: Record<string, Slot> = {
+  top: 'top', shirt: 'top', blouse: 'top', sweater: 'top', knit: 'top', knitwear: 'top', tshirt: 'top', 't-shirt': 'top',
+  bottom: 'bottom', pants: 'bottom', trousers: 'bottom', jeans: 'bottom', skirt: 'bottom', shorts: 'bottom',
+  outer: 'outer', jacket: 'outer', coat: 'outer', blazer: 'outer', cardigan: 'outer',
+  dress: 'dress', gown: 'dress', jumpsuit: 'dress',
+  shoes: 'shoes', footwear: 'shoes', boots: 'shoes', heels: 'shoes', sneakers: 'shoes', loafers: 'shoes',
+  bag: 'bag', handbag: 'bag',
+  necklace: 'necklace', earrings: 'earrings', ring: 'ring', bracelet: 'bracelet', jewellery: 'necklace', jewelry: 'necklace',
+  accessories: 'bag',
+}
+
+const SLOT_LABEL: Record<Slot, string> = {
+  top: 'Top', outer: 'Outerwear', dress: 'Dress', bottom: 'Bottom', shoes: 'Shoes',
+  bag: 'Bag', necklace: 'Necklace', ring: 'Ring', earrings: 'Earrings', bracelet: 'Bracelet',
+}
+
+const slotFor = (category = ''): Slot | null => SLOT_FOR[category.toLowerCase().trim()] ?? null
+
+const CATEGORY_ORDER = ['top', 'bottom', 'dress', 'outer', 'shoes', 'bag', 'necklace', 'earrings', 'ring', 'bracelet']
+
+const FALLBACK_COLOURS = ['#C68B59', '#5A3E2B', '#8B5E3C', '#D9B99B', '#7FBFA8', '#6E2B35', '#23202A', '#C9A24A']
+
+const colorOf = (value: string | undefined, index: number): string => {
+  if (value && /^#[0-9a-f]{3,8}$/i.test(value)) return value
+  if (value && /^[a-z]+$/i.test(value)) {
+    const named: Record<string, string> = {
+      black: '#23202A', white: '#F1E6D4', cream: '#E9DCC6', ivory: '#F4EFE7', camel: '#C68B59',
+      tan: '#C99A7A', brown: '#5A3E2B', indigo: '#3A4B78', blue: '#4A6B8A', green: '#3F6B56',
+      rust: '#A9522F', burgundy: '#6E2B35', gold: '#C9A24A', silver: '#B9BEC7', grey: '#77777f',
+      gray: '#77777f', rose: '#E08AA8', pink: '#E08AA8', red: '#8D3F3A', yellow: '#D8B15A',
+    }
+    if (named[value.toLowerCase()]) return named[value.toLowerCase()]
+  }
+  return FALLBACK_COLOURS[index % FALLBACK_COLOURS.length]
+}
+
+function GarmentTile({ color, name }: { color: string; name: string }) {
+  return (
+    <span className="ory-garment-tile" style={{ '--ory-garment': color } as React.CSSProperties} aria-hidden>
+      <i />
+      <b>{name.slice(0, 1).toUpperCase()}</b>
+    </span>
+  )
+}
+
+function wornFor(look: Look | null, slot: Slot): LookItem | undefined {
+  return look?.items.find(item => item.slot === slot)
+}
+
+export function WardrobePanel({
+  look, reloadKey, onWear, onOpenMirror, onOpenShop,
+}: {
+  look: Look | null
+  reloadKey: number
+  onWear: (look: Look, slot: Slot) => void
+  onOpenMirror: () => void
+  onOpenShop: () => void
+}) {
+  const [items, setItems] = useState<WardrobeItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [filter, setFilter] = useState<Slot | 'all'>('all')
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    loadWardrobe()
+      .then(next => { if (active) setItems(next) })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Wardrobe unavailable.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [reloadKey])
+
+  const grouped = useMemo(() => {
+    const rows = items
+      .map((item, index) => ({ item, slot: slotFor(item.category), color: colorOf(item.color, index) }))
+      .filter((row): row is { item: WardrobeItem; slot: Slot; color: string } => Boolean(row.slot))
+      .filter(row => filter === 'all' || row.slot === filter)
+    rows.sort((a, b) => CATEGORY_ORDER.indexOf(a.slot) - CATEGORY_ORDER.indexOf(b.slot) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
+    return rows
+  }, [items, filter])
+
+  const groups = useMemo(() => {
+    const map = new Map<Slot, typeof grouped>()
+    for (const row of grouped) {
+      const list = map.get(row.slot) ?? []
+      list.push(row)
+      map.set(row.slot, list)
+    }
+    return [...map.entries()].sort((a, b) => CATEGORY_ORDER.indexOf(a[0]) - CATEGORY_ORDER.indexOf(b[0]))
+  }, [grouped])
+
+  const availableSlots = useMemo(() => {
+    const set = new Set<Slot>()
+    for (const item of items) {
+      const slot = slotFor(item.category)
+      if (slot) set.add(slot)
+    }
+    return [...set].sort((a, b) => CATEGORY_ORDER.indexOf(a) - CATEGORY_ORDER.indexOf(b))
+  }, [items])
+
+  const wear = (item: WardrobeItem, slot: Slot, color: string) => {
+    const piece: LookItem = {
+      slot,
+      category: item.category ?? slot,
+      item_id: item.item_id,
+      name: item.name || SLOT_LABEL[slot],
+      color,
+    }
+    const base: Look = look ?? { id: 'worn', name: 'Worn look', note: 'Dressed from your wardrobe.', items: [] }
+    const kept = base.items.filter(entry => entry.slot !== slot)
+    // A dress replaces the top/bottom pairing; the reverse also applies.
+    const normalised = slot === 'dress'
+      ? kept.filter(entry => entry.slot !== 'top' && entry.slot !== 'bottom')
+      : slot === 'top' || slot === 'bottom'
+        ? kept.filter(entry => entry.slot !== 'dress')
+        : kept
+    onWear({ ...base, name: 'Worn look', note: 'Dressed from your wardrobe.', items: [...normalised, piece] }, slot)
+  }
+
+  return (
+    <div className="ory-wardrobe-panel">
+      <div className="ory-wearing">
+        <p className="ory-eyebrow">Wearing now</p>
+        <div className="ory-slot-row">
+          {(['top', 'bottom', 'outer', 'dress', 'shoes'] as Slot[]).map(slot => {
+            const piece = wornFor(look, slot)
+            return (
+              <div key={slot} className={`ory-slot${piece ? ' filled' : ''}`}>
+                <small>{SLOT_LABEL[slot]}</small>
+                <span style={{ background: piece?.color ?? 'rgba(255,255,255,0.05)' }} />
+                <em>{piece?.name ?? 'Empty'}</em>
+              </div>
+            )
+          })}
+        </div>
+        <p className="ory-note">Jewellery slots — necklace, earrings, ring, bracelet — sit over the Look. WYA is the one wardrobe; TryOn is fitting only.</p>
+      </div>
+
+      <div className="ory-chip-row ory-filter-row">
+        <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All</button>
+        {availableSlots.map(slot => (
+          <button key={slot} type="button" className={filter === slot ? 'active' : ''} onClick={() => setFilter(slot)}>{SLOT_LABEL[slot]}</button>
+        ))}
+      </div>
+
+      {loading && <p className="ory-note">Opening your wardrobe…</p>}
+      {error && <p className="ory-error" role="alert">{error} The starter capsule below still works.</p>}
+      {!loading && !error && items.length === 0 && (
+        <div className="ory-empty-wardrobe">
+          <p><strong>Your WYA wardrobe is empty.</strong></p>
+          <p className="ory-note">Buy a piece in the Lane shop and it will be added here automatically. The authored starter capsule is always available in the mirror.</p>
+          <div className="ory-row">
+            <button type="button" className="ory-btn ory-btn--primary" onClick={onOpenShop}>Visit the shop</button>
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={onOpenMirror}>Open the mirror</button>
+          </div>
+        </div>
+      )}
+
+      {groups.map(([slot, rows]) => (
+        <section key={slot} className="ory-wardrobe-group">
+          <h3>{SLOT_LABEL[slot]}</h3>
+          <div className="ory-garment-grid">
+            {rows.map(({ item, slot: rowSlot, color }) => {
+              const worn = wornFor(look, rowSlot)?.item_id === item.item_id
+              return (
+                <button
+                  key={item.item_id}
+                  type="button"
+                  className={`ory-garment${worn ? ' worn' : ''}`}
+                  onClick={() => wear(item, rowSlot, color)}
+                  aria-label={`Wear ${item.name ?? rowSlot}`}
+                >
+                  <GarmentTile color={color} name={item.name ?? SLOT_LABEL[rowSlot]} />
+                  <span>
+                    <strong>{item.name ?? SLOT_LABEL[rowSlot]}</strong>
+                    <small>{item.brand || (item.source === 'mall_purchase' ? 'ORVYNE Mall' : 'WYA wardrobe')}</small>
+                  </span>
+                  <em>{worn ? 'Worn ✓' : 'Wear'}</em>
+                </button>
+              )
+            })}
+          </div>
+        </section>
+      ))}
+
+      <p className="ory-note">Changes save to your avatar and stay after reload. No body type is ever scored or stored.</p>
+    </div>
+  )
+}
+
+export function ShopPanel({
+  wallet, reloadKey, onBought, onOpenWardrobe,
+}: {
+  wallet: { credits: number; currency: string } | null
+  reloadKey: number
+  onBought: () => void
+  onOpenWardrobe: () => void
+}) {
+  const [catalog, setCatalog] = useState<MallProduct[]>([])
+  const [owned, setOwned] = useState<Record<string, number>>({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [category, setCategory] = useState<string>('all')
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    setError('')
+    Promise.all([loadMallCatalog(), loadOwnedMall()])
+      .then(([catalogue, ownedRows]) => {
+        if (!active) return
+        setCatalog(catalogue)
+        setOwned(ownedRows)
+      })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'The shops are closed right now.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [reloadKey])
+
+  const categories = useMemo(() => {
+    const set = new Set<string>()
+    for (const product of catalog) if (product.category) set.add(product.category)
+    return [...set]
+  }, [catalog])
+
+  const rows = useMemo(() => {
+    const wearables = catalog.filter(product => ['clothing', 'footwear', 'accessories'].includes(product.category) || ['tryon', 'avatar'].includes(product.destination))
+    return wearables
+      .filter(product => category === 'all' || product.category === category)
+      .sort((a, b) => a.price - b.price)
+  }, [catalog, category])
+
+  const buy = async (product: MallProduct) => {
+    setBusyId(product.id)
+    setError('')
+    setMessage('')
+    try {
+      const response = await buyClothing(product)
+      setOwned(prev => ({ ...prev, [product.id]: 1 }))
+      setMessage(response.replayed ? `${product.name} was already yours. Nothing was charged twice.` : `${product.name} is in your WYA wardrobe.`)
+      onBought()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The purchase could not be completed. Nothing was charged.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <div className="ory-shop-panel">
+      <div className="ory-wallet-big"><span>⛁</span><strong>{wallet?.credits ?? 0}</strong><small>{wallet?.currency ?? 'ORV'}</small></div>
+      <div className="ory-shop-head">
+        <p className="ory-lead">The Lane Boutique buys one piece at a time. Try it on first at the mirror; buying puts it straight into your WYA wardrobe.</p>
+        <button type="button" className="ory-btn ory-btn--ghost" onClick={onOpenWardrobe}>Open wardrobe</button>
+      </div>
+      <div className="ory-chip-row ory-filter-row">
+        <button type="button" className={category === 'all' ? 'active' : ''} onClick={() => setCategory('all')}>All</button>
+        {categories.map(row => <button key={row} type="button" className={category === row ? 'active' : ''} onClick={() => setCategory(row)}>{row}</button>)}
+      </div>
+      {loading && <p className="ory-note">Opening the shutters…</p>}
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {message && <p className="ory-shop-message" role="status">{message}</p>}
+      <div className="ory-shop-grid">
+        {rows.map((product, index) => {
+          const isOwned = Boolean(owned[product.id])
+          const color = colorOf(product.colors?.[0], index)
+          const affordable = (wallet?.credits ?? 0) >= product.price
+          return (
+            <article key={product.id} className={`ory-shop-card${isOwned ? ' owned' : ''}`}>
+              <GarmentTile color={color} name={product.name} />
+              <div className="ory-shop-copy">
+                <small>{product.storeId.replace('mall-', '').replace('-', ' ')} · {product.subcategory || product.category}</small>
+                <h3>{product.name}</h3>
+                <p>{product.description}</p>
+                <div className="ory-shop-buy">
+                  <strong>⛁ {product.price}</strong>
+                  <button
+                    type="button"
+                    className="ory-btn ory-btn--primary"
+                    disabled={isOwned || busyId !== null || !affordable || product.stock < 1}
+                    onClick={() => void buy(product)}
+                  >
+                    {isOwned ? 'Owned ✓' : busyId === product.id ? 'Buying…' : !affordable ? 'Need credits' : product.stock < 1 ? 'Sold out' : 'Buy'}
+                  </button>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+      <p className="ory-note">Authored catalogue only. VELARIS jewellery has no priced catalogue yet, so it is not sold here; nothing pretends to be in stock.</p>
+    </div>
+  )
+}

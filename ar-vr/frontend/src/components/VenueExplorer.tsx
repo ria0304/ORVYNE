@@ -1074,6 +1074,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
       }
       interactRef.current = null
+      interactByHintRef.current = null
       activityActionRef.current = null
     }
   }, [blueprint, destinationId, customObjects, sharedRenderer])

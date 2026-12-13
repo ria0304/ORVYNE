@@ -83,6 +83,13 @@ export interface VenueExplorerProps {
   renderer?: THREE.WebGLRenderer | null
   /** The host page owns the canvas, so the venue chrome stays click-through. */
   embedded?: boolean
+  /**
+   * The host city's scene. When given, the venue lives inside it as a
+   * world-space cell at a far offset — one scene graph, one renderer, one
+   * camera strategy — instead of a separate scene swapped in at the door.
+   * All simulation stays in venue-local coordinates under the cell root.
+   */
+  hostScene?: THREE.Scene | null
   /** Heading the player had on the street; entry blends it toward the room. */
   entryYaw?: number | null
   /** City time of day (0..1) so interior light matches the street outside. */
@@ -117,7 +124,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, entryYaw = null, timeOfDay = 0.35, weather = 'clear' }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, timeOfDay = 0.35, weather = 'clear' }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -249,9 +256,21 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     if (!blueprint || !mountRef.current) return
     const mount = mountRef.current
 
-    const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0x0d0e14)
-    scene.fog = new THREE.Fog(0x0d0e14, 18, 48)
+    // Standalone: our own scene. Hosted: the city's scene, with this venue
+    // as a cell at a far world offset (beyond the venue camera's far plane
+    // from the street, and vice versa) — one graph, simulation still local.
+    const scene = hostScene ?? new THREE.Scene()
+    if (!hostScene) {
+      scene.background = new THREE.Color(0x0d0e14)
+      scene.fog = new THREE.Fog(0x0d0e14, 18, 48)
+    }
+    const VENUE_CELL_OFFSET = new THREE.Vector3(0, 0, -3000)
+    const venueRoot: THREE.Object3D = hostScene ? new THREE.Group() : scene
+    if (hostScene) {
+      venueRoot.name = 'orvyne-venue-cell'
+      venueRoot.position.copy(VENUE_CELL_OFFSET)
+      hostScene.add(venueRoot)
+    }
 
     // When the city page hosts the venue, render into its WebGL context so the
     // browser keeps exactly one canvas and one GPU context for the world.
@@ -279,13 +298,13 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     sun.shadow.camera.right = 14
     sun.shadow.camera.top = 14
     sun.shadow.camera.bottom = -14
-    scene.add(hemi, sun)
+    venueRoot.add(hemi, sun)
     const fill = new THREE.PointLight(blueprint.palette.light, 18, 24)
     fill.position.set(0, blueprint.size.height - 0.8, 0)
-    scene.add(fill)
+    venueRoot.add(fill)
 
     const venue: VenueBuild = buildVenueScene(blueprint, { customObjects })
-    scene.add(venue.group)
+    venueRoot.add(venue.group)
 
     // ── Playable activity stations ──────────────────────────────────────────
     // Every advertised destination activity gets a marker in the room. The
@@ -321,7 +340,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       const light = new THREE.PointLight(blueprint.palette.light, 6, 6)
       light.position.y = 1.2
       group.add(disc, ring, beacon, light)
-      scene.add(group)
+      venueRoot.add(group)
       return { activity, group, ring }
     })
 
@@ -369,7 +388,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       ]
       avatar.mesh.position.copy(route[0])
       avatar.mesh.name = `venue-npc-${index}`
-      scene.add(avatar.mesh)
+      venueRoot.add(avatar.mesh)
       return { avatar, route, target: 1, speed: seed.speed, pause: 0, name: seed.name, lines: seed.lines, lineIndex: 0 }
     })
 
@@ -398,7 +417,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const luna = createLuna(lunaAppearance)
     luna.mesh.name = 'venue-luna'
     luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
-    scene.add(luna.mesh)
+    venueRoot.add(luna.mesh)
     lunaComeCloserRef.current = () => {
       lunaModeRef.current = 'following'
       luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
@@ -444,7 +463,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       proxy.position.copy(center)
       proxy.visible = false
       proxy.userData.streamProxy = true
-      scene.add(proxy)
+      venueRoot.add(proxy)
       streamEntities.push({
         item: {
           id: child.uuid,
@@ -824,7 +843,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           })
           avatar.mesh.name = `venue-visitor-${visitor.userId}`
           avatar.mesh.position.set(visitor.position.x, 0, visitor.position.z)
-          scene.add(avatar.mesh)
+          venueRoot.add(avatar.mesh)
           entry = {
             avatar,
             target: new THREE.Vector3(),
@@ -884,7 +903,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
       for (const [userId, entry] of remoteAvatars) {
         if (seenRemote.has(userId)) continue
-        scene.remove(entry.avatar.mesh)
+        venueRoot.remove(entry.avatar.mesh)
         entry.companion?.dispose()
         for (const pet of entry.pets) pet.dispose()
         entry.avatar.dispose()
@@ -1067,7 +1086,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         })
       }
       for (const entry of remoteAvatars.values()) {
-        scene.remove(entry.avatar.mesh)
+        venueRoot.remove(entry.avatar.mesh)
         entry.avatar.dispose()
       }
       remoteAvatars.clear()

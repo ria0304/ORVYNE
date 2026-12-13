@@ -110,6 +110,7 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
       audioMuted={audioMuted}
       audioVolume={audioVolume}
       renderer={renderer}
+      hostScene={scene}
       embedded
       entryYaw={entryYaw}
       timeOfDay={timeOfDay}

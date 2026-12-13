@@ -3,11 +3,29 @@ import * as THREE from 'three'
 import { applyLook, createPlayer, emptyInput, stepPlayer, type InputState } from '../../lib/player'
 import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
 import { garmentKind } from '../../lib/garment'
+import { createEnvironment } from '../../lib/environment'
 import type { AvatarProps } from '../avatar/types'
 import type { Look } from '../state/types'
 import { buildLuna, buildWorld, type LunaPresence } from './scene'
+import { SEASON, clockState, daylightFor } from './laneClock'
+import { LaneNpcLayer } from './laneNpcs'
+import { lineAt } from './npcSchedule'
 
 export type NearTarget = 'mirror' | 'studio' | null
+
+export interface NpcNear {
+  id: string
+  name: string
+  line: string
+}
+
+export interface LaneTimeInfo {
+  hour: number
+  label: string
+  weather: string
+  isNight: boolean
+  dayIndex: number
+}
 
 interface Props {
   avatar: AvatarProps
@@ -16,6 +34,8 @@ interface Props {
   onNear: (target: NearTarget) => void
   onInteract: (target: NearTarget) => void
   onPosition: (x: number, z: number, yaw: number) => void
+  onClock?: (info: LaneTimeInfo) => void
+  onNpcNear?: (near: NpcNear | null) => void
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -28,20 +48,25 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
   const onNearRef = useRef(onNear)
   const onInteractRef = useRef(onInteract)
   const onPositionRef = useRef(onPosition)
+  const onClockRef = useRef(onClock)
+  const onNpcNearRef = useRef(onNpcNear)
   const interactionRef = useRef<NearTarget>(null)
+  const npcNearRef = useRef<string | null>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
   const inputRef = useRef<InputState | null>(null)
   pausedRef.current = paused
   onNearRef.current = onNear
   onInteractRef.current = onInteract
   onPositionRef.current = onPosition
+  onClockRef.current = onClock
+  onNpcNearRef.current = onNpcNear
 
   useEffect(() => {
     const host = hostRef.current

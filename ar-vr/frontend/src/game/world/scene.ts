@@ -123,7 +123,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
 
   const street = new THREE.Mesh(new THREE.PlaneGeometry(70, 55), mat(0x141821, 1))
   street.rotation.x = -Math.PI / 2
-  street.position.set(0, -0.02, -8)
+  // Just above the environment ground plane (-0.02) to avoid z-fighting.
+  street.position.set(0, -0.005, -8)
   street.receiveShadow = true
   scene.add(street)
 
@@ -299,13 +300,25 @@ export function buildLuna(): LunaPresence {
   const light = new THREE.PointLight(0xe08aa8, 2.2, 4, 2)
   group.add(light)
 
+  const offset = new THREE.Vector3(1.05, 1.35, 0.9)
+  const desired = new THREE.Vector3()
+  const eyeMat = eye.material as THREE.MeshStandardMaterial
   return {
     group,
-    animate(dt, target, elapsed) {
-      const desired = target.clone().add(new THREE.Vector3(1.05, 1.35 + Math.sin(elapsed * 2.2) * 0.08, 0.9))
+    animate(dt, target, elapsed, yaw = 0, hour = 12) {
+      // Shoulder offset rotates with the player, so Luna stays at their
+      // right-rear instead of drifting to a fixed compass corner.
+      desired.copy(offset)
+      desired.y = 1.35 + Math.sin(elapsed * 2.2) * 0.08
+      desired.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
+      desired.add(target)
       group.position.lerp(desired, Math.min(1, dt * 3.2))
-      group.rotation.y += dt * 0.5
+      // Luna's eye sits at local -Z; face along the player's forward (-Z rotated by yaw).
+      group.rotation.y = yaw
       ring.rotation.z += dt * 0.9
+      const expression = expressionForHour(hour)
+      const targetIntensity = expression === 'sleepy' ? 0.7 : expression === 'happy' ? 3 : 2.2
+      eyeMat.emissiveIntensity += (targetIntensity - eyeMat.emissiveIntensity) * Math.min(1, dt * 2)
     },
   }
 }

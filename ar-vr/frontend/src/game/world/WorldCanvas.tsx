@@ -88,7 +88,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.08
+    renderer.toneMappingExposure = 1.22
     host.appendChild(renderer.domElement)
 
     const player = createPlayer(layout.spawn)

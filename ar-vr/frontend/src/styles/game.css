@@ -314,6 +314,7 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 }
 .ory-objective small { color: var(--ory-gold); font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; }
 .ory-objective strong { font-size: var(--ory-text-sm); font-weight: 500; }
+.ory-clock { margin-top: 2px; font-size: 9px; letter-spacing: 0.08em; color: var(--ory-dim); text-transform: uppercase; }
 .ory-minimap {
   position: absolute;
   top: 18px;

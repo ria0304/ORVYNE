@@ -1,0 +1,29 @@
+/* Pack 1 (living Lane) styles. Kept separate from game.css, which is
+   already over the ~500-line budget and is split debt (see HANDOFF.md). */
+
+/* HUD clock line under the objective */
+.ory-objective .ory-clock {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--ory-gold);
+}
+
+/* Settings: sound toggle row */
+.ory-sound-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin: 0.35rem 0 0.15rem;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.ory-sound-toggle input {
+  width: 1.05rem;
+  height: 1.05rem;
+  accent-color: var(--ory-gold);
+  cursor: pointer;
+}

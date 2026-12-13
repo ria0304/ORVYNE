@@ -112,8 +112,9 @@ function buildSky(scene: THREE.Scene) {
 
 export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.background = new THREE.Color(0x090b12)
-  scene.fog = new THREE.Fog(0x0b0d16, 20, 54)
-  buildSky(scene)
+  scene.fog = new THREE.Fog(0x0b0d16, 26, 66)
+  const hemi = new THREE.HemisphereLight(0xbfd2e8, 0x1a1410, 0.55)
+  scene.add(hemi)
 
   // Sun/moon/ambient now come from lib/environment.createEnvironment()
   // (owned by WorldCanvas) so the Lane gets a real day/night cycle.
@@ -237,7 +238,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   }))
   doorGlow.position.set(0, 1.4, -26.44)
   scene.add(doorGlow)
-  scene.add(new THREE.PointLight(0xffbe78, 9, 10, 2).translateX(0).translateY(2.2).translateZ(-25.4))
+  scene.add(new THREE.PointLight(0xffbe78, 12, 12, 2).translateX(0).translateY(2.4).translateZ(-24.6))
+  scene.add(new THREE.SpotLight(0xffd6a0, 18, 12, Math.PI / 5, 0.6, 1.4).translateX(0).translateY(5).translateZ(-22))
   const awning = box(4.6, 0.15, 1.4, 0x8d3f3a, 0, 3.35, -25.9, 0.8)
   scene.add(awning)
   const marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 40), new THREE.MeshBasicMaterial({

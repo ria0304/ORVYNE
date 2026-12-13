@@ -39,6 +39,9 @@ from . import database
 logger = logging.getLogger(__name__)
 
 SESSION_TTL_SECONDS = 45.0
+# A closed session stays restorable for this long, so a network blip does not
+# reset a player's position and room.
+RECONNECT_GRACE_SECONDS = 120.0
 EVENT_RETENTION_SECONDS = 3600.0
 MAX_EVENT_PAYLOAD_BYTES = 16384
 
@@ -187,6 +190,29 @@ class DatabasePresenceStore(PresenceStore):
                 }
                 for row in rows
             ]
+        finally:
+            db.close()
+
+    def recent_session(self, user_id: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        cutoff = (now if now is not None else time.time()) - RECONNECT_GRACE_SECONDS
+        db = self._session()
+        try:
+            row = (
+                db.query(database.PresenceSessions)
+                .filter_by(user_id=user_id)
+                .order_by(database.PresenceSessions.id.desc())
+                .first()
+            )
+            if row is None or float(row.heartbeat_epoch or 0) < cutoff:
+                return None
+            return {
+                "session_id": row.session_id,
+                "user_id": row.user_id,
+                "scope": row.scope,
+                "state": dict(row.state or {}),
+                "heartbeat_epoch": row.heartbeat_epoch,
+                "closed": row.closed_epoch is not None,
+            }
         finally:
             db.close()
 
@@ -390,6 +416,25 @@ class RedisPresenceStore(PresenceStore):
                 "heartbeat_epoch": float(data.get("heartbeat_epoch") or 0),
             })
         return rows
+
+    def recent_session(self, user_id: str, now: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        client = self._require()
+        cutoff = (now if now is not None else time.time()) - RECONNECT_GRACE_SECONDS
+        data = client.hgetall(self._session_key(user_id))
+        if not data or float(data.get("heartbeat_epoch") or 0) < cutoff:
+            return None
+        try:
+            state = json.loads(data.get("state") or "{}")
+        except ValueError:
+            state = {}
+        return {
+            "session_id": data.get("session_id"),
+            "user_id": user_id,
+            "scope": data.get("scope"),
+            "state": state,
+            "heartbeat_epoch": float(data.get("heartbeat_epoch") or 0),
+            "closed": bool(data.get("closed_epoch")),
+        }
 
     def heartbeat(self, instance_id: str, user_ids: List[str], now: Optional[float] = None) -> int:
         client = self._require()

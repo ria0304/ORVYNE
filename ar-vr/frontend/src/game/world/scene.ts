@@ -1,11 +1,16 @@
 import * as THREE from 'three'
+import { Reflector } from 'three/addons/objects/Reflector.js'
 import type { WallCollider } from '../../lib/collision'
+import { expressionForHour } from '../../lib/environment'
+import { buildNeighbourhood } from './neighbourhood'
 
 export interface WorldLayout {
   colliders: WallCollider[]
   mirror: THREE.Vector3
   studio: THREE.Vector3
   spawn: THREE.Vector3
+  /** Shared window material; WorldCanvas raises its glow at night. */
+  litWindowMaterial: THREE.MeshStandardMaterial
 }
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
@@ -27,21 +32,91 @@ function collider(ax: number, az: number, bx: number, bz: number, r = 0.16): Wal
   return { ax, az, bx, bz, r }
 }
 
+function textTexture(text: string, sub = ''): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas')
+  canvas.width = 1024
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#14111a'
+  ctx.fillRect(0, 0, 1024, 256)
+  const grad = ctx.createLinearGradient(0, 0, 1024, 0)
+  grad.addColorStop(0, '#c9a24a')
+  grad.addColorStop(0.5, '#f4dfb8')
+  grad.addColorStop(1, '#c9a24a')
+  ctx.strokeStyle = grad
+  ctx.lineWidth = 6
+  ctx.strokeRect(14, 14, 996, 228)
+  ctx.fillStyle = '#f4dfb8'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.font = '600 108px Georgia, serif'
+  ctx.fillText(text, 512, sub ? 112 : 128)
+  if (sub) {
+    ctx.fillStyle = 'rgba(216,185,138,0.72)'
+    ctx.font = '500 30px Inter, sans-serif'
+    ctx.letterSpacing = '10px'
+    ctx.fillText(sub, 512, 206)
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.anisotropy = 4
+  return texture
+}
+
+function buildSky(scene: THREE.Scene) {
+  const material = new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    depthWrite: false,
+    uniforms: {},
+    vertexShader: `
+      varying vec3 vWorld;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vWorld = world.xyz;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vWorld;
+      void main() {
+        float h = clamp(normalize(vWorld).y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 low = vec3(0.055, 0.045, 0.075);
+        vec3 high = vec3(0.018, 0.028, 0.055);
+        vec3 col = mix(low, high, pow(h, 0.75));
+        float glow = pow(max(0.0, 1.0 - h), 3.0);
+        col += vec3(0.32, 0.17, 0.07) * glow;
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  })
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(80, 32, 20), material)
+  scene.add(sky)
+  const positions: number[] = []
+  for (let i = 0; i < 420; i += 1) {
+    const theta = Math.random() * Math.PI * 2
+    const phi = Math.acos(0.25 + Math.random() * 0.75)
+    const r = 62
+    positions.push(
+      Math.sin(phi) * Math.cos(theta) * r,
+      Math.cos(phi) * r,
+      Math.sin(phi) * Math.sin(theta) * r,
+    )
+  }
+  const starGeo = new THREE.BufferGeometry()
+  starGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+    color: 0xdfe6ff, size: 0.18, sizeAttenuation: true, transparent: true, opacity: 0.65,
+  }))
+  scene.add(stars)
+}
+
 export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.background = new THREE.Color(0x090b12)
-  scene.fog = new THREE.Fog(0x090b12, 24, 58)
+  scene.fog = new THREE.Fog(0x0b0d16, 20, 54)
+  buildSky(scene)
 
-  const hemi = new THREE.HemisphereLight(0xffe6c4, 0x1a2030, 1.15)
-  scene.add(hemi)
-  const sun = new THREE.DirectionalLight(0xffd9a8, 1.5)
-  sun.position.set(9, 16, 11)
-  sun.castShadow = true
-  sun.shadow.mapSize.set(1024, 1024)
-  sun.shadow.camera.left = -22
-  sun.shadow.camera.right = 22
-  sun.shadow.camera.top = 22
-  sun.shadow.camera.bottom = -22
-  scene.add(sun)
+  // Sun/moon/ambient now come from lib/environment.createEnvironment()
+  // (owned by WorldCanvas) so the Lane gets a real day/night cycle.
   const mirrorLight = new THREE.PointLight(0xffc98a, 10, 9, 2)
   mirrorLight.position.set(-3.6, 2.2, 8)
   scene.add(mirrorLight)
@@ -60,15 +135,22 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   for (let z = 4; z > -34; z -= 4) {
     scene.add(box(0.18, 0.02, 1.4, 0xcbb27d, 0, 0.03, z, 0.8))
   }
+  let lampIndex = 0
   for (const x of [-5.2, 5.2]) {
     for (let z = 1; z > -34; z -= 8) {
       scene.add(box(0.12, 0.06, 0.12, 0x9d8254, x, 0.04, z))
       const lamp = box(0.15, 5.2, 0.15, 0x2b2e37, x, 2.6, z, 0.6, 0.4)
       scene.add(lamp)
-      const glow = new THREE.PointLight(0xffc078, 4, 9, 2)
-      glow.position.set(x, 5.2, z)
-      scene.add(glow)
+      // Every second lamp glows without a real PointLight: fifteen point
+      // lights were the Lane's main frame cost, and emissive heads read
+      // the same from the street. Real lights stay on alternate lamps.
+      if (lampIndex % 2 === 0) {
+        const glow = new THREE.PointLight(0xffc078, 4, 9, 2)
+        glow.position.set(x, 5.2, z)
+        scene.add(glow)
+      }
       scene.add(box(0.75, 0.18, 0.75, 0xffd79b, x, 5.1, z, 0.5))
+      lampIndex++
     }
   }
 
@@ -99,9 +181,12 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   const mirror = new THREE.Vector3(-3.9, 0, 8)
   const frame = box(0.18, 2.8, 1.8, 0xd8b98a, -4.82, 1.65, 8, 0.35, 0.55)
   scene.add(frame)
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.55, 2.45), new THREE.MeshStandardMaterial({
-    color: 0xa9c0cf, roughness: 0.08, metalness: 0.82,
-  }))
+  const glass = new Reflector(new THREE.PlaneGeometry(1.55, 2.45), {
+    color: 0x8f9aa6,
+    clipBias: 0.003,
+    textureWidth: 512,
+    textureHeight: 512,
+  })
   glass.rotation.y = Math.PI / 2
   glass.position.set(-4.71, 1.65, 8)
   scene.add(glass)
@@ -133,9 +218,25 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.4, 6, 5, 0x1d1b24, 6.5, 3, -24.5))
   scene.add(box(3.2, 3.3, 0.22, 0xc69a5d, 0, 1.65, -26.7, 0.45, 0.35))
   scene.add(box(2.6, 2.8, 0.12, 0x1a171d, 0, 1.4, -26.55, 0.4))
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.8, 0.2), mat(0xd8b98a, 0.4, 0.45))
-  sign.position.set(0, 4.5, -26.7)
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(4.4, 0.8, 0.2),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: textTexture('STUDIO 12', 'ORVYNE LANE'),
+      emissive: 0xd8b98a,
+      emissiveIntensity: 0.22,
+      roughness: 0.45,
+      metalness: 0.35,
+    }),
+  )
+  sign.position.set(0, 4.5, -26.58)
   scene.add(sign)
+  const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), new THREE.MeshBasicMaterial({
+    color: 0xffd7a0, transparent: true, opacity: 0.18,
+  }))
+  doorGlow.position.set(0, 1.4, -26.44)
+  scene.add(doorGlow)
+  scene.add(new THREE.PointLight(0xffbe78, 9, 10, 2).translateX(0).translateY(2.2).translateZ(-25.4))
   const awning = box(4.6, 0.15, 1.4, 0x8d3f3a, 0, 3.35, -25.9, 0.8)
   scene.add(awning)
   const marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 40), new THREE.MeshBasicMaterial({
@@ -161,12 +262,20 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     scene.add(crown)
   }
 
-  return { colliders, mirror, studio, spawn: new THREE.Vector3(0, 0, 9) }
+  // The neighbourhood flanks the Lane between home and Studio 12.
+  const { litWindowMaterial } = buildNeighbourhood(scene, colliders)
+
+  return { colliders, mirror, studio, spawn: new THREE.Vector3(0, 0, 9), litWindowMaterial }
 }
 
 export interface LunaPresence {
   group: THREE.Group
-  animate: (dt: number, target: THREE.Vector3, elapsed: number) => void
+  /**
+   * Follow the player at a yaw-relative shoulder offset. `hour` is the
+   * world hour (0..24); Luna dims toward sleepy after dark using the
+   * tested lib/environment.expressionForHour mapping.
+   */
+  animate: (dt: number, target: THREE.Vector3, elapsed: number, yaw?: number, hour?: number) => void
 }
 
 export function buildLuna(): LunaPresence {
@@ -197,6 +306,66 @@ export function buildLuna(): LunaPresence {
       group.position.lerp(desired, Math.min(1, dt * 3.2))
       group.rotation.y += dt * 0.5
       ring.rotation.z += dt * 0.9
+    },
+  }
+}
+
+
+export interface InesPresence {
+  group: THREE.Group
+  animate: (dt: number, elapsed: number) => void
+}
+
+export function buildInes(): InesPresence {
+  const group = new THREE.Group()
+  group.name = 'ines'
+  const skin = mat(0xc98d64, 0.72)
+  const dress = mat(0x8d3f3a, 0.88)
+  const hair = mat(0x2a1d1a, 0.92)
+
+  const skirt = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.05, 22), dress)
+  skirt.position.y = 0.53
+  skirt.castShadow = true
+  group.add(skirt)
+  const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 8, 16), dress)
+  torso.position.y = 1.24
+  torso.castShadow = true
+  group.add(torso)
+  for (const side of [-1, 1]) {
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.5, 6, 12), skin)
+    arm.position.set(side * 0.31, 1.18, 0)
+    arm.rotation.z = side * 0.24
+    arm.castShadow = true
+    group.add(arm)
+  }
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.12, 12), skin)
+  neck.position.y = 1.55
+  group.add(neck)
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 16), skin)
+  head.position.y = 1.72
+  head.castShadow = true
+  group.add(head)
+  const bun = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), hair)
+  bun.position.set(0.05, 1.86, 0.04)
+  group.add(bun)
+  const fringe = new THREE.Mesh(new THREE.SphereGeometry(0.205, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), hair)
+  fringe.position.y = 1.77
+  fringe.rotation.x = 0.18
+  group.add(fringe)
+  const eyes = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 6), new THREE.MeshBasicMaterial({ color: 0x231a16 }))
+  for (const side of [-1, 1]) {
+    const eye = eyes.clone()
+    eye.position.set(side * 0.075, 1.73, -0.185)
+    group.add(eye)
+  }
+  group.position.set(1.55, 0, -21.4)
+  group.rotation.y = -0.35
+
+  return {
+    group,
+    animate(dt, elapsed) {
+      group.position.y = Math.sin(elapsed * 1.4) * 0.008
+      group.rotation.y = -0.35 + Math.sin(elapsed * 0.5) * 0.06
     },
   }
 }

@@ -71,6 +71,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     inputRef.current = input
     const pressed = new Set<string>()
     let dragging = false
+    let dragMoved = false
     let lastX = 0
     let lastY = 0
     let frame = 0
@@ -81,17 +82,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let positionClock = 0
 
     const updateCamera = () => {
-      const distance = 4.8
-      const offset = new THREE.Vector3(0, 2.25 + player.pitch * 1.6, distance)
+      const distance = 4.35
+      const offset = new THREE.Vector3(0, 2.15 + player.pitch * 1.4, distance)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw)
       camera.position.copy(player.position).add(offset)
-      const lookAt = player.position.clone().add(new THREE.Vector3(0, 1.15, 0))
-      lookAt.add(new THREE.Vector3(0, player.pitch * 2.2, 0))
+      camera.position.y = Math.max(1.15, camera.position.y)
+      const lookAt = player.position.clone().add(new THREE.Vector3(0, 1.25, 0))
+      lookAt.add(new THREE.Vector3(0, player.pitch * 2, 0))
       camera.lookAt(lookAt)
     }
     updateCamera()
 
     const key = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
       const k = event.key.toLowerCase()
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
         event.preventDefault()
@@ -99,6 +102,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (event.type === 'keydown') {
         pressed.add(k)
         if (k === 'e' && !pausedRef.current) onInteractRef.current(interactionRef.current)
+        if (k === 'r' && !pausedRef.current) {
+          player.yaw = 0
+          player.pitch = 0
+        }
       } else {
         pressed.delete(k)
       }
@@ -112,17 +119,21 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const down = (event: PointerEvent) => {
       if (event.button !== 0) return
       dragging = true
+      dragMoved = false
       lastX = event.clientX
       lastY = event.clientY
       ;(event.target as HTMLElement).setPointerCapture?.(event.pointerId)
     }
     const move = (event: PointerEvent) => {
       if (!dragging) return
-      applyLook(player, event.clientX - lastX, event.clientY - lastY, 0.0034)
+      const dx = event.clientX - lastX
+      const dy = event.clientY - lastY
+      if (Math.abs(dx) + Math.abs(dy) > 2) dragMoved = true
+      if (dragMoved) applyLook(player, dx, dy, 0.0034)
       lastX = event.clientX
       lastY = event.clientY
     }
-    const up = () => { dragging = false }
+    const up = () => { dragging = false; dragMoved = false }
 
     globalThis.addEventListener('keydown', key)
     globalThis.addEventListener('keyup', key)

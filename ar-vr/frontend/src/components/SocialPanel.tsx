@@ -249,10 +249,6 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                         toast(`Not allowed (policy: ${acc.policy}). Ask for an invite.`)
                         return
                       }
-                      if (!acc.has_active_session) {
-                        toast('No active visit session. Ask them to invite you, then accept the invite first.')
-                        return
-                      }
                       toast('Loading host home (visitor mode)…')
                       onVisitHostHome?.(f.user_id)
                       onClose()
@@ -270,7 +266,12 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                 {sessions.map(s => (
                   <div key={s.session_id} style={{ padding: 8, border: '1px solid rgba(244,239,230,0.12)', borderRadius: 8, display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <div style={small}>Session {s.session_id.slice(0, 8)}… with {s.other_user?.display_name || s.other_user?.username || 'someone'}</div>
-                    <button type="button" style={btn()} onClick={async () => { try { await revokeHomeVisit(s.session_id); toast('Visit ended'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>End/Leave</button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {me && s.visitor_user_id === me.user_id && (
+                        <button type="button" style={btn(true)} onClick={() => { onVisitHostHome?.(s.host_user_id); onClose() }}>Re-enter</button>
+                      )}
+                      <button type="button" style={btn()} onClick={async () => { try { await revokeHomeVisit(s.session_id); toast('Visit ended'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>End/Leave</button>
+                    </div>
                   </div>
                 ))}
               </>
@@ -316,7 +317,7 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                   <div style={small}>From {inv.user?.display_name || inv.user?.username || inv.host_user_id} · {inv.status}</div>
                   {inv.status === 'pending' && (
                     <div style={{ display: 'flex', gap: 6 }}>
-                      <button type="button" style={btn(true)} onClick={async () => { try { const r = await acceptHomeInvite(inv.invite_id); toast(`Invite accepted (session ${r.session_id.slice(0,8)}…)`); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Accept</button>
+                      <button type="button" style={btn(true)} onClick={async () => { try { await acceptHomeInvite(inv.invite_id); toast('Invite accepted — entering their home…'); onVisitHostHome?.(inv.host_user_id); onClose() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Accept</button>
                       <button type="button" style={btn()} onClick={async () => { try { await declineHomeInvite(inv.invite_id); toast('Declined'); await reload() } catch (e) { toast(String(e instanceof Error ? e.message : e)) } }}>Decline</button>
                     </div>
                   )}

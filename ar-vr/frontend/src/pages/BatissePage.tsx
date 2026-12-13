@@ -1318,7 +1318,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // While an interior is open the player belongs to that venue's scope (the
   // explorer publishes it), so the city socket must not keep broadcasting a
   // stale entrance position.
-  const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'city'
+  const hostHomePresence = !visitingHostId && Boolean(currentRoom) && !activeCityDestination && mallLevel === null && Boolean(journeyUserId)
+  const presenceScope = visitingHostId ? `home:${visitingHostId}` : hostHomePresence ? `home:${journeyUserId}` : 'city'
   const presenceEnabled = Boolean(visitingHostId) || (Boolean(model) && (mode === 'walk' || mallLevel !== null) && !activeCityDestination)
   const presenceCompanion = useMemo<PresenceCompanion>(() => ({
     name: lunaProfile.name,
@@ -4012,10 +4013,10 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
                   color: 'var(--ory-ivory)', fontSize: 12, backdropFilter: 'blur(6px)', whiteSpace: 'nowrap',
                 }}
               >
-                {visitingHostId ? 'People in this home' : 'Neighbours here'} · {remotePlayers.length}
+                {visitingHostId || hostHomePresence ? 'People in this home' : 'Neighbours here'} · {remotePlayers.length}
               </div>
             )}
-            {(mallLevel !== null || visitingHostId) && (
+            {(mallLevel !== null || visitingHostId || hostHomePresence) && (
               <MallChat
                 messages={socialMessages}
                 activity={sharedActivity}

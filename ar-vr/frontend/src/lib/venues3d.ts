@@ -647,6 +647,22 @@ export function venueSpawnYaw(blueprint: Pick<VenueBlueprint, 'spawn'>): number 
   return Math.atan2(-dx, -dz)
 }
 
+/**
+ * Spawn heading when arriving from the street: mostly facing the room, but
+ * keeping a share of the player's approach heading so walking through the
+ * doorway does not snap the view. Without an entry heading this is exactly
+ * `venueSpawnYaw`.
+ */
+export function venueEntryYaw(blueprint: Pick<VenueBlueprint, 'spawn'>, entryYaw?: number | null): number {
+  const centre = venueSpawnYaw(blueprint)
+  if (entryYaw === undefined || entryYaw === null || !Number.isFinite(entryYaw)) return centre
+  const TWO_PI = Math.PI * 2
+  let delta = (entryYaw - centre) % TWO_PI
+  if (delta > Math.PI) delta -= TWO_PI
+  if (delta < -Math.PI) delta += TWO_PI
+  return centre + delta * 0.35
+}
+
 export function venueDestinationIds(): string[] {
   return VENUE_BLUEPRINTS.map(venue => venue.destinationId)
 }

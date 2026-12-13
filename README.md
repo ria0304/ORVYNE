@@ -16,7 +16,7 @@
 
 ORVYNE turns a real floor plan into a walkable 3D home and connects that home to wardrobe, try-on, jewellery, and Luna assistant workflows. The repository is a monorepo of independent projects; **`ar-vr/`** is the integration gateway and unified frontend that coordinates them behind one ORVYNE account.
 
-> **Status: 🚧 Active development.** Core home/world flows, gateway auth, station workspaces, 24 explorable destination venues, in-world travel, venue-scoped multiplayer presence, shared-looking collaboration, communities, careers, and Luna briefing are implemented and covered by automated tests. **CI is live; CD is not yet wired up** (see [CI/CD](#cicd)). Live downstream generation still depends on the corresponding services being available and configured; the latest verified regression is in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
+> **Status: 🚧 Active development.** Core home/world flows, gateway auth, station workspaces, 24 explorable destination venues, in-world travel, venue-scoped multiplayer presence, communities, careers, and Luna briefing are implemented and covered by automated tests. The home, city streets and all 24 interiors now share **one continuous world session and one WebGL renderer** (exact player/vehicle/avatar/companion restoration across transitions and reloads), the Studio editor collaborates in real time (cursors, selection and live transforms over one presence socket), and Luna accompanies the player inside venues. **CI is live; CD is not yet wired up** (see [CI/CD](#cicd)). Live downstream generation still depends on the corresponding services being available and configured; the latest verified regression is in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 ## Table of contents
 
@@ -168,10 +168,13 @@ flowchart TB
 - Saved looks sync: save a complete look from your home or TryOn, then wear it from either place; the shared avatar updates in the home, street, mall, TryOn and avatar studio.
 - Inventory, room assignments, complete looks, gallery captures, and personal-space snapshots persisted in the gateway coordination DB.
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
-- Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, and in-world Studio travel.
+- Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, in-world Studio travel, and a companion that works the same way in every location: follow/stay/come-closer, navigation with city routing (and cruiser auto-drive/parking), outfit matching, and an `interact` action that uses whatever is in reach — on the street, at home, and inside venues via the in-venue Luna panel (contextual chat plus local interact/follow/stay actions executed against that room).
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, personal cruiser, and avatar/outfit persistence.
 - Social layer: friends, presence, chat/emotes, permissioned home visits, persistent communities with roles/moderation, and careers driven by real activity.
 - ORVYNE Studio: a 24-destination discovery catalogue where **all 24 destinations have a real explorable 3D interior** with first-person controls, collision, ambient NPCs, persisted interactive state, and in-venue travel between destinations; plus a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
+- One continuous world: walking to a street entrance opens the interior **in place over the still-mounted city, rendered in the city's own WebGL context** (single canvas, fade entry, spawn facing into the room). A shared world session preserves exact player position/yaw, cruiser state (including whether you were driving), avatar and companion identity through every transition — including reloads (last interior resumes; offline fallback restores position/vehicle when the server has nothing saved) and destination-to-destination travel. Venue interactions play positional audio (stereo pan + distance attenuation) and ambient NPCs pause to greet you.
+- Real-time Studio collaboration: co-editors publish live mouse pointers projected in the viewport, their selection, and in-progress gizmo transforms over one authenticated presence socket (`studio:<creation>`), with reconnect/backoff and cross-gateway delivery via the presence outbox. Objects you have selected are protected during drags; durable saves still go through versioned documents with three-way merge on conflict.
+- Avatar identity: one saved body (type, colours, photo-derived or manually refined spec — skin, hair, height, build, shoulders, head, legs — plus outfit) is drawn identically in the home, street, mall, TryOn, wardrobe, jewellery and multiplayer presence. Walking/running/turning animation includes swing, bob, a smoothed turn lean, and live motion fed into the cloth solver (bending constraints, wind/inertia, self-collision).
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
@@ -331,12 +334,12 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-12):
+Latest verified local run (2026-12-13):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **571 passed, 9 skipped** |
-| Frontend Vitest | **542 passed in 76 files** |
+| Gateway pytest | **592 passed, 9 skipped** |
+| Frontend Vitest | **641 passed in 84 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
@@ -412,21 +415,21 @@ Planned CD work:
 - **Live downstream dependencies.** WYA/TryOn/VELARIS features require those services to be running and configured; health may report `degraded` when optional services are down.
 - **Stubbed vs live verification.** Browser/gateway tests cover integration behavior with stubs/mocks in many cases; live generation quality is not guaranteed by those tests.
 - **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; live model quality is unverified.
-- **World scope.** All 24 catalogue destinations have explorable 3D interiors, including venue-scoped presence, remote avatars with shared Luna companions and pets, ambient NPC dialogue, and in-venue travel. WYA, TryOn, VELARIS and Luna also open through physical service doors inside venues, with the world retained underneath. The wider city/mall/street is still expanding as one seamless physical map.
+- **World scope.** All 24 catalogue destinations have explorable 3D interiors, including venue-scoped presence, remote avatars with shared Luna companions and pets, ambient NPC dialogue, and in-venue travel. WYA, TryOn, VELARIS and Luna also open through physical service doors inside venues, with the world retained underneath. City and interiors share one renderer/canvas and one session (exact state restoration, reload resume), but still use separate scene graphs switched at the doorway — a single unified scene with interiors physically attached to street buildings remains future work.
 - **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction is an optional upgrade over the operational avatar.
-- **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, venue-scoped chat/activities, remote avatars/companions/pets inside venues, and conflict-safe near-real-time shared editing work. Cursor-level co-editing, full movement sync between every scene and horizontal presence scaling remain incomplete.
+- **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, venue-scoped chat/activities, remote avatars/companions/pets inside venues, and conflict-safe real-time shared editing (live cursors, selection and transforms over the presence socket, versioned merge on save) work. Full movement sync between every scene and horizontal presence scaling remain incomplete (database outbox is the verified transport; Redis is optional).
 - **External model features.** VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades over operational local paths.
 
 ---
 
 ## Roadmap
 
-1. Finish CD: image publishing, E2E in CI, staging/production deploys (see [CI/CD](#cicd)).
-2. Re-run and record a clean full regression with live WYA/TryOn/VELARIS where available.
-3. Deepen fashion-street/mall interactivity and connect shop UI to catalog/checkout flows.
-4. Improve avatar fidelity and consistency across home/street/mall/TryOn.
-5. Expand Luna proactive/navigation behavior with clear safety and source labeling.
-6. Add whole-world (not venue-only) multiplayer performance measurement and feed live avatar motion into the self-colliding cloth solver.
+1. Unify city and interior scene graphs (one shared scene/camera strategy with interiors attached to street buildings), keeping the current single-renderer, session-restore behaviour.
+2. Deepen NPC daily routines: schedules, shop staff/shopper behaviour, richer conversations and reactions to events and visitors.
+3. Deepen Luna: object/NPC-specific actions in every location, multi-step command execution, and continued conversational memory (local replies remain the offline fallback).
+4. Improve photo-derived avatar reconstruction/facial identity and garment fit (trained reconstruction stays an optional upgrade).
+5. Finish CD: image publishing, E2E in CI, staging/production deploys (see [CI/CD](#cicd)).
+6. Re-run and record a clean full regression with live WYA/TryOn/VELARIS where available.
 7. Wire optional VELARIS/reconstruction/Luna provider upgrades when compatible weights/credentials are available.
 
 ---

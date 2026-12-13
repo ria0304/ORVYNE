@@ -233,6 +233,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         onNearRef.current(next)
       }
 
+      const npcNear = npcLayer.nearest(player.position.x, player.position.z, 2.6)
+      const npcId = npcNear?.npc.id ?? null
+      if (npcId !== npcNearRef.current) {
+        npcNearRef.current = npcId
+        onNpcNearRef.current?.(npcNear ? {
+          id: npcNear.npc.id,
+          name: npcNear.npc.name,
+          line: lineAt(npcNear.npc, clock.hour),
+        } : null)
+      }
+
       fpsFrames += 1
       if (now - fpsStart >= 700) {
         const fps = Math.round((fpsFrames * 1000) / (now - fpsStart))
@@ -255,6 +266,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       renderer.domElement.removeEventListener('pointercancel', up)
       renderer.domElement.remove()
       renderer.dispose()
+      npcLayer.dispose()
+      environment.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
       avatarRef.current = null
       inputRef.current = null

@@ -188,8 +188,8 @@ export function venueInhabitants(destinationId: string, category: string | undef
 
 /** Relationship dialogue both inhabitants can reference when they meet. */
 export function relationshipWith(
-  inhabitant: WorldInhabitant,
-  other: WorldInhabitant,
+  inhabitant: Pick<WorldInhabitant, 'npcId' | 'relationships'>,
+  other: Pick<WorldInhabitant, 'npcId'>,
 ): InhabitantRelationship | null {
   return inhabitant.relationships[other.npcId] ?? null
 }

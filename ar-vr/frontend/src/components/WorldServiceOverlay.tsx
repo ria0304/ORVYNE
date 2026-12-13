@@ -52,7 +52,15 @@ export function WorldServiceOverlay({ service, onClose, toast, avatarProps, avat
             onRestoreOutfit={onRestoreOutfit}
           />
         )}
-        {service === 'velaris' && <VelarisPage toast={toast} />}
+        {service === 'velaris' && (
+          <VelarisPage
+            toast={toast}
+            avatarProps={avatarProps}
+            avatarOutfit={avatarOutfit}
+            onEquipOutfit={onEquipOutfit}
+            onClearOutfitSlot={onClearOutfitSlot}
+          />
+        )}
         {service === 'luna' && <LunaPage toast={toast} />}
       </div>
     </div>

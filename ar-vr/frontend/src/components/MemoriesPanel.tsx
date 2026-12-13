@@ -12,6 +12,14 @@ const buttonStyle = {
 
 const iconFor = (source: MemorySource) => MEMORY_SOURCES.find(item => item.key === source)?.icon ?? '✦'
 
+const detailText = (record: Record<string, unknown>): string => {
+  for (const key of ['message', 'text', 'note', 'name', 'pet_name', 'category', 'product_id', 'location_tag', 'room_id', 'venue_id', 'kind']) {
+    const value = record?.[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
 /** Personal ORVYNE timeline with source filters and favourites. */
 export function MemoriesPanel({ memories, favourites, activeSources, busy, error, onToggleSource, onFavourite, onUnfavourite, onClose }: {
   memories: MemoryEntry[]
@@ -64,7 +72,7 @@ export function MemoriesPanel({ memories, favourites, activeSources, busy, error
             {favourites.map(favourite => (
               <li key={favourite.memoryId} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.76rem' }}>
                 <span aria-hidden="true">★</span>
-                <span style={{ flex: 1 }}>{favourite.snapshot.title}</span>
+                <span style={{ flex: 1 }}>{favourite.snapshot.title}{detailText(favourite.snapshot.detail) && <small style={{ display: 'block', color: 'var(--ory-muted)' }}>{detailText(favourite.snapshot.detail)}</small>}</span>
                 <small style={{ color: 'var(--ory-muted)' }}>{sourceLabel(favourite.snapshot.source)}</small>
                 <button type="button" style={buttonStyle} disabled={busy} aria-label={`Remove favourite ${favourite.snapshot.title}`}
                   onClick={() => onUnfavourite(favourite.memoryId)}>Remove</button>
@@ -88,7 +96,7 @@ export function MemoriesPanel({ memories, favourites, activeSources, busy, error
             {day.entries.map(entry => (
               <li key={entry.memoryId} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 0', borderBottom: '1px solid var(--ory-line)' }}>
                 <span aria-hidden="true" style={{ width: 18, textAlign: 'center' }}>{iconFor(entry.source)}</span>
-                <span style={{ flex: 1, fontSize: '0.78rem' }}>{entry.title}</span>
+                <span style={{ flex: 1, fontSize: '0.78rem' }}>{entry.title}{(detailText(entry.detail) || detailText(entry.ref)) && <small style={{ display: 'block', color: 'var(--ory-muted)', fontSize: '0.7rem' }}>{detailText(entry.detail) || detailText(entry.ref)}</small>}</span>
                 <small style={{ color: 'var(--ory-muted)', fontSize: '0.68rem' }}>{formatMemoryTime(entry.at)}</small>
                 <button type="button" style={{ ...buttonStyle, padding: '0.1rem 0.4rem' }}
                   aria-label={`${favouriteIds.has(entry.memoryId) ? 'Unfavourite' : 'Favourite'} ${entry.title}`}

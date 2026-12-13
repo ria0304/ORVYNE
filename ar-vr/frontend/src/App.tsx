@@ -310,7 +310,7 @@ function Shell() {
                 />
               }
             />
-            <Route path="/jewellery" element={<VelarisPage toast={toast} />} />
+            <Route path="/jewellery" element={<VelarisPage toast={toast} avatarProps={avatarProps} avatarOutfit={avatarOutfit} onEquipOutfit={item => void equipOutfitItem(item)} onClearOutfitSlot={slot => void clearOutfitSlot(slot)} />} />
             <Route path="/luna" element={<LunaPage toast={toast} />} />
             <Route path="*" element={<NotFoundPage />} />
           </Routes>

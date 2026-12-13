@@ -23,7 +23,7 @@ import {
 import {
   addAlbumItem, advanceStory, buyListing, createAlbum, createCreation, deleteAlbum,
   deleteCreation, getAiCapabilities, getAlbum, getCreation, generateAiExperience, listAlbums,
-  listCreations, listDestinationVisits, listStories, listStoryAchievements, publishListing,
+  listCreations, listDestinationVisits, listOwned, listStories, listStoryAchievements, publishListing, removeAlbumItem,
   heartbeatCollab, joinCollabSession, leaveCollab, mergeCreationDocuments, reportListing, reviewListing, searchMarketplace, startStory, unwishlistListing, updateCreation,
   visitDestination, wishlistListing, type AiCapabilities, type Album, type CollabEditor, type CreationSummary,
   type Listing, type StoryProgress,
@@ -62,6 +62,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
   const [visits, setVisits] = useState<DestinationVisit[]>([])
   const [creations, setCreations] = useState<CreationSummary[]>([])
   const [listings, setListings] = useState<Listing[]>([])
+  const [owned, setOwned] = useState<Array<{ purchase_id: string; listing_id: string; creation_id: string; price_credits: number }>>([])
   const [stories, setStories] = useState<StoryProgress[]>([])
   const [achievements, setAchievements] = useState<Array<{ achievement_id: string; title: string }>>([])
   const [albums, setAlbums] = useState<{ albums: Album[]; shared: Album[] }>({ albums: [], shared: [] })
@@ -123,10 +124,11 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
 
   useEffect(() => {
     void run(async () => {
-      const [visitData, creationData, marketData, storyData, albumData, captureData, aiData, achievementData] = await Promise.all([
+      const [visitData, creationData, marketData, ownedData, storyData, albumData, captureData, aiData, achievementData] = await Promise.all([
         listDestinationVisits(),
         listCreations(),
         searchMarketplace({ limit: 20 }),
+        listOwned().catch(() => ({ owned: [] })),
         listStories(),
         listAlbums(),
         api<{ captures: CaptureSummary[] }>('/api/captures'),
@@ -136,6 +138,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
       setVisits(visitData.visits)
       setCreations(creationData.creations)
       setListings(marketData.listings)
+      setOwned(ownedData.owned)
       setStories(storyData.stories)
       setAlbums({ albums: albumData.albums, shared: albumData.shared })
       setCaptures(captureData.captures)
@@ -466,9 +469,13 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
 
   const buy = (listingId: string) => run(async () => {
     await buyListing(listingId)
-    const market = await searchMarketplace({ q: marketQuery, category: marketCategory || undefined, sort: marketSort, limit: 20 })
+    const [market, ownedData] = await Promise.all([
+      searchMarketplace({ q: marketQuery, category: marketCategory || undefined, sort: marketSort, limit: 20 }),
+      listOwned().catch(() => ({ owned: [] })),
+    ])
     setListings(market.listings)
-    toast('Purchased with Orvyne credits')
+    setOwned(ownedData.owned)
+    toast('Purchased with Orvyne credits — find it under My creations → Purchased')
   })
 
   const wish = (listing: Listing) => run(async () => {
@@ -510,6 +517,15 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
 
   const viewAlbum = (albumId: string) => run(async () => {
     setOpenAlbum(await getAlbum(albumId))
+  })
+
+  const removeCapture = (captureId: string) => run(async () => {
+    if (!openAlbum) throw new Error('Open an album first')
+    await removeAlbumItem(openAlbum.album_id, captureId)
+    setOpenAlbum(await getAlbum(openAlbum.album_id))
+    const albumData = await listAlbums()
+    setAlbums({ albums: albumData.albums, shared: albumData.shared })
+    toast('Capture removed from album')
   })
 
   const addCapture = () => run(async () => {
@@ -802,6 +818,24 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
               </div>
             </article>
           ))}
+          {owned.length > 0 && (
+            <>
+              <h2 className="ory-studio-span">Purchased creations</h2>
+              {owned.map(item => {
+                const listing = listings.find(entry => entry.listing_id === item.listing_id)
+                const title = listing?.title ?? creations.find(entry => entry.creation_id === item.creation_id)?.title ?? item.creation_id
+                return (
+                  <article key={item.purchase_id} className="ory-studio-card">
+                    <h2>{title}</h2>
+                    <p className="ory-studio-muted">Purchased · {item.price_credits} ORV · viewer access</p>
+                    <div className="ory-studio-row">
+                      <button type="button" className="ory-btn" onClick={() => void openCreation(item.creation_id)}>Open owned copy</button>
+                    </div>
+                  </article>
+                )
+              })}
+            </>
+          )}
         </section>
       )}
 
@@ -858,6 +892,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
                   {listing.purchased ? 'Owned' : `Buy · ${listing.price_credits} ORV`}
                 </button>
                 <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void wish(listing)}>{listing.wishlisted ? 'Unwishlist' : 'Wishlist'}</button>
+                {listing.purchased && <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void openCreation(listing.creation_id)}>Open owned copy</button>}
                 {listing.purchased && <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void review(listing.listing_id)}>Review</button>}
                 <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void run(async () => {
                   await reportListing(listing.listing_id, 'inappropriate', 'Reported from the Studio')
@@ -958,6 +993,7 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
                   <li key={item.capture_id}>
                     <span>{item.name || item.capture_id} {item.caption ? `· ${item.caption}` : ''} {item.location_tag ? `· ${item.location_tag}` : ''}</span>
                     <a className="ory-btn ory-btn--ghost" href={item.image_url} target="_blank" rel="noreferrer">View image</a>
+                    {openAlbum.is_owner && <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void removeCapture(item.capture_id)}>Remove</button>}
                   </li>
                 ))}
               </ul>

@@ -4,7 +4,7 @@ import { ApiError } from '../lib/api'
 import {
   COMMUNITY_CATEGORIES, createCommunity, createPost, decideMember, deletePost, disbandCommunity,
   getCommunity, inviteToCommunity, joinCommunity, kickMember, leaveCommunity, listCommunities,
-  listFriends, listMembers, listPosts, roleLabel, setMemberRole, statusLabel, visibilityLabel,
+  listFriends, listMembers, listPosts, roleLabel, setMemberRole, statusLabel, updateCommunity, visibilityLabel,
   type CommunityDetail, type CommunityMember, type CommunityPost, type CommunitySummary,
   type CommunityVisibility, type FriendSummary,
 } from '../lib/communities'
@@ -34,20 +34,24 @@ export function CommunitiesPanel({ onClose }: { onClose: () => void }) {
   const [draft, setDraft] = useState('')
   const [creating, setCreating] = useState(false)
   const [form, setForm] = useState({ name: '', description: '', category: 'lifestyle', visibility: 'public' as CommunityVisibility })
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchCategory, setSearchCategory] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [editForm, setEditForm] = useState({ name: '', description: '', category: 'lifestyle', visibility: 'public' as CommunityVisibility, rules: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
 
   const refresh = useCallback(async () => {
     try {
-      const data = await listCommunities()
+      const data = await listCommunities(searchQuery, searchCategory)
       setDiscover(data.discover)
       setMine(data.mine)
       setError(null)
     } catch (e) {
       setError(`Communities could not be loaded: ${errText(e)}`)
     }
-  }, [])
+  }, [searchQuery, searchCategory])
 
   useEffect(() => { void refresh() }, [refresh])
 
@@ -58,6 +62,8 @@ export function CommunitiesPanel({ onClose }: { onClose: () => void }) {
     try {
       const detail = await getCommunity(communityId)
       setSelected(detail)
+      setEditing(false)
+      setEditForm({ name: detail.name, description: detail.description, category: detail.category, visibility: detail.visibility, rules: detail.rules })
       if (detail.myStatus === 'active') {
         const [memberData, postData] = await Promise.all([listMembers(communityId), listPosts(communityId)])
         setMembers({ list: memberData.members, canModerate: memberData.canModerate, canManageRoles: memberData.canManageRoles })
@@ -149,6 +155,17 @@ export function CommunitiesPanel({ onClose }: { onClose: () => void }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: selected ? 'minmax(180px, 240px) 1fr' : '1fr', gap: 12, alignItems: 'start' }}>
         <section aria-label="Community list" style={{ display: 'grid', gap: 6 }}>
+          {tab === 'discover' && (
+            <div style={{ display: 'grid', gap: 6 }}>
+              <input aria-label="Search communities" placeholder="Search communities…" value={searchQuery} style={inputStyle}
+                onChange={e => setSearchQuery(e.target.value)} />
+              <select aria-label="Filter communities by category" value={searchCategory} style={inputStyle}
+                onChange={e => setSearchCategory(e.target.value)}>
+                <option value="">All categories</option>
+                {COMMUNITY_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
+              </select>
+            </div>
+          )}
           {(tab === 'discover' ? discover : mine).length === 0 && (
             <p style={small}>{tab === 'discover' ? 'No communities yet. Create the first one.' : 'You have not joined a community yet.'}</p>
           )}
@@ -200,6 +217,30 @@ export function CommunitiesPanel({ onClose }: { onClose: () => void }) {
             </div>
             {selected.description && <p style={{ fontSize: '0.78rem', margin: '8px 0' }}>{selected.description}</p>}
             {selected.rules && <p style={{ ...small, margin: '4px 0' }}>Rules: {selected.rules}</p>}
+            {selected.myRole === 'owner' && (
+              <div style={{ marginTop: 8 }}>
+                <button type="button" style={btn()} disabled={busy} onClick={() => setEditing(value => !value)}>{editing ? 'Cancel edit' : 'Edit community'}</button>
+                {editing && (
+                  <div style={{ display: 'grid', gap: 6, marginTop: 8 }} aria-label="Edit community form">
+                    <input aria-label="Edit community name" value={editForm.name} maxLength={60} style={inputStyle} onChange={e => setEditForm(prev => ({ ...prev, name: e.target.value }))} />
+                    <input aria-label="Edit community description" value={editForm.description} maxLength={500} style={inputStyle} onChange={e => setEditForm(prev => ({ ...prev, description: e.target.value }))} />
+                    <input aria-label="Edit community rules" value={editForm.rules} maxLength={1000} style={inputStyle} placeholder="Community rules" onChange={e => setEditForm(prev => ({ ...prev, rules: e.target.value }))} />
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <select aria-label="Edit community category" value={editForm.category} style={{ ...inputStyle, width: 'auto' }} onChange={e => setEditForm(prev => ({ ...prev, category: e.target.value }))}>
+                        {COMMUNITY_CATEGORIES.map(category => <option key={category} value={category}>{category}</option>)}
+                      </select>
+                      <select aria-label="Edit community visibility" value={editForm.visibility} style={{ ...inputStyle, width: 'auto' }} onChange={e => setEditForm(prev => ({ ...prev, visibility: e.target.value as CommunityVisibility }))}>
+                        <option value="public">Public</option>
+                        <option value="invite">Request to join</option>
+                        <option value="private">Invitation only</option>
+                      </select>
+                      <button type="button" style={btn()} disabled={busy || !editForm.name.trim()}
+                        onClick={() => void run(async () => { await updateCommunity(selected.communityId, { name: editForm.name.trim(), description: editForm.description, category: editForm.category, visibility: editForm.visibility, rules: editForm.rules }); setEditing(false) }, 'Community updated.')}>Save changes</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {active && (
               <>

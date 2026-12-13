@@ -18,6 +18,7 @@ import {
   getMySocialProfile,
   getHomeAccess,
   giftCredits,
+  giftItem,
   listActiveHomeVisits,
   listBlocks,
   listFriendRequests,
@@ -90,6 +91,11 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
   const [results, setResults] = useState<SocialProfile[]>([])
   const [busy, setBusy] = useState(false)
   const [giftAmount, setGiftAmount] = useState('25')
+  const [giftProductId, setGiftProductId] = useState('')
+  const [tradeTarget, setTradeTarget] = useState('')
+  const [tradeOffer, setTradeOffer] = useState('0')
+  const [tradeRequest, setTradeRequest] = useState('0')
+  const [tradeNote, setTradeNote] = useState('')
   const [giftTarget, setGiftTarget] = useState('')
   const [reportReason, setReportReason] = useState('')
   const [reportTarget, setReportTarget] = useState('')
@@ -406,7 +412,32 @@ export function SocialPanel({ toast, onClose, onVisitHostHome }: { toast: Notify
                 <input value={giftAmount} onChange={e=>setGiftAmount(e.target.value)} type="number" min={1} style={{ width:100, display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid var(--ory-gold)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
               </label>
               <button type="button" style={btn(true)} onClick={async ()=>{ try { await giftCredits(giftTarget.trim(), Number(giftAmount||0), '', `gift:${Date.now()}`); toast('Gift sent'); await reload() } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Send gift</button>
+              <label style={small}>Gift an item by product id
+                <input value={giftProductId} onChange={e=>setGiftProductId(e.target.value)} placeholder="product id" style={{ display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid rgba(244,239,230,0.18)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
+              </label>
+              <button type="button" style={btn()} onClick={async ()=>{ try { await giftItem(giftTarget.trim(), giftProductId.trim(), '', `gift-item:${Date.now()}`); toast('Item gift sent'); await reload() } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Gift item</button>
               <button type="button" style={btn()} onClick={async ()=>{ try { await dailyClaim(`daily-ui:${new Date().toISOString().slice(0,10)}`); toast('Daily reward claimed'); } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Claim daily reward</button>
+            </div>
+            <div>
+              <h4 style={{margin:'0 0 6px'}}>Propose a trade</h4>
+              <div style={{display:'flex', gap:8, flexWrap:'wrap', alignItems:'end'}}>
+                <label style={small}>Trade with
+                  <select aria-label="Trade partner" value={tradeTarget} onChange={e=>setTradeTarget(e.target.value)} style={{ display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid rgba(244,239,230,0.18)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }}>
+                    <option value="">Choose a friend…</option>
+                    {friends.map(f => <option key={f.user_id} value={f.user_id}>{f.display_name || f.username || f.user_id}</option>)}
+                  </select>
+                </label>
+                <label style={small}>You offer (credits)
+                  <input aria-label="Trade offer credits" type="number" min={0} value={tradeOffer} onChange={e=>setTradeOffer(e.target.value)} style={{ display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid rgba(244,239,230,0.18)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
+                </label>
+                <label style={small}>You ask (credits)
+                  <input aria-label="Trade request credits" type="number" min={0} value={tradeRequest} onChange={e=>setTradeRequest(e.target.value)} style={{ display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid rgba(244,239,230,0.18)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
+                </label>
+                <label style={small}>Note
+                  <input value={tradeNote} onChange={e=>setTradeNote(e.target.value)} placeholder="Optional note" style={{ display:'block', marginTop:4, padding:6, borderRadius:6, border:'1px solid rgba(244,239,230,0.18)', background:'rgba(0,0,0,0.25)', color:'var(--ory-text)' }} />
+                </label>
+                <button type="button" style={btn(true)} onClick={async ()=>{ try { await createTrade({ receiver_user_id: tradeTarget, offer_credits: Number(tradeOffer||0), request_credits: Number(tradeRequest||0), note: tradeNote || undefined }); toast('Trade proposal sent'); await reload() } catch(e){ toast(String(e instanceof Error?e.message:e)) } }}>Propose trade</button>
+              </div>
             </div>
             <div><h4 style={{margin:'0 0 6px'}}>Gifts</h4>{gifts.length===0?<p style={small}>No gifts yet.</p>:gifts.slice(0,20).map(g=>(<div key={g.gift_id} style={{...small, padding:6, border:'1px solid rgba(244,239,230,0.12)', borderRadius:8, marginBottom:4}}>{g.kind} {g.amount||''} {g.product_id||''} · {g.sender_id===me?.user_id?'sent':'received'} · {g.status}</div>))}</div>
             <div><h4 style={{margin:'0 0 6px'}}>Trades</h4>{trades.length===0?<p style={small}>No trades yet.</p>:trades.slice(0,20).map(t=>(<div key={t.trade_id} style={{padding:6, border:'1px solid rgba(244,239,230,0.12)', borderRadius:8, marginBottom:4, display:'flex', justifyContent:'space-between', gap:8, flexWrap:'wrap'}}><div style={small}>{t.trade_id.slice(0,8)}… {t.status} · offer {t.offer_credits}cr / req {t.request_credits}cr</div><div style={{display:'flex',gap:6}}>{t.status==='pending' && t.receiver_id===me?.user_id && <><button type='button' style={btn(true)} onClick={async()=>{try{await acceptTrade(t.trade_id); toast('Trade accepted'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Accept</button><button type='button' style={btn()} onClick={async()=>{try{await declineTrade(t.trade_id); toast('Declined'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Decline</button></>}{t.status==='pending' && t.sender_id===me?.user_id && <button type='button' style={btn()} onClick={async()=>{try{await cancelTrade(t.trade_id); toast('Cancelled'); await reload()}catch(e){toast(String(e instanceof Error?e.message:e))}}}>Cancel</button>}</div></div>))}</div>

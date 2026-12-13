@@ -11,7 +11,8 @@ import { Card, buttonStyle } from '../components/ui'
 import { AvatarPreview } from '../components/AvatarPreview'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
-import { avatarOutfitPieces, wyaGarmentToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { avatarOutfitPieces, velarisDesignToOutfitItem, wyaGarmentToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
+import type { VelarisDesignSummary } from '../components/VelarisWorkspace'
 import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
 import { normalizeWearLog, recordWear, type WearLog } from '../lib/wearTracking'
 import { buildFitting, STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
@@ -344,24 +345,107 @@ export function TryOnPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onC
   )
 }
 
-export function VelarisPage({ toast }: { toast: Notify }) {
-  const [result, setResult] = useState<unknown>(null)
+export function VelarisPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onClearOutfitSlot }: {
+  toast: Notify
+  avatarProps?: AvatarProps
+  avatarOutfit?: AvatarOutfitItem[]
+  onEquipOutfit?: (item: AvatarOutfitItem) => void
+  onClearOutfitSlot?: (slot: AvatarOutfitSlot) => void
+}) {
+  const [form, setForm] = useState({ jewelry_type: 'ring', gemstone: 'diamond', metal: 'yellow gold', carat: '1', shape: 'round', notes: '' })
+  const [design, setDesign] = useState<VelarisDesignSummary | null>(null)
+  const [meshStats, setMeshStats] = useState<{ vertex_count?: number; face_count?: number; watertight?: boolean; format?: string } | null>(null)
+  const [trends, setTrends] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
-  const run = (label: string, call: () => Promise<unknown>) => {
-    setBusy(true)
-    setResult(null)
-    return call()
-      .then(setResult)
-      .catch(fail(toast, label))
-      .finally(() => setBusy(false))
+  const [error, setError] = useState<string | null>(null)
+
+  const setField = (field: keyof typeof form) => (e: { target: { value: string } }) =>
+    setForm(prev => ({ ...prev, [field]: e.target.value }))
+
+  const loadTrends = async () => {
+    setBusy(true); setError(null)
+    try {
+      const result = await api<Record<string, unknown>>('/api/jewellery/designs')
+      const raw = Array.isArray(result?.trendingStyles) ? result.trendingStyles
+        : Array.isArray(result?.designs) ? result.designs
+        : Array.isArray(result?.items) ? result.items : []
+      setTrends(raw.map(entry => typeof entry === 'string' ? entry : String((entry as Record<string, unknown>)?.name ?? (entry as Record<string, unknown>)?.title ?? 'Design')).slice(0, 12))
+    } catch (e) { setError(e instanceof Error ? e.message : 'Failed to load trends') }
+    finally { setBusy(false) }
   }
+
+  const generateDesign = async () => {
+    setBusy(true); setError(null); setDesign(null); setMeshStats(null)
+    try {
+      const prompt = [form.notes.trim(), `${form.jewelry_type} with ${form.gemstone} in ${form.metal}, ${form.carat} carat ${form.shape}`].filter(Boolean).join(' — ')
+      const result = await api<Record<string, unknown>>('/api/jewellery/generate-design', {
+        method: 'POST',
+        body: JSON.stringify({ prompt, inputType: 'text', style: 'Contemporary Minimalist', budget: 'Balanced', jewelry_type: form.jewelry_type, gemstone: form.gemstone, metal: form.metal, carat: Number(form.carat) || 1, shape: form.shape }),
+      })
+      const data = (result ?? {}) as Record<string, any>
+      const spec = data.spec && typeof data.spec === 'object' ? data.spec as Record<string, any> : {}
+      const hasDesign = [data.id, data.name, data.gemstone, data.jewelry_type, spec.type, spec.stone, spec.details].some(v => typeof v === 'string' && v.trim().length > 0)
+      if (!hasDesign) throw new Error('VELARIS returned a design without usable details')
+      const meshTypes = ['ring', 'necklace', 'pendant', 'earrings', 'bracelet']
+      const rawType = String(spec.type ?? data.jewelry_type ?? form.jewelry_type).toLowerCase()
+      const caratRaw = Number(spec.stoneSize ?? data.carat ?? form.carat)
+      setDesign({
+        id: typeof data.id === 'string' ? data.id : typeof data.design_id === 'string' ? data.design_id : undefined,
+        name: typeof data.name === 'string' ? data.name : undefined,
+        description: typeof spec.details === 'string' ? spec.details : typeof data.description === 'string' ? data.description : undefined,
+        jewelry_type: meshTypes.includes(rawType) ? rawType : form.jewelry_type,
+        gemstone: String(spec.stone ?? data.gemstone ?? form.gemstone).toLowerCase(),
+        metal: String(spec.metal ?? data.metal ?? form.metal).toLowerCase(),
+        carat: Number.isFinite(caratRaw) && caratRaw > 0 ? caratRaw : 1,
+        shape: String(spec.shape ?? data.shape ?? form.shape).toLowerCase(),
+      })
+    } catch (e) { setError(e instanceof Error ? e.message : 'Design generation failed') }
+    finally { setBusy(false) }
+  }
+
+  const generateMesh = async () => {
+    if (!design) return
+    setBusy(true); setError(null); setMeshStats(null)
+    try {
+      const result = await api<Record<string, unknown>>('/api/velaris/mesh', {
+        method: 'POST',
+        body: JSON.stringify({ jewelry_type: design.jewelry_type ?? 'ring', gemstone: design.gemstone ?? 'diamond', metal: design.metal ?? 'yellow gold', carat: design.carat ?? 1, shape: design.shape ?? 'round', description: design.description, design_id: design.id }),
+      })
+      if (typeof result?.mesh_url !== 'string' || !result.mesh_url) throw new Error(typeof result?.error === 'string' ? result.error : 'VELARIS did not return a mesh')
+      setMeshStats({
+        vertex_count: typeof result.vertex_count === 'number' ? result.vertex_count : undefined,
+        face_count: typeof result.face_count === 'number' ? result.face_count : undefined,
+        watertight: typeof result.watertight === 'boolean' ? result.watertight : undefined,
+        format: typeof result.format === 'string' ? result.format : undefined,
+      })
+    } catch (e) { setError(e instanceof Error ? e.message : 'Mesh generation failed') }
+    finally { setBusy(false) }
+  }
+
+  const candidate = design ? velarisDesignToOutfitItem(design) : null
+  const previewOutfit = candidate
+    ? avatarOutfitPieces([...(avatarOutfit ?? []).filter(item => item.slot !== candidate.slot), candidate])
+    : avatarOutfitPieces(avatarOutfit ?? [])
+  const equipped = candidate ? (avatarOutfit ?? []).some(item => item.source === 'velaris' && item.item_id === candidate.item_id) : false
+
+  const equipDesign = () => {
+    if (!design || !candidate || !onEquipOutfit) return
+    onEquipOutfit(candidate)
+    void api('/api/identity/wear', {
+      method: 'POST',
+      body: JSON.stringify({ item_id: candidate.item_id, count_delta: 1, last_worn_at: new Date().toISOString() }),
+    }).catch(() => undefined)
+    toast(`Wearing ${design.name ?? 'VELARIS jewellery'} on your shared avatar`)
+  }
+
+  const selectStyle = { width: '100%', padding: '0.45rem', background: 'var(--ory-panel)', color: 'var(--ory-text)', border: '1px solid var(--ory-line-strong)', borderRadius: 6 } as const
   return (
     <div className="ory-editorial" data-domain="velaris">
       <header className="ory-editorial-masthead">
         <div>
           <span className="ory-editorial-kicker">VELARIS · Jewellery atelier</span>
           <h1>Jewellery, commissioned in light.</h1>
-          <p className="ory-editorial-lede">Explore current jewellery trends and generate design directions. Meshes can be placed in your home, but preview fidelity depends on the model.</p>
+          <p className="ory-editorial-lede">Design a piece, generate its mesh, and wear it on the same shared avatar used across ORVYNE. Classification is deterministic until trained checkpoints are available — no fake ML scores.</p>
         </div>
         <div className="ory-editorial-meta">
           <strong>VELARIS boutique</strong>
@@ -369,29 +453,39 @@ export function VelarisPage({ toast }: { toast: Notify }) {
           <span>3D display in-world</span>
         </div>
       </header>
+      {error && <p role="alert" style={{ color: 'var(--ory-danger)' }}>{error}</p>}
       <div className="ory-editorial-grid">
         <section className="ory-editorial-panel">
-          <h2>Atelier tools</h2>
-          <p>Pull trend direction or sketch a design prompt for diamond, gold, and gifting.</p>
+          <h2>Design your piece</h2>
+          <label>Type<select aria-label="Jewellery type" style={selectStyle} value={form.jewelry_type} onChange={setField('jewelry_type')}>{['ring', 'necklace', 'pendant', 'earrings', 'bracelet'].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+          <label>Gemstone<select aria-label="Gemstone" style={selectStyle} value={form.gemstone} onChange={setField('gemstone')}>{['diamond', 'sapphire', 'emerald', 'ruby'].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+          <label>Metal<select aria-label="Metal" style={selectStyle} value={form.metal} onChange={setField('metal')}>{['yellow gold', 'white gold', 'rose gold', 'silver'].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+          <label>Shape<select aria-label="Shape" style={selectStyle} value={form.shape} onChange={setField('shape')}>{['round', 'princess', 'emerald', 'oval'].map(v => <option key={v} value={v}>{v}</option>)}</select></label>
+          <label>Carat<input aria-label="Carat" type="number" min="0.1" step="0.1" style={selectStyle} value={form.carat} onChange={setField('carat')} /></label>
+          <label>Notes<input aria-label="Design notes" style={selectStyle} value={form.notes} onChange={setField('notes')} placeholder="e.g. for a summer wedding" /></label>
           <div className="ory-editorial-actions">
-            <button className="ory-btn" disabled={busy} onClick={() => void run('Failed to load trends', () => api('/api/jewellery/designs'))}>
-              {busy ? 'Working…' : 'Design Trends →'}
-            </button>
-            <button
-              className="ory-btn"
-              disabled={busy}
-              onClick={() => void run('Design generation failed', () =>
-                api('/api/jewellery/generate-design', { method: 'POST', body: JSON.stringify({ gemstone: 'diamond', metal: 'gold', occasion: 'gift' }) }))}
-            >
-              Generate Design →
-            </button>
+            <button className="ory-btn" disabled={busy} onClick={() => void loadTrends()}>Design Trends →</button>
+            <button className="ory-btn" disabled={busy} onClick={() => void generateDesign()}>{busy ? 'Working…' : 'Generate Design →'}</button>
+            <button className="ory-btn" disabled={busy || !design} onClick={() => void generateMesh()}>Generate Mesh →</button>
           </div>
+          {trends.length > 0 && (
+            <ul>{trends.map((trend, i) => <li key={i}>{trend}</li>)}</ul>
+          )}
         </section>
         <section className="ory-editorial-panel">
-          <h2>Response</h2>
-          {result != null
-            ? <pre role="status" className="ory-editorial-output" aria-label="VELARIS result">{JSON.stringify(result, null, 2).slice(0, 4000)}</pre>
-            : <p className="ory-editorial-note">Run an atelier action to see trends or a generated design.</p>}
+          <h2>Preview &amp; wear</h2>
+          {design ? (
+            <>
+              <p><strong>{design.name ?? 'Custom design'}</strong> — {design.jewelry_type} · {design.gemstone} · {design.metal} · {design.carat}ct · {design.shape}</p>
+              {design.description && <p>{design.description}</p>}
+              {meshStats && <p>Mesh: {meshStats.format ?? 'GLB'}{typeof meshStats.vertex_count === 'number' ? ` · ${meshStats.vertex_count} vertices` : ''}{typeof meshStats.face_count === 'number' ? ` · ${meshStats.face_count} faces` : ''}{typeof meshStats.watertight === 'boolean' ? ` · watertight: ${meshStats.watertight ? 'yes' : 'no'}` : ''}</p>}
+              {avatarProps && <AvatarPreview avatarProps={avatarProps} avatarOutfit={previewOutfit} height={260} />}
+              <div className="ory-editorial-actions">
+                <button className="ory-btn" disabled={equipped} onClick={equipDesign}>{equipped ? 'Wearing on your avatar' : 'Wear on shared avatar →'}</button>
+                {equipped && candidate && <button className="ory-btn ory-btn--ghost" onClick={() => onClearOutfitSlot?.(candidate.slot)}>Remove</button>}
+              </div>
+            </>
+          ) : <p>Generate a design to preview and wear it here — the same piece appears in your home, the street and multiplayer.</p>}
         </section>
       </div>
     </div>

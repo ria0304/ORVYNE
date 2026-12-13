@@ -1682,6 +1682,57 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   }, [streetVenuePresence, hud.activeStation, streetVisits])
   useEffect(() => () => { void streetVisits.leave() }, [streetVisits])
 
+  // City destinations run on the shared world runtime and render their real
+  // interior in-place, so the city (and the player's cruiser) never unmount.
+  const [studioVisits] = useState(() => createStudioVisits())
+  const [activeCityDestination, setActiveCityDestination] = useState<string | null>(null)
+  useEffect(() => () => { void studioVisits.leave() }, [studioVisits])
+
+  const enterCityDestination = useCallback((destinationId: string) => {
+    const destination = findDestination(destinationId)
+    if (!destination) return
+    worldSession.saveCity(captureCitySnapshot(playerRef.current, cruiserStateRef.current, ridingCruiser))
+    worldSession.saveIdentity({
+      avatar: presenceAvatar,
+      companion: { id: 'luna', following: lunaState.isFollowing, battery: lunaState.battery },
+    })
+    worldSession.enterDestination(destination.id)
+    setActiveCityDestination(destination.id)
+    void studioVisits.enter(destination.id).catch(() => undefined)
+    toast(`Entering ${destination.name}`)
+  }, [playerRef, ridingCruiser, presenceAvatar, lunaState.isFollowing, lunaState.battery, studioVisits, toast])
+
+  const leaveCityDestination = useCallback(() => {
+    const restored = worldSession.exitDestination()
+    void studioVisits.leave().catch(() => undefined)
+    setActiveCityDestination(null)
+    if (!restored) return
+    const player = playerRef.current
+    player.position.set(restored.position[0], restored.position[1], restored.position[2])
+    player.yaw = restored.yaw
+    if (restored.vehicle) {
+      cruiserStateRef.current = {
+        vehicle_id: restored.vehicle.vehicleId,
+        position: [restored.vehicle.position[0], restored.vehicle.position[1], restored.vehicle.position[2]],
+        yaw: restored.vehicle.yaw,
+        speed: restored.vehicle.speed,
+        parked: restored.vehicle.parked,
+      }
+    }
+  }, [playerRef, studioVisits])
+
+  const travelCityDestination = useCallback((destinationId: string) => {
+    if (!findDestination(destinationId)) return
+    try {
+      worldSession.travelDestination(destinationId)
+    } catch {
+      return
+    }
+    setActiveCityDestination(destinationId)
+    void studioVisits.enter(destinationId).catch(() => undefined)
+    toast(`Travelling to ${findDestination(destinationId)?.name ?? 'destination'}`)
+  }, [studioVisits, toast])
+
   useEffect(() => {
     if (hud.activeStation === 'wardrobe' || hud.activeStation === 'fitting-room') void loadWardrobe()
   }, [hud.activeStation, loadWardrobe])
@@ -3520,7 +3571,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onMallShops={setMallShops}
             onMallPresence={handleMallPresence}
             onVenuePresence={setStreetVenuePresence}
-            onCityDestinationArrive={destinationId => navigate('/studio', { state: { destinationId } })}
+            onCityDestinationArrive={enterCityDestination}
             cityGuideDestinationId={cityGuideId || null}
             onCityGuide={guide => setCityGuideStatus(guide
               ? `${Math.max(0, Math.round(guide.remaining))} m · ${DESTINATIONS.find(destination => destination.id === guide.destinationId)?.name ?? 'Destination'}`
@@ -3549,7 +3600,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             pets={pets.map(petPresence)}
             lunaBattery={lunaState.battery}
             lunaState={lunaState}
-            paused={hud.isPaused}
+            paused={hud.isPaused || activeCityDestination !== null}
             uiOpen={hud.panel !== null || hud.activeStation !== null}
             onBatteryChange={reportBattery}
             onHourChange={onHourChange}
@@ -4317,6 +4368,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </button>
         </div>
       </aside>
+      {activeCityDestination && (
+        <WorldDestinationLayer
+          destinationId={activeCityDestination}
+          displayName={journeyUser?.full_name ?? undefined}
+          presenceAvatar={presenceAvatar}
+          onExit={leaveCityDestination}
+          onTravel={travelCityDestination}
+        />
+      )}
     </div>
   )
 }

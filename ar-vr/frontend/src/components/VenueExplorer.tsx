@@ -22,7 +22,7 @@ import { createPet } from '../lib/petModel'
 import { createAvatar } from '../lib/avatar'
 import { advanceStory, listStories, type StoryProgress } from '../lib/studio'
 import { storyTargetMatchesInteraction, storyTargetMatchesVenue } from '../lib/storyLandmarks'
-import { DESTINATION_CATEGORIES, findDestination, travelOptions, type DestinationCategory } from '../lib/worldDestinations'
+import { DESTINATION_CATEGORIES, DESTINATIONS, findDestination, travelOptions, type DestinationCategory } from '../lib/worldDestinations'
 import {
   activitiesForDestination,
   activityPercent,
@@ -51,7 +51,7 @@ import { isWorldServiceOpen, requestWorldService } from '../lib/worldServices'
 import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
 import { sunState } from '../lib/realism'
 import { BASE_FOV } from '../lib/drive'
-import { parseCompoundFollowUp, parseLunaCommand } from '../lib/lunaCommands'
+import { parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation } from '../lib/lunaCommands'
 import { isVenueStaff, venueNpcPlan } from '../lib/venueNpcs'
 
 export interface VenueExplorerProps {
@@ -1278,6 +1278,40 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     if (parseCompoundFollowUp(text) === 'interact') {
       interactRef.current?.()
       setLunaReply('Done — I interacted with what is in reach here.')
+      return
+    }
+    if (intent === 'studio') {
+      if (!onEdit) {
+        setLunaReply('The Studio editor is not available for this venue visit.')
+        return
+      }
+      setLunaReply('Opening the Studio editor for this venue.')
+      onEdit()
+      return
+    }
+    if (intent === 'navigate') {
+      // Real travel through the same in-venue travel path as the Travel
+      // panel — never a chat claim that she took you somewhere she did not.
+      const target = parseLunaNavigation(text, DESTINATIONS)
+      if (!target) {
+        setLunaReply('I could not find that place in ORVYNE. Try a destination like the museum, the beach or the mall.')
+        return
+      }
+      if (target.destinationId === destinationId) {
+        setLunaReply(`You are already in ${target.label}.`)
+        return
+      }
+      if (!onTravel) {
+        setLunaReply(`I can see the way to ${target.label}, but travel is not available from this visit.`)
+        return
+      }
+      const category = findDestination(target.destinationId)?.category
+      if (!category) {
+        setLunaReply('I could not find that place in ORVYNE.')
+        return
+      }
+      setLunaReply(`Travelling to ${target.label} — follow me.`)
+      onTravel(target.destinationId, category)
       return
     }
     setLunaBusy(true)

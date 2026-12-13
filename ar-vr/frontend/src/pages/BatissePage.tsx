@@ -1272,6 +1272,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // The destination currently open over the city (null on the streets/home).
   // Declared here so presence below can hand over to the venue scope.
   const [activeCityDestination, setActiveCityDestination] = useState<string | null>(null)
+  // Same deterministic builder ThreeViewer uses for its street network, so a
+  // hosted venue cell lands on its real entrance pad.
+  const [cityNetworkPlan] = useState(() => buildCityNetwork())
   // Street heading at the doorway, carried into the interior spawn.
   const [venueEntryYaw, setVenueEntryYaw] = useState<number | null>(null)
   // Whole-world presence: the public city scope is shared by everyone in the
@@ -4666,6 +4669,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           weather={weather}
           lunaFollowing={lunaState.isFollowing}
           onLunaFollowingChange={following => { void setFollowing(following) }}
+          cellOrigin={cityNetworkPlan.entrances.find(entry => entry.destinationId === activeCityDestination)?.position ?? null}
           initialPosition={(() => {
             const spot = resumeVenuePosition(worldSession.state, activeCityDestination)
             return spot ? { x: spot.position[0], z: spot.position[2], yaw: spot.yaw } : null

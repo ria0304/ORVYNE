@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { EDITOR_ASSETS } from './editor'
-import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, venueDestinationIds, venueEntryYaw, venueSpawnYaw } from './venues3d'
+import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueSpawnYaw } from './venues3d'
 import { DESTINATIONS } from './worldDestinations'
 
 describe('venue blueprints', () => {
@@ -71,6 +71,23 @@ describe('venue blueprints', () => {
   it('resolves blueprints by destination id', () => {
     expect(getVenueBlueprint('orvyne-museum')?.name).toContain('Museum')
     expect(getVenueBlueprint('missing')).toBeUndefined()
+  })
+})
+
+describe('venue cell placement at street entrances', () => {
+  it('puts the front wall just behind the entrance pad for every venue', () => {
+    const entrance = { x: 48, z: -24 }
+    for (const venue of VENUE_BLUEPRINTS) {
+      const cell = venueCellPlacement(entrance, venue.size)
+      // Front wall (local +depth/2) sits VENUE_CELL_FRONT_GAP behind the pad…
+      expect(cell.z + venue.size.depth / 2).toBeCloseTo(entrance.z - VENUE_CELL_FRONT_GAP)
+      expect(cell.x).toBe(entrance.x)
+      expect(cell.y).toBe(VENUE_CELL_Y)
+      // …and the spawn lands just inside the threshold, facing the room.
+      const spawnZ = cell.z + venue.spawn.z
+      expect(spawnZ).toBeLessThan(entrance.z)
+      expect(spawnZ).toBeGreaterThan(entrance.z - venue.size.depth)
+    }
   })
 })
 

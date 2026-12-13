@@ -969,6 +969,14 @@ export function createNpcLayer(
             entry.arms[1].rotation.x = -0.9 - Math.sin(elapsed * 3 + entry.phase) * 0.25
             entry.arms[0].rotation.z = 0
             entry.arms[1].rotation.z = 0
+          } else if (behaviour.task === 'browsing') {
+            // Shoppers actually handle stock: one arm up toward the shelf,
+            // drifting as they look along the display.
+            entry.arms[0].rotation.x = -0.85 + Math.sin(elapsed * 0.7 + entry.phase) * 0.18
+            entry.arms[1].rotation.x = -0.15
+            entry.arms[0].rotation.z = 0
+            entry.arms[1].rotation.z = 0
+            entry.head.rotation.y = Math.sin(elapsed * 0.7 + entry.phase) * 0.22
           } else {
             entry.arms[0].rotation.z = 0
             entry.arms[1].rotation.z = 0

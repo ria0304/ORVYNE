@@ -255,8 +255,18 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     }
   }
 
+  const talkToNpc = () => {
+    if (!npcNear) return
+    playChime('interact', !soundOn, 0.6)
+    setLuna(`${npcNear.name}: “${npcNear.line}”`)
+  }
+
   const interact = (target: NearTarget) => {
-    if (!target) return
+    if (!target) {
+      talkToNpc()
+      return
+    }
+    playChime('interact', !soundOn)
     if (target === 'mirror') open('mirror')
     else if (target === 'studio') open('challenge')
   }

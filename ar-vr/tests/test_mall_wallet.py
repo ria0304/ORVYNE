@@ -39,10 +39,10 @@ def wallet(client: TestClient, user_id: str) -> dict:
     return response.json()["wallet"]
 
 
-def test_wallet_starts_at_500_and_purchase_persists(isolated_client):
+def test_wallet_starts_at_10000_and_purchase_persists(isolated_client):
     client = isolated_client
     before = wallet(client, "mall-buyer")
-    assert before["credits"] == 500
+    assert before["credits"] == 10000
     assert before["stock"]["mall-bags-0"] == 4
     assert before["owned"] == {}
 
@@ -76,7 +76,7 @@ def test_wallet_is_isolated_per_user(isolated_client):
     bob = wallet(client, "mall-bob")
     assert alice["credits"] == 360
     assert alice["stock"]["mall-bags-0"] == 3
-    assert bob["credits"] == 500
+    assert bob["credits"] == 10000
     assert bob["stock"]["mall-bags-0"] == 4
     assert bob["owned"] == {}
 
@@ -154,8 +154,8 @@ def test_purchase_writes_an_append_only_ledger_and_order_snapshot(isolated_clien
     assert purchase_entry["balance_after"] == 220
     assert purchase_entry["order_id"] == body["order_id"]
     assert opening_entry["type"] == "initial_allocation"
-    assert opening_entry["amount"] == 500
-    assert opening_entry["balance_after"] == 500
+    assert opening_entry["amount"] == 10000
+    assert opening_entry["balance_after"] == 10000
 
     purchases = client.get("/api/mall/purchases", headers=headers("mall-ledger"))
     assert purchases.status_code == 200, purchases.text
@@ -268,7 +268,7 @@ def test_concurrent_purchases_cannot_oversell_or_overdraw(isolated_client):
     assert len(failures) == 1
     assert failures[0].status_code == 409
     after = wallet(client, "mall-race")
-    assert after["credits"] == 500 - 3 * 140
+    assert after["credits"] == 10000 - 3 * 140
     assert after["stock"]["mall-bags-0"] == 1
     assert after["owned"]["mall-bags-0"] == 3
     assert client.get("/api/mall/purchases", headers=headers("mall-race")).json()["pagination"]["total"] == 1
@@ -278,7 +278,7 @@ def test_concurrent_replay_with_same_key_debits_once(isolated_client):
     from concurrent.futures import ThreadPoolExecutor
 
     client = isolated_client
-    assert wallet(client, "mall-replay-race")["credits"] == 500
+    assert wallet(client, "mall-replay-race")["credits"] == 10000
 
     def buy():
         db = database.SessionLocal()
@@ -363,7 +363,7 @@ def test_existing_wallet_is_migrated_without_losing_balance(tmp_path, monkeypatc
 def test_wallet_reads_do_not_duplicate_the_initial_ledger(isolated_client):
     client = isolated_client
     for _ in range(3):
-        assert wallet(client, "mall-idempotent-read")["credits"] == 500
+        assert wallet(client, "mall-idempotent-read")["credits"] == 10000
     ledger = client.get("/api/mall/transactions", headers=headers("mall-idempotent-read")).json()
     assert ledger["pagination"]["total"] == 1
     assert ledger["transactions"][0]["type"] == "initial_allocation"
@@ -427,7 +427,7 @@ def test_idempotency_key_is_bounded_and_blank_keys_are_independent(isolated_clie
         },
     )
     assert too_long.status_code == 422, too_long.text
-    assert wallet(client, "mall-key-validation")["credits"] == 500
+    assert wallet(client, "mall-key-validation")["credits"] == 10000
 
     for _ in range(2):
         response = client.post(

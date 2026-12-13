@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import database
 
-INITIAL_CREDITS = 500
+INITIAL_CREDITS = 10000
 MAX_CREDITS = 1_000_000
 MAX_LINES = 20
 MAX_QTY = 99

@@ -50,11 +50,11 @@ describe('mall wallet gateway', () => {
     const product = MALL_PRODUCTS[0]
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
       success: true,
-      wallet: { credits: 500, stock: { [product.id]: product.stock }, owned: {} },
+      wallet: { credits: 10000, stock: { [product.id]: product.stock }, owned: {} },
     }))
     vi.stubGlobal('fetch', fetchMock)
     const wallet = await fetchMallWallet()
-    expect(wallet.credits).toBe(500)
+    expect(wallet.credits).toBe(10000)
     expect(fetchMock.mock.calls[0][0]).toContain('/api/mall/wallet')
   })
 
@@ -65,13 +65,13 @@ describe('mall wallet gateway', () => {
       total: product.price * 2,
       order_id: 'order-123',
       replayed: false,
-      wallet: { credits: 500 - product.price * 2, stock: { [product.id]: product.stock - 2 }, owned: { [product.id]: 2 } },
+      wallet: { credits: 10000 - product.price * 2, stock: { [product.id]: product.stock - 2 }, owned: { [product.id]: 2 } },
     }))
     vi.stubGlobal('fetch', fetchMock)
     const result = await purchaseMallItems('mall-bags', [{ productId: product.id, qty: 2 }], 'retry-key-123')
     expect(result).toMatchObject({
       ok: true, total: product.price * 2, orderId: 'order-123', replayed: false,
-      state: { credits: 500 - product.price * 2 },
+      state: { credits: 10000 - product.price * 2 },
     })
     const init = fetchMock.mock.calls[0][1] as RequestInit
     expect(JSON.parse(String(init.body))).toEqual({
@@ -96,8 +96,8 @@ describe('mall wallet gateway', () => {
         return Promise.resolve(jsonResponse({
           success: true,
           transactions: [
-            { transaction_id: 2, type: 'purchase', amount: -product.price, balance_after: 500 - product.price, currency: 'ORV', order_id: 'order-123', description: 'Purchase at mall-bags', created_at: '2026-01-02T00:00:00Z' },
-            { transaction_id: 1, type: 'initial_allocation', amount: 500, balance_after: 500, currency: 'ORV', order_id: null, description: 'Initial', created_at: '2026-01-01T00:00:00Z' },
+            { transaction_id: 2, type: 'purchase', amount: -product.price, balance_after: 10000 - product.price, currency: 'ORV', order_id: 'order-123', description: 'Purchase at mall-bags', created_at: '2026-01-02T00:00:00Z' },
+            { transaction_id: 1, type: 'initial_allocation', amount: 10000, balance_after: 10000, currency: 'ORV', order_id: null, description: 'Initial', created_at: '2026-01-01T00:00:00Z' },
           ],
           pagination: { total: 2 },
         }))

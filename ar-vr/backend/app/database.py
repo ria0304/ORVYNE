@@ -558,7 +558,7 @@ class MallWallets(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(String(255), nullable=False, unique=True, index=True)
-    credits = Column(Integer, nullable=False, default=500)
+    credits = Column(Integer, nullable=False, default=10000)
     currency = Column(String(16), nullable=False, default="ORV")
     stock = Column(JSON, nullable=False, default=dict)
     owned = Column(JSON, nullable=False, default=dict)

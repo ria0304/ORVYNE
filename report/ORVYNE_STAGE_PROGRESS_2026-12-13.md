@@ -50,26 +50,42 @@
 - Luna's navigation action switches to the drive route while the player is riding the cruiser, marking the parking beacon instead of a walking route.
 - Tests: path from an arbitrary mid-block position, kerbside parking geometry and drive-route endpoints.
 
-### 8. Live avatar motion into the cloth solver (P1 #4)
+### 8. Whole-world presence and round-trip continuity (Stage 1 + 2)
+
+- The gateway accepts a public `city` presence scope (`ALLOWED_SCOPES`), and the main world now connects presence in that scope whenever it is walking (or in the mall), instead of only inside the mall. Avatars, companions and pets therefore synchronise across the whole neighbourhood; visiting another host still switches to that host's private `home:<id>` scope.
+- Leaving a venue that was entered by walking to its street entrance returns to the city (the player position is restored from the saved navigation state) instead of the Studio list; the arrival router state is consumed once.
+- Tests: presence scope sanitisation test extended.
+
+### 9. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
 - Tests: new `inertiaFromMotion` cases in `clothSimulation.test.ts`.
+
+### 9. Cruiser autopilot and long-session trend measurement
+
+- `cruiserAutopilot.ts` turns the active `CityRouteGuide` into the same `InputState` the manual controls use: `yawToward`/`normaliseAngle`, steering with a deadzone, braking into sharp turns, coasting at the arrival radius, and optional boost. `ThreeViewer` feeds it to `stepVehicle` while riding with a destination selected, so the street route now drives the cruiser end to end; walking and un-guided driving are unchanged.
+- `BatissePage` shows the route selector while riding too, labelled "City route guide · auto-drive".
+- `worldPerformance.ts` gained `analyseWorldSessionTrend`: first-half/second-half FPS and draw-call drift plus a least-squares heap slope, yielding `stable`/`degrading`/`insufficient` and a leak-suspected flag, so gradual regressions are not averaged away by a session-wide budget pass.
+- Tests: `cruiserAutopilot.test.ts` (9) and six new `analyseWorldSessionTrend` cases.
+- `tests/e2e/world-long-session.spec.ts`: a 24 s guided city walk (47 samples) measured **STABLE**, fps drift +12.4%, draw-call drift −6%, heap slope 25.9 MB/min, no leak suspected.
 
 ## Verification
 
 | Check | Result |
 |---|---|
 | Gateway pytest | **574 passed, 9 skipped** |
-| Frontend Vitest | **582 passed in 80 files** |
+| Frontend Vitest | **588 passed in 80 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
+| Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |
+| Long-session Playwright (`world-long-session`) | passed (47 samples / 24 s, STABLE) |
 
 The 9 backend skips are the 8 optional live-downstream smoke tests and the optional Redis contract test, unchanged.
 
 ## Still open (honest)
 
-- **Stage 1**: after entering a destination the session is still one place at a time and player position resets between venues; the cruiser is not yet routed by the new street graph; per-venue activities are still mostly station-driven.
-- **Stage 2**: the whole-world harness exists but has not been executed here (no browser/server); multi-host testing.
-- **Stage 3**: photoreal avatar reconstruction (CatVTON/trained checkpoints/GPU are external blockers), Luna contextual conversation depth and navmesh.
-- **Stage 4**: WYA/TryOn/VELARIS end-to-end depth, long-session performance and persistence measurement.
+- **Stage 1**: the session is still one place at a time (venue panels overlay the city rather than co-existing); player position and cruiser state do persist between visits via `/api/navigation/state` and the cruiser state endpoint; per-venue activities are still mostly station-driven.
+- **Stage 2**: multi-host concurrency remains unmeasured (the whole-world and long-session harnesses run one client each).
+- **Stage 3**: photoreal avatar reconstruction (CatVTON/trained checkpoints/GPU are external blockers), live Luna conversation depth (needs `OPENROUTER_API_KEY`), and navmesh.
+- **Stage 4**: WYA/TryOn/VELARIS end-to-end depth with real weights; long-session and persistence measurement now covered by the harness above.

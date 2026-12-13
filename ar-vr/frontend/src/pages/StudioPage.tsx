@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { api } from '../lib/api'
 import type { CaptureSummary } from '../lib/captures'
 import {
@@ -48,6 +48,7 @@ const MARKET_CATEGORIES = ['home-designs', 'interior-design', 'fashion', 'jewell
 
 export function StudioPage({ toast, avatarProps, displayName }: { toast: (message: string) => void; avatarProps?: AvatarProps; displayName?: string }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const [tab, setTab] = useState<Tab>('explore')
   const [collabPeers, setCollabPeers] = useState<CollabEditor[]>([])
   const [studioVisits] = useState(() => createStudioVisits())
@@ -254,11 +255,16 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
   // Travel panel. The state is consumed once.
   const arrivedDestination = (location.state as { destinationId?: string } | null)?.destinationId
   const arrivalConsumed = useRef<string | null>(null)
+  // Leaving a venue entered from the street returns to the city at the same
+  // spot, so the round trip never needs the Travel panel.
+  const [returnToCity, setReturnToCity] = useState(false)
   useEffect(() => {
     if (!arrivedDestination || arrivalConsumed.current === arrivedDestination) return
     const destination = DESTINATIONS.find(entry => entry.id === arrivedDestination)
     if (!destination) return
     arrivalConsumed.current = arrivedDestination
+    setReturnToCity(true)
+    navigate(location.pathname, { replace: true, state: null })
     enterVenue(destination.id, destination.category)
   }, [arrivedDestination])
 
@@ -929,7 +935,14 @@ export function StudioPage({ toast, avatarProps, displayName }: { toast: (messag
             : 'No saved layout yet'}
           onEdit={venueLayout?.role === 'viewer' ? undefined : () => void editVenue()}
           onTravel={(destinationId, category) => void enterVenue(destinationId, category)}
-          onExit={() => { void studioVisits.leave(); setVenueId(null) }}
+          onExit={() => {
+            void studioVisits.leave()
+            setVenueId(null)
+            if (returnToCity) {
+              setReturnToCity(false)
+              navigate('/')
+            }
+          }}
           displayName={displayName}
           presenceAvatar={avatarProps
             ? { type: avatarProps.type, primary: avatarProps.primary, secondary: avatarProps.secondary }

@@ -78,6 +78,26 @@ These are proposed budgets derived from the measured baseline. Only the ones mar
 
 Verdict: **PASS** on the headless software-GL regression floor; heap grew ~11 MB over the session. This is a floor, not a GPU capability claim.
 
+### Long-session trend
+
+`analyseWorldSessionTrend` compares the first and second halves of a session and fits a least-squares heap slope, so slow degradation is not averaged away by a session-wide pass. The `world-long-session.spec.ts` harness walks the guided city for 24 s.
+
+```json
+{
+  "samples": 47,
+  "durationMs": 23778,
+  "firstHalfMeanFps": 38,
+  "secondHalfMeanFps": 42.7,
+  "fpsDriftPct": 12.4,
+  "drawCallDriftPct": -6,
+  "heapSlopeBytesPerMinute": 27142814,
+  "leakSuspected": false,
+  "verdict": "stable"
+}
+```
+
+Verdict: **STABLE**; frame rate rose slightly in the second half, draw calls fell, heap slope 25.9 MB/min with no leak suspected.
+
 ## Not validated (honest limitations)
 
 1. **Repeated-transition leaks**: disposal is unit-tested, and the whole-world session shows bounded heap growth, but GPU memory across many enter/leave cycles is still not profiled.

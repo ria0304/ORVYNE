@@ -1149,9 +1149,11 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [mallLevel, setMallLevel] = useState<number | null>(null)
   const [mallVisits] = useState(() => createMallVisits())
   const mallInsideRef = useRef(false)
-  // Presence in public mall and active host-home visits only.
-  const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'mall'
-  const presenceEnabled = mallLevel !== null || Boolean(visitingHostId)
+  // Whole-world presence: the public city scope is shared by everyone in the
+  // neighbourhood, so avatars move together across streets, venues and the mall.
+  // Visiting another user's home switches to that host's private home scope.
+  const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'city'
+  const presenceEnabled = Boolean(visitingHostId) || (Boolean(model) && (mode === 'walk' || mallLevel !== null))
   const presenceCompanion = useMemo<PresenceCompanion>(() => ({
     name: lunaProfile.name,
     shellColor: lunaProfile.shellColor,

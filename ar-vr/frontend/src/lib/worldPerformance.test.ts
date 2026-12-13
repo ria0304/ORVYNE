@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  DEFAULT_SESSION_TREND_OPTIONS,
   DEFAULT_WORLD_BUDGET,
+  analyseWorldSessionTrend,
   evaluateWorldPerformance,
   formatWorldPerformance,
+  formatWorldSessionTrend,
   summariseWorldPerformance,
   type WorldPerfSample,
 } from './worldPerformance'
@@ -87,5 +90,62 @@ describe('evaluateWorldPerformance', () => {
     expect(evaluation.ok).toBe(false)
     expect(formatWorldPerformance(evaluation)).toContain('FAIL (minFps)')
     expect(formatWorldPerformance(evaluateWorldPerformance(healthy))).toContain('PASS')
+  })
+})
+
+const session = (fpsAt: (index: number) => number, heapAt: (index: number) => number | null, count = 12): WorldPerfSample[] =>
+  Array.from({ length: count }, (_, index) => sample(index * 1000, { fps: fpsAt(index), heapBytes: heapAt(index) }))
+
+describe('analyseWorldSessionTrend', () => {
+  it('declares a short session insufficient', () => {
+    const trend = analyseWorldSessionTrend([sample(0), sample(1000)], DEFAULT_SESSION_TREND_OPTIONS)
+    expect(trend.verdict).toBe('insufficient')
+    expect(trend.firstHalfMeanFps).toBeNull()
+    expect(trend.heapSlopeBytesPerMinute).toBeNull()
+  })
+
+  it('reports a steady session as stable with a flat heap', () => {
+    const trend = analyseWorldSessionTrend(session(() => 58, () => 64 * 1024 * 1024))
+    expect(trend.verdict).toBe('stable')
+    expect(trend.fpsDriftPct).toBe(0)
+    expect(trend.drawCallDriftPct).toBe(0)
+    expect(trend.heapSlopeBytesPerMinute).toBe(0)
+    expect(trend.leakSuspected).toBe(false)
+    expect(formatWorldSessionTrend(trend)).toContain('STABLE')
+  })
+
+  it('flags a frame rate that drifts down in the second half', () => {
+    const trend = analyseWorldSessionTrend(session(index => (index < 6 ? 60 : 30), () => null))
+    expect(trend.verdict).toBe('degrading')
+    expect(trend.fpsDriftPct).toBeLessThan(0)
+    expect(trend.firstHalfMeanFps).toBe(60)
+    expect(trend.secondHalfMeanFps).toBe(30)
+    expect(trend.heapSlopeBytesPerMinute).toBeNull()
+    expect(formatWorldSessionTrend(trend)).toContain('DEGRADING')
+  })
+
+  it('flags draw calls that creep upward even when the frame rate holds', () => {
+    const samples = Array.from({ length: 12 }, (_, index) =>
+      sample(index * 1000, { drawCalls: index < 6 ? 400 : 700 }))
+    const trend = analyseWorldSessionTrend(samples)
+    expect(trend.verdict).toBe('degrading')
+    expect(trend.drawCallDriftPct).toBeGreaterThan(DEFAULT_SESSION_TREND_OPTIONS.maxDrawCallDriftPct)
+  })
+
+  it('suspects a leak from a rising heap slope', () => {
+    const mb = 1024 * 1024
+    // 100 MB gained over 11 seconds ≈ 545 MB/min, far above the limit.
+    const trend = analyseWorldSessionTrend(session(() => 58, index => 64 * mb + index * 10 * mb))
+    expect(trend.leakSuspected).toBe(true)
+    expect(trend.verdict).toBe('degrading')
+    expect(trend.heapSlopeBytesPerMinute! > DEFAULT_SESSION_TREND_OPTIONS.maxHeapBytesPerMinute).toBe(true)
+    expect(formatWorldSessionTrend(trend)).toContain('leak suspected')
+  })
+
+  it('accepts a custom option set and ignores non-finite heap samples', () => {
+    const samples = session(() => 58, index => (index % 2 === 0 ? 64 * 1024 * 1024 : null))
+    const trend = analyseWorldSessionTrend(samples, { ...DEFAULT_SESSION_TREND_OPTIONS, minSamples: 12, maxFpsDriftPct: 0 })
+    expect(trend.verdict).toBe('stable')
+    expect(trend.heapSlopeBytesPerMinute).toBe(0)
   })
 })

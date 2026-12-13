@@ -118,3 +118,134 @@ export function formatWorldPerformance(evaluation: WorldPerformanceEvaluation): 
   const verdict = violations.length === 0 ? 'PASS' : `FAIL (${violations.map(v => v.metric).join(', ')})`
   return `${verdict} · ${summary.samples} samples / ${Math.round(summary.durationMs / 1000)} s · min ${summary.minFps} fps · mean ${summary.meanFps} fps · p95 ${summary.maxP95FrameMs} ms · ${summary.maxDrawCalls} draws · heap growth ${heapMb}`
 }
+
+/**
+ * Long-session trends. A budget pass on the whole session can still hide a
+ * gradual slide (frame rate drifting down, draw calls creeping up, the heap
+ * climbing without bound). This compares the two halves of a session and fits
+ * a heap slope so slow degradation is reported instead of averaged away.
+ */
+export interface WorldSessionTrendOptions {
+  /** Below this many valid samples the session is too short to judge. */
+  minSamples: number
+  /** Allowed drop from the first-half to the second-half mean FPS, in percent. */
+  maxFpsDriftPct: number
+  /** Allowed upward draw-call drift between halves, in percent. */
+  maxDrawCallDriftPct: number
+  /** Heap slope above which growth is treated as a possible leak, bytes/minute. */
+  maxHeapBytesPerMinute: number
+}
+
+export const DEFAULT_SESSION_TREND_OPTIONS: WorldSessionTrendOptions = {
+  minSamples: 8,
+  maxFpsDriftPct: 25,
+  maxDrawCallDriftPct: 20,
+  maxHeapBytesPerMinute: 12 * 1024 * 1024,
+}
+
+export type WorldSessionVerdict = 'stable' | 'degrading' | 'insufficient'
+
+export interface WorldSessionTrend {
+  samples: number
+  durationMs: number
+  firstHalfMeanFps: number | null
+  secondHalfMeanFps: number | null
+  /** (second − first) / first × 100. Negative means the frame rate fell. */
+  fpsDriftPct: number | null
+  drawCallDriftPct: number | null
+  /** Least-squares heap growth in bytes per minute (null when < 2 heap samples). */
+  heapSlopeBytesPerMinute: number | null
+  leakSuspected: boolean
+  verdict: WorldSessionVerdict
+}
+
+const mean = (values: readonly number[]): number =>
+  values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0
+
+const driftPct = (first: number, second: number): number | null =>
+  first > 0 ? ((second - first) / first) * 100 : null
+
+/** Least-squares slope of heap bytes against elapsed minutes. */
+function heapSlopePerMinute(points: ReadonlyArray<{ atMs: number; bytes: number }>): number | null {
+  if (points.length < 2) return null
+  const xs = points.map(point => point.atMs / 60000)
+  const ys = points.map(point => point.bytes)
+  const xMean = mean(xs)
+  const yMean = mean(ys)
+  let numerator = 0
+  let denominator = 0
+  for (let i = 0; i < xs.length; i += 1) {
+    numerator += (xs[i] - xMean) * (ys[i] - yMean)
+    denominator += (xs[i] - xMean) ** 2
+  }
+  if (denominator === 0) return null
+  return numerator / denominator
+}
+
+export function analyseWorldSessionTrend(
+  samples: readonly WorldPerfSample[],
+  options: WorldSessionTrendOptions = DEFAULT_SESSION_TREND_OPTIONS,
+): WorldSessionTrend {
+  const valid = samples.filter(sample =>
+    finite(sample.fps) && finite(sample.p95FrameMs) && finite(sample.drawCalls))
+  const ordered = [...valid].sort((a, b) => a.atMs - b.atMs)
+  const durationMs = ordered.length
+    ? Math.max(0, ordered[ordered.length - 1].atMs - ordered[0].atMs)
+    : 0
+
+  if (ordered.length < Math.max(2, options.minSamples)) {
+    return {
+      samples: ordered.length,
+      durationMs,
+      firstHalfMeanFps: null,
+      secondHalfMeanFps: null,
+      fpsDriftPct: null,
+      drawCallDriftPct: null,
+      heapSlopeBytesPerMinute: null,
+      leakSuspected: false,
+      verdict: 'insufficient',
+    }
+  }
+
+  const split = Math.floor(ordered.length / 2)
+  const first = ordered.slice(0, split)
+  const second = ordered.slice(split)
+  const firstHalfMeanFps = mean(first.map(sample => sample.fps))
+  const secondHalfMeanFps = mean(second.map(sample => sample.fps))
+  const fpsDrift = driftPct(firstHalfMeanFps, secondHalfMeanFps)
+  const drawCallDrift = driftPct(
+    mean(first.map(sample => sample.drawCalls)),
+    mean(second.map(sample => sample.drawCalls)),
+  )
+  const heapPoints = ordered
+    .filter((sample): sample is WorldPerfSample & { heapBytes: number } => finite(sample.heapBytes))
+    .map(sample => ({ atMs: sample.atMs, bytes: sample.heapBytes }))
+  const heapSlope = heapSlopePerMinute(heapPoints)
+  const leakSuspected = heapSlope !== null && heapSlope > options.maxHeapBytesPerMinute
+
+  const degrading =
+    (fpsDrift !== null && -fpsDrift > options.maxFpsDriftPct) ||
+    (drawCallDrift !== null && drawCallDrift > options.maxDrawCallDriftPct) ||
+    leakSuspected
+
+  return {
+    samples: ordered.length,
+    durationMs,
+    firstHalfMeanFps: Math.round(firstHalfMeanFps * 10) / 10,
+    secondHalfMeanFps: Math.round(secondHalfMeanFps * 10) / 10,
+    fpsDriftPct: fpsDrift === null ? null : Math.round(fpsDrift * 10) / 10,
+    drawCallDriftPct: drawCallDrift === null ? null : Math.round(drawCallDrift * 10) / 10,
+    heapSlopeBytesPerMinute: heapSlope === null ? null : Math.round(heapSlope),
+    leakSuspected,
+    verdict: degrading ? 'degrading' : 'stable',
+  }
+}
+
+/** One-line trend summary for long-session logs and report capture. */
+export function formatWorldSessionTrend(trend: WorldSessionTrend): string {
+  const drift = trend.fpsDriftPct === null ? 'n/a' : `${trend.fpsDriftPct > 0 ? '+' : ''}${trend.fpsDriftPct}%`
+  const heap = trend.heapSlopeBytesPerMinute === null
+    ? 'n/a'
+    : `${(trend.heapSlopeBytesPerMinute / (1024 * 1024)).toFixed(2)} MB/min`
+  return `${trend.verdict.toUpperCase()} · ${trend.samples} samples / ${Math.round(trend.durationMs / 1000)} s · fps drift ${drift} · draws drift ${trend.drawCallDriftPct === null ? 'n/a' : `${trend.drawCallDriftPct}%`} · heap slope ${heap}${trend.leakSuspected ? ' (leak suspected)' : ''}`
+}

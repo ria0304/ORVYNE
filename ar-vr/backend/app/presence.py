@@ -41,7 +41,7 @@ EMOTES = frozenset({"wave", "dance", "bow", "clap", "cheer", "laugh"})
 _HEX_COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 MAX_PLAYERS = 64
 # Public spaces are shared by scope name. Private homes use "home:<host_user_id>" and require server-side session validation.
-ALLOWED_SCOPES = frozenset({"mall"})
+ALLOWED_SCOPES = frozenset({"mall", "city"})
 
 # Home movement scopes: private homes use "home:<host_user_id>" and require
 # server-side session validation. These are shared within a single host's

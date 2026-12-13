@@ -14,7 +14,7 @@
 
 | Area | Weight | Maturity | Earned |
 |---|---:|---:|---:|
-| ORVYNE Lane and open world | 12% | 72% | 8.64 |
+| ORVYNE Lane and open world | 12% | 73% | 8.76 |
 | NPCs and living world | 5% | 74% | 3.70 |
 | Shared avatar | 6% | 78% | 4.68 |
 | BATISSE | 7% | 68% | 4.76 |
@@ -196,3 +196,11 @@ Revised: Lane 71%, Luna 77%, Multiplayer 80%, Performance 68%. **Overall ≈73%.
 - **Sandbox inventory assessed, intentionally unchanged:** free catalogue spawning is the intended home-decoration sandbox; ownership-gating it would break that loop and needs a product decision (separate entitled vs sandbox stacks).
 
 Revised: Luna 80%. **Overall ≈73%** (72.94 weighted).
+
+
+## Addendum 5 — entrance dwell, touch controls, editor quality
+
+- **Entrance dwell:** venue hand-off now requires 0.75 s continuously within the entrance radius, so walking/driving past a doorway no longer captures the player into an interior; deliberate step-ins still trigger reliably (browser resume spec passes).
+- **Touch parity:** walk mode on coarse pointers gains on-screen **Interact** (same handler as keyboard E, respecting HUD block state) and **Jump** (merged into virtual input without clobbering joystick state).
+- **Editor quality:** `EditorViewport` honours saved graphics quality at creation (DPR cap, shadows, antialias), matching city/venue behaviour.
+- Revised: Lane 73%. **Overall ≈73%** (73.00 weighted). Remaining: single-controller threshold mechanics, cross-sim agent crossing, chunk unloading, externally blocked items.

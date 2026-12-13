@@ -3,14 +3,6 @@ import { test, expect } from '@playwright/test'
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = 'tests/e2e/fixtures/plan.png'
 
-const VENUES = [
-  'luxury-residences',
-  'luxury-shopping-avenue',
-  'jewellery-district',
-  'furniture-market',
-  'technology-centre',
-]
-
 test('level 0 completion: headed renderer string + screenshots', async ({ browser, request }) => {
   test.setTimeout(300000)
   const email = `l0-${Date.now()}@orvyne.local`

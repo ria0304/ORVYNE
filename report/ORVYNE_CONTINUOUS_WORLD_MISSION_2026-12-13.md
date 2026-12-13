@@ -112,3 +112,11 @@ Continuous-world area **86% → 87%**, overall **≈81%**.
 
 - Live Luna payload now carries saved looks and equipped colours end-to-end (gateway legacy context + WYA allowlist), closing the mock/live context gap.
 - Wear forwarding, BATISSE resize/materials, and sandbox-inventory gating were assessed and deliberately left unchanged with rationale recorded in the checklist audit (addendum 4) — no behaviour was silently altered.
+
+
+---
+
+## Addendum 5 — dwell + touch + editor quality
+
+- Entrance hand-off requires a 0.75 s dwell in the entrance radius (no walk/drive-by captures); touch walk mode gains Interact/Jump buttons on the same input paths as keyboard; the Studio editor viewport honours saved graphics quality.
+- Hosted-resume browser spec still passes. Continuous-world estimate: **89% → 90%** (mission scale).

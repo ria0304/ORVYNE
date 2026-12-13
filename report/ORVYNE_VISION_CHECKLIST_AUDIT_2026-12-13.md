@@ -8,30 +8,30 @@
 
 ## 2. Overall completion
 
-**≈72%** (weighted by the prescribed area weights; see scorecard, after the continuation-pass addendum below). This supersedes earlier ~78–81% estimates, which used unweighted area averages and did not price in the disconnected-module gaps.
+**≈73%** (weighted by the prescribed area weights; see scorecard, after the continuation-pass addenda below). This supersedes earlier ~78–81% estimates, which used unweighted area averages and did not price in the disconnected-module gaps.
 
 ## 3. Area-weighted scorecard
 
 | Area | Weight | Maturity | Earned |
 |---|---:|---:|---:|
-| ORVYNE Lane and open world | 12% | 70% | 8.40 |
+| ORVYNE Lane and open world | 12% | 71% | 8.52 |
 | NPCs and living world | 5% | 74% | 3.70 |
 | Shared avatar | 6% | 78% | 4.68 |
 | BATISSE | 7% | 68% | 4.76 |
-| Luna | 6% | 76% | 4.56 |
+| Luna | 6% | 77% | 4.62 |
 | WYA | 6% | 76% | 4.56 |
 | TryOn | 6% | 50% | 3.00 |
 | VELARIS | 5% | 52% | 2.60 |
 | Galleria and marketplace | 6% | 70% | 4.20 |
 | Destinations and Explore | 7% | 84% | 5.88 |
-| Multiplayer and social | 8% | 78% | 6.24 |
+| Multiplayer and social | 8% | 80% | 6.40 |
 | Stories and quests | 4% | 72% | 2.88 |
 | Albums and memories | 3% | 68% | 2.04 |
 | Studio and creation | 4% | 78% | 3.12 |
 | Shared architecture and persistence | 8% | 78% | 6.24 |
 | Visual experience | 4% | 82% | 3.28 |
-| Performance and usability | 3% | 66% | 1.98 |
-| **Total** | **100%** | | **72.12 ≈ 72%** |
+| Performance and usability | 3% | 68% | 2.04 |
+| **Total** | **100%** | | **72.52 ≈ 73%** |
 
 ## 4. Full checklist
 
@@ -166,3 +166,16 @@ ORVYNE now behaves increasingly like one world in the city core loop — home �
 ### Revised scores
 
 WYA 76%, VELARIS 52%, Galleria 70%, Multiplayer/social 78%, Albums/memories 68%, Studio 78%, Shared avatar 78%. **Overall ≈72%.** Blocked items (photoreal reconstruction, trained classifiers, live-provider verification, hardware/second-machine checks) remain blocked and are not credited toward 100%.
+
+
+---
+
+## Addendum 2 — doorway solidity, Luna parity, live quality, browser proof
+
+- **Solid preview shell:** street-space wall colliders (`venueShellWorldColliders`) join player collision while approaching (entrance gap open), so the streamed building is physical from the street; removed on entry (unit-tested, all placements offset-checked).
+- **Venue Luna parity:** wardrobe/help/status commands now execute in venues (wardrobe browse via gateway; status from real mode/venue); briefing/chat fallback unchanged and honest.
+- **Live graphics quality:** ThreeViewer applies pixel-ratio/shadow changes immediately on settings change (material refresh); standalone VenueExplorer honours saved quality at creation and no longer overrides the shared city renderer's settings.
+- **Browser evidence (new):** `world-hosted-resume` (traversal/restore), `venue-presence` (two visitors share avatars/Luna/pets in a venue), `world-services` (in-world service doors open real services) — **3 passed**. This upgrades multiplayer presence and service-door integration from code-only to browser-demonstrated for those paths.
+- Frontend: **687 passed**, build passed, `tsc` clean.
+
+Revised: Lane 71%, Luna 77%, Multiplayer 80%, Performance 68%. **Overall ≈73%.** Still blocked: photoreal/clf checkpoints, live-provider verification, hardware/second-machine checks.

@@ -84,3 +84,14 @@ Continuous-world area: **85% → 86%** (+1 for approach streaming, pitch continu
 ### Revised estimate
 
 Continuous-world area **86% → 87%**, overall **≈81%**.
+
+
+---
+
+## Addendum 2 — solid shell + browser proof
+
+- Preview shell is now **solid from the street**: `venueShellWorldColliders` (entrance gap open) join player collision within the approach radius and drop out on entry. Unit-tested.
+- Graphics quality applies **live** in the city viewer; standalone venues honour saved quality and shared venues no longer override the city renderer.
+- Venue Luna gained wardrobe/help/status parity.
+- Browser: `world-hosted-resume`, `venue-presence` (two visitors, avatars/Luna/pets), `world-services` — **3 passed**. Criteria 11/12 evidence upgraded accordingly; doorway hand-off and agent door-traversal remain PARTIAL.
+- Continuous-world estimate: **87% → 88%**; overall **≈81% → 82%** on the mission-report scale (audit-scale ≈73% weighted — see checklist audit).

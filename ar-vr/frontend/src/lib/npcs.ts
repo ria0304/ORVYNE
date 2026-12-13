@@ -99,6 +99,7 @@ interface NpcEntry {
   crowdBlocked?: boolean
   blockedSince?: number
   lastReplanAt?: number
+  lastShopDialogue?: string
   arms: THREE.Mesh[]
   legs: THREE.Mesh[]
   head: THREE.Mesh
@@ -459,6 +460,62 @@ function shopHoursIsOpen(nowHour: number, opens: number, closes: number): boolea
   if (opens < closes) return nowHour >= opens && nowHour < closes
   // Overnight shift (e.g. 22 to 06): open now OR now before close
   return nowHour >= opens || nowHour < closes
+}
+
+/** One in-world day in the city simulation (matches ThreeViewer's clock). */
+export const NPC_DAY_LENGTH_SECONDS = 120
+
+/** World-clock hour (0–23) from the simulation elapsed time. */
+export function worldHourFromElapsed(elapsed: number): number {
+  if (!Number.isFinite(elapsed) || elapsed < 0) return 0
+  const withinDay = elapsed % NPC_DAY_LENGTH_SECONDS
+  return Math.floor((withinDay / NPC_DAY_LENGTH_SECONDS) * 24) % 24
+}
+
+const SHOP_STAFF_ROLES: ReadonlySet<string> = new Set([
+  'shopkeeper', 'cashier', 'stocker', 'display_attendant', 'cleaner',
+])
+
+/** Staff serve and restock; shoppers browse. Accepts either role field. */
+export function isShopStaff(presence: Pick<NpcPresence, 'role'> & { shop_role?: string }): boolean {
+  const shopRole = (presence.shop_role ?? '').toLowerCase()
+  if (SHOP_STAFF_ROLES.has(shopRole)) return true
+  const role = (presence.role ?? '').toLowerCase()
+  return role.startsWith('staff') || SHOP_STAFF_ROLES.has(role) || role.includes('shopkeeper') || role.includes('cashier')
+}
+
+export interface ShopBehaviour {
+  task: ShopTask
+  dialogue: string
+}
+
+/**
+ * What a shop inhabitant is doing right now: closed shops idle, open shops
+ * cycle serve → restock → break → idle. Pure (hour + phase in, behaviour
+ * out) so schedules are testable without a running world.
+ */
+export function resolveShopBehaviour(input: {
+  isStaff: boolean
+  isOpen: boolean
+  /** Task-cycle phase within one cycle, 0..1 (or absolute elapsed cycles). */
+  phase: number
+}): ShopBehaviour {
+  if (!input.isOpen) return { task: 'idle', dialogue: 'Shop closed for the day.' }
+  const step = Math.floor(((input.phase % 1) + 1) % 1 * 4) % 4
+  if (input.isStaff) {
+    switch (step) {
+      case 0: return { task: 'working', dialogue: 'Welcome in! Let me know if you need a hand.' }
+      case 1: return { task: 'restocking', dialogue: 'One moment — just restocking the displays.' }
+      case 2: return { task: 'on_break', dialogue: 'Taking a quick break — back in a moment.' }
+      default: return { task: 'idle', dialogue: 'Quiet minute. Lovely day for browsing.' }
+    }
+  }
+  switch (step) {
+    case 0: return { task: 'browsing', dialogue: 'Just looking, thank you.' }
+    case 1: return { task: 'browsing', dialogue: 'Oh, this is lovely.' }
+    case 2: return { task: 'idle', dialogue: 'Enjoy your visit!' }
+    default: return { task: 'idle', dialogue: 'Have a wonderful day!' }
+  }
 }
 
 function buildEntry(

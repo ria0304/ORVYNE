@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { Reflector } from 'three/addons/objects/Reflector.js'
 import type { WallCollider } from '../../lib/collision'
-import { buildNeighbourhood } from './neighbourhood'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
 

@@ -3,14 +3,10 @@ import * as THREE from 'three'
 import { applyLook, createPlayer, emptyInput, stepPlayer, type InputState } from '../../lib/player'
 import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
 import { garmentKind } from '../../lib/garment'
-import { createEnvironment } from '../../lib/environment'
 import type { AvatarProps } from '../avatar/types'
 import type { Look } from '../state/types'
 import { buildLuna, buildWorld } from './scene'
-import { createEnvironment } from '../../lib/environment'
-import { clockState, SEASON } from './laneClock'
-import { LaneNpcLayer } from './laneNpcs'
-import { SEASON, clockState, daylightFor } from './laneClock'
+import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt } from './npcSchedule'
 
@@ -52,7 +48,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
@@ -60,8 +56,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onInteractRef = useRef(onInteract)
   const onPositionRef = useRef(onPosition)
   const onClockRef = useRef(onClock)
-  const onClockRef = useRef(onClock)
   const onNpcNearRef = useRef(onNpcNear)
+  const onTalkNpcRef = useRef(onTalkNpc)
   const interactionRef = useRef<NearTarget>(null)
   const npcNearRef = useRef<string | null>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
@@ -70,7 +66,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onNearRef.current = onNear
   onInteractRef.current = onInteract
   onPositionRef.current = onPosition
-  onClockRef.current = onClock
   onClockRef.current = onClock
   onNpcNearRef.current = onNpcNear
 
@@ -117,8 +112,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let elapsed = 0
     let last = performance.now()
     let positionClock = 0
-    let clockClock = 0
-    let lastClockLabel = ''
     let lastClockLabel = ''
 
     const updateCamera = () => {
@@ -267,8 +260,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
-      npcs.dispose()
-      environment.dispose()
       globalThis.removeEventListener('keydown', key)
       globalThis.removeEventListener('keyup', key)
       renderer.domElement.removeEventListener('pointerdown', down)

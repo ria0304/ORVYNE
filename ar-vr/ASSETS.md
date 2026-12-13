@@ -18,6 +18,9 @@ the CC0 note at the bottom.)
 | Sky, sun/moon, rain particles | `src/lib/environment.ts` | Project code | Points/lights generated at runtime |
 | UI icons | Text glyphs (`◉ ▣ ⌂` …) in `src/game/ui/SideBar.tsx` | Project code | No icon pack |
 | Sound (Pack 1) | `src/lib/audio.ts` WebAudio chimes | Project code | Synthesised oscillators; no sampled audio files |
+| Street props, skyline, posters, puddles (Pack 2) | `src/game/world/props.ts` (project code) | Project code | Café tables, planters, bins, bicycle, canvas poster boards, window display; skyline blocks with instanced lit windows (shared geometry/materials); glossy puddle discs. All procedural |
+| Art-direction tokens (Pack 2) | `src/game/art/palette.ts` + `ar-vr/ART_DIRECTION.md` | Project code | Colour tokens mirroring `tokens.css`; data only |
+| Luna voice (Pack 2) | Browser device voices via Web Speech API (`src/game/luna/lunaVoice.ts`) | Platform-provided | No audio files shipped; synthesis uses voices installed on the player's device, opt-in, nothing uploaded |
 | Fonts | Fraunces + Inter with system fallbacks (existing dependency) | SIL OFL 1.1 | Not CC0; pre-existing, unchanged by Pack 1 |
 
 ## Future CC0 proposals (not yet used)

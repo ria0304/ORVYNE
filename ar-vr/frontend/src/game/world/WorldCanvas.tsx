@@ -306,6 +306,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // Same renderer + scene; only the camera (and, on title, the clock)
     // differs. Motion is damped so screen changes glide instead of cutting.
     const TITLE_ELAPSED = 103 // ~18:40 dusk on day 0 under laneClock's mapping
+    const TITLE_SPOT = new THREE.Vector3(-0.7, 0, 0.6) // pavement just outside the porch, clear of the parked car
     const cineTarget = new THREE.Vector3(0, 1.2, -10)
     const cinePos = new THREE.Vector3()
     const cineLook = new THREE.Vector3()
@@ -323,9 +324,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         cinePos.set(2.2, 2.0, 4.2)
         cineLook.set(player.position.x, 1.2, player.position.z)
       } else {
-        // title: dusk wide down the Lane from beside the house front.
-        cinePos.set(3.4, 2.4, 7.5)
-        cineLook.set(-0.5, 1.4, -16)
+        // title: dusk wide down the Lane from the street outside the house,
+        // with the avatar + Luna staged on the porch pavement below.
+        cinePos.set(3.0, 2.3, 0.6)
+        cineLook.set(-0.8, 1.2, -17)
       }
       const k = Math.min(1, Math.max(0, dt) * 2.5)
       camera.position.lerp(cinePos, k)
@@ -452,13 +454,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         }
       }
       const moving = !sittingSeat && !driving && wantsMove
-      avatarPresence.mesh.position.copy(player.position)
+      // Title scene: stage the avatar on the porch so she is in frame
+      // (the player state itself stays at spawn, untouched).
+      if (modeRef.current === 'title') avatarPresence.mesh.position.copy(TITLE_SPOT)
+      else avatarPresence.mesh.position.copy(player.position)
       if (sittingSeat) avatarPresence.mesh.position.y = sittingSeat.surfaceY - 0.52
       // The parametric face sits at local +Z; player forward is
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
       // Avatar creator: slow turntable so form + outfit read from all sides.
-      avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' ? elapsed * 0.55 : player.yaw + Math.PI
+      avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' ? elapsed * 0.55
+        : modeRef.current === 'title' ? elapsed * 0.3 + Math.PI : player.yaw + Math.PI
       // Pack 2: glance at the nearest neighbour when one is close.
       let playerLookYaw = 0
       let playerLookPitch = 0
@@ -520,7 +526,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           isNight: clock.isNight, dayIndex: clock.dayIndex,
         })
       }
-      luna.animate(dt, player.position, elapsed, player.yaw, clock.hour)
+      luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)
       if (modeRef.current === 'play') updateCamera()
       else updateCinematicCamera(dt)
       positionClock += dt

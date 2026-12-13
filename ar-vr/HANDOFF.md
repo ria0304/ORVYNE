@@ -328,3 +328,110 @@ npx playwright test tests/e2e/game-slice-lane.spec.ts   # needs backend on :8001
 ```
 
 Project ends this session **building** (`npm run build` exits 0).
+
+---
+
+## Pack 2 session (master prompt v2) — 2026-12-13 evening
+
+This session executed the master prompt's Pack 2 ("Real Art & Cinematic
+Look") procedurally, after a Step 0 audit. Owner decisions: **D1 = A**
+(procedural now; real CC0 files later as a separate Pack 2b once supplied),
+**D3** = height/build preview-only (no backend change), **D4** = photo scan
+deferred. **D2 deviation (owner-approved mid-session):** a known parallel
+agent was actively implementing driving in `WorldCanvas.tsx`; the owner
+chose "let driving finish" over removing it, so the driving stub removal
+was superseded — the parallel driving work (car model, `stepVehicle`, chase
+camera, carToggle wiring) is **kept** and builds green. That parallel
+session has since stopped ("continue now only u are working"). The watcher
+still auto-commits locally every ~10–30s (commits Pack 2 work in pieces);
+the Pack 2 agent ran no git commit/push/pull/fetch, no `gh`, nothing under
+`.github/`.
+
+### Step 2.0 baseline (before feature work)
+
+Typecheck clean, frontend tests green, `npm run build` exit 0, backend
+`tests/test_game_slice.py` 5 passed. The broken build found at audit
+(7 errors: half-finished `driving`/`carToggle`/`layout.car` references)
+was resolved by the parallel driving implementation landing, verified by
+the owner decision above — not by deletion.
+
+### What Pack 2 added
+
+- **F2.1 Art bible:** `ar-vr/ART_DIRECTION.md` (one page) + `src/game/art/palette.ts`
+  (3D token mirror of `tokens.css`, guarded by `palette.test.ts`).
+- **F2.2 Character life:** `lib/avatar.ts` — neck-pivot head look-at (clamped
+  ±35°/±20°, smoothed), one-shot wave emote, idle breathing bob; preview-only
+  height/build scale from creator sliders (device-local `localStorage`,
+  clamped in `characterLife.ts`). Pure helpers + tests in
+  `src/game/world/characterLife.ts`. NPCs look at the player within 3 m and
+  wave when talked to (`laneNpcs.ts`, player look-at in `WorldCanvas`).
+  No external character files (Pack 2b).
+- **F2.3 Street depth:** new `src/game/world/props.ts` — café tables,
+  planters, bins, bicycle, canvas poster boards, window display, background
+  skyline ring with instanced lit windows. `scene.ts` street/lamp block moved
+  into it (**scene.ts 508 → 483 lines**).
+- **F2.4 Lighting:** exposure now follows daylight (`exposureForDaylight`
+  in `quality.ts`, replaces fixed 1.5 — mornings lifted); rain wets the road
+  (roughness/colour), raises puddle opacity, tightens fog (smoothed).
+  Snow/seasons deferred (Pack 3/7). No HDRI files (procedural; Pack 2b).
+- **F2.5 Quality tiers:** `src/game/world/quality.ts` (Low/Medium/High/Auto,
+  reduced-motion drops grain) + `rendererPipeline.ts` (EffectComposer
+  bloom/grade built on the tested `lib/realism` governor; sustained slow
+  frames step pixel-ratio down then effects off; direct-render fallback on
+  any composer failure). Settings → Graphics select, persisted
+  (`ory-quality-tier`), effective tier reported back into the UI/Luna line.
+- **F2.6 Living screens:** `WorldCanvas` now mounts for **every** screen with
+  a `mode` prop — title = dusk Lane wide shot with avatar+Luna staged on the
+  porch pavement, avatar = slowly rotating close-up inside the home, arrive =
+  doorway framing. Title/avatar overlays are translucent (`lane.css`
+  overrides). Avatar creator has live type/skin/accent preview, height/build
+  sliders, starter-look chips. Loading overlay with rotating style tips
+  (`LoadingPanel` in `AuthScreens.tsx`, used by Gate + shell hydration;
+  honest indeterminate bar, no fake %). Login/Gate extracted to
+  `screens/AuthScreens.tsx`; arrival/briefing cards to `Screens.tsx`;
+  `outfitToLook` to `state/mission.ts` — **OrvyneGame.tsx 536 → 495 lines**.
+- **Luna voice (owner request this session):** `src/game/luna/lunaVoice.ts` —
+  opt-in (default OFF) spoken lines via the browser's own device voices,
+  player-selectable voice/pitch/rate/volume in Settings, persisted
+  device-locally (`ory-luna-voice-settings`), test button, sanitised text,
+  never queued. Text bubble always remains primary. Audibility NOT TESTED
+  (headless has no output device; controls verified present in-browser).
+
+### Verification (actually run this session)
+
+| Check | Result |
+|---|---|
+| Frontend unit tests | **VERIFIED** — 96 files / **742 passed** (was 714; +28 Pack 2: palette 3, characterLife 8, quality 8, lunaVoice 5, props 4) |
+| TypeScript / build | **VERIFIED** — typecheck clean, `npm run build` exit 0 (chunk-size warning only) |
+| Backend | **VERIFIED** — `tests/test_game_slice.py` + `tests/test_mall_wallet.py`: **26 passed**. Pack 2 changed no backend code. |
+| Browser: lane + limits + pack2 specs | **VERIFIED (headless)** — 2 + 5 + 2 tests pass. GPU: `ANGLE (Intel, Mesa Intel Iris Xe)` real GPU; rAF measured **58 fps** (limits spec 5s), HUD readout 59–60. Tier measures: **fpsLow=60, fpsHigh=60** (3s rAF each). Load caveat: machine load was ~10 at session start and fps in the earlier Pack 1 session read 6–15 under load — quote 58–60 only with "idle-ish load, spawn view" attached. |
+| Screenshots (inspected) | `/tmp/opencode/orvyne-pack2-{title,avatar,arrive,dawn,noon,dusk,rain-night,high-rain}.png` — dawn/noon/dusk/rain each read intentionally; title = dusk Lane with skyline/lamps/café; avatar = live turning avatar in starter look. Rain particles/puddles are subtle in stills (state asserted via HUD/unit tests). |
+| Luna voice | **PARTIAL** — settings logic unit-tested; Settings controls verified present in headless Chrome and toggling throws nothing. Actual audibility NOT TESTED (no ears/output device). |
+| Sound / gamepad / touch / reduced motion | **VERIFIED as before** (limits spec re-run green: osc scheduling, synthetic pad, emulated touch, reduced-motion CSS collapse). Physical devices + human audibility still NOT TESTED. |
+
+### File-size debt after Pack 2 (honest)
+
+Under 500: `OrvyneGame.tsx` 495, `scene.ts` 483, all new modules ≤345.
+Still over (pre-existing/concurrent growth, not split this session to avoid
+churn in the parallel session's files): `WorldCanvas.tsx` **641** (driving +
+Pack 2 cameras/pipeline wiring — split candidate: input/camera extraction),
+`neighbourhood.ts` 565, `FashionPanels.tsx` 533. Legacy `lib/` untouched.
+
+### OPEN OWNER DECISION — Razorpay/UPI point packs (do not touch until decided)
+
+`ORVYNE_GAME_REDESIGN.md` §11b + `backend/app/mall.py` contain a real-money
+Razorpay point-pack flow (₹99/₹299/₹999, signature-verified credits). The
+master prompt Rule 6 says **no real-money purchases**, so this conflicts
+with the current brief. The Pack 2 session did not touch it. Note: during
+this session the parallel session modified `mall.py`/`main.py`/`schemas.py`
+and deleted `tests/test_points_packs.py` (uncommitted at last check) — audit
+that diff before deciding. Owner to decide: keep (amend Rule 6), disable
+behind `checkout_enabled: false` permanently, or remove.
+
+### Next
+
+Pack 3 (missions F3.1–F3.5) per the master prompt — first audit what the
+parallel session already landed (driving, boutique/café, mission modal
+work) so Pack 3 builds on it instead of duplicating. Pack 2b (real CC0
+characters/HDRI/props) awaits owner-supplied files + licence rows in
+`ASSETS.md` before anything ships.

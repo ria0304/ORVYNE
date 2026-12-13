@@ -23,6 +23,8 @@ import {
   type LunaVoiceSettings,
 } from './luna/lunaVoice'
 
+const STUDIO = { x: 0, z: -22 }
+const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
 const DEFAULT_AVATAR: AvatarProps = { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe }
 
 

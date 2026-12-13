@@ -54,3 +54,90 @@
   width: 45%;
   accent-color: var(--ory-luna);
 }
+
+/* Pack 2 living screens: translucent overlays over the always-mounted world.
+   (lane.css imports last, so these win over game.css screen backgrounds.) */
+.ory-title {
+  background:
+    radial-gradient(ellipse at 72% 26%, rgba(216, 185, 138, 0.14), transparent 48%),
+    linear-gradient(90deg, rgba(6, 7, 10, 0.88) 0%, rgba(6, 7, 10, 0.55) 52%, rgba(6, 7, 10, 0.12) 100%);
+}
+
+.ory-avatar-create {
+  background: linear-gradient(90deg, rgba(6, 7, 10, 0) 0%, rgba(6, 7, 10, 0.35) 42%, rgba(8, 9, 14, 0.92) 62%);
+}
+
+.ory-avatar-preview {
+  background: transparent;
+  pointer-events: none;
+  justify-content: flex-end;
+  padding-bottom: 8vh;
+}
+
+.ory-avatar-preview small {
+  color: var(--ory-ivory);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.9);
+  font-size: var(--ory-text-sm);
+  letter-spacing: 0.06em;
+}
+
+.ory-arrival {
+  background:
+    radial-gradient(circle at 50% 36%, rgba(216, 185, 138, 0.12), transparent 46%),
+    linear-gradient(170deg, rgba(8, 9, 14, 0.45), rgba(6, 7, 10, 0.72));
+}
+
+/* Loading overlay (Pack 2, F2.6): staged steps + rotating style tips */
+.ory-loading {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: rgba(6, 7, 10, 0.72);
+  backdrop-filter: blur(6px);
+  text-align: center;
+  padding: 24px;
+}
+
+.ory-loading-bar {
+  width: min(320px, 70vw);
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(216, 185, 138, 0.18);
+  overflow: hidden;
+}
+
+.ory-loading-bar span {
+  display: block;
+  height: 100%;
+  width: 40%;
+  border-radius: 999px;
+  background: var(--ory-gold);
+  animation: ory-loading-slide 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes ory-loading-slide {
+  from { transform: translateX(-30%); }
+  to { transform: translateX(180%); }
+}
+
+.ory-loading-step {
+  color: var(--ory-muted);
+  font-size: var(--ory-text-sm);
+  letter-spacing: 0.08em;
+}
+
+.ory-loading-tip {
+  color: var(--ory-gold-bright);
+  font-family: var(--ory-font-display);
+  font-style: italic;
+  font-size: var(--ory-text-md);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ory-loading-bar span { animation: none; width: 100%; }
+}

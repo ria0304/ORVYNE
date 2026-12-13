@@ -12,6 +12,8 @@ import { AvatarPreview } from '../components/AvatarPreview'
 import type { AvatarProps } from '../components/AvatarCustomisation'
 import type { Notify } from '../hooks/useToast'
 import { avatarOutfitPieces, wyaGarmentToOutfitItem, type AvatarOutfitItem, type AvatarOutfitSlot } from '../lib/avatarOutfit'
+import { WardrobeWorkspace } from '../components/WardrobeWorkspace'
+import { normalizeWearLog, recordWear, type WearLog } from '../lib/wearTracking'
 import { buildFitting, STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { savedLookOutfit, savedLookSummary, tryOnLookItems, type SavedLook } from '../lib/looks'
 import type { WardrobeItem as WyaWardrobeItem } from '../lib/wardrobe3d'
@@ -25,19 +27,51 @@ const pre = { whiteSpace: 'pre-wrap', wordBreak: 'break-word', fontSize: '0.8rem
 type WardrobeListItem = { id?: string | number; name?: string; category?: string; color?: string; image_url?: string; sustainability_score?: number; fabric?: string; brand?: string; item_id?: string }
 type WardrobeItem = WardrobeListItem
 
-export function WyaPage({ toast }: { toast: Notify }) {
+export function WyaPage({ toast, avatarProps, avatarOutfit, onEquipOutfit, onClearOutfitSlot }: {
+  toast: Notify
+  avatarProps?: AvatarProps
+  avatarOutfit?: AvatarOutfitItem[]
+  onEquipOutfit?: (item: AvatarOutfitItem) => void
+  onClearOutfitSlot?: (slot: AvatarOutfitSlot) => void
+}) {
   const [items, setItems] = useState<WardrobeItem[] | null>(null)
   const [recs, setRecs] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [browseError, setBrowseError] = useState<string | null>(null)
+  const [wearLog, setWearLog] = useState<WearLog>({})
+
+  useEffect(() => {
+    let active = true
+    api<{ items?: unknown }>('/api/identity/wear')
+      .then(result => { if (active) setWearLog(normalizeWearLog(result?.items)) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
+
+  const equipGarment = (item: WyaWardrobeItem) => {
+    if (!onEquipOutfit) return
+    onEquipOutfit(wyaGarmentToOutfitItem(item))
+    const nowIso = new Date().toISOString()
+    setWearLog(prev => recordWear(prev, item.item_id, nowIso))
+    void api('/api/identity/wear', {
+      method: 'POST',
+      body: JSON.stringify({ item_id: item.item_id, count_delta: 1, last_worn_at: nowIso }),
+    }).catch(() => undefined)
+    toast(`Now wearing ${item.name ?? item.item_id} on your shared avatar`)
+  }
 
   const browse = () => {
     setBusy(true)
     setItems(null)
+    setBrowseError(null)
     api('/api/wardrobe/browse', { method: 'POST' })
       .then(data => setItems(data?.items ?? []))
-      .catch(fail(toast, 'Wardrobe browse failed'))
+      .catch(e => { setBrowseError(e instanceof Error ? e.message : 'Wardrobe browse failed'); fail(toast, 'Wardrobe browse failed')(e) })
       .finally(() => setBusy(false))
   }
+
+  useEffect(() => { browse() }, [])
 
   const recommend = () => {
     setBusy(true)
@@ -84,6 +118,24 @@ export function WyaPage({ toast }: { toast: Notify }) {
                 ))}
               </ul>
             ))}
+        </section>
+        <section className="ory-editorial-panel">
+          <h2>Wear it in ORVYNE</h2>
+          <p>Selected garments preview and equip on the same shared avatar used in your home, the street, TryOn and VELARIS.</p>
+          <WardrobeWorkspace
+            items={(items ?? []) as unknown as WyaWardrobeItem[]}
+            loading={busy && items === null}
+            error={browseError}
+            selectedId={selectedId}
+            onSelect={setSelectedId}
+            onRetry={browse}
+            equippedItem={avatarOutfit?.find(item => item.source === 'wya' && item.item_id === selectedId) ?? null}
+            onEquip={equipGarment}
+            onUnequip={slot => onClearOutfitSlot?.(slot)}
+            avatarProps={avatarProps}
+            avatarOutfit={avatarOutfit}
+            wearLog={wearLog}
+          />
         </section>
         <section className="ory-editorial-panel">
           <h2>The edit</h2>

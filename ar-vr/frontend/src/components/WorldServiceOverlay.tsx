@@ -33,7 +33,15 @@ export function WorldServiceOverlay({ service, onClose, toast, avatarProps, avat
         <button type="button" className="ory-btn" aria-label="Back to world" onClick={onClose}>← Back to world</button>
       </div>
       <div style={{ flex: 1, overflow: 'auto', padding: '1rem' }}>
-        {service === 'wya' && <WyaPage toast={toast} />}
+        {service === 'wya' && (
+          <WyaPage
+            toast={toast}
+            avatarProps={avatarProps}
+            avatarOutfit={avatarOutfit}
+            onEquipOutfit={onEquipOutfit}
+            onClearOutfitSlot={onClearOutfitSlot}
+          />
+        )}
         {service === 'tryon' && (
           <TryOnPage
             toast={toast}

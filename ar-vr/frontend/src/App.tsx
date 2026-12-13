@@ -296,7 +296,7 @@ function Shell() {
               }
             />
             <Route path="/studio" element={<StudioPage toast={toast} avatarProps={avatarProps} displayName={user?.full_name} />} />
-            <Route path="/wardrobe" element={<WyaPage toast={toast} />} />
+            <Route path="/wardrobe" element={<WyaPage toast={toast} avatarProps={avatarProps} avatarOutfit={avatarOutfit} onEquipOutfit={item => void equipOutfitItem(item)} onClearOutfitSlot={slot => void clearOutfitSlot(slot)} />} />
             <Route
               path="/tryon"
               element={

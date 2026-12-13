@@ -4,37 +4,49 @@ import {
 } from './laneClock'
 
 describe('laneClock', () => {
-  it('starts on the arrival morning, after sunrise', () => {
+  it('starts on the arrival morning at 08:24', () => {
     const state = clockState(0)
-    // 30s into a 240s day = 03:00 of world time past midnight offset... arrival is fixed:
-    // withinDay/240*24 = 3.0h after midnight -> 03:00 is night, so check the mapping itself:
     expect(state.timeOfDay).toBeCloseTo(START_ELAPSED_SECONDS / DAY_LENGTH_SECONDS, 5)
-    expect(state.hour).toBeCloseTo(3, 5)
+    expect(state.hour).toBeCloseTo(8.4, 5)
+    expect(state.label).toBe('08:24')
     expect(state.dayIndex).toBe(0)
+    expect(state.isNight).toBe(false)
   })
 
-  it('maps timeOfDay to hour exactly like lib/environment (0.25=06:00, 0.5=noon)', () => {
-    // Elapsed that lands withinDay at 60s of 240 = 0.25 -> +offset 30 => input 30.
-    expect(clockState(30).timeOfDay).toBeCloseTo(0.25, 5)
-    expect(clockState(30).hour).toBeCloseTo(6, 5)
-    expect(clockState(30).label).toBe('06:00')
-    expect(clockState(90).timeOfDay).toBeCloseTo(0.5, 5)
-    expect(clockState(90).hour).toBeCloseTo(12, 5)
-    expect(clockState(90).label).toBe('12:00')
+  it('maps timeOfDay to hour exactly like lib/environment (0.25=06:00, 0.5=noon, 0.75=18:00)', () => {
+    // START 84s + input 36s = 120s into the day = 0.5 (noon).
+    expect(clockState(36).timeOfDay).toBeCloseTo(0.5, 5)
+    expect(clockState(36).hour).toBeCloseTo(12, 5)
+    expect(clockState(36).label).toBe('12:00')
+    // input 96s -> 180s into the day = 0.75 (sunset, 18:00).
+    expect(clockState(96).hour).toBeCloseTo(18, 5)
+    expect(clockState(96).label).toBe('18:00')
+    // input 156s -> wraps to day 1, 0.0 (midnight).
+    const midnight = clockState(156)
+    expect(midnight.dayIndex).toBe(1)
+    expect(midnight.hour).toBeCloseTo(0, 5)
+    expect(midnight.label).toBe('00:00')
   })
 
   it('wraps to the next day and stays deterministic', () => {
-    const a = clockState(DAY_LENGTH_SECONDS * 3 + 90)
-    const b = clockState(DAY_LENGTH_SECONDS * 3 + 90)
+    const a = clockState(DAY_LENGTH_SECONDS * 3 + 36)
+    const b = clockState(DAY_LENGTH_SECONDS * 3 + 36)
     expect(a).toEqual(b)
     expect(a.dayIndex).toBe(3)
     expect(a.hour).toBeCloseTo(12, 5)
   })
 
   it('treats pre-sunrise and post-sunset as night, never midday', () => {
-    expect(clockState(0).isNight).toBe(true) // ~03:00
-    expect(clockState(90).isNight).toBe(false) // noon
-    expect(clockState(210).isNight).toBe(true) // 21:00-ish
+    expect(clockState(0).isNight).toBe(false) // 08:24 arrival
+    expect(clockState(36).isNight).toBe(false) // noon
+    expect(clockState(156).isNight).toBe(true) // midnight
+    expect(clockState(120).isNight).toBe(true) // ~21:36
+  })
+
+  it('label advances by world minutes as elapsed grows', () => {
+    // 10 real seconds = 1 world hour (240s day).
+    expect(clockState(10).label).toBe('09:24')
+    expect(clockState(20).label).toBe('10:24')
   })
 
   it('weather is a pure function of the day index with sane proportions', () => {

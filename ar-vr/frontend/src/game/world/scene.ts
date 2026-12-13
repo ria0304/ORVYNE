@@ -271,7 +271,7 @@ export interface LunaPresence {
 export function buildLuna(): LunaPresence {
   const group = new THREE.Group()
   group.name = 'luna'
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 24, 18), new THREE.MeshStandardMaterial({
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 18), new THREE.MeshStandardMaterial({
     color: 0xf4e8e0, roughness: 0.35, metalness: 0.2, emissive: 0x5f3344, emissiveIntensity: 0.35,
   }))
   body.castShadow = true
@@ -281,7 +281,7 @@ export function buildLuna(): LunaPresence {
   }))
   eye.position.set(0.2, 0.05, -0.26)
   group.add(eye)
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.018, 8, 48), new THREE.MeshStandardMaterial({
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.016, 8, 48), new THREE.MeshStandardMaterial({
     color: 0xe08aa8, emissive: 0xe08aa8, emissiveIntensity: 1.1, metalness: 0.5, roughness: 0.3,
   }))
   ring.rotation.x = Math.PI / 2.6
@@ -289,7 +289,9 @@ export function buildLuna(): LunaPresence {
   const light = new THREE.PointLight(0xe08aa8, 2.2, 4, 2)
   group.add(light)
 
-  const offset = new THREE.Vector3(1.05, 1.35, 0.9)
+  // Beside the player's shoulder and slightly ahead, far enough from the
+  // camera that she reads as a companion, not a planet crossing the lens.
+  const offset = new THREE.Vector3(0.95, 1.45, -0.25)
   const desired = new THREE.Vector3()
   const eyeMat = eye.material as THREE.MeshStandardMaterial
   return {
@@ -298,7 +300,7 @@ export function buildLuna(): LunaPresence {
       // Shoulder offset rotates with the player, so Luna stays at their
       // right-rear instead of drifting to a fixed compass corner.
       desired.copy(offset)
-      desired.y = 1.35 + Math.sin(elapsed * 2.2) * 0.08
+      desired.y = offset.y + Math.sin(elapsed * 2.2) * 0.08
       desired.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
       desired.add(target)
       group.position.lerp(desired, Math.min(1, dt * 3.2))

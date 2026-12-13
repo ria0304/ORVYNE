@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  buyClothing, createPointsOrder, loadMallCatalog, loadOwnedMall, loadPointPacks, loadRazorpayScript, loadWardrobe, verifyPointsPayment,
-  type MallProduct, type PointPack, type WardrobeItem,
+  buyClothing, loadMallCatalog, loadOwnedMall, loadWardrobe,
+  type MallProduct, type WardrobeItem,
 } from '../net/fashionApi'
 import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
@@ -385,21 +385,6 @@ export function ShopPanel({
   const [message, setMessage] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [category, setCategory] = useState<string>('all')
-  const [packs, setPacks] = useState<PointPack[]>([])
-  const [checkoutEnabled, setCheckoutEnabled] = useState(false)
-  const [busyPack, setBusyPack] = useState<string | null>(null)
-
-  useEffect(() => {
-    let active = true
-    loadPointPacks()
-      .then(catalogue => {
-        if (!active) return
-        setPacks(catalogue.packs)
-        setCheckoutEnabled(catalogue.checkout_enabled)
-      })
-      .catch(() => { if (active) { setPacks([]); setCheckoutEnabled(false) } })
-    return () => { active = false }
-  }, [reloadKey])
 
   useEffect(() => {
     let active = true
@@ -445,54 +430,6 @@ export function ShopPanel({
     }
   }
 
-  const buyPack = async (pack: PointPack) => {
-    setBusyPack(pack.id)
-    setError('')
-    setMessage('')
-    try {
-      const order = await createPointsOrder(pack.id)
-      const loaded = await loadRazorpayScript()
-      const RazorpayCtor = (globalThis as unknown as { Razorpay?: new (options: Record<string, unknown>) => {
-        open: () => void
-        on: (event: string, handler: () => void) => void
-      } }).Razorpay
-      if (!loaded || !RazorpayCtor) throw new Error('The payment window could not open. Nothing was charged.')
-      const checkout = new RazorpayCtor({
-        key: order.key_id,
-        amount: order.amount_paise,
-        currency: 'INR',
-        order_id: order.order_id,
-        name: 'ORVYNE',
-        description: `${order.points.toLocaleString()} ORV points`,
-        theme: { color: '#14111a' },
-        handler: async (response: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
-          try {
-            const verified = await verifyPointsPayment(
-              response.razorpay_order_id, response.razorpay_payment_id, response.razorpay_signature,
-            )
-            setMessage(verified.replayed
-              ? `${pack.points.toLocaleString()} points were already in your wallet.`
-              : `${pack.points.toLocaleString()} points added to your wallet.`)
-            onBought()
-          } catch (err) {
-            setError(err instanceof Error ? err.message : 'The payment could not be confirmed. No points were added.')
-          } finally {
-            setBusyPack(null)
-          }
-        },
-        modal: { ondismiss: () => { setMessage('Payment cancelled — nothing was charged.'); setBusyPack(null) } },
-      })
-      checkout.on('payment.failed', () => {
-        setError('The payment failed. Nothing was charged.')
-        setBusyPack(null)
-      })
-      checkout.open()
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'The purchase could not be started. Nothing was charged.')
-      setBusyPack(null)
-    }
-  }
-
   return (
     <div className="ory-shop-panel">
       <div className="ory-wallet-big"><span>⛁</span><strong>{wallet?.credits ?? 0}</strong><small>{wallet?.currency ?? 'ORV'}</small></div>
@@ -535,37 +472,6 @@ export function ShopPanel({
           )
         })}
       </div>
-      <section className="ory-points">
-        <div className="ory-shop-head">
-          <div>
-            <h3 className="ory-points-title">Points · UPI</h3>
-            <p className="ory-lead">Top up ORV points by UPI (or card / netbanking) when you would rather not earn them all in-world. Tasks like Studio 12 always pay too.</p>
-          </div>
-        </div>
-        <div className="ory-pack-grid">
-          {packs.map(pack => (
-            <article key={pack.id} className="ory-pack-card">
-              {pack.tag && <small className="ory-pack-tag">{pack.tag}</small>}
-              <strong>{pack.points.toLocaleString()} <span>ORV points</span></strong>
-              <p>{pack.name} pack</p>
-              <div className="ory-shop-buy">
-                <span className="ory-pack-price">₹{pack.price_inr.toLocaleString('en-IN', { maximumFractionDigits: 0 })}</span>
-                <button
-                  type="button"
-                  className="ory-btn ory-btn--primary"
-                  disabled={!checkoutEnabled || busyPack !== null}
-                  onClick={() => void buyPack(pack)}
-                >
-                  {!checkoutEnabled ? 'UPI soon' : busyPack === pack.id ? 'Opening…' : 'Buy with UPI'}
-                </button>
-              </div>
-            </article>
-          ))}
-        </div>
-        {!checkoutEnabled && (
-          <p className="ory-note">UPI pack purchases are not switched on yet — the payment gateway keys are not configured on this server, so no button here can charge you. Points still come from tasks: new players start with 10,000, and every mission pays more.</p>
-        )}
-      </section>
       <p className="ory-note">Authored catalogue only. VELARIS jewellery has no priced catalogue yet, so it is not sold here; nothing pretends to be in stock.</p>
     </div>
   )

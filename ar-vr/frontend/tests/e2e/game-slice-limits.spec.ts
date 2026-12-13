@@ -213,6 +213,26 @@ test('gamepad: synthetic pad moves, turns and interacts', async ({ page }) => {
   expect(pageErrors, pageErrors.join('\n')).toEqual([])
 })
 
+test('pack2 street view: roofs, bay windows and café sign render', async ({ page }) => {
+  const pageErrors = await enterWorld(page)
+  // Morning light via the dev clock seek, then stand mid-Lane facing the
+  // east-side café frontage (sign, awning, roofs and bays in frame).
+  await page.evaluate(() => {
+    const win = globalThis as unknown as {
+      __orySeekLane: (s: number) => void
+      __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
+    }
+    win.__orySeekLane(16) // day 0, 10:00
+    win.__oryPlayer.position.set(-4, 0, -12)
+    win.__oryPlayer.yaw = -Math.PI / 2 // face +X (the café side)
+    ;(win.__oryPlayer as unknown as { pitch: number }).pitch = 0.6 // tilt up toward rooflines
+  })
+  await expect(page.locator('.ory-clock')).toContainText('10:', { timeout: 15000 })
+  await page.waitForTimeout(800)
+  await page.screenshot({ path: '/tmp/opencode/orvyne-pack2-street.png' })
+  expect(pageErrors, pageErrors.join('\n')).toEqual([])
+})
+
 test.describe('touch + reduced motion (mobile context)', () => {
   test.use({ hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 844 } })
 

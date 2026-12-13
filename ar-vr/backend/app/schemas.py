@@ -420,16 +420,6 @@ class MallPurchaseItem(BaseModel):
     qty: int = Field(default=1, ge=1, le=99)
 
 
-class PointsOrderBody(BaseModel):
-    pack_id: str
-
-
-class PointsVerifyBody(BaseModel):
-    razorpay_order_id: str
-    razorpay_payment_id: str
-    razorpay_signature: str
-
-
 class MallPurchaseBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

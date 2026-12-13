@@ -91,8 +91,6 @@ from .schemas import (
     IntegrationHealth,
     InventoryStateBody,
     MallPurchaseBody,
-    PointsOrderBody,
-    PointsVerifyBody,
     LunaChatBody,
     MuteUserBody,
     ReportUserBody,
@@ -4721,73 +4719,6 @@ def mall_wallet_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
     db = database.get_db_session()
     try:
         return {"success": True, "wallet": mall.get_wallet(db, auth_user_id)}
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/mall/points/packs",
-    tags=["mall"],
-    summary="List UPI point packs and whether checkout is configured",
-)
-def mall_points_packs(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    return {"success": True, **mall.points_catalog()}
-
-
-@app.post(
-    "/api/mall/points/order",
-    tags=["mall"],
-    summary="Create a Razorpay order for a UPI point pack",
-)
-def mall_points_order(
-    body: PointsOrderBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return mall.create_points_order(db, auth_user_id, body.pack_id)
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/mall/points/verify",
-    tags=["mall"],
-    summary="Verify a Razorpay checkout signature and credit the points once",
-)
-def mall_points_verify(
-    body: PointsVerifyBody,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return mall.confirm_points_payment(
-            db, auth_user_id,
-            body.razorpay_order_id, body.razorpay_payment_id, body.razorpay_signature,
-        )
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
-    finally:
-        db.close()
-
-
-@app.post(
-    "/api/mall/points/webhook",
-    tags=["mall"],
-    summary="Razorpay webhook: credit points for a captured UPI payment",
-)
-async def mall_points_webhook(request: Request, x_razorpay_signature: str | None = Header(default=None, alias="X-Razorpay-Signature")) -> Dict[str, Any]:
-    raw_body = await request.body()
-    db = database.get_db_session()
-    try:
-        return mall.handle_points_webhook(db, raw_body, x_razorpay_signature)
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
     finally:
         db.close()
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as THREE from 'three'
-import { applyLook, createPlayer, emptyInput, stepPlayer, type InputState } from '../../lib/player'
+import { applyLook, createPlayer, createVehicleState, emptyInput, stepPlayer, stepVehicle, type InputState, type VehicleState } from '../../lib/player'
+import { createCarModel, type CarModel } from '../../lib/vehicleModel'
 import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
 import { garmentKind } from '../../lib/garment'
 import { createEnvironment } from '../../lib/environment'
@@ -12,7 +13,7 @@ import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt } from './npcSchedule'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | null
 
 export interface NpcNear {
   id: string
@@ -44,6 +45,8 @@ interface Props {
   onBump?: () => void
   /** Increment to toggle sitting on the nearest seat (HUD pill / touch E). */
   seatToggle?: number
+  /** Increment to enter/exit the Lane car (HUD pill / touch E). */
+  carToggle?: number
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -56,7 +59,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0 }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
@@ -70,6 +73,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onBumpRef = useRef(onBump)
   const seatActionRef = useRef<(() => void) | null>(null)
   const seatToggleSeenRef = useRef(seatToggle)
+  const carActionRef = useRef<(() => void) | null>(null)
+  const carToggleSeenRef = useRef(carToggle)
   const interactionRef = useRef<NearTarget>(null)
   const npcNearRef = useRef<string | null>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
@@ -134,9 +139,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let sittingSeat: SeatSpot | null = null
     let seatNear: SeatSpot | null = null
     let lastSeatPrompt: string | null = null
-    // Driving state for the concurrent car work: toggled via carToggle.
-    // Vehicle movement itself is not implemented yet (player still walks).
-    let driving = false
     const sitDown = (seat: SeatSpot) => {
       sittingSeat = seat
       player.position.set(seat.x, 0, seat.z)
@@ -155,6 +157,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (sittingSeat) standUp()
       else if (seatNear) sitDown(seatNear)
     }
+    carActionRef.current = () => {
+      driving = !driving
+      if (driving) standUp()
+    }
     const nearestSeat = (): SeatSpot | null => {
       let best: SeatSpot | null = null
       let bestDist = 2.3
@@ -164,6 +170,43 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
       return best
     }
+    // The Lane car: parked on the east side of the street, enterable with E.
+    // Driving reuses the tested stepVehicle integrator (colliders + bounds);
+    // the avatar hides inside while the car model follows the player state.
+    const car: CarModel = createCarModel(0x7a2e3f)
+    car.group.position.copy(layout.car)
+    scene.add(car.group)
+    const vehicle: VehicleState = createVehicleState()
+    const vehicleScratch = new THREE.Vector3()
+    let driving = false
+    let carNear = false
+    let carParkX = layout.car.x
+    let carParkZ = layout.car.z
+    let carParkYaw = 0
+    const toggleCar = () => {
+      if (driving) {
+        driving = false
+        vehicle.speed = 0
+        carParkX = player.position.x
+        carParkZ = player.position.z
+        carParkYaw = player.yaw
+        car.group.position.set(carParkX, 0, carParkZ)
+        car.group.rotation.y = carParkYaw
+        // Step out to the right of the car.
+        player.position.x = carParkX + Math.cos(carParkYaw) * 1.9
+        player.position.z = carParkZ - Math.sin(carParkYaw) * 1.9
+        avatarPresence.mesh.visible = true
+      } else if (carNear) {
+        sittingSeat = null
+        driving = true
+        player.position.set(carParkX, 0, carParkZ)
+        player.yaw = carParkYaw
+        player.pitch = 0
+        avatarPresence.mesh.visible = false
+      }
+    }
+    carActionRef.current = toggleCar
+
     // Bump feedback: sustained input with almost no displacement = solid.
     let bumpTime = 0
     let lastBumpAt = -10
@@ -192,12 +235,14 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     }
 
     const updateCamera = () => {
-      const distance = 4.35
-      const offset = new THREE.Vector3(0, 2.15 + player.pitch * 1.4, distance)
+      // Driving uses a longer, higher chase boom; walking keeps the
+      // closer over-shoulder framing.
+      const distance = driving ? 7.6 : 4.35
+      const offset = new THREE.Vector3(0, driving ? 2.9 + player.pitch * 1.6 : 2.15 + player.pitch * 1.4, distance)
         .applyAxisAngle(new THREE.Vector3(0, 1, 0), player.yaw)
       const desired = player.position.clone().add(offset)
       desired.y = Math.max(1.15, desired.y)
-      const lookAt = player.position.clone().add(new THREE.Vector3(0, 1.25, 0))
+      const lookAt = player.position.clone().add(new THREE.Vector3(0, driving ? 0.95 : 1.25, 0))
       lookAt.add(new THREE.Vector3(0, player.pitch * 2, 0))
       if (sittingSeat) {
         // Seated: swing to a front-side three-quarter view. The behind-the-
@@ -323,12 +368,20 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       input.right = pressed.has('d') || pressed.has('arrowright') || touchHeld.has('right') || (padMove !== null && padMove.x > 0.25)
       input.sprint = pressed.has('shift') || touchHeld.has('sprint') || (pad.connected && pad.triggers.right > 0.2)
       input.jump = pressed.has(' ')
+      input.crouch = pressed.has('c') || touchHeld.has('crouch')
       const wantsMove = input.forward || input.backward || input.left || input.right
       if (sittingSeat && wantsMove && !pausedRef.current) standUp()
-      if (!pausedRef.current && !sittingSeat) {
+      if (!pausedRef.current && driving) {
+        const beforeSpeed = vehicle.speed
+        stepVehicle(player, vehicle, input, dt, layout.colliders, vehicleScratch, { minX: -7.3, maxX: 7.3, minZ: -25.4, maxZ: 8 })
+        if (beforeSpeed > 7 && vehicle.speed === 0 && elapsed - lastBumpAt > 3.5) {
+          lastBumpAt = elapsed
+          onBumpRef.current?.()
+        }
+      } else if (!pausedRef.current && !sittingSeat) {
         const beforeX = player.position.x
         const beforeZ = player.position.z
-        stepPlayer(player, input, dt, { canJump: false, canSprint: true, canCrouch: false }, layout.colliders)
+        stepPlayer(player, input, dt, { canJump: true, canSprint: true, canCrouch: true }, layout.colliders)
         if (wantsMove) {
           const moved = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ)
           const expected = (input.sprint ? 7 : 4) * dt
@@ -343,14 +396,14 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           bumpTime = 0
         }
       }
-      const moving = !sittingSeat && wantsMove
+      const moving = !sittingSeat && !driving && wantsMove
       avatarPresence.mesh.position.copy(player.position)
       if (sittingSeat) avatarPresence.mesh.position.y = sittingSeat.surfaceY - 0.52
       // The parametric face sits at local +Z; player forward is
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
       avatarPresence.mesh.rotation.y = player.yaw + Math.PI
-      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: true, sitting: Boolean(sittingSeat) })
+      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: player.onGround, crouching: player.crouching && !driving, sitting: Boolean(sittingSeat) })
 
       // Living Lane: sky, weather, lit windows and neighbour schedules.
       const clock = clockState(elapsed)
@@ -361,6 +414,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(scene.background)
       }
       layout.litWindowMaterial.emissiveIntensity = 0.12 + (1 - daylightFor(clock.timeOfDay)) * 1.35
+      if (driving) {
+        car.group.position.copy(player.position)
+        car.group.rotation.y = player.yaw
+        car.update({
+          speed: vehicle.speed,
+          steer: (input.left ? 1 : 0) - (input.right ? 1 : 0),
+          braking: input.backward || input.crouch,
+          night: clock.isNight ? 1 : 0,
+          dt,
+        })
+      }
       npcLayer.update(dt, clock.hour)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
@@ -382,19 +446,26 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const boutiqueDistance = player.position.distanceTo(layout.boutique)
       const trialDistance = player.position.distanceTo(layout.trial)
       const cafeDistance = layout.cafe ? player.position.distanceTo(layout.cafe) : Infinity
+      const carDistance = driving ? 0 : Math.hypot(player.position.x - carParkX, player.position.z - carParkZ)
+      carNear = !driving && carDistance < 3.2
       seatNear = sittingSeat ? null : nearestSeat()
       const next: NearTarget = sittingSeat
         ? 'seat'
-        : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
-          : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
-            : cafeDistance < 2.6 ? 'cafe'
-              : seatNear ? 'seat' : null
+        : driving
+          ? 'car'
+          : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
+            : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
+              : cafeDistance < 2.6 ? 'cafe' : carDistance < 3.2 ? 'car'
+                : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next
         onNearRef.current(next)
       }
-      const seatPrompt = sittingSeat ? 'Stand up'
-        : seatNear && next === 'seat' ? `Sit · ${seatNear.label}` : null
+      const seatPrompt = driving
+        ? 'Park the car'
+        : sittingSeat ? 'Stand up'
+          : next === 'car' ? 'Drive the car'
+            : seatNear && next === 'seat' ? `Sit · ${seatNear.label}` : null
       if (seatPrompt !== lastSeatPrompt) {
         lastSeatPrompt = seatPrompt
         onSeatPromptRef.current?.(seatPrompt)
@@ -440,6 +511,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       avatarRef.current = null
       inputRef.current = null
       seatActionRef.current = null
+      carActionRef.current = null
+      car.dispose()
       avatarPresence.dispose()
     }
   }, [])

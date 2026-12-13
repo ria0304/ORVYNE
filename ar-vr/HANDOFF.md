@@ -188,11 +188,86 @@ Honest per-item outcomes (details also in the table below):
   concurrent work that added tree/planter/bench colliders (18 total;
   test now filters to the 8 lot fronts).
 
+## Pack 2 session: real avatar and art (procedural pass)
+
+**Scope decision, stated plainly:** Pack 2 asks for rigged, animated CC0
+characters/buildings. This workspace works on local files only and no CC0
+pack was supplied, so **no CC0 asset files were added** — that criterion
+is BLOCKED pending the user supplying a pack or approving downloads.
+What shipped instead is the maximal procedural equivalent, verified
+below: structured buildings (no longer plain boxes), dressed rigged
+NPCs of varied forms, clustered-canopy trees, painted signs. The licence
+path for a future CC0 adoption is recorded in `ASSETS.md` (check the
+pack's licence file, add a row, run characters through the existing
+`lib/avatarRig` verification).
+
+Changes (mine):
+- `neighbourhood.ts` generic lots: stone plinths flush with the collider
+  line, hip roofs (scaled 4-sided cones, slate/tile) or flat parapet
+  caps, chimneys, trim-framed window panes, bay windows with panes/cap/
+  own collider on ~45% of lots. **Coordination note:** concurrent work
+  restructured this file in the same session (walk-in `buildCafe` /
+  `buildBoutique` for two lots, bench seats, boutique result) — the
+  generic-lot code now guards `!isCafe && !isBoutique`, and their café
+  builder (emissive canvas sign "CAFÉ MARA", glass frontage, interior)
+  superseded my first café-sign version. Merged state verified by
+  typecheck + tests + screenshot, not by assumption.
+- Trees: `makeTree` — tapered cylinder trunks, 4-blob clustered
+  canopies in three greens, planter bases (replaces box-trunk spheres).
+- NPCs dressed + varied forms (`npcSchedule.ts` data →
+  `laneNpcs.ts`): Ines human/dress+bag, Mara human/smock, Theo **elf**
+  with scarf, Jun human/run kit, Suki **cat** with skirt. All through
+  the existing tested `createAvatar` rig (walk/idle/blink animation).
+- Fixed a concurrent crash: their `signTexture` in `neighbourhood.ts`
+  called `document` unguarded, breaking node unit tests via
+  `buildBoutique`; added a 1px-texture fallback for non-DOM envs.
+- Typecheck episode: concurrent driving/seat WIP briefly left 7 type
+  errors (`layout.cafe/car`, `driving`, `carToggle` prop). I minimally
+  completed the wiring mirroring their seat-toggle pattern (interface
+  fields scene.ts already returned, `carToggle` prop/ref/effect,
+  `driving` flag), then the concurrent agent landed their full
+  café/boutique/car/seat implementation. **Driving behaviour itself is
+  their work and was NOT verified by me** beyond: typecheck clean,
+  build green, car visible parked in the street screenshot.
+- `ASSETS.md`: Pack 2 rows (structured buildings, trees, canvas signs,
+  dressed rigs) + CC0 adoption path.
+
+Verification for Pack 2 specifically:
+- Unit: new tests — NPC rig-form/outfit validity + form variety,
+  cone-roof geometry presence (count 1–8), dressed-rig outfit meshes
+  > 0 for every walker. Suites pass (see table).
+- Browser: new `pack2 street view` test in `game-slice-limits.spec.ts`
+  (dev clock-seek to 10:00, teleport mid-Lane facing the café).
+  Screenshot `/tmp/opencode/orvyne-pack2-street.png` inspected: tile
+  hip roof (left), flat parapet + framed windows (right), CAFÉ MARA
+  sign and awning, clustered tree, dressed NPCs, Mara inside the café.
+  Bay windows are in code + colliders but not clearly framed in the
+  shot — geometry-verified only via construction, **not** visual.
+- Full sweep below (714 unit tests, typecheck 0 errors, build green,
+  backend slice 5 passed, browser 7/7).
+
+**File-size warning:** `neighbourhood.ts` (565), `WorldCanvas.tsx` (546)
+and `scene.ts` (508) are over the ~500 budget due to concurrent
+boutique/café/driving growth merged this session. Natural splits when
+their owners settle: `buildCafe`/`buildBoutique` → own module; car/seat
+logic out of `WorldCanvas`.
+
+**COORDINATION WARNING for the next agent:** a concurrent agent is
+actively implementing later packs in the same tree (wardrobe/shop
+panels + backend mall work ≈ Pack 4/5, café/boutique ≈ Pack 5/6,
+driving/seats ≈ Pack 6, a "First Impression" mission modal ≈ Pack 3
+surface). Before starting Pack 3, audit what has actually landed
+(`OrvyneGame.tsx`, `FashionPanels.tsx`, backend `mall.py`/`main.py`)
+to avoid duplicating or clobbering it. The auto-commit watcher commits
+all of it under one generic message; `git log` will not tell you whose
+work is whose — file contents and tests will.
+
 ## Verification (actually run this session)
 
 | Check | Command | Result |
 |---|---|---|
-| Frontend unit tests | `npm test` (in `ar-vr/frontend`) | **VERIFIED** — 91 files / 712 tests pass (was 86 / 685 at takeover) |
+| Frontend unit tests | `npm test` (in `ar-vr/frontend`) | **VERIFIED** — 91 files / 714 tests pass (86 / 685 at takeover; +27 Pack 1, +2 Pack 2) |
+| Pack 2 art | street-view e2e + screenshot; unit geometry/outfit tests | **VERIFIED (procedural)** — hip/flat roofs, framed windows, café sign, clustered trees, dressed varied rigs render. Bay windows geometry-only (not framed in shot). **CC0 asset files BLOCKED** — none added under local-only rule; adoption path in `ASSETS.md` |
 | TypeScript | `npm run typecheck` | **VERIFIED** — clean |
 | Production build | `npm run build` | **VERIFIED** — exits 0 (three.js chunk-size warning only) |
 | Backend game slice | `PYTHONPATH=backend python3 -m pytest -q tests/test_game_slice.py` (in `ar-vr`) | **VERIFIED** — 5 passed (includes clothing purchase charge-once + WYA-down no-charge) |
@@ -211,23 +286,25 @@ slice 5 passed.
 
 ## File-size audit
 
-All `src/game/**`, new world modules and every `src/styles/*.css` are under
-500 lines at last check (`game.css` 491, `drawers.css` 110, `fashion.css`
-142, `lane.css` 29, `tokens.css` 113; largest game file `OrvyneGame.tsx`
-389). Concurrent fashion work re-grew `game.css` once after the first split
-(491 → 629 → re-split to 491); re-check before assuming it still holds.
-Also pre-existing and untouched: `src/lib/city.ts` 801, `src/lib/npcs.ts`
-1005, `src/lib/avatar.ts` 583.
+CSS is under budget (`game.css` 491, `drawers.css` 110, `fashion.css` 142,
+`lane.css` 29, `tokens.css` 113 — re-check, concurrent work re-grew
+`game.css` once already). Game TS mostly under 500, **except** concurrent
+growth this session: `neighbourhood.ts` 565, `WorldCanvas.tsx` 546,
+`scene.ts` 508 (boutique/café/driving/seat features; split candidates
+noted in the Pack 2 section). Also pre-existing: `src/lib/city.ts` 801,
+`src/lib/npcs.ts` 1005, `src/lib/avatar.ts` 583.
 
 ## What's next (in order)
 
-1. **Pack 2 — real avatar and art:** rigged animated CC0 characters and
-   buildings with a licence list — record every file in `ASSETS.md` *before*
-   shipping it; the current buildings/figures are procedural stand-ins and
-   the screenshot shows it. Drive-by known cosmetic issues: street reads
-   very dark in the morning (buildings shadow it), Luna's eye is invisible
-   from behind (by design — she faces travel direction).
-2. **Pack 3 — missions:** data-driven 10 missions / 4 seasons / 5 characters
+1. **Pack 2 — done procedurally** (see Pack 2 section above). Remaining
+   Pack 2 criterion: real CC0 files — blocked on the user supplying a pack
+   or approving downloads; then record licences in `ASSETS.md` and verify
+   rigs via `lib/avatarRig`. Known cosmetic issues: street reads dark in
+   the morning (buildings shadow it), Luna's eye invisible from behind
+   (by design), bay windows not yet screenshot-framed.
+2. **Pack 3 — missions:** FIRST audit the concurrent agent's landed work
+   (mission modal, boutique/café/driving equivalents of Packs 5–6) to see
+   what's already built, then data-driven 10 missions / 4 seasons / 5 characters
    with friendship + outfit memory. Backend `MISSIONS` in
    `backend/app/game.py` still has only `lane-welcome`; extend additively,
    keep reward keys `game:<mission>:<kind>`.

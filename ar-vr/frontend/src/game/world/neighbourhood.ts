@@ -387,13 +387,6 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   const doorMat = mat(0x1d1a20, 0.7)
   const plinthMat = mat(0x2b2723, 0.95)
   const roofMats = [mat(0x2c3038, 0.9), mat(0x6e3a30, 0.9)]
-  // Painted café sign (signTexture above); plain fallback in node tests.
-  const cafeSignMat = typeof document === 'undefined'
-    ? mat(0x8a6f4d, 0.55)
-    : new THREE.MeshStandardMaterial({
-        map: signTexture('CAFÉ MARA', 'EST. ON THE LANE'), roughness: 0.55,
-      })
-
   let lotIndex = 0
   let boutique: NeighbourhoodResult['boutique'] = null
   let cafe: NeighbourhoodResult['cafe'] = null

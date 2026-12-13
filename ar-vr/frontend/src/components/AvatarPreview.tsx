@@ -9,10 +9,12 @@ export function AvatarPreview({
   avatarProps,
   avatarOutfit,
   height = 320,
+  expression = 'neutral',
 }: {
   avatarProps: AvatarProps
   avatarOutfit?: AvatarOutfitPiece[]
   height?: number
+  expression?: 'neutral' | 'happy'
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null)
 
@@ -69,7 +71,7 @@ export function AvatarPreview({
     const tick = () => {
       const dt = Math.min(0.05, clock.getDelta())
       frame += 1
-      avatar.animate(dt, { moving: Math.floor(frame / 150) % 2 === 1, speed: 0.7, onGround: true })
+      avatar.animate(dt, { moving: Math.floor(frame / 150) % 2 === 1, speed: 0.7, onGround: true, expression })
       if (frame % 30 === 1) {
         // Surfaced for the browser: which body is drawn and whether its skeleton verified.
         const rig = avatar.rigStatus()

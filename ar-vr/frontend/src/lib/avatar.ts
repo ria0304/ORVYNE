@@ -540,6 +540,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const blinkPhase = blinkTimer % 3.4
     const eyeScaleY = blinkPhase < 0.12 ? 0.12 : 1
     for (const eye of eyeMeshes) eye.scale.y = eyeScaleY
+    // Expression eases toward its target so smiles arrive, not snap.
+    const smileTarget = motion.expression === 'happy' ? 1 : 0
+    smile += (smileTarget - smile) * (1 - Math.exp(-Math.max(0, safeDt) * 6))
+    if (mouthMesh) mouthMesh.scale.set(1 + smile * 0.5, 0.5 + smile * 1.1, 1)
     if (glbRoot && glbReport) {
       poseSkinnedRig(glbReport.joints, glbRest, swing, !onGround)
       glbRoot.position.y = glbBaseY + body.position.y

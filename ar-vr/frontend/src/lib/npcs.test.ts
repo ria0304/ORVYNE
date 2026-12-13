@@ -260,6 +260,38 @@ describe('createNpcLayer', () => {
   })
 })
 
+describe('shop routines', () => {
+  it('derives the world hour from simulation elapsed time', () => {
+    expect(worldHourFromElapsed(0)).toBe(0)
+    expect(worldHourFromElapsed(60)).toBe(12)
+    expect(worldHourFromElapsed(120)).toBe(0)
+    expect(worldHourFromElapsed(Number.NaN)).toBe(0)
+    expect(worldHourFromElapsed(-5)).toBe(0)
+  })
+
+  it('recognises staff from either role field', () => {
+    expect(isShopStaff({ role: 'Shopkeeper', shop_role: 'shopkeeper' })).toBe(true)
+    expect(isShopStaff({ role: 'Staff', shop_role: 'cashier' })).toBe(true)
+    expect(isShopStaff({ role: 'Resident', shop_role: 'stocker' })).toBe(true)
+    expect(isShopStaff({ role: 'Shopper', shop_role: 'browser' })).toBe(false)
+    expect(isShopStaff({ role: 'guide' })).toBe(false)
+  })
+
+  it('cycles staff through serve, restock, break and idle while open', () => {
+    expect(resolveShopBehaviour({ isStaff: true, isOpen: true, phase: 0.1 }).task).toBe('working')
+    expect(resolveShopBehaviour({ isStaff: true, isOpen: true, phase: 0.35 }).task).toBe('restocking')
+    expect(resolveShopBehaviour({ isStaff: true, isOpen: true, phase: 0.6 }).task).toBe('on_break')
+    expect(resolveShopBehaviour({ isStaff: true, isOpen: true, phase: 0.9 }).task).toBe('idle')
+  })
+
+  it('keeps shoppers browsing and idles everyone when closed', () => {
+    expect(resolveShopBehaviour({ isStaff: false, isOpen: true, phase: 0.1 }).task).toBe('browsing')
+    const closed = resolveShopBehaviour({ isStaff: true, isOpen: false, phase: 0.1 })
+    expect(closed.task).toBe('idle')
+    expect(closed.dialogue).toContain('closed')
+  })
+})
+
 describe('npc level of detail', () => {
   it('uses full detail nearby, reduced in the middle distance and hides far NPCs', () => {
     expect(npcLodTier(5)).toBe('full')

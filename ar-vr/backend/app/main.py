@@ -532,6 +532,21 @@ async def world_presence(
         await websocket.close(code=1008)
         return
 
+    # Studio editing sessions are private to a creation's owner, editors and
+    # viewers; a stranger is rejected before the handshake completes.
+    if safe_scope.startswith("studio:"):
+        access_db = database.get_db_session()
+        try:
+            row = creation_studio._creation_row(access_db, safe_scope[7:])
+            allowed = creation_studio._role(access_db, row, user_id) is not None
+        except creation_studio.StudioError:
+            allowed = False
+        finally:
+            access_db.close()
+        if not allowed:
+            await websocket.close(code=1008)
+            return
+
     db = database.get_db_session()
     companion_shared = True
     my_pets: list[Dict[str, Any]] = []
@@ -630,19 +645,6 @@ async def world_presence(
                             return
                     finally:
                         db.close()
-            if safe_scope.startswith("studio:"):
-                creation_id = safe_scope[7:]
-                db = database.get_db_session()
-                try:
-                    row = creation_studio._creation_row(db, creation_id)
-                    if creation_studio._role(db, row, user_id) is None:
-                        await websocket.close(code=1008)
-                        return
-                except creation_studio.StudioError:
-                    await websocket.close(code=1008)
-                    return
-                finally:
-                    db.close()
             if kind == "ping":
                 await websocket.send_json({"type": "pong"})
                 continue

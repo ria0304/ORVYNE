@@ -42,6 +42,14 @@ describe('world session registry', () => {
       expect(destination?.category).toBeTruthy()
     }
   })
+
+  it('gives every city destination a physical interior blueprint', () => {
+    const interiors = new Set(venueDestinationIds())
+    for (const id of KNOWN_DESTINATION_IDS) {
+      expect(interiors.has(id), `missing venue blueprint for ${id}`).toBe(true)
+      expect(getVenueBlueprint(id)?.destinationId).toBe(id)
+    }
+  })
 })
 
 describe('world session snapshots', () => {

@@ -1201,7 +1201,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         const nextPrompt = `Start ${nearestActivity.current.activity.label} · press E`
         if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
       } else if (nearestNpc.current) {
-        const nextPrompt = `Talk to ${nearestNpc.current.name} · press E`
+        const nextPrompt = `Talk to ${nearestNpc.current.name} · ${nearestNpc.current.activity} · press E`
         if (promptRef.current !== nextPrompt) { promptRef.current = nextPrompt; setPrompt(nextPrompt) }
       } else {
         const nextPrompt = closest ? `${closest.label} · press E to ${closest.action}` : null

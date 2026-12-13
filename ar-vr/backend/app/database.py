@@ -1322,6 +1322,7 @@ class GameRewardGrant(Base):
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(String(64), nullable=False, index=True)
     mission_id = Column(String(120), nullable=False)
+    reward_kind = Column(String(24), nullable=False, default="")
     grant_key = Column(String(160), nullable=False)
     coins = Column(Integer, nullable=False, default=0)
     xp = Column(Integer, nullable=False, default=0)
@@ -1331,6 +1332,7 @@ class GameRewardGrant(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "grant_key", name="ux_game_reward_user_grant"),
+        UniqueConstraint("user_id", "mission_id", "reward_kind", name="ux_game_reward_user_mission_kind"),
     )
 
 

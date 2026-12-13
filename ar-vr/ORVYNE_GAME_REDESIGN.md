@@ -7,13 +7,16 @@
 
 ## Approved changes
 
-1. Reward idempotency keys are one per **user + mission + reward kind**. Keys never include stars. Replaying a mission pays nothing extra; this is tested.
-2. WYA is the only wardrobe and outfit store. TryOn fits and previews only; its garment and outfit storage endpoints are removed.
-3. Mall clothing purchase is a real flow: try on, buy, the item appears in the player's WYA wardrobe, and the player is charged exactly once. VELARIS has **no real priced catalogue** today (`/api/trends` is trend content, not shop inventory), so the jewellery boutique stays out until an authored priced catalogue exists.
-4. Only endpoints required by the first slice are built now. Later systems add their own endpoints.
-5. Slice: title → avatar → arrive home → pick a look at the mirror → walk to the neighbour → stars, coins, XP, unlock → reload.
-6. Assets: all slice assets are procedural (no third-party files). Future CC0 proposals are recorded in §8.0 with licences.
-7. Side bar is exactly **Missions, Map, Wardrobe, Shop, Phone, Settings**. Everything else lives inside Phone. Fitting rooms and the jewellery boutique are places the player walks to.
+1. Work only on local files. Do not send or publish anything online.
+2. The frontend is rewritten in place under `ar-vr/frontend/`. Before deletion, the folder (without `node_modules`) is copied outside the project; the backup path is reported to the user.
+3. Reward idempotency keys are one per **user + mission + reward kind**. Keys never include stars. Replaying a mission pays nothing extra; this is tested.
+4. WYA is the only wardrobe and outfit store. TryOn fits and previews only; its garment and outfit storage endpoints are removed.
+5. Mall clothing purchase is a real flow: try on, buy, the item appears in the player's WYA wardrobe, and the player is charged exactly once. It is backend-only in the slice; no shop UI is added yet.
+6. VELARIS has **no real priced catalogue** today (`/api/trends` is trend content, not shop inventory), so the jewellery boutique stays out until an authored priced catalogue exists.
+7. Only endpoints required by the first slice (plus the explicitly requested mall clothing purchase) are built now. Later systems add their own endpoints.
+8. Slice: title → avatar → arrive home → pick a look at the mirror → walk to the neighbour → stars, coins, XP, unlock → reload.
+9. Assets: all slice assets are procedural (no third-party files). Future CC0 proposals are recorded in §8.0 with licences.
+10. Side bar on desktop keeps the full game menu: **Missions, Map, Wardrobe, Fitting Room, Jewellery, Home Build, Shop & Inventory, Friends, Stories, Memories, Studio, Luna, Settings**. On phones show five main items — **Missions, Map, Wardrobe, Shop, Phone** — and put the rest under **More**. Fitting rooms and the jewellery boutique are places the player walks to; their side-bar entries open a route/waypoint, not a service page.
 
 ---
 
@@ -378,7 +381,7 @@ All client calls go through the gateway. The game never iframes, embeds or links
 
 ### 6.3 Authority rules
 
-- **XP and coins:** granted by the gateway only. Every reward carries a deterministic idempotency key such as `mission:lane-welcome:stars:3:coins`. Replays return the original result, never double-credit.
+- **XP and coins:** granted by the gateway only. Every reward has one key per **user + mission + reward kind**, never including stars: `game:lane-welcome:coins`, `game:lane-welcome:xp`, `game:lane-welcome:unlock`. Replays return the original result, never double-credit.
 - **Mission completion:** the gateway validates the objective and stores stars/rating. If WYA scoring is down, the gateway may use a documented deterministic judge and returns `source: "local-deterministic"`; it never claims a WYA score it did not receive.
 - **Inventory / ownership:** server-owned records. Adding/removing/wearing reconciles on load and after each mutation.
 - **World position:** local-first for latency; server snapshots at destination transitions, room changes and periodic checkpoints.
@@ -396,38 +399,40 @@ All client calls go through the gateway. The game never iframes, embeds or links
 
 ## 7. UI wireframes
 
-### 7.1 Side bar (collapsed by default, expands on hover or `Tab`/`L`)
+### 7.1 Side bar (desktop full, phone five + More)
 
 ```
-COLLAPSED (56px)                         EXPANDED (≈280px)
-┌────┐                                   ┌──────────────────────────────┐
-│ ◉  │  avatar                            │ ◉  Mira            Lv 4      │
-│ L4 │  level                             │    Tastemaker                │
-│ ▓  │  XP bar                            │ ▓▓▓▓▓▓▓░░░  1,240 / 1,800 XP │
-│ ⛁  │  coins                             │ ⛁ 1,850 ORV                  │
-├────┤                                   ├──────────────────────────────┤
-│ ▣  │  Missions (2)                      │ ▣ Missions               (2) │
-│ ◈  │  Map                               │ ◈ Map                        │
-│ ⌂  │  Wardrobe          jade            │ ⌂ Wardrobe          jade      │
-│ ✦  │  Fitting Room      amber           │ ✦ Fitting Room      amber     │
-│ ◇  │  Jewellery         amethyst        │ ◇ Jewellery         amethyst  │
-│ ▤  │  Home Build                        │ ▤ Home Build                 │
-│ ▦  │  Shop & Inventory                  │ ▦ Shop & Inventory           │
-│ ♡  │  Friends           rose            │ ♡ Friends              (1)  │
-│ ✦  │  Stories                          │ ✦ Stories — Book of Fate      │
-│ ▧  │  Memories                         │ ▧ Memories                   │
-│ ⌘  │  Studio                           │ ⌘ Studio                     │
-│ ❋  │  Luna                             │ ❋ Luna                       │
-│ ⚙  │  Settings                         │ ⚙ Settings                   │
-└────┘                                   └──────────────────────────────┘
+DESKTOP (collapsed 56px / expanded ≈280px)        PHONE bottom bar
+┌────┐  ┌──────────────────────────────┐          ┌──────────────────────────────────┐
+│ ◉  │  │ ◉  Mira            Lv 4      │          │ ▣    ◈    ⌂    ▦    ▤    ⋯       │
+│ L4 │  │    Tastemaker                │          │ Missions Map Wardrobe Shop Phone More│
+│ ▓  │  │ ▓▓▓▓▓▓▓░░░  1,240 / 1,800 XP │          └──────────────────────────────────┘
+│ ⛁  │  │ ⛁ 1,850 ORV                  │          More contains Fitting Room, Jewellery,
+├────┤  ├──────────────────────────────┤          Home Build, Friends, Stories, Memories,
+│ ▣  │  │ ▣ Missions                   │          Studio, Luna, Settings.
+│ ◈  │  │ ◈ Map                        │
+│ ⌂  │  │ ⌂ Wardrobe                   │
+│ ✦  │  │ ✦ Fitting Room               │
+│ ◇  │  │ ◇ Jewellery                  │
+│ ▤  │  │ ▤ Home Build                 │
+│ ▦  │  │ ▦ Shop & Inventory           │
+│ ♡  │  │ ♡ Friends                    │
+│ ✦  │  │ ✦ Stories                    │
+│ ▧  │  │ ▧ Memories                   │
+│ ⌘  │  │ ⌘ Studio                     │
+│ ❋  │  │ ❋ Luna                       │
+│ ⚙  │  │ ⚙ Settings                   │
+└────┘  └──────────────────────────────┘
 ```
 
+- Desktop keeps the full menu. The sidebar is collapsed to icons by default and expands on hover or `Tab`/`L`.
+- Phone shows the five main items (Missions, Map, Wardrobe, Shop, Phone) plus **More** for the rest. The bar is a bottom bar.
 - Drawer opens to the right of the bar, max about one third of the screen, over the world. The world keeps rendering and the player keeps their position.
 - Fitting, building and editing can enter a full-screen mode, but the 3D scene stays central; `Esc` / `Back` returns with position preserved.
+- Fitting Room and Jewellery entries set a waypoint to the physical shop/fitting-room door; they do not open a hidden service page.
 - Physical locations offer **Set waypoint**. Opening a section never teleports the player; missions require actually going there.
 - Badges: new missions, messages, unlocks. Each app uses its accent colour.
-- Input: mouse, keyboard, touch, gamepad. On narrow screens the bar becomes a bottom bar with the same items.
-- Selected item stays highlighted; no service-specific chrome.
+- Input: mouse, keyboard, touch, gamepad. Selected item stays highlighted; no service-specific chrome.
 
 ### 7.2 HUD
 
@@ -473,6 +478,22 @@ Night → drive home → save day photo to album → resume next day
 ---
 
 ## 8. Migration work order
+
+### 8.0 Assets and licences (before the slice)
+
+The slice uses **only procedural geometry and the existing ORVYNE code**, so there are no third-party asset files to ship, download or attribute. This keeps the first slice fully offline and unencumbered.
+
+| Slice need | Choice | Licence | Notes |
+|---|---|---|---|
+| Avatar body | existing `lib/avatar.ts` parametric rig | project code | no external mesh |
+| Avatar clothing | generated mesh pieces from outfit categories | project code | approximation, labelled |
+| House, street, shopfront | Three.js primitives generated at runtime | project code | no texture files |
+| Luna follower | generated sphere/ring/eye geometry | project code | no external mesh |
+| UI icons | text glyphs / CSS shapes | project code | no icon pack |
+| Fonts | existing Fraunces + Inter fallbacks | SIL OFL (existing dependency) | not CC0, already in the project |
+| Audio | WebAudio-generated cues only, or silent | project code | no sampled audio |
+
+If the slice later needs richer assets, proposed CC0 sources are: **Quaternius** modular characters and nature packs (CC0), **Kenney** furniture/UI/audio kits (CC0), **Poly Haven** HDRIs and textures (CC0), and **ambientCG** materials (CC0). No asset will be downloaded or added without checking the specific pack licence file and recording it here.
 
 ### Step 0 — baseline protection (before any deletion)
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyJourney } from './journey'
-import { BOOK_CHAPTER_ORDER, distinctSessionVenueIds, evaluateBook, loadVisitedVenues, saveVisitedVenues, type BookSignals } from './bookOfFate'
+import { BOOK_CHAPTER_ORDER, distinctSessionVenueIds, evaluateBook, loadBookPage, loadVisitedVenues, saveBookPage, saveVisitedVenues, type BookSignals } from './bookOfFate'
 
 const fresh: BookSignals = {
   journey: emptyJourney(),
@@ -115,6 +115,33 @@ describe('evaluateBook', () => {
     expect(loadVisitedVenues('user-a', storage)).toEqual(['orvyne-museum'])
     expect(loadVisitedVenues('user-b', storage)).toEqual([])
     expect(loadVisitedVenues('', storage)).toEqual([])
+  })
+
+  it('reports stories lived to their end in the epilogue', () => {
+    const book = evaluateBook({ ...fresh, storiesLived: 2, storiesTotal: 4 })
+    const epilogue = book.chapters.find(chapter => chapter.id === 'epilogue')!
+    expect(epilogue.progress).toBe('You have lived 2 of 4 stories to their end.')
+    expect(epilogue.depth).toBeCloseTo(0.5)
+    // No catalogue known: still reports the lived count honestly.
+    const unnamed = evaluateBook({ ...fresh, storiesLived: 1 })
+    expect(unnamed.chapters.find(chapter => chapter.id === 'epilogue')?.progress)
+      .toBe('You have lived 1 story to their end.')
+    // Stories alone never complete the epilogue — the journey still gates it.
+    expect(book.chapters.find(chapter => chapter.id === 'epilogue')?.complete).toBe(false)
+  })
+
+  it('persists the last-read page per user and rejects unknown chapters', () => {
+    const data = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value) },
+    }
+    expect(loadBookPage('user-a', storage)).toBeNull()
+    saveBookPage('user-a', 'wider-world', storage)
+    expect(loadBookPage('user-a', storage)).toBe('wider-world')
+    expect(loadBookPage('user-b', storage)).toBeNull()
+    data.set('orvyne.book-page.v1.user-a', 'not-a-chapter')
+    expect(loadBookPage('user-a', storage)).toBeNull()
   })
 
   it('every chapter carries narration and an honest hint', () => {

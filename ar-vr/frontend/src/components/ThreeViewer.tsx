@@ -7,7 +7,7 @@ import { createEnvironment, hourOf, type LunaExpression, type Season, type Weath
 import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DOCK_POSITION, venueIsInside } from '../lib/district'
 import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
-import { buildCityNetwork, createCityNetworkScene, findCityDestinationAt, nextCityWaypoint, CITY_ENTRANCE_RADIUS, type CityRouteGuide } from '../lib/cityNetwork'
+import { buildCityNetwork, createCityNetworkScene, findCityDestinationAt, nextCityWaypoint, CITY_ENTRANCE_RADIUS, CITY_PREFETCH_RADIUS, type CityRouteGuide } from '../lib/cityNetwork'
 import { cruiserAutopilotInput } from '../lib/cruiserAutopilot'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
@@ -138,6 +138,8 @@ export interface ThreeViewerProps {
   onVenuePresence?: (venueId: string | null) => void
   /** Fires once when the player walks up to a catalogue destination's street entrance. */
   onCityDestinationArrive?: (destinationId: string) => void
+  /** Fires when the player comes within prefetch range of an entrance (or leaves it), so its layout can stream in early. */
+  onCityDestinationNear?: (destinationId: string | null) => void
   /** When set, the world draws a street-route guide toward this destination's entrance. */
   cityGuideDestinationId?: string | null
   /** Receives the live route guidance (next waypoint and remaining street distance). */
@@ -375,6 +377,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
     let lastPlayerYaw: number | null = null
     let lastVenuePresence: string | null = null
     let lastCityDestination: string | null = null
+    let lastNearCityDestination: string | null = null
     let lastCityGuide: CityRouteGuide | null = null
     let lastCityGuideKey = 'none'
     let lastCityGuideAt = -1
@@ -494,6 +497,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
       const entries: StreamEntry[] = []
       for (const child of furnitureGroup.current?.children ?? []) entries.push(registerStream(child, 1.6, [10, 18, 30], 40, 2))
       for (const entry of remoteAvatars.values()) entries.push(registerStream(entry.avatar.mesh, 0.9, [16, 40, 70], 90, 3))
+      for (const npc of npcLayerRef.current?.meshes() ?? []) entries.push(registerStream(npc.mesh, 0.9, [16, 40, 70], 90, 2))
       for (const [id, entry] of streamEntries) {
         if (!entry.object.parent) streamEntries.delete(id)
       }
@@ -1410,6 +1414,13 @@ export function ThreeViewer(props: ThreeViewerProps) {
         if (arrivedId !== lastCityDestination) {
           lastCityDestination = arrivedId
           if (arrivedId) live.current.onCityDestinationArrive?.(arrivedId)
+        }
+        const nearId = p.onCityDestinationNear
+          ? findCityDestinationAt({ x: player.position.x, z: player.position.z }, CITY_PREFETCH_RADIUS, cityNetworkPlan)?.destinationId ?? null
+          : null
+        if (nearId !== lastNearCityDestination) {
+          lastNearCityDestination = nearId
+          live.current.onCityDestinationNear?.(nearId)
         }
       }
       if (p.mode === 'walk' && !renderer.xr.isPresenting) {

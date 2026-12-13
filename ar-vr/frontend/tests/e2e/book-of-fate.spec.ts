@@ -34,6 +34,17 @@ test('Book of Fate opens and reports earned progress', async ({ page, request })
   await expect(dialog.getByRole('heading', { name: 'Contents' })).toBeVisible()
   await expect(dialog.getByText(/pages written/)).toBeVisible()
   await expect(dialog.getByText(/being lived/i).first()).toBeVisible()
+  // Arrow keys turn pages, and the reading place is remembered per user.
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  const savedPage = await page.evaluate(() => {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i)
+      if (key?.startsWith('orvyne.book-page.v1.')) return localStorage.getItem(key)
+    }
+    return null
+  })
+  expect(savedPage).toBeTruthy()
   await dialog.getByRole('button', { name: 'Close the book' }).evaluate((el: HTMLElement) => el.click())
   await expect(dialog).toBeHidden({ timeout: 10000 })
 })

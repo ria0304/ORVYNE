@@ -83,9 +83,10 @@ import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorks
 import { createStreetVisits } from '../world/streetVisits'
 import { createStudioVisits } from '../world/studioVisits'
 import { captureCitySnapshot, resumeDestination, resumeVenuePosition, worldSession } from '../world/worldSession'
-import { WorldDestinationLayer } from '../components/WorldDestinationLayer'
+import { WorldDestinationLayer, prefetchDestinationLayout } from '../components/WorldDestinationLayer'
 import { BookOfFate } from '../components/BookOfFate'
-import { distinctSessionVenueIds, evaluateBook, loadVisitedVenues, saveVisitedVenues, type BookChapterId, type BookSignals } from '../lib/bookOfFate'
+import { distinctSessionVenueIds, evaluateBook, loadBookPage, loadVisitedVenues, saveBookPage, saveVisitedVenues, type BookChapterId, type BookSignals } from '../lib/bookOfFate'
+import { listStories } from '../lib/studio'
 import { createMallVisits } from '../world/mallVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
@@ -944,6 +945,24 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // The Book of Fate: your life story, written by what you actually do.
   const [bookOpen, setBookOpen] = useState(false)
+  const [bookLastRead, setBookLastRead] = useState<BookChapterId | null>(() => loadBookPage(journeyUserId))
+  useEffect(() => { setBookLastRead(loadBookPage(journeyUserId)) }, [journeyUserId])
+  const [storiesSummary, setStoriesSummary] = useState<{ lived: number; total: number }>({ lived: 0, total: 0 })
+  useEffect(() => {
+    if (!journeyUserId) return
+    let active = true
+    listStories()
+      .then(result => {
+        if (!active) return
+        const stories = result.stories ?? []
+        setStoriesSummary({
+          lived: stories.filter(story => story.status === 'completed').length,
+          total: stories.length,
+        })
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [journeyUserId])
   const [visitedVenueIds, setVisitedVenueIds] = useState<string[]>(() => loadVisitedVenues(journeyUserId))
   useEffect(() => { setVisitedVenueIds(loadVisitedVenues(journeyUserId)) }, [journeyUserId])
   // The gateway's destination-session ledger is the durable record of doors
@@ -1333,6 +1352,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [cityNetworkPlan] = useState(() => buildCityNetwork())
   // Street heading at the doorway, carried into the interior spawn.
   const [venueEntryYaw, setVenueEntryYaw] = useState<number | null>(null)
+  const [venueEntryPitch, setVenueEntryPitch] = useState<number | null>(null)
   // Whole-world presence: the public city scope is shared by everyone in the
   // neighbourhood, so avatars move together across streets, venues and the mall.
   // Visiting another user's home switches to that host's private home scope.
@@ -1912,6 +1932,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     })
     worldSession.enterDestination(destination.id)
     setVenueEntryYaw(playerRef.current.yaw)
+    setVenueEntryPitch(playerRef.current.pitch)
     rememberVenue(destination.id)
     setActiveCityDestination(destination.id)
     void studioVisits.enter(destination.id).catch(() => undefined)
@@ -1926,6 +1947,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     const player = playerRef.current
     player.position.set(restored.position[0], restored.position[1], restored.position[2])
     player.yaw = restored.yaw
+    player.pitch = restored.pitch ?? player.pitch
     player.velocityY = 0
     // The city stays mounted behind the interior; restore the cruiser and
     // whether we were driving it so walking and driving resume identically.
@@ -3729,6 +3751,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     keepsake: memories.length > 0 || (savedLooks?.length ?? 0) > 0,
     keepsakes: memories.length + (savedLooks?.length ?? 0),
     pets: pets.length,
+    storiesLived: storiesSummary.lived,
+    storiesTotal: storiesSummary.total,
     wears: Object.values(wearLog).reduce((sum, record) => sum + record.count, 0),
     npcConversations: npcList.reduce((sum, npc) => sum + (npc.interaction_count ?? 0), 0),
   }
@@ -3901,7 +3925,14 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
         >
           📖 Book of Fate
         </button>
-        <BookOfFate open={bookOpen} onClose={() => setBookOpen(false)} signals={bookSignals} onAction={handleBookAction} />
+        <BookOfFate
+          open={bookOpen}
+          onClose={() => setBookOpen(false)}
+          signals={bookSignals}
+          onAction={handleBookAction}
+          lastReadChapterId={bookLastRead}
+          onChapterChange={chapterId => { setBookLastRead(chapterId); saveBookPage(journeyUserId, chapterId) }}
+        />
         {loading && !model ? (
           <p style={{ color: 'var(--ory-dim)' }}>Loading…</p>
         ) : (
@@ -3929,6 +3960,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onMallPresence={handleMallPresence}
             onVenuePresence={setStreetVenuePresence}
             onCityDestinationArrive={enterCityDestination}
+            onCityDestinationNear={id => { if (id) void prefetchDestinationLayout(id) }}
             cityGuideDestinationId={cityGuideId || null}
             onCityGuide={guide => setCityGuideStatus(guide
               ? `${Math.max(0, Math.round(guide.remaining))} m · ${DESTINATIONS.find(destination => destination.id === guide.destinationId)?.name ?? 'Destination'}`
@@ -4739,6 +4771,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           renderer={worldRenderer}
           scene={worldScene}
           entryYaw={venueEntryYaw}
+          entryPitch={venueEntryPitch}
           timeOfDay={worldHour}
           weather={weather}
           lunaFollowing={lunaState.isFollowing}
@@ -4746,7 +4779,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           cellOrigin={cityNetworkPlan.entrances.find(entry => entry.destinationId === activeCityDestination)?.position ?? null}
           initialPosition={(() => {
             const spot = resumeVenuePosition(worldSession.state, activeCityDestination)
-            return spot ? { x: spot.position[0], z: spot.position[2], yaw: spot.yaw } : null
+            return spot ? { x: spot.position[0], z: spot.position[2], yaw: spot.yaw, pitch: spot.pitch } : null
           })()}
           onPlayerPosition={position => {
             // Ignore a late report from the previous venue after travelling.
@@ -4755,6 +4788,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               destinationId: activeCityDestination,
               position: [position.x, 0, position.z],
               yaw: position.yaw,
+              pitch: position.pitch,
             })
           }}
           onExit={leaveCityDestination}

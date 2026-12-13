@@ -121,7 +121,7 @@ export function BookOfFate({ open, onClose, signals, onAction, lastReadChapterId
                   type="button"
                   style={chapterButtonStyle(chapter.id === selected.id, chapter.status)}
                   aria-current={chapter.id === selected.id ? 'page' : undefined}
-                  onClick={() => setSelectedId(chapter.id)}
+                  onClick={() => goTo(chapter.id)}
                 >
                   <span aria-hidden="true">{statusMark[chapter.status]}</span>
                   <span>
@@ -170,7 +170,7 @@ export function BookOfFate({ open, onClose, signals, onAction, lastReadChapterId
                 type="button"
                 style={{ ...pageButtonStyle, opacity: selectedIndex === 0 ? 0.4 : 1 }}
                 disabled={selectedIndex === 0}
-                onClick={() => setSelectedId(book.chapters[selectedIndex - 1].id)}
+                onClick={() => goTo(book.chapters[selectedIndex - 1].id)}
               >
                 ← Prev page
               </button>
@@ -179,7 +179,7 @@ export function BookOfFate({ open, onClose, signals, onAction, lastReadChapterId
                 type="button"
                 style={{ ...pageButtonStyle, opacity: selectedIndex === book.chapters.length - 1 ? 0.4 : 1 }}
                 disabled={selectedIndex === book.chapters.length - 1}
-                onClick={() => setSelectedId(book.chapters[selectedIndex + 1].id)}
+                onClick={() => goTo(book.chapters[selectedIndex + 1].id)}
               >
                 Next page →
               </button>

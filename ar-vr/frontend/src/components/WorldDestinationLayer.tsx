@@ -40,9 +40,9 @@ export interface WorldDestinationLayerProps {
   /** Street entrance (world x/z) anchoring the venue cell in the city scene. */
   cellOrigin?: { x: number; z: number } | null
   /** Venue-local spot to resume at (from the shared world session). */
-  initialPosition?: { x: number; z: number; yaw: number } | null
+  initialPosition?: { x: number; z: number; yaw: number; pitch?: number } | null
   /** Venue-local position reports for reload resumption. */
-  onPlayerPosition?(position: { x: number; z: number; yaw: number }): void
+  onPlayerPosition?(position: { x: number; z: number; yaw: number; pitch?: number }): void
 }
 
 interface LoadedLayout {

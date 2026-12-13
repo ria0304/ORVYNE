@@ -27,7 +27,7 @@ function clock() {
 }
 
 function player() {
-  return { position: { x: 3, y: 0, z: -4 }, yaw: 1.25 }
+  return { position: { x: 3, y: 0, z: -4 }, yaw: 1.25, pitch: -0.3 }
 }
 
 function cruiser() {
@@ -60,9 +60,23 @@ describe('world session snapshots', () => {
     const snapshot = captureCitySnapshot(player(), vehicle, true)
     expect(snapshot.position).toEqual([3, 0, -4])
     expect(snapshot.yaw).toBe(1.25)
+    expect(snapshot.pitch).toBe(-0.3)
     expect(snapshot.vehicle).toMatchObject({ vehicleId: 'personal-cruiser', riding: true, speed: 4 })
     vehicle.position[0] = 99
     expect(snapshot.vehicle?.position[0]).toBe(5)
+  })
+
+  it('clamps captured pitch and keeps pitch-less legacy snapshots valid', () => {
+    expect(captureCitySnapshot({ ...player(), pitch: 99 }, null, false).pitch).toBeCloseTo(Math.PI / 2 - 0.05)
+    const storage = memoryStorage({
+      'orvyne:world-session': JSON.stringify({
+        version: 1, mode: 'city', destination: null,
+        city: { position: [0, 0, 0], yaw: 0, vehicle: null },
+        home: null, avatar: null, companion: null, venue: null, updatedAt: 1,
+      }),
+    })
+    const legacy = new WorldSessionStore({ now: clock(), storage })
+    expect(legacy.state.city?.pitch).toBeUndefined()
   })
 
   it('captures a player on foot without a vehicle', () => {

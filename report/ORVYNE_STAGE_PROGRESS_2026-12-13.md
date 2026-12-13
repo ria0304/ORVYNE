@@ -89,7 +89,14 @@
 - `PresenceHub.join` resumes a returning player's position, room, avatar and companion when they reconnect to the same scope, and sends the `reconnect` message the client already handles. A different scope never inherits another place's state.
 - Tests: a two-hub scenario that disconnects, reconnects and asserts the resumed payload, the grace expiry and the scope guard.
 
-### 14. Live avatar motion into the cloth solver (P1 #4)
+### 14. Multi-instance collaboration and real downstream end-to-end runs (P1 #3, Stage 4)
+
+- **Multi-host, locally**: a second multiprocess test starts two real gateway processes on separate ports sharing one database. A live Studio transform sent from the editor's process reaches the owner's socket on the other process, and a stranger's studio handshake is refused. This is the multi-host scenario run as multi-instance, since the project is only hosted locally.
+- **TryOn contract**: the local TryOn backend exposed no `POST /api/tryon` or `GET /api/tryon/status` even though the gateway calls them. A new `routers/tryon.py` adapts them onto the existing `FittingService`, saves the preview under the served static directory and reports honestly that the result is a parametric fitting warp, not photoreal. TryOn's own suite still passes (126 passed).
+- **Everything brought up locally**: WYA (9002), TryOn (9003), VELARIS (9004) and BATISSE (9001) were started and the gateway's live smoke suite ran for real: **7 passed, 1 skipped** (only the VELARIS LLM design generation, which needs `OPENROUTER_API_KEY`).
+- Verified through the gateway with real services: TryOn preview generation (returns a served image URL), VELARIS 3D mesh (watertight GLB data URI, 1748 vertices), WYA login and wardrobe merge.
+
+### 15. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -134,7 +141,9 @@
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **591 passed, 9 skipped** |
+| Gateway pytest | **592 passed, 9 skipped** |
+| Live downstream smoke (WYA/TryOn/VELARIS/BATISSE running locally) | **7 passed, 1 skipped** |
+| TryOn backend suite | **126 passed** |
 | Frontend Vitest | **634 passed in 84 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |

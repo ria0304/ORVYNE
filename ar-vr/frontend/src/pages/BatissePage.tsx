@@ -991,9 +991,38 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           const next = { position: [Number(vs.position[0]), 0, Number(vs.position[2])] as [number, number, number], yaw: Number(vs.yaw) || 0, speed: Number(vs.speed) || 0 }
           setSavedCruiserState(next)
           cruiserStateRef.current = { vehicle_id: vs.vehicle_id || 'personal-cruiser', ...next, speed: 0, parked: vs.parked !== false }
+        } else {
+          // No server vehicle yet: restore the cruiser from the world session
+          // so a reload on this device still finds it where it was parked.
+          const sessionVehicle = worldSession.state.city?.vehicle
+          if (sessionVehicle) {
+            const next = {
+              position: [sessionVehicle.position[0], 0, sessionVehicle.position[2]] as [number, number, number],
+              yaw: sessionVehicle.yaw,
+              speed: 0,
+            }
+            setSavedCruiserState(next)
+            cruiserStateRef.current = {
+              vehicle_id: sessionVehicle.vehicleId,
+              ...next,
+              parked: sessionVehicle.parked,
+            }
+          }
         }
       })
-      .catch(() => setVisitedRooms([]))
+      .catch(() => {
+        setVisitedRooms([])
+        const sessionVehicle = worldSession.state.city?.vehicle
+        if (sessionVehicle) {
+          const next = {
+            position: [sessionVehicle.position[0], 0, sessionVehicle.position[2]] as [number, number, number],
+            yaw: sessionVehicle.yaw,
+            speed: 0,
+          }
+          setSavedCruiserState(next)
+          cruiserStateRef.current = { vehicle_id: sessionVehicle.vehicleId, ...next, parked: sessionVehicle.parked }
+        }
+      })
       .finally(() => setWorldStateLoaded(true))
   }, [])
   const [harmony, setHarmony] = useState<WorldHarmonyState | null>(null)
@@ -2268,10 +2297,33 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     savePosition()
   }, [savePosition, setActiveRoom, toast])
 
+  // The backend is the source of truth, but the world session is the offline
+  // fallback: with no saved server position (new device, gateway down) the
+  // player still comes back where the last session left them, not at spawn.
+  const applySessionPositionFallback = useCallback((): boolean => {
+    if (visitingHostIdRef.current) return false
+    let city = worldSession.state.city
+    if (!city) {
+      worldSession.restore()
+      city = worldSession.state.city
+    }
+    if (!city) return false
+    const p = playerRef.current
+    p.position.set(city.position[0], city.position[1], city.position[2])
+    p.yaw = city.yaw
+    p.velocityY = 0
+    const derived = roomAtPolygon(roomsRef.current, p.position.x, p.position.z)
+    setActiveRoom(derived?.room_id ?? null)
+    return true
+  }, [setActiveRoom])
+
   const restorePosition = useCallback(async () => {
     try {
       const st = await api('/api/navigation/state')
-      if (!st?.saved) return
+      if (!st?.saved) {
+        applySessionPositionFallback()
+        return
+      }
       const p = playerRef.current
       p.position.set(st.position.x, st.position.y, st.position.z)
       p.yaw = 2 * Math.atan2(st.rotation.y, st.rotation.w)
@@ -2282,9 +2334,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       lastSaved.current = stateKey(persistedRoomId)
       if (derivedRoomId !== persistedRoomId) savePosition()
     } catch {
-      /* no saved position: stay at the spawn point */
+      applySessionPositionFallback()
     }
-  }, [savePosition, setActiveRoom, stateKey])
+  }, [applySessionPositionFallback, savePosition, setActiveRoom, stateKey])
 
   const loadHome = useCallback(async () => {
     const token = ++loadToken.current

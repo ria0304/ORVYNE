@@ -48,6 +48,8 @@ export interface AvatarMotion {
   onGround?: boolean
   /** Heading change in radians/second; positive turns one way, negative the other. */
   turnRate?: number
+  /** Facial expression; happy widens the smile (worn/fitted previews, wins). */
+  expression?: 'neutral' | 'happy'
 }
 
 /** Which body is drawn and whether its skeleton passed verification. */
@@ -334,12 +336,15 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     })
   }
 
-  // Live eye meshes for blinking; refreshed whenever the face is rebuilt.
+  // Live eye/mouth meshes for blinking and expression; refreshed on rebuild.
   let eyeMeshes: THREE.Mesh[] = []
+  let mouthMesh: THREE.Mesh | null = null
+  let smile = 0
 
   const buildFace = () => {
     disposeContents(faceGroup)
     eyeMeshes = []
+    mouthMesh = null
     const eyeGeometry = new THREE.SphereGeometry(0.024, 8, 8)
     for (const side of [-1, 1]) {
       const eye = mesh(eyeGeometry.clone(), eyeMat.clone(), side * 0.058, 1.505, 0.148)
@@ -350,6 +355,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const nose = mesh(new THREE.ConeGeometry(0.026, 0.06, 6), skin.clone(), 0, 1.468, 0.172)
     nose.rotation.x = Math.PI / 2
     faceGroup.add(nose)
+    const mouth = mesh(new THREE.BoxGeometry(0.05, 0.012, 0.012), eyeMat.clone(), 0, 1.42, 0.158)
+    mouth.name = 'avatar-mouth'
+    faceGroup.add(mouth)
+    mouthMesh = mouth
   }
 
   const buildHair = () => {

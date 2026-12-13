@@ -115,9 +115,18 @@ test('sound: real interaction schedules synth chime oscillators', async ({ page 
       const original = Ctor.prototype.createOscillator
       Ctor.prototype.createOscillator = function (...args: unknown[]) {
         const osc = (original as (...a: unknown[]) => OscillatorNode).apply(this, args)
+        // Capture the *scheduled* frequency: playChime calls
+        // setValueAtTime(freq, t) before start(t), and .value stays at the
+        // 440 default for future-scheduled events.
+        let scheduledFreq = osc.frequency.value
+        const setValueAtTime = osc.frequency.setValueAtTime.bind(osc.frequency)
+        osc.frequency.setValueAtTime = (value: number, startTime: number) => {
+          scheduledFreq = value
+          return setValueAtTime(value, startTime)
+        }
         const start = osc.start.bind(osc)
         osc.start = (...a: unknown[]) => {
-          win.__oryOsc.push({ type: osc.type, freq: osc.frequency.value })
+          win.__oryOsc.push({ type: osc.type, freq: scheduledFreq })
           return (start as (...x: unknown[]) => void)(...a)
         }
         return osc

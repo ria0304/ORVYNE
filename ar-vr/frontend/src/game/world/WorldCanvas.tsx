@@ -7,12 +7,12 @@ import { createEnvironment } from '../../lib/environment'
 import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../../lib/input'
 import type { AvatarProps } from '../avatar/types'
 import type { Look } from '../state/types'
-import { buildLuna, buildWorld } from './scene'
+import { buildLuna, buildWorld, type SeatSpot } from './scene'
 import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt } from './npcSchedule'
 
-export type NearTarget = 'mirror' | 'studio' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | null
 
 export interface NpcNear {
   id: string
@@ -38,6 +38,12 @@ interface Props {
   onClock?: (info: LaneTimeInfo) => void
   onNpcNear?: (near: NpcNear | null) => void
   onTalkNpc?: () => void
+  /** Label for the seat prompt ("Sit · Sofa" / "Stand up"), or null. */
+  onSeatPrompt?: (label: string | null) => void
+  /** Player walked head-on into something solid. */
+  onBump?: () => void
+  /** Increment to toggle sitting on the nearest seat (HUD pill / touch E). */
+  seatToggle?: number
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -50,7 +56,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
@@ -60,6 +66,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onClockRef = useRef(onClock)
   const onNpcNearRef = useRef(onNpcNear)
   const onTalkNpcRef = useRef(onTalkNpc)
+  const onSeatPromptRef = useRef(onSeatPrompt)
+  const onBumpRef = useRef(onBump)
+  const seatActionRef = useRef<(() => void) | null>(null)
+  const seatToggleSeenRef = useRef(seatToggle)
   const interactionRef = useRef<NearTarget>(null)
   const npcNearRef = useRef<string | null>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
@@ -72,6 +82,14 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onClockRef.current = onClock
   onNpcNearRef.current = onNpcNear
   onTalkNpcRef.current = onTalkNpc
+  onSeatPromptRef.current = onSeatPrompt
+  onBumpRef.current = onBump
+
+  useEffect(() => {
+    if (seatToggleSeenRef.current === seatToggle) return
+    seatToggleSeenRef.current = seatToggle
+    seatActionRef.current?.()
+  }, [seatToggle])
 
   useEffect(() => {
     const host = hostRef.current
@@ -105,6 +123,41 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
     const input = emptyInput()
     inputRef.current = input
+    // Sitting: E (via the HUD toggle signal) sits on the nearest seat;
+    // any movement input stands back up.
+    let sittingSeat: SeatSpot | null = null
+    let seatNear: SeatSpot | null = null
+    let lastSeatPrompt: string | null = null
+    const sitDown = (seat: SeatSpot) => {
+      sittingSeat = seat
+      player.position.set(seat.x, 0, seat.z)
+      player.yaw = seat.yaw
+      player.pitch = 0
+    }
+    const standUp = () => {
+      if (!sittingSeat) return
+      const seat = sittingSeat
+      sittingSeat = null
+      player.position.x = seat.x - Math.sin(seat.yaw) * 0.65
+      player.position.z = seat.z - Math.cos(seat.yaw) * 0.65
+      player.yaw = seat.yaw
+    }
+    seatActionRef.current = () => {
+      if (sittingSeat) standUp()
+      else if (seatNear) sitDown(seatNear)
+    }
+    const nearestSeat = (): SeatSpot | null => {
+      let best: SeatSpot | null = null
+      let bestDist = 2.3
+      for (const seat of layout.seats) {
+        const d = Math.hypot(player.position.x - seat.x, player.position.z - seat.z)
+        if (d < bestDist) { best = seat; bestDist = d }
+      }
+      return best
+    }
+    // Bump feedback: sustained input with almost no displacement = solid.
+    let bumpTime = 0
+    let lastBumpAt = -10
     const pressed = new Set<string>()
     let dragging = false
     let dragMoved = false
@@ -230,16 +283,34 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       input.right = pressed.has('d') || pressed.has('arrowright') || touchHeld.has('right') || (padMove !== null && padMove.x > 0.25)
       input.sprint = pressed.has('shift') || touchHeld.has('sprint') || (pad.connected && pad.triggers.right > 0.2)
       input.jump = pressed.has(' ')
-      if (!pausedRef.current) {
+      const wantsMove = input.forward || input.backward || input.left || input.right
+      if (sittingSeat && wantsMove && !pausedRef.current) standUp()
+      if (!pausedRef.current && !sittingSeat) {
+        const beforeX = player.position.x
+        const beforeZ = player.position.z
         stepPlayer(player, input, dt, { canJump: false, canSprint: true, canCrouch: false }, layout.colliders)
+        if (wantsMove) {
+          const moved = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ)
+          const expected = (input.sprint ? 7 : 4) * dt
+          if (moved < expected * 0.3) bumpTime += dt
+          else bumpTime = Math.max(0, bumpTime - dt * 2)
+          if (bumpTime > 0.22 && elapsed - lastBumpAt > 3.5) {
+            lastBumpAt = elapsed
+            bumpTime = 0
+            onBumpRef.current?.()
+          }
+        } else {
+          bumpTime = 0
+        }
       }
-      const moving = input.forward || input.backward || input.left || input.right
+      const moving = !sittingSeat && wantsMove
       avatarPresence.mesh.position.copy(player.position)
+      if (sittingSeat) avatarPresence.mesh.position.y = sittingSeat.surfaceY - 0.52
       // The parametric face sits at local +Z; player forward is
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
       avatarPresence.mesh.rotation.y = player.yaw + Math.PI
-      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: true })
+      avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: true, sitting: Boolean(sittingSeat) })
 
       // Living Lane: sky, weather, lit windows and neighbour schedules.
       const clock = clockState(elapsed)
@@ -268,10 +339,18 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
       const mirrorDistance = player.position.distanceTo(layout.mirror)
       const studioDistance = player.position.distanceTo(layout.studio)
-      const next: NearTarget = mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio' : null
+      seatNear = sittingSeat ? null : nearestSeat()
+      const next: NearTarget = sittingSeat
+        ? 'seat'
+        : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio' : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next
         onNearRef.current(next)
+      }
+      const seatPrompt = sittingSeat ? 'Stand up' : seatNear && next === 'seat' ? `Sit · ${seatNear.label}` : null
+      if (seatPrompt !== lastSeatPrompt) {
+        lastSeatPrompt = seatPrompt
+        onSeatPromptRef.current?.(seatPrompt)
       }
 
       const npcNear = npcLayer.nearest(player.position.x, player.position.z, 2.6)
@@ -313,6 +392,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane
       avatarRef.current = null
       inputRef.current = null
+      seatActionRef.current = null
       avatarPresence.dispose()
     }
   }, [])

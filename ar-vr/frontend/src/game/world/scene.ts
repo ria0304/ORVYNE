@@ -11,7 +11,7 @@ export interface SeatSpot {
   z: number
   /** Player yaw while seated (forward = (-sin yaw, -cos yaw)). */
   yaw: number
-  /** Seat surface height; the avatar mesh rests at surfaceY - 0.38. */
+  /** Seat surface height; the avatar mesh rests at surfaceY - 0.52. */
   surfaceY: number
 }
 

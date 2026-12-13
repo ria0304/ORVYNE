@@ -139,7 +139,7 @@ export function WardrobeWorkspace({ items, loading, error, selectedId, onSelect,
           })()}
           {showAvatar && (
             <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="wya-avatar-fit" data-fit-status={fitting.status}>
-              <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} />
+              <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} expression={fitting.status === 'worn' ? 'happy' : 'neutral'} />
               <p style={{ ...messageStyle, color: 'var(--ory-muted)', fontSize: '0.8rem' }}>
                 {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
                 {fitting.status === 'trying' && `Previewing ${fitting.candidate?.name ?? 'garment'} on your saved avatar. Not worn yet.`}

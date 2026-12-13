@@ -203,7 +203,7 @@ export function TryOnWorkspace({
 
       {canFit && (
         <div role="region" aria-label="Fit on your avatar" style={stackStyle} data-testid="tryon-avatar-fit" data-fit-status={fitting.status} data-avatar-body={avatarBodyKey(avatarProps!)}>
-          <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={280} />
+          <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={280} expression={fitting.status === 'worn' ? 'happy' : 'neutral'} />
           <p style={hintStyle}>
             {fitting.status === 'none' && 'This is your saved avatar. Select a garment to see it on you.'}
             {fitting.status === 'trying' && `Trying ${fitting.candidate?.name ?? 'garment'} on your saved avatar${fitting.displaced.length ? `, replacing ${fitting.displaced.map(d => d.name || d.slot).join(' and ')}` : ''}. Not saved yet.`}

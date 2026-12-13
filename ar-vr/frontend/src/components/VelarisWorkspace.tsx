@@ -240,7 +240,7 @@ export function VelarisWorkspace({
 
       {showFit && (
         <div role="region" aria-label="Preview on your avatar" style={stackStyle} data-testid="velaris-avatar-fit" data-fit-status={fitting.status}>
-          <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} />
+          <AvatarPreview avatarProps={avatarProps!} avatarOutfit={fittingPieces} height={260} expression={fitting.status === 'worn' ? 'happy' : 'neutral'} />
           <p style={hintStyle}>
             {fitting.status === 'none' && 'This is your saved avatar. Generate a design to see it on you.'}
             {fitting.status === 'trying' && `Previewing ${fitting.candidate?.name ?? 'this design'} on your saved avatar${fitting.displaced.length ? `, replacing ${fitting.displaced.map(d => d.name || d.slot).join(' and ')}` : ''}. Not worn yet.`}

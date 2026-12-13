@@ -5,6 +5,8 @@ from typing import Any, Dict, Optional
 
 from fastapi import HTTPException
 
+from . import luna_local_replies
+
 LUNA_INTENTS = ("outfit-help", "gap-analysis", "conversation")
 
 _MOCK_FIXTURES: Dict[str, Dict[str, Any]] = {
@@ -68,10 +70,22 @@ def _fixture_for(intent: str, fixture_path: str) -> Dict[str, Any]:
     return fixture
 
 
-def mock_chat(message: str, requested: Optional[str], fixture_path: str = "") -> Dict[str, Any]:
+def mock_chat(
+    message: str,
+    requested: Optional[str],
+    fixture_path: str = "",
+    context: Optional[Dict[str, Any]] = None,
+    memory: Any = None,
+) -> Dict[str, Any]:
     intent = resolve_intent(message, requested)
-    fixture = _fixture_for(intent, fixture_path)
-    reply = fixture.get("reply")
+    if fixture_path:
+        fixture = _fixture_for(intent, fixture_path)
+        reply = fixture.get("reply")
+    else:
+        # No checked-in fixture: compose a deterministic reply from the same
+        # authenticated context the live provider would receive.
+        fixture = {}
+        reply = "Mock fixture: " + luna_local_replies.local_reply(message, intent, context, memory)
     if not isinstance(reply, str) or not reply.strip():
         raise HTTPException(status_code=422, detail="Luna mock fixture reply must be a non-empty string")
     if len(reply) > 2000:

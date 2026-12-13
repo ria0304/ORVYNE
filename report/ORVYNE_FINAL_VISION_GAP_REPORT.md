@@ -109,7 +109,7 @@ All four items listed as "remaining work (unblocked)" on 2026-12-12 are now impl
 | Avatar motion into the cloth solver | torso tagged as cloth, live angular velocity + inertia fed into the solver, bounded inertia | `avatar.test.ts` torso-cloth case; `clothSimulation.test.ts` inertia cases |
 | Cursor-level co-editing | presence heartbeats publish selection/cursor; `EditorViewport` draws peer cursors; merge-on-conflict | `collab.test.ts`, `studio-collab-sync.spec.ts`, stage report section 3/5 |
 
-Also added since the baseline: whole-world performance budget harness (`world-city-performance.spec.ts`, 29 samples / 12 s **PASS**), long-session trend analysis (`analyseWorldSessionTrend`, 47 samples / 24 s **STABLE**, heap slope 25.9 MB/min, no leak), and formal position/vehicle persistence via `/api/navigation/state` plus the cruiser state endpoint.
+Also added since the baseline: whole-world performance budget harness (`world-city-performance.spec.ts`, 29 samples / 12 s **PASS**), long-session trend analysis (`analyseWorldSessionTrend`, 47 samples / 24 s **STABLE**, heap slope 25.9 MB/min, no leak), formal position/vehicle persistence via `/api/navigation/state` plus the cruiser state endpoint, and context-grounded offline Luna replies (`luna_local_replies.py`) that answer weather/time/place/outfit/inventory/crafting/memory questions from the same authenticated context the live provider receives, while still labelled as mock with no live provider contacted.
 
 ### Revised weighted score (2026-12-13)
 
@@ -120,7 +120,7 @@ Only categories with new verified evidence move; the rest keep their 2026-12-12 
 | Persistent world and neighbourhood | 15% | 82% | 90% | 13.50 | seamless street network + routed cruiser + verified persistence |
 | BATISSE and home building | 10% | 90% | 90% | 9.00 | unchanged |
 | Avatar identity and reconstruction | 10% | 50% | 55% | 5.50 | live motion → torso cloth coupling; reconstruction still external |
-| Luna companion | 10% | 72% | 72% | 7.20 | unchanged (live provider still optional) |
+| Luna companion | 10% | 72% | 76% | 7.60 | offline replies now grounded in world/outfit/inventory/crafting/memory context; live provider still optional |
 | WYA wardrobe | 8% | 80% | 80% | 6.40 | unchanged |
 | TryOn | 8% | 60% | 62% | 4.96 | more stable self-colliding cloth under motion |
 | VELARIS | 7% | 60% | 60% | 4.20 | unchanged (trained classifiers still external) |
@@ -129,7 +129,7 @@ Only categories with new verified evidence move; the rest keep their 2026-12-12 
 | Marketplace, economy and inventory | 5% | 75% | 75% | 3.75 | unchanged |
 | Stories, creation and memories | 3% | 80% | 82% | 2.46 | unchanged logic, more creation surfaces verified |
 | Performance, reliability and integration | 4% | 74% | 88% | 3.52 | whole-world + long-session + multiplayer budgets |
-| **Total** | **100%** | **74.51** | | **78.0** | |
+| **Total** | **100%** | **74.51** | | **78.4** | |
 
 **No category is COMPLETE** under the strict "implemented and verified at the level its nature requires" definition. The remaining 22 points are dominated by externally blocked model quality (photoreal reconstruction, trained VELARIS classifiers, live Luna) and the deliberate one-place-at-a-time session model; they are not unpicked engineering tasks.
 
@@ -137,14 +137,15 @@ Only categories with new verified evidence move; the rest keep their 2026-12-12 
 {
   "date": "2026-12-13",
   "model": "original-vision-weighted",
-  "weighted_total": 78.0,
+  "weighted_total": 78.4,
   "previous_total": 74.51,
   "verified_this_pass": [
     "seamless_city_network_and_cruiser_autopilot",
     "whole_world_three_client_load",
     "world_long_session_trend",
     "torso_cloth_motion_coupling",
-    "position_and_cruiser_persistence"
+    "position_and_cruiser_persistence",
+    "luna_contextual_offline_replies"
   ],
   "blocked": [],
   "optional_upgrades": ["avatar_reconstruction", "velaris_classifiers", "luna_live_ai", "redis_transport"]

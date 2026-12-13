@@ -345,3 +345,19 @@ def test_presence_socket_does_not_leak_database_connections(client):
     while time.time() < deadline and checked_out():
         time.sleep(0.05)
     assert checked_out() == 0
+
+
+def test_sanitize_object_update_bounds_shared_world_state():
+    ok = presence.sanitize_object_update({
+        "object_key": "venue:orvyne-museum:display-1",
+        "kind": "info_display",
+        "state": {"page": 2, "open": True, "label": "History", "lost": {"nested": 1}},
+    })
+    assert ok == {
+        "object_key": "venue:orvyne-museum:display-1",
+        "kind": "info_display",
+        "state": {"page": 2, "open": True, "label": "History"},
+    }
+    assert presence.sanitize_object_update({"object_key": "bad key!", "state": {}}) is None
+    assert presence.sanitize_object_update({"object_key": "ok", "state": "nope"}) is None
+    assert presence.sanitize_object_update({"object_key": "x" * 200, "state": {}}) is None

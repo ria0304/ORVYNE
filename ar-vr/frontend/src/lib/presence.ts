@@ -72,6 +72,7 @@ export type PresenceMessage =
   | { type: 'leave'; user_id?: unknown }
   | { type: 'chat'; user_id?: unknown; display_name?: unknown; text?: unknown; at?: unknown }
   | { type: 'emote'; user_id?: unknown; display_name?: unknown; emote?: unknown; at?: unknown }
+  | { type: 'object'; object_key?: unknown; kind?: unknown; state?: unknown; user_id?: unknown; at?: unknown }
   | { type: 'activity'; event?: unknown; activity?: unknown }
   | { type: 'activity_error'; action?: unknown; error?: unknown }
   | { type: 'reconnect'; player?: unknown }
@@ -167,6 +168,40 @@ export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
     avatar: normalizePresenceAvatar(record.avatar),
     companion: normalizePresenceCompanion(record.companion),
     pets: normalizePresencePets(record.pets),
+  }
+}
+
+export interface PresenceObjectUpdate {
+  objectKey: string
+  kind: string
+  state: Record<string, string | number | boolean | null>
+  userId: string
+  at: number
+}
+
+const MAX_OBJECT_STATE_KEYS = 24
+
+export function normalizePresenceObject(raw: unknown): PresenceObjectUpdate | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const objectKey = text(record.object_key, 128)
+  if (!objectKey || !/^[A-Za-z0-9._:-]+$/.test(objectKey)) return null
+  const rawState = record.state && typeof record.state === 'object' ? record.state as Record<string, unknown> : null
+  if (!rawState) return null
+  const state: Record<string, string | number | boolean | null> = {}
+  for (const [key, value] of Object.entries(rawState).slice(0, MAX_OBJECT_STATE_KEYS)) {
+    if (!key || key.length > 40) continue
+    if (typeof value === 'boolean') state[key] = value
+    else if (typeof value === 'number' && Number.isFinite(value)) state[key] = value
+    else if (typeof value === 'string') state[key] = value.slice(0, 120)
+    else if (value === null) state[key] = null
+  }
+  return {
+    objectKey,
+    kind: text(record.kind, 32),
+    state,
+    userId: text(record.user_id, 128),
+    at: finite(record.at) ?? Date.now() / 1000,
   }
 }
 

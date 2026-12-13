@@ -139,6 +139,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     crouching: false,
     sprinting: false,
   })
+  // Shared object state: handles are registered by the scene effect, and a
+  // peer's change is applied through the same path as a local interaction.
+  const venueHandlesRef = useRef(new Map<string, VenueInteractiveHandle>())
+  const applyHandleRef = useRef<((handle: VenueInteractiveHandle, state: Record<string, unknown>) => void) | null>(null)
   const presence = usePresence({
     playerRef: playerStateRef,
     avatar: presenceAvatar ?? { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe },
@@ -146,7 +150,13 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     roomId: destinationId,
     scope: `venue:${destinationId}`,
     companion: companionPresence,
+    onObjectUpdate: update => {
+      const handle = venueHandlesRef.current.get(update.objectKey)
+      if (handle) applyHandleRef.current?.(handle, update.state)
+    },
   })
+  const sendObjectStateRef = useRef(presence.sendObjectState)
+  sendObjectStateRef.current = presence.sendObjectState
   const remotePlayersRef = useRef<PresencePlayer[]>(presence.players)
   remotePlayersRef.current = presence.players
 
@@ -399,6 +409,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
     }
 
+    applyHandleRef.current = applyHandle
+    venueHandlesRef.current = new Map(venue.interactives.map(handle => [`venue:${destinationId}:${handle.key}`, handle]))
     const locationId = `venue:${destinationId}`
     void api<{ objects: Array<{ object_key: string; state: Record<string, unknown> }> }>(`/api/world/objects?location_id=${encodeURIComponent(locationId)}`)
       .then(result => {
@@ -504,6 +516,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       })
         .then(result => {
           applyHandle(handle, result.state)
+          sendObjectStateRef.current(`venue:${destinationId}:${handle.key}`, kind, result.state as Record<string, unknown>)
           setMessage(`${handle.label}: ${handle.action}`)
           for (const story of activeStories) {
             const objective = story.current_objective

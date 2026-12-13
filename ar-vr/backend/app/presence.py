@@ -204,6 +204,47 @@ def sanitize_emote(raw: Any) -> Optional[str]:
     return emote if emote in EMOTES else None
 
 
+MAX_OBJECT_KEY = 128
+MAX_OBJECT_STATE_KEYS = 24
+MAX_OBJECT_STATE_TEXT = 120
+
+
+def sanitize_object_state(raw: Any) -> Optional[Dict[str, Any]]:
+    """Bounded scalar state for one shared world object, or None when malformed."""
+    if not isinstance(raw, dict):
+        return None
+    state: Dict[str, Any] = {}
+    for key, value in list(raw.items())[:MAX_OBJECT_STATE_KEYS]:
+        if not isinstance(key, str) or not key or len(key) > 40:
+            continue
+        if isinstance(value, bool):
+            state[key] = value
+        elif isinstance(value, (int, float)):
+            if math.isfinite(float(value)):
+                state[key] = value
+        elif isinstance(value, str):
+            state[key] = _clean_text(value, MAX_OBJECT_STATE_TEXT)
+        elif value is None:
+            state[key] = None
+    return state
+
+
+def sanitize_object_update(raw: Any) -> Optional[Dict[str, Any]]:
+    """A shared object-state change broadcast to everyone in the same scope."""
+    if not isinstance(raw, dict):
+        return None
+    raw_key = raw.get("object_key")
+    object_key = raw_key.strip() if isinstance(raw_key, str) else ""
+    if not object_key or len(object_key) > MAX_OBJECT_KEY:
+        return None
+    if not all(ch.isalnum() or ch in "._:-" for ch in object_key):
+        return None
+    state = sanitize_object_state(raw.get("state"))
+    if state is None:
+        return None
+    return {"object_key": object_key, "kind": _clean_text(raw.get("kind"), 32), "state": state}
+
+
 def sanitize_activity_kind(raw: Any) -> Optional[str]:
     kind = _clean_text(raw, 32).lower()
     return kind if kind in ACTIVITY_TYPES else None

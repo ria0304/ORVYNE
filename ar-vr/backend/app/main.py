@@ -664,6 +664,14 @@ async def world_presence(
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
                 continue
+            if kind == "object":
+                update = presence.sanitize_object_update(message)
+                if update is not None:
+                    await hub.publish(
+                        {"type": "object", **update, "user_id": user_id, "at": time.time()},
+                        exclude=user_id, scope=safe_scope, kind="object",
+                    )
+                continue
             if kind == "activity_start":
                 payload, error = await hub.start_activity(user_id, message.get("activity"), safe_scope)
                 if payload is not None:
@@ -3592,7 +3600,13 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     resolved_intent = payload["intent"]["resolved"]
 
     if config.LUNA_CHAT_MODE == "mock":
-        reply = luna_service.mock_chat(body.message, resolved_intent, config.LUNA_MOCK_FIXTURE_PATH)
+        reply = luna_service.mock_chat(
+            body.message,
+            resolved_intent,
+            config.LUNA_MOCK_FIXTURE_PATH,
+            context=payload["context"],
+            memory=payload["memory"],
+        )
         _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), resolved_intent, "mock-fixture")
         _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent})
         return {

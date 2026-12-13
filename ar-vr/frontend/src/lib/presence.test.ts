@@ -3,6 +3,7 @@ import {
   appendPresenceSocial,
   describeActivityError,
   normalizePresenceActivity,
+  normalizePresenceObject,
   normalizePresencePlayer,
   normalizePresenceSocial,
   presenceWebSocketUrl,
@@ -221,5 +222,24 @@ describe('shared presence activities', () => {
     expect(describeActivityError('too_far')).toContain('closer')
     expect(describeActivityError('needs_participants')).toContain('two')
     expect(describeActivityError('something-else')).toBe('That activity could not be updated.')
+  })
+})
+
+describe('shared object presence', () => {
+  it('normalizes bounded scalar object state', () => {
+    const update = normalizePresenceObject({
+      type: 'object', object_key: 'venue:orvyne-museum:display-1', kind: 'info_display',
+      state: { page: 2, open: true, label: 'History', nested: { skip: 1 } }, user_id: 'ava', at: 10,
+    })
+    expect(update).toEqual({
+      objectKey: 'venue:orvyne-museum:display-1', kind: 'info_display',
+      state: { page: 2, open: true, label: 'History' }, userId: 'ava', at: 10,
+    })
+  })
+
+  it('rejects unsafe object keys and missing state', () => {
+    expect(normalizePresenceObject({ object_key: 'bad key!', state: {} })).toBeNull()
+    expect(normalizePresenceObject({ object_key: 'ok', state: 'nope' })).toBeNull()
+    expect(normalizePresenceObject(null)).toBeNull()
   })
 })

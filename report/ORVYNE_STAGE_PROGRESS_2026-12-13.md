@@ -62,7 +62,14 @@
 - `VenueExplorer` publishes `venue:<destinationId>` for the mounted venue and clears it on unmount, so Luna's answers follow the player from the street into an interior.
 - Tests: `test_luna_chat.py` covers an accepted venue zone and rejected malformed ones.
 
-### 10. Live avatar motion into the cloth solver (P1 #4)
+### 10. Shared world-object state over presence (Stage 2)
+
+- The presence protocol has a new `object` message: a client that interacts with a venue object broadcasts the resulting state to everyone in the same scope, locally and across gateway instances through the outbox bridge.
+- State is sanitized server-side: bounded scalar entries only, object keys restricted to `[A-Za-z0-9._:-]`, oversized keys and non-scalar values rejected.
+- Frontend: `normalizePresenceObject`, `sendObjectState` from `usePresence`, and `VenueExplorer` applies a peer's state through the same handle path as a local interaction and broadcasts its own after a successful `/api/world/objects/interact`.
+- Tests: presence sanitizer test and frontend normalizer tests.
+
+### 11. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -80,14 +87,21 @@
 
 - `world-multiplayer-performance.spec.ts` now loads the full city for three authenticated clients (starter/plan home, walk mode), drives them concurrently, and scores each client against the world budget. Background-render throttling flags keep all three windows rendering.
 - Measured (headless software GL floor): **11.0 / 10.7 / 5.3 fps**, p95 **139 / 139 / 218 ms**, **1688 / 1131 / 1318** draw calls, heap **168 / 129 / 165 MB**. All three **PASS** the catastrophic-regression budget.
-- The revised original-vision scorecard is recorded in `ORVYNE_FINAL_VISION_GAP_REPORT.md` (74.51 → 78.0), moving only categories with new verified evidence.
+- The revised original-vision scorecard is recorded in `ORVYNE_FINAL_VISION_GAP_REPORT.md` (74.51 → 78.4), moving only categories with new verified evidence.
+
+### 11. Context-grounded offline Luna replies
+
+- `luna_local_replies.py` composes deterministic replies from the same authenticated context snapshot the live provider receives: weather, simulated time/season, room/location, equipped outfit, inventory categories, active crafting jobs, recent activity and saved memories.
+- `luna_service.mock_chat` uses it when no checked-in fixture is configured, still prefixed `Mock fixture:` with the unchanged warnings, so the honesty contract and existing fixtures are preserved.
+- Intent-aware: `outfit-help` describes the current outfit and suggests layering, `gap-analysis` names missing basics, and free-form questions route to weather/time/place/outfit/inventory/crafting/memory/suggestion answers.
+- Tests: `test_luna_local_replies.py` (10, including an endpoint test proving the reply reflects stored world weather).
 
 ## Verification
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **574 passed, 9 skipped** |
-| Frontend Vitest | **588 passed in 80 files** |
+| Gateway pytest | **585 passed, 9 skipped** |
+| Frontend Vitest | **590 passed in 80 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 | Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |

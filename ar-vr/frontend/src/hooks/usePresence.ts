@@ -4,6 +4,7 @@ import { BASE_URL, getToken } from '../lib/api'
 import {
   appendPresenceSocial,
   describeActivityError,
+  normalizePresenceObject,
   normalizePresencePlayer,
   normalizePresenceSocial,
   presenceWebSocketUrl,
@@ -15,6 +16,7 @@ import {
   type PresenceCompanion,
   type PresenceEmote,
   type PresenceMessage,
+  type PresenceObjectUpdate,
   type PresencePlayer,
   type PresenceSocialMessage,
 } from '../lib/presence'
@@ -36,6 +38,8 @@ export interface UsePresenceOptions {
    * the owner disabled sharing.
    */
   companion?: PresenceCompanion | null
+  /** Receives shared world-object state changes from other people in scope. */
+  onObjectUpdate?: (update: PresenceObjectUpdate) => void
 }
 
 export interface PresenceState {
@@ -47,6 +51,7 @@ export interface PresenceState {
   activityError: string
   sendChat: (text: string) => boolean
   sendEmote: (emote: PresenceEmote) => boolean
+  sendObjectState: (objectKey: string, kind: string, state: Record<string, unknown>) => boolean
   startActivity: (kind: PresenceActivityKind) => boolean
   joinActivity: (activityId: string) => boolean
   leaveActivity: (activityId: string) => boolean
@@ -67,6 +72,7 @@ export function usePresence({
   enabled = true,
   sendIntervalMs = 250,
   companion = null,
+  onObjectUpdate,
 }: UsePresenceOptions): PresenceState {
   const [players, setPlayers] = useState<PresencePlayer[]>([])
   const [messages, setMessages] = useState<PresenceSocialMessage[]>([])
@@ -79,6 +85,8 @@ export function usePresence({
   const displayNameRef = useRef(displayName ?? '')
   const roomRef = useRef<string | null>(roomId ?? null)
   const companionRef = useRef<PresenceCompanion | null>(companion)
+  const onObjectUpdateRef = useRef(onObjectUpdate)
+  onObjectUpdateRef.current = onObjectUpdate
   avatarRef.current = avatar
   displayNameRef.current = displayName ?? ''
   roomRef.current = roomId ?? null
@@ -101,6 +109,10 @@ export function usePresence({
   const sendEmote = useCallback((emote: PresenceEmote) => {
     return sendJson({ type: 'emote', user_id: selfId, emote })
   }, [sendJson, selfId])
+  /** Share a world-object state change with everyone in the same scope. */
+  const sendObjectState = useCallback((objectKey: string, kind: string, state: Record<string, unknown>) => {
+    return sendJson({ type: 'object', object_key: objectKey, kind, state })
+  }, [sendJson])
   const startActivity = useCallback((kind: PresenceActivityKind) => {
     return sendJson({ type: 'activity_start', activity: kind })
   }, [sendJson])
@@ -178,6 +190,11 @@ export function usePresence({
           if (social) setMessages(current => appendPresenceSocial(current, social))
           return
         }
+        if (message.type === 'object') {
+          const update = normalizePresenceObject(message)
+          if (update) onObjectUpdateRef.current?.(update)
+          return
+        }
         if (message.type === 'activity_error') {
           setActivityError(describeActivityError(message.error))
           return
@@ -244,7 +261,7 @@ export function usePresence({
 
   return {
     players, messages, connected, selfId, activity, activityError,
-    sendChat, sendEmote, startActivity, joinActivity, leaveActivity, finishActivity,
+    sendChat, sendEmote, sendObjectState, startActivity, joinActivity, leaveActivity, finishActivity,
     clearActivityError,
   }
 }

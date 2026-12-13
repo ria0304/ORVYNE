@@ -1,0 +1,255 @@
+import { api, apiBlob } from '../../lib/api'
+import type { Look, LookItem } from '../state/types'
+
+/** Typed gateway wrappers for the style-life features (/api/style/*). */
+
+export interface PassportTopLook {
+  mission_id: string
+  title: string
+  total: number
+  stars: number
+  items: LookItem[]
+}
+
+export interface Passport {
+  success: boolean
+  display_name: string
+  avatar_type: string
+  avatar_initial: string
+  primary_color: string
+  secondary_color: string
+  rank: string
+  rank_index: number
+  style_level: number
+  style_xp: number
+  title: string
+  colour_season: string | null
+  colour_season_label: string | null
+  favourite_colours: { color: string; count: number }[]
+  top_looks: PassportTopLook[]
+  green_score: number
+  thrift_buys: number
+  missions_completed: number
+  share_text: string
+}
+
+export interface QuizOption { id: string; label: string; swatches: string[]; scores: Record<string, number> }
+export interface QuizQuestion { id: string; question: string; options: QuizOption[] }
+
+export interface SeasonResult {
+  success: boolean
+  season: string | null
+  label?: string
+  scores?: Record<string, number>
+  palette: string[]
+  tags?: string[]
+  tagline?: string
+  description?: string
+  avoid?: string
+  luna_tip?: string
+  luna_line?: string
+  suggested_looks?: { id: string; name: string; note: string; palette_match: number; items: LookItem[] }[]
+  xp_awarded?: number
+}
+
+export interface Forecast {
+  success: boolean
+  day_index: number
+  day_label: string
+  weather: string
+  season: string
+  colour_season: string | null
+  headline: string
+  wear_today: string[]
+  luna_line: string
+  palette_hint: string[]
+  palette_label: string | null
+}
+
+export interface ForecastRating {
+  total: number
+  stars: number
+  weather: string
+  follows_forecast: boolean
+  breakdown: { weather_fit: number; completeness: number; colour_season: number }
+  luna_line: string
+}
+
+export interface ThriftItem {
+  listing_id: string
+  item_id: string
+  name: string
+  slot: string
+  category: string
+  color: string
+  condition: string
+  sustainability_score: number
+  original_price: number
+  price: number
+  green_gain: number
+  seller: string
+  story: string
+  owned?: boolean
+  affordable?: boolean
+}
+
+export interface ThriftMarket {
+  success: boolean
+  day_index: number
+  week_index: number
+  is_open: boolean
+  next_market_day: number
+  green_score: number
+  thrift_buys: number
+  wallet_credits: number
+  stalls: { seller: string; items: ThriftItem[] }[]
+  luna_line: string
+}
+
+export interface MagazineCoverData {
+  cover_id: string
+  masthead: string
+  season_label: string
+  season_word: string
+  issue: string
+  headline: string
+  cover_lines: string[]
+  display_name: string
+  palette_items: LookItem[]
+  palette: string[]
+  avatar_initial: string
+  avatar_primary: string
+  luna_line: string
+}
+
+export interface DanceNote { index: number; beat: number; lane: number; lane_name: string; key: string; label: string; time_ms: number }
+export interface DanceChart { bpm: number; notes: DanceNote[]; duration_beats: number; duration_ms: number }
+export interface DanceGrade {
+  percent: number
+  score: number
+  grade: string
+  counts: { perfect: number; good: number; ok: number; miss: number }
+  max_combo: number
+  total_notes: number
+  windows_ms: Record<string, number>
+  rewards?: { coins: number; xp: number }
+  luna_line?: string
+}
+
+export interface CostumeBrief {
+  id: string
+  title: string
+  client: string
+  client_id: string
+  story: string
+  tags: string[]
+  required: string[]
+  keywords: string[]
+  quote_good: string
+  my_best_total: number | null
+  my_best_stars: number | null
+  attempts: number
+}
+
+export interface CostumeRating {
+  total: number
+  stars: number
+  breakdown: { brief_fit: number; completeness: number; harmony: number; originality: number; story_details: number }
+  keyword_hits: string[]
+  items: LookItem[]
+}
+
+export interface PhotoMatchResult {
+  success: boolean
+  privacy: string
+  image: { width: number; height: number }
+  extracted: {
+    colours: { hex: string; families: string[]; share: number }[]
+    bands: { upper: string | null; middle: string | null; lower: string | null }
+    mean_luminance: number
+    dark_share: number
+    pale_share: number
+    contrast: string
+    mood: string
+    silhouette: string
+  }
+  pool_source: string
+  suggested_look: Look
+  match_score: number
+  luna_line: string
+}
+
+export const getPassport = () => api<Passport>('/api/style/passport')
+export const getColourQuiz = () => api<{ questions: QuizQuestion[] }>('/api/style/colour-season/quiz')
+export const submitColourQuiz = (answers: Record<string, string>) =>
+  api<SeasonResult>('/api/style/colour-season/quiz', { method: 'POST', body: JSON.stringify({ answers }) })
+export const getColourSeason = () => api<SeasonResult>('/api/style/colour-season')
+export const getForecast = (dayIndex: number, weather = '') =>
+  api<Forecast>(`/api/style/forecast?day_index=${dayIndex}&weather=${encodeURIComponent(weather)}`)
+export const rateForecast = (dayIndex: number, weather: string, items: LookItem[]) =>
+  api<{ rating: ForecastRating; rewards: { coins: number; xp: number }; replayed: boolean }>(
+    '/api/style/forecast/rate',
+    { method: 'POST', body: JSON.stringify({ day_index: dayIndex, weather, items }) },
+  )
+export const getThriftMarket = (dayIndex: number) =>
+  api<ThriftMarket>(`/api/style/thrift/market?day_index=${dayIndex}`)
+export const buyThrift = (listingId: string, dayIndex: number) =>
+  api<{ item: ThriftItem; green_score: number; thrift_buys: number; wallet_credits: number; upcycle_hint?: string; luna_line?: string; replayed: boolean }>(
+    '/api/style/thrift/market/buy',
+    { method: 'POST', body: JSON.stringify({ listing_id: listingId, day_index: dayIndex }) },
+  )
+export const upcycleThrift = (listingId: string) =>
+  api<{ green_score: number; luna_line?: string; replayed: boolean }>(
+    '/api/style/thrift/upcycle',
+    { method: 'POST', body: JSON.stringify({ listing_id: listingId }) },
+  )
+export const getMagazine = () => api<{ cover: MagazineCoverData | null }>('/api/style/magazine')
+export const generateMagazine = (force = false) =>
+  api<{ cover: MagazineCoverData; replayed: boolean; xp_awarded?: number }>(
+    '/api/style/magazine/generate',
+    { method: 'POST', body: JSON.stringify({ force }) },
+  )
+export const startDance = (dayIndex: number, hour: number) =>
+  api<{ session_id: string; chart: DanceChart; is_club_night: boolean; luna_line: string }>(
+    '/api/style/dance/session',
+    { method: 'POST', body: JSON.stringify({ day_index: dayIndex, hour }) },
+  )
+export const scoreDance = (sessionId: string, hits: { note_index: number; offset_ms: number }[]) =>
+  api<{ grade_result: DanceGrade; rewards: { coins: number; xp: number }; replayed: boolean }>(
+    `/api/style/dance/session/${encodeURIComponent(sessionId)}/score`,
+    { method: 'POST', body: JSON.stringify({ hits }) },
+  )
+export const getCostumeBriefs = () => api<{ briefs: CostumeBrief[] }>('/api/style/costume/briefs')
+export const submitCostume = (briefId: string, items: LookItem[]) =>
+  api<{ rating: CostumeRating; client_quote: string; rewards: { coins: number; xp: number }; first_reward_paid: boolean; my_best_total: number; attempts: number }>(
+    `/api/style/costume/briefs/${encodeURIComponent(briefId)}/submit`,
+    { method: 'POST', body: JSON.stringify({ items }) },
+  )
+export const photoMatch = (imageDataUrl: string, wardrobeItems: unknown[]) =>
+  api<PhotoMatchResult>('/api/style/photo-match', {
+    method: 'POST',
+    body: JSON.stringify({ image_data_url: imageDataUrl, wardrobe_items: wardrobeItems }),
+  })
+
+/** Download an authenticated SVG (passport / magazine) as a file. */
+export async function downloadStyleSvg(path: string, filename: string): Promise<void> {
+  const blob = await apiBlob(path)
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function itemsToLook(id: string, name: string, note: string, items: LookItem[]): Look {
+  return {
+    id, name, note,
+    items: items.map(item => ({
+      slot: item.slot, category: item.category || item.slot,
+      item_id: item.item_id, name: item.name, color: item.color,
+    })),
+  }
+}

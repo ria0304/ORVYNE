@@ -12,6 +12,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'missions', label: 'Missions', icon: '▣', accent: 'var(--ory-gold)' },
   { id: 'map', label: 'Map', icon: '◈', accent: 'var(--ory-gold)' },
   { id: 'wardrobe', label: 'Wardrobe', icon: '⌂', accent: 'var(--ory-wya)' },
+  { id: 'style', label: 'Style Passport', icon: '✧', accent: 'var(--ory-gold)' },
   { id: 'fitting', label: 'Fitting Room', icon: '✦', accent: 'var(--ory-tryon)' },
   { id: 'jewellery', label: 'Jewellery', icon: '◇', accent: 'var(--ory-velaris)' },
   { id: 'home', label: 'Home Build', icon: '▤', accent: 'var(--ory-gold)' },

@@ -230,9 +230,9 @@
 /* Pack 4 emote wheel + photo bar */
 .ory-emote-btn {
   position: fixed;
-  left: calc(var(--ory-dock-w, 56px) + 18px);
+  right: 24px;
   bottom: 108px;
-  z-index: 24;
+  z-index: 45;
   width: 44px;
   height: 44px;
   border-radius: 50%;
@@ -248,9 +248,9 @@
 
 .ory-emote-wheel {
   position: fixed;
-  left: calc(var(--ory-dock-w, 56px) + 40px);
+  right: 46px;
   bottom: 130px;
-  z-index: 24;
+  z-index: 45;
   width: 0;
   height: 0;
 }

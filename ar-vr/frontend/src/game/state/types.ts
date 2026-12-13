@@ -110,7 +110,12 @@ export type Screen = 'title' | 'avatar' | 'arrive' | 'play'
 export type DrawerId =
   | 'missions' | 'map' | 'wardrobe' | 'fitting' | 'jewellery' | 'home' | 'shop'
   | 'friends' | 'stories' | 'memories' | 'studio' | 'luna' | 'settings' | 'phone'
-  | 'more' | 'mirror' | 'challenge' | null
+  | 'more' | 'mirror' | 'challenge' | 'style' | null
+
+/** Style Daybook tabs (Passport, Colour Season, … Photo Match). */
+export type StyleTab =
+  | 'passport' | 'season' | 'forecast' | 'thrift'
+  | 'magazine' | 'dance' | 'costume' | 'photo'
 
 export interface LunaLine {
   id: number

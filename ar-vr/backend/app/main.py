@@ -163,6 +163,7 @@ from .services import batisse_service, wya_service, tryon_service, velaris_servi
 from .request_context import client_ip_var
 from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, user_id_from_token, router as auth_router
 from . import game as game_router
+from . import style_features as style_router
 from .services.batisse_service import get_batisse_service
 from .services.wya_service import get_wya_service
 from .services.tryon_service import get_tryon_service
@@ -308,6 +309,7 @@ app.add_middleware(
 app.include_router(auth_router)
 app.include_router(world_sessions.router)
 app.include_router(game_router.router)
+app.include_router(style_router.router)
 
 
 def _json_safe(value: Any) -> Any:

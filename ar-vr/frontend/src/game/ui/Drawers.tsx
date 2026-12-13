@@ -1,5 +1,6 @@
 import { STARTER_LOOKS, activeMissionFor, breakdownHints } from '../state/mission'
-import type { DrawerId, GameState, Look, LookItem, RewardResult } from '../state/types'
+import type { DrawerId, GameState, Look, LookItem, RewardResult, StyleTab } from '../state/types'
+import { StyleHub } from './StylePanels'
 import { SettingsPanel } from '../screens/Screens'
 import type { EffectiveTier, QualityTier } from '../world/quality'
 import type { LunaVoiceSettings } from '../luna/lunaVoice'
@@ -34,6 +35,11 @@ interface Props {
   onWearWardrobe?: (look: Look) => void
   onFashionChanged?: () => void
   laneHour?: number
+  laneDayIndex?: number
+  laneWeather?: string
+  laneIsNight?: boolean
+  styleTab?: StyleTab
+  onStyleTab?: (tab: StyleTab) => void
   onSay?: (line: string) => void
   previewLook?: Look | null
   onTryPiece?: (piece: LookItem) => void
@@ -59,6 +65,7 @@ const TITLES: Record<string, string> = {
   more: 'More',
   mirror: 'The mirror',
   challenge: 'Studio 12',
+  style: 'Style Daybook',
 }
 
 function Placeholder({ title, body, onClose }: { title: string; body: string; onClose: () => void }) {
@@ -303,7 +310,7 @@ export function Drawers(props: Props) {
   } = props
   if (!drawer) return null
   const title = TITLES[drawer] ?? 'ORVYNE'
-  const wide = drawer === 'mirror' || drawer === 'challenge'
+  const wide = drawer === 'mirror' || drawer === 'challenge' || drawer === 'style'
   return (
     <aside className={`ory-drawer${wide ? ' ory-drawer--wide' : ''}`} aria-label={title}>
       <header>
@@ -388,6 +395,21 @@ export function Drawers(props: Props) {
         {drawer === 'stories' && <Placeholder title="Stories" body="The Book of Fate continues after the first mission." onClose={onClose} />}
         {drawer === 'memories' && <Codex state={state} onClose={onClose} />}
         {drawer === 'studio' && <Placeholder title="Studio" body="Creation tools arrive after the core slice." onClose={onClose} />}
+        {drawer === 'style' && (
+          <StyleHub
+            look={look}
+            laneDayIndex={props.laneDayIndex ?? 0}
+            laneWeather={props.laneWeather ?? 'clear'}
+            laneHour={laneHour}
+            laneIsNight={props.laneIsNight ?? false}
+            soundOn={soundOn ?? true}
+            tab={props.styleTab ?? 'passport'}
+            onTabChange={tab => props.onStyleTab?.(tab)}
+            onSay={line => onSay?.(line)}
+            onWearLook={next => { if (onWearWardrobe) onWearWardrobe(next); else onPickLook(next) }}
+            onFashionChanged={onFashionChanged}
+          />
+        )}
       </div>
     </aside>
   )

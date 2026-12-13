@@ -15,7 +15,7 @@ import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar,
 } from './net/gameApi'
 import { activeMissionFor, locationForMission, locationIdNear, objectiveFor, metersBetween, outfitToLook, STARTER_LOOKS } from './state/mission'
-import type { DrawerId, GameState, Look, RewardResult, Screen } from './state/types'
+import type { DrawerId, GameState, Look, RewardResult, Screen, StyleTab } from './state/types'
 import {
   loadQualityTier, resolveQuality, saveQualityTier,
   type EffectiveTier, type QualityTier,

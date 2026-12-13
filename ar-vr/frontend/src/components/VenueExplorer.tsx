@@ -42,6 +42,7 @@ import {
   type DestinationActivity,
 } from '../lib/destinationActivities'
 import { createWorldGateway } from '../world/worldGateway'
+import { loadWorldSettings } from '../hooks/useHUD'
 import { MallChat } from './MallChat'
 import { usePresence } from '../hooks/usePresence'
 import type { PlayerState } from '../lib/player'
@@ -333,12 +334,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     const ownsRenderer = !sharedRenderer
     const renderer = sharedRenderer ?? new THREE.WebGLRenderer({ antialias: true })
     if (ownsRenderer) {
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+      // Standalone hosting honours the saved graphics quality; shared hosting
+      // leaves the city renderer's live quality settings untouched.
+      const quality = loadWorldSettings().graphicsQuality
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, quality === 'high' ? 2 : quality === 'balanced' ? 1.5 : 1))
       renderer.setSize(Math.max(1, mount.clientWidth), Math.max(1, mount.clientHeight))
       mount.appendChild(renderer.domElement)
+      renderer.shadowMap.enabled = quality !== 'low'
+      renderer.shadowMap.type = quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap
     }
-    renderer.shadowMap.enabled = true
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap
     const viewWidth = Math.max(1, ownsRenderer ? mount.clientWidth : renderer.domElement.clientWidth)
     const viewHeight = Math.max(1, ownsRenderer ? mount.clientHeight : renderer.domElement.clientHeight)
     // Same base FOV as the city camera, so the doorway does not change the
@@ -1398,7 +1402,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       return
     }
     if (intent === 'status') {
-      setLunaReply(`I am ${lunaModeRef.current === 'following' ? 'following you' : 'waiting here'} in ${blueprint.name}.`)
+      setLunaReply(`I am ${lunaModeRef.current === 'following' ? 'following you' : 'waiting here'} in ${findDestination(destinationId)?.name ?? 'this venue'}.`)
       return
     }
     if (intent === 'studio') {

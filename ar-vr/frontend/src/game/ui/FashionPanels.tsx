@@ -3,6 +3,8 @@ import {
   buyClothing, loadMallCatalog, loadOwnedMall, loadWardrobe,
   type MallProduct, type WardrobeItem,
 } from '../net/fashionApi'
+import { getColourSeason } from '../net/styleApi'
+import { isInPalette } from '../../lib/styleFeatures'
 import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
@@ -74,6 +76,23 @@ export function WardrobePanel({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<Slot | 'all'>('all')
+  const [paletteTags, setPaletteTags] = useState<string[]>([])
+  const [paletteLabel, setPaletteLabel] = useState<string | null>(null)
+  const [paletteSwatches, setPaletteSwatches] = useState<string[]>([])
+
+  // Colour Season tint: Luna marks wardrobe pieces inside your palette.
+  useEffect(() => {
+    let active = true
+    getColourSeason()
+      .then(next => {
+        if (!active || !next.season) return
+        setPaletteTags(next.tags ?? [])
+        setPaletteLabel(next.label ?? null)
+        setPaletteSwatches(next.palette ?? [])
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -135,6 +154,15 @@ export function WardrobePanel({
 
   return (
     <div className="ory-wardrobe-panel">
+      {paletteLabel && (
+        <div className="ory-palette-tint" role="status">
+          <span>◐ Your {paletteLabel} palette</span>
+          <span className="ory-style-swatches" aria-hidden>
+            {paletteSwatches.map(c => <i key={c} style={{ background: c, width: 20, height: 20 }} title={c} />)}
+          </span>
+          <small className="ory-note">Pieces with a green dot sit in your season palette.</small>
+        </div>
+      )}
       <div className="ory-wearing">
         <p className="ory-eyebrow">Wearing now</p>
         <div className="ory-slot-row">
@@ -220,7 +248,7 @@ export function WardrobePanel({
                 >
                   <GarmentTile color={color} name={item.name ?? SLOT_LABEL[rowSlot]} />
                   <span>
-                    <strong>{item.name ?? SLOT_LABEL[rowSlot]}</strong>
+                    <strong>{item.name ?? SLOT_LABEL[rowSlot]}{isInPalette(color, paletteTags) && <i className="ory-garment-palette-dot" title="In your colour-season palette" aria-label="In your colour-season palette" />}</strong>
                     <small>{item.brand || (item.source === 'mall_purchase' ? 'ORVYNE Mall' : 'WYA wardrobe')}</small>
                   </span>
                   <em>{worn ? 'Worn ✓' : 'Wear'}</em>

@@ -66,6 +66,9 @@ function GameShell() {
   const [seatToggle, setSeatToggle] = useState(0)
   const [npcNear, setNpcNear] = useState<NpcNear | null>(null)
   const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
+  const [styleTab, setStyleTab] = useState<StyleTab>('passport')
+  const [morningDay, setMorningDay] = useState<number | null>(null)
+  const morningSeenRef = useRef<Set<number>>(new Set())
   // Pack 4 audio buses (music/ambience/sfx); SFX on/off replaces the old toggle.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings())
   const soundOn = audioSettings.sfx.on
@@ -175,6 +178,18 @@ function GameShell() {
   useEffect(() => {
     audioEngine.setRain(laneTime?.weather === 'rain')
   }, [laneTime?.weather])
+
+  // Morning Outfit Weather Forecast card: once per Lane day Luna points at
+  // today's wear forecast (full card lives in the Style Daybook forecast tab).
+  useEffect(() => {
+    if (!laneTime || screen !== 'play') return
+    const day = laneTime.dayIndex
+    if (morningSeenRef.current.has(day)) return
+    morningSeenRef.current.add(day)
+    setMorningDay(day)
+    const weatherLabel = laneTime.weather === 'rain' ? 'rain' : laneTime.weather === 'cloudy' ? 'cloud' : 'clear skies'
+    setLuna(`Morning on the Lane — ${weatherLabel} today, Day ${day + 1}. Your wear forecast is ready in the Style drawer; dress for the sky and I'll rate it.`)
+  }, [laneTime?.dayIndex, screen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const refresh = useCallback(async () => {
     const next = await loadGameState()
@@ -464,8 +479,29 @@ function GameShell() {
         onWearPreview={() => void wearPreview()}
         onFashionChanged={fashionChanged}
         laneHour={laneTime?.hour ?? 12}
+        laneDayIndex={laneTime?.dayIndex ?? 0}
+        laneWeather={laneTime?.weather ?? 'clear'}
+        laneIsNight={laneTime?.isNight ?? false}
+        styleTab={styleTab}
+        onStyleTab={setStyleTab}
         onSay={setLuna}
       />
+
+      {screen === 'play' && morningDay !== null && !drawerActive && (
+        <div className="ory-morning-card" role="status">
+          <p>
+            <small>Luna · What to wear today</small>
+            Day {morningDay + 1} · {laneTime?.weather ?? 'clear'} on the Lane
+          </p>
+          <button
+            type="button" className="ory-btn ory-btn--primary"
+            onClick={() => { setStyleTab('forecast'); setMorningDay(null); open('style') }}
+          >
+            Today’s forecast
+          </button>
+          <button type="button" className="ory-morning-close" aria-label="Dismiss forecast card" onClick={() => setMorningDay(null)}>×</button>
+        </div>
+      )}
 
       {error && screen === 'play' && !drawerActive && (
         <div className="ory-toast ory-toast--error" role="alert">{error}</div>

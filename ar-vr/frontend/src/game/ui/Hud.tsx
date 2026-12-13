@@ -1,0 +1,82 @@
+import { useEffect, useRef } from 'react'
+import type { NearTarget } from '../world/WorldCanvas'
+
+interface Props {
+  objective: string
+  luna: string
+  near: NearTarget
+  player: { x: number; z: number; yaw: number }
+  distance: number
+  completed: boolean
+  onInteract: () => void
+}
+
+function Minimap({ player, distance, completed }: { player: Props['player']; distance: number; completed: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const canvas = ref.current
+    if (!canvas) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    const width = canvas.width
+    const height = canvas.height
+    ctx.clearRect(0, 0, width, height)
+    ctx.fillStyle = 'rgba(10,11,16,0.82)'
+    ctx.fillRect(0, 0, width, height)
+    ctx.strokeStyle = 'rgba(216,185,138,0.25)'
+    ctx.strokeRect(0.5, 0.5, width - 1, height - 1)
+    ctx.strokeStyle = 'rgba(216,185,138,0.16)'
+    ctx.beginPath()
+    ctx.moveTo(width / 2, 8)
+    ctx.lineTo(width / 2, height - 8)
+    ctx.stroke()
+    const toMap = (x: number, z: number) => ({
+      x: width / 2 + x * 4.2,
+      y: height / 2 + (z + 6.5) * 3.5,
+    })
+    const playerPoint = toMap(player.x, player.z)
+    const target = toMap(0, -22)
+    ctx.fillStyle = completed ? 'rgba(134,200,168,0.9)' : 'rgba(240,217,181,0.95)'
+    ctx.beginPath()
+    ctx.arc(target.x, target.y, 4.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.save()
+    ctx.translate(playerPoint.x, playerPoint.y)
+    ctx.rotate(-player.yaw)
+    ctx.fillStyle = '#f4efe7'
+    ctx.beginPath()
+    ctx.moveTo(0, -7)
+    ctx.lineTo(5, 6)
+    ctx.lineTo(0, 3)
+    ctx.lineTo(-5, 6)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+    ctx.fillStyle = 'rgba(244,239,231,0.7)'
+    ctx.font = '10px Inter, sans-serif'
+    ctx.fillText(distance > 0 ? `${distance} m` : 'here', 8, height - 9)
+  }, [player, distance, completed])
+  return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
+}
+
+export function Hud({ objective, luna, near, player, distance, completed, onInteract }: Props) {
+  const prompt = near === 'mirror'
+    ? 'E · Look in the mirror'
+    : near === 'studio'
+      ? (completed ? 'E · Studio 12' : 'E · Meet Ines')
+      : null
+  return (
+    <div className="ory-hud">
+      <div className="ory-objective">
+        <small>Current objective</small>
+        <strong>{objective}</strong>
+      </div>
+      <Minimap player={player} distance={distance} completed={completed} />
+      <div className="ory-luna-speech" role="status">
+        <span className="ory-luna-dot" aria-hidden />
+        <p>{luna}</p>
+      </div>
+      {prompt && <button type="button" className="ory-interact" onClick={onInteract}>{prompt}</button>}
+    </div>
+  )
+}

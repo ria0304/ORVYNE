@@ -15,6 +15,7 @@ interface Props {
   paused: boolean
   onNear: (target: NearTarget) => void
   onInteract: (target: NearTarget) => void
+  onPosition: (x: number, z: number, yaw: number) => void
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -27,18 +28,20 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
   const onNearRef = useRef(onNear)
   const onInteractRef = useRef(onInteract)
+  const onPositionRef = useRef(onPosition)
   const interactionRef = useRef<NearTarget>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
   const inputRef = useRef<InputState | null>(null)
   pausedRef.current = paused
   onNearRef.current = onNear
   onInteractRef.current = onInteract
+  onPositionRef.current = onPosition
 
   useEffect(() => {
     const host = hostRef.current
@@ -74,6 +77,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props)
     let fpsStart = performance.now()
     let elapsed = 0
     let last = performance.now()
+    let positionClock = 0
 
     const updateCamera = () => {
       const distance = 4.8
@@ -151,6 +155,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract }: Props)
       avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: true })
       luna.animate(dt, player.position, elapsed)
       updateCamera()
+      positionClock += dt
+      if (positionClock > 0.12) {
+        positionClock = 0
+        onPositionRef.current(player.position.x, player.position.z, player.yaw)
+      }
 
       const mirrorDistance = player.position.distanceTo(layout.mirror)
       const studioDistance = player.position.distanceTo(layout.studio)

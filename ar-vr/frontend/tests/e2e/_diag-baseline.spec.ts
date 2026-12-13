@@ -15,5 +15,5 @@ test('baseline screenshot of the ORVYNE world home', async ({ request, page }) =
   await page.waitForURL('http://127.0.0.1:5173/')
   await page.waitForSelector('.ory-app', { state: 'visible' })
   await page.waitForTimeout(3000)
-  await page.screenshot({ path: 'report/baseline-home.png', fullPage: true })
+  await page.screenshot({ path: '/home/user/Downloads/ORVYNE-main/report/baseline-home.png', fullPage: true })
 })

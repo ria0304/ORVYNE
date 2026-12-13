@@ -117,6 +117,8 @@ def test_presence_requires_an_allowed_public_scope(client):
 def test_sanitize_scope_only_allows_public_spaces():
     assert presence.sanitize_scope("mall") == "mall"
     assert presence.sanitize_scope("city") == "city"
+    assert presence.sanitize_scope("studio:abc-123") == "studio:abc-123"
+    assert presence.sanitize_scope("studio:bad id!") is None
     assert presence.sanitize_scope("venue:orvyne-beach") == "venue:orvyne-beach"
     assert presence.sanitize_scope("venue:bad id!") is None
     assert presence.sanitize_scope("private-home") is None
@@ -361,3 +363,25 @@ def test_sanitize_object_update_bounds_shared_world_state():
     assert presence.sanitize_object_update({"object_key": "bad key!", "state": {}}) is None
     assert presence.sanitize_object_update({"object_key": "ok", "state": "nope"}) is None
     assert presence.sanitize_object_update({"object_key": "x" * 200, "state": {}}) is None
+
+
+def test_sanitize_studio_message_bounds_cursor_selection_and_transforms():
+    ok = presence.sanitize_studio_message({
+        "cursor": {"x": 1, "y": 0.5, "z": -2},
+        "selection": ["obj-1", "", 42],
+        "transforms": [
+            {"id": "obj-1", "position": {"x": 1, "y": 0, "z": 2}},
+            {"id": "bad id!", "position": {"x": 1, "y": 0, "z": 2}},
+            {"id": "obj-2", "rotation": {"x": 0, "y": 1.5, "z": 0}, "scale": {"x": 1, "y": 1, "z": 1}},
+        ],
+    })
+    assert ok == {
+        "cursor": {"x": 1.0, "y": 0.5, "z": -2.0},
+        "selection": ["obj-1"],
+        "transforms": [
+            {"id": "obj-1", "position": {"x": 1.0, "y": 0.0, "z": 2.0}},
+            {"id": "obj-2", "rotation": {"x": 0.0, "y": 1.5, "z": 0.0}, "scale": {"x": 1.0, "y": 1.0, "z": 1.0}},
+        ],
+    }
+    assert presence.sanitize_studio_message({"cursor": {"x": "nan"}}) is None
+    assert presence.sanitize_studio_message({}) is None

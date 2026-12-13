@@ -127,3 +127,43 @@ def test_gap_analysis_style_words_do_not_leak_into_story_targets(isolated_client
     detail = isolated_client.get("/api/stories/gallery-voices", headers=headers).json()
     targets = [objective["target"] for chapter in detail["chapters"] for objective in chapter["objectives"]]
     assert len(targets) == len(set(targets))
+
+
+def test_advance_for_activity_only_matches_the_current_objective(db_session):
+    from app import story_service
+
+    story_service.start(db_session, "story-actor", "gallery-voices", replay=False)
+
+    assert story_service.advance_for_activity(db_session, "story-actor", "photography", text="kitchen") == []
+
+    # attend: venue-entry token match (gallery-opening ~ art-galleries)
+    attend = story_service.advance_for_activity(db_session, "story-actor", "attend", venue_id="art-galleries")
+    assert [item["objective_index"] for item in attend] == [1]
+
+    # interact: object token match
+    interact = story_service.advance_for_activity(
+        db_session, "story-actor", "interact", object_key="gallery:triptych", label="Triptych",
+    )
+    assert [item["objective_index"] for item in interact] == [2]
+
+    interact2 = story_service.advance_for_activity(
+        db_session, "story-actor", "interact", object_key="gallery:portrait", label="Portrait",
+    )
+    assert [item["objective_index"] for item in interact2] == [3]
+
+    # photography: capture text token match
+    photo = story_service.advance_for_activity(db_session, "story-actor", "photography", text="Gallery plaque photo")
+    assert [item["objective_index"] for item in photo] == [4]
+
+    # social: community wall token match
+    social = story_service.advance_for_activity(db_session, "story-actor", "social", text="community-wall")
+    assert social[-1]["status"] == "completed"
+
+
+def test_target_matches_text_is_token_based():
+    from app import story_service
+
+    assert story_service.target_matches_text("gallery-opening", "art-galleries") is True
+    assert story_service.target_matches_text("market:festival", "food-market festival") is True
+    assert story_service.target_matches_text("gallery:triptych", "kitchen table") is False
+    assert story_service.target_matches_text("", "anything") is False

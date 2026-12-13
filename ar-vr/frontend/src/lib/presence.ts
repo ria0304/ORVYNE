@@ -73,6 +73,10 @@ export type PresenceMessage =
   | { type: 'chat'; user_id?: unknown; display_name?: unknown; text?: unknown; at?: unknown }
   | { type: 'emote'; user_id?: unknown; display_name?: unknown; emote?: unknown; at?: unknown }
   | { type: 'object'; object_key?: unknown; kind?: unknown; state?: unknown; user_id?: unknown; at?: unknown }
+  | {
+      type: 'studio'; user_id?: unknown; at?: unknown
+      cursor?: unknown; selection?: unknown; transforms?: unknown
+    }
   | { type: 'activity'; event?: unknown; activity?: unknown }
   | { type: 'activity_error'; action?: unknown; error?: unknown }
   | { type: 'reconnect'; player?: unknown }
@@ -168,6 +172,66 @@ export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
     avatar: normalizePresenceAvatar(record.avatar),
     companion: normalizePresenceCompanion(record.companion),
     pets: normalizePresencePets(record.pets),
+  }
+}
+
+export interface PresenceVector3 { x: number; y: number; z: number }
+export interface PresenceStudioTransform {
+  id: string
+  position?: PresenceVector3
+  rotation?: PresenceVector3
+  scale?: PresenceVector3
+}
+export interface PresenceStudioState {
+  userId: string
+  cursor: PresenceVector3 | null
+  selection: string[]
+  transforms: PresenceStudioTransform[]
+  at: number
+}
+
+const vector3 = (raw: unknown): PresenceVector3 | null => {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const x = finite(record.x), y = finite(record.y), z = finite(record.z)
+  if (x === null || y === null || z === null) return null
+  return {
+    x: clamp(x, -WORLD_LIMIT, WORLD_LIMIT),
+    y: clamp(y, -WORLD_LIMIT, WORLD_LIMIT),
+    z: clamp(z, -WORLD_LIMIT, WORLD_LIMIT),
+  }
+}
+
+/** Cursor, selection and live transforms from a shared editing session. */
+export function normalizePresenceStudio(raw: unknown): PresenceStudioState | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  const userId = text(record.user_id, 128)
+  if (!userId) return null
+  const selection = Array.isArray(record.selection)
+    ? record.selection.filter((item): item is string => typeof item === 'string' && item.length > 0).slice(0, 64)
+    : []
+  const transforms: PresenceStudioTransform[] = []
+  if (Array.isArray(record.transforms)) {
+    for (const item of record.transforms.slice(0, 50)) {
+      if (!item || typeof item !== 'object') continue
+      const entry = item as Record<string, unknown>
+      const id = text(entry.id, 80)
+      if (!id) continue
+      const transform: PresenceStudioTransform = { id }
+      for (const field of ['position', 'rotation', 'scale'] as const) {
+        const value = vector3(entry[field])
+        if (value) transform[field] = value
+      }
+      if (transform.position || transform.rotation || transform.scale) transforms.push(transform)
+    }
+  }
+  return {
+    userId,
+    cursor: vector3(record.cursor),
+    selection,
+    transforms,
+    at: finite(record.at) ?? Date.now() / 1000,
   }
 }
 

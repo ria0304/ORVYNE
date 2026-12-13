@@ -157,6 +157,12 @@ def sanitize_scope(raw: Any) -> Optional[str]:
         venue = scope[6:].strip()
         if venue and len(venue) <= 64 and all(ch.isalnum() or ch in "-_" for ch in venue):
             return f"venue:{venue}"
+    # Creator-studio editing sessions are shared by creation id; access is
+    # checked against the creation's owner/editor/viewer roles by the gateway.
+    if scope.startswith("studio:"):
+        creation = scope[7:].strip()
+        if creation and len(creation) <= 64 and all(ch.isalnum() or ch in "-_" for ch in creation):
+            return f"studio:{creation}"
     return None
 
 
@@ -243,6 +249,66 @@ def sanitize_object_update(raw: Any) -> Optional[Dict[str, Any]]:
     if state is None:
         return None
     return {"object_key": object_key, "kind": _clean_text(raw.get("kind"), 32), "state": state}
+
+
+MAX_STUDIO_TRANSFORMS = 50
+MAX_STUDIO_SELECTION = 64
+
+
+def sanitize_studio_transform(raw: Any) -> Optional[Dict[str, Any]]:
+    """One object transform from a live editing session."""
+    if not isinstance(raw, dict):
+        return None
+    object_id = _clean_text(raw.get("id"), 80)
+    if not object_id or not all(ch.isalnum() or ch in "-_.:" for ch in object_id):
+        return None
+    out: Dict[str, Any] = {"id": object_id}
+    for field_name in ("position", "rotation", "scale"):
+        value = raw.get(field_name)
+        if value is None:
+            continue
+        if not isinstance(value, dict):
+            return None
+        vector: Dict[str, float] = {}
+        for axis in ("x", "y", "z"):
+            number = value.get(axis, 0)
+            if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(float(number)):
+                return None
+            vector[axis] = max(-10000.0, min(10000.0, float(number)))
+        out[field_name] = vector
+    return out if len(out) > 1 else None
+
+
+def sanitize_studio_message(raw: Any) -> Optional[Dict[str, Any]]:
+    """Cursor, selection and live transforms for a shared editing session."""
+    if not isinstance(raw, dict):
+        return None
+    payload: Dict[str, Any] = {}
+    if "cursor" in raw:
+        cursor = raw.get("cursor")
+        if cursor is None:
+            payload["cursor"] = None
+        elif isinstance(cursor, dict):
+            vector: Dict[str, float] = {}
+            for axis in ("x", "y", "z"):
+                number = cursor.get(axis, 0)
+                if isinstance(number, bool) or not isinstance(number, (int, float)) or not math.isfinite(float(number)):
+                    return None
+                vector[axis] = max(-10000.0, min(10000.0, float(number)))
+            payload["cursor"] = vector
+        else:
+            return None
+    selection = raw.get("selection")
+    if isinstance(selection, list):
+        payload["selection"] = [
+            item.strip()[:80] for item in selection[:MAX_STUDIO_SELECTION]
+            if isinstance(item, str) and item.strip()
+        ]
+    transforms = raw.get("transforms")
+    if isinstance(transforms, list):
+        cleaned = [sanitize_studio_transform(item) for item in transforms[:MAX_STUDIO_TRANSFORMS]]
+        payload["transforms"] = [item for item in cleaned if item is not None]
+    return payload or None
 
 
 def sanitize_activity_kind(raw: Any) -> Optional[str]:

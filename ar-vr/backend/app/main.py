@@ -630,6 +630,19 @@ async def world_presence(
                             return
                     finally:
                         db.close()
+            if safe_scope.startswith("studio:"):
+                creation_id = safe_scope[7:]
+                db = database.get_db_session()
+                try:
+                    row = creation_studio._creation_row(db, creation_id)
+                    if creation_studio._role(db, row, user_id) is None:
+                        await websocket.close(code=1008)
+                        return
+                except creation_studio.StudioError:
+                    await websocket.close(code=1008)
+                    return
+                finally:
+                    db.close()
             if kind == "ping":
                 await websocket.send_json({"type": "pong"})
                 continue
@@ -674,6 +687,14 @@ async def world_presence(
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
+                continue
+            if kind == "studio":
+                payload = presence.sanitize_studio_message(message)
+                if payload is not None:
+                    await hub.publish(
+                        {"type": "studio", **payload, "user_id": user_id, "at": time.time()},
+                        exclude=user_id, scope=safe_scope, kind="studio",
+                    )
                 continue
             if kind == "object":
                 update = presence.sanitize_object_update(message)

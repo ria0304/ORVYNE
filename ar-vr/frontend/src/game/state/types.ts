@@ -14,6 +14,8 @@ export interface Rating {
   /** Pack 3: 'local-deterministic' when the gateway judged it; WYA scores are labelled when really used. */
   source?: string
   body_neutral: boolean
+  /** Compact submitted look stored by the gateway (Pack 5 timeline). */
+  items?: { slot: string; category: string; color: string; name: string }[]
 }
 
 export interface MissionObjective {

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  buyClothing, loadMallCatalog, loadOwnedMall, loadWardrobe,
+  buyClothing, loadMallCatalog, loadOwnedMall, loadWardrobe, scanAddGarment,
   type MallProduct, type WardrobeItem,
 } from '../net/fashionApi'
+import { hueOf } from './smartMirrorMath'
 import { getColourSeason } from '../net/styleApi'
 import { isInPalette } from '../../lib/styleFeatures'
 import type { Look, LookItem } from '../state/types'
@@ -76,6 +77,10 @@ export function WardrobePanel({
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [filter, setFilter] = useState<Slot | 'all'>('all')
+  const [sortMode, setSortMode] = useState<'category' | 'colour' | 'name'>('category')
+  const [scanNote, setScanNote] = useState('')
+  const [scanBusy, setScanBusy] = useState(false)
+  const [scanNonce, setScanNonce] = useState(0)
   const [paletteTags, setPaletteTags] = useState<string[]>([])
   const [paletteLabel, setPaletteLabel] = useState<string | null>(null)
   const [paletteSwatches, setPaletteSwatches] = useState<string[]>([])
@@ -103,16 +108,22 @@ export function WardrobePanel({
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Wardrobe unavailable.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [reloadKey])
+  }, [reloadKey, scanNonce])
 
   const grouped = useMemo(() => {
     const rows = items
       .map((item, index) => ({ item, slot: slotFor(item.category), color: colorOf(item.color, index) }))
       .filter((row): row is { item: WardrobeItem; slot: Slot; color: string } => Boolean(row.slot))
       .filter(row => filter === 'all' || row.slot === filter)
-    rows.sort((a, b) => CATEGORY_ORDER.indexOf(a.slot) - CATEGORY_ORDER.indexOf(b.slot) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
+    if (sortMode === 'colour') {
+      rows.sort((a, b) => hueOf(a.color) - hueOf(b.color) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
+    } else if (sortMode === 'name') {
+      rows.sort((a, b) => (a.item.name ?? '').localeCompare(b.item.name ?? ''))
+    } else {
+      rows.sort((a, b) => CATEGORY_ORDER.indexOf(a.slot) - CATEGORY_ORDER.indexOf(b.slot) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
+    }
     return rows
-  }, [items, filter])
+  }, [items, filter, sortMode])
 
   const groups = useMemo(() => {
     const map = new Map<Slot, typeof grouped>()
@@ -132,6 +143,24 @@ export function WardrobePanel({
     }
     return [...set].sort((a, b) => CATEGORY_ORDER.indexOf(a) - CATEGORY_ORDER.indexOf(b))
   }, [items])
+
+  const onScanFile = (file: File | undefined) => {
+    if (!file) return
+    setScanBusy(true)
+    setScanNote('')
+    const reader = new FileReader()
+    reader.onload = () => {
+      scanAddGarment(String(reader.result ?? ''))
+        .then(result => {
+          setScanNote(`Added “${result.item.name ?? 'garment'}” to your WYA wardrobe.`)
+          setScanNonce(n => n + 1)
+        })
+        .catch(err => setScanNote(err instanceof Error ? err.message : 'WYA wardrobe unavailable — garment not added.'))
+        .finally(() => setScanBusy(false))
+    }
+    reader.onerror = () => { setScanNote('That photo could not be read. Nothing was added.'); setScanBusy(false) }
+    reader.readAsDataURL(file)
+  }
 
   const wear = (item: WardrobeItem, slot: Slot, color: string) => {
     const piece: LookItem = {
@@ -218,6 +247,26 @@ export function WardrobePanel({
           <button key={slot} type="button" className={filter === slot ? 'active' : ''} onClick={() => setFilter(slot)}>{SLOT_LABEL[slot]}</button>
         ))}
       </div>
+
+      <div className="ory-row">
+        <label className="ory-settings-row">
+          <span>Sort</span>
+          <select value={sortMode} onChange={event => setSortMode(event.target.value as typeof sortMode)} aria-label="Sort wardrobe">
+            <option value="category">By category</option>
+            <option value="colour">By colour</option>
+            <option value="name">By name</option>
+          </select>
+        </label>
+        <label className="ory-btn ory-btn--ghost">
+          {scanBusy ? 'Scanning…' : 'Add from photo'}
+          <input
+            type="file" accept="image/*" hidden aria-label="Add garment from photo"
+            onChange={event => { onScanFile(event.target.files?.[0]); event.target.value = '' }}
+          />
+        </label>
+      </div>
+      {scanNote && <p className="ory-note" role="status">{scanNote}</p>}
+      <p className="ory-note">Photo scan classifies fabric/colour with WYA and files the piece in your one wardrobe. The photo itself is not stored by the gateway.</p>
 
       {loading && <p className="ory-note">Opening your wardrobe…</p>}
       {error && <p className="ory-error" role="alert">{error} The starter capsule below still works.</p>}

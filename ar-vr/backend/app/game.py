@@ -18,7 +18,7 @@ from . import database, mall, npc_friendship, progression_service
 from .game_achievements import evaluate_achievements
 from .game_missions import MISSIONS
 from .game_scoring import item_key, look_signature, score_outfit
-from .auth import get_current_user
+from .auth import get_current_user, get_wya_token
 
 router = APIRouter(prefix="/api/game", tags=["game"])
 
@@ -251,6 +251,80 @@ def _grant_audit(
         details=details or {},
     ))
     db.flush()
+
+
+class ScorePreviewBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    items: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    theme: str = Field(default="signature", max_length=80)
+
+
+class ScanAddBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    image: str = Field(default="", max_length=12_000_000)
+    name: str = Field(default="", max_length=120)
+
+
+@router.post("/score-preview", summary="Preview a style score without granting anything")
+def score_preview(body: ScorePreviewBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Smart Mirror check (Pack 5): same deterministic judge as missions,
+    but preview-only — no coins, XP, progress or unlocks are touched."""
+    rating = score_outfit(body.items, body.theme or "signature")
+    return {"success": True, "rating": rating}
+
+
+@router.post("/wardrobe/scan-add", summary="Classify a garment photo and add it to the WYA wardrobe")
+async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Photo → WYA fabric scan → WYA wardrobe (the one wardrobe store).
+
+    Honest failures: no image, no WYA link, or WYA down all return a typed
+    error and add nothing. The local photo itself is never stored by the
+    gateway (only the classification fields go to WYA).
+    """
+    if not body.image.strip():
+        raise HTTPException(status_code=422, detail="A garment photo is needed before scanning.")
+    from .services.wya_service import get_wya_service
+
+    service = get_wya_service()
+    try:
+        token = get_wya_token(auth_user_id)
+        classification = await service.scan_fabric(token, body.image)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"WYA wardrobe is unavailable right now — the garment was not added. ({str(exc)[:80]})",
+        ) from exc
+    if not isinstance(classification, dict):
+        classification = {}
+    nested = classification.get("classification") if isinstance(classification.get("classification"), dict) else {}
+    merged = {**classification, **nested}
+    category = str(merged.get("category") or merged.get("type") or "top").strip().lower()
+    color_raw = merged.get("color") or merged.get("colour") or ""
+    if isinstance(color_raw, dict):
+        color = str(color_raw.get("hex") or color_raw.get("name") or "")
+    elif isinstance(color_raw, list):
+        color = str(color_raw[0]) if color_raw else ""
+    else:
+        color = str(color_raw)
+    fabric = str(merged.get("fabric") or merged.get("material") or "")
+    name = body.name.strip() or str(merged.get("name") or f"{category.title()} piece")
+    try:
+        item = await service.add_wardrobe_item(token, {
+            "name": name,
+            "category": category,
+            "color": color,
+            "fabric": fabric,
+        })
+    except Exception as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=f"WYA wardrobe is unavailable right now — the garment was not added. ({str(exc)[:80]})",
+        ) from exc
+    return {"success": True, "source": "wya", "item": item, "classification": merged}
 
 
 @router.get("/state", summary="Load the persistent ORVYNE game state")

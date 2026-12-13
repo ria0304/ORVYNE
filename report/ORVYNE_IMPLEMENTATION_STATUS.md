@@ -17,7 +17,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | `ORVYNE_NEW_FEATURE_ROADMAP.md` / `ORVYNE_NEW_FEATURE_IMPLEMENTATION.md` | Phase 1 (Luna identity, follow, summon, continuity) |
 | `ORVYNE_MASTER_ACCEPTANCE.md` | Weighted acceptance matrix (earlier full regression) |
 | `ORVYNE_AUTONOMOUS_PROGRESS.md` | Task progress of an earlier sprint |
-| `IMPLEMENTATION_MATRIX.md` | Subsystem audit updated with later evidence |
+| `report/ar-vr/IMPLEMENTATION_MATRIX.md` | Subsystem audit updated with later evidence |
 
 > No Phase 5 report exists in this workspace; the index previously stopped at Phase 4. Phase 6 builds on the Phase 4 verified baseline and the current code.
 

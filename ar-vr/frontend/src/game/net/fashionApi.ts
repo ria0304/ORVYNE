@@ -1,3 +1,4 @@
+import type { LookItem } from '../state/types'
 import { api } from '../../lib/api'
 
 export interface WardrobeItem {
@@ -63,3 +64,57 @@ export async function buyClothing(product: MallProduct): Promise<{ replayed?: bo
   })
 }
 
+
+
+export interface ScanAddResult {
+  success: boolean
+  source: string
+  item: WardrobeItem & { item_id: string }
+  classification: Record<string, unknown>
+}
+
+/** Classify a garment photo (local file → data URL) and add it to WYA. */
+export async function scanAddGarment(imageDataUrl: string): Promise<ScanAddResult> {
+  return api<ScanAddResult>('/api/game/wardrobe/scan-add', {
+    method: 'POST',
+    body: JSON.stringify({ image: imageDataUrl }),
+  })
+}
+
+export interface ScorePreviewResult {
+  success: boolean
+  rating: import('../state/types').Rating
+}
+
+/** Smart Mirror score check — preview only, grants nothing. */
+export async function scorePreview(items: LookItem[], theme: string): Promise<ScorePreviewResult> {
+  return api<ScorePreviewResult>('/api/game/score-preview', {
+    method: 'POST',
+    body: JSON.stringify({ items, theme }),
+  })
+}
+
+export interface JewelleryMeshResult {
+  mesh_url?: string
+  format?: string
+  [key: string]: unknown
+}
+
+/** Generate a parametric 3D jewellery mesh via VELARIS (display only). */
+export async function generateJewelleryMesh(design: {
+  jewelry_type: string
+  gemstone: string
+  metal: string
+  carat: number
+  shape: string
+}): Promise<JewelleryMeshResult> {
+  return api<JewelleryMeshResult>('/api/velaris/mesh', {
+    method: 'POST',
+    body: JSON.stringify(design),
+  })
+}
+
+/** VELARIS trend designs for the workshop gallery (trends, not a priced catalogue). */
+export async function listJewelleryDesigns(): Promise<unknown> {
+  return api<unknown>('/api/jewellery/designs')
+}

@@ -8,7 +8,7 @@ import type { WallCollider } from '../../lib/collision'
  * the street/road/lamps moved here verbatim, then café tables, planters,
  * bins, a bicycle, poster boards, a window display, background skyline
  * silhouettes and rain puddles were added. Everything is procedural
- * (Three.js primitives + canvas textures, see ar-vr/ASSETS.md) and repeated
+ * (Three.js primitives + canvas textures, see report/ar-vr/ASSETS.md) and repeated
  * geometry/materials are shared module constants so draw-call growth stays
  * small. Solid props push colliders onto the shared list in scene.ts.
  */
@@ -324,4 +324,56 @@ export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]):
 
   scene.add(group)
   return { puddleMaterial }
+}
+
+
+/**
+ * Walk-in wardrobe rail (Pack 5, F5.1): chrome rail with five hanging
+ * garments on hangers plus a folded shelf, standing in front of the bedroom
+ * wardrobe (west wall). Colours are the starter-capsule palette so the rail
+ * reads as *your* clothes; the interactive catalogue lives in the Wardrobe
+ * drawer (WYA is the one wardrobe store). Returns the interact point in
+ * front of the rail.
+ */
+export function buildWardrobeRail(scene: THREE.Scene): THREE.Vector3 {
+  const group = new THREE.Group()
+  group.name = 'walk-in-wardrobe'
+  const chrome = mat(0xb9bec7, 0.35, 0.8)
+  const wood = mat(0x8f6448, 0.8)
+  // Rail along Z at x=-4.02, from z=13.1 to z=15.5, at head height.
+  const rail = new THREE.Mesh(UNIT_CYLINDER, chrome)
+  rail.scale.set(0.05, 2.4, 0.05)
+  rail.rotation.x = Math.PI / 2
+  rail.position.set(-4.02, 1.95, 14.3)
+  rail.castShadow = true
+  group.add(rail)
+  for (const z of [13.15, 15.45]) {
+    const post = new THREE.Mesh(UNIT_CYLINDER, chrome)
+    post.scale.set(0.05, 1.95, 0.05)
+    post.position.set(-4.02, 0.98, z)
+    group.add(post)
+  }
+  const garmentCols = [0xc68b59, 0x7a1f2b, 0xd9b99b, 0x23202a, 0x33524f]
+  garmentCols.forEach((color, i) => {
+    const z = 13.45 + i * 0.42
+    // Hanger: hook + triangular arms (two slanted slim boxes).
+    const hook = box(0.03, 0.16, 0.03, chrome, -4.02, 1.9, z)
+    group.add(hook)
+    for (const side of [-1, 1]) {
+      const arm = box(0.03, 0.03, 0.34, wood, -4.02, 1.8, z + side * 0.08)
+      arm.rotation.x = side * 0.5
+      group.add(arm)
+    }
+    // Garment body hanging from the bar.
+    const garment = box(0.14, 0.85, 0.4, mat(color, 0.95), -4.02, 1.32, z)
+    group.add(garment)
+  })
+  // Folded shelf above the rail with stacked knits.
+  group.add(box(0.34, 0.05, 2.4, wood, -4.02, 2.12, 14.3))
+  const foldCols = [0xd8b98a, 0x8d3f3a, 0xe9dcc6]
+  foldCols.forEach((color, i) => {
+    group.add(box(0.26, 0.11, 0.5, mat(color, 0.95), -4.02, 2.2, 13.7 + i * 0.62))
+  })
+  scene.add(group)
+  return new THREE.Vector3(-3.55, 0, 14.3)
 }

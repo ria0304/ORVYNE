@@ -229,6 +229,34 @@ Run `GET /api/health` to check service status, then `GET /api/user/progression?u
 
 The progression system lives in `backend/app/progression_service.py`. Each service adapter (tryon, velaris, wya, batisse) calls `emit_world_event()` to award XP when key actions occur. The frontend displays progression via the `ProgressionHeader` component.
 
+
+## Playable game build (persistent world)
+
+The game client is `frontend/src/game/` (`OrvyneGame.tsx` mounts
+`world/WorldCanvas.tsx` once for every screen). Current state, controls and
+test evidence are tracked in [`../report/ar-vr/HANDOFF.md`](../report/ar-vr/HANDOFF.md);
+overnight work log and decisions live in `../report/ar-vr/OVERNIGHT_LOG.md`
+and `../report/ar-vr/DECISIONS.md`. All non-README project markdown is kept
+under `../report/`; this README stays in place.
+
+Quick start for the game only (gateway + frontend; downstream services are
+optional — the game degrades honestly when they are down):
+
+```bash
+# terminal 1 (from ar-vr/)
+PYTHONPATH=backend python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+# terminal 2 (from ar-vr/frontend/)
+npm run dev        # http://127.0.0.1:5173
+npm test           # unit tests
+npm run typecheck && npm run build
+npx playwright test tests/e2e/game-pack3.spec.ts   # example journey spec
+```
+
+Controls: WASD move · drag look · Shift sprint · Space jump · C crouch ·
+E interact · V first-person · P photo mode · gamepad/touch supported.
+Settings (in-game) covers graphics tiers, audio buses (music/ambience/SFX),
+Luna's voice (device voices, opt-in), sound and reduced-motion behaviour.
+
 ## Related docs
 
 - Root overview: [`../README.md`](../README.md)

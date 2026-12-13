@@ -40,6 +40,9 @@ async function enterWorld(page: Page): Promise<string[]> {
   await page.getByRole('button', { name: 'Step inside' }).click()
   await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
   // Dismiss the mission-intro modal if concurrent work put one up.
+  // (The morning forecast card can overlap it on small viewports; close it first.)
+  const dismissForecast = page.getByRole('button', { name: 'Dismiss forecast card' })
+  if (await dismissForecast.isVisible().catch(() => false)) await dismissForecast.click()
   const exploreFirst = page.getByRole('button', { name: 'Explore first' })
   if (await exploreFirst.isVisible().catch(() => false)) await exploreFirst.click()
   return pageErrors
@@ -96,7 +99,7 @@ test('gpu: live renderer string and measured fps', async ({ page }) => {
 
   expect(info.renderer.length).toBeGreaterThan(0)
   // Sanity floor only: the point of this test is the renderer evidence +
-  // logged measurement. The 60 fps target verdict belongs in HANDOFF.md
+  // logged measurement. The 60 fps target verdict belongs in report/ar-vr/HANDOFF.md
   // (machine load from concurrent services/agent makes fps here a
   // moving number; earlier idle-load runs read 49-60 fps on the HUD).
   expect(info.fps).toBeGreaterThanOrEqual(5)

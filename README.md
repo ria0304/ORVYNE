@@ -18,6 +18,37 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 > **Status: 🚧 Active development.** Core home/world flows, gateway auth, station workspaces, 24 explorable destination venues, in-world travel, venue-scoped multiplayer presence, communities, careers, and Luna briefing are implemented and covered by automated tests. The home, city streets and all 24 interiors now share **one continuous world session, one WebGL renderer and one scene graph** (venue as an offset world-space cell; exact player/vehicle/avatar/companion restoration across transitions and reloads), the Studio editor collaborates in real time (cursors, selection and live transforms over one presence socket), and Luna accompanies the player inside venues. **CI is live; CD is not yet wired up** (see [CI/CD](#cicd)). Live downstream generation still depends on the corresponding services being available and configured; the latest verified regression is in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
+
+## Current playable game build (overnight session, 2026-12-13)
+
+The persistent ORVYNE game (`ar-vr/frontend/src/game/`) is playable end-to-end:
+title (live 3D Lane at dusk) → avatar creator (live rotating 3D preview) →
+arrival at home → walk/drive the Lane with 5 scheduled neighbours who talk,
+wave and remember your outfits → 10 data-driven missions across 4 seasons with
+cinematic rating reveals → Style Level + Reputation ranks (Newcomer → Icon) →
+44-achievement Codex → wardrobe/mirror/fitting room/shop drawers, all in **one
+renderer that never unmounts**. Luna (AI companion) follows you, speaks in text
+always, and can speak aloud with device voices you choose in Settings.
+Pack 4 game feel (smooth/photo/first-person cameras, emote wheel, adaptive
+procedural music + rain/café ambience, surface footsteps, coin-flight reward
+juice, gamepad rumble) landed the same night. Docs live in
+[`report/ar-vr/`](report/ar-vr/) — start with `HANDOFF.md`.
+
+**Run it:**
+
+```bash
+# gateway (from ar-vr/)
+PYTHONPATH=backend python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8001
+# frontend (from ar-vr/frontend/)
+npm run dev
+```
+
+**Controls:** WASD/arrows move · drag look · Shift sprint · Space jump · C crouch ·
+E interact/talk · V first-person · P photo mode (drag aim, WASD pan, wheel zoom) ·
+✦ button = emote wheel (wave/twirl/pose/dance/sit) · Tab/L sidebar ·
+gamepad: left stick move, right stick look, bottom button interact, RT sprint ·
+touch: on-screen pad on phones.
+
 ## Table of contents
 
 1. [What is ORVYNE?](#what-is-orvyne)
@@ -177,6 +208,7 @@ flowchart TB
 - Real-time Studio collaboration: co-editors publish live mouse pointers projected in the viewport, their selection, and in-progress gizmo transforms over one authenticated presence socket (`studio:<creation>`), with reconnect/backoff and cross-gateway delivery via the presence outbox. Objects you have selected are protected during drags; durable saves still go through versioned documents with three-way merge on conflict.
 - Avatar identity: one saved body (type, colours, photo-derived or manually refined spec — skin, hair, height, build, shoulders, head, legs — plus outfit) is drawn identically in the home, street, mall, TryOn, wardrobe, jewellery and multiplayer presence. Walking/running/turning animation includes swing, bob, a smoothed turn lean, and live motion fed into the cloth solver (bending constraints, wind/inertia, self-collision).
 - **Book of Fate** (top-left in the world): your life in ORVYNE as an open book — a prologue, seven chapters and an epilogue narrated in-universe and written only by things you actually did (walking your home, shaping/wearing an avatar, stepping into the Galleria, entering destinations, driving your cruiser, talking to neighbours, saving looks/memories). The contents page marks each chapter written / being lived / unwritten, unwritten chapters say exactly what turns the page, and a button carries you to where that chapter is waiting. Progress reuses the same per-user journey record as the HUD tracker, so the book and the tracker can never disagree.
+- **Style Daybook** (sidebar ✧): eight style-life features behind `/api/style/*` (`ar-vr/backend/app/style_features.py`) — a shareable **Style Passport** card (avatar, rank, favourite colours, top three looks, downloadable SVG), a **Colour Season Quiz** (spring/summer/autumn/winter palette that tints wardrobe suggestions and Luna's advice, with palette dots in the wardrobe), an **Outfit Weather Forecast** (Luna's morning card from the Lane weather, with a once-per-day bonus rating), a weekly **Thrift Market** (NPC stalls selling second-hand pieces for ORV; buys feed your Green Score and can be upcycled), an end-of-season **Fashion Magazine cover** built from your best look and style history (downloadable SVG), a forgiving **Dance Floor** club night (A/S/D/F rhythm with wide hit windows, graded server-side), NPC **Costume Design Challenges** (ghost story, beach wedding, cyberpunk night… rated on brief fit), and **Photo-to-Style Match** (a real outfit photo's colours/bands are extracted locally in memory — never stored — and recreated from your wardrobe).
 - Automated coverage: gateway pytest suite, frontend unit tests, Playwright E2E specs, and a GitHub Actions CI workflow (`.github/workflows/ci.yml`).
 
 Gateway-stubbed tests prove routing, state, and error handling. They do not prove live WYA/TryOn/VELARIS generation.
@@ -340,8 +372,8 @@ Latest verified local run (2026-12-13):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **592 passed, 9 skipped** |
-| Frontend Vitest | **659 passed in 86 files** |
+| Gateway pytest | **626 passed, 9 skipped** |
+| Frontend Vitest | **775 passed in 100 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
@@ -438,4 +470,4 @@ Planned CD work:
 
 ## License
 
-This repository contains multiple components with their own licenses/terms. Check each project directory before reuse. In particular, WYA is source-available under PolyForm Strict 1.0.0 (see `WYA-Whats-Your-Aesthetic-main/LICENSE.md`).
+This repository contains multiple components with their own licenses/terms. Check each project directory before reuse. In particular, WYA is source-available under PolyForm Strict 1.0.0 (see `report/WYA-Whats-Your-Aesthetic-main/LICENSE.md`). Project documentation (everything except the `README.md` files, which stay with their projects) lives under `report/` — see `report/DOCUMENTS_INDEX.md`.

@@ -332,7 +332,8 @@ function GameShell() {
       return
     }
     playChime('interact', !soundOn)
-    if (target === 'mirror') open('mirror')
+    if (target === 'wardrobe') open('wardrobe')
+    else if (target === 'mirror') open('mirror')
     else if (target === 'studio') open('challenge')
   }
 

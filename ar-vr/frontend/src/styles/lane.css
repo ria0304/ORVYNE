@@ -229,6 +229,7 @@
 
 /* Pack 4 emote wheel + photo bar */
 .ory-emote-btn {
+  pointer-events: auto;
   position: fixed;
   right: 24px;
   bottom: 108px;
@@ -247,6 +248,7 @@
 .ory-emote-btn:hover, .ory-emote-btn--open { transform: scale(1.08); background: var(--ory-gold-soft); }
 
 .ory-emote-wheel {
+  pointer-events: none;
   position: fixed;
   right: 46px;
   bottom: 130px;
@@ -255,6 +257,7 @@
   height: 0;
 }
 .ory-emote-item {
+  pointer-events: auto;
   position: absolute;
   left: 0;
   top: 0;
@@ -281,6 +284,7 @@
 }
 
 .ory-photo-bar {
+  pointer-events: auto;
   position: fixed;
   left: 50%;
   bottom: 22px;
@@ -353,3 +357,47 @@
   .ory-edge-glow { animation-duration: 0.01s; }
   .ory-coin-fly { display: none; }
 }
+
+/* Pack 5 smart mirror */
+.ory-mirror-wheel {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 12px 0;
+}
+.ory-mirror-wheel-meta { display: flex; flex-direction: column; gap: 2px; }
+.ory-mirror-wheel-meta strong { font-family: var(--ory-font-display); font-size: 1.6rem; color: var(--ory-gold-bright); }
+.ory-mirror-wheel-meta small { color: var(--ory-muted); }
+.ory-mirror-score { margin: 10px 0; }
+
+/* Pack 5 jewellery workshop viewer */
+.ory-jewellery-viewer {
+  height: 240px;
+  margin: 12px 0;
+  border-radius: var(--ory-radius-md);
+  border: 1px solid var(--ory-line);
+  overflow: hidden;
+  background: #14111c;
+}
+.ory-jewellery-viewer canvas { display: block; width: 100%; height: 100%; }
+
+/* Pack 5 style evolution timeline */
+.ory-evolution-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-left: 2px solid var(--ory-gold);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 0 var(--ory-radius-md) var(--ory-radius-md) 0;
+}
+.ory-evolution-swatches { display: flex; gap: 3px; padding-top: 3px; }
+.ory-evolution-swatches i {
+  width: 16px; height: 16px; border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.25); display: inline-block;
+}
+.ory-evolution-row p { margin: 2px 0 0; color: var(--ory-muted); font-size: var(--ory-text-sm); }
+.ory-evolution-row small { color: var(--ory-gold-bright); }
+.ory-mirror-score strong { display: block; }
+.ory-mirror-score > span { display: block; margin-bottom: 8px; }

@@ -36,3 +36,17 @@
 - Alternatives: split now (camera extraction done via cameraRig.ts pure
   math; remaining bulk is driving + input + render loop interwoven).
 - Reason: Simpler/safer; debt recorded in HANDOFF each pack.
+
+## D-OV-6: Canonical docs live in report/ar-vr/
+- Decision: All non-README markdown canonical location is now
+  `report/ar-vr/` (HANDOFF, ASSETS, ART_DIRECTION, DECISIONS,
+  OVERNIGHT_LOG, IMPLEMENTATION_MATRIX, ORVYNE_GAME_REDESIGN) plus
+  OVERNIGHT_STATE.json. README.md files stay at repo root and ar-vr/.
+  The move was performed by the concurrent writer at ~23:28 into
+  report/<original-path> (downstream docs under report/TryOn-main/ etc);
+  Pack 4 agent verified presence and adopted it rather than moving back.
+- Reason: Owner instruction "all .md except readme.md saved in report/".
+  Relative links between the moved docs still resolve.
+- Follow-up: update stale `ar-vr/HANDOFF.md`-style path references in code
+  comments opportunistically; MORNING_REPORT.md will be written at
+  report/ar-vr/MORNING_REPORT.md.

@@ -4,7 +4,7 @@ import type { WallCollider } from '../../lib/collision'
 /**
  * The neighbourhood that flanks ORVYNE Lane (Packs 1–2).
  *
- * Procedural only — no third-party assets (see ar-vr/ASSETS.md). Pack 2
+ * Procedural only — no third-party assets (see report/ar-vr/ASSETS.md). Pack 2
  * structured the buildings beyond plain boxes: stone plinths, framed
  * windows, bay windows, chimneys, hip or flat roofs, and a canvas-painted
  * café sign. Roughly half the windows share one emissive "lit" material

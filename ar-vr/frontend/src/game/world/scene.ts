@@ -3,7 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import type { WallCollider } from '../../lib/collision'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
-import { buildSkyline, buildStreetBase, buildStreetProps } from './props'
+import { buildSkyline, buildStreetBase, buildStreetProps, buildWardrobeRail } from './props'
 
 export interface SeatSpot {
   id: string
@@ -36,6 +36,8 @@ export interface WorldLayout {
   roadMaterial: THREE.MeshStandardMaterial
   /** Puddle material; WorldCanvas raises opacity in rain (Pack 2, F2.4). */
   puddleMaterial: THREE.MeshStandardMaterial
+  /** Walk-in wardrobe interact point in the bedroom (Pack 5, F5.1). */
+  wardrobe: THREE.Vector3
 }
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
@@ -409,6 +411,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
 
   // Pack 2 depth layers: foreground props on the pavement, skyline behind.
   const { puddleMaterial } = buildStreetProps(scene, colliders)
+  const wardrobe = buildWardrobeRail(scene)
   buildSkyline(scene, litWindowMaterial)
 
   return {
@@ -422,6 +425,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     car: new THREE.Vector3(3.4, 0, -7),
     roadMaterial,
     puddleMaterial,
+    wardrobe,
   }
 }
 

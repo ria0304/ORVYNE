@@ -176,9 +176,9 @@ TryOn/
 │   │   ├── synthetic_garments.py     # procedural garment silhouettes (no sample dataset in-repo)
 │   │   ├── baselines.py              # Resize / Affine / TPS / TPS+silhouette / Proposed
 │   │   ├── metrics.py                # landmark error, silhouette IoU, flare distortion
-│   │   ├── run_experiments.py        # -> results/summary_table.md, qualitative_grid.png
-│   │   ├── run_ablation.py           # -> results/ablation_table.md
-│   │   └── results/                  # generated CSVs, tables, qualitative grid (not hand-written)
+│   │   ├── run_experiments.py        # -> report/TryOn-main/backend/evaluation/results/summary_table.md, qualitative_grid.png
+│   │   ├── run_ablation.py           # -> report/TryOn-main/backend/evaluation/results/ablation_table.md
+│   │   └── results/                  # generated CSVs/tables now written under report/ (not hand-written)
 │   └── storage/
 │       ├── uploads/                  # raw uploaded photos
 │       └── cutouts/                  # background-removed PNGs
@@ -367,7 +367,7 @@ warping of the garment's own original cut), not a strict win on every
 number. Full methodology, metric definitions, and — importantly — this
 harness's own limitations (synthetic geometry, not real photos; one body
 preset; "curved wrapping" is a three.js-only feature the harness can't
-touch) are in `backend/evaluation/README.md`.
+touch) are in `../report/TryOn-main/backend/evaluation/eval_README.md`.
 
 ---
 

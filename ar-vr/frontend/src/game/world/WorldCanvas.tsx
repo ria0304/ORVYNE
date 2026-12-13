@@ -14,11 +14,11 @@ import { clockState, daylightFor, SEASON } from './laneClock'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt, segmentAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
-import { dampFactor, firstPersonPose, followPose, fovForSpeed, photoPose } from './cameraRig'
+import { dampFactor, firstPersonPose, followPose, fovForSpeed, photoPose, segmentHitT } from './cameraRig'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | null
 
 export interface NpcNear {
   id: string
@@ -353,6 +353,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       let fovTarget: number
       if (cm === 'photo') {
         pose = photoPose(photoFocus, photoYaw, photoPitch, photoDist)
+        // Photo cameras clamp against walls too (indoor framing stays usable).
+        const hitT = segmentHitT(photoFocus, pose.position, layout.colliders)
+        if (hitT < 1) {
+          const k = Math.max(0.12, hitT * 0.9)
+          pose = {
+            position: {
+              x: photoFocus.x + (pose.position.x - photoFocus.x) * k,
+              y: photoFocus.y + (pose.position.y - photoFocus.y) * k,
+              z: photoFocus.z + (pose.position.z - photoFocus.z) * k,
+            },
+            look: pose.look,
+          }
+        }
         fovTarget = photoFovRef.current
       } else if (cm === 'first' && !driving) {
         if (movingNow && player.onGround) bobPhase += dt * (input.sprint ? 2.8 : 1.9)
@@ -712,6 +725,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const boutiqueDistance = player.position.distanceTo(layout.boutique)
       const trialDistance = player.position.distanceTo(layout.trial)
       const cafeDistance = layout.cafe ? player.position.distanceTo(layout.cafe) : Infinity
+      const wardrobeDistance = player.position.distanceTo(layout.wardrobe)
       const carDistance = driving ? 0 : Math.hypot(player.position.x - carParkX, player.position.z - carParkZ)
       carNear = !driving && carDistance < 3.2
       seatNear = sittingSeat ? null : nearestSeat()
@@ -721,7 +735,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           ? 'car'
           : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
             : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
-              : cafeDistance < 2.6 ? 'cafe' : carDistance < 3.2 ? 'car'
+              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : carDistance < 3.2 ? 'car'
                 : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next

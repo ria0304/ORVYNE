@@ -271,7 +271,7 @@ Batisse/
 │   ├── tsconfig.json                 # TypeScript compiler config
 │   └── vite.config.ts                # Vite config — proxies /api/* to http://127.0.0.1:8000
 │
-├── DEVLOG.md                         # Working log of what each session changed (some claims there are ahead of the code)
+├── ../report/batisse/DEVLOG.md       # Working log of what each session changed (some claims there are ahead of the code)
 ├── package-lock.json                 # Empty stub at the repo root; the real lockfile is in frontend/
 └── .gitignore
 ```

@@ -14,7 +14,7 @@ import { lookAngles } from './characterLife'
  *
  * Pack 2: figures are dressed (per-NPC outfits from npcSchedule) and vary
  * in rig form (human/elf/cat) — all through the same tested parametric
- * rig as the player. No external character files (see ASSETS.md).
+ * rig as the player. No external character files (see report/ar-vr/ASSETS.md).
  */
 
 export interface NpcWalker {

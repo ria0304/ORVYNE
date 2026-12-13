@@ -3,7 +3,7 @@
  *
  * Single source for colours used by procedural world building. Values mirror
  * the CSS tokens in `styles/tokens.css` exactly (guarded by palette.test.ts)
- * and the one-page bible in `ar-vr/ART_DIRECTION.md`. New world code imports
+ * and the one-page bible in `report/ar-vr/ART_DIRECTION.md`. New world code imports
  * from here instead of scattering hex literals.
  */
 

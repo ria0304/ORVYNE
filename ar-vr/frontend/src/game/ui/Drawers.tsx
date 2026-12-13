@@ -2,6 +2,8 @@ import { STARTER_LOOKS, activeMissionFor, breakdownHints } from '../state/missio
 import type { DrawerId, GameState, Look, LookItem, RewardResult, StyleTab } from '../state/types'
 import { StyleHub } from './StylePanels'
 import { SettingsPanel } from '../screens/Screens'
+import { SmartMirror } from './SmartMirror'
+import { JewelleryPanel } from './JewelleryPanel'
 import type { EffectiveTier, QualityTier } from '../world/quality'
 import type { LunaVoiceSettings } from '../luna/lunaVoice'
 import type { AudioSettings } from '../../lib/audioEngine'
@@ -96,25 +98,19 @@ function LookList({ look, onPick }: { look: Look | null; onPick: (look: Look) =>
   )
 }
 
-function Mirror({ look, busy, onPick, onConfirm, onClose }: {
+function Mirror({ look, busy, onPick, onConfirm, onClose, onSay, theme }: {
   look: Look | null
   busy: boolean
   onPick: (look: Look) => void
   onConfirm: () => void
   onClose: () => void
+  onSay?: (line: string) => void
+  theme?: string
 }) {
   return (
-    <>
-      <p className="ory-lead">Choose the look you want to walk into Studio 12 wearing. You can change it here again.</p>
+    <SmartMirror look={look} busy={busy} onConfirm={onConfirm} onClose={onClose} onSay={onSay} theme={theme}>
       <LookList look={look} onPick={onPick} />
-      <div className="ory-drawer-actions">
-        <button type="button" className="ory-btn ory-btn--ghost" onClick={onClose}>Not yet</button>
-        <button type="button" className="ory-btn ory-btn--primary" disabled={!look || busy} onClick={onConfirm}>
-          {busy ? 'Saving…' : 'Wear this look'}
-        </button>
-      </div>
-      <p className="ory-note">Starter capsule · authored slice pieces. The WYA wardrobe and saved outfits arrive with their own system.</p>
-    </>
+    </SmartMirror>
   )
 }
 
@@ -260,10 +256,41 @@ function Codex({ state, onClose }: { state: GameState | null; onClose: () => voi
           ))}
         </div>
       ))}
+      <h3 className="ory-mission-season">Style evolution</h3>
+      <EvolutionTimeline state={state} />
       <div className="ory-drawer-actions">
         <button type="button" className="ory-btn ory-btn--ghost" onClick={onClose}>Back to the Lane</button>
       </div>
     </>
+  )
+}
+
+function EvolutionTimeline({ state }: { state: GameState | null }) {
+  const completed = (state?.missions ?? []).filter(m => m.status === 'completed')
+  if (!completed.length) {
+    return <p className="ory-note">Your completed looks will appear here as a timeline of how your style evolves season by season.</p>
+  }
+  return (
+    <div className="ory-evolution">
+      {completed.map(mission => (
+        <div key={mission.id} className="ory-evolution-row">
+          <span className="ory-evolution-swatches" aria-hidden>
+            {(mission.score?.items ?? []).slice(0, 5).map((piece, index) => (
+              <i key={`${mission.id}-${index}`} style={{ background: piece.color || '#888' }} title={piece.name} />
+            ))}
+          </span>
+          <div>
+            <strong>{mission.title}</strong>
+            <small>
+              {mission.season ?? ''} · {mission.location_label}
+              {mission.stars ? ` · ${'★'.repeat(mission.stars)}${'☆'.repeat(3 - mission.stars)}` : ''}
+              {mission.score ? ` · ${mission.score.total}/100` : ''}
+            </small>
+            <p>{mission.dress_code}</p>
+          </div>
+        </div>
+      ))}
+    </div>
   )
 }
 
@@ -318,7 +345,7 @@ export function Drawers(props: Props) {
         <button type="button" onClick={onClose} aria-label="Close">×</button>
       </header>
       <div className="ory-drawer-body">
-        {drawer === 'mirror' && <Mirror look={look} busy={busy} onPick={onPickLook} onConfirm={onConfirmLook} onClose={onClose} />}
+        {drawer === 'mirror' && <Mirror look={look} busy={busy} onPick={onPickLook} onConfirm={onConfirmLook} onClose={onClose} onSay={onSay} theme={(state?.active_mission ?? state?.missions.find(m => m.status === 'accepted'))?.theme} />}
         {drawer === 'challenge' && <Challenge state={state} look={look} busy={busy} error={error} result={result} onSubmit={onSubmit} onClose={onClose} />}
         {drawer === 'missions' && <Missions state={state} onOpen={onOpen} onAcceptMission={props.onAcceptMission} />}
         {drawer === 'map' && (
@@ -384,7 +411,7 @@ export function Drawers(props: Props) {
             onOpenWardrobe={() => onOpen('wardrobe')}
           />
         )}
-        {drawer === 'jewellery' && <Placeholder title="Jewellery boutique" body="VELARIS has no real priced catalogue yet. The boutique cannot honestly sell pieces until an authored catalogue with prices and stock exists." onClose={onClose} />}
+        {drawer === 'jewellery' && <JewelleryPanel onTryPiece={piece => onTryPiece?.(piece)} />}
         {drawer === 'home' && <Placeholder title="Home build" body="Your starter home is walkable. Structural editing and furniture placement arrive with the home-build system." onClose={onClose} />}
         {drawer === 'friends' && (
           <>

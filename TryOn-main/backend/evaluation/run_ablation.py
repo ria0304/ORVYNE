@@ -37,7 +37,8 @@ from synthetic_garments import build_garment_set  # noqa: E402
 from baselines import detect_landmarks, proposed_method  # noqa: E402
 import metrics as M  # noqa: E402
 
-RESULTS_DIR = Path(__file__).resolve().parent / "results"
+# Docs/results live under repo-root report/ (parents: [0]=evaluation [1]=backend [2]=TryOn-main [3]=root).
+RESULTS_DIR = Path(__file__).resolve().parents[3] / "report" / "TryOn-main" / "backend" / "evaluation" / "results"
 RESULTS_DIR.mkdir(exist_ok=True)
 CANVAS_SIZE = (400, 550)
 

@@ -318,6 +318,124 @@ def normalize_spec(value: Any) -> Optional[Dict[str, Any]]:
     return value
 
 
+def _canonical_color(value: Any, fallback: Any) -> str:
+    candidate = value if isinstance(value, str) else fallback
+    if isinstance(candidate, str) and len(candidate) == 7 and candidate.startswith("#"):
+        try:
+            int(candidate[1:], 16)
+            return candidate.lower()
+        except ValueError:
+            pass
+    return fallback if isinstance(fallback, str) else "#6c5ce7"
+
+
+def _canonical_number(value: Any, fallback: Any, low: float, high: float) -> float:
+    for candidate in (value, fallback):
+        try:
+            number = float(candidate)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(number):
+            return _clamp(number, low, high)
+    return _clamp(float(low + high) / 2.0, low, high)
+
+
+def canonical_manual_spec(
+    value: Any,
+    existing: Any = None,
+    seed: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Canonicalise a client-edited avatar spec for storage.
+
+    The server — not the client — owns ranges, colour validity, provenance
+    fields and the fingerprint. An existing generated/GLB spec keeps its
+    provenance, source measurements and uploaded GLB; a first manual edit
+    starts from the neutral manual-parametric body. Returns None for a payload
+    that is not an ``orvyne.avatar/1`` spec with the required sections.
+    """
+    if not isinstance(value, dict) or value.get("schema") != SPEC_SCHEMA:
+        return None
+    if not isinstance(value.get("palette"), dict) or not isinstance(value.get("body"), dict):
+        return None
+    if not isinstance(value.get("hair"), dict) or not isinstance(value.get("outfit"), dict):
+        return None
+
+    previous = normalize_spec(existing) if existing is not None else None
+    prev_palette = previous.get("palette") if previous and isinstance(previous.get("palette"), dict) else {}
+    prev_body = previous.get("body") if previous and isinstance(previous.get("body"), dict) else {}
+    prev_hair = previous.get("hair") if previous and isinstance(previous.get("hair"), dict) else {}
+    prev_outfit = previous.get("outfit") if previous and isinstance(previous.get("outfit"), dict) else {}
+
+    palette = {
+        "skin": _canonical_color(value["palette"].get("skin"), _canonical_color(prev_palette.get("skin"), "#e8b899")),
+        "hair": _canonical_color(value["palette"].get("hair"), _canonical_color(prev_palette.get("hair"), "#3c302a")),
+        "top": _canonical_color(value["palette"].get("top"), _canonical_color(prev_palette.get("top"), "#6c5ce7")),
+        "bottom": _canonical_color(value["palette"].get("bottom"), _canonical_color(prev_palette.get("bottom"), "#23283a")),
+        "accent": _canonical_color(value["palette"].get("accent"), _canonical_color(prev_palette.get("accent"), "#a29bfe")),
+    }
+    body = {
+        "height_m": _canonical_number(value["body"].get("height_m"), prev_body.get("height_m", 1.72), 1.4, 2.1),
+        "build": _canonical_number(value["body"].get("build"), prev_body.get("build", 1.0), 0.8, 1.25),
+        "shoulder_width": _canonical_number(value["body"].get("shoulder_width"), prev_body.get("shoulder_width", 1.0), 0.8, 1.25),
+        "head_scale": _canonical_number(value["body"].get("head_scale"), prev_body.get("head_scale", 1.0), 0.85, 1.2),
+        "leg_length": _canonical_number(value["body"].get("leg_length"), prev_body.get("leg_length", 1.0), 0.85, 1.2),
+    }
+    if prev_body.get("fullbody") is True:
+        body["fullbody"] = True
+
+    hair_style = value["hair"].get("style") if value["hair"].get("style") in {"short", "medium", "long"} else (
+        prev_hair.get("style") if prev_hair.get("style") in {"short", "medium", "long"} else "medium"
+    )
+    hair = {
+        "style": hair_style,
+        "color": _canonical_color(value["hair"].get("color"), _canonical_color(prev_hair.get("color"), palette["hair"])),
+    }
+    outfit = {
+        "top": _canonical_color(value["outfit"].get("top"), _canonical_color(prev_outfit.get("top"), palette["top"])),
+        "bottom": _canonical_color(value["outfit"].get("bottom"), _canonical_color(prev_outfit.get("bottom"), palette["bottom"])),
+    }
+
+    method = previous.get("method") if previous and isinstance(previous.get("method"), str) else value.get("method")
+    if not isinstance(method, str) or not method.strip() or len(method) > 80:
+        method = "manual-parametric-v1"
+    model_format = previous.get("model_format") if previous and isinstance(previous.get("model_format"), str) else value.get("model_format")
+    if not isinstance(model_format, str) or not model_format.strip() or len(model_format) > 40:
+        model_format = MODEL_FORMAT
+
+    limitations_source = previous.get("limitations") if previous and isinstance(previous.get("limitations"), list) else value.get("limitations")
+    limitations = [
+        item[:240] for item in limitations_source[:20]
+        if isinstance(item, str) and item.strip()
+    ] if isinstance(limitations_source, list) else []
+
+    spec: Dict[str, Any] = {
+        "schema": SPEC_SCHEMA,
+        "method": method.strip(),
+        "model_format": model_format.strip(),
+        "body": body,
+        "palette": palette,
+        "hair": hair,
+        "outfit": outfit,
+        "limitations": limitations,
+    }
+    generated_from = previous.get("generated_from") if previous else value.get("generated_from")
+    if generated_from in {"photograph", "glb", "manual"}:
+        spec["generated_from"] = generated_from
+    if previous and isinstance(previous.get("source"), dict):
+        spec["source"] = previous["source"]
+    if previous and isinstance(previous.get("fallback_reason"), str) and previous["fallback_reason"]:
+        spec["fallback_reason"] = previous["fallback_reason"][:240]
+    if previous and previous.get("glb_url"):
+        try:
+            spec["glb_url"] = validate_glb_url(previous["glb_url"])
+        except ValueError:
+            pass
+    spec["fingerprint"] = hashlib.sha256(
+        (json.dumps(spec, sort_keys=True) + str(seed)).encode("utf-8")
+    ).hexdigest()[:24]
+    return spec
+
+
 MAX_GLB_URL_CHARS = 8 * 1024 * 1024
 _GLB_DATA_PREFIXES = ("data:model/gltf-binary;base64,", "data:application/octet-stream;base64,")
 

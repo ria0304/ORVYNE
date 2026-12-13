@@ -844,6 +844,10 @@ async def execute_tool(
     # client-supplied user id is ever trusted.
 
     if spec.permission == ToolPermission.CONFIRMATION_REQUIRED:
+        if spec.name == "set_memory":
+            from .luna_memory import is_memory_enabled
+            if not is_memory_enabled(db, user_id):
+                return ToolResult(ok=False, tool=name, error="Luna memory is disabled for this user")
         if confirm_token:
             entry_confirm = consume_confirmation(db, confirm_token, user_id, spec.name)
             if entry_confirm is None:

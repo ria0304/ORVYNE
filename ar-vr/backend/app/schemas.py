@@ -550,6 +550,15 @@ class AvatarGenerateBody(BaseModel):
         return v
 
 
+class AvatarModelBody(BaseModel):
+    """A client-edited avatar spec. The server canonicalises ranges/colours,
+    provenance and fingerprint before storage; clients never own those."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    model_spec: dict[str, Any] = Field(max_length=64)
+
+
 class RoomFunctionAssignmentBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

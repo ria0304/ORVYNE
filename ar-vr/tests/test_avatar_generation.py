@@ -174,3 +174,81 @@ def test_photo_regeneration_keeps_an_uploaded_glb(isolated_client):
     res = isolated_client.post("/api/avatar/generate", headers=headers, json={"full_body_image": photo_data_url()})
     assert res.status_code == 200, res.text
     assert res.json()["model_spec"]["glb_url"] == "https://cdn.example/keep.glb"
+
+
+def _manual_avatar_spec(**overrides):
+    spec = {
+        "schema": "orvyne.avatar/1",
+        "method": "manual-parametric-v1",
+        "model_format": "parametric-v1",
+        "body": {"height_m": 1.9, "build": 1.1, "shoulder_width": 1.05, "head_scale": 1.0, "leg_length": 1.0},
+        "palette": {"skin": "#8d5524", "hair": "#191414", "top": "#6c5ce7", "bottom": "#23283a", "accent": "#a29bfe"},
+        "hair": {"style": "long", "color": "#191414"},
+        "outfit": {"top": "#6c5ce7", "bottom": "#23283a"},
+        "limitations": [],
+    }
+    spec.update(overrides)
+    return spec
+
+
+def test_manual_avatar_model_is_canonicalized_persisted_and_user_scoped(isolated_client):
+    headers = auth_headers("avatar-manual-u1")
+    isolated_client.put("/api/avatar/glb", headers=headers, json={"glb_url": "https://cdn.example/manual.glb"})
+
+    payload = _manual_avatar_spec(fingerprint="client-supplied", glb_url="http://insecure.example/evil.glb")
+    payload["body"]["height_m"] = 3.5
+    payload["body"]["build"] = 0.1
+    payload["palette"]["skin"] = "not-a-colour"
+    payload["hair"]["style"] = "mohawk"
+    res = isolated_client.put("/api/avatar/model", headers=headers, json={"model_spec": payload})
+    assert res.status_code == 200, res.text
+    spec = res.json()["model_spec"]
+    assert spec["body"]["height_m"] == 2.1
+    assert spec["body"]["build"] == 0.8
+    assert spec["palette"]["skin"].startswith("#") and len(spec["palette"]["skin"]) == 7
+    assert spec["hair"]["style"] == "medium"
+    assert spec["fingerprint"] != "client-supplied" and len(spec["fingerprint"]) == 24
+    # A manual edit must not replace or drop the separately validated GLB body.
+    assert spec["glb_url"] == "https://cdn.example/manual.glb"
+
+    got = isolated_client.get("/api/avatar/model", headers=headers).json()
+    assert got["model_spec"]["fingerprint"] == spec["fingerprint"]
+    assert got["model_spec"]["body"]["height_m"] == 2.1
+    identity = isolated_client.get("/api/identity/avatar", headers=headers).json()
+    assert identity["model_spec"]["fingerprint"] == spec["fingerprint"]
+
+    other = isolated_client.get("/api/avatar/model", headers=auth_headers("avatar-manual-u2")).json()
+    assert other["model_spec"] is None
+
+
+def test_manual_avatar_model_preserves_generated_provenance(isolated_client):
+    headers = auth_headers("avatar-manual-u3")
+    generated = isolated_client.post(
+        "/api/avatar/generate", headers=headers, json={"full_body_image": photo_data_url()},
+    )
+    assert generated.status_code == 200, generated.text
+    original = generated.json()["model_spec"]
+
+    payload = _manual_avatar_spec(method="manual-parametric-v1")
+    payload["body"]["height_m"] = 1.62
+    res = isolated_client.put("/api/avatar/model", headers=headers, json={"model_spec": payload})
+    assert res.status_code == 200, res.text
+    spec = res.json()["model_spec"]
+    assert spec["method"] == original["method"]
+    assert spec["generated_from"] == "photograph"
+    assert spec["source"] == original["source"]
+    assert spec["body"]["height_m"] == 1.62
+    assert spec["fingerprint"] != original["fingerprint"]
+
+
+def test_manual_avatar_model_rejects_invalid_specs(isolated_client):
+    headers = auth_headers("avatar-manual-u4")
+    assert isolated_client.put(
+        "/api/avatar/model", headers=headers,
+        json={"model_spec": {"schema": "orvyne.avatar/2", "palette": {}, "body": {}, "hair": {}, "outfit": {}}},
+    ).status_code == 422
+    assert isolated_client.put(
+        "/api/avatar/model", headers=headers,
+        json={"model_spec": {"schema": "orvyne.avatar/1", "palette": {}}},
+    ).status_code == 422
+    assert isolated_client.put("/api/avatar/model", json={"model_spec": _manual_avatar_spec()}).status_code == 401

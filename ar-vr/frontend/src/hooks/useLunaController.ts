@@ -3,9 +3,9 @@ import { api } from '../lib/api'
 import type { LunaExpression } from '../lib/environment'
 import type { LunaState } from '../lib/luna'
 import { DESTINATIONS } from '../lib/worldDestinations'
-import { parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation } from '../lib/lunaCommands'
+import { isRememberRequest, parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation, parseRememberCommand } from '../lib/lunaCommands'
 import { isReminderRequest, parseReminderCommand } from '../lib/lunaReminders'
-import { askLuna, lunaSourceLabel } from '../lib/lunaChat'
+import { askLuna, executeLunaTool, getLunaMemoryOptOut, lunaSourceLabel } from '../lib/lunaChat'
 
 export type { LunaState } from '../lib/luna'
 
@@ -89,6 +89,7 @@ export function useLunaController(actions: LunaControllerActions = {}) {
   const speechIdRef = useRef(0)
   const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const commandIdRef = useRef(0)
+  const pendingMemoryRef = useRef<{ token: string; content: string } | null>(null)
 
   const persist = useCallback(async (next: LunaState) => {
     await api('/api/luna/state/set_state', { method: 'POST', body: JSON.stringify(backendPayload(next)) })
@@ -188,6 +189,7 @@ export function useLunaController(actions: LunaControllerActions = {}) {
     • Show your wardrobe items from WYA.
     • Take you home ("come home"), head to shops ("go shopping"), or suggest an outfit match ("find a match").
     • Guide you to a place ("take me to the museum") or use what is in reach ("interact", "say hello").
+    • Remember a preference when you ask ("remember that I love quiet galleries") — I ask you to confirm before saving.
     • Answer other questions through the configured Luna chat provider.
     • Tell you my status. Try "status" or "help".`, [])
 
@@ -419,6 +421,67 @@ export function useLunaController(actions: LunaControllerActions = {}) {
         }
 
         default: {
+          const pendingMemory = pendingMemoryRef.current
+          if (pendingMemory) {
+            const answer = cmd.trim().toLowerCase().replace(/[!.,?]+$/, '').trim()
+            if (/^(?:yes|yeah|yep|yup|sure|ok|okay|confirm|save(?: it)?|please save(?: it)?|do it)$/.test(answer)) {
+              pendingMemoryRef.current = null
+              try {
+                const confirmed = await executeLunaTool('set_memory', {}, pendingMemory.token)
+                const data = (confirmed.data && typeof confirmed.data === 'object' ? confirmed.data : {}) as Record<string, unknown>
+                const message = confirmed.ok && !confirmed.confirmation_required && typeof data.memory_id === 'string'
+                  ? `Saved — I'll remember that.`
+                  : `I couldn't save that memory: ${confirmed.error ?? 'the confirmation was not accepted.'}`
+                setFeedback(message); speak(message); result = { ok: confirmed.ok && typeof data.memory_id === 'string', message }; break
+              } catch (e) {
+                const message = `I couldn't save that memory: ${describe(e)}`
+                setFeedback(message); speak(message); result = { ok: false, message }; break
+              }
+            }
+            if (/^(?:no|nope|cancel|never mind|don't save(?: it)?|do not save(?: it)?|drop it)$/.test(answer)) {
+              pendingMemoryRef.current = null
+              const message = "Okay — I won't save that."
+              setFeedback(message); speak(message); result = { ok: true, message }; break
+            }
+            // Any other command abandons the staged prompt rather than leaving
+            // a later unrelated "yes" able to save a stale memory.
+            pendingMemoryRef.current = null
+          }
+          const memoryContent = parseRememberCommand(cmd)
+          if (memoryContent) {
+            try {
+              const optOut = await getLunaMemoryOptOut()
+              if (!optOut.memory_enabled) {
+                const message = "Memory is turned off, so I won't save that. Turn memory back on in Luna settings if you want me to remember."
+                setFeedback(message); speak(message); result = { ok: false, message }; break
+              }
+              const staged = await executeLunaTool('set_memory', {
+                content: memoryContent,
+                category: 'long_term',
+                source: 'luna-command',
+                approved: false,
+              })
+              if (staged.confirmation_required && staged.confirmation_token) {
+                pendingMemoryRef.current = { token: staged.confirmation_token, content: memoryContent }
+                const message = `I can remember that: "${memoryContent}". Say "yes" to save it, or "no" to drop it.`
+                setFeedback(message); speak(message); result = { ok: true, message }; break
+              }
+              const data = (staged.data && typeof staged.data === 'object' ? staged.data : {}) as Record<string, unknown>
+              if (staged.ok && typeof data.memory_id === 'string') {
+                const message = `Saved — I'll remember that.`
+                setFeedback(message); speak(message); result = { ok: true, message }; break
+              }
+              const message = `I couldn't save that memory: ${staged.error ?? 'the memory service did not accept it.'}`
+              setFeedback(message); speak(message); result = { ok: false, message }; break
+            } catch (e) {
+              const message = `I couldn't save that memory: ${describe(e)}`
+              setFeedback(message); speak(message); result = { ok: false, message }; break
+            }
+          }
+          if (isRememberRequest(cmd)) {
+            const message = 'Tell me what to remember, for example: "remember that I prefer quiet galleries."'
+            setFeedback(message); speak(message); result = { ok: false, message }; break
+          }
           const reminder = parseReminderCommand(cmd)
           if (reminder) {
             const onCreateReminder = actionsRef.current.onCreateReminder

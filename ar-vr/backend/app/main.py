@@ -74,6 +74,7 @@ from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
     AvatarGenerateBody,
+    AvatarModelBody,
     AvatarOutfitBody,
     AvatarOutfitResponse,
     AvatarProfileBody,
@@ -6035,6 +6036,50 @@ def avatar_model_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str,
             "generated_at": row.generated_at.isoformat() if getattr(row, "generated_at", None) else None,
             "has_full_body_image": bool(row.full_body_image),
         }
+    finally:
+        db.close()
+
+
+@app.put("/api/avatar/model", tags=["identity"], summary="Save hand-edited avatar proportions, skin and hair")
+def avatar_model_put(body: AvatarModelBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Persist manual Avatar Studio edits to the same spec the world renders.
+
+    The gateway canonicalises the spec (ranges, colours, provenance and a
+    server-side fingerprint) and preserves any uploaded GLB, so a reload or a
+    second device draws the body the player actually edited. Photo-derived
+    provenance is kept when a generated spec already exists.
+    """
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot modify avatar while visiting another home")
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            row = database.AvatarProfiles(user_id=auth_user_id)
+            db.add(row)
+        existing = avatar_generation.normalize_spec(row.model_spec)
+        spec = avatar_generation.canonical_manual_spec(body.model_spec, existing, auth_user_id)
+        if spec is None:
+            raise HTTPException(status_code=422, detail="model_spec must be an orvyne.avatar/1 spec with palette, body, hair and outfit sections")
+        row.model_spec = json.dumps(spec, sort_keys=True)
+        if not row.generation_status or row.generation_status == "none":
+            row.generation_status = avatar_generation.GENERATION_STATUS
+        if not row.model_format:
+            row.model_format = spec["model_format"]
+        palette = spec.get("palette") if isinstance(spec.get("palette"), dict) else {}
+        if isinstance(palette.get("top"), str) and palette["top"].startswith("#"):
+            row.primary_color = palette["top"]
+        if isinstance(palette.get("accent"), str) and palette["accent"].startswith("#"):
+            row.secondary_color = palette["accent"]
+        db.commit()
+        _record_activity(auth_user_id, "avatar_customised", {"manual": True}, db=db)
+        return {"success": True, "model_spec": spec}
+    except HTTPException:
+        db.rollback()
+        raise
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to save avatar model: {str(e)[:100]}")
     finally:
         db.close()
 

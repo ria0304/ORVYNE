@@ -158,6 +158,15 @@ export async function loadAvatarModel(): Promise<AvatarModelSpec | null> {
   return normalizeAvatarModel(result?.model_spec)
 }
 
+/** Persist hand-edited proportions/skin/hair. The gateway canonicalises and fingerprints the spec server-side. */
+export async function saveAvatarModel(spec: AvatarModelSpec): Promise<AvatarModelSpec | null> {
+  const result = await api<{ model_spec?: unknown }>('/api/avatar/model', {
+    method: 'PUT',
+    body: JSON.stringify({ model_spec: normalizeAvatarModel(spec) ?? spec }),
+  })
+  return normalizeAvatarModel(result?.model_spec)
+}
+
 /** Use (or, with null, remove) an uploaded GLB as the avatar body. The browser verifies the skeleton before drawing it. */
 export async function saveGlbAvatar(glbUrl: string | null): Promise<AvatarModelSpec | null> {
   const result = await api<{ model_spec?: unknown }>('/api/avatar/glb', {

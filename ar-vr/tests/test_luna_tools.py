@@ -228,6 +228,40 @@ def test_confirmation_token_is_user_scoped(monkeypatch, tmp_path):
         db.close()
 
 
+def test_set_memory_refused_when_memory_disabled(monkeypatch, tmp_path):
+    db = _db_session(monkeypatch, tmp_path)
+    try:
+        import asyncio
+        # Stage a memory while enabled, then disable memory before confirming.
+        staged = asyncio.run(execute_tool("set_memory", "tools-user", db, {
+            "content": "staged before opt-out", "category": "long_term", "approved": False,
+        }, wya_token=None))
+        assert staged.ok is True and staged.confirmation_required is True
+        luna_memory.set_memory_opt_out(db, "tools-user", False)
+
+        refused_stage = asyncio.run(execute_tool("set_memory", "tools-user", db, {
+            "content": "must not be staged", "category": "long_term", "approved": False,
+        }, wya_token=None))
+        assert refused_stage.ok is False
+        assert "disabled" in (refused_stage.error or "")
+        assert refused_stage.confirmation_token is None
+
+        refused_confirm = asyncio.run(execute_tool(
+            "set_memory", "tools-user", db, {}, wya_token=None,
+            confirm_token=staged.confirmation_token,
+        ))
+        assert refused_confirm.ok is False
+        assert "disabled" in (refused_confirm.error or "")
+        assert list_memory(db, "tools-user").total == 0
+
+        with pytest.raises(ValueError, match="disabled"):
+            luna_memory.create_memory(db, "tools-user", MemoryCreateRequest(
+                content="direct create while disabled", category="long_term", approved=True,
+            ))
+    finally:
+        db.close()
+
+
 # ── API routes ─────────────────────────────────────────────────────────
 
 def test_api_list_tools_requires_auth(isolated_client):

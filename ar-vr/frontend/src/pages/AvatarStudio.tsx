@@ -1,6 +1,6 @@
-import { useEffect, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent, type Dispatch, type SetStateAction } from 'react'
 import { api } from '../lib/api'
-import { defaultAvatarSpec, generateAvatar, normalizeAvatarModel, saveGlbAvatar, withManualAvatarSpec, type AvatarModelSpec, type ManualAvatarPatch } from '../lib/avatarModel'
+import { defaultAvatarSpec, generateAvatar, normalizeAvatarModel, saveAvatarModel, saveGlbAvatar, withManualAvatarSpec, type AvatarModelSpec, type ManualAvatarPatch } from '../lib/avatarModel'
 import { isSafeGlbUrl } from '../lib/avatarRig'
 import type { AvatarColors, AvatarProps, AvatarType } from '../components/AvatarCustomisation'
 import type { AvatarOutfitPiece } from '../lib/avatar'
@@ -49,18 +49,27 @@ export function AvatarStudio({
   const [status, setStatus] = useState<'idle' | 'reading' | 'generating' | 'ready' | 'error'>(avatarProps.modelSpec ? 'ready' : 'idle')
   const [error, setError] = useState<string | null>(null)
   const [glbInput, setGlbInput] = useState(avatarProps.modelSpec?.glb_url ?? '')
+  const saveTimerRef = useRef<number | null>(null)
+  const saveSeqRef = useRef(0)
+
+  useEffect(() => () => {
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+  }, [])
 
   useEffect(() => {
     api<{ model_spec?: unknown }>('/api/avatar/model')
       .then(result => {
+        if (saveSeqRef.current > 0) return
         const stored = normalizeAvatarModel(result?.model_spec)
         if (stored) {
           setSpec(stored)
           setStatus('ready')
+          setGlbInput(stored.glb_url ?? '')
+          setAvatarProps(prev => ({ ...prev, modelSpec: stored }))
         }
       })
       .catch(() => undefined)
-  }, [])
+  }, [setAvatarProps])
 
   const onPhoto = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -117,7 +126,7 @@ export function AvatarStudio({
   const saveReference = async () => {
     if (!photo) return
     try {
-      await api('/api/identity/avatar', {
+      const result = await api<{ model_spec?: unknown }>('/api/identity/avatar', {
         method: 'PUT',
         body: JSON.stringify({
           display_name: avatarProps.modelSpec ? 'ORVYNE resident' : '',
@@ -127,6 +136,12 @@ export function AvatarStudio({
           full_body_image: photo,
         }),
       })
+      const stored = normalizeAvatarModel(result?.model_spec)
+      if (stored) {
+        setSpec(stored)
+        setStatus('ready')
+        setAvatarProps(prev => ({ ...prev, modelSpec: stored }))
+      }
       toast('Photograph stored privately for your avatar')
     } catch (e) {
       toast(`Could not store photograph: ${e instanceof Error ? e.message : e}`)
@@ -155,7 +170,24 @@ export function AvatarStudio({
     const next = withManualAvatarSpec(spec, patch)
     setSpec(next)
     setStatus('ready')
+    setError(null)
     setAvatarProps(prev => ({ ...prev, modelSpec: next }))
+    const seq = ++saveSeqRef.current
+    if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = window.setTimeout(() => {
+      void saveAvatarModel(next)
+        .then(saved => {
+          if (seq !== saveSeqRef.current || !saved) return
+          setSpec(saved)
+          setAvatarProps(prev => ({ ...prev, modelSpec: saved }))
+        })
+        .catch((e: unknown) => {
+          if (seq !== saveSeqRef.current) return
+          const message = e instanceof Error ? e.message : 'Avatar edits could not be saved'
+          setError(`Your edits are shown here but were not saved: ${message}`)
+          toast('Avatar edits could not be saved')
+        })
+    }, 400)
   }
   const manualBase = spec ?? defaultAvatarSpec()
 

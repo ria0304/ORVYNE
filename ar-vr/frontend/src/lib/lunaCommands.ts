@@ -50,6 +50,37 @@ export function parseLunaCommand(text: string): LunaCommandIntent {
   return 'unknown'
 }
 
+const REMEMBER_REQUEST = /^\s*(?:please\s+)?(?:can you\s+|could you\s+|would you\s+)?(?:remember|note|keep in mind)\b/i
+const REMEMBER_CONTENT = /^\s*(?:please\s+)?(?:can you\s+|could you\s+|would you\s+)?(?:remember|note|keep in mind)\s+(?:that\s+|to\s+)?(.+)$/i
+const REMEMBER_QUESTION = /^(?:what|how|when|where|why|who|which|can|could|do|did|is|are|was|were)\b/i
+
+/** True for an imperative memory request ("remember ..."), not a question about memory. */
+export function isRememberRequest(text: string): boolean {
+  const value = (text ?? '').trim()
+  if (!value || /^\s*remind me\b/i.test(value)) return false
+  return REMEMBER_REQUEST.test(value)
+}
+
+/**
+ * Extract the fact/task from an explicit memory command. Questions
+ * ("remember when we met?"), empty requests, and "remind me" prompts are not
+ * memories and return null so callers can answer honestly instead of saving.
+ */
+export function parseRememberCommand(text: string): string | null {
+  const value = (text ?? '').trim()
+  if (!value || value.endsWith('?') || /^\s*remind me\b/i.test(value)) return null
+  const match = REMEMBER_CONTENT.exec(value)
+  if (!match) return null
+  const content = match[1]
+    .replace(/^["']|["']$/g, '')
+    .replace(/\s+/g, ' ')
+    .replace(/[\s,.!?;:]+$/g, '')
+    .trim()
+    .slice(0, 500)
+  if (!content || REMEMBER_QUESTION.test(content)) return null
+  return content
+}
+
 /**
  * The second half of a two-step request ("take me to the museum, then say
  * hello"): when the part after "then" is an in-reach interaction, the caller

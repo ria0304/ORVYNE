@@ -85,7 +85,7 @@ import { createStudioVisits } from '../world/studioVisits'
 import { captureCitySnapshot, resumeDestination, resumeVenuePosition, worldSession } from '../world/worldSession'
 import { WorldDestinationLayer } from '../components/WorldDestinationLayer'
 import { BookOfFate } from '../components/BookOfFate'
-import type { BookChapterId, BookSignals } from '../lib/bookOfFate'
+import { distinctSessionVenueIds, evaluateBook, loadVisitedVenues, saveVisitedVenues, type BookChapterId, type BookSignals } from '../lib/bookOfFate'
 import { createMallVisits } from '../world/mallVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
 import { addCompareLook, removeCompareLook, type CompareLook } from '../lib/tryOnCompare'
@@ -177,6 +177,7 @@ interface WorldNpc {
   destination_id?: VenueId
   shop_role?: string | null
   shop_hours?: { opens: number; closes: number } | null
+  interaction_count?: number
 }
 
 const lookItem = (look: SavedLook, kind: string): SavedLookItem | null =>
@@ -924,10 +925,36 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
 
   // The Book of Fate: your life story, written by what you actually do.
   const [bookOpen, setBookOpen] = useState(false)
-  const [visitedVenueIds, setVisitedVenueIds] = useState<string[]>([])
+  const [visitedVenueIds, setVisitedVenueIds] = useState<string[]>(() => loadVisitedVenues(journeyUserId))
+  useEffect(() => { setVisitedVenueIds(loadVisitedVenues(journeyUserId)) }, [journeyUserId])
+  // The gateway's destination-session ledger is the durable record of doors
+  // opened; merge it with this device's list so the book's wider-world
+  // chapter survives browsers and devices, not just this tab.
+  useEffect(() => {
+    if (!journeyUserId) return
+    let active = true
+    api<{ sessions?: unknown }>('/api/world/sessions')
+      .then(result => {
+        if (!active) return
+        const fromServer = distinctSessionVenueIds(result)
+        if (!fromServer.length) return
+        setVisitedVenueIds(prev => {
+          const merged = [...new Set([...prev, ...fromServer])]
+          saveVisitedVenues(journeyUserId, merged)
+          return merged
+        })
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [journeyUserId])
   const rememberVenue = useCallback((venueId: string) => {
-    setVisitedVenueIds(prev => (prev.includes(venueId) ? prev : [...prev, venueId]))
-  }, [])
+    setVisitedVenueIds(prev => {
+      if (prev.includes(venueId)) return prev
+      const next = [...prev, venueId]
+      saveVisitedVenues(journeyUserId, next)
+      return next
+    })
+  }, [journeyUserId])
   const playerRef = useRef(createPlayer())
   // The venue interior renders into the city's WebGL context instead of
   // opening a second GPU context for the same world.
@@ -3678,7 +3705,22 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     styled: journey.style || avatarOutfit.length > 0 || Boolean(avatarProps.modelSpec),
     venuesVisited: visitedVenueIds.length,
     keepsake: memories.length > 0 || (savedLooks?.length ?? 0) > 0,
+    keepsakes: memories.length + (savedLooks?.length ?? 0),
+    wears: Object.values(wearLog).reduce((sum, record) => sum + record.count, 0),
+    npcConversations: npcList.reduce((sum, npc) => sum + (npc.interaction_count ?? 0), 0),
   }
+  // When a deed writes a new chapter while the book is closed, say so once —
+  // the book itself never inflates, it only reports what just happened.
+  const writtenChaptersRef = useRef<Set<BookChapterId> | null>(null)
+  useEffect(() => {
+    const evaluation = evaluateBook(bookSignals)
+    const written = new Set(evaluation.chapters.filter(chapter => chapter.complete).map(chapter => chapter.id))
+    const previous = writtenChaptersRef.current
+    writtenChaptersRef.current = written
+    if (!previous || bookOpen) return
+    const turned = evaluation.chapters.find(chapter => chapter.complete && chapter.id !== 'prologue' && !previous.has(chapter.id))
+    if (turned) toast(`A page has turned — ${turned.title} is written in your Book of Fate.`)
+  }, [bookSignals, bookOpen, toast])
   const handleBookAction = (chapterId: BookChapterId) => {
     setBookOpen(false)
     if (chapterId === 'threshold') {

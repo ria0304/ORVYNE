@@ -123,6 +123,8 @@ def create_memory(
     request: MemoryCreateRequest,
 ) -> MemoryResponse:
     """Create a new memory for the authenticated user. User-scoped only."""
+    if not is_memory_enabled(db, user_id):
+        raise ValueError("Luna memory is disabled for this user")
     memory_id = _new_memory_id()
     expires_at = None
     if request.expires_in_days is not None:

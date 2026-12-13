@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyJourney } from './journey'
-import { BOOK_CHAPTER_ORDER, evaluateBook, type BookSignals } from './bookOfFate'
+import { BOOK_CHAPTER_ORDER, distinctSessionVenueIds, evaluateBook, loadVisitedVenues, saveVisitedVenues, type BookSignals } from './bookOfFate'
 
 const fresh: BookSignals = {
   journey: emptyJourney(),
@@ -56,6 +56,59 @@ describe('evaluateBook', () => {
     expect(book.written).toBe(book.total)
     expect(book.chapters[book.chapters.length - 1].status).toBe('current')
     expect(book.currentId).toBe('epilogue')
+  })
+
+  it('reports earned depth and progress from real counts', () => {
+    const book = evaluateBook({
+      ...fresh,
+      venuesVisited: 6,
+      wears: 4,
+      npcConversations: 3,
+      keepsakes: 2,
+    })
+    const wider = book.chapters.find(chapter => chapter.id === 'wider-world')!
+    expect(wider.depth).toBeCloseTo(6 / 24)
+    expect(wider.progress).toBe('6 of 24 doors opened.')
+    const mirror = book.chapters.find(chapter => chapter.id === 'mirror')!
+    expect(mirror.progress).toBe('You have worn what you chose ×4.')
+    expect(mirror.depth).toBeGreaterThan(0)
+    const neighbours = book.chapters.find(chapter => chapter.id === 'neighbours')!
+    expect(neighbours.complete).toBe(true)
+    expect(neighbours.progress).toBe('You have talked with your neighbours ×3.')
+    const chronicle = book.chapters.find(chapter => chapter.id === 'chronicle')!
+    expect(chronicle.complete).toBe(true)
+    expect(chronicle.progress).toBe('2 keepsakes kept.')
+    // No deeds yet: no fabricated progress lines.
+    const freshBook = evaluateBook(fresh)
+    expect(freshBook.chapters.every(chapter => chapter.progress === '')).toBe(true)
+  })
+
+  it('extracts distinct known venues from a gateway sessions payload', () => {
+    const payload = {
+      sessions: [
+        { destination_id: 'orvyne-museum' },
+        { destination_id: 'orvyne-museum' },
+        { destination_id: 'orvyne-beach' },
+        { destination_id: 'gone' },
+        'junk',
+        { no_id: true },
+      ],
+    }
+    expect(distinctSessionVenueIds(payload)).toEqual(['orvyne-museum', 'orvyne-beach'])
+    expect(distinctSessionVenueIds(null)).toEqual([])
+    expect(distinctSessionVenueIds({})).toEqual([])
+  })
+
+  it('persists visited venues per user and drops unknown ids', () => {
+    const data = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => { data.set(key, value) },
+    }
+    saveVisitedVenues('user-a', ['orvyne-museum', 'orvyne-museum', 'gone'], storage)
+    expect(loadVisitedVenues('user-a', storage)).toEqual(['orvyne-museum'])
+    expect(loadVisitedVenues('user-b', storage)).toEqual([])
+    expect(loadVisitedVenues('', storage)).toEqual([])
   })
 
   it('every chapter carries narration and an honest hint', () => {

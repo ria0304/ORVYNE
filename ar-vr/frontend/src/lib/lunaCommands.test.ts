@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { normalizeLunaCommand, parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation } from './lunaCommands'
+import { isRememberRequest, normalizeLunaCommand, parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation, parseRememberCommand } from './lunaCommands'
 import { DESTINATIONS } from './worldDestinations'
 
 describe('parseLunaCommand', () => {
@@ -67,6 +67,25 @@ describe('parseLunaCommand', () => {
     expect(parseLunaCommand('find_match')).toBe('find_match')
     expect(parseLunaCommand('closer')).toBe('closer')
     expect(parseLunaCommand('studio')).toBe('studio')
+  })
+})
+
+describe('remember commands', () => {
+  it('extracts explicit memory statements', () => {
+    expect(parseRememberCommand('remember that I prefer quiet galleries')).toBe('I prefer quiet galleries')
+    expect(parseRememberCommand('Please remember that my studio time is after six.')).toBe('my studio time is after six')
+    expect(parseRememberCommand('Can you remember that Noor makes the best flat white?')).toBeNull()
+    expect(parseRememberCommand('remember to water the fern')).toBe('water the fern')
+    expect(parseRememberCommand('note that the blue coat is for winter')).toBe('the blue coat is for winter')
+  })
+
+  it('does not turn questions or reminders into memories', () => {
+    expect(parseRememberCommand('remember when we met?')).toBeNull()
+    expect(parseRememberCommand('do you remember the museum opening')).toBeNull()
+    expect(parseRememberCommand('remind me to water the fern in 10 minutes')).toBeNull()
+    expect(parseRememberCommand('remember')).toBeNull()
+    expect(isRememberRequest('remember that I like tea')).toBe(true)
+    expect(isRememberRequest('remind me in 10 minutes')).toBe(false)
   })
 })
 

@@ -89,8 +89,6 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
             ? 'E · TryOn fitting room'
             : near === 'cafe'
               ? 'E · Café counter — meet neighbours'
-              : near === 'car'
-                ? `E · ${seatPrompt ?? 'Drive the car'}`
         : npcPrompt
           ? `E · Talk to ${npcPrompt}`
           : null

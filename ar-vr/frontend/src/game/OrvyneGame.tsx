@@ -116,7 +116,6 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
   const [previewLook, setPreviewLook] = useState<Look | null>(null)
   const [seatPrompt, setSeatPrompt] = useState<string | null>(null)
   const [seatToggle, setSeatToggle] = useState(0)
-  const [carToggle, setCarToggle] = useState(0)
   const [npcNear, setNpcNear] = useState<NpcNear | null>(null)
   const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
   const [soundOn, setSoundOn] = useState<boolean>(() => {
@@ -347,11 +346,6 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
       open('friends')
       return
     }
-    if (target === 'car') {
-      playChime('interact', !soundOn, 0.6)
-      setCarToggle(v => v + 1)
-      return
-    }
     playChime('interact', !soundOn)
     if (target === 'mirror') open('mirror')
     else if (target === 'studio') open('challenge')
@@ -391,7 +385,6 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             onNpcNear={setNpcNear}
             onTalkNpc={talkToNpc}
             onSeatPrompt={setSeatPrompt}
-            carToggle={carToggle}
             onBump={bumpInto}
             seatToggle={seatToggle}
           />

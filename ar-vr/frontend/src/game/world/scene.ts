@@ -25,6 +25,10 @@ export interface WorldLayout {
   boutique: THREE.Vector3
   /** Trial-room TryOn pedestal (opens virtual fitting). */
   trial: THREE.Vector3
+  /** Café counter point, or null when the café lot was not built. */
+  cafe: THREE.Vector3 | null
+  /** Parked Lane car position (drive it with E nearby). */
+  car: THREE.Vector3
   /** Shared window material; WorldCanvas raises its glow at night. */
   litWindowMaterial: THREE.MeshStandardMaterial
 }
@@ -431,7 +435,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   ]
 
   // The neighbourhood flanks the Lane between home and Studio 12.
-  const { litWindowMaterial, seats: laneSeats, boutique: boutiquePoints } = buildNeighbourhood(scene, colliders)
+  const { litWindowMaterial, seats: laneSeats, boutique: boutiquePoints, cafe: cafePoint } = buildNeighbourhood(scene, colliders)
   seats.push(...laneSeats)
 
   return {
@@ -441,6 +445,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     seats,
     boutique: new THREE.Vector3(boutiquePoints?.terminal.x ?? -9.55, 0, boutiquePoints?.terminal.z ?? -3.6),
     trial: new THREE.Vector3(boutiquePoints?.trial.x ?? -12.5, 0, boutiquePoints?.trial.z ?? -5.6),
+    cafe: cafePoint ? new THREE.Vector3(cafePoint.x, 0, cafePoint.z) : null,
+    car: new THREE.Vector3(3.4, 0, -7),
   }
 }
 

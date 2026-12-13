@@ -19,6 +19,8 @@ export interface NeighbourhoodResult {
   seats: { id: string; label: string; x: number; z: number; yaw: number; surfaceY: number }[]
   /** Boutique interact points (shop terminal / trial-room terminal), if built. */
   boutique: { terminal: { x: number; z: number }; trial: { x: number; z: number } } | null
+  /** Café counter interact point, if built. */
+  cafe: { x: number; z: number } | null
 }
 
 function signTexture(text: string, sub = ''): THREE.Texture {
@@ -267,6 +269,115 @@ function buildBoutique(
   return { terminal: { x: -9.55, z: -3.6 }, trial: { x: -12.5, z: -5.6 } }
 }
 
+
+/**
+ * Café Mara: the east lot at z=-12 as a hollow walk-in room — glass
+ * shopfront, counter, round tables with chairs you can sit at.
+ */
+function buildCafe(
+  scene: THREE.Scene,
+  colliders: WallCollider[],
+  lot: Lot,
+  wall: THREE.Material,
+  height: number,
+): { point: { x: number; z: number }; seats: { id: string; label: string; x: number; z: number; yaw: number; surfaceY: number }[] } {
+  const frontX = FRONT_X
+  const backX = frontX + WIDTH
+  const cx = (frontX + backX) / 2
+  const z0 = lot.z - lot.depth / 2
+  const z1 = lot.z + lot.depth / 2
+  const doorGap = { a: lot.z - 0.8, b: lot.z + 0.8 }
+  const segLenA = doorGap.a - z0
+  const segLenB = z1 - doorGap.b
+  scene.add(box(0.22, height, segLenA, wall, frontX, height / 2, z0 + segLenA / 2))
+  scene.add(box(0.22, height, segLenB, wall, frontX, height / 2, doorGap.b + segLenB / 2))
+  scene.add(box(0.22, height - 3.1, doorGap.b - doorGap.a, wall, frontX, 3.1 + (height - 3.1) / 2, lot.z))
+  scene.add(box(0.22, height, lot.depth, wall, backX, height / 2, lot.z))
+  scene.add(box(WIDTH, height, 0.22, wall, cx, height / 2, z0))
+  scene.add(box(WIDTH, height, 0.22, wall, cx, height / 2, z1))
+  const roof = box(WIDTH + 0.5, 0.25, lot.depth + 0.5, mat(0x2e2a38, 0.9), cx, height + 0.12, lot.z)
+  roof.castShadow = false
+  scene.add(roof)
+  scene.add(box(WIDTH, 0.06, lot.depth, mat(0x4a3428, 1), cx, 0.03, lot.z))
+  const glass = new THREE.MeshStandardMaterial({ color: 0xbfd9e8, transparent: true, opacity: 0.28, roughness: 0.12, metalness: 0.1 })
+  scene.add(box(0.08, 2.6, segLenA - 0.4, glass, frontX - 0.1, 1.5, z0 + segLenA / 2))
+  scene.add(box(0.08, 2.6, segLenB - 0.4, glass, frontX - 0.1, 1.5, doorGap.b + segLenB / 2))
+  const awning = box(1.5, 0.1, 4.8, mat(0x8d3f3a, 0.8), frontX - 0.75, 2.75, lot.z)
+  awning.rotation.z = -0.3
+  scene.add(awning)
+  const sign = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.75),
+    new THREE.MeshStandardMaterial({ map: signTexture('CAFÉ MARA', 'EST. ON THE LANE'), emissive: 0xd8b98a, emissiveIntensity: 0.35, roughness: 0.5 }),
+  )
+  sign.rotation.y = -Math.PI / 2
+  sign.position.set(frontX - 0.18, 3.85, lot.z)
+  scene.add(sign)
+  scene.add(box(0.9, 0.12, 2.0, mat(0x8a7a63, 1), frontX - 0.5, 0.06, lot.z))
+  colliders.push(
+    { ax: frontX - 0.15, az: z0, bx: frontX - 0.15, bz: doorGap.a, r: 0.16 },
+    { ax: frontX - 0.15, az: doorGap.b, bx: frontX - 0.15, bz: z1, r: 0.16 },
+    { ax: backX - 0.05, az: z0, bx: backX - 0.05, bz: z1, r: 0.16 },
+    { ax: frontX, az: z0, bx: backX, bz: z0, r: 0.16 },
+    { ax: frontX, az: z1, bx: backX, bz: z1, r: 0.16 },
+  )
+
+  // Counter along the back (east) wall + menu board + pastry boxes.
+  scene.add(box(0.9, 1.05, 3.6, mat(0x3a2d25, 0.8), 13.0, 0.53, lot.z))
+  scene.add(box(1.05, 0.08, 3.8, mat(0xd9cdb8, 0.5), 13.0, 1.1, lot.z))
+  scene.add(box(0.07, 1.0, 2.4, mat(0x141b22, 0.4), backX - 0.16, 2.3, lot.z))
+  for (let i = 0; i < 3; i++) {
+    scene.add(box(0.35, 0.28, 0.5, mat(GARMENT_COLORS[i % GARMENT_COLORS.length], 0.85), 13.35, 1.28, lot.z - 0.9 + i * 0.9))
+  }
+  colliders.push({ ax: 12.48, az: lot.z - 1.8, bx: 12.48, bz: lot.z + 1.8, r: 0.16 })
+
+  // Round tables with chairs; every chair is a sittable spot.
+  const seats: { id: string; label: string; x: number; z: number; yaw: number; surfaceY: number }[] = []
+  const tableMat = mat(0xc59b72, 0.65)
+  const chairMat = mat(0x6b4a33, 0.85)
+  const tables: [number, number][] = [[10.8, -9.8], [12.3, -13.6], [10.6, -14.8]]
+  const chairSpots: [number, number, number][] = [
+    [10.0, -9.8, -Math.PI / 2], [11.6, -9.8, Math.PI / 2],
+    [11.5, -13.6, -Math.PI / 2], [12.3, -12.8, Math.PI],
+    [9.8, -14.8, -Math.PI / 2], [10.6, -15.55, 0],
+  ]
+  for (const [tx, tz] of tables) {
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.58, 0.06, 22), tableMat)
+    top.position.set(tx, 0.74, tz)
+    top.castShadow = true
+    top.receiveShadow = true
+    scene.add(top)
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.09, 0.72, 10), mat(0x2b2e37, 0.6, 0.3))
+    leg.position.set(tx, 0.37, tz)
+    scene.add(leg)
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.055, 0.1, 12), mat(0xf4efe7, 0.4))
+    cup.position.set(tx + 0.2, 0.82, tz - 0.15)
+    scene.add(cup)
+    colliders.push({ ax: tx - 0.55, az: tz, bx: tx + 0.55, bz: tz, r: 0.16 })
+  }
+  chairSpots.forEach(([chx, chz, yaw], i) => {
+    scene.add(box(0.45, 0.07, 0.45, chairMat, chx, 0.46, chz))
+    scene.add(box(0.08, 0.45, 0.08, mat(0x2b2e37, 0.6, 0.3), chx, 0.22, chz))
+    // Chair back sits opposite the facing direction.
+    const backOff = 0.24
+    const bx = chx + Math.sin(yaw) * backOff
+    const bz = chz + Math.cos(yaw) * backOff
+    const back = Math.abs(Math.sin(yaw)) > 0.5
+      ? box(0.07, 0.55, 0.45, chairMat, bx, 0.75, chz)
+      : box(0.45, 0.55, 0.07, chairMat, chx, 0.75, bz)
+    scene.add(back)
+    seats.push({ id: `cafe-chair-${i}`, label: 'Café chair', x: chx, z: chz, yaw, surfaceY: 0.48 })
+  })
+  for (const pz of [-10.6, -13.4]) {
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 10), new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffc98a, emissiveIntensity: 1.8, roughness: 0.4 }))
+    bulb.position.set(11.8, 3.1, pz)
+    scene.add(bulb)
+    scene.add(box(0.04, 1.6, 0.04, mat(0x2b2a31, 0.6, 0.3), 11.8, 3.95, pz))
+  }
+  scene.add(new THREE.PointLight(0xffd9a0, 6, 10, 2).translateX(11.8).translateY(2.9).translateZ(lot.z))
+  scene.add(box(0.35, 2.2, 0.35, mat(0x33524f, 0.9), 13.4, 1.1, -15.2))
+  return { point: { x: 12.0, z: lot.z }, seats }
+}
+
 export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]): NeighbourhoodResult {
   const litWindowMaterial = new THREE.MeshStandardMaterial({
     color: 0xffd79b, emissive: 0xffb45e, emissiveIntensity: 0.12, roughness: 0.4,
@@ -285,6 +396,8 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
   let lotIndex = 0
   let boutique: NeighbourhoodResult['boutique'] = null
+  let cafe: NeighbourhoodResult['cafe'] = null
+  const cafeSeats: NeighbourhoodResult['seats'] = []
   for (const side of [-1, 1] as const) {
     for (const lot of LOTS) {
       const isCafe = side === 1 && lot.z === -12
@@ -297,16 +410,22 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
       if (isBoutique) {
         boutique = buildBoutique(scene, colliders, lot, wall, height)
+      } else if (isCafe) {
+        const built = buildCafe(scene, colliders, lot, wall, height)
+        cafe = built.point
+        cafeSeats.push(...built.seats)
       } else {
         scene.add(box(WIDTH, height, lot.depth, wall, cx, height / 2, lot.z))
       }
       // Stone plinth (front face flush with the collider line) and a
       // cornice line above the ground floor.
-      scene.add(box(WIDTH + 0.3, 0.7, lot.depth + 0.3, plinthMat, cx, 0.35, lot.z))
+      if (!isBoutique && !isCafe) {
+        scene.add(box(WIDTH + 0.3, 0.7, lot.depth + 0.3, plinthMat, cx, 0.35, lot.z))
+      }
       scene.add(box(0.18, 0.22, lot.depth, trim, frontX - side * 0.08, 3.1, lot.z))
 
       // Roof: hip (4-sided cone scaled to the lot) or a flat parapet cap.
-      const flatRoof = hash(lotIndex * 11 + 4) < 0.35
+      const flatRoof = isBoutique || isCafe ? true : hash(lotIndex * 11 + 4) < 0.35
       const roofH = 1.6 + hash(lotIndex * 13 + 2) * 1.3
       if (flatRoof) {
         scene.add(box(WIDTH + 0.5, 0.35, lot.depth + 0.5, trim, cx, height + 0.17, lot.z))
@@ -319,7 +438,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
         roof.receiveShadow = true
         scene.add(roof)
       }
-      if (hash(lotIndex * 17 + 6) < 0.75) {
+      if (!isBoutique && !isCafe && hash(lotIndex * 17 + 6) < 0.75) {
         const chimneyTop = flatRoof ? height + 0.85 : height + roofH * 0.45
         const chimneyZ = lot.z - lot.depth / 4
         scene.add(box(0.55, 1.3, 0.55, plinthMat, cx + side * 1.1, chimneyTop, chimneyZ))
@@ -328,7 +447,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
       // Front door with a step, offset along the lot. (The boutique has a
       // real walk-in doorway instead.)
-      if (!isBoutique) {
+      if (!isBoutique && !isCafe) {
         const doorZ = lot.z + lot.depth / 2 - 1.4
         scene.add(box(0.14, 2.3, 1.05, doorMat, windowX, 1.15, doorZ))
         scene.add(box(0.9, 0.16, 1.4, trim, frontX - side * 0.5, 0.08, doorZ))
@@ -336,7 +455,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
       // Bay window on some lots: protrudes toward the Lane with its own
       // panes, cap and front collider (the lot-front collider stays).
-      if (!isCafe && hash(lotIndex * 19 + 8) < 0.45) {
+      if (!isCafe && !isBoutique && hash(lotIndex * 19 + 8) < 0.45) {
         const bayZ = lot.z - lot.depth / 4
         const bayWall = mat(WALL_COLORS[(lotIndex + 3) % WALL_COLORS.length], 0.9)
         scene.add(box(1.15, 3.5, 2.3, bayWall, frontX - side * 0.42, 1.75, bayZ))
@@ -366,18 +485,8 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
         }
       }
 
-      if (isCafe) {
-        // Lane café shopfront: wide glass, burgundy awning, gold sign.
-        const shopZ = lot.z - 0.8
-        scene.add(box(0.1, 2.1, 4.6, litWindowMaterial, windowX, 1.35, shopZ))
-        const awning = box(1.5, 0.1, 4.8, mat(0x8d3f3a, 0.8), frontX - side * 0.75, 2.75, shopZ)
-        awning.rotation.z = side * 0.3
-        scene.add(awning)
-        scene.add(box(0.16, 0.55, 3.2, trim, frontX - side * 0.12, 3.35, shopZ))
-        const signPlane = new THREE.Mesh(new THREE.PlaneGeometry(3.05, 0.5), cafeSignMat)
-        signPlane.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2
-        signPlane.position.set(frontX - side * 0.21, 3.35, shopZ)
-        scene.add(signPlane)
+      if (isCafe || isBoutique) {
+        // Shopfront glass + signage are built by buildCafe/buildBoutique.
       } else if (!isBoutique && hash(lotIndex * 3 + 9) < 0.5) {
         // Ground-floor shop window with a small awning.
         const shopZ = lot.z - lot.depth / 2 + 2
@@ -389,7 +498,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
       // Keep the player on the Lane: collide with the whole front face.
       // (The boutique pushes its own shell colliders with a door gap.)
-      if (!isBoutique) {
+      if (!isBoutique && !isCafe) {
         colliders.push({
           ax: side * (FRONT_X - 0.15), az: lot.z - lot.depth / 2,
           bx: side * (FRONT_X - 0.15), bz: lot.z + lot.depth / 2,
@@ -453,9 +562,11 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   return {
     litWindowMaterial,
     boutique,
+    cafe,
     seats: [
       { id: 'bench-east', label: 'Lane bench', x: 7.8, z: -16, yaw: Math.PI / 2, surfaceY: 0.5 },
       { id: 'bench-west', label: 'Lane bench', x: -7.8, z: -6, yaw: -Math.PI / 2, surfaceY: 0.5 },
+      ...cafeSeats,
     ],
   }
 }

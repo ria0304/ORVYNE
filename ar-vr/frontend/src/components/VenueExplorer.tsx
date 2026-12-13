@@ -744,7 +744,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       hemi.intensity = 1.05 * lightLevel
       sun.intensity = 2.1 * lightLevel
       fill.intensity = 18 * (0.4 + lightLevel * 0.6)
-      if (scene.background instanceof THREE.Color) {
+      if (!hostScene && scene.background instanceof THREE.Color) {
         const base = 0x0d0e14
         const lift = Math.round(daylight * 22 * weatherDim)
         scene.background.setHex(base + lift)
@@ -1100,6 +1100,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       }
       remoteAvatars.clear()
       venue.dispose()
+      if (hostScene) hostScene.remove(venueRoot)
       if (ownsRenderer) {
         renderer.dispose()
         if (renderer.domElement.parentElement === mount) mount.removeChild(renderer.domElement)
@@ -1108,7 +1109,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       interactByHintRef.current = null
       activityActionRef.current = null
     }
-  }, [blueprint, destinationId, customObjects, sharedRenderer])
+  }, [blueprint, destinationId, customObjects, sharedRenderer, hostScene])
 
   // Location-specific ambience: a quiet procedural chord derived from the
   // venue palette. It is opt-in so the browser never plays sound unasked.

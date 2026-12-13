@@ -311,7 +311,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
       canvas = renderer.domElement
       mount.appendChild(canvas)
       rendererRef.current = renderer
-      live.current.onRendererReady?.(renderer, scene)
       setWebglError('')
     } catch (error) {
       console.error('WebGL could not start:', error)
@@ -322,6 +321,7 @@ export function ThreeViewer(props: ThreeViewerProps) {
 
     const scene = new THREE.Scene()
     sceneRef.current = scene
+    live.current.onRendererReady?.(renderer, scene)
     const background = new THREE.Color(0x0a0e17)
     scene.background = background
 

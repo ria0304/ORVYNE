@@ -54,6 +54,12 @@ interface Props {
   quality?: ResolvedQuality
   /** Fired when the perf governor steps the effective tier down. */
   onQualityEffective?: (tier: EffectiveTier) => void
+  /**
+   * Pack 2 living screens: 'play' uses the follow camera + input;
+   * title/avatar/arrive keep the same renderer mounted with cinematic
+   * cameras (the world never unmounts).
+   */
+  mode?: 'play' | 'title' | 'avatar' | 'arrive'
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -66,7 +72,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
@@ -80,6 +86,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onBumpRef = useRef(onBump)
   const qualityRef = useRef<ResolvedQuality>(quality ?? resolveQuality('auto', 1, false))
   const onQualityEffectiveRef = useRef(onQualityEffective)
+  const modeRef = useRef(mode)
   const seatActionRef = useRef<(() => void) | null>(null)
   const seatToggleSeenRef = useRef(seatToggle)
   const carActionRef = useRef<(() => void) | null>(null)
@@ -100,6 +107,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onBumpRef.current = onBump
   qualityRef.current = quality ?? qualityRef.current
   onQualityEffectiveRef.current = onQualityEffective
+  modeRef.current = mode
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return

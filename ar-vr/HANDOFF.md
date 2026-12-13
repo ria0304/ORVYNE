@@ -435,3 +435,101 @@ parallel session already landed (driving, boutique/café, mission modal
 work) so Pack 3 builds on it instead of duplicating. Pack 2b (real CC0
 characters/HDRI/props) awaits owner-supplied files + licence rows in
 `ASSETS.md` before anything ships.
+
+---
+
+## Pack 3 session (master prompt v2) — 2026-12-13 late
+
+Executed per owner instruction to run to completion without checkpoint
+waits. Parallel session had stopped; its driving/boutique/café/mission-modal
+work was audited first and built upon (driving kept per Pack 2 decision).
+
+### Backend (additive; no existing tables altered)
+
+- **F3.1 Mission engine:** new `backend/app/game_missions.py` — 10 missions
+  across Spring/Summer/Autumn/Winter in a prerequisite chain, each with
+  giver, location, dress code, theme_tags, unlock and (finale only) rank
+  gate. Adding mission #11 is a dict entry. `game.py` imports it and keeps
+  the uniform reward formula; reward keys remain `game:<mission>:<kind>`
+  (never stars) — unit-tested for mission 2 as well as mission 1.
+- **F3.3 Scoring:** moved to `backend/app/game_scoring.py`. `score_outfit`
+  generalised: theme match against per-mission colour tags (hex classifier:
+  warm/cool/neutral/pale/bright/dark), colour-family harmony, occasion fit,
+  and originality **against the player's own completed-look history**
+  (exact repeat caps originality at 35, ≥80% item overlap caps at 60).
+  Rating carries `source: "local-deterministic"` (never claims WYA).
+  Body type is never read. First-mission scores unchanged (Warm Lane = 88,
+  3 stars; existing slice tests green).
+- **Gates:** accept enforces prerequisite completion + Reputation rank
+  (409 with a plain-language reason, also surfaced as `locked_reason` in
+  the state payload so the UI can explain locks before the click).
+- **F3.2 Friendship:** new `npc_friendships` table + `npc_friendship.py`.
+  `POST /api/game/npcs/{id}/talk` composes the reply with the existing
+  deterministic `npc_dialogue.build_npc_reply` (scheduled line + persona +
+  familiarity) and prepends an outfit-memory sentence: repeat look
+  recognised by signature ("you wore that here on day N", no bonus),
+  favourite-colour item called out (+2), new combination welcomed (+1).
+  Level 0–5 from points (thresholds 1/4/10/20/35). State payload carries
+  `npcs[]` with level/points/talks/last looks seen. Frontend falls back to
+  the scheduled line with an honest toast if the gateway is unreachable.
+- **F3.4 Ranks/Style Level:** backend already had thresholds + payload;
+  added `level_base_xp` so the sidebar XP bar computes the current level
+  segment correctly (was xp/next, wrong above level 1).
+- **F3.5 Achievements/Codex:** `game_achievement_unlocks` table +
+  `game_achievements.py` — **44 achievements** (Missions 8, Wardrobe 8,
+  Places 4, People 10, Moments 14) evaluated server-side on every state
+  load from durable records (completed looks + submitted weather/time
+  context, captures, saved outfits, wallet, friendships, rank),
+  idempotent inserts. No timers, no guilt mechanics.
+- Complete endpoint now stores compact look items + presentation context
+  (weather/hour/day/location) inside the score JSON — that is what makes
+  rain-ready/night-owl/golden-hour/originality achievements honest.
+
+### Frontend
+
+- `state/mission.ts`: generalised `objectiveFor` (locked/completed/next
+  chapter), `MISSION_LOCATIONS`, `locationIdNear`, `activeMissionFor`,
+  `breakdownHints` (score → "+ colour harmony" / "− occasion mismatch — tip").
+- `OrvyneGame`: active mission is server-driven (no more hardcoded
+  `lane-welcome`); distance/objective follow the active mission's location;
+  submit sends real location + weather/time context; talk goes through the
+  gateway endpoint with scheduled-line fallback; café/boutique interacts
+  open the challenge drawer when the accepted mission is staged there.
+- **Rating reveal (F3.3):** Challenge drawer now shows animated popping
+  stars (staggered, gold, reduced-motion-safe), 0–100 total, per-axis
+  breakdown tiles with learning hints, rewards, and the judge/source line;
+  the world camera pushes in (`reveal` mode in WorldCanvas) while stars land.
+- **Missions drawer:** all 10 chapters grouped by season with locked
+  reasons, accept/present actions. **Memories drawer = Codex** (44
+  achievements by category, collected count + dates). **Friends drawer**
+  gains a Friendships list (level pips, conversations, last look seen).
+- Handlers extracted to `state/useLookFlow.ts` (OrvyneGame 533 → 425 lines).
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Backend | **VERIFIED** — `test_game_pack3.py` (6 new: data/chain, prereq+reward keys, rank gate isolated via DB-seeded chain, scoring originality/theme, NPC memory replies differ + repeat, achievements idempotent) + slice + mall wallet = **32 passed** |
+| Frontend unit | **VERIFIED** — **747 passed / 96 files** (mission helpers +5) |
+| Typecheck / build | **VERIFIED** — clean, build exit 0 |
+| Browser (lane+limits+pack2+pack3) | **VERIFIED (headless)** — **10 passed**. Pack 3 spec: full loop mirror→submit→3-star reveal with breakdown→Café Colours accept→Mara talk (favourite-colour line fired live: "the Camel knit in rich jewel colour…")→Codex "7 of 44 collected" after one mission + one talk. Screenshots `/tmp/opencode/orvyne-pack3-{reveal,codex}.png` inspected |
+| fps | **PARTIAL / load-dependent** — this run: GPU spec measured 10 fps rAF / HUD 8 under 2-worker parallel load; Pack 2 tier measures Low=31 / High=25 in the same run. Earlier idle-ish runs this session: 58–60 fps (Intel Iris Xe, real GPU). Never quote a single number without load |
+
+Outfit-memory difference proof (backend test): same NPC, same day —
+Warm look → reply A; jewel look → different reply (kind favourite/new);
+Warm look again → kind `repeat`, "again" in reply, 0 bonus, seen_looks
+stays at 2 entries.
+
+### Debt / notes for Pack 4
+
+- `WorldCanvas.tsx` 646 lines (driving + cinematic modes) — split candidate
+  (camera/input extraction) before Pack 4 camera work grows it further.
+  `neighbourhood.ts` 565, `FashionPanels.tsx` 533 unchanged this pack.
+- Frontend `harmony.ts` is room-harmony only; outfit colour harmony lives
+  in backend `game_scoring` (documented there). WYA outfit-score remains
+  the upgrade path (`source` field labels whichever judge actually ran).
+- Friendship points have no daily cap by design (no timers/guilt); repeat
+  talks still earn +1 base familiarity via `build_npc_reply` — farming 35
+  talks to max a level is possible but harmless (cosmetic only).
+- No new asset files in Pack 3 → `ASSETS.md` unchanged this pack.
+- Razorpay/UPI open owner decision from the Pack 2 section still stands.

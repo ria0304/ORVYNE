@@ -1,0 +1,115 @@
+import { expect, test, type Page } from '@playwright/test'
+
+/**
+ * Pack 3 (Missions, Characters & Progression) browser coverage.
+ *
+ * One full loop: register → avatar → mirror (wear Warm Lane) → Studio 12
+ * submit → animated rating reveal with score breakdown → next chapter
+ * (Café Colours) unlocks and can be accepted → talk to Ines (friendship
+ * recorded) → Codex shows the first achievement collected.
+ * Needs the dev server and the gateway on :8001.
+ */
+
+async function enterWorld(page: Page): Promise<string[]> {
+  const pageErrors: string[] = []
+  page.on('pageerror', error => pageErrors.push(error.message))
+  const email = `pack3-${Date.now()}@example.test`
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create an account' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Name').fill('Pack3 Tester')
+  await page.getByLabel('Password').fill('pack3-password-1')
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'New Game' }).click()
+  await expect(page.getByText('Who walks the Lane?')).toBeVisible()
+  await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
+  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Step inside' }).click()
+  await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
+  const exploreFirst = page.getByRole('button', { name: 'Explore first' })
+  if (await exploreFirst.isVisible().catch(() => false)) await exploreFirst.click()
+  return pageErrors
+}
+
+const teleport = (page: Page, x: number, z: number) => page.evaluate(
+  ([px, pz]) => {
+    const win = globalThis as unknown as {
+      __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
+    }
+    win.__oryPlayer.position.set(px, 0, pz)
+    win.__oryPlayer.yaw = 0
+  },
+  [x, z] as const,
+)
+
+const closeDrawer = async (page: Page) => {
+  await page.getByRole('button', { name: 'Close' }).click()
+  await page.waitForTimeout(300)
+}
+
+test('pack3 mission loop: reveal, next chapter, friendship, codex', async ({ page }) => {
+  test.setTimeout(240000)
+  const pageErrors = await enterWorld(page)
+
+  // Morning at the mirror: wear the Warm Lane starter look.
+  await teleport(page, -2.2, 8)
+  await expect(page.locator('.ory-interact')).toContainText('mirror', { timeout: 15000 })
+  await page.keyboard.press('KeyE')
+  await expect(page.locator('.ory-drawer')).toContainText(/Choose the look/, { timeout: 15000 })
+  await page.getByRole('button', { name: /Warm Lane/ }).click()
+  await page.getByRole('button', { name: 'Wear this look' }).click()
+  await expect(page.locator('.ory-drawer')).toBeHidden({ timeout: 15000 })
+
+  // Missions drawer: 10 chapters exist, Café Colours is locked behind the first.
+  await page.getByRole('button', { name: /Missions/ }).first().click()
+  await expect(page.locator('.ory-mission-card')).toHaveCount(10, { timeout: 15000 })
+  await expect(page.locator('.ory-drawer')).toContainText('Café Colours')
+  await closeDrawer(page)
+
+  // 10:00 at Studio 12: present the look, get the animated rating reveal.
+  await page.evaluate(() => {
+    const win = globalThis as unknown as { __orySeekLane: (s: number) => void }
+    win.__orySeekLane(16)
+  })
+  await teleport(page, 0, -20)
+  await expect(page.locator('.ory-interact')).toContainText(/Studio 12|Ines/, { timeout: 15000 })
+  await page.keyboard.press('KeyE')
+  await expect(page.locator('.ory-drawer')).toContainText(/Warm neutrals/, { timeout: 15000 })
+  await page.getByRole('button', { name: /Show .* the look/ }).click()
+
+  await expect(page.locator('.ory-star-pop--on')).toHaveCount(3, { timeout: 30000 })
+  await expect(page.locator('.ory-breakdown')).toContainText('Colour harmony')
+  await expect(page.locator('.ory-breakdown')).toContainText(/locality|originality/i)
+  await expect(page.locator('.ory-result')).toContainText(/Judged by/)
+  await page.waitForTimeout(1800)
+  await page.screenshot({ path: '/tmp/opencode/orvyne-pack3-reveal.png' })
+  await closeDrawer(page)
+
+  // Café Colours is now unlocked and acceptable from the Missions drawer.
+  await page.getByRole('button', { name: /Missions/ }).first().click()
+  await expect(page.locator('.ory-drawer')).toContainText('Café Colours')
+  await page.getByRole('button', { name: 'Accept mission' }).first().click()
+  await expect(page.locator('.ory-drawer')).toContainText('accepted', { timeout: 20000 })
+  await closeDrawer(page)
+
+  // Talk to Mara at the café (10:00 segment; the Café Colours mission is
+  // accepted, but standing west of her keeps the talk prompt, as in Pack 1).
+  await teleport(page, 5.4, -12)
+  await expect(page.locator('.ory-interact')).toContainText('Talk to Mara', { timeout: 20000 })
+  await page.keyboard.press('KeyE')
+  await expect(page.locator('.ory-luna-speech p')).toContainText('Mara:', { timeout: 20000 })
+  await page.waitForTimeout(800)
+
+  await page.getByRole('button', { name: /Friends/ }).first().click()
+  await expect(page.locator('.ory-friend-row:has-text("Mara")')).toContainText(/Level [1-5]/, { timeout: 20000 })
+  await closeDrawer(page)
+
+  // Codex: First Impression collected.
+  await page.getByRole('button', { name: /Memories/ }).first().click()
+  await expect(page.locator('.ory-drawer')).toContainText('Your Codex')
+  await expect(page.locator('.ory-codex-item--unlocked:has-text("First Impression")')).toBeVisible({ timeout: 15000 })
+  await page.screenshot({ path: '/tmp/opencode/orvyne-pack3-codex.png' })
+
+  expect(pageErrors, pageErrors.join('\n')).toEqual([])
+})

@@ -58,7 +58,7 @@ function GameShell() {
   const [draftLook, setDraftLook] = useState<Look | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [result, setResult] = useState<{ rating: GameState['missions'][number]['score']; rewards: RewardResult } | null>(null)
+  const [result, setResult] = useState<{ rating: GameState['missions'][number]['score']; rewards: RewardResult; giver?: string } | null>(null)
   const [near, setNear] = useState<NearTarget>(null)
   const [previewLook, setPreviewLook] = useState<Look | null>(null)
   const [seatPrompt, setSeatPrompt] = useState<string | null>(null)

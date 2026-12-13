@@ -32,7 +32,7 @@ export interface LookFlowDeps {
   setPreviewLook: Dispatch<SetStateAction<Look | null>>
   setDrawer: Dispatch<SetStateAction<DrawerId>>
   setWardrobeVersion: Dispatch<SetStateAction<number>>
-  setResult: Dispatch<SetStateAction<{ rating: GameState['missions'][number]['score']; rewards: RewardResult } | null>>
+  setResult: Dispatch<SetStateAction<{ rating: GameState['missions'][number]['score']; rewards: RewardResult; giver?: string } | null>>
   refresh: () => Promise<GameState>
 }
 
@@ -95,7 +95,7 @@ export function useLookFlow(deps: LookFlowDeps) {
         hour: laneTime?.hour,
         day_index: laneTime?.dayIndex,
       })
-      setResult({ rating: response.rating, rewards: response.rewards })
+      setResult({ rating: response.rating, rewards: response.rewards, giver: mission.giver })
       await refresh()
       playChime(response.replayed ? 'interact' : 'mission', !soundOn)
       setLuna(response.replayed ? `${mission.giver} already rated this look. The reward stays paid once.` : `${mission.giver} loved it. The stars, coins, XP and unlock are saved.`)

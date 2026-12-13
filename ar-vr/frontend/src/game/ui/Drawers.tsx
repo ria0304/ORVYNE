@@ -12,7 +12,7 @@ interface Props {
   look: Look | null
   busy: boolean
   error: string
-  result: { rating: GameState['missions'][number]['score']; rewards: RewardResult } | null
+  result: { rating: GameState['missions'][number]['score']; rewards: RewardResult; giver?: string } | null
   onClose: () => void
   onOpen: (id: Exclude<DrawerId, null>) => void
   onPickLook: (look: Look) => void
@@ -123,7 +123,7 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
     const rating = result.rating
     return (
       <div className="ory-result">
-        <p className="ory-eyebrow">{mission?.giver ?? 'The Lane'} has rated the look</p>
+        <p className="ory-eyebrow">{result.giver ?? mission?.giver ?? 'The Lane'} has rated the look</p>
         <div className="ory-stars ory-stars--reveal" aria-label={`${rating.stars} out of 3 stars`}>
           {[0, 1, 2].map(index => (
             <span key={index} className={`ory-star-pop${index < rating.stars ? ' ory-star-pop--on' : ''}`}

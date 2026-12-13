@@ -141,3 +141,88 @@
 @media (prefers-reduced-motion: reduce) {
   .ory-loading-bar span { animation: none; width: 100%; }
 }
+
+/* Pack 3 rating reveal: stars pop in with a gold sweep (F3.3) */
+.ory-stars--reveal {
+  font-size: 2.6rem;
+  letter-spacing: 0.18em;
+  line-height: 1.1;
+}
+
+.ory-star-pop {
+  display: inline-block;
+  color: var(--ory-dim);
+  transform: scale(0.6);
+  opacity: 0.35;
+}
+
+.ory-star-pop--on {
+  color: var(--ory-gold-bright);
+  text-shadow: 0 0 18px var(--ory-gold-glow);
+  animation: ory-star-pop 0.55s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+@keyframes ory-star-pop {
+  0% { transform: scale(0.3) rotate(-14deg); opacity: 0; }
+  60% { transform: scale(1.25) rotate(4deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+
+.ory-breakdown li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ory-hint-good { color: var(--ory-success); }
+.ory-hint-bad { color: var(--ory-warn); }
+
+/* Pack 3 Codex + friendships */
+.ory-mission-season {
+  margin: 18px 0 8px;
+  font-family: var(--ory-font-display);
+  color: var(--ory-gold-bright);
+  font-size: var(--ory-text-lg);
+}
+
+.ory-mission-card--locked { opacity: 0.72; }
+
+.ory-codex-item {
+  display: flex;
+  gap: 12px;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--ory-radius-md);
+  opacity: 0.62;
+}
+
+.ory-codex-item--unlocked {
+  opacity: 1;
+  border-color: var(--ory-line-strong);
+  background: var(--ory-gold-soft);
+}
+
+.ory-codex-item > span { color: var(--ory-gold); font-size: 1.2rem; }
+.ory-codex-item p { margin: 2px 0; color: var(--ory-muted); font-size: var(--ory-text-sm); }
+.ory-codex-item small { color: var(--ory-gold-bright); }
+
+.ory-friend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  padding: 8px 10px;
+  margin: 6px 0;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: var(--ory-radius-md);
+}
+
+.ory-friend-row span { color: var(--ory-luna); letter-spacing: 0.12em; }
+.ory-friend-row small { color: var(--ory-muted); flex-basis: 100%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ory-star-pop--on { animation-duration: 0.01s; }
+}

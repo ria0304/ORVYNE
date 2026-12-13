@@ -1080,6 +1080,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
         rootRef.current.dataset.remoteCompanions = String([...remoteAvatars.values()].filter(entry => entry.companion).length)
         rootRef.current.dataset.remotePets = String([...remoteAvatars.values()].reduce((total, entry) => total + entry.pets.length, 0))
         rootRef.current.dataset.venueNpcs = String(npcs.length)
+        rootRef.current.dataset.venueNpcIds = npcs.map(npc => npc.npcId).join(',')
       }
 
       introT = Math.min(1, introT + dt / 0.9)

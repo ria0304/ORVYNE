@@ -1761,6 +1761,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       companion: { id: 'luna', following: lunaState.isFollowing, battery: lunaState.battery },
     })
     worldSession.enterDestination(destination.id)
+    setVenueEntryYaw(playerRef.current.yaw)
     setActiveCityDestination(destination.id)
     void studioVisits.enter(destination.id).catch(() => undefined)
     toast(`Entering ${destination.name}`)
@@ -4494,6 +4495,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           audioMuted={!hud.settings.audioEnabled || hud.settings.masterVolume <= 0}
           audioVolume={hud.settings.masterVolume}
           renderer={worldRenderer}
+          entryYaw={venueEntryYaw}
+          timeOfDay={worldHour}
+          weather={weather}
           onExit={leaveCityDestination}
           onTravel={travelCityDestination}
         />

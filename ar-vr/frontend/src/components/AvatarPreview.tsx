@@ -96,7 +96,7 @@ export function AvatarPreview({
     }
     // The avatar is rebuilt when the identity or outfit changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [avatarProps.type, avatarProps.primary, avatarProps.secondary, avatarBodyKey(avatarProps), avatarOutfit?.map(p => `${p.kind}:${p.color}`).join('|')])
+  }, [avatarProps.type, avatarProps.primary, avatarProps.secondary, avatarBodyKey(avatarProps), avatarOutfit?.map(p => `${p.kind}:${p.color}`).join('|'), expression])
 
   return (
     <div

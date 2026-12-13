@@ -1,7 +1,6 @@
 import { api } from './api'
 import type { AvatarOutfitPiece } from './avatar'
 import { garmentKind } from './garment'
-import type { VelarisDesignSummary } from '../components/VelarisWorkspace'
 import type { WardrobeItem } from './wardrobe3d'
 
 export const AVATAR_OUTFIT_SLOTS = [
@@ -22,6 +21,17 @@ export interface AvatarOutfitItem {
   preview_url?: string
   asset_url?: string
   metadata: Record<string, unknown>
+}
+
+export interface VelarisDesignSummary {
+  id?: string
+  name?: string
+  description?: string
+  jewelry_type?: string
+  gemstone?: string
+  metal?: string
+  carat?: number
+  shape?: string
 }
 
 const JEWELLERY_SLOTS: readonly AvatarOutfitSlot[] = ['necklace', 'ring', 'earrings', 'bracelet']

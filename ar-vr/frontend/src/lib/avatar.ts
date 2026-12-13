@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import type { AvatarProps } from '../components/AvatarCustomisation'
+import type { AvatarProps } from '../game/avatar/types'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
 import { ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'

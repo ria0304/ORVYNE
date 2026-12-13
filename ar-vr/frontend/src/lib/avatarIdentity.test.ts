@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { AVATAR_SURFACES, avatarBodyKey, bodyForSurface, lostSavedBody, sameBody } from './avatarIdentity'
 import { createAvatar } from './avatar'
 import { normalizeAvatarModel } from './avatarModel'
-import type { AvatarProps } from '../components/AvatarCustomisation'
+import type { AvatarProps } from '../game/avatar/types'
 
 const spec = normalizeAvatarModel({
   schema: 'orvyne.avatar/1',

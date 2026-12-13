@@ -1,4 +1,4 @@
-import type { AvatarProps } from '../components/AvatarCustomisation'
+import type { AvatarProps } from '../game/avatar/types'
 
 /**
  * One body, everywhere (Phase 2.1).

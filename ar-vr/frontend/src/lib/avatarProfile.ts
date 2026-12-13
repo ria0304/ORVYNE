@@ -1,4 +1,4 @@
-import type { AvatarColors, AvatarProps, AvatarType } from '../components/AvatarCustomisation'
+import type { AvatarColors, AvatarProps, AvatarType } from '../game/avatar/types'
 import { normalizeAvatarModel } from './avatarModel'
 
 /** Shape returned by GET /api/identity/avatar. */

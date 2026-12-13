@@ -4,7 +4,8 @@ import { audioEngine, loadAudioSettings, moodForContext, playChime, saveAudioSet
 import type { AvatarProps } from './avatar/types'
 import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
-import { Hud } from './ui/Hud'
+import { CoinArc, EdgeGlow, Hud } from './ui/Hud'
+import { rumbleGamepad } from '../lib/haptics'
 import { Drawers } from './ui/Drawers'
 import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './screens/Screens'
 import { useLookFlow } from './state/useLookFlow'
@@ -81,6 +82,9 @@ function GameShell() {
   const [emoteOpen, setEmoteOpen] = useState(false)
   const [emoteRequest, setEmoteRequest] = useState<{ emote: 'wave' | 'twirl' | 'pose' | 'dance'; nonce: number } | null>(null)
   const emoteNonceRef = useRef(0)
+  // Pack 4 reward juice triggers.
+  const [coinFlyKey, setCoinFlyKey] = useState(0)
+  const [edgeGlowKey, setEdgeGlowKey] = useState(0)
   const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
     if (emote === 'sit') setSeatToggle(v => v + 1)
     else { emoteNonceRef.current++; setEmoteRequest({ emote, nonce: emoteNonceRef.current }) }
@@ -119,6 +123,18 @@ function GameShell() {
     if (prev === null || prev === luna) return
     speakLuna(luna, lunaVoiceRef.current)
   }, [luna])
+
+  // Edge glow when the Codex grows (new achievement discovered).
+  const prevUnlockedRef = useRef<number | null>(null)
+  useEffect(() => {
+    const count = state?.achievements?.filter(a => a.unlocked).length ?? 0
+    const prev = prevUnlockedRef.current
+    prevUnlockedRef.current = count
+    if (prev !== null && count > prev) {
+      setEdgeGlowKey(k => k + 1)
+      rumbleGamepad('tap')
+    }
+  }, [state?.achievements])
 
   const resolvedQuality = useMemo(
     () => resolveQuality(qualityTierSel, globalThis.devicePixelRatio || 1, reducedMotion),
@@ -258,6 +274,7 @@ function GameShell() {
       mission, look, draftLook, previewLook, npcNear, player, laneTime, soundOn,
       setBusy, setError, setLuna, setLook, setDraftLook, setPreviewLook,
       setDrawer, setWardrobeVersion, setResult, refresh,
+      onRewardFx: () => { setCoinFlyKey(k => k + 1); setEdgeGlowKey(k => k + 1) },
     })
 
   const bumpLines = [
@@ -372,6 +389,8 @@ function GameShell() {
             onPhotoFov={setPhotoFov}
             onExitPhoto={() => setPhotoToggle(v => v + 1)}
           />
+          <CoinArc flyKey={coinFlyKey} />
+          <EdgeGlow glowKey={edgeGlowKey} />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>
             <button type="button" className="ory-signout-mini" onClick={() => void logout()}>Sign out</button>

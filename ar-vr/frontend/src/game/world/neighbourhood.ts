@@ -62,46 +62,6 @@ function box(w: number, h: number, d: number, material: THREE.Material, x: numbe
   return mesh
 }
 
-/**
- * Procedural painted-sign texture (gold serif on dark). Canvas-only; in
- * the node test environment (no document) falls back to a 1px texture so
- * headless unit tests still construct the neighbourhood.
- */
-function signTexture(text: string, sub = ''): THREE.Texture {
-  if (typeof document === 'undefined') {
-    const tex = new THREE.DataTexture(new Uint8Array([23, 20, 28, 255]), 1, 1)
-    tex.needsUpdate = true
-    return tex
-  }
-  const canvas = document.createElement('canvas')
-  canvas.width = 1024
-  canvas.height = 256
-  const ctx = canvas.getContext('2d')!
-  ctx.fillStyle = '#17141c'
-  ctx.fillRect(0, 0, 1024, 256)
-  const grad = ctx.createLinearGradient(0, 0, 1024, 0)
-  grad.addColorStop(0, '#c9a24a')
-  grad.addColorStop(0.5, '#f4dfb8')
-  grad.addColorStop(1, '#c9a24a')
-  ctx.strokeStyle = grad
-  ctx.lineWidth = 6
-  ctx.strokeRect(14, 14, 996, 228)
-  ctx.fillStyle = '#f4dfb8'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.font = '600 92px Georgia, serif'
-  ctx.fillText(text, 512, sub ? 104 : 130)
-  if (sub) {
-    ctx.fillStyle = 'rgba(216,185,138,0.78)'
-    ctx.font = '500 34px Inter, sans-serif'
-    ctx.fillText(sub, 512, 196)
-  }
-  const tex = new THREE.CanvasTexture(canvas)
-  tex.colorSpace = THREE.SRGBColorSpace
-  tex.anisotropy = 4
-  return tex
-}
-
 /** Deterministic 0..1 hash (same family as laneClock.dayHash). */
 function hash(n: number): number {
   let x = (Math.floor(n) + 1) * 2654435761
@@ -309,9 +269,12 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   const doorMat = mat(0x1d1a20, 0.7)
   const plinthMat = mat(0x2b2723, 0.95)
   const roofMats = [mat(0x2c3038, 0.9), mat(0x6e3a30, 0.9)]
-  const cafeSignMat = new THREE.MeshStandardMaterial({
-    map: signTexture('CAFÉ MARA', 'EST. ON THE LANE'), roughness: 0.55,
-  })
+  // Painted café sign (signTexture above); plain fallback in node tests.
+  const cafeSignMat = typeof document === 'undefined'
+    ? mat(0x8a6f4d, 0.55)
+    : new THREE.MeshStandardMaterial({
+        map: signTexture('CAFÉ MARA', 'EST. ON THE LANE'), roughness: 0.55,
+      })
 
   let lotIndex = 0
   let boutique: NeighbourhoodResult['boutique'] = null

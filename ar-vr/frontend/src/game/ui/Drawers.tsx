@@ -1,8 +1,8 @@
 import { STARTER_LOOKS } from '../state/mission'
-import type { DrawerId, GameState, Look, RewardResult } from '../state/types'
+import type { DrawerId, GameState, Look, LookItem, RewardResult } from '../state/types'
 import { SettingsPanel } from '../screens/Screens'
 import { NAV_ITEMS } from './SideBar'
-import { FriendsPanel, ShopPanel, WardrobePanel } from './FashionPanels'
+import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 
 interface Props {
   drawer: DrawerId
@@ -23,6 +23,10 @@ interface Props {
   onFashionChanged?: () => void
   laneHour?: number
   onSay?: (line: string) => void
+  previewLook?: Look | null
+  onTryPiece?: (piece: LookItem) => void
+  onClearPreview?: () => void
+  onWearPreview?: () => void
 }
 
 const TITLES: Record<string, string> = {
@@ -182,7 +186,7 @@ function Phone({ onOpen }: { onOpen: (id: Exclude<DrawerId, null>) => void }) {
 export function Drawers(props: Props) {
   const {
     drawer, state, look, busy, error, result, onClose, onOpen, onPickLook, onConfirmLook, onSubmit,
-    soundOn, onToggleSound, wardrobeVersion = 0, onWearWardrobe, onFashionChanged, laneHour = 12, onSay,
+    soundOn, onToggleSound, wardrobeVersion = 0, onWearWardrobe, onFashionChanged, laneHour = 12, onSay, previewLook = null, onTryPiece, onClearPreview, onWearPreview,
   } = props
   if (!drawer) return null
   const title = TITLES[drawer] ?? 'ORVYNE'
@@ -235,7 +239,18 @@ export function Drawers(props: Props) {
             <p className="ory-note">Luna’s full chat, memory and navigation systems arrive after the slice.</p>
           </>
         )}
-        {drawer === 'fitting' && <Placeholder title="Fitting room" body="The fitting room is a place you walk to in the Galleria. TryOn only fits and previews; it never stores garments or outfits." onClose={onClose} />}
+        {drawer === 'fitting' && (
+          <TryOnPanel
+            look={look}
+            preview={previewLook}
+            onTry={piece => onTryPiece?.(piece)}
+            onClearPreview={() => onClearPreview?.()}
+            onWearPreview={() => onWearPreview?.()}
+            onBought={() => onFashionChanged?.()}
+            onOpenShop={() => onOpen('shop')}
+            onOpenWardrobe={() => onOpen('wardrobe')}
+          />
+        )}
         {drawer === 'jewellery' && <Placeholder title="Jewellery boutique" body="VELARIS has no real priced catalogue yet. The boutique cannot honestly sell pieces until an authored catalogue with prices and stock exists." onClose={onClose} />}
         {drawer === 'home' && <Placeholder title="Home build" body="Your starter home is walkable. Structural editing and furniture placement arrive with the home-build system." onClose={onClose} />}
         {drawer === 'friends' && <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />}

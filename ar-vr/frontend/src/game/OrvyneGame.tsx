@@ -13,7 +13,7 @@ import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar, saveOutfit, submitLook,
 } from './net/gameApi'
 import { objectiveFor, metersBetween, STARTER_LOOKS } from './state/mission'
-import type { DrawerId, GameState, Look, RewardResult, Screen } from './state/types'
+import type { DrawerId, GameState, Look, LookItem, RewardResult, Screen } from './state/types'
 
 const STUDIO = { x: 0, z: -22 }
 const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
@@ -113,8 +113,10 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ rating: GameState['missions'][number]['score']; rewards: RewardResult } | null>(null)
   const [near, setNear] = useState<NearTarget>(null)
+  const [previewLook, setPreviewLook] = useState<Look | null>(null)
   const [seatPrompt, setSeatPrompt] = useState<string | null>(null)
   const [seatToggle, setSeatToggle] = useState(0)
+  const [carToggle, setCarToggle] = useState(0)
   const [npcNear, setNpcNear] = useState<NpcNear | null>(null)
   const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
   const [soundOn, setSoundOn] = useState<boolean>(() => {
@@ -303,6 +305,23 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     setLuna(bumpLines[bumpCount.current++ % bumpLines.length])
   }
 
+  const tryOnPiece = (piece: LookItem) => {
+    const base = previewLook ?? look ?? { id: 'preview', name: 'Try-on preview', note: 'Virtual fitting (TryOn).', items: [] }
+    let items = base.items.filter(item => item.slot !== piece.slot)
+    if (piece.slot === 'dress') items = items.filter(item => item.slot !== 'top' && item.slot !== 'bottom')
+    else if (piece.slot === 'top' || piece.slot === 'bottom') items = items.filter(item => item.slot !== 'dress')
+    setPreviewLook({ ...base, id: 'preview', name: 'Try-on preview', items: [...items, piece] })
+    playChime('interact', !soundOn, 0.6)
+    setLuna(`Trying on the ${piece.name}. Check the fit in the mirror — nothing saves from a preview.`)
+  }
+
+  const wearPreview = async () => {
+    if (!previewLook) return
+    const next = previewLook
+    setPreviewLook(null)
+    await wearFromWardrobe(next)
+  }
+
   const interact = (target: NearTarget) => {
     if (!target) {
       talkToNpc()
@@ -311,6 +330,26 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     if (target === 'seat') {
       playChime('interact', !soundOn, 0.6)
       setSeatToggle(v => v + 1)
+      return
+    }
+    if (target === 'boutique') {
+      playChime('interact', !soundOn, 0.6)
+      open('shop')
+      return
+    }
+    if (target === 'trial') {
+      playChime('interact', !soundOn, 0.6)
+      open('fitting')
+      return
+    }
+    if (target === 'cafe') {
+      playChime('interact', !soundOn, 0.6)
+      open('friends')
+      return
+    }
+    if (target === 'car') {
+      playChime('interact', !soundOn, 0.6)
+      setCarToggle(v => v + 1)
       return
     }
     playChime('interact', !soundOn)
@@ -343,7 +382,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         <>
           <WorldCanvas
             avatar={avatarHex}
-            look={look}
+            look={previewLook ?? look}
             paused={paused}
             onNear={setNear}
             onInteract={interact}
@@ -352,6 +391,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             onNpcNear={setNpcNear}
             onTalkNpc={talkToNpc}
             onSeatPrompt={setSeatPrompt}
+            carToggle={carToggle}
             onBump={bumpInto}
             seatToggle={seatToggle}
           />
@@ -426,11 +466,11 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
       <Drawers
         drawer={drawer}
         state={state}
-        look={drawer === 'mirror' ? draftLook : look}
+        look={drawer === 'mirror' ? draftLook : drawer === 'fitting' ? (previewLook ?? look) : look}
         busy={busy}
         error={error}
         result={result}
-        onClose={() => setDrawer(null)}
+        onClose={() => { setDrawer(null); if (drawer === 'fitting') setPreviewLook(null) }}
         onOpen={open}
         onPickLook={onPickLook}
         onConfirmLook={() => void confirmLook()}
@@ -439,6 +479,10 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         onToggleSound={toggleSound}
         wardrobeVersion={wardrobeVersion}
         onWearWardrobe={next => void wearFromWardrobe(next)}
+        previewLook={previewLook}
+        onTryPiece={tryOnPiece}
+        onClearPreview={() => setPreviewLook(null)}
+        onWearPreview={() => void wearPreview()}
         onFashionChanged={fashionChanged}
         laneHour={laneTime?.hour ?? 12}
         onSay={setLuna}

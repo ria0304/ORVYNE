@@ -52,7 +52,7 @@ import { askLuna, setLunaWorldZone } from '../lib/lunaChat'
 import { sunState } from '../lib/realism'
 import { BASE_FOV } from '../lib/drive'
 import { parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation } from '../lib/lunaCommands'
-import { isVenueStaff, venueNpcPlan } from '../lib/venueNpcs'
+import { isVenueStaff, venueNpcPlan, venueSocialExchange } from '../lib/venueNpcs'
 
 export interface VenueExplorerProps {
   destinationId: string

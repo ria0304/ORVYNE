@@ -219,7 +219,7 @@ export function Drawers(props: Props) {
         {drawer === 'shop' && <Shop state={state} />}
         {drawer === 'phone' && <Phone onOpen={onOpen} />}
         {drawer === 'more' && <Phone onOpen={onOpen} />}
-        {drawer === 'settings' && <SettingsPanel />}
+        {drawer === 'settings' && <SettingsPanel soundOn={soundOn} onToggleSound={onToggleSound} />}
         {drawer === 'luna' && (
           <>
             <p className="ory-lead">“I’m right here. The mirror first, then Studio 12 down the Lane. I’ll keep the objective visible.”</p>

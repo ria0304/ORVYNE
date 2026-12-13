@@ -127,9 +127,9 @@ Only categories with new verified evidence move; the rest keep their 2026-12-12 
 | Destinations and exploration | 10% | 90% | 90% | 9.00 | unchanged |
 | Multiplayer and shared world | 10% | 75% | 85% | 8.50 | cursor co-editing + measured 3-client whole-world load |
 | Marketplace, economy and inventory | 5% | 75% | 75% | 3.75 | unchanged |
-| Stories, creation and memories | 3% | 80% | 82% | 2.46 | unchanged logic, more creation surfaces verified |
+| Stories, creation and memories | 3% | 80% | 84% | 2.52 | chapter narration + objective hints now surface in the Stories UI; triggers still manual |
 | Performance, reliability and integration | 4% | 74% | 88% | 3.52 | whole-world + long-session + multiplayer budgets |
-| **Total** | **100%** | **74.51** | | **78.4** | |
+| **Total** | **100%** | **74.51** | | **78.5** | |
 
 **No category is COMPLETE** under the strict "implemented and verified at the level its nature requires" definition. The remaining 22 points are dominated by externally blocked model quality (photoreal reconstruction, trained VELARIS classifiers, live Luna) and the deliberate one-place-at-a-time session model; they are not unpicked engineering tasks.
 
@@ -137,7 +137,7 @@ Only categories with new verified evidence move; the rest keep their 2026-12-12 
 {
   "date": "2026-12-13",
   "model": "original-vision-weighted",
-  "weighted_total": 78.4,
+  "weighted_total": 78.5,
   "previous_total": 74.51,
   "verified_this_pass": [
     "seamless_city_network_and_cruiser_autopilot",
@@ -145,7 +145,8 @@ Only categories with new verified evidence move; the rest keep their 2026-12-12 
     "world_long_session_trend",
     "torso_cloth_motion_coupling",
     "position_and_cruiser_persistence",
-    "luna_contextual_offline_replies"
+    "luna_contextual_offline_replies",
+    "narrated_story_chapters_and_hints"
   ],
   "blocked": [],
   "optional_upgrades": ["avatar_reconstruction", "velaris_classifiers", "luna_live_ai", "redis_transport"]

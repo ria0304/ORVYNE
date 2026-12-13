@@ -69,7 +69,13 @@
 - Frontend: `normalizePresenceObject`, `sendObjectState` from `usePresence`, and `VenueExplorer` applies a peer's state through the same handle path as a local interaction and broadcasts its own after a successful `/api/world/objects/interact`.
 - Tests: presence sanitizer test and frontend normalizer tests.
 
-### 11. Live avatar motion into the cloth solver (P1 #4)
+### 11. Anisotropic fabric and a faster district graph (P1 #4)
+
+- `relaxCloth` gained `anisotropy` (0..1): per-edge structural stiffness is derived from the edge's direction, so weft threads stay taut while warp threads stretch. Garment drape and the live avatar re-drape use a mild weave.
+- `ColliderIndex` (uniform grid over wall colliders) replaces brute-force collider scans in the district navigation graph and its edge validation: `createDistrict` fell from ~2.3 s to ~0.74 s with identical routes for all 24 venues.
+- Tests: directional stretch and determinism cases for anisotropy; district and world-navigation suites pass.
+
+### 12. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -96,12 +102,18 @@
 - Intent-aware: `outfit-help` describes the current outfit and suggests layering, `gap-analysis` names missing basics, and free-form questions route to weather/time/place/outfit/inventory/crafting/memory/suggestion answers.
 - Tests: `test_luna_local_replies.py` (10, including an endpoint test proving the reply reflects stored world weather).
 
+### 12. Narrated story progression
+
+- Every chapter now carries a narration line (`CHAPTER_NARRATION`) and every objective a hint (`OBJECTIVE_HINTS`) in `story_service.py`, merged into the progress payload as `current_chapter` and `current_objective.hint` (and into `get_story` chapters).
+- The Studio Stories tab shows the active chapter's narration, the next objective and its hint, plus the objective count, so a story reads as a guided quest rather than a bare progress bar.
+- Tests: two new `test_stories.py` cases assert narration/hint presence across the catalogue and detail views and unique objective targets.
+
 ## Verification
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **585 passed, 9 skipped** |
-| Frontend Vitest | **590 passed in 80 files** |
+| Gateway pytest | **587 passed, 9 skipped** |
+| Frontend Vitest | **592 passed in 80 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 | Whole-world Playwright (`world-city-performance`) | passed (29 samples / 12 s) |

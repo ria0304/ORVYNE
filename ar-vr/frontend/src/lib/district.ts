@@ -102,6 +102,46 @@ function clearSegment(a: { x: number; z: number }, b: { x: number; z: number }, 
   })
 }
 
+/**
+ * Uniform-grid index over wall colliders. The district graph tests thousands of
+ * points and segments against every collider; bucketing them by cell keeps the
+ * same results while touching only the colliders that can be near a query.
+ */
+class ColliderIndex {
+  private readonly buckets = new Map<string, WallCollider[]>()
+  private readonly cell: number
+  readonly maxRadius: number
+
+  constructor(colliders: readonly WallCollider[], cell = 4) {
+    this.cell = cell
+    this.maxRadius = colliders.reduce((max, collider) => Math.max(max, collider.r), 0)
+    for (const collider of colliders) {
+      const minX = Math.min(collider.ax, collider.bx) - collider.r
+      const maxX = Math.max(collider.ax, collider.bx) + collider.r
+      const minZ = Math.min(collider.az, collider.bz) - collider.r
+      const maxZ = Math.max(collider.az, collider.bz) + collider.r
+      for (let ix = Math.floor(minX / cell); ix <= Math.floor(maxX / cell); ix++) {
+        for (let iz = Math.floor(minZ / cell); iz <= Math.floor(maxZ / cell); iz++) {
+          const key = `${ix}:${iz}`
+          const list = this.buckets.get(key)
+          if (list) list.push(collider)
+          else this.buckets.set(key, [collider])
+        }
+      }
+    }
+  }
+
+  query(minX: number, minZ: number, maxX: number, maxZ: number): WallCollider[] {
+    const seen = new Set<WallCollider>()
+    for (let ix = Math.floor(minX / this.cell); ix <= Math.floor(maxX / this.cell); ix++) {
+      for (let iz = Math.floor(minZ / this.cell); iz <= Math.floor(maxZ / this.cell); iz++) {
+        for (const collider of this.buckets.get(`${ix}:${iz}`) ?? []) seen.add(collider)
+      }
+    }
+    return [...seen]
+  }
+}
+
 export function districtSegmentIsClear(a: { x: number; z: number }, b: { x: number; z: number }, colliders: readonly WallCollider[]) {
   return clearSegment(a, b, colliders)
 }
@@ -115,6 +155,13 @@ function districtGraph(
 ): DistrictNavigation {
   const limit = minClear * 1.5 + 6
   const step = Math.max(2, minClear / 12)
+  const colliderIndex = new ColliderIndex(colliders)
+  const queryPad = NPC_RADIUS + 0.025 + colliderIndex.maxRadius
+  const clear = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+    clearSegment(a, b, colliderIndex.query(
+      Math.min(a.x, b.x) - queryPad, Math.min(a.z, b.z) - queryPad,
+      Math.max(a.x, b.x) + queryPad, Math.max(a.z, b.z) + queryPad,
+    ))
   const bounds = { minX: -limit, maxX: limit, minZ: -limit, maxZ: limit }
   const nodes: DistrictNavNode[] = []
   const edges: DistrictNavEdge[] = []
@@ -123,7 +170,7 @@ function districtGraph(
     const coords = points ?? [from.position, to.position]
     let length = 0
     for (let i = 1; i < coords.length; i++) length += Math.hypot(coords[i].x - coords[i - 1].x, coords[i].z - coords[i - 1].z)
-    if (!length || !coords.every((p, i) => i === 0 || clearSegment(coords[i - 1], p, colliders))) return false
+    if (!length || !coords.every((p, i) => i === 0 || clear(coords[i - 1], p))) return false
     edges.push({ id, from: from.id, to: to.id, cost: length, waypoints: coords.slice(1) })
     edges.push({ id: `${id}:reverse`, from: to.id, to: from.id, cost: length, waypoints: coords.slice(0, -1).reverse() })
     return true
@@ -138,7 +185,8 @@ function districtGraph(
     const x = ix * step, z = iz * step
     if (Math.hypot(x, z) < minClear - 3) continue
     if (home && x >= home.min.x && x <= home.max.x && z >= home.min.z && z <= home.max.z) continue
-    if (colliders.some(c => pointSegmentDistance(x, z, c) < c.r + NPC_RADIUS + 0.025)) continue
+    if (colliderIndex.query(x - queryPad, z - queryPad, x + queryPad, z + queryPad)
+      .some(c => pointSegmentDistance(x, z, c) < c.r + NPC_RADIUS + 0.025)) continue
     const node = { id: `district:grid:${ix}:${iz}`, position: { x, y: 0, z }, kind: 'junction' as const }
     grid.set(`${ix}:${iz}`, node)
     addNode(node)
@@ -147,7 +195,7 @@ function districtGraph(
     const [ix, iz] = key.split(':').map(Number)
     for (const [dx, dz] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
       const adjacent = grid.get(`${ix + dx}:${iz + dz}`)
-      if (!adjacent || !clearSegment(node.position, adjacent.position, colliders)) continue
+      if (!adjacent || !clear(node.position, adjacent.position)) continue
       if (dx && dz && (!grid.has(`${ix + dx}:${iz}`) || !grid.has(`${ix}:${iz + dz}`))) continue
       addEdge(node, adjacent, `district:grid-edge:${key}:${dx}:${dz}`)
     }
@@ -197,11 +245,23 @@ function districtGraph(
 }
 
 const validatedDistrictEdges = new WeakMap<DistrictNavigation, Map<string, DistrictNavEdge[]>>()
+const districtColliderIndexes = new WeakMap<DistrictNavigation, ColliderIndex>()
 
 function adjacencyFor(graph: DistrictNavigation, byId: Map<string, DistrictNavNode>) {
   const cached = validatedDistrictEdges.get(graph)
   if (cached) return cached
   const adjacency = new Map<string, DistrictNavEdge[]>()
+  let colliderIndex = districtColliderIndexes.get(graph)
+  if (!colliderIndex) {
+    colliderIndex = new ColliderIndex(graph.obstacles)
+    districtColliderIndexes.set(graph, colliderIndex)
+  }
+  const queryPad = NPC_RADIUS + 0.025 + colliderIndex.maxRadius
+  const clear = (a: { x: number; z: number }, b: { x: number; z: number }) =>
+    clearSegment(a, b, colliderIndex!.query(
+      Math.min(a.x, b.x) - queryPad, Math.min(a.z, b.z) - queryPad,
+      Math.max(a.x, b.x) + queryPad, Math.max(a.z, b.z) + queryPad,
+    ))
   for (const edge of graph.edges) {
     const from = byId.get(edge.from), to = byId.get(edge.to)
     if (!from || !to || !Number.isFinite(edge.cost) || edge.cost <= 0) continue
@@ -210,7 +270,7 @@ function adjacencyFor(graph: DistrictNavigation, byId: Map<string, DistrictNavNo
       && point.x >= graph.bounds.minX && point.x <= graph.bounds.maxX
       && point.z >= graph.bounds.minZ && point.z <= graph.bounds.maxZ
       && Math.abs(point.y - from.position.y) <= 0.05)
-      && points.every((point, index) => index === 0 || clearSegment(points[index - 1], point, graph.obstacles))
+      && points.every((point, index) => index === 0 || clear(points[index - 1], point))
     if (!valid) continue
     const list = adjacency.get(edge.from) ?? []
     list.push(edge)

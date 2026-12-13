@@ -4,6 +4,8 @@ import {
   type MallProduct, type WardrobeItem,
 } from '../net/fashionApi'
 import type { Look, LookItem } from '../state/types'
+import { STARTER_LOOKS } from '../state/mission'
+import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
 
 type Slot = LookItem['slot']
 
@@ -57,11 +59,12 @@ function wornFor(look: Look | null, slot: Slot): LookItem | undefined {
 }
 
 export function WardrobePanel({
-  look, reloadKey, onWear, onOpenMirror, onOpenShop,
+  look, reloadKey, onWear, onWearLook, onOpenMirror, onOpenShop,
 }: {
   look: Look | null
   reloadKey: number
   onWear: (look: Look, slot: Slot) => void
+  onWearLook: (look: Look) => void
   onOpenMirror: () => void
   onOpenShop: () => void
 }) {
@@ -147,6 +150,38 @@ export function WardrobePanel({
         <p className="ory-note">Jewellery slots — necklace, earrings, ring, bracelet — sit over the Look. WYA is the one wardrobe; TryOn is fitting only.</p>
       </div>
 
+      <section className="ory-wardrobe-group ory-starter-capsule">
+        <div className="ory-starter-head">
+          <h3>Starter capsule</h3>
+          <small>Authored looks that always fit</small>
+        </div>
+        <div className="ory-look-grid">
+          {STARTER_LOOKS.map(starter => {
+            const worn = starter.items.every(piece => wornFor(look, piece.slot)?.item_id === piece.item_id)
+            return (
+              <button
+                key={starter.id}
+                type="button"
+                className={`ory-look-card${worn ? ' worn' : ''}`}
+                onClick={() => onWearLook(starter)}
+                aria-label={`Wear the ${starter.name} look`}
+              >
+                <span className="ory-look-swatches" aria-hidden>
+                  {starter.items.slice(0, 4).map(piece => (
+                    <i key={`${starter.id}-${piece.item_id}`} style={{ background: piece.color }} />
+                  ))}
+                </span>
+                <span className="ory-look-copy">
+                  <strong>{starter.name}</strong>
+                  <small>{starter.note}</small>
+                </span>
+                <em>{worn ? 'Worn ✓' : 'Wear look'}</em>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
       <div className="ory-chip-row ory-filter-row">
         <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All</button>
         {availableSlots.map(slot => (
@@ -159,7 +194,7 @@ export function WardrobePanel({
       {!loading && !error && items.length === 0 && (
         <div className="ory-empty-wardrobe">
           <p><strong>Your WYA wardrobe is empty.</strong></p>
-          <p className="ory-note">Buy a piece in the Lane shop and it will be added here automatically. The authored starter capsule is always available in the mirror.</p>
+          <p className="ory-note">Buy a piece in the Lane shop and it will be added here automatically. The authored starter capsule above is always available.</p>
           <div className="ory-row">
             <button type="button" className="ory-btn ory-btn--primary" onClick={onOpenShop}>Visit the shop</button>
             <button type="button" className="ory-btn ory-btn--ghost" onClick={onOpenMirror}>Open the mirror</button>
@@ -302,6 +337,61 @@ export function ShopPanel({
         })}
       </div>
       <p className="ory-note">Authored catalogue only. VELARIS jewellery has no priced catalogue yet, so it is not sold here; nothing pretends to be in stock.</p>
+    </div>
+  )
+}
+
+const BOND_KEY = 'ory-bonds-v1'
+
+export function FriendsPanel({ hour, onSay }: { hour: number; onSay: (line: string) => void }) {
+  const [bonds, setBonds] = useState<Record<string, number>>(() => {
+    try {
+      const raw = globalThis.localStorage?.getItem(BOND_KEY)
+      return raw ? JSON.parse(raw) as Record<string, number> : {}
+    } catch {
+      return {}
+    }
+  })
+  const [notice, setNotice] = useState('')
+
+  const hangOut = (name: string, line: string) => {
+    setBonds(prev => {
+      const next = { ...prev, [name]: Math.min(5, (prev[name] ?? 0) + 1) }
+      try { globalThis.localStorage?.setItem(BOND_KEY, JSON.stringify(next)) } catch { /* session only */ }
+      return next
+    })
+    const message = `${name}: “${line}”`
+    setNotice(message)
+    onSay(message)
+  }
+
+  return (
+    <div className="ory-friends-panel">
+      <p className="ory-lead">The Lane is full of people with their own day. Say hello, hear what they are doing, and build a small neighbourhood bond.</p>
+      {notice && <p className="ory-shop-message" role="status">{notice}</p>}
+      <div className="ory-friend-list">
+        {LANE_NPCS.map(npc => {
+          const place = placeAt(npc, hour)
+          const line = lineAt(npc, hour)
+          const bond = bonds[npc.name] ?? 0
+          const color = `#${npc.primary.toString(16).padStart(6, '0')}`
+          return (
+            <article key={npc.id} className="ory-friend">
+              <span className="ory-friend-dot" style={{ background: color }} aria-hidden>{npc.name.slice(0, 1)}</span>
+              <div className="ory-friend-copy">
+                <strong>{npc.name}</strong>
+                <small>{npc.role} · {place.label}</small>
+                <p>“{line}”</p>
+                <div className="ory-bonds" aria-label={`${npc.name} bond ${bond} of 5`}>
+                  <span>{'♥'.repeat(bond)}{'♡'.repeat(5 - bond)}</span>
+                  <button type="button" className="ory-btn ory-btn--ghost" onClick={() => hangOut(npc.name, line)}>Hang out</button>
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+      <p className="ory-note">Bonds are kept on this device for now. Persistent friendships and visits arrive with the social system; nothing here pretends to be a live multiplayer session.</p>
     </div>
   )
 }

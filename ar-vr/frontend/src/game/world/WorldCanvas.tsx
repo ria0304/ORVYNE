@@ -116,6 +116,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let positionClock = 0
     let lastClockLabel = ''
 
+    // Dev/test only: let browser tests seek the Lane clock (night/rain)
+    // instead of waiting minutes of real time. `seconds` is loop elapsed
+    // (0 = arrival morning; see laneClock.clockState). Never installed in
+    // production builds.
+    if (import.meta.env.DEV) {
+      ;(globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane =
+        (seconds: number) => {
+          if (Number.isFinite(seconds)) elapsed = Math.max(0, seconds)
+        }
+    }
+
     const updateCamera = () => {
       const distance = 4.35
       const offset = new THREE.Vector3(0, 2.15 + player.pitch * 1.4, distance)
@@ -234,7 +245,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
       const mirrorDistance = player.position.distanceTo(layout.mirror)
       const studioDistance = player.position.distanceTo(layout.studio)
-      const next: NearTarget = mirrorDistance < 2.4 ? 'mirror' : studioDistance < 3.4 ? 'studio' : null
+      const next: NearTarget = mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next
         onNearRef.current(next)
@@ -276,6 +287,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       npcLayer.dispose()
       environment.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
+      delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane
       avatarRef.current = null
       inputRef.current = null
       avatarPresence.dispose()

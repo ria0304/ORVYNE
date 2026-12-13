@@ -85,7 +85,7 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
   return (
     <div className="ory-hud">
       <div className="ory-objective">
-        <small>Current objective</small>
+        <small>Current objective{distance > 0 ? ` · ${distance} m` : ''}</small>
         <strong>{objective}</strong>
         <span className="ory-clock" aria-label="Lane time and weather">{clockLine(laneTime)}</span>
       </div>

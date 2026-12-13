@@ -123,6 +123,8 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     }
   })
   const [player, setPlayer] = useState({ x: 0, z: 9, yaw: 0 })
+  const [wardrobeVersion, setWardrobeVersion] = useState(0)
+  const [briefing, setBriefing] = useState(false)
   const [luna, setLuna] = useState('Welcome home. The mirror is on your left; we have a neighbour to impress.')
   const accepted = useRef(false)
   const loaded = useRef(false)
@@ -182,6 +184,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
   const enterPlay = () => {
     setScreen('play')
     setDrawer(null)
+    setBriefing(!completed)
     setLuna('Welcome to ORVYNE Lane. Start at the mirror, then head down the street to Studio 12.')
   }
 
@@ -228,6 +231,7 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     try {
       await saveOutfit(draftLook)
       setLook(draftLook)
+      setWardrobeVersion(v => v + 1)
       setDrawer(null)
       playChime('interact', !soundOn)
       setLuna('Good. Studio 12 is straight down the Lane. Ines is waiting by the amber ring.')
@@ -236,6 +240,30 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
     } finally {
       setBusy(false)
     }
+  }
+
+  const wearFromWardrobe = async (next: Look) => {
+    setBusy(true)
+    setError('')
+    try {
+      await saveOutfit(next)
+      setLook(next)
+      setDraftLook(next)
+      setWardrobeVersion(v => v + 1)
+      playChime('interact', !soundOn)
+      setLuna(`Wearing ${next.items.map(item => item.name).slice(0, 3).join(', ')}. The mirror agrees.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That piece could not be worn.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const fashionChanged = () => {
+    setWardrobeVersion(v => v + 1)
+    void refresh().catch(() => undefined)
+    playChime('mission', !soundOn)
+    setLuna('Bought and delivered to your WYA wardrobe. Try it on at the mirror.')
   }
 
   const submit = async () => {
@@ -354,6 +382,24 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         </div>
       )}
 
+      {screen === 'play' && briefing && mission && !completed && (
+        <div className="ory-briefing" role="dialog" aria-label="New mission">
+          <div className="ory-briefing-card">
+            <p className="ory-eyebrow">New mission · {mission.giver}</p>
+            <h2>{mission.title}</h2>
+            <p>{mission.description}</p>
+            <div className="ory-code">Dress code · {mission.dress_code}</div>
+            <div className="ory-briefing-rewards">
+              <span>★ Stars</span><span>⛁ Coins</span><span>✧ Style XP</span><span>▤ Amber floor lamp</span>
+            </div>
+            <div className="ory-row">
+              <button type="button" className="ory-btn ory-btn--primary" onClick={() => { setBriefing(false); open('missions') }}>Open mission</button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setBriefing(false)}>Explore first</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <Drawers
         drawer={drawer}
         state={state}
@@ -368,6 +414,11 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
         onSubmit={() => void submit()}
         soundOn={soundOn}
         onToggleSound={toggleSound}
+        wardrobeVersion={wardrobeVersion}
+        onWearWardrobe={next => void wearFromWardrobe(next)}
+        onFashionChanged={fashionChanged}
+        laneHour={laneTime?.hour ?? 12}
+        onSay={setLuna}
       />
 
       {error && screen === 'play' && !drawerActive && (

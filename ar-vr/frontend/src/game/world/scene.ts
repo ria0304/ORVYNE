@@ -215,6 +215,11 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
 
   // Studio 12 facade at the end of the Lane.
   const studio = new THREE.Vector3(0, 0, -22)
+  // Stop the player at the Studio 12 frontage instead of letting them walk
+  // through the facade and off the end of the Lane.
+  colliders.push(collider(-7, -26.4, 7, -26.4))
+  colliders.push(collider(-7.2, -26.4, -7.2, -21))
+  colliders.push(collider(7.2, -26.4, 7.2, -21))
   scene.add(box(13, 6, 0.4, 0x1d1b24, 0, 3, -27))
   scene.add(box(0.4, 6, 5, 0x1d1b24, -6.5, 3, -24.5))
   scene.add(box(0.4, 6, 5, 0x1d1b24, 6.5, 3, -24.5))

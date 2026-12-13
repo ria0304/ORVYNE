@@ -33,8 +33,9 @@ including mid-edit partial states. That is why the tree is clean and why
 - `src/main.tsx` now imports `OrvyneGame` directly instead of via `App`.
 - `src/App.tsx` shim deleted (only `main.tsx` referenced it — verified by grep).
 - `./styles/lane.css` added to the entry imports (Pack 1 styles live there,
-  **not** in `game.css`, which is 596 lines and already over the ~500-line
-  budget — splitting it is outstanding debt, see below).
+  **not** in `game.css`. Follow-up session: `game.css` was split under 500
+  lines (drawer block → `drawers.css`, wardrobe/shop/briefing/friends tail
+  → `fashion.css`); see "Follow-up" below).
 
 ### Pack 1 — a living Lane
 
@@ -92,6 +93,43 @@ colliders.
   avatar → arrive → play; asserts canvas mounts, HUD clock appears, fps
   readout leaves its placeholder, no page JS errors.
 
+## Follow-up session: limitation fixes (this session)
+
+At the user's request, the remaining Pack 1 browser-test limitations were
+fixed without starting Pack 2:
+
+- **Dev-only clock seek:** `WorldCanvas` installs
+  `window.__orySeekLane(seconds)` only when `import.meta.env.DEV` (never in
+  production builds; deleted on unmount). Seconds are loop elapsed,
+  interpreted by the pure `laneClock.clockState`.
+- **Night/rain + NPC talk now covered in a real browser:** second test in
+  `tests/e2e/game-slice-lane.spec.ts` seeks to 10:00, teleports the player
+  (pre-existing `__oryPlayer` hook) beside Mara at the café, asserts the
+  `E · Talk to Mara` prompt, presses E, asserts her speech line; then seeks
+  the first rainy day's 21:00 and asserts the HUD shows `☾ 21:xx · rain ·
+  Day N`. Screenshots inspected:
+  `/tmp/opencode/orvyne-lane-night.png` (dark Lane, glowing café
+  shopfront, Mara + player + Luna, prompt + speech) and
+  `/tmp/opencode/orvyne-lane-npc-talk.png`. Rain particles themselves are
+  faint in a still frame; weather state is asserted via HUD + the
+  unit-tested environment module.
+- **`game.css` split (was 596 lines):** drawer/panel block →
+  `src/styles/drawers.css` (110, imported **before** `game.css` so its
+  responsive overrides still win — documented in the file header);
+  wardrobe/shop/briefing/friends tail (appended by concurrent fashion work
+  after the first split) → `src/styles/fashion.css` (142, imported after
+  `game.css`). `game.css` is now 491 lines. **Concurrent-work warning:**
+  another agent is actively adding Pack 4/5 panels (`FashionPanels`,
+  wardrobe/shop drawer wiring, a "First Impression" mission modal) and
+  re-grew `game.css` once already; append panel styles to `fashion.css`,
+  not `game.css`.
+- **`main.tsx` CSS imports:** concurrent edits had dropped the `lane.css`
+  import (Pack 1 clock/toggle styles); restored. Current order:
+  tokens → drawers → game → fashion → lane.
+- Still honestly **NOT TESTED**: sound audibility (no audio device in
+  headless), real-GPU 60 fps (headless ANGLE readout only), mobile touch /
+  reduced motion / gamepad, live downstream services.
+
 ## Verification (actually run this session)
 
 | Check | Command | Result |
@@ -100,10 +138,10 @@ colliders.
 | TypeScript | `npm run typecheck` | **VERIFIED** — clean |
 | Production build | `npm run build` | **VERIFIED** — exits 0 (three.js chunk-size warning only) |
 | Backend game slice | `PYTHONPATH=backend python3 -m pytest -q tests/test_game_slice.py` (in `ar-vr`) | **VERIFIED** — 5 passed (includes clothing purchase charge-once + WYA-down no-charge) |
-| Browser slice | `npx playwright test tests/e2e/game-slice-lane.spec.ts` (gateway already on :8001) | **VERIFIED (headless)** — passed twice, ~7s each; screenshot `/tmp/opencode/orvyne-lane-smoke.png` shows Lane, HUD clock, NPC in distance, Luna |
+| Browser slice | `npx playwright test tests/e2e/game-slice-lane.spec.ts` (gateway already on :8001) | **VERIFIED (headless)** — 2 tests pass (smoke + NPC-talk/night-seek); screenshots in `/tmp/opencode/orvyne-lane-*.png` inspected |
 | Runtime fps | fps readout in headless Chromium (ANGLE) | **PARTIALLY VERIFIED** — 49–60 fps headless; **NOT TESTED** on a real GPU, so no 60 fps claim |
-| Night / rain visuals | — | **NOT TESTED** in a browser (clock math + emissive formula unit-tested; reaching night in-browser takes ~100s real time) |
-| NPC talk in browser | — | **NOT TESTED** (unit-tested layer + code path; browser spec does not walk to an NPC) |
+| Night / rain visuals | e2e test 2 via dev-only `__orySeekLane` | **VERIFIED (headless)** — HUD asserts `☾ 21:xx · rain · Day N`; night screenshot shows dark Lane + lit shopfront/windows. Rain particles faint in stills (state asserted, pixels not) |
+| NPC talk in browser | e2e test 2 (prompt → E key → speech) | **VERIFIED (headless)** — `E · Talk to Mara` prompt appears, pressing E shows Mara's line in the speech bubble. Player placement uses the `__oryPlayer` test hook, not walked locomotion (walking covered by the W-key smoke + unit tests) |
 | Sound audibility | — | **NOT TESTED** (headless has no audio device; calls are gesture-triggered and mute-guarded) |
 | Mobile/touch, reduced motion, gamepad | — | **NOT TESTED** this session |
 | Downstream services (WYA/TryOn/…) live | — | **NOT TESTED**; slice needs gateway only, failures surface as in-game errors |
@@ -114,9 +152,11 @@ slice 5 passed.
 
 ## File-size audit
 
-All `src/game/**`, new world modules and `lane.css` are under 500 lines
-(largest: `OrvyneGame.tsx` 389, `scene.ts` 312, `WorldCanvas.tsx` 307).
-Pre-existing violation unchanged: `src/styles/game.css` 596 lines.
+All `src/game/**`, new world modules and every `src/styles/*.css` are under
+500 lines at last check (`game.css` 491, `drawers.css` 110, `fashion.css`
+142, `lane.css` 29, `tokens.css` 113; largest game file `OrvyneGame.tsx`
+389). Concurrent fashion work re-grew `game.css` once after the first split
+(491 → 629 → re-split to 491); re-check before assuming it still holds.
 Also pre-existing and untouched: `src/lib/city.ts` 801, `src/lib/npcs.ts`
 1005, `src/lib/avatar.ts` 583.
 
@@ -133,11 +173,11 @@ Also pre-existing and untouched: `src/lib/city.ts` 801, `src/lib/npcs.ts`
    `backend/app/game.py` still has only `lane-welcome`; extend additively,
    keep reward keys `game:<mission>:<kind>`.
 3. **Packs 4–10** as listed in the brief, one at a time, stopping after each.
-4. **Debt:** split `styles/game.css` (596) under 500; consider splitting
-   `city.ts`/`npcs.ts` per redesign §5.2 before reusing more of them; add a
-   browser assertion for NPC talk + a night-time screenshot (e.g. expose a
-   debug clock-seek for tests); run one real-GPU fps session before claiming
-   the 60 fps target.
+4. **Debt:** consider splitting `city.ts`/`npcs.ts` per redesign §5.2 before
+   reusing more of them; keep `game.css` under 500 (append panel styles to
+   `fashion.css`); run one real-GPU fps session before claiming the 60 fps
+   target. Done in the follow-up session: NPC-talk + night browser coverage
+   via the dev-only clock seek, and the `game.css` split.
 
 ## How to run
 

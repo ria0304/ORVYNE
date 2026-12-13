@@ -299,7 +299,7 @@ app.add_middleware(
     allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id", "X-Visit-Host-Id"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-User-Id", "X-Visit-Host-Id", "Idempotency-Key"],
     expose_headers=["X-Request-Id"],
     max_age=3600,
 )
@@ -2676,7 +2676,20 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
         owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
     finally:
         db.close()
-    merged = list(items) + [i for i in owned_items if not any(str(it.get('item_id')) == i['item_id'] for it in items)]
+    # A clothing purchase is written into WYA first, then also appears in the
+    # mall-owned projection. Keep one wardrobe card per real garment.
+    def _already_in_wya(owned: Dict[str, Any]) -> bool:
+        for existing in items:
+            if str(existing.get('item_id')) == owned['item_id']:
+                return True
+            if (
+                str(existing.get('name') or '').strip().lower() == str(owned.get('name') or '').strip().lower()
+                and str(existing.get('category') or '').strip().lower() == str(owned.get('category') or '').strip().lower()
+            ):
+                return True
+        return False
+
+    merged = list(items) + [i for i in owned_items if not _already_in_wya(i)]
     return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
 
 
@@ -2875,7 +2888,20 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
         owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
     finally:
         db.close()
-    merged = list(items) + [i for i in owned_items if not any(str(it.get('item_id')) == i['item_id'] for it in items)]
+    # A clothing purchase is written into WYA first, then also appears in the
+    # mall-owned projection. Keep one wardrobe card per real garment.
+    def _already_in_wya(owned: Dict[str, Any]) -> bool:
+        for existing in items:
+            if str(existing.get('item_id')) == owned['item_id']:
+                return True
+            if (
+                str(existing.get('name') or '').strip().lower() == str(owned.get('name') or '').strip().lower()
+                and str(existing.get('category') or '').strip().lower() == str(owned.get('category') or '').strip().lower()
+            ):
+                return True
+        return False
+
+    merged = list(items) + [i for i in owned_items if not _already_in_wya(i)]
     return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
 
 

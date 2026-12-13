@@ -2,6 +2,7 @@ import { STARTER_LOOKS } from '../state/mission'
 import type { DrawerId, GameState, Look, RewardResult } from '../state/types'
 import { SettingsPanel } from '../screens/Screens'
 import { NAV_ITEMS } from './SideBar'
+import { FriendsPanel, ShopPanel, WardrobePanel } from './FashionPanels'
 
 interface Props {
   drawer: DrawerId
@@ -17,6 +18,11 @@ interface Props {
   onSubmit: () => void
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
+  wardrobeVersion?: number
+  onWearWardrobe?: (look: Look) => void
+  onFashionChanged?: () => void
+  laneHour?: number
+  onSay?: (line: string) => void
 }
 
 const TITLES: Record<string, string> = {
@@ -161,16 +167,6 @@ function Missions({ state, onOpen }: { state: GameState | null; onOpen: (id: Exc
   )
 }
 
-function Shop({ state }: { state: GameState | null }) {
-  return (
-    <>
-      <div className="ory-wallet-big"><span>⛁</span><strong>{state?.wallet.credits ?? 0}</strong><small>{state?.wallet.currency ?? 'ORV'}</small></div>
-      <p className="ory-lead">The mall clothing purchase path is wired: try on, buy, the item is added to your WYA wardrobe, and the wallet is charged once.</p>
-      <p className="ory-note">The walkable Galleria shopfront is not in this slice, so there is no buy button here yet.</p>
-    </>
-  )
-}
-
 function Phone({ onOpen }: { onOpen: (id: Exclude<DrawerId, null>) => void }) {
   return (
     <div className="ory-phone-apps">
@@ -184,7 +180,10 @@ function Phone({ onOpen }: { onOpen: (id: Exclude<DrawerId, null>) => void }) {
 }
 
 export function Drawers(props: Props) {
-  const { drawer, state, look, busy, error, result, onClose, onOpen, onPickLook, onConfirmLook, onSubmit, soundOn, onToggleSound } = props
+  const {
+    drawer, state, look, busy, error, result, onClose, onOpen, onPickLook, onConfirmLook, onSubmit,
+    soundOn, onToggleSound, wardrobeVersion = 0, onWearWardrobe, onFashionChanged, laneHour = 12, onSay,
+  } = props
   if (!drawer) return null
   const title = TITLES[drawer] ?? 'ORVYNE'
   const wide = drawer === 'mirror' || drawer === 'challenge'
@@ -210,13 +209,23 @@ export function Drawers(props: Props) {
           </>
         )}
         {drawer === 'wardrobe' && (
-          <>
-            <p className="ory-lead">Your current look is saved on your avatar. Starter capsule first; the full WYA wardrobe arrives with its own system.</p>
-            <LookList look={look} onPick={onPickLook} />
-            <p className="ory-note">WYA is the only wardrobe and outfit store. TryOn is fitting/preview only.</p>
-          </>
+          <WardrobePanel
+            look={look}
+            reloadKey={wardrobeVersion}
+            onWear={(next) => onWearWardrobe?.(next)}
+            onWearLook={(next) => onWearWardrobe?.(next)}
+            onOpenMirror={() => onOpen('mirror')}
+            onOpenShop={() => onOpen('shop')}
+          />
         )}
-        {drawer === 'shop' && <Shop state={state} />}
+        {drawer === 'shop' && (
+          <ShopPanel
+            wallet={state?.wallet ?? null}
+            reloadKey={wardrobeVersion}
+            onBought={() => onFashionChanged?.()}
+            onOpenWardrobe={() => onOpen('wardrobe')}
+          />
+        )}
         {drawer === 'phone' && <Phone onOpen={onOpen} />}
         {drawer === 'more' && <Phone onOpen={onOpen} />}
         {drawer === 'settings' && <SettingsPanel soundOn={soundOn} onToggleSound={onToggleSound} />}
@@ -229,7 +238,7 @@ export function Drawers(props: Props) {
         {drawer === 'fitting' && <Placeholder title="Fitting room" body="The fitting room is a place you walk to in the Galleria. TryOn only fits and previews; it never stores garments or outfits." onClose={onClose} />}
         {drawer === 'jewellery' && <Placeholder title="Jewellery boutique" body="VELARIS has no real priced catalogue yet. The boutique cannot honestly sell pieces until an authored catalogue with prices and stock exists." onClose={onClose} />}
         {drawer === 'home' && <Placeholder title="Home build" body="Your starter home is walkable. Structural editing and furniture placement arrive with the home-build system." onClose={onClose} />}
-        {drawer === 'friends' && <Placeholder title="Friends" body="Friend visits and presence are not in this slice." onClose={onClose} />}
+        {drawer === 'friends' && <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />}
         {drawer === 'stories' && <Placeholder title="Stories" body="The Book of Fate continues after the first mission." onClose={onClose} />}
         {drawer === 'memories' && <Placeholder title="Memories" body="Worn looks, photos and moments will collect here." onClose={onClose} />}
         {drawer === 'studio' && <Placeholder title="Studio" body="Creation tools arrive after the core slice." onClose={onClose} />}

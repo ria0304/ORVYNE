@@ -11,8 +11,9 @@ validates that it is the player's *current* objective before advancing.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
@@ -328,6 +329,80 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
     db.commit()
     db.refresh(row)
     return _progress_payload(story, row)
+
+
+def _singular(token: str) -> str:
+    if token.endswith("ies"):
+        return token[:-3] + "y"
+    if token.endswith("es") and len(token) > 4:
+        return token[:-2]
+    if token.endswith("s") and len(token) > 3:
+        return token[:-1]
+    return token
+
+
+def _tokens(value: str) -> set[str]:
+    return {_singular(token) for token in re.split(r"[^a-z0-9]+", (value or "").lower()) if token}
+
+
+def target_matches_text(target: str, *texts: str) -> bool:
+    """True when a story target and the observed activity share a meaningful token."""
+    wanted = {token for token in _tokens(target) if len(token) > 2}
+    if not wanted:
+        return False
+    observed: set[str] = set()
+    for text in texts:
+        observed |= _tokens(text)
+    return bool(wanted & observed)
+
+
+def advance_for_activity(
+    db: Session,
+    user_id: str,
+    activity: str,
+    *,
+    venue_id: str = "",
+    object_key: str = "",
+    label: str = "",
+    text: str = "",
+) -> list[Dict[str, Any]]:
+    """Advance every active story whose current objective this real activity fulfils.
+
+    The gateway stays authoritative: only the *current* objective of an active
+    story can advance, and only when the activity and target actually match.
+    Returns the updated progress payloads (empty when nothing matched).
+    """
+    rows = db.query(database.StoryProgress).filter_by(user_id=user_id, status="active").all()
+    matches: list[tuple[str, str, Dict[str, Any], Dict[str, Any]]] = []
+    for row in rows:
+        story = _STORY_INDEX.get(row.story_id)
+        if story is None:
+            continue
+        objectives = _objectives(story)
+        index = int(row.objective_index or 0)
+        if index >= len(objectives):
+            continue
+        objective = objectives[index]
+        if objective["activity"] != activity:
+            continue
+        target = objective["target"]
+        if activity in ("explore", "attend"):
+            matched = target_matches_text(target, venue_id)
+        elif activity in ("interact", "hidden-object"):
+            matched = target_matches_text(target, object_key, label)
+        else:
+            matched = target_matches_text(target, text, venue_id)
+        if matched:
+            matches.append((story["story_id"], objective["objective_id"], objective, row.progress or {}))
+    if not matches:
+        return []
+    advanced: list[Dict[str, Any]] = []
+    for story_id, objective_id, _objective, _progress in matches:
+        try:
+            advanced.append(advance(db, user_id, story_id, objective_id, {"source": "activity", "activity": activity}))
+        except StoryError:
+            continue
+    return advanced
 
 
 def reset(db: Session, user_id: str, story_id: str) -> Dict[str, Any]:

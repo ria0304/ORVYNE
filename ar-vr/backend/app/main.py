@@ -356,6 +356,17 @@ async def story_error_handler(_: Request, exc: story_service.StoryError) -> JSON
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
 
 
+def _advance_story_for_activity(user_id: str, activity: str, **kwargs: Any) -> None:
+    """Best-effort story progression from a real activity; never breaks the request."""
+    db = database.get_db_session()
+    try:
+        story_service.advance_for_activity(db, user_id, activity, **kwargs)
+    except Exception:
+        logger.debug("story activity advance failed for %s/%s", user_id, activity, exc_info=True)
+    finally:
+        db.close()
+
+
 @app.exception_handler(album_service.AlbumError)
 async def album_error_handler(_: Request, exc: album_service.AlbumError) -> JSONResponse:
     return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
@@ -2162,6 +2173,7 @@ def social_create_home_invite(body: InviteCreateBody, auth_user_id: str = Depend
         db.flush()
         _create_notification(db, body.invitee_user_id, "home_invite", "Home visit invite", "A friend invited you to visit their home.", {"invite_id": inv.invite_id, "host_user_id": auth_user_id})
         db.commit()
+        _advance_story_for_activity(auth_user_id, "social", text="friend-invite")
         return {"success": True, "invite_id": inv.invite_id, "expires_at": expires.isoformat()}
     except HTTPException:
         db.rollback()
@@ -5333,6 +5345,12 @@ def capture_save(
         db.add(row)
         db.commit()
         _record_activity(auth_user_id, "capture_saved", {"room_id": row.room_id}, db=db)
+        _advance_story_for_activity(
+            auth_user_id,
+            "photography",
+            text=f"{row.name} {row.room_id or ''}".strip(),
+            venue_id=row.room_id or "",
+        )
         return {"success": True, **_capture_summary(row)}
     except Exception as e:
         try:
@@ -5540,7 +5558,9 @@ def communities_posts(community_id: str, limit: int = 40, auth_user_id: str = De
 def communities_post(community_id: str, body: CommunityPostBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return communities.create_post(db, auth_user_id, community_id, body.body)
+        result = communities.create_post(db, auth_user_id, community_id, body.body)
+        _advance_story_for_activity(auth_user_id, "social", text="community-wall")
+        return result
     finally:
         db.close()
 

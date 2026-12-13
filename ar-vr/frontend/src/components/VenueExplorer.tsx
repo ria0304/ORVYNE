@@ -433,7 +433,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     void refreshStories().then(() => {
       for (const story of activeStories) {
         const objective = story.current_objective
-        if (objective?.activity !== 'explore' || !storyTargetMatchesVenue(objective.target, destinationId)) continue
+        if (!objective || !['explore', 'attend'].includes(objective.activity) || !storyTargetMatchesVenue(objective.target, destinationId)) continue
         void advanceStory(story.story_id, objective.objective_id, { source: 'venue-entry', venue_id: destinationId })
           .then(progress => {
             setMessage(`Story objective complete: ${objective.label}`)
@@ -520,7 +520,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           setMessage(`${handle.label}: ${handle.action}`)
           for (const story of activeStories) {
             const objective = story.current_objective
-            if (objective?.activity !== 'interact' || !storyTargetMatchesInteraction(objective.target, handle.key, handle.label)) continue
+            if (!objective || !['interact', 'hidden-object'].includes(objective.activity) || !storyTargetMatchesInteraction(objective.target, handle.key, handle.label)) continue
             void advanceStory(story.story_id, objective.objective_id, { source: 'venue-interaction', venue_id: destinationId, object: handle.key })
               .then(progress => {
                 setMessage(`Story objective complete: ${objective.label}`)

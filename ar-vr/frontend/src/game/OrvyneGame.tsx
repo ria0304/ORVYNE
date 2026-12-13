@@ -301,6 +301,9 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             onNear={setNear}
             onInteract={interact}
             onPosition={(x, z, yaw) => setPlayer({ x, z, yaw })}
+            onClock={setLaneTime}
+            onNpcNear={setNpcNear}
+            onTalkNpc={talkToNpc}
           />
           <SideBar state={state} active={drawer} onOpen={sidebarOpen} />
           <Hud
@@ -311,6 +314,8 @@ function GameShell({ onLogout }: { onLogout: () => void }) {
             distance={completed ? 0 : distance}
             completed={completed}
             onInteract={() => interact(near)}
+            laneTime={laneTime}
+            npcPrompt={npcNear && !near ? npcNear.name : null}
           />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>

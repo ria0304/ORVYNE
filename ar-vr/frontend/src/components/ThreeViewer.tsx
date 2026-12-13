@@ -8,6 +8,7 @@ import { createDistrict, type DistrictNavigation, type DistrictVenue, CRUISER_DO
 import { createCity, daylightAt } from '../lib/city'
 import { createMall, type MallShopfront } from '../lib/mall'
 import { buildCityNetwork, createCityNetworkScene, findCityDestinationAt, nextCityWaypoint, CITY_ENTRANCE_RADIUS, type CityRouteGuide } from '../lib/cityNetwork'
+import { cruiserAutopilotInput } from '../lib/cruiserAutopilot'
 import { worldPeriod } from '../lib/worldSimulation'
 import { createAvatar, type AvatarOutfitPiece } from '../lib/avatar'
 import { avatarBodyKey } from '../lib/avatarIdentity'
@@ -1097,15 +1098,44 @@ export function ThreeViewer(props: ThreeViewerProps) {
           } else { engineAudio?.stop(); engineAudio = null }
         }
         wasRidingCruiser = !!p.ridingCruiser
+        if (p.cityGuideDestinationId) {
+          if (elapsed - lastCityGuideAt > 0.2) {
+            lastCityGuideAt = elapsed
+            lastCityGuide = nextCityWaypoint(
+              { x: player.position.x, z: player.position.z },
+              p.cityGuideDestinationId,
+              cityNetworkPlan,
+            )
+            const key = lastCityGuide
+              ? `${Math.round(lastCityGuide.next.x)}:${Math.round(lastCityGuide.next.z)}:${Math.round(lastCityGuide.remaining / 5)}`
+              : 'none'
+            if (key !== lastCityGuideKey) {
+              lastCityGuideKey = key
+              p.onCityGuide?.(lastCityGuide)
+            }
+          }
+        } else if (lastCityGuideKey !== 'none') {
+          lastCityGuide = null
+          lastCityGuideKey = 'none'
+          p.onCityGuide?.(null)
+        }
         if (!movementBlocked) {
           const npcColliders = (npcLayerRef.current?.snapshots() ?? []).map(snapshot => ({
             ax: snapshot.position[0], az: snapshot.position[2], bx: snapshot.position[0], bz: snapshot.position[2], r: 0.25,
           }))
           if (p.ridingCruiser) {
             const before = player.position.clone()
-            stepVehicle(player, vehicleStateRef.current, p.inputRef.current, dt, [...vehicleCollidersRef.current, ...npcColliders], scratchMove, cityBounds)
+            const driveInput = lastCityGuide
+              ? cruiserAutopilotInput(
+                { x: player.position.x, z: player.position.z },
+                player.yaw,
+                lastCityGuide.next,
+                vehicleStateRef.current.speed,
+              )
+              : p.inputRef.current
+            stepVehicle(player, vehicleStateRef.current, driveInput, dt, [...vehicleCollidersRef.current, ...npcColliders], scratchMove, cityBounds)
             const moved = player.position.distanceTo(before)
-            const tryingToMove = p.inputRef.current.forward || p.inputRef.current.backward
+            const tryingToMove = driveInput.forward || driveInput.backward
             cruiserStuckSeconds = tryingToMove && moved < 0.01 ? cruiserStuckSeconds + dt : 0
             if (cruiserStuckSeconds > 2.5) {
               player.position.set(district.cruiserMesh.position.x, 0, district.cruiserMesh.position.z)
@@ -1217,27 +1247,6 @@ export function ThreeViewer(props: ThreeViewerProps) {
           lastCruiserStateAt = elapsed
           live.current.onCruiserState?.(state)
         }
-      }
-      if (p.cityGuideDestinationId) {
-        if (elapsed - lastCityGuideAt > 0.2) {
-          lastCityGuideAt = elapsed
-          lastCityGuide = nextCityWaypoint(
-            { x: player.position.x, z: player.position.z },
-            p.cityGuideDestinationId,
-            cityNetworkPlan,
-          )
-          const key = lastCityGuide
-            ? `${Math.round(lastCityGuide.next.x)}:${Math.round(lastCityGuide.next.z)}:${Math.round(lastCityGuide.remaining / 5)}`
-            : 'none'
-          if (key !== lastCityGuideKey) {
-            lastCityGuideKey = key
-            p.onCityGuide?.(lastCityGuide)
-          }
-        }
-      } else if (lastCityGuideKey !== 'none') {
-        lastCityGuide = null
-        lastCityGuideKey = 'none'
-        p.onCityGuide?.(null)
       }
       const guideWaypoint = lastCityGuide
         ? { x: lastCityGuide.next.x, z: lastCityGuide.next.z, label: 'Destination' }

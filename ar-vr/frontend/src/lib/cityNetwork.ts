@@ -22,7 +22,8 @@ export const CITY_GRID_STEP = 24
 export const CITY_GRID_LIMIT = 96
 export const CITY_ROAD_WIDTH = 10
 export const CITY_SIDEWALK_WIDTH = 1.2
-export const CITY_SNAP_DISTANCE = 2.5
+// Half the diagonal of a 24 m grid cell is ~17 m, so this reaches any point in the city.
+export const CITY_SNAP_DISTANCE = 20
 export const CITY_ENTRANCE_RADIUS = 5
 
 export type CityNodeKind = 'home' | 'plaza' | 'city' | 'mall' | 'junction' | 'destination'
@@ -152,23 +153,56 @@ export function buildCityNetwork(options: BuildCityNetworkOptions = {}): CityNet
   return { nodes, streets, segments, crosswalks, entrances, nodeById, adjacency }
 }
 
-/** A* over the street grid; snaps the start to the nearest node. */
+/** Shortest distance from a point to a street segment. */
+export function pointSegmentDistance(point: CityPoint, a: CityPoint, b: CityPoint): number {
+  const dx = b.x - a.x
+  const dz = b.z - a.z
+  const lengthSquared = dx * dx + dz * dz
+  const t = lengthSquared ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.z - a.z) * dz) / lengthSquared)) : 0
+  return Math.hypot(point.x - a.x - dx * t, point.z - a.z - dz * t)
+}
+
+/**
+ * A* over the street grid. The start snaps to nearby nodes and to the nearest
+ * street segment, so a player standing mid-block (up to `snapDistance` from a
+ * road) still gets a route instead of only working exactly on a junction.
+ */
 export function planCityPath(
   start: CityPoint,
   destinationId: string,
   plan: CityNetworkPlan,
+  options: { snapDistance?: number } = {},
 ): THREE.Vector3[] {
   const entrance = plan.entrances.find(item => item.destinationId === destinationId)
   if (!entrance) return []
   const goalId = entrance.nodeId
-  const startNode = plan.nodes
-    .slice()
-    .sort((a, b) => pointDistance(a, start) - pointDistance(b, start))[0]
-  if (!startNode) return []
+  const snapDistance = options.snapDistance ?? CITY_SNAP_DISTANCE
+  const sources = new Map<string, number>()
+  for (const node of plan.nodes) {
+    const distance = pointDistance(node, start)
+    if (distance <= snapDistance && distance < (sources.get(node.id) ?? Infinity)) sources.set(node.id, distance)
+  }
+  let nearestStreet: { a: CityNode; b: CityNode; distance: number } | null = null
+  for (const segment of plan.segments) {
+    const distance = pointSegmentDistance(start, segment.a, segment.b)
+    if (distance <= snapDistance && (!nearestStreet || distance < nearestStreet.distance)) {
+      nearestStreet = { a: segment.a, b: segment.b, distance }
+    }
+  }
+  if (nearestStreet) {
+    for (const endpoint of [nearestStreet.a, nearestStreet.b]) {
+      const distance = pointDistance(endpoint, start)
+      if (distance < (sources.get(endpoint.id) ?? Infinity)) sources.set(endpoint.id, distance)
+    }
+  }
+  if (!sources.size) return []
   const costs = new Map<string, number>()
   const previous = new Map<string, string>()
-  const open = new Set<string>([startNode.id])
-  costs.set(startNode.id, 0)
+  const open = new Set<string>()
+  for (const [id, cost] of sources) {
+    costs.set(id, cost)
+    open.add(id)
+  }
   for (;;) {
     let current: string | null = null
     let currentCost = Infinity
@@ -193,8 +227,9 @@ export function planCityPath(
   }
   if (!costs.has(goalId)) return []
   const chain: string[] = []
-  for (let at = goalId; at !== startNode.id; at = previous.get(at) ?? at) {
+  for (let at = goalId; ; at = previous.get(at) ?? at) {
     chain.push(at)
+    if (sources.has(at)) break
     if (chain.length > plan.nodes.length) return []
   }
   chain.reverse()
@@ -272,6 +307,48 @@ export function findCityDestinationAt(
     }
   }
   return best
+}
+
+export interface CityParkingSpot {
+  destinationId: string
+  x: number
+  z: number
+  /** Heading (radians, 0 = +z) of the street the cruiser parks along. */
+  yaw: number
+}
+
+/** Kerbside parking beside a destination's entrance, clear of the roadway. */
+export function parkingSpotFor(destinationId: string, plan: CityNetworkPlan): CityParkingSpot | null {
+  const entrance = plan.entrances.find(item => item.destinationId === destinationId)
+  if (!entrance) return null
+  const node = plan.nodeById.get(entrance.nodeId)
+  if (!node) return null
+  const neighbourId = (plan.adjacency.get(node.id) ?? [])[0]
+  const neighbour = neighbourId ? plan.nodeById.get(neighbourId) : undefined
+  if (!neighbour) return { destinationId, x: node.x, z: node.z, yaw: 0 }
+  const dx = neighbour.x - node.x
+  const dz = neighbour.z - node.z
+  const length = Math.hypot(dx, dz) || 1
+  const offset = CITY_ROAD_WIDTH / 2 + 1.4
+  return {
+    destinationId,
+    x: node.x - (dz / length) * offset,
+    z: node.z + (dx / length) * offset,
+    yaw: Math.atan2(dx, dz),
+  }
+}
+
+/** The cruiser may start a little off the roadway, so driving snaps wider. */
+export const CITY_DRIVE_SNAP_DISTANCE = 12
+
+/** Street route to a destination's kerbside parking, for driving the cruiser. */
+export function planCityDriveRoute(start: CityPoint, destinationId: string, plan: CityNetworkPlan): THREE.Vector3[] {
+  const parking = parkingSpotFor(destinationId, plan)
+  if (!parking) return []
+  const route = planCityPath(start, destinationId, plan, { snapDistance: CITY_DRIVE_SNAP_DISTANCE })
+  if (!route.length) return []
+  route.push(new THREE.Vector3(parking.x, 0, parking.z))
+  return route
 }
 
 function orientedBox(

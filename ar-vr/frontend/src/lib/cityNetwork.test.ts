@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import {
   CITY_CATEGORY_ANCHORS, CITY_ROAD_WIDTH, buildCityNetwork, createCityNetworkScene,
-  findCityDestinationAt, nextCityWaypoint, planCityPath,
+  findCityDestinationAt, nextCityWaypoint, parkingSpotFor, planCityDriveRoute, planCityPath,
 } from './cityNetwork'
 import { DESTINATIONS } from './worldDestinations'
 
@@ -113,5 +113,31 @@ describe('city network scene', () => {
       expect(child).toBeInstanceOf(THREE.Mesh)
       expect((child as THREE.Mesh).geometry.getAttribute('position').count).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('cruiser routing and parking', () => {
+  it('parks beside the entrance, clear of the roadway', () => {
+    const destination = DESTINATIONS[0]
+    const parking = parkingSpotFor(destination.id, plan)
+    expect(parking).not.toBeNull()
+    const entrance = plan.entrances.find(item => item.destinationId === destination.id)!
+    expect(Math.hypot(parking!.x - entrance.position.x, parking!.z - entrance.position.z)).toBeGreaterThan(CITY_ROAD_WIDTH / 2)
+    expect(Number.isFinite(parking!.yaw)).toBe(true)
+  })
+
+  it('plans a drive route ending at the parking spot', () => {
+    const destination = DESTINATIONS[1]
+    const parking = parkingSpotFor(destination.id, plan)!
+    const route = planCityDriveRoute({ x: 3, z: 3 }, destination.id, plan)
+    expect(route.length).toBeGreaterThan(1)
+    const end = route[route.length - 1]
+    expect(end.x).toBeCloseTo(parking.x)
+    expect(end.z).toBeCloseTo(parking.z)
+  })
+
+  it('returns nothing for an unknown destination', () => {
+    expect(parkingSpotFor('atlantis', plan)).toBeNull()
+    expect(planCityDriveRoute({ x: 0, z: 0 }, 'atlantis', plan)).toEqual([])
   })
 })

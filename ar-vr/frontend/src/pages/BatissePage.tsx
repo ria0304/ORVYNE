@@ -109,7 +109,7 @@ import { nearestNpc } from '../lib/npcs'
 import { initialMallState, type CartLine, type MallState } from '../lib/mallCatalog'
 import { fetchMallWallet, purchaseMallItems, fetchMallOwned } from '../lib/mallApi'
 import { CRUISER_DOCK_POSITION, DISTRICT_VENUES, nearestVenue, venueIsInside, type DistrictVenue, type VenueId } from '../lib/district'
-import { buildCityNetwork, planCityPath } from '../lib/cityNetwork'
+import { buildCityNetwork, parkingSpotFor, planCityDriveRoute, planCityPath } from '../lib/cityNetwork'
 import { DESTINATIONS } from '../lib/worldDestinations'
 import type { WorldHarmonyState } from '../lib/harmony'
 import { getHomeBatisseGeometryFor } from '../lib/social'
@@ -793,7 +793,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       const plan = buildCityNetwork()
       const entrance = plan.entrances.find(item => item.destinationId === destinationId)
       if (!entrance) return { ok: false, message: `I do not have a street entrance for ${label}.` }
-      const route = planCityPath({ x: playerRef.current.position.x, z: playerRef.current.position.z }, destinationId, plan)
+      const from = { x: playerRef.current.position.x, z: playerRef.current.position.z }
+      if (ridingCruiser) {
+        const parking = parkingSpotFor(destinationId, plan)
+        const drive = planCityDriveRoute(from, destinationId, plan)
+        if (!parking || !drive.length) return { ok: false, message: `I could not find a drivable route to ${label}.` }
+        setLunaWaypoint({ x: parking.x, z: parking.z, label: `${label} parking` })
+        toast(`Luna marked parking by ${label}`)
+        return { ok: true, message: `Drive to the parking by ${label}.` }
+      }
+      const route = planCityPath(from, destinationId, plan)
       if (!route.length) return { ok: false, message: `I could not find a walkable route to ${label} from here.` }
       const end = route[route.length - 1]
       setLunaWaypoint({ x: end.x, z: end.z, label })
@@ -3451,13 +3460,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       )}
 
       <div className="ory-world-canvas">
-        {mode === 'walk' && !ridingCruiser && (
+        {mode === 'walk' && (
           <div
             role="group"
             aria-label="City route guide"
             style={{ position: 'absolute', top: 12, right: 12, zIndex: 20, display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 10px', borderRadius: 8, background: 'rgba(20,20,24,0.85)', color: '#fff', maxWidth: 240 }}
           >
-            <label htmlFor="city-guide-destination" style={{ fontSize: 11, opacity: 0.8 }}>City route guide</label>
+            <label htmlFor="city-guide-destination" style={{ fontSize: 11, opacity: 0.8 }}>
+              City route guide{ridingCruiser ? ' · auto-drive' : ''}
+            </label>
             <select
               id="city-guide-destination"
               value={cityGuideId}

@@ -43,7 +43,14 @@
 
 - New Playwright spec `world-multiplayer-performance.spec.ts`: three authenticated clients explore the full world concurrently and their live frame stats (fps, avg/p95 frame time, draw calls, heap) are asserted and logged as a baseline.
 
-### 7. Live avatar motion into the cloth solver (P1 #4)
+### 7. Cruiser routing and parking on the street network (Stage 1)
+
+- `planCityPath` now snaps to the nearest street segment as well as nodes, so a route exists from anywhere in the city (default snap covers a full grid cell; driving uses a wider snap).
+- `parkingSpotFor` puts the cruiser kerbside beside a destination entrance and `planCityDriveRoute` appends that spot to the street route.
+- Luna's navigation action switches to the drive route while the player is riding the cruiser, marking the parking beacon instead of a walking route.
+- Tests: path from an arbitrary mid-block position, kerbside parking geometry and drive-route endpoints.
+
+### 8. Live avatar motion into the cloth solver (P1 #4)
 
 - `inertiaFromMotion` turns the change in a joint's velocity into acceleration.
 - `avatar.animate` differentiates the arm/leg swing each frame, caches each garment's rest pose and re-relaxes it with that inertia, torso ellipse collision and bounded low-quality steps.
@@ -54,7 +61,7 @@
 | Check | Result |
 |---|---|
 | Gateway pytest | **574 passed, 9 skipped** |
-| Frontend Vitest | **570 passed in 79 files** |
+| Frontend Vitest | **582 passed in 80 files** |
 | TypeScript `tsc --noEmit` | passed |
 | Production build | passed |
 

@@ -493,6 +493,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     let introT = resumed ? 1 : 0
     const clampVenuePitch = (value: number) => Math.max(-1.52, Math.min(1.52, value))
     let doorwayExitTriggered = false
+    let doorwayWaitSince: number | null = null
+    let lastLunaWaitNotice = 0
     let pitch = resumed && typeof resumed.pitch === 'number' && Number.isFinite(resumed.pitch)
       ? clampVenuePitch(resumed.pitch)
       : typeof entryPitch === 'number' && Number.isFinite(entryPitch)
@@ -505,7 +507,18 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     // independent of any AI provider.
     const luna = createLuna(lunaAppearance)
     luna.mesh.name = 'venue-luna'
-    luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
+    // Fresh entries: Luna steps through the same doorway behind the player
+    // (just inside the entrance gap) and follows in — she does not materialise
+    // beside you mid-room. Resumed sessions keep her beside the player.
+    if (resumed) {
+      luna.mesh.position.set(player.x + 1.1, 0, player.z + 0.6)
+    } else {
+      luna.mesh.position.set(
+        Math.max(-1.2, Math.min(1.2, player.x)),
+        0,
+        blueprint.size.depth / 2 - 0.9,
+      )
+    }
     venueRoot.add(luna.mesh)
     lunaComeCloserRef.current = () => {
       lunaModeRef.current = 'following'
@@ -902,9 +915,33 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       // same physical door the player entered by, instead of only via prompt.
       if (!doorwayExitTriggered && moved && introT >= 1 && clock.elapsedTime > 1.2
         && Math.abs(player.x) <= 1.8 && player.z >= halfDepth - 0.6) {
-        doorwayExitTriggered = true
-        onExitRef.current()
-        return
+        // If Luna is following, she walks out through the same doorway: wait
+        // at the threshold until she reaches it (bounded, so a blocked Luna
+        // can never soft-lock the exit).
+        let lunaReady = true
+        if (lunaModeRef.current === 'following') {
+          const lunaGap = Math.hypot(luna.mesh.position.x - player.x, luna.mesh.position.z - player.z)
+          const lunaAtDoor = Math.abs(luna.mesh.position.x) <= 2 && luna.mesh.position.z >= halfDepth - 1.6
+          if (!lunaAtDoor && lunaGap > 1.2) {
+            doorwayWaitSince ??= clock.elapsedTime
+            if (clock.elapsedTime - doorwayWaitSince < 6) {
+              lunaReady = false
+              if (clock.elapsedTime - lastLunaWaitNotice > 3) {
+                lastLunaWaitNotice = clock.elapsedTime
+                setLunaReply('Coming through the doorway — give me a moment to catch up.')
+              }
+            } else {
+              doorwayWaitSince = null
+            }
+          } else {
+            doorwayWaitSince = null
+          }
+        }
+        if (lunaReady) {
+          doorwayExitTriggered = true
+          onExitRef.current()
+          return
+        }
       }
 
       if (lunaModeRef.current === 'following') {

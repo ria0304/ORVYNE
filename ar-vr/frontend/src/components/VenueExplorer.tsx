@@ -821,7 +821,8 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
           npc.avatar.animate(dt, { moving: false, speed: 0 })
         } else if (playerDistance < 2) {
           npc.avatar.mesh.rotation.y = Math.atan2(toPlayerX, toPlayerZ)
-          npc.avatar.animate(dt, { moving: false, speed: 0 })
+          npc.avatar.animate(dt, { moving: false, speed: 0, expression: 'happy' })
+          if (npc.waveArm) npc.waveArm.rotation.z = -2.2 + Math.sin(clock.elapsedTime * 6) * 0.45
         } else if (npc.pause > 0) {
           npc.pause -= dt
           npc.avatar.animate(dt, { moving: false, speed: 0 })

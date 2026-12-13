@@ -96,6 +96,18 @@ export interface VenueExplorerProps {
   timeOfDay?: number
   /** City weather, dimming interior light on rainy days. */
   weather?: 'clear' | 'cloudy' | 'rain'
+  /**
+   * Whether Luna should follow on entry — the shared companion state from
+   * the street/home. Omitted defaults to following. Changes made inside the
+   * venue are reported back through `onLunaFollowingChange` so the same
+   * persisted companion continues outside unchanged.
+   */
+  lunaFollowing?: boolean
+  onLunaFollowingChange?(following: boolean): void
+  /** Venue-local spot to resume at after a reload (see worldSession). */
+  initialPosition?: { x: number; z: number; yaw: number } | null
+  /** Throttled venue-local position reports so a reload resumes mid-room. */
+  onPlayerPosition?(position: { x: number; z: number; yaw: number }): void
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -124,7 +136,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, timeOfDay = 0.35, weather = 'clear' }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, timeOfDay = 0.35, weather = 'clear', lunaFollowing, onLunaFollowingChange, initialPosition = null, onPlayerPosition }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -148,8 +160,19 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
   const [lunaText, setLunaText] = useState('')
   const [lunaBusy, setLunaBusy] = useState(false)
   const [lunaReply, setLunaReply] = useState<string | null>(null)
-  const lunaModeRef = useRef<'following' | 'waiting'>('following')
+  const lunaModeRef = useRef<'following' | 'waiting'>(lunaFollowing === false ? 'waiting' : 'following')
   const lunaComeCloserRef = useRef<(() => void) | null>(null)
+  const onLunaFollowingChangeRef = useRef(onLunaFollowingChange)
+  onLunaFollowingChangeRef.current = onLunaFollowingChange
+  const onPlayerPositionRef = useRef(onPlayerPosition)
+  onPlayerPositionRef.current = onPlayerPosition
+  // The host owns Luna's persisted follow state; keep the venue mirror in
+  // step when it changes elsewhere (e.g. the street HUD while hosted).
+  useEffect(() => {
+    if (lunaFollowing === undefined) return
+    lunaModeRef.current = lunaFollowing ? 'following' : 'waiting'
+    setCompanionPresence(prev => (prev ? { ...prev, mode: lunaFollowing ? 'following' : 'waiting' } : prev))
+  }, [lunaFollowing])
   const [stats, setStats] = useState<string>('')
   const [ready, setReady] = useState(false)
   const [ambient, setAmbient] = useState(false)

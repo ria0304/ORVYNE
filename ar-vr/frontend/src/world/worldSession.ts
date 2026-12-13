@@ -53,6 +53,13 @@ export interface DestinationSessionSnapshot {
   enteredAt: number
 }
 
+/** Where the player stood inside the active destination (venue-local). */
+export interface VenuePlayerSnapshot {
+  destinationId: string
+  position: [number, number, number]
+  yaw: number
+}
+
 export interface WorldSessionSnapshot {
   version: 1
   mode: WorldSessionMode
@@ -63,11 +70,14 @@ export interface WorldSessionSnapshot {
   home: PlayerSessionSnapshot | null
   avatar: AvatarSessionSnapshot | null
   companion: CompanionSessionSnapshot | null
+  /** Player spot inside the active destination; null outside venues. */
+  venue: VenuePlayerSnapshot | null
   updatedAt: number
 }
 
 export type WorldSessionEventType =
   | 'city-saved'
+  | 'venue-saved'
   | 'identity-saved'
   | 'destination-entered'
   | 'destination-travelled'
@@ -157,6 +167,7 @@ function emptySnapshot(now: number): WorldSessionSnapshot {
     home: null,
     avatar: null,
     companion: null,
+    venue: null,
     updatedAt: now,
   }
 }
@@ -228,6 +239,15 @@ function normalizeDestination(raw: unknown): DestinationSessionSnapshot | null {
   }
 }
 
+function normalizeVenue(raw: unknown): VenuePlayerSnapshot | null {
+  if (!isRecord(raw) || typeof raw.destinationId !== 'string') return null
+  if (!findDestination(raw.destinationId)) return null
+  const position = tuple(raw.position)
+  const yaw = finite(raw.yaw)
+  if (!position || yaw === null) return null
+  return { destinationId: raw.destinationId, position, yaw }
+}
+
 function normalizeSnapshot(raw: unknown): WorldSessionSnapshot | null {
   if (!isRecord(raw)) return null
   if (raw.version !== WORLD_SESSION_VERSION) return null
@@ -241,6 +261,7 @@ function normalizeSnapshot(raw: unknown): WorldSessionSnapshot | null {
     home: normalizePlayer(raw.home),
     avatar: normalizeAvatar(raw.avatar),
     companion: normalizeCompanion(raw.companion),
+    venue: mode === 'destination' ? normalizeVenue(raw.venue) : null,
     updatedAt: finite(raw.updatedAt) ?? 0,
   }
 }
@@ -301,6 +322,16 @@ export class WorldSessionStore {
     this.commit('identity-saved')
   }
 
+  /** Record where the player is inside the active destination (venue-local). */
+  saveVenuePosition(venue: VenuePlayerSnapshot | null): void {
+    this.snapshot = {
+      ...this.snapshot,
+      venue: venue ? clone(venue) : null,
+      updatedAt: this.now(),
+    }
+    this.commit('venue-saved')
+  }
+
   enterDestination(destinationId: string): DestinationSessionSnapshot {
     const destination = this.requireDestination(destinationId)
     if (this.snapshot.mode === 'destination') {
@@ -311,6 +342,7 @@ export class WorldSessionStore {
       ...this.snapshot,
       mode: 'destination',
       destination: entry,
+      venue: null,
       updatedAt: this.now(),
     }
     this.commit('destination-entered')
@@ -322,7 +354,7 @@ export class WorldSessionStore {
       throw new WorldSessionError('Travel requires an active destination session')
     }
     const entry = this.toEntry(this.requireDestination(destinationId))
-    this.snapshot = { ...this.snapshot, destination: entry, updatedAt: this.now() }
+    this.snapshot = { ...this.snapshot, destination: entry, venue: null, updatedAt: this.now() }
     this.commit('destination-travelled')
     return { ...entry }
   }
@@ -331,7 +363,7 @@ export class WorldSessionStore {
   exitDestination(): PlayerSessionSnapshot | null {
     if (this.snapshot.mode !== 'destination') return null
     const city = restoreCitySnapshot(this.snapshot.city)
-    this.snapshot = { ...this.snapshot, mode: 'city', destination: null, updatedAt: this.now() }
+    this.snapshot = { ...this.snapshot, mode: 'city', destination: null, venue: null, updatedAt: this.now() }
     this.commit('destination-exited')
     return city
   }
@@ -416,6 +448,21 @@ export function resumeDestination(snapshot: WorldSessionSnapshot): string | null
   if (snapshot.mode !== 'destination') return null
   const id = snapshot.destination?.id
   return id && findDestination(id) ? id : null
+}
+
+/**
+ * The in-venue spot to restore for `destinationId`, or null when the saved
+ * spot belongs to another venue (or the player was not inside one).
+ */
+export function resumeVenuePosition(
+  snapshot: WorldSessionSnapshot,
+  destinationId?: string | null,
+): VenuePlayerSnapshot | null {
+  const venue = snapshot.venue
+  if (!venue) return null
+  if (destinationId && venue.destinationId !== destinationId) return null
+  if (snapshot.mode === 'destination' && snapshot.destination?.id !== venue.destinationId) return null
+  return clone(venue)
 }
 
 /** Shared session used by the city host and the venue host. */

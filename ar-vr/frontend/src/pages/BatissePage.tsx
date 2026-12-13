@@ -83,9 +83,9 @@ import { TryOnWorkspace, type TryOnPreviewState } from '../components/TryOnWorks
 import { createStreetVisits } from '../world/streetVisits'
 import { createStudioVisits } from '../world/studioVisits'
 import { captureCitySnapshot, resumeDestination, resumeVenuePosition, worldSession } from '../world/worldSession'
-import { WorldDestinationLayer, prefetchDestinationLayout } from '../components/WorldDestinationLayer'
+import { WorldDestinationLayer, VenueShellPreview, prefetchDestinationLayout } from '../components/WorldDestinationLayer'
 import { BookOfFate } from '../components/BookOfFate'
-import { distinctSessionVenueIds, evaluateBook, loadBookPage, loadVisitedVenues, saveBookPage, saveVisitedVenues, type BookChapterId, type BookSignals } from '../lib/bookOfFate'
+import { distinctSessionVenueIds, evaluateBook, loadBookPage, loadVisitedVenues, nearestUnvisitedDestination, saveBookPage, saveVisitedVenues, type BookChapterId, type BookSignals } from '../lib/bookOfFate'
 import { listStories } from '../lib/studio'
 import { createMallVisits } from '../world/mallVisits'
 import { STAND_IN_PREVIEW_ENABLED } from '../lib/tryOnFitting'
@@ -948,6 +948,15 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [bookLastRead, setBookLastRead] = useState<BookChapterId | null>(() => loadBookPage(journeyUserId))
   useEffect(() => { setBookLastRead(loadBookPage(journeyUserId)) }, [journeyUserId])
   const [storiesSummary, setStoriesSummary] = useState<{ lived: number; total: number }>({ lived: 0, total: 0 })
+  const [activitiesCompleted, setActivitiesCompleted] = useState(0)
+  useEffect(() => {
+    if (!journeyUserId) return
+    let active = true
+    api<{ activities?: unknown[] }>('/api/world/activities')
+      .then(result => { if (active) setActivitiesCompleted(Array.isArray(result?.activities) ? result.activities.length : 0) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [journeyUserId])
   useEffect(() => {
     if (!journeyUserId) return
     let active = true
@@ -1353,6 +1362,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // Street heading at the doorway, carried into the interior spawn.
   const [venueEntryYaw, setVenueEntryYaw] = useState<number | null>(null)
   const [venueEntryPitch, setVenueEntryPitch] = useState<number | null>(null)
+  const [nearCityDestination, setNearCityDestination] = useState<string | null>(null)
   // Whole-world presence: the public city scope is shared by everyone in the
   // neighbourhood, so avatars move together across streets, venues and the mall.
   // Visiting another user's home switches to that host's private home scope.
@@ -3753,6 +3763,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
     pets: pets.length,
     storiesLived: storiesSummary.lived,
     storiesTotal: storiesSummary.total,
+    activitiesCompleted,
     wears: Object.values(wearLog).reduce((sum, record) => sum + record.count, 0),
     npcConversations: npcList.reduce((sum, npc) => sum + (npc.interaction_count ?? 0), 0),
   }
@@ -3782,9 +3793,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       toast('Heading toward the Galleria — step inside to browse.')
     } else if (chapterId === 'wider-world') {
       setMode('walk')
-      const first = DESTINATIONS[0]
-      if (first) setCityGuideId(first.id)
-      toast('Follow the city route guide to a glowing entrance, then walk in.')
+      const player = playerRef.current.position
+      const nearestId = nearestUnvisitedDestination(cityNetworkPlan.entrances, visitedVenueIds, { x: player.x, z: player.z })
+      const targetId = nearestId ?? DESTINATIONS[0]?.id
+      if (targetId) {
+        setCityGuideId(targetId)
+        const label = findDestination(targetId)?.name ?? 'a destination'
+        toast(nearestId
+          ? `The nearest unopened door is ${label} — follow the city route guide, then walk in.`
+          : 'Every door has been opened — follow the guide to revisit a favourite.')
+      }
     } else if (chapterId === 'open-road') {
       setMode('walk')
       const cruiser = cruiserStateRef.current?.position
@@ -3798,6 +3816,8 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       hud.togglePanel('memories')
     }
   }
+
+  const bookEvaluationForBadge = evaluateBook(bookSignals)
 
   return (
     <div className="ory-world" data-mode={mode} data-drawer={homeDrawerOpen}>
@@ -3924,6 +3944,9 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
           style={{ position: 'absolute', top: 60, left: 12, zIndex: 30, padding: '0.45rem 0.85rem', borderRadius: 999, background: 'rgba(20,16,10,0.85)', color: '#f3e9d2', border: '1px solid rgba(216,185,138,0.5)', cursor: 'pointer', fontFamily: 'Georgia, serif' }}
         >
           📖 Book of Fate
+          <span style={{ display: 'block', fontSize: '0.62rem', letterSpacing: '0.08em', opacity: 0.8, fontFamily: 'Georgia, serif' }}>
+            {bookEvaluationForBadge.written}/{bookEvaluationForBadge.total} written
+          </span>
         </button>
         <BookOfFate
           open={bookOpen}
@@ -3960,7 +3983,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
             onMallPresence={handleMallPresence}
             onVenuePresence={setStreetVenuePresence}
             onCityDestinationArrive={enterCityDestination}
-            onCityDestinationNear={id => { if (id) void prefetchDestinationLayout(id) }}
+            onCityDestinationNear={id => { setNearCityDestination(id); if (id) void prefetchDestinationLayout(id) }}
             cityGuideDestinationId={cityGuideId || null}
             onCityGuide={guide => setCityGuideStatus(guide
               ? `${Math.max(0, Math.round(guide.remaining))} m · ${DESTINATIONS.find(destination => destination.id === guide.destinationId)?.name ?? 'Destination'}`
@@ -4759,6 +4782,13 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
       </button>
         </div>
       </aside>
+      {!activeCityDestination && nearCityDestination && worldScene && (
+        <VenueShellPreview
+          destinationId={nearCityDestination}
+          scene={worldScene}
+          cellOrigin={cityNetworkPlan.entrances.find(entry => entry.destinationId === nearCityDestination)?.position ?? null}
+        />
+      )}
       {activeCityDestination && (
         <div style={{ opacity: venueLeaving ? 0 : 1, transition: 'opacity 0.35s ease', pointerEvents: venueLeaving ? 'none' : 'auto' }}>
       {worldRenderer ? (

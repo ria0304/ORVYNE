@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { VenueExplorer } from './VenueExplorer'
-import type { CustomVenueObject } from '../lib/venues3d'
+import { buildVenueShellPreview, getVenueBlueprint, venueCellPlacement, type CustomVenueObject } from '../lib/venues3d'
 import { fromSceneDocument } from '../lib/editor'
 import { getCreation, listCreations, visitDestination } from '../lib/studio'
 import { findDestination } from '../lib/worldDestinations'
@@ -105,6 +105,37 @@ export function prefetchDestinationLayout(destinationId: string): Promise<Loaded
   })
   layoutCache.set(destinationId, { promise, expiresAt: now + LAYOUT_CACHE_TTL_MS })
   return promise
+}
+
+/**
+ * Streams the venue's exterior shell into the city scene while the player is
+ * approaching, so the destination is a physical building at its entrance —
+ * not just a pad — before the interior mounts. Shell-only (no props,
+ * interactives or simulation); disposed on entry or when the player leaves
+ * the approach radius.
+ */
+export function VenueShellPreview({ destinationId, scene, cellOrigin }: {
+  destinationId: string
+  scene?: THREE.Scene | null
+  cellOrigin?: { x: number; z: number } | null
+}) {
+  const originX = cellOrigin?.x
+  const originZ = cellOrigin?.z
+  useEffect(() => {
+    if (!scene || originX === undefined || originZ === undefined || !Number.isFinite(originX) || !Number.isFinite(originZ)) return
+    const blueprint = getVenueBlueprint(destinationId)
+    if (!blueprint) return
+    const preview = buildVenueShellPreview(blueprint)
+    const placement = venueCellPlacement({ x: originX, z: originZ }, blueprint.size)
+    preview.group.name = `venue-shell-preview:${destinationId}`
+    preview.group.position.set(placement.x, placement.y, placement.z)
+    scene.add(preview.group)
+    return () => {
+      scene.remove(preview.group)
+      preview.dispose()
+    }
+  }, [destinationId, scene, originX, originZ])
+  return null
 }
 
 export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer, scene, entryYaw, entryPitch, timeOfDay, weather, lunaFollowing, onLunaFollowingChange, cellOrigin, initialPosition, onPlayerPosition }: WorldDestinationLayerProps) {

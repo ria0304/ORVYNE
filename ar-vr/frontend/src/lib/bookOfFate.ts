@@ -49,6 +49,8 @@ export interface BookSignals {
   storiesLived?: number
   /** Total stories in the catalogue the account can see. */
   storiesTotal?: number
+  /** Destination activities completed and recorded on the gateway. */
+  activitiesCompleted?: number
 }
 
 export interface BookChapter {
@@ -214,13 +216,15 @@ function progressFor(id: BookChapterId, signals: BookSignals, complete: Record<B
       return { depth: complete.galleria ? 1 : 0, progress: '' }
     case 'wider-world': {
       const remaining = DESTINATIONS.length - venues
+      const activities = nonNegative(signals.activitiesCompleted)
+      const activitySuffix = activities > 0 ? ` · ${activities} ${activities === 1 ? 'activity' : 'activities'} completed` : ''
       return {
         depth: clamp01(venues / DESTINATIONS.length),
         progress: venues > 0
           ? remaining > 0
-            ? `${venues} of ${DESTINATIONS.length} doors opened — ${remaining} still closed.`
-            : `All ${DESTINATIONS.length} doors opened.`
-          : '',
+            ? `${venues} of ${DESTINATIONS.length} doors opened — ${remaining} still closed${activitySuffix}.`
+            : `All ${DESTINATIONS.length} doors opened${activitySuffix}.`
+          : activitySuffix ? `${activities} ${activities === 1 ? 'activity' : 'activities'} completed.` : '',
       }
     }
     case 'open-road':
@@ -311,6 +315,26 @@ export function distinctSessionVenueIds(payload: unknown): string[] {
     if (typeof id === 'string' && known.has(id)) ids.add(id)
   }
   return [...ids]
+}
+
+/**
+ * The nearest street entrance whose destination the reader has not opened
+ * yet — where the Wider World chapter's action should point. Returns null
+ * when every known entrance has been visited (or none are known).
+ */
+export function nearestUnvisitedDestination(
+  entrances: readonly { destinationId: string; position: { x: number; z: number } }[],
+  visitedIds: readonly string[],
+  from: { x: number; z: number },
+): string | null {
+  const visited = new Set(visitedIds)
+  let best: { id: string; distance: number } | null = null
+  for (const entrance of entrances) {
+    if (visited.has(entrance.destinationId)) continue
+    const distance = Math.hypot(entrance.position.x - from.x, entrance.position.z - from.z)
+    if (!best || distance < best.distance) best = { id: entrance.destinationId, distance }
+  }
+  return best?.id ?? null
 }
 
 const visitedStorageKey = (userId: string) => `orvyne.book-venues.v1.${userId}`

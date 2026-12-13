@@ -488,6 +488,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     // session is already inside, so it starts settled.
     let introT = resumed ? 1 : 0
     const clampVenuePitch = (value: number) => Math.max(-1.52, Math.min(1.52, value))
+    let doorwayExitTriggered = false
     let pitch = resumed && typeof resumed.pitch === 'number' && Number.isFinite(resumed.pitch)
       ? clampVenuePitch(resumed.pitch)
       : typeof entryPitch === 'number' && Number.isFinite(entryPitch)
@@ -892,6 +893,15 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       const halfDepth = blueprint.size.depth / 2 - 0.5
       player.x = Math.max(-halfWidth, Math.min(halfWidth, player.x))
       player.z = Math.max(-halfDepth, Math.min(halfDepth, player.z))
+      // Walk out through the entrance gap: reaching the front threshold
+      // (inside the 3.6 m doorway, past the entry grace) leaves through the
+      // same physical door the player entered by, instead of only via prompt.
+      if (!doorwayExitTriggered && moved && introT >= 1 && clock.elapsedTime > 1.2
+        && Math.abs(player.x) <= 1.8 && player.z >= halfDepth - 0.6) {
+        doorwayExitTriggered = true
+        onExitRef.current()
+        return
+      }
 
       if (lunaModeRef.current === 'following') {
         luna.follow(

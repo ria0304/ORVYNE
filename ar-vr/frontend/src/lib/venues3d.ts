@@ -1151,6 +1151,30 @@ function buildShell(blueprint: VenueBlueprint): { group: THREE.Group; colliders:
   return { group, colliders }
 }
 
+/**
+ * Shell-only venue build for approach previews: floor/ceiling/walls with the
+ * entrance gap, positioned by the caller at the street entrance. Cheap enough
+ * to stream in while the player is still approaching; the full interior
+ * (props/interactives/custom objects) only builds on entry.
+ */
+export function buildVenueShellPreview(blueprint: VenueBlueprint): { group: THREE.Group; colliders: WallCollider[]; dispose(): void } {
+  const { group, colliders } = buildShell(blueprint)
+  return {
+    group,
+    colliders,
+    dispose() {
+      group.traverse(child => {
+        const mesh = child as THREE.Mesh
+        if (!mesh.isMesh) return
+        mesh.geometry?.dispose()
+        const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+        materials.forEach(entry => entry?.dispose())
+      })
+      group.clear()
+    },
+  }
+}
+
 function buildInteractive(spec: VenueInteractiveSpec, blueprint: VenueBlueprint): VenueInteractiveHandle {
   const object = createAssetMesh(spec.assetId)
   object.position.set(spec.position.x, 0, spec.position.z)

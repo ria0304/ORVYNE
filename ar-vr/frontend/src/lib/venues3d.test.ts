@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { EDITOR_ASSETS } from './editor'
-import { buildVenueScene, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueSpawnYaw } from './venues3d'
+import { buildVenueScene, buildVenueShellPreview, createAssetMesh, getVenueBlueprint, VENUE_BLUEPRINTS, VENUE_CELL_FRONT_GAP, VENUE_CELL_Y, venueCellPlacement, venueDestinationIds, venueEntryYaw, venueSpawnYaw } from './venues3d'
 import { DESTINATIONS } from './worldDestinations'
+
+const blueprintOf = (venue: (typeof VENUE_BLUEPRINTS)[number]) => venue
 
 describe('venue blueprints', () => {
   it('defines one polished venue for every catalogue destination', () => {
@@ -164,6 +166,21 @@ describe('venue build', () => {
     const wardrobe = build.interactives.find(handle => handle.key === 'avenue:wya-wardrobe')
     expect(wardrobe?.service).toBe('wya')
     build.dispose()
+  })
+
+  it('builds a shell-only approach preview for every destination and disposes it cleanly', () => {
+    for (const venue of VENUE_BLUEPRINTS) {
+      const preview = buildVenueShellPreview(blueprintOf(venue))
+      expect(preview.group.name).toBe('venue-shell')
+      expect(preview.group.children.length).toBeGreaterThan(5)
+      expect(preview.colliders.length).toBeGreaterThanOrEqual(5)
+      const placement = venueCellPlacement({ x: 10, z: 20 }, venue.size)
+      expect(placement.x).toBe(10)
+      expect(placement.y).toBe(VENUE_CELL_Y)
+      expect(placement.z).toBeCloseTo(20 - venue.size.depth / 2 - VENUE_CELL_FRONT_GAP)
+      preview.dispose()
+      expect(preview.group.children).toHaveLength(0)
+    }
   })
 
   it('applies interactive state without throwing', () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyJourney } from './journey'
-import { BOOK_CHAPTER_ORDER, distinctSessionVenueIds, evaluateBook, loadBookPage, loadVisitedVenues, saveBookPage, saveVisitedVenues, type BookSignals } from './bookOfFate'
+import { BOOK_CHAPTER_ORDER, distinctSessionVenueIds, evaluateBook, loadBookPage, loadVisitedVenues, nearestUnvisitedDestination, saveBookPage, saveVisitedVenues, type BookSignals } from './bookOfFate'
 
 const fresh: BookSignals = {
   journey: emptyJourney(),
@@ -115,6 +115,26 @@ describe('evaluateBook', () => {
     expect(loadVisitedVenues('user-a', storage)).toEqual(['orvyne-museum'])
     expect(loadVisitedVenues('user-b', storage)).toEqual([])
     expect(loadVisitedVenues('', storage)).toEqual([])
+  })
+
+  it('counts completed activities alongside opened doors', () => {
+    const book = evaluateBook({ ...fresh, venuesVisited: 2, activitiesCompleted: 3 })
+    expect(book.chapters.find(chapter => chapter.id === 'wider-world')?.progress)
+      .toBe('2 of 24 doors opened — 22 still closed · 3 activities completed.')
+    const all = evaluateBook({ ...fresh, venuesVisited: 24, activitiesCompleted: 1 })
+    expect(all.chapters.find(chapter => chapter.id === 'wider-world')?.progress)
+      .toBe('All 24 doors opened · 1 activity completed.')
+  })
+
+  it('finds the nearest unvisited destination entrance', () => {
+    const entrances = [
+      { destinationId: 'far', position: { x: 100, z: 0 } },
+      { destinationId: 'near-done', position: { x: 3, z: 4 } },
+      { destinationId: 'near-open', position: { x: 6, z: 8 } },
+    ]
+    expect(nearestUnvisitedDestination(entrances, ['near-done'], { x: 0, z: 0 })).toBe('near-open')
+    expect(nearestUnvisitedDestination(entrances, ['far', 'near-done', 'near-open'], { x: 0, z: 0 })).toBeNull()
+    expect(nearestUnvisitedDestination([], [], { x: 0, z: 0 })).toBeNull()
   })
 
   it('reports stories lived to their end in the epilogue', () => {

@@ -65,3 +65,22 @@ No criterion is claimed COMPLETE end-to-end for this pass because browser traver
 ## F. Honest completion estimate
 
 Continuous-world area: **85% → 86%** (+1 for approach streaming, pitch continuity, de-duplicated inhabitants, NPC LOD; the walk-through/pre-mounted-shell step remains the large remainder). Overall original-vision completion: **≈80%** (+1). Not derived from test or commit counts.
+
+---
+
+## Addendum — shell streaming + walk-out pass (same day)
+
+### Implemented
+
+- **Venue shell streams in on approach.** `buildVenueShellPreview()` (shell-only build: floor/ceiling/walls with the entrance gap) is mounted into the city scene at the real entrance placement while the player is within the 30 m prefetch radius (`VenueShellPreview` in `WorldDestinationLayer.tsx`, driven by the `nearCityDestination` state in `BatissePage`). The full interior still builds on entry; the preview is disposed (geometry/materials) on entry or when the player leaves the radius, so no duplicate shell/interior overlap persists. Unit-tested for all 24 blueprints (build, placement, dispose).
+- **Walk out through the doorway.** Reaching the front threshold inside the entrance gap (past entry grace + intro dolly) now exits through the same door the player entered by, in addition to the existing prompt/Escape/gamepad exits. Exit still restores the exact saved street pose (position/yaw/pitch/vehicle).
+
+### Evidence update
+
+- Browser: `world-hosted-resume.spec.ts` **passed** against a locally started gateway — seeded destination session resumes the hosted interior embedded in the city and leaving restores/clears to `city` (legacy pitch-less snapshot exercised end-to-end).
+- Frontend: full Vitest and production build pass; `tsc` clean; shell-preview unit test added (24 destinations).
+- Criteria 2/3/11 remain **PARTIAL**: the shell is visible on approach and exit is physical, but control still hands off at the threshold (entry dolly/fade, prompt-assisted entry), the preview shell has no street-side collision, and street NPCs/Luna still reappear rather than walk through doors.
+
+### Revised estimate
+
+Continuous-world area **86% → 87%**, overall **≈81%**.

@@ -162,6 +162,7 @@ from .schemas import (
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
 from .request_context import client_ip_var
 from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, user_id_from_token, router as auth_router
+from . import game as game_router
 from .services.batisse_service import get_batisse_service
 from .services.wya_service import get_wya_service
 from .services.tryon_service import get_tryon_service
@@ -306,6 +307,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(world_sessions.router)
+app.include_router(game_router.router)
 
 
 def _json_safe(value: Any) -> Any:
@@ -4789,6 +4791,142 @@ def mall_purchase(
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to purchase mall goods: {str(e)[:100]}")
+    finally:
+        db.close()
+
+
+@app.post(
+    "/api/mall/clothing/purchase",
+    tags=["mall", "wardrobe"],
+    summary="Buy one clothing item, add it to WYA, and charge exactly once",
+)
+async def mall_clothing_purchase(
+    body: MallPurchaseBody,
+    idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Mall checkout for one wearable item.
+
+    WYA remains the wardrobe store. The item is added there first, then the
+    authoritative wallet checkout runs with the same idempotency key. If the
+    checkout fails, the new WYA item is removed again. Replays return the
+    original WYA item and never recharge.
+    """
+    raw_key = body.idempotency_key or idempotency_header
+    key = str(raw_key or "").strip()
+    if not key:
+        raise HTTPException(status_code=422, detail="An Idempotency-Key is required for clothing purchase.")
+    if len(key) > mall.MAX_IDEMPOTENCY_KEY:
+        raise HTTPException(status_code=422, detail="Idempotency key is too long.")
+    if len(body.items) != 1 or body.items[0].qty != 1:
+        raise HTTPException(status_code=422, detail="Buy one clothing item at a time.")
+
+    product_id = body.items[0].product_id
+    product = mall.PRODUCTS.get(product_id)
+    if product is None:
+        raise HTTPException(status_code=422, detail="That item is no longer sold here. Nothing was charged.")
+    if product["storeId"] != body.store_id:
+        raise HTTPException(status_code=422, detail="That item is not sold in this shop. Nothing was charged.")
+    if product.get("category") not in ("clothing", "footwear", "accessories") and product.get("destination") not in ("tryon", "avatar"):
+        raise HTTPException(status_code=422, detail="This item is not a wearable garment. Nothing was charged.")
+
+    db = database.get_db_session()
+    try:
+        prior = db.query(database.MallWardrobePurchase).filter_by(
+            user_id=auth_user_id, idempotency_key=key
+        ).first()
+        if prior is not None:
+            wallet = mall.get_wallet(db, auth_user_id)
+            return {
+                "success": True,
+                "replayed": True,
+                "wardrobe_item_id": prior.wya_item_id,
+                "wardrobe_source": "wya",
+                "product_id": prior.product_id,
+                "order_id": prior.order_id,
+                "wallet": wallet,
+            }
+
+        wallet = mall.get_wallet(db, auth_user_id)
+        wallet_state = mall.sanitise_wallet(wallet["credits"], wallet["stock"], wallet["owned"])
+        if wallet_state["stock"].get(product_id, 0) < 1:
+            raise HTTPException(status_code=409, detail=f"{product['name']} is out of stock. Nothing was charged.")
+        if wallet_state["credits"] < product["price"]:
+            raise HTTPException(status_code=409, detail="Not enough Orvyne credits. Nothing was charged.")
+
+        first_color = (product.get("colors") or [""])[0]
+        fields = {
+            "name": product["name"],
+            "category": product.get("subcategory") or product.get("category") or "clothing",
+            "color": first_color,
+            "fabric": "Mall purchase",
+            "image_url": product.get("image") or None,
+            "price": product["price"],
+            "brand": str(product.get("storeId", "")).replace("mall-", "").replace("-", " ").title(),
+            "sustainability_score": 0,
+        }
+        added = await _wya_call(
+            auth_user_id,
+            lambda token: get_wya_service().add_wardrobe_item(token, fields),
+        )
+        wardrobe_item_id = str(added["item_id"])
+
+        try:
+            result = mall.purchase(
+                db,
+                auth_user_id,
+                body.store_id,
+                [item.model_dump() for item in body.items],
+                idempotency_key=key,
+            )
+        except mall.MallError as error:
+            try:
+                await _wya_call(
+                    auth_user_id,
+                    lambda token: get_wya_service().delete_wardrobe_item(token, wardrobe_item_id),
+                )
+            except Exception as rollback_error:
+                logger.error("WYA rollback failed after checkout failure: %s", rollback_error)
+                raise HTTPException(
+                    status_code=502,
+                    detail="Checkout failed after the item was added to WYA, and the item could not be removed. No credits were charged.",
+                ) from error
+            db.rollback()
+            _raise_mall_error(error)
+        except Exception:
+            try:
+                await _wya_call(
+                    auth_user_id,
+                    lambda token: get_wya_service().delete_wardrobe_item(token, wardrobe_item_id),
+                )
+            except Exception as rollback_error:
+                logger.error("WYA rollback failed after checkout error: %s", rollback_error)
+            db.rollback()
+            raise
+
+        link = database.MallWardrobePurchase(
+            user_id=auth_user_id,
+            idempotency_key=key,
+            product_id=product_id,
+            wya_item_id=wardrobe_item_id,
+            order_id=str(result.get("order_id") or ""),
+        )
+        db.add(link)
+        try:
+            db.commit()
+        except Exception:
+            db.rollback()
+            prior = db.query(database.MallWardrobePurchase).filter_by(
+                user_id=auth_user_id, idempotency_key=key
+            ).first()
+            if prior is None:
+                raise
+            wardrobe_item_id = prior.wya_item_id
+        return {
+            **result,
+            "wardrobe_item_id": wardrobe_item_id,
+            "wardrobe_source": "wya",
+        }
     finally:
         db.close()
 

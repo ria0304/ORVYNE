@@ -80,6 +80,8 @@ export interface NpcLayer {
   navigationState(npcId: string): NpcNavigationState | null
   currentRoomId(npcId: string): string | null
   snapshots(): NpcNavigationSnapshot[]
+  /** Live meshes (for streaming/LOD registration by the host renderer). */
+  meshes(): Array<{ npcId: string; mesh: THREE.Group }>
   dispose(): void
 }
 
@@ -987,6 +989,7 @@ export function createNpcLayer(
     updatePresences,
     navigationState: npcId => entries.get(npcId)?.navigationState ?? null,
     currentRoomId: npcId => entries.get(npcId)?.currentRoomId ?? null,
+    meshes: () => [...entries.entries()].map(([npcId, entry]) => ({ npcId, mesh: entry.mesh })),
     snapshots: () => [...entries.values()].map(entry => ({
       npcId: entry.presence.npc_id,
       state: entry.navigationState,

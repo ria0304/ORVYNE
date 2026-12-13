@@ -93,6 +93,8 @@ export interface VenueExplorerProps {
   hostScene?: THREE.Scene | null
   /** Heading the player had on the street; entry blends it toward the room. */
   entryYaw?: number | null
+  /** Camera pitch the player had at the doorway; fresh entries keep that tilt. */
+  entryPitch?: number | null
   /** City time of day (0..1) so interior light matches the street outside. */
   timeOfDay?: number
   /** City weather, dimming interior light on rainy days. */
@@ -114,9 +116,9 @@ export interface VenueExplorerProps {
    */
   cellOrigin?: { x: number; z: number } | null
   /** Venue-local spot to resume at after a reload (see worldSession). */
-  initialPosition?: { x: number; z: number; yaw: number } | null
+  initialPosition?: { x: number; z: number; yaw: number; pitch?: number } | null
   /** Throttled venue-local position reports so a reload resumes mid-room. */
-  onPlayerPosition?(position: { x: number; z: number; yaw: number }): void
+  onPlayerPosition?(position: { x: number; z: number; yaw: number; pitch?: number }): void
 }
 
 const SERVER_KIND: Record<string, string> = {
@@ -145,7 +147,7 @@ interface StreamEntity {
   proxy: THREE.Mesh
 }
 
-export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, timeOfDay = 0.35, weather = 'clear', lunaFollowing, onLunaFollowingChange, cellOrigin = null, initialPosition = null, onPlayerPosition }: VenueExplorerProps) {
+export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit, customObjects = [], layoutLabel, lunaAppearance, displayName, presenceAvatar, audioMuted = false, audioVolume = 0.7, renderer: sharedRenderer = null, embedded = false, hostScene = null, entryYaw = null, entryPitch = null, timeOfDay = 0.35, weather = 'clear', lunaFollowing, onLunaFollowingChange, cellOrigin = null, initialPosition = null, onPlayerPosition }: VenueExplorerProps) {
   const blueprint = getVenueBlueprint(destinationId)
   const mountRef = useRef<HTMLDivElement | null>(null)
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -313,7 +315,10 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       venueRoot.position.copy(VENUE_CELL_OFFSET)
       hostScene.add(venueRoot)
       if (placedAtEntrance) {
-        for (const name of ['orvyne-city', 'orvyne-district', 'orvyne-galleria']) {
+        // Street inhabitants freeze with the paused city; hiding their layer
+        // stops stale street copies rendering in/around the venue cell (the
+        // venue's own inhabitants are the same identities indoors).
+        for (const name of ['orvyne-city', 'orvyne-district', 'orvyne-galleria', 'world-inhabitants']) {
           const group = hostScene.getObjectByName(name)
           if (group && group.visible) {
             group.visible = false
@@ -482,7 +487,12 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
     // stepping through the doorway) instead of cutting to the room. A resumed
     // session is already inside, so it starts settled.
     let introT = resumed ? 1 : 0
-    let pitch = 0
+    const clampVenuePitch = (value: number) => Math.max(-1.52, Math.min(1.52, value))
+    let pitch = resumed && typeof resumed.pitch === 'number' && Number.isFinite(resumed.pitch)
+      ? clampVenuePitch(resumed.pitch)
+      : typeof entryPitch === 'number' && Number.isFinite(entryPitch)
+        ? clampVenuePitch(entryPitch)
+        : 0
     const keys = inputRef.current
 
     // Luna travels with her owner: the same persisted identity appears in every
@@ -994,7 +1004,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       positionAccumulator += dt
       if (positionAccumulator >= 1) {
         positionAccumulator = 0
-        onPlayerPositionRef.current?.({ x: player.x, z: player.z, yaw })
+        onPlayerPositionRef.current?.({ x: player.x, z: player.z, yaw, pitch })
       }
 
       const remote = remotePlayersRef.current
@@ -1239,7 +1249,7 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
 
     return () => {
       cancelAnimationFrame(frame)
-      onPlayerPositionRef.current?.({ x: player.x, z: player.z, yaw })
+      onPlayerPositionRef.current?.({ x: player.x, z: player.z, yaw, pitch })
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('keyup', handleKeyUp)
       renderer.domElement.removeEventListener('pointerdown', onPointerDown)

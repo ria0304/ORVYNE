@@ -29,6 +29,8 @@ export interface WorldDestinationLayerProps {
   scene?: THREE.Scene | null
   /** Street heading at the doorway, blended into the spawn heading. */
   entryYaw?: number | null
+  /** Camera pitch at the doorway, carried into the interior view. */
+  entryPitch?: number | null
   /** City time of day/weather so interior light matches the street. */
   timeOfDay?: number
   weather?: 'clear' | 'cloudy' | 'rain'
@@ -48,41 +50,72 @@ interface LoadedLayout {
   label: string
 }
 
-export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer, scene, entryYaw, timeOfDay, weather, lunaFollowing, onLunaFollowingChange, cellOrigin, initialPosition, onPlayerPosition }: WorldDestinationLayerProps) {
+async function loadDestinationLayout(destinationId: string): Promise<LoadedLayout> {
+  let next: LoadedLayout = { objects: [], label: 'No saved layout yet' }
+  try {
+    const result = await listCreations('environment', false, destinationId)
+    const creations = result.creations
+    const summary = creations.find(entry => entry.role === 'owner')
+      ?? creations.find(entry => entry.role === 'editor')
+      ?? creations[0]
+    if (summary) {
+      const creation = await getCreation(summary.creation_id)
+      const state = fromSceneDocument(creation.data ?? { objects: [] })
+      next = {
+        objects: state.objects.map(object => ({
+          id: object.id,
+          assetId: object.assetId,
+          position: object.position,
+          rotation: object.rotation,
+          scale: object.scale,
+          group: object.groupId,
+          label: object.name,
+        })),
+        label: `${creation.title} · ${creation.role === 'owner' ? 'your layout' : `shared as ${creation.role}`}`,
+      }
+    }
+  } catch {
+    /* A missing layout is not a failure: the venue's own blueprint still renders. */
+  }
+  return next
+}
+
+const LAYOUT_CACHE_TTL_MS = 30_000
+const LAYOUT_CACHE_MAX = 8
+const layoutCache = new Map<string, { promise: Promise<LoadedLayout>; expiresAt: number }>()
+
+/**
+ * Stream a destination's saved layout in ahead of arrival. The city calls
+ * this when the player comes within the prefetch radius, so crossing the
+ * doorway mounts the interior immediately instead of waiting on the network.
+ * Entries expire quickly so Studio edits are picked up on the next approach.
+ */
+export function prefetchDestinationLayout(destinationId: string): Promise<LoadedLayout> {
+  const now = Date.now()
+  const cached = layoutCache.get(destinationId)
+  if (cached && cached.expiresAt > now) return cached.promise
+  if (layoutCache.size >= LAYOUT_CACHE_MAX) {
+    const oldest = layoutCache.keys().next().value as string | undefined
+    if (oldest) layoutCache.delete(oldest)
+  }
+  const promise = loadDestinationLayout(destinationId).then(layout => {
+    const entry = layoutCache.get(destinationId)
+    if (entry && entry.promise === promise) entry.expiresAt = Date.now() + LAYOUT_CACHE_TTL_MS
+    return layout
+  })
+  layoutCache.set(destinationId, { promise, expiresAt: now + LAYOUT_CACHE_TTL_MS })
+  return promise
+}
+
+export function WorldDestinationLayer({ destinationId, onExit, onTravel, displayName, presenceAvatar, audioMuted, audioVolume, renderer, scene, entryYaw, entryPitch, timeOfDay, weather, lunaFollowing, onLunaFollowingChange, cellOrigin, initialPosition, onPlayerPosition }: WorldDestinationLayerProps) {
   const [layout, setLayout] = useState<LoadedLayout | null>(null)
 
   useEffect(() => {
     let cancelled = false
     setLayout(null)
-    void (async () => {
-      let next: LoadedLayout = { objects: [], label: 'No saved layout yet' }
-      try {
-        const result = await listCreations('environment', false, destinationId)
-        const creations = result.creations
-        const summary = creations.find(entry => entry.role === 'owner')
-          ?? creations.find(entry => entry.role === 'editor')
-          ?? creations[0]
-        if (summary) {
-          const creation = await getCreation(summary.creation_id)
-          const state = fromSceneDocument(creation.data ?? { objects: [] })
-          next = {
-            objects: state.objects.map(object => ({
-              id: object.id,
-              assetId: object.assetId,
-              position: object.position,
-              rotation: object.rotation,
-              scale: object.scale,
-              group: object.groupId,
-              label: object.name,
-            })),
-            label: `${creation.title} · ${creation.role === 'owner' ? 'your layout' : `shared as ${creation.role}`}`,
-          }
-        }
-      } catch {
-        /* A missing layout is not a failure: the venue's own blueprint still renders. */
-      }
+    void prefetchDestinationLayout(destinationId).then(next => {
       if (!cancelled) setLayout(next)
-    })()
+    })
     return () => { cancelled = true }
   }, [destinationId])
 
@@ -122,6 +155,7 @@ export function WorldDestinationLayer({ destinationId, onExit, onTravel, display
       hostScene={scene}
       embedded
       entryYaw={entryYaw}
+      entryPitch={entryPitch}
       timeOfDay={timeOfDay}
       weather={weather}
       lunaFollowing={lunaFollowing}

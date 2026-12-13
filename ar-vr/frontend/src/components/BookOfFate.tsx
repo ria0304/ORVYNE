@@ -55,28 +55,46 @@ const actionButtonStyle: CSSProperties = {
 }
 const statusMark: Record<string, string> = { written: '✒', current: '❧', unwritten: '·' }
 
-export function BookOfFate({ open, onClose, signals, onAction }: {
+export function BookOfFate({ open, onClose, signals, onAction, lastReadChapterId = null, onChapterChange }: {
   open: boolean
   onClose: () => void
   signals: BookSignals
   /** Carry the reader to where the unwritten chapter is waiting. */
   onAction?: (chapterId: BookChapterId) => void
+  /** Page the reader left open at last time; takes precedence over the current chapter. */
+  lastReadChapterId?: BookChapterId | null
+  /** Reported on every page turn so the host can persist the reading place. */
+  onChapterChange?: (chapterId: BookChapterId) => void
 }) {
   const book = useMemo(() => evaluateBook(signals), [signals])
   const [selectedId, setSelectedId] = useState<BookChapterId>(book.currentId)
 
+  const goTo = (chapterId: BookChapterId) => {
+    setSelectedId(chapterId)
+    onChapterChange?.(chapterId)
+  }
+
   useEffect(() => {
-    if (open) setSelectedId(book.currentId)
+    if (open) setSelectedId(lastReadChapterId ?? book.currentId)
     // Only re-seat the reader when the book is opened, not on every signal.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   useEffect(() => {
     if (!open) return
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { onClose(); return }
+      if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+      const index = book.chapters.findIndex(chapter => chapter.id === selectedId)
+      const nextIndex = event.key === 'ArrowRight'
+        ? Math.min(book.chapters.length - 1, index + 1)
+        : Math.max(0, index - 1)
+      const next = book.chapters[nextIndex]
+      if (next && next.id !== selectedId) goTo(next.id)
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, onClose, book, selectedId, onChapterChange])
 
   if (!open) return null
   const selectedIndex = Math.max(0, book.chapters.findIndex(chapter => chapter.id === selectedId))

@@ -45,6 +45,10 @@ export interface BookSignals {
   npcConversations?: number
   /** Companions adopted and sharing the life (pets). */
   pets?: number
+  /** Stories lived to their end (status completed on the gateway). */
+  storiesLived?: number
+  /** Total stories in the catalogue the account can see. */
+  storiesTotal?: number
 }
 
 export interface BookChapter {
@@ -235,7 +239,18 @@ function progressFor(id: BookChapterId, signals: BookSignals, complete: Record<B
     }
     case 'epilogue': {
       const stages = [journey.home, journey.style, journey.shop, journey.discover, journey.drive, journey.belong]
-      return { depth: complete.epilogue ? 1 : clamp01(stages.filter(Boolean).length / stages.length), progress: '' }
+      const lived = nonNegative(signals.storiesLived)
+      const total = nonNegative(signals.storiesTotal)
+      const storyDepth = total > 0 ? clamp01(lived / total) : 0
+      const progress = lived > 0 && total > 0
+        ? `You have lived ${lived} of ${total} stories to their end.`
+        : lived > 0
+          ? `You have lived ${lived} ${lived === 1 ? 'story' : 'stories'} to their end.`
+          : ''
+      return {
+        depth: complete.epilogue ? 1 : Math.max(clamp01(stages.filter(Boolean).length / stages.length), storyDepth),
+        progress,
+      }
     }
   }
 }
@@ -320,4 +335,20 @@ export function loadVisitedVenues(userId: string, storage: Pick<Storage, 'getIte
 export function saveVisitedVenues(userId: string, venueIds: readonly string[], storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
   if (!storage || !userId) return
   try { storage.setItem(visitedStorageKey(userId), JSON.stringify([...new Set(venueIds)])) } catch { /* keep in memory */ }
+}
+
+const bookPageKey = (userId: string) => `orvyne.book-page.v1.${userId}`
+
+/** The chapter page the reader left the book open at, or null when never read. */
+export function loadBookPage(userId: string, storage: Pick<Storage, 'getItem'> | null = safeStorage()): BookChapterId | null {
+  if (!storage || !userId) return null
+  try {
+    const raw = storage.getItem(bookPageKey(userId))
+    return raw && (BOOK_CHAPTER_ORDER as readonly string[]).includes(raw) ? raw as BookChapterId : null
+  } catch { return null }
+}
+
+export function saveBookPage(userId: string, chapterId: BookChapterId, storage: Pick<Storage, 'setItem'> | null = safeStorage()): void {
+  if (!storage || !userId) return
+  try { storage.setItem(bookPageKey(userId), chapterId) } catch { /* keep in memory */ }
 }

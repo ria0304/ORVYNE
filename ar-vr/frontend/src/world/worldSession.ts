@@ -29,6 +29,8 @@ export interface VehicleSessionSnapshot {
 export interface PlayerSessionSnapshot {
   position: [number, number, number]
   yaw: number
+  /** Camera pitch at capture, so doorway transitions keep the same view tilt. */
+  pitch?: number
   vehicle: VehicleSessionSnapshot | null
 }
 
@@ -58,6 +60,7 @@ export interface VenuePlayerSnapshot {
   destinationId: string
   position: [number, number, number]
   yaw: number
+  pitch?: number
 }
 
 export interface WorldSessionSnapshot {
@@ -113,14 +116,18 @@ export class WorldSessionError extends Error {
   }
 }
 
+const MAX_PLAYER_PITCH = Math.PI / 2 - 0.05
+const clampPitch = (value: number): number => Math.max(-MAX_PLAYER_PITCH, Math.min(MAX_PLAYER_PITCH, value))
+
 export function captureCitySnapshot(
-  player: { position: { x: number; y: number; z: number }; yaw: number },
+  player: { position: { x: number; y: number; z: number }; yaw: number; pitch?: number },
   vehicle: { vehicle_id?: string; position: [number, number, number]; yaw: number; speed: number; parked: boolean } | null,
   riding: boolean,
 ): PlayerSessionSnapshot {
   return {
     position: [player.position.x, player.position.y, player.position.z],
     yaw: player.yaw,
+    ...(typeof player.pitch === 'number' && Number.isFinite(player.pitch) ? { pitch: clampPitch(player.pitch) } : {}),
     vehicle: vehicle
       ? {
           vehicleId: vehicle.vehicle_id ?? 'personal-cruiser',
@@ -201,7 +208,8 @@ function normalizePlayer(raw: unknown): PlayerSessionSnapshot | null {
       }
     }
   }
-  return { position, yaw, vehicle }
+  const pitch = finite(raw.pitch)
+  return { position, yaw, ...(pitch !== null ? { pitch: clampPitch(pitch) } : {}), vehicle }
 }
 
 function normalizeAvatar(raw: unknown): AvatarSessionSnapshot | null {
@@ -245,7 +253,8 @@ function normalizeVenue(raw: unknown): VenuePlayerSnapshot | null {
   const position = tuple(raw.position)
   const yaw = finite(raw.yaw)
   if (!position || yaw === null) return null
-  return { destinationId: raw.destinationId, position, yaw }
+  const pitch = finite(raw.pitch)
+  return { destinationId: raw.destinationId, position, yaw, ...(pitch !== null ? { pitch: clampPitch(pitch) } : {}) }
 }
 
 function normalizeSnapshot(raw: unknown): WorldSessionSnapshot | null {

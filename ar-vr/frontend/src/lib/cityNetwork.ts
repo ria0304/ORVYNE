@@ -25,6 +25,8 @@ export const CITY_SIDEWALK_WIDTH = 1.2
 // Half the diagonal of a 24 m grid cell is ~17 m, so this reaches any point in the city.
 export const CITY_SNAP_DISTANCE = 20
 export const CITY_ENTRANCE_RADIUS = 5
+/** Approach radius at which the destination's layout is prefetched (streamed in before the doorway). */
+export const CITY_PREFETCH_RADIUS = 30
 
 export type CityNodeKind = 'home' | 'plaza' | 'city' | 'mall' | 'junction' | 'destination'
 

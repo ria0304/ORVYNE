@@ -4,6 +4,7 @@ import { applyLook, createPlayer, emptyInput, stepPlayer, type InputState } from
 import { createAvatar, type AvatarOutfitPiece, type AvatarPresence } from '../../lib/avatar'
 import { garmentKind } from '../../lib/garment'
 import { createEnvironment } from '../../lib/environment'
+import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../../lib/input'
 import type { AvatarProps } from '../avatar/types'
 import type { Look } from '../state/types'
 import { buildLuna, buildWorld } from './scene'
@@ -63,6 +64,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const npcNearRef = useRef<string | null>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
   const inputRef = useRef<InputState | null>(null)
+  const touchPressedRef = useRef(new Set<keyof InputState>())
   pausedRef.current = paused
   onNearRef.current = onNear
   onInteractRef.current = onInteract
@@ -139,6 +141,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     }
     updateCamera()
 
+    let prevPadButtons: boolean[] = []
+    const triggerInteract = () => {
+      if (interactionRef.current) onInteractRef.current(interactionRef.current)
+      else if (npcNearRef.current) onTalkNpcRef.current?.()
+    }
+
     const key = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return
       const k = event.key.toLowerCase()
@@ -147,10 +155,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
       if (event.type === 'keydown') {
         pressed.add(k)
-        if (k === 'e' && !pausedRef.current) {
-          if (interactionRef.current) onInteractRef.current(interactionRef.current)
-          else if (npcNearRef.current) onTalkNpcRef.current?.()
-        }
+        if (k === 'e' && !pausedRef.current) triggerInteract()
         if (k === 'r' && !pausedRef.current) {
           player.yaw = 0
           player.pitch = 0
@@ -207,6 +212,24 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       elapsed += dt
+      // Merge keyboard + touch + gamepad into InputState each frame.
+      // Gamepad mapping reuses the tested lib/input helpers; with no pad
+      // connected this is a no-op beyond the existing keyboard/touch sets.
+      const pad = currentGamepadState()
+      if (pad.connected && !pausedRef.current) {
+        const intent = gamepadFirstPersonIntent(pad, dt)
+        applyLook(player, -intent.yaw / 0.0034, -intent.pitch / 0.0034, 0.0034)
+        if (gamepadButtonPressed(pad, 0, prevPadButtons)) triggerInteract()
+      }
+      prevPadButtons = pad.buttons
+      const touchHeld = touchPressedRef.current
+      const padMove = pad.connected ? pad.move : null
+      input.forward = pressed.has('w') || pressed.has('arrowup') || touchHeld.has('forward') || (padMove !== null && padMove.y < -0.25)
+      input.backward = pressed.has('s') || pressed.has('arrowdown') || touchHeld.has('backward') || (padMove !== null && padMove.y > 0.25)
+      input.left = pressed.has('a') || pressed.has('arrowleft') || touchHeld.has('left') || (padMove !== null && padMove.x < -0.25)
+      input.right = pressed.has('d') || pressed.has('arrowright') || touchHeld.has('right') || (padMove !== null && padMove.x > 0.25)
+      input.sprint = pressed.has('shift') || touchHeld.has('sprint') || (pad.connected && pad.triggers.right > 0.2)
+      input.jump = pressed.has(' ')
       if (!pausedRef.current) {
         stepPlayer(player, input, dt, { canJump: false, canSprint: true, canCrouch: false }, layout.colliders)
       }
@@ -298,8 +321,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     avatarRef.current?.setAppearance(avatar, outfitPieces(look))
   }, [avatar, look])
 
+  // Touch-held movement lives in a set merged with keyboard + gamepad
+  // every frame in the loop (previously touch wrote InputState directly,
+  // which would fight the per-frame gamepad merge).
   const touch = (field: keyof InputState, down: boolean) => {
-    if (inputRef.current) inputRef.current[field] = down
+    if (down) touchPressedRef.current.add(field)
+    else touchPressedRef.current.delete(field)
   }
 
   return (

@@ -7,8 +7,7 @@ pipeline uses), saves the warped preview under the served static directory and
 returns its URL.
 
 Honest scope: the result is a parametric 2D fitting warp on the service's
-stand-in mannequin, not photoreal generation (CatVTON stays externally
-blocked). ``status`` reports exactly that.
+stand-in mannequin, not photoreal generation. ``status`` reports exactly that.
 """
 
 from __future__ import annotations

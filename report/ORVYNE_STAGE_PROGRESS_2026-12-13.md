@@ -157,5 +157,5 @@ The 9 backend skips are the 8 optional live-downstream smoke tests and the optio
 
 - **Stage 1**: city destinations now run through one continuous world session - arriving at a street entrance opens the interior in-page (no route change to the Studio), the city scene stays mounted and paused, and the player position, cruiser (parked/riding), avatar and Luna companion snapshots are preserved and restored on exit (`worldSession.ts` + `StudioVisits`). A reload resumes the interior the player was inside; returning to the streets clears it. The interior still renders through the venue renderer as a full-screen layer rather than sharing the city's geometry pipeline, and per-venue activities are still mostly station-driven.
 - **Stage 2**: a three-client whole-world load baseline is now measured; horizontal scaling (multiple gateway processes / Redis transport) remains future work.
-- **Stage 3**: photoreal avatar reconstruction (CatVTON/trained checkpoints/GPU are external blockers), live Luna conversation depth (needs `OPENROUTER_API_KEY`), and navmesh.
+- **Stage 3**: photoreal avatar reconstruction (trained checkpoints/GPU are external blockers), live Luna conversation depth (needs `OPENROUTER_API_KEY`), and navmesh.
 - **Stage 4**: WYA/TryOn/VELARIS end-to-end depth with real weights; long-session and persistence measurement now covered by the harness above.

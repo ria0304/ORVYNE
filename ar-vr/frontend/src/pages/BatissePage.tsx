@@ -1181,11 +1181,17 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [mallLevel, setMallLevel] = useState<number | null>(null)
   const [mallVisits] = useState(() => createMallVisits())
   const mallInsideRef = useRef(false)
+  // The destination currently open over the city (null on the streets/home).
+  // Declared here so presence below can hand over to the venue scope.
+  const [activeCityDestination, setActiveCityDestination] = useState<string | null>(null)
   // Whole-world presence: the public city scope is shared by everyone in the
   // neighbourhood, so avatars move together across streets, venues and the mall.
   // Visiting another user's home switches to that host's private home scope.
+  // While an interior is open the player belongs to that venue's scope (the
+  // explorer publishes it), so the city socket must not keep broadcasting a
+  // stale entrance position.
   const presenceScope = visitingHostId ? `home:${visitingHostId}` : 'city'
-  const presenceEnabled = Boolean(visitingHostId) || (Boolean(model) && (mode === 'walk' || mallLevel !== null))
+  const presenceEnabled = Boolean(visitingHostId) || (Boolean(model) && (mode === 'walk' || mallLevel !== null) && !activeCityDestination)
   const presenceCompanion = useMemo<PresenceCompanion>(() => ({
     name: lunaProfile.name,
     shellColor: lunaProfile.shellColor,
@@ -1714,7 +1720,6 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   // City destinations run on the shared world runtime and render their real
   // interior in-place, so the city (and the player's cruiser) never unmount.
   const [studioVisits] = useState(() => createStudioVisits())
-  const [activeCityDestination, setActiveCityDestination] = useState<string | null>(null)
   useEffect(() => () => { void studioVisits.leave() }, [studioVisits])
 
   // A reload is not a transition: if the last session ended inside an

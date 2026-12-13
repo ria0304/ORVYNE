@@ -223,6 +223,18 @@ export function AvatarStudio({
               Build ({manualBase.body.build.toFixed(2)})
               <input aria-label="Build" type="range" min="0.8" max="1.25" step="0.01" value={manualBase.body.build} onChange={e => applyManual({ build: Number(e.target.value) })} />
             </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Shoulders ({manualBase.body.shoulder_width.toFixed(2)})
+              <input aria-label="Shoulder width" type="range" min="0.8" max="1.25" step="0.01" value={manualBase.body.shoulder_width} onChange={e => applyManual({ shoulderWidth: Number(e.target.value) })} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Head ({manualBase.body.head_scale.toFixed(2)})
+              <input aria-label="Head scale" type="range" min="0.85" max="1.2" step="0.01" value={manualBase.body.head_scale} onChange={e => applyManual({ headScale: Number(e.target.value) })} />
+            </label>
+            <label style={{ display: 'grid', gap: 4, fontSize: '0.8rem', color: 'var(--ory-velaris)' }}>
+              Legs ({manualBase.body.leg_length.toFixed(2)})
+              <input aria-label="Leg length" type="range" min="0.85" max="1.2" step="0.01" value={manualBase.body.leg_length} onChange={e => applyManual({ legLength: Number(e.target.value) })} />
+            </label>
           </div>
           <p style={{ color: 'var(--ory-muted)', fontSize: '0.75rem', margin: '0.5rem 0 0' }}>
             Edits apply to the same body in your home, the street, WYA, TryOn and jewellery.

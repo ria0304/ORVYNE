@@ -23,6 +23,7 @@ import {
 } from '../lib/furniture'
 import { applyLook, createPlayer, defaultOptions, type InputState } from '../lib/player'
 import type { WallCollider } from '../lib/collision'
+import { getVenueBlueprint, venueShellWorldColliders } from '../lib/venues3d'
 import { roomAtPolygon, type Portal, type SpatialRoom } from '../lib/portal'
 import {
   buildWardrobeUnit, chooseWardrobeRoom, garmentKind, isHanging, placeWardrobeUnit,
@@ -1363,6 +1364,16 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
   const [venueEntryYaw, setVenueEntryYaw] = useState<number | null>(null)
   const [venueEntryPitch, setVenueEntryPitch] = useState<number | null>(null)
   const [nearCityDestination, setNearCityDestination] = useState<string | null>(null)
+  // The streamed-in preview shell is solid on the street: its walls join the
+  // player colliders while approaching (entrance gap stays open), and drop
+  // out again once the real interior takes over.
+  const streetColliders = useMemo<WallCollider[]>(() => {
+    if (!nearCityDestination || activeCityDestination) return colliders
+    const blueprint = getVenueBlueprint(nearCityDestination)
+    const entrance = cityNetworkPlan.entrances.find(entry => entry.destinationId === nearCityDestination)
+    if (!blueprint || !entrance) return colliders
+    return [...colliders, ...venueShellWorldColliders(blueprint, entrance.position)]
+  }, [colliders, nearCityDestination, activeCityDestination, cityNetworkPlan])
   // Whole-world presence: the public city scope is shared by everyone in the
   // neighbourhood, so avatars move together across streets, venues and the mall.
   // Visiting another user's home switches to that host's private home scope.
@@ -3989,7 +4000,7 @@ export function BatissePage({ toast, avatarProps, avatarOutfit, onEquipOutfit, o
               ? `${Math.max(0, Math.round(guide.remaining))} m · ${DESTINATIONS.find(destination => destination.id === guide.destinationId)?.name ?? 'Destination'}`
               : null)}
             homeAssignment={homeAssignment}
-            colliders={colliders}
+            colliders={streetColliders}
             portals={portals}
             doorStates={doorStates}
             rooms={rooms}

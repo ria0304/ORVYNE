@@ -677,6 +677,30 @@ export function venueCellPlacement(
   }
 }
 
+/**
+ * Street-space wall colliders for a venue shell at its entrance, so the
+ * streamed-in preview building is solid while approaching (the entrance gap
+ * stays open). Mirrors the shell's front/back/side wall segments.
+ */
+export function venueShellWorldColliders(
+  blueprint: VenueBlueprint,
+  entrance: { x: number; z: number },
+): WallCollider[] {
+  const { width, depth } = blueprint.size
+  const placement = venueCellPlacement(entrance, blueprint.size)
+  const halfGap = 1.8
+  const segments: Array<[number, number, number, number]> = [
+    [-width / 2, -depth / 2, width / 2, -depth / 2],
+    [-width / 2, -depth / 2, -width / 2, depth / 2],
+    [width / 2, -depth / 2, width / 2, depth / 2],
+    [-width / 2, depth / 2, -halfGap, depth / 2],
+    [halfGap, depth / 2, width / 2, depth / 2],
+  ]
+  return segments.map(([ax, az, bx, bz]) => ({
+    ax: placement.x + ax, az: placement.z + az, bx: placement.x + bx, bz: placement.z + bz, r: 0.16,
+  }))
+}
+
 export function venueEntryYaw(blueprint: Pick<VenueBlueprint, 'spawn'>, entryYaw?: number | null): number {
   const centre = venueSpawnYaw(blueprint)
   if (entryYaw === undefined || entryYaw === null || !Number.isFinite(entryYaw)) return centre

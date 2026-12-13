@@ -388,14 +388,18 @@ def complete_mission(
         stars = int(rating["stars"])
         coins = 30 + stars * 30
         xp = 10 + stars * 15
-        unlock_key = mission["unlock_key"] if stars >= 2 else "garment:ivory-scarf"
-        unlock_label = mission["unlock_label"] if stars >= 2 else "Ivory scarf"
+        unlock_key = mission["unlock_key"]
+        unlock_label = mission["unlock_label"]
 
         row.status = "completed"
         row.step = 3
         row.stars = stars
         row.score = rating
         row.completed_at = datetime.now(timezone.utc)
+
+        _grant_audit(db, auth_user_id, mission_id, "coins", coins=coins, details={"stars": stars, "score": rating})
+        _grant_audit(db, auth_user_id, mission_id, "xp", xp=xp, details={"stars": stars, "score": rating})
+        _grant_audit(db, auth_user_id, mission_id, "unlock", unlock_key=unlock_key, details={"stars": stars})
 
         xp_result = progression_service.award_xp(
             db,
@@ -404,19 +408,10 @@ def complete_mission(
             xp=xp,
             source_kind="game_mission_completed",
             detail={"mission_id": mission_id, "stars": stars, "score": rating["total"]},
-            dedupe_key=f"game:{mission_id}:xp",
+            dedupe_key=_reward_key(mission_id, "xp"),
         )
-        _grant_coins(db, auth_user_id, coins, f"game:{mission_id}:coins", mission_id)
+        _grant_coins(db, auth_user_id, coins, _reward_key(mission_id, "coins"), mission_id)
         _grant_unlock(db, auth_user_id, mission, unlock_key)
-        db.add(database.GameRewardGrant(
-            user_id=auth_user_id,
-            mission_id=mission_id,
-            grant_key=f"mission:{mission_id}",
-            coins=coins,
-            xp=xp,
-            unlock_key=unlock_key,
-            details={"stars": stars, "score": rating},
-        ))
         db.commit()
 
         return {

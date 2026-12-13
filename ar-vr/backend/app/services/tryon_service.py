@@ -82,18 +82,6 @@ class TryOnService:
 
     # ── Garments ───────────────────────────────────────────────────────────
 
-    async def list_garments(self, user_id: str) -> Dict[str, Any]:
-        """List user's garments from TryOn backend."""
-        response = await self.client.get(f"{self.base_url}/api/garments", headers={"X-User-Id": user_id})
-        response.raise_for_status()
-        return response.json()
-
-    async def upload_garment(self, user_id: str, file_data: Dict[str, Any]) -> Dict[str, Any]:
-        """Upload a garment image to TryOn backend."""
-        response = await self.client.post(f"{self.base_url}/api/uploads", headers={"X-User-Id": user_id}, data=file_data)
-        response.raise_for_status()
-        return response.json()
-
     # ── Try-on ────────────────────────────────────────────────────────────
 
     def _remote_host_is_allowed(self, parsed: urlsplit) -> bool:
@@ -241,17 +229,6 @@ class TryOnService:
     async def get_tryon_status(self) -> Dict[str, Any]:
         """Pipeline readiness: TryOn `GET /api/tryon/status` (no user needed)."""
         response = await self.client.get(f"{self.base_url}/api/tryon/status")
-        response.raise_for_status()
-        return response.json()
-
-    # ── Asset reference ────────────────────────────────────────────────────
-
-    async def get_garment_asset(self, garment_id: str, user_id: str) -> Dict[str, Any]:
-        """Get garment asset reference from TryOn backend."""
-        response = await self.client.get(
-            f"{self.base_url}/api/garments/{garment_id}",
-            headers={"X-User-Id": user_id},
-        )
         response.raise_for_status()
         return response.json()
 

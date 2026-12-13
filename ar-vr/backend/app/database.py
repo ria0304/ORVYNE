@@ -1292,6 +1292,66 @@ class ProgressionEvent(Base):
     __table_args__ = (Index("ux_progression_event_user_dedupe", "user_id", "dedupe_key", unique=True),)
 
 
+class GameMissionProgress(Base):
+    """Persistent state of one authored game mission for one ORVYNE player."""
+
+    __tablename__ = "game_mission_progress"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    mission_id = Column(String(120), nullable=False)
+    status = Column(String(24), nullable=False, default="available")
+    step = Column(Integer, nullable=False, default=0)
+    stars = Column(Integer, nullable=True)
+    score = Column(JSON, nullable=False, default=dict)
+    accepted_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "mission_id", name="ux_game_mission_user_mission"),
+        Index("ix_game_mission_user_status", "user_id", "status"),
+    )
+
+
+class GameRewardGrant(Base):
+    """Audit of the one-time coin/XP/unlock reward for a completed mission."""
+
+    __tablename__ = "game_reward_grants"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    mission_id = Column(String(120), nullable=False)
+    grant_key = Column(String(160), nullable=False)
+    coins = Column(Integer, nullable=False, default=0)
+    xp = Column(Integer, nullable=False, default=0)
+    unlock_key = Column(String(160), nullable=True)
+    details = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "grant_key", name="ux_game_reward_user_grant"),
+    )
+
+
+class GameUnlock(Base):
+    """An item, title, street or invitation permanently unlocked by a player."""
+
+    __tablename__ = "game_unlocks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    unlock_key = Column(String(160), nullable=False)
+    unlock_kind = Column(String(32), nullable=False, default="item")
+    label = Column(String(160), nullable=False, default="")
+    source = Column(String(160), nullable=False, default="")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "unlock_key", name="ux_game_unlock_user_key"),
+    )
+
+
 class RoomHarmonyState(Base):
     """Server-computed Room Harmony score and tier per user and room."""
 

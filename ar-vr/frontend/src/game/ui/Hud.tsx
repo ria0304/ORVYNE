@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { NearTarget } from '../world/WorldCanvas'
+import type { LaneTimeInfo, NearTarget } from '../world/WorldCanvas'
 
 interface Props {
   objective: string
@@ -9,6 +9,21 @@ interface Props {
   distance: number
   completed: boolean
   onInteract: () => void
+  /** Living-Lane clock (Pack 1): world time, weather, day count. */
+  laneTime?: LaneTimeInfo | null
+  /** Nearest neighbour within talking range, when mirror/studio are farther. */
+  npcPrompt?: string | null
+}
+
+const WEATHER_LABEL: Record<string, string> = {
+  clear: 'clear', cloudy: 'cloudy', rain: 'rain',
+}
+
+function clockLine(laneTime?: LaneTimeInfo | null): string {
+  if (!laneTime) return '☀ --:-- · the Lane wakes'
+  const icon = laneTime.isNight ? '☾' : '☀'
+  const weather = WEATHER_LABEL[laneTime.weather] ?? laneTime.weather
+  return `${icon} ${laneTime.label} · ${weather} · Day ${laneTime.dayIndex + 1}`
 }
 
 function Minimap({ player, distance, completed }: { player: Props['player']; distance: number; completed: boolean }) {
@@ -59,17 +74,20 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, onInteract }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt }: Props) {
   const prompt = near === 'mirror'
     ? 'E · Look in the mirror'
     : near === 'studio'
       ? (completed ? 'E · Studio 12' : 'E · Meet Ines')
-      : null
+      : npcPrompt
+        ? `E · Talk to ${npcPrompt}`
+        : null
   return (
     <div className="ory-hud">
       <div className="ory-objective">
         <small>Current objective</small>
         <strong>{objective}</strong>
+        <span className="ory-clock" aria-label="Lane time and weather">{clockLine(laneTime)}</span>
       </div>
       <Minimap player={player} distance={distance} completed={completed} />
       <div className="ory-luna-speech" role="status">

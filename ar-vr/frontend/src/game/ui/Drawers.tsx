@@ -15,6 +15,8 @@ interface Props {
   onPickLook: (look: Look) => void
   onConfirmLook: () => void
   onSubmit: () => void
+  soundOn?: boolean
+  onToggleSound?: (on: boolean) => void
 }
 
 const TITLES: Record<string, string> = {
@@ -182,7 +184,7 @@ function Phone({ onOpen }: { onOpen: (id: Exclude<DrawerId, null>) => void }) {
 }
 
 export function Drawers(props: Props) {
-  const { drawer, state, look, busy, error, result, onClose, onOpen, onPickLook, onConfirmLook, onSubmit } = props
+  const { drawer, state, look, busy, error, result, onClose, onOpen, onPickLook, onConfirmLook, onSubmit, soundOn, onToggleSound } = props
   if (!drawer) return null
   const title = TITLES[drawer] ?? 'ORVYNE'
   const wide = drawer === 'mirror' || drawer === 'challenge'

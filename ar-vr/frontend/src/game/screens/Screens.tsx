@@ -128,9 +128,25 @@ export function AvatarScreen({
   )
 }
 
-export function SettingsPanel() {
+export function SettingsPanel({
+  soundOn = true,
+  onToggleSound,
+}: {
+  soundOn?: boolean
+  onToggleSound?: (on: boolean) => void
+} = {}) {
   return (
     <div className="ory-settings">
+      <h3>Sound</h3>
+      <label className="ory-sound-toggle">
+        <input
+          type="checkbox"
+          checked={soundOn}
+          onChange={event => onToggleSound?.(event.target.checked)}
+        />
+        <span>Lane sounds (chimes, interactions)</span>
+      </label>
+      <p className="ory-note">Synthesised in your browser — no audio files, nothing uploaded.</p>
       <h3>Controls</h3>
       <dl>
         <div><dt>Move</dt><dd>W A S D / arrow keys / touch</dd></div>

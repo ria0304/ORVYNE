@@ -565,7 +565,12 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       if (gain <= 0) return
       playSpatialChime(kind, spatialPan(listener, source), gain, audioMutedRef.current)
     }
-    const handlePosition = (handle: VenueInteractiveHandle) => handle.object.getWorldPosition(new THREE.Vector3())
+    const handlePosition = (handle: VenueInteractiveHandle) => {
+      const position = handle.object.getWorldPosition(new THREE.Vector3())
+      // Back to venue-local space for positional audio (host cell is offset).
+      if (hostScene) position.sub(VENUE_CELL_OFFSET)
+      return position
+    }
 
     const interact = () => {
       if (isWorldServiceOpen()) return
@@ -926,7 +931,9 @@ export function VenueExplorer({ destinationId, onExit, onTravel, onVisit, onEdit
       camera.rotation.y = yaw
       camera.rotation.x = pitch
 
-      cameraInput.position = { x: camera.position.x, y: camera.position.y, z: camera.position.z }
+      // Streaming bounds are venue-local; keep the query local even when the
+      // cell lives at a world offset inside the host scene.
+      cameraInput.position = { x: player.x, y: 1.6, z: player.z }
       cameraInput.forward = { x: forward.x, y: 0, z: forward.z }
       cameraInput.aspect = camera.aspect
       const visible = visibleItems(streamEntities.map(entity => entity.item), cameraInput, MAX_STREAM_DISTANCE)

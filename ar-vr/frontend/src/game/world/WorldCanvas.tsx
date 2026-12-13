@@ -73,6 +73,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     if (!host) return
     const scene = new THREE.Scene()
     const layout = buildWorld(scene)
+    // Day/night sky, sun/moon and rain from the tested environment module.
+    const environment = createEnvironment()
+    scene.add(environment.group)
+    const npcLayer = new LaneNpcLayer(clockState(0).hour)
+    scene.add(npcLayer.group)
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
@@ -105,6 +110,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let elapsed = 0
     let last = performance.now()
     let positionClock = 0
+    let lastClockLabel = ''
 
     const updateCamera = () => {
       const distance = 4.35
@@ -188,9 +194,30 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
       const moving = input.forward || input.backward || input.left || input.right
       avatarPresence.mesh.position.copy(player.position)
-      avatarPresence.mesh.rotation.y = player.yaw
+      // The parametric face sits at local +Z; player forward is
+      // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
+      // direction instead of the camera.
+      avatarPresence.mesh.rotation.y = player.yaw + Math.PI
       avatarPresence.animate(dt, { moving, speed: input.sprint ? 7 : 4, onGround: true })
-      luna.animate(dt, player.position, elapsed)
+
+      // Living Lane: sky, weather, lit windows and neighbour schedules.
+      const clock = clockState(elapsed)
+      if (scene.background instanceof THREE.Color) {
+        environment.update(clock.timeOfDay, clock.weather, dt, scene.background, {
+          season: SEASON, wind: clock.wind,
+        })
+        if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(scene.background)
+      }
+      layout.litWindowMaterial.emissiveIntensity = 0.12 + (1 - daylightFor(clock.timeOfDay)) * 1.35
+      npcLayer.update(dt, clock.hour)
+      if (clock.label !== lastClockLabel) {
+        lastClockLabel = clock.label
+        onClockRef.current?.({
+          hour: clock.hour, label: clock.label, weather: clock.weather,
+          isNight: clock.isNight, dayIndex: clock.dayIndex,
+        })
+      }
+      luna.animate(dt, player.position, elapsed, player.yaw, clock.hour)
       updateCamera()
       positionClock += dt
       if (positionClock > 0.12) {

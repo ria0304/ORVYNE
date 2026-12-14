@@ -444,3 +444,31 @@ def test_style_activity_unlocks_codex_achievements(client):
     ):
         assert ach in unlocked, f"{ach} should unlock after style activity"
     assert "green-heart" in unlocked, "buying out the stall + upcycling clears 50 Green Score"
+
+
+def test_thrift_purchase_appears_in_wardrobe(client, monkeypatch):
+    app_main = __import__("app.main", fromlist=["main"])
+
+    class FakeWya:
+        async def get_wardrobe(self, token):
+            return []
+
+    monkeypatch.setattr(app_main, "get_wya_service", lambda: FakeWya(), raising=True)
+    monkeypatch.setattr(app_main, "get_wya_token", lambda uid: "tok", raising=True)
+
+    user = "style-thrift-wardrobe"
+    market_day = 5
+    market = client.get(f"/api/style/thrift/market?day_index={market_day}", headers=headers(user)).json()
+    listing = market["stalls"][0]["items"][0]
+    assert client.post(
+        "/api/style/thrift/market/buy", headers=headers(user),
+        json={"listing_id": listing["listing_id"], "day_index": market_day},
+    ).status_code == 200
+
+    wardrobe = client.get("/api/wardrobe", headers=headers(user))
+    assert wardrobe.status_code == 200, wardrobe.text
+    body = wardrobe.json()
+    assert body["owned_thrift_count"] >= 1
+    thrifted = [item for item in body["items"] if item["source"] == "thrift_purchase"]
+    assert thrifted and thrifted[0]["name"] == listing["name"]
+    assert thrifted[0]["category"] == listing["slot"]

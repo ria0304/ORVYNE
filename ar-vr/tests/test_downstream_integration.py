@@ -62,7 +62,7 @@ def test_gateway_wardrobe_propagates_stored_wya_token_and_item_shape():
     body = response.json()
     assert body["count"] == 1
     assert body["items"] == items
-    assert body["source"] in {"wya", "wya+mall"}
+    assert body["source"] in {"wya", "wya+mall", "wya+mall+thrift"}
     token_lookup.assert_called_once_with("n12-user")
     browse.assert_awaited_once_with("stored-wya-token")
 

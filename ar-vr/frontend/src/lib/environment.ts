@@ -27,9 +27,11 @@ export function windDrift(wind: number | undefined, dt: number): number {
 const NIGHT = new THREE.Color(0x050814)
 const DAY = new THREE.Color(0x87ceeb)
 const OVERCAST = new THREE.Color(0x6b7280)
-const RAIN_COUNT = 600
+const RAIN_COUNT = 500
 const RAIN_AREA = 80
 const RAIN_HEIGHT = 40
+/** Length of one falling streak in metres (bottom vertex sits below the top). */
+const RAIN_STREAK = 0.7
 
 export interface Environment {
   group: THREE.Group
@@ -73,18 +75,27 @@ export function createEnvironment(): Environment {
   moon.add(moonGlow)
   group.add(moon)
 
-  const rainPositions = new Float32Array(RAIN_COUNT * 3)
+  // Two vertices per drop so rain reads as falling streaks, not snow dots.
+  const rainPositions = new Float32Array(RAIN_COUNT * 2 * 3)
   for (let i = 0; i < RAIN_COUNT; i++) {
-    rainPositions[i * 3] = (Math.random() - 0.5) * RAIN_AREA
-    rainPositions[i * 3 + 1] = Math.random() * RAIN_HEIGHT
-    rainPositions[i * 3 + 2] = (Math.random() - 0.5) * RAIN_AREA
+    const x = (Math.random() - 0.5) * RAIN_AREA
+    const y = Math.random() * RAIN_HEIGHT
+    const z = (Math.random() - 0.5) * RAIN_AREA
+    const top = i * 6
+    rainPositions[top] = x
+    rainPositions[top + 1] = y
+    rainPositions[top + 2] = z
+    rainPositions[top + 3] = x
+    rainPositions[top + 4] = y - RAIN_STREAK
+    rainPositions[top + 5] = z
   }
   const rainGeometry = new THREE.BufferGeometry()
   rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3))
-  const rain = new THREE.Points(
+  const rain = new THREE.LineSegments(
     rainGeometry,
-    new THREE.PointsMaterial({ color: 0x88c0d0, size: 0.22, transparent: true, opacity: 0.85 }),
+    new THREE.LineBasicMaterial({ color: 0xa8d4e6, transparent: true, opacity: 0.55 }),
   )
+  rain.name = 'rain'
   rain.visible = false
   group.add(rain)
 
@@ -95,7 +106,9 @@ export function createEnvironment(): Environment {
     update(t, weather, dt, background, options) {
       const angle = (t - 0.25) * Math.PI * 2
       const elevation = Math.sin(angle)
-      const daylight = Math.min(1, Math.max(0, elevation * 1.5))
+      // Civil-twilight lift: close to sunrise/sunset the horizon is already
+      // glowing, so mornings and evenings should not read as midnight-dark.
+      const daylight = Math.min(1, Math.max(0, (elevation + 0.12) * 1.9))
       const dimmer = weather === 'clear' ? 1 : weather === 'cloudy' ? 0.6 : 0.4
       const season = options?.season ?? 'spring'
       seasonalColor.setHex(seasonTint(season))

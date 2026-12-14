@@ -2669,6 +2669,35 @@ def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
     return items
 
 
+def _thrift_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
+    """Purchased Thrift Market pieces, projected into the one wardrobe so they
+    can be worn and styled like any other garment (Green Score already paid)."""
+    rows = (
+        db.query(database.ThriftPurchases)
+        .filter_by(user_id=user_id)
+        .order_by(database.ThriftPurchases.id.asc())
+        .all()
+    )
+    items: list[Dict[str, Any]] = []
+    for row in rows:
+        item = row.item or {}
+        seller = str(item.get("seller") or "").strip()
+        condition = str(item.get("condition") or "").strip()
+        items.append({
+            "item_id": item.get("item_id") or f"thrift:{row.listing_id}",
+            "name": item.get("name") or "Thrifted piece",
+            "category": item.get("slot") or item.get("category") or "clothing",
+            "color": item.get("color"),
+            "fabric": f"Thrifted · {condition}" if condition else "Thrifted",
+            "brand": f"Thrift · {seller}" if seller else "Thrift Market",
+            "source": "thrift_purchase",
+            "listing_id": row.listing_id,
+            "condition": condition or None,
+            "sustainability_score": item.get("sustainability_score"),
+        })
+    return items
+
+
 @app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 @app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
@@ -2676,23 +2705,27 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
     db = database.get_db_session()
     try:
         owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
+        thrift_items = _thrift_wardrobe_items(db, auth_user_id)
     finally:
         db.close()
     # A clothing purchase is written into WYA first, then also appears in the
     # mall-owned projection. Keep one wardrobe card per real garment.
-    def _already_in_wya(owned: Dict[str, Any]) -> bool:
-        for existing in items:
-            if str(existing.get('item_id')) == owned['item_id']:
-                return True
-            if (
-                str(existing.get('name') or '').strip().lower() == str(owned.get('name') or '').strip().lower()
-                and str(existing.get('category') or '').strip().lower() == str(owned.get('category') or '').strip().lower()
-            ):
-                return True
-        return False
-
-    merged = list(items) + [i for i in owned_items if not _already_in_wya(i)]
-    return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
+    seen_ids = {str(existing.get('item_id')) for existing in items}
+    seen_pairs = {
+        (str(existing.get('name') or '').strip().lower(), str(existing.get('category') or '').strip().lower())
+        for existing in items
+    }
+    merged = list(items)
+    for candidate in owned_items + thrift_items:
+        cid = str(candidate.get('item_id'))
+        pair = (str(candidate.get('name') or '').strip().lower(), str(candidate.get('category') or '').strip().lower())
+        if cid in seen_ids or (pair[0] and pair in seen_pairs):
+            continue
+        seen_ids.add(cid)
+        seen_pairs.add(pair)
+        merged.append(candidate)
+    return {"source": "wya+mall+thrift", "count": len(merged), "items": merged,
+            "owned_mall_count": len(owned_items), "owned_thrift_count": len(thrift_items)}
 
 
 class OutfitRecommendBody(BaseModel):
@@ -2879,32 +2912,6 @@ async def _wardrobe_with_permissions(auth_user_id: str, target_user_id: str | No
         return items
     finally:
         db.close()
-
-
-@app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
-@app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
-async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    items = await _wardrobe_with_permissions(auth_user_id)
-    db = database.get_db_session()
-    try:
-        owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
-    finally:
-        db.close()
-    # A clothing purchase is written into WYA first, then also appears in the
-    # mall-owned projection. Keep one wardrobe card per real garment.
-    def _already_in_wya(owned: Dict[str, Any]) -> bool:
-        for existing in items:
-            if str(existing.get('item_id')) == owned['item_id']:
-                return True
-            if (
-                str(existing.get('name') or '').strip().lower() == str(owned.get('name') or '').strip().lower()
-                and str(existing.get('category') or '').strip().lower() == str(owned.get('category') or '').strip().lower()
-            ):
-                return True
-        return False
-
-    merged = list(items) + [i for i in owned_items if not _already_in_wya(i)]
-    return {"source": "wya+mall", "count": len(merged), "items": merged, "owned_mall_count": len(owned_items)}
 
 
 def _garment_user_dir(user_id: str) -> str:

@@ -56,6 +56,17 @@ describe('LaneNpcLayer', () => {
     layer.dispose()
   })
 
+  it('culls far neighbours on low-quality devices (LOD)', () => {
+    const layer = new LaneNpcLayer(10)
+    const walkers = (layer as unknown as { walkers: { presence: { mesh: THREE.Object3D } }[] }).walkers
+    layer.update(0.1, 10, { x: 500, z: 500 }, 0, 'low')
+    expect(walkers.every(walker => walker.presence.mesh.visible === false)).toBe(true)
+    // Back in range they reappear and animate again.
+    layer.update(0.1, 10, { x: LANE_PLACES.studio.x, z: LANE_PLACES.studio.z }, 0, 'high')
+    expect(walkers.some(walker => walker.presence.mesh.visible)).toBe(true)
+    layer.dispose()
+  })
+
   it('reports an activity for a known neighbour and none for a stranger', () => {
     const layer = new LaneNpcLayer(10)
     expect(layer.activityOf('ines', 10)).toContain('Studio 12')

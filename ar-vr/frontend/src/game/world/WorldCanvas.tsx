@@ -751,7 +751,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         })
       }
       petFollower.update(dt, elapsed, player.position, player.yaw, moving, player.onGround)
-      npcLayer.update(dt, clock.hour, player.position, clock.wind)
+      npcLayer.update(dt, clock.hour, player.position, clock.wind, qualityRef.current.tier)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
         onClockRef.current?.({

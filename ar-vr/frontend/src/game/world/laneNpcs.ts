@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
 import { LANE_NPCS, placeAt, segmentAt, type LaneNpc } from './npcSchedule'
 import { lookAngles } from './characterLife'
+import { lodFor, wantsDetail } from './lod'
+import type { EffectiveTier } from './quality'
 
 /**
  * Animated neighbours on the Lane (Pack 1).
@@ -70,7 +72,7 @@ export class LaneNpcLayer {
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium'): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     for (const walker of this.walkers) {
       const place = placeAt(walker.npc, hour)
@@ -88,21 +90,26 @@ export class LaneNpcLayer {
         walker.moving = false
       }
       walker.presence.mesh.position.copy(walker.position)
+      // LOD: far neighbours stop animating (and are hidden) instead of paying
+      // a full rig update every frame; the schedule keeps their position true.
+      const playerDistance = player
+        ? Math.hypot(player.x - walker.position.x, player.z - walker.position.z)
+        : 0
+      const level = lodFor(playerDistance, tier)
+      walker.presence.mesh.visible = level !== 'culled'
+      if (level === 'culled') continue
       let lookYaw = 0
       let lookPitch = 0
-      if (player) {
-        const pd = Math.hypot(player.x - walker.position.x, player.z - walker.position.z)
-        if (pd <= 3 && pd > 0.01) {
-          const angles = lookAngles(
-            walker.presence.mesh.rotation.y,
-            walker.position.x, walker.position.z, 1.5,
-            player.x, player.z, 1.5,
-          )
-          lookYaw = angles.yaw
-          lookPitch = angles.pitch
-        }
+      if (player && wantsDetail(playerDistance, tier) && playerDistance <= 3 && playerDistance > 0.01) {
+        const angles = lookAngles(
+          walker.presence.mesh.rotation.y,
+          walker.position.x, walker.position.z, 1.5,
+          player.x, player.z, 1.5,
+        )
+        lookYaw = angles.yaw
+        lookPitch = angles.pitch
       }
-      const waving = walker.waveRemaining > 0
+      const waving = level === 'full' && walker.waveRemaining > 0
       if (waving) walker.waveRemaining = Math.max(0, walker.waveRemaining - step)
       walker.presence.animate(step, {
         moving: walker.moving,

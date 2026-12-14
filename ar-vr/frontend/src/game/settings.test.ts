@@ -36,4 +36,36 @@ describe('game settings (F11.2)', () => {
     expect(() => writeResumeSave({ x: 1, z: 2, yaw: 0, missionId: null })).not.toThrow()
     expect(readResumeSave()).toBeNull()
   })
+
+  it('round-trips position and vehicle state, and migrates v1 saves', () => {
+    const store = new Map<string, string>()
+    const stub = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v) },
+      removeItem: (k: string) => { store.delete(k) },
+    }
+    const original = globalThis.localStorage
+    Object.defineProperty(globalThis, 'localStorage', { value: stub, configurable: true })
+    try {
+      writeResumeSave({
+        x: 2, z: -4, yaw: 1.2, missionId: 'lane-welcome',
+        vehicle: { driving: true, x: 3.4, z: -7, yaw: 0.5 },
+      })
+      const save = readResumeSave()
+      expect(save).toMatchObject({
+        version: 2, x: 2, z: -4, yaw: 1.2, missionId: 'lane-welcome',
+        vehicle: { driving: true, x: 3.4, z: -7, yaw: 0.5 },
+      })
+
+      // v1 payload (no vehicle) is accepted and normalised to v2.
+      store.set('ory-save-v1', JSON.stringify({ version: 1, x: 1, z: 9, yaw: 0, missionId: null, savedAt: 5 }))
+      expect(readResumeSave()).toMatchObject({ version: 2, x: 1, z: 9, vehicle: null })
+
+      // Malformed vehicle is dropped rather than trusted.
+      store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0, vehicle: { x: 'nope' } }))
+      expect(readResumeSave()?.vehicle).toBeNull()
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', { value: original, configurable: true })
+    }
+  })
 })

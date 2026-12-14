@@ -95,25 +95,52 @@ export function saveGameSettings(settings: GameSettings): void {
   }
 }
 
+/** Where the Lane car is parked and whether the player was driving. */
+export interface ResumeVehicle {
+  driving: boolean
+  x: number
+  z: number
+  yaw: number
+}
+
 /** Local player-position save (Pack 11 resume): versioned, validated on read. */
 export interface ResumeSave {
-  version: 1
+  version: 2
   x: number
   z: number
   yaw: number
   missionId: string | null
   savedAt: number
+  /** Car/vehicle state so a parked or mid-drive car survives reload. */
+  vehicle: ResumeVehicle | null
+}
+
+export interface ResumeSaveInput {
+  x: number
+  z: number
+  yaw: number
+  missionId: string | null
+  vehicle?: ResumeVehicle | null
 }
 
 const SAVE_KEY = 'ory-save-v1'
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
-export function writeResumeSave(save: Omit<ResumeSave, 'version' | 'savedAt'>): void {
+function sanitiseVehicle(value: unknown): ResumeVehicle | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<ResumeVehicle>
+  if (!finite(raw.x) || !finite(raw.z) || !finite(raw.yaw)) return null
+  return { driving: raw.driving === true, x: raw.x, z: raw.z, yaw: raw.yaw }
+}
+
+export function writeResumeSave(save: ResumeSaveInput): void {
   try {
-    if (!Number.isFinite(save.x) || !Number.isFinite(save.z) || !Number.isFinite(save.yaw)) return
+    if (!finite(save.x) || !finite(save.z) || !finite(save.yaw)) return
     const payload: ResumeSave = {
-      version: 1,
+      version: 2,
       x: save.x, z: save.z, yaw: save.yaw,
       missionId: save.missionId ?? null,
+      vehicle: sanitiseVehicle(save.vehicle),
       savedAt: Date.now(),
     }
     globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify(payload))
@@ -127,13 +154,16 @@ export function readResumeSave(): ResumeSave | null {
     const raw = globalThis.localStorage?.getItem(SAVE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<ResumeSave>
-    if (parsed.version !== 1) return null
-    if (!Number.isFinite(parsed.x) || !Number.isFinite(parsed.z) || !Number.isFinite(parsed.yaw)) return null
+    // v1 saves only had position + mission; v2 adds the vehicle block.
+    const version = (parsed as { version?: unknown }).version
+    if (version !== 1 && version !== 2) return null
+    if (!finite(parsed.x) || !finite(parsed.z) || !finite(parsed.yaw)) return null
     return {
-      version: 1,
-      x: parsed.x as number, z: parsed.z as number, yaw: parsed.yaw as number,
+      version: 2,
+      x: parsed.x, z: parsed.z, yaw: parsed.yaw,
       missionId: typeof parsed.missionId === 'string' ? parsed.missionId : null,
-      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
+      savedAt: finite(parsed.savedAt) ? parsed.savedAt : 0,
+      vehicle: sanitiseVehicle(parsed.vehicle),
     }
   } catch {
     return null

@@ -33,9 +33,9 @@ degrades with honest in-game messages when they are down. Tests:
 
 | Pack / feature | Status | Evidence |
 |---|---|---|
-| Pack 2 look: art bible, living characters, street depth, lighting, post tiers, living title/avatar | VERIFIED | 792 unit incl. palette/cameraRig/props tests; pack2 spec (title+avatar canvas, 4 lighting shots, tier fps logged); screenshots inspected |
+| Pack 2 look: art bible, living characters, street depth, lighting, post tiers, living title/avatar | VERIFIED | 793 unit incl. palette/cameraRig/props tests; pack2 spec (title+avatar canvas, 4 lighting shots, tier fps logged); screenshots inspected. Polish 3: dawn twilight lift + streak rain + soft petals re-shot |
 | Pack 3 missions/characters/progression | VERIFIED | Backend pack3 tests (chain, gates, reward keys, friendship memory, achievements); pack3 browser spec full loop + reveal/Codex screenshots |
-| Pack 4 game feel (camera, emotes, adaptive audio, UI motion, haptics) | VERIFIED (audio audibility NOT TESTED) | pack4 spec: 14–23ms input latency, emote wheel, photo/FP toggles, oscillator scheduling; unit tests for rig/audio/haptics pure logic |
+| Pack 4 game feel (camera, emotes, adaptive audio, UI motion, haptics) | VERIFIED (audio audibility NOT TESTED) | pack4 spec re-run 10:13: 60ms input latency, emote wheel, photo/FP toggles, 12 oscillators scheduled; unit tests for rig/audio/haptics pure logic |
 | Pack 5 fashion core | VERIFIED | Smart Mirror score-preview (no-grant test), 3D wardrobe rail, jewellery mesh viewer screenshot, inherited Forecast/Thrift/Passport surfaces (their 13 backend tests pass); buy-once service-down backend tests |
 | Pack 6 home build | VERIFIED | Backend pack6 tests (plan validation, harmony, moodboard, housewarming once-per-day); browser: place sofa → save → sofa renders in living room (screenshot) |
 | Pack 7 events/seasons | VERIFIED | Backend pack7 tests (trend/season cycles, invitation window + once-only, finale title, runway/day, battles); browser runway submit screenshot |
@@ -54,8 +54,8 @@ degrades with honest in-game messages when they are down. Tests:
 | Bonus 9 Icon Mode NG+ | VERIFIED | Backend double-pay only after the chain completes (tested), settings toggle gated on the finale title |
 | Bonus 10 Dev tools | VERIFIED | F9 debug overlay: fps/calls/tris, time scrubber, teleports |
 
-Full suites at last full run: frontend **792 unit tests**, backend
-**646 passed + 9 skipped** (full `tests/`), browser **19 game specs**
+Full suites at last full run: frontend **793 unit tests**, backend
+**650 passed + 9 skipped** (full `tests/`), browser **19 game specs**
 (lane, limits, pack2–11, bonus) passing standalone; parallel sweeps
 occasionally flake when the concurrent writer saves files mid-run
 (HMR reloads) — every flake re-passed standalone, evidence in
@@ -85,10 +85,11 @@ OVERNIGHT_LOG.md.
 
 ## Key decisions
 
-See `DECISIONS.md` in this folder (D-OV-1..7): driving kept per owner
+See `DECISIONS.md` in this folder (D-OV-1..9): driving kept per owner
 instruction, custom photoscan deferred, height/build preview-only,
 snapshots instead of git, docs canonical in `report/`, Luna chat errors
-propagate per the existing tested contract (no silent fallback).
+propagate per the existing tested contract (no silent fallback), and
+polish-3's twilight/streak-rain/soft-particle rendering choices.
 
 ## Honest limits
 
@@ -108,11 +109,11 @@ propagate per the existing tested contract (no silent fallback).
 
 ## Snapshots
 
-In `../orvyne_snapshots/` (newest 12 kept): baseline-start (pruned),
-pack4-green, pack5-green, pack6-green, pack7-green, pack8-green,
-pack9-green, pack10-green, pack11-green, bonus-green,
-polish-split, polish-entities, polish2. **Last fully green: the final
-snapshot taken at wrap-up (see OVERNIGHT_LOG.md tail for its name).**
+In `../orvyne_snapshots/` (newest 12 kept): the environment cleaned the
+directory before the 10:12 resume, so this session recreated it and took
+`baseline-start-1012.tgz` then `polish3-1025.tgz`. **Last fully green:
+`polish3-1025.tgz`** (typecheck, 793 unit, build, backend 650/9, pack2 +
+pack4 browser specs).
 
 ## Git / GitHub confirmation
 

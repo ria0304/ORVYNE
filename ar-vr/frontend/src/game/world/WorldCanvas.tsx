@@ -103,6 +103,10 @@ interface Props {
   southpaw?: boolean
   /** Pack 11 resume/fast-travel teleport request. */
   teleportRequest?: { x: number; z: number; yaw: number; nonce: number } | null
+  /** Restore the Lane car / driving state on world mount (resume). */
+  resumeVehicle?: { driving: boolean; x: number; z: number; yaw: number } | null
+  /** Reports the car's parked position and whether the player is driving. */
+  onVehicleChange?: (state: { driving: boolean; x: number; z: number; yaw: number }) => void
   /** Colour-vision simulation mode for the canvas (accessibility). */
   colourBlind?: 'none' | 'protan' | 'deutan' | 'tritan'
 }
@@ -117,7 +121,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, colourBlind = 'none' }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, onVehicleChange, colourBlind = 'none' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -148,6 +152,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const petRebuildRef = useRef<(() => void) | null>(null)
   const waypointRef = useRef(waypoint)
   const onDrivingChangeRef = useRef(onDrivingChange)
+  const resumeVehicleRef = useRef(resumeVehicle)
+  const onVehicleChangeRef = useRef(onVehicleChange)
   const baseFovRef = useRef(baseFov)
   const sensitivityRef = useRef(lookSensitivity)
   const interactKeyRef = useRef(interactKey)
@@ -187,6 +193,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   petRef.current = pet
   waypointRef.current = waypoint
   onDrivingChangeRef.current = onDrivingChange
+  resumeVehicleRef.current = resumeVehicle
+  onVehicleChangeRef.current = onVehicleChange
   baseFovRef.current = baseFov
   sensitivityRef.current = lookSensitivity
   interactKeyRef.current = interactKey
@@ -368,6 +376,31 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let carParkX = layout.car.x
     let carParkZ = layout.car.z
     let carParkYaw = 0
+    const reportVehicle = () => onVehicleChangeRef.current?.({
+      driving,
+      x: driving ? player.position.x : carParkX,
+      z: driving ? player.position.z : carParkZ,
+      yaw: driving ? player.yaw : carParkYaw,
+    })
+    // Restore the car + driving state on reload/resume, so a parked car stays
+    // where the player left it and a driving session picks up mid-street.
+    const resume = resumeVehicleRef.current
+    if (resume && [resume.x, resume.z, resume.yaw].every(Number.isFinite)) {
+      carParkX = resume.x
+      carParkZ = resume.z
+      carParkYaw = resume.yaw
+      car.group.position.set(carParkX, 0, carParkZ)
+      car.group.rotation.y = carParkYaw
+      if (resume.driving) {
+        driving = true
+        player.position.set(carParkX, 0, carParkZ)
+        player.yaw = carParkYaw
+        player.pitch = 0
+        avatarPresence.mesh.visible = false
+        onDrivingChangeRef.current?.(true)
+      }
+    }
+    reportVehicle()
     const toggleCar = () => {
       if (driving) {
         driving = false
@@ -392,8 +425,27 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         player.pitch = 0
         avatarPresence.mesh.visible = false
       }
+      reportVehicle()
     }
     carActionRef.current = toggleCar
+
+    // Walk-to-waypoint beacon: a soft gold ring + light column so "Guide me"
+    // points at an actual spot in the world rather than only narrating it.
+    const waypointMarker = new THREE.Group()
+    waypointMarker.name = 'waypoint-beacon'
+    const beaconRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.85, 0.06, 8, 40),
+      new THREE.MeshBasicMaterial({ color: 0xd8b98a, transparent: true, opacity: 0.85, depthWrite: false }),
+    )
+    beaconRing.rotation.x = -Math.PI / 2
+    const beaconBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.05, 0.05, 4.4, 8, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xd8b98a, transparent: true, opacity: 0.32, depthWrite: false }),
+    )
+    beaconBeam.position.y = 2.2
+    waypointMarker.add(beaconRing, beaconBeam)
+    waypointMarker.visible = false
+    scene.add(waypointMarker)
 
     // Bump feedback: sustained input with almost no displacement = solid.
     let bumpTime = 0
@@ -636,6 +688,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const SNOW_ROAD = new THREE.Color(0x8f9aa6)
       layout.roadMaterial.color.lerp(isRain ? WET_ROAD : clock.season === 'winter' ? SNOW_ROAD : DRY_ROAD, wetK)
       ambientFx.update(dt, elapsed, clock.season)
+      // Waypoint beacon (walk guidance / drive autopilot target), hidden once
+      // the player is basically standing on it or on non-play screens.
+      const beaconTarget = waypointRef.current
+      if (beaconTarget && modeRef.current === 'play') {
+        const beaconDistance = Math.hypot(player.position.x - beaconTarget.x, player.position.z - beaconTarget.z)
+        waypointMarker.visible = beaconDistance > 2.2
+        waypointMarker.position.set(beaconTarget.x, 0.06, beaconTarget.z)
+        const pulse = 1 + Math.sin(elapsed * 2.4) * 0.08
+        beaconRing.scale.setScalar(pulse)
+        ;(beaconBeam.material as THREE.MeshBasicMaterial).opacity = 0.22 + (Math.sin(elapsed * 2.4) * 0.5 + 0.5) * 0.18
+      } else {
+        waypointMarker.visible = false
+      }
       if (clock.season !== lastLeafSeason) {
         lastLeafSeason = clock.season
         const leafTints: Record<string, number[]> = {

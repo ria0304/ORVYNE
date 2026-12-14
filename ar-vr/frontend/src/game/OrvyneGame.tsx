@@ -107,6 +107,8 @@ function GameShell() {
   const [petsCount, setPetsCount] = useState(0)
   const [capturesCount, setCapturesCount] = useState(0)
   const [driving, setDriving] = useState(false)
+  const [vehicle, setVehicle] = useState<{ driving: boolean; x: number; z: number; yaw: number } | null>(null)
+  const [initialResume] = useState(() => readResumeSave())
   const [photoFilter, setPhotoFilter] = useState<'none' | 'warm' | 'mono'>('none')
   const [photoSticker, setPhotoSticker] = useState('none')
   const [lunaAppearance, setLunaAppearance] = useState<LunaAppearanceState & { drone: boolean } | null>(null)
@@ -163,9 +165,12 @@ function GameShell() {
     const bearing = Math.atan2(-(target.x - player.x), -(target.z - player.z))
     const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
     const dir = dirs[Math.round((((bearing % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]
-    return metres < 4
+    const line = metres < 4
       ? `We are basically there — ${target.label} is right here.`
       : `${target.label} is about ${metres} metres ${dir} of us. Follow the Lane and I will keep you company.`
+    setNavigationTarget({ x: target.x, z: target.z, label: target.label })
+    setLuna(line)
+    return line
   }
 
   const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
@@ -175,6 +180,7 @@ function GameShell() {
     playChime('interact', !soundOn, 0.5)
   }
   const [player, setPlayer] = useState({ x: 0, z: 9, yaw: 0 })
+  const [navigationTarget, setNavigationTarget] = useState<{ x: number; z: number; label: string } | null>(null)
   const [wardrobeVersion, setWardrobeVersion] = useState(0)
   const [briefing, setBriefing] = useState(false)
   const [luna, setLuna] = useState('Welcome home. The mirror is on your left; we have a neighbour to impress.')
@@ -237,15 +243,29 @@ function GameShell() {
     return () => { document.documentElement.style.fontSize = '' }
   }, [gameSettings.textScale])
 
-  // Resume save: position + current mission, refreshed while playing.
+  // Resume save: position, mission and vehicle, refreshed while playing and
+  // written immediately when the car state changes (parked / driving).
+  const saveResume = useCallback(() => {
+    writeResumeSave({
+      x: player.x, z: player.z, yaw: player.yaw,
+      missionId: state?.active_mission?.id ?? null,
+      vehicle,
+    })
+  }, [player.x, player.z, player.yaw, state?.active_mission?.id, vehicle])
   useEffect(() => {
     if (screen !== 'play') return
-    const id = globalThis.setInterval(() => {
-      writeResumeSave({ x: player.x, z: player.z, yaw: player.yaw, missionId: state?.active_mission?.id ?? null })
-    }, 8000)
+    const id = globalThis.setInterval(saveResume, 8000)
     return () => globalThis.clearInterval(id)
+  }, [screen, saveResume])
+  useEffect(() => {
+    if (screen !== 'play' || !vehicle) return
+    writeResumeSave({
+      x: player.x, z: player.z, yaw: player.yaw,
+      missionId: state?.active_mission?.id ?? null,
+      vehicle,
+    })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screen, player.x, player.z, player.yaw, state?.active_mission?.id])
+  }, [vehicle])
 
   const onQualityEffective = (tier: EffectiveTier) => {
     setEffectiveTier(tier)
@@ -628,6 +648,8 @@ function GameShell() {
             interactKey={gameSettings.interactKey}
             southpaw={gameSettings.southpaw}
             teleportRequest={teleportRequest}
+            resumeVehicle={initialResume?.vehicle ?? null}
+            onVehicleChange={setVehicle}
             colourBlind={gameSettings.colourBlind}
             onDrivingChange={next => {
               setDriving(next)

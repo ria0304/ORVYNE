@@ -26,7 +26,7 @@ import { lookAngles } from './characterLife'
 import { CameraController } from './cameraController'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
-import { backdropVisible, facadeVisible } from './lod'
+import { backdropVisible, facadeVisible, lodRanges } from './lod'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
   venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
@@ -1281,11 +1281,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       lodClock += dt
       if (lodClock > 0.3) {
         lodClock = 0
+        const signDetailDist = lodRanges(qualityRef.current.tier).full + 6
         for (const site of layout.destinationSites) {
           const facadeGroup = layout.districtSiteGroups.get(site.destinationId)
           if (!facadeGroup) continue
           const d = Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
           facadeGroup.visible = facadeVisible(d, qualityRef.current.tier)
+          // R2 A2: distant signs use the plain face so their canvas textures
+          // never upload (texture budget); near signs keep their lettering.
+          const sign = layout.districtSigns.get(site.destinationId)
+          if (sign) {
+            const wanted = d <= signDetailDist ? sign.userData.texturedMat : sign.userData.plainMat
+            if (wanted && sign.material !== wanted) sign.material = wanted
+          }
         }
         for (const cull of layout.districtBackdropCulls) {
           const d = Math.hypot(player.position.x - cull.x, player.position.z - cull.z)

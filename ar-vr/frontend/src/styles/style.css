@@ -152,8 +152,10 @@
   border: 1px solid var(--ory-gold); box-shadow: var(--ory-shadow-lg);
   animation: ory-slide-in var(--ory-dur-base) var(--ory-ease-out);
 }
+.ory-morning-copy { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
 .ory-morning-card p { font-size: var(--ory-text-sm); color: var(--ory-ivory); line-height: 1.5; }
 .ory-morning-card p small { display: block; color: var(--ory-dim); }
+.ory-morning-headline { color: var(--ory-gold) !important; font-style: italic; }
 .ory-morning-card .ory-btn { padding: 9px 14px; flex: none; }
 .ory-morning-close {
   flex: none; width: 30px; height: 30px; border-radius: 50%;

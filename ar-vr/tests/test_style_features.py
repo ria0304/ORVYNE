@@ -472,3 +472,26 @@ def test_thrift_purchase_appears_in_wardrobe(client, monkeypatch):
     thrifted = [item for item in body["items"] if item["source"] == "thrift_purchase"]
     assert thrifted and thrifted[0]["name"] == listing["name"]
     assert thrifted[0]["category"] == listing["slot"]
+
+
+def test_costume_and_photo_looks_save_to_lookbook(client):
+    user = "style-lookbook-user"
+    items = [
+        {"slot": "top", "category": "top", "name": "Sea-glass blouse", "color": "#7FBFA8"},
+        {"slot": "bottom", "category": "bottom", "name": "Linen culottes", "color": "#F1E6D4"},
+        {"slot": "shoes", "category": "shoes", "name": "Woven sandals", "color": "#C68B59"},
+    ]
+    # The style features return look items that the lookbook endpoint accepts.
+    saved = client.post(
+        "/api/integrate/save-look", headers=headers(user),
+        json={
+            "name": "Beach Wedding costume",
+            "garment_type": "outfit",
+            "items": [{"kind": "avatar_outfit", **item} for item in items],
+        },
+    )
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["success"] is True
+
+    looks = client.get("/api/integrate/looks", headers=headers(user)).json()
+    assert any(look["name"] == "Beach Wedding costume" for look in looks["looks"])

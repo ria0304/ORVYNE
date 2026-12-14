@@ -147,7 +147,10 @@ describe('Priority 2 garment attachment', () => {
 
   it('gives a plain top short arm-attached sleeves', () => {
     const avatar = createAvatar(props, [{ kind: 'top', color: 'white' }])
-    const sleeves = garmentMeshes(avatar.mesh, 'top').filter(m => m.name.endsWith('-sleeve'))
+    const sleeves: THREE.Mesh[] = []
+    avatar.mesh.traverse(o => {
+      if ((o as THREE.Mesh).isMesh && o.name === 'garment-top-sleeve') sleeves.push(o as THREE.Mesh)
+    })
     expect(sleeves).toHaveLength(2)
     expect(sleeves.map(m => m.userData.attach).sort()).toEqual(['arm-left', 'arm-right'])
     avatar.dispose()

@@ -5,6 +5,48 @@ import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
 import { ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'
 import { buildGarmentMeshes, layerIndexFor, visiblePieces, type AttachPoint } from './garmentFit'
+
+export interface GarmentGlbPlacement {
+  attach: AttachPoint
+  /** Centre of the fitted garment, in attach-parent space (metres, pivot-relative where applicable). */
+  centre: THREE.Vector3
+  /** Target longest dimension in metres. */
+  targetSize: number
+}
+
+/** Where a GLB garment belongs: same joint + spot as its parametric equivalent. */
+export function garmentGlbPlacement(kind: GarmentKind, slot?: string): GarmentGlbPlacement {
+  if (kind === 'accessory') {
+    if (slot === 'ring') return { attach: 'arm-right', centre: new THREE.Vector3(0, -0.5, 0), targetSize: 0.05 }
+    if (slot === 'bracelet') return { attach: 'arm-right', centre: new THREE.Vector3(0, -0.4, 0), targetSize: 0.15 }
+    if (slot === 'earrings') return { attach: 'head', centre: new THREE.Vector3(0.172, -0.03, 0), targetSize: 0.055 }
+    return { attach: 'head', centre: new THREE.Vector3(0, -0.06, 0.1), targetSize: 0.22 }
+  }
+  if (kind === 'bag') return { attach: 'arm-right', centre: new THREE.Vector3(0.06, -0.6, 0), targetSize: 0.27 }
+  if (kind === 'shoes') return { attach: 'body', centre: new THREE.Vector3(0, 0.06, 0.05), targetSize: 0.34 }
+  if (kind === 'bottom' || kind === 'skirt') return { attach: 'body', centre: new THREE.Vector3(0, 0.55, 0), targetSize: 0.5 }
+  return { attach: 'body', centre: new THREE.Vector3(0, 0.96, 0), targetSize: 0.64 }
+}
+
+/**
+ * Scale a loaded garment GLB by bounding box to its target size and centre
+ * it on its parametric spot, whatever units it was authored in (VELARIS
+ * meshes, WYA representations, TryOn assets all differ). Sets userData.attach.
+ */
+export function fitGarmentGlb(root: THREE.Object3D, kind: GarmentKind, slot?: string): GarmentGlbPlacement {
+  const placement = garmentGlbPlacement(kind, slot)
+  root.updateWorldMatrix(true, true)
+  const box = new THREE.Box3().setFromObject(root)
+  const size = box.getSize(new THREE.Vector3())
+  const longest = Math.max(size.x, size.y, size.z, 0.001)
+  root.scale.multiplyScalar(placement.targetSize / longest)
+  root.updateWorldMatrix(true, true)
+  const fitted = new THREE.Box3().setFromObject(root)
+  const centre = fitted.getCenter(new THREE.Vector3())
+  root.position.add(placement.centre.clone().sub(centre))
+  root.userData.attach = placement.attach
+  return placement
+}
 import { captureRestPose, fitGlbToHeight, isSafeGlbUrl, poseSkinnedRig, verifyRig, type RigReport } from './avatarRig'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 
@@ -521,18 +563,18 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
             return
           }
           // Preserve the loaded glTF hierarchy, transforms and materials instead
-          // of flattening it to a single primitive.
-          const scaleFac = kind === 'shoes' ? 0.025 : kind === 'bottom' || kind === 'skirt' ? 0.03 : kind === 'bag' ? 0.02 : kind === 'accessory' ? 0.015 : 0.025
-          sceneRoot.scale.multiplyScalar(scaleFac)
-          const offsetY = kind === 'shoes' ? 0.06 : kind === 'bottom' || kind === 'skirt' ? 0.55 : kind === 'bag' ? 0.92 : kind === 'accessory' ? 1.42 : 0.96
-          sceneRoot.position.set(kind === 'bag' ? 0.32 : 0, offsetY, kind === 'accessory' ? 0.12 : 0)
+          // of flattening it to a single primitive. Fit by bounding box to the
+          // parametric garment's size/spot (Priority 2), whatever units the
+          // asset was authored in, and attach to the same joint.
+          sceneRoot.name = `garment-${kind}`
+          fitGarmentGlb(sceneRoot, kind, piece.slot)
           sceneRoot.traverse(object => {
             const item = object as THREE.Mesh
             if (!item.isMesh) return
             item.castShadow = true
             item.receiveShadow = true
           })
-          outfitGroup.add(sceneRoot)
+          addOutfitPart(sceneRoot)
         })
       } else if (hasImage) {
         void loadTexture(piece.image_url!).then((textureResult) => {

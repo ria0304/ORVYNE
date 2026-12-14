@@ -85,7 +85,8 @@ def test_scan_add_uses_wya_and_reports_fields(client: TestClient, monkeypatch):
     assert body["source"] == "wya"
     assert body["item"]["item_id"] == "wya-123"
     assert fake.added == [{"name": "Ruby slip dress", "category": "dress",
-                            "color": "#7A1F2B", "fabric": "velvet"}]
+                            "color": "#7A1F2B", "fabric": "velvet",
+                            "image_url": "data:image/jpeg;base64,AAAA"}]
 
 
 def test_scan_add_service_down_is_honest_and_adds_nothing(client: TestClient, monkeypatch):

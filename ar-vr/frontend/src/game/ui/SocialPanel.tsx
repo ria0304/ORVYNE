@@ -7,6 +7,9 @@ import {
   type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeInviteRow, type PublicPerson,
 } from '../net/socialApi'
 import type { Look } from '../state/types'
+import type {
+  PresenceActivity, PresenceActivityKind, PresenceEmote, PresencePlayer, PresenceSocialMessage,
+} from '../../lib/presence'
 
 /**
  * Real-friends + closet-swap section for the Friends drawer (Pack 9).
@@ -17,13 +20,134 @@ import type { Look } from '../state/types'
  * (gateway behaviour) and are listed for reversal in their profile.
  */
 
-export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessionId, onEndVisit }: {
+export interface PresenceSectionProps {
+  connected: boolean
+  players: PresencePlayer[]
+  messages: PresenceSocialMessage[]
+  activity: PresenceActivity | null
+  note: string
+  onChat: (text: string) => void
+  onEmote: (emote: PresenceEmote) => void
+  onStartActivity: (kind: PresenceActivityKind) => void
+  onJoinActivity: (activityId: string) => void
+  onActivityAction: (action: 'finish' | 'leave', activityId: string) => void
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  dance_circle: 'Dance circle',
+  fountain_photo: 'Fountain photo',
+  high_five: 'High five',
+  outfit_swaps: 'Outfit swaps',
+  decorating_together: 'Decorating together',
+  co_shopping: 'Shopping together',
+}
+
+/**
+ * Live neighbours (Priority 4): who is here right now (shared movement via
+ * the presence socket), chat, emotes and server-owned shared activities.
+ * In a home visit this is the visitor↔host channel; on the Lane it's the
+ * whole street's pop-in-and-say-hello layer.
+ */
+export function PresenceSection({ connected, players, messages, activity, note, onChat, onEmote, onStartActivity, onJoinActivity, onActivityAction }: PresenceSectionProps) {
+  const [draft, setDraft] = useState('')
+  const send = () => {
+    if (!draft.trim()) return
+    onChat(draft)
+    setDraft('')
+  }
+  return (
+    <section className="ory-presence">
+      <h3 className="ory-mission-season">
+        Neighbours here now {connected ? '· live' : '· reconnecting…'}
+      </h3>
+      {players.length ? (
+        <p className="ory-note">{players.map(p => p.displayName).join(', ')}</p>
+      ) : (
+        <p className="ory-note">No one else here right now — the Lane (and any visit) is all yours. Invite a friend home and watch them walk in.</p>
+      )}
+      {note && <p className="ory-note" role="status">{note}</p>}
+
+      <div className="ory-row" aria-label="Emotes to send">
+        {(['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const).map(emote => (
+          <button key={emote} type="button" className="ory-btn ory-btn--ghost" disabled={!connected}
+            onClick={() => onEmote(emote)}>
+            {emote === 'wave' ? 'Wave' : emote === 'dance' ? 'Dance' : emote === 'bow' ? 'Bow' : emote === 'clap' ? 'Clap' : emote === 'cheer' ? 'Cheer' : 'Laugh'}
+          </button>
+        ))}
+      </div>
+
+      {activity ? (
+        <div className="ory-event-card">
+          <strong>{ACTIVITY_LABELS[activity.kind] ?? activity.kind}</strong>
+          <p className="ory-note">
+            {activity.state === 'active' ? 'Underway' : 'Gathering'} ·{' '}
+            {activity.participants.map(p => p.displayName).join(', ') || 'just you so far'}
+          </p>
+          <div className="ory-row">
+            {activity.state === 'lobby' && (
+              <button type="button" className="ory-btn ory-btn--primary" disabled={!connected}
+                onClick={() => onJoinActivity(activity.activityId)}>
+                Join
+              </button>
+            )}
+            {activity.state === 'active' && (
+              <button type="button" className="ory-btn ory-btn--primary" disabled={!connected}
+                onClick={() => onActivityAction('finish', activity.activityId)}>
+                Finish together
+              </button>
+            )}
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={!connected}
+              onClick={() => onActivityAction('leave', activity.activityId)}>
+              Step away
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={!connected}
+            onClick={() => onStartActivity('dance_circle')}>
+            Start a dance circle
+          </button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={!connected}
+            onClick={() => onStartActivity('outfit_swaps')}>
+            Start outfit swaps
+          </button>
+        </div>
+      )}
+
+      <div className="ory-presence-log" aria-label="Chat with neighbours here">
+        {messages.slice(-8).map(message => (
+          <p key={message.id} className="ory-note">
+            <strong>{message.displayName}:</strong>{' '}
+            {message.kind === 'emote' ? <em>— {message.emote} —</em> : message.text}
+          </p>
+        ))}
+      </div>
+      <form
+        className="ory-row"
+        onSubmit={event => { event.preventDefault(); send() }}
+      >
+        <input
+          value={draft} onChange={event => setDraft(event.target.value)}
+          placeholder="Say hello…" aria-label="Chat message for neighbours here" maxLength={280}
+          disabled={!connected}
+        />
+        <button type="submit" className="ory-btn ory-btn--primary" disabled={!connected || !draft.trim()}>
+          Shout
+        </button>
+      </form>
+    </section>
+  )
+}
+
+export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessionId, onEndVisit, presence }: {
   look: Look | null
   dayIndex: number
   onWearLook?: (look: Look) => void
   onVisit?: (hostId: string, sessionId: string, hostName: string) => void
   visitingSessionId?: string | null
   onEndVisit?: () => void
+  presence?: PresenceSectionProps
 }) {
   const [friends, setFriends] = useState<PublicPerson[]>([])
   const [requests, setRequests] = useState<FriendRequestRow[]>([])
@@ -166,6 +290,8 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
           </button>
         </p>
       )}
+
+      {presence && <PresenceSection {...presence} />}
 
       <h3 className="ory-mission-season">Closet swap</h3>
       <p className="ory-note">Lend a friend a <em>copy</em> of the look you are wearing today. Originals never move; copies expire at day's end.</p>

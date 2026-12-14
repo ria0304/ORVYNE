@@ -78,6 +78,8 @@ interface Props {
   onTryPiece?: (piece: LookItem) => void
   onClearPreview?: () => void
   onWearPreview?: () => void
+  /** Priority 4: live presence shared with the Friends drawer. */
+  presence?: import('./SocialPanel').PresenceSectionProps
 }
 
 const TITLES: Record<string, string> = {
@@ -491,6 +493,7 @@ export function Drawers(props: Props) {
               onVisit={props.onVisitHome}
               visitingSessionId={props.visitingSessionId}
               onEndVisit={props.onEndVisit}
+              presence={props.presence}
             />
             <PetSection onSay={onSay} onPetChanged={next => props.onPetChanged?.(next)} />
             <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />

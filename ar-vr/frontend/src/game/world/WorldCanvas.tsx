@@ -16,6 +16,8 @@ import { cruiserAutopilotInput } from '../../lib/cruiserAutopilot'
 import { clockState, daylightFor } from './laneClock'
 import { trendForDay } from './trend'
 import { LaneNpcLayer } from './laneNpcs'
+import { RemotePlayerLayer } from './remotePlayers'
+import type { PresencePlayer } from '../../lib/presence'
 import { lineAt, segmentAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
 import { CameraController } from './cameraController'
@@ -111,10 +113,20 @@ interface Props {
   resumeClockSeconds?: number | null
   /** Restore the last camera mode on mount (photo falls back to follow). */
   resumeCameraMode?: 'follow' | 'first' | 'photo' | null
+  /** Restore vertical look angle on mount. */
+  resumePitch?: number | null
+  /** Restore sitting on the nearest seat to this position. */
+  resumeSeat?: { x: number; z: number } | null
+  /** Reports the seat the player sits on (or null when standing). */
+  onSeatChange?: (seat: { x: number; z: number; label: string } | null) => void
   /** Reports the car's parked position and whether the player is driving. */
   onVehicleChange?: (state: { driving: boolean; x: number; z: number; yaw: number }) => void
   /** Colour-vision simulation mode for the canvas (accessibility). */
   colourBlind?: 'none' | 'protan' | 'deutan' | 'tritan'
+  /** Priority 4: remote visitors/neighbours from the presence socket. */
+  remotePlayers?: PresencePlayer[]
+  /** Remote emote events keyed by user id (nonce fires each rig once). */
+  remoteEmotes?: Record<string, { emote: string; nonce: number }>
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -127,7 +139,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, onVehicleChange, colourBlind = 'none' }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -165,6 +177,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const sensitivityRef = useRef(lookSensitivity)
   const interactKeyRef = useRef(interactKey)
   const southpawRef = useRef(southpaw)
+  const remotePlayersRef = useRef<PresencePlayer[]>(remotePlayers)
+  const remoteEmotesRef = useRef(remoteEmotes)
   const teleportActionRef = useRef<((x: number, z: number, yaw: number) => void) | null>(null)
   const teleportSeenRef = useRef(0)
   const seekRef = useRef<((seconds: number) => void) | null>(null)
@@ -207,6 +221,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   sensitivityRef.current = lookSensitivity
   interactKeyRef.current = interactKey
   southpawRef.current = southpaw
+  remotePlayersRef.current = remotePlayers
+  remoteEmotesRef.current = remoteEmotes
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -271,6 +287,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     scene.add(environment.group)
     const npcLayer = new LaneNpcLayer(clockState(0).hour)
     scene.add(npcLayer.group)
+    // Priority 4: remote visitors (presence socket) as rigged avatars.
+    const remoteLayer = new RemotePlayerLayer()
+    scene.add(remoteLayer.group)
+    let lastRemoteSync: PresencePlayer[] | null = null
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
@@ -767,6 +787,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
       petFollower.update(dt, elapsed, player.position, player.yaw, moving, player.onGround)
       npcLayer.update(dt, clock.hour, player.position, clock.wind, qualityRef.current.tier)
+      if (remotePlayersRef.current !== lastRemoteSync) {
+        lastRemoteSync = remotePlayersRef.current
+        remoteLayer.sync(lastRemoteSync)
+      }
+      remoteLayer.update(dt, elapsed, remoteEmotesRef.current)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
         onClockRef.current?.({
@@ -856,6 +881,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       renderer.domElement.remove()
       pipeline.dispose()
       npcLayer.dispose()
+      remoteLayer.dispose()
       environment.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
       delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane

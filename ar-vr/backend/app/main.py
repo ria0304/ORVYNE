@@ -6556,6 +6556,18 @@ def avatar_outfit_put(body: AvatarOutfitBody, request: Request, auth_user_id: st
         raise HTTPException(status_code=403, detail="Cannot modify outfit while visiting another home")
     db = database.get_db_session()
     try:
+        # Priority 3 ownership truth: a VELARIS catalogue piece may only be
+        # worn by its owner. Custom/starter/WYA ids are not catalogue-gated.
+        velaris_catalogue.assert_catalogue_ownership(
+            db, auth_user_id, [item.model_dump() for item in body.items]
+        )
+    except mall.MallError as error:
+        db.rollback()
+        _raise_mall_error(error)
+    finally:
+        db.close()
+    db = database.get_db_session()
+    try:
         db.query(database.AvatarEquippedItems).filter_by(user_id=auth_user_id).delete(synchronize_session=False)
         for item in body.items:
             values = item.model_dump()

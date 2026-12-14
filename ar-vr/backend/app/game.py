@@ -278,22 +278,62 @@ def score_preview(body: ScorePreviewBody, auth_user_id: str = Depends(get_curren
     return {"success": True, "rating": rating}
 
 
+# Reliable scan-add (Priority 3): only raster garment photos, capped to the
+# same 8 MB encoded limit WYA itself enforces, with a category alias table so
+# classifier wording ("Tops", "blouse", "denim jeans") lands in a known slot.
+import re as _re
+
+_SCAN_IMAGE_RE = _re.compile(
+    r"^data:image/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$", _re.IGNORECASE
+)
+_SCAN_MAX_ENCODED = 8 * 1024 * 1024
+_CATEGORY_ALIASES: dict[str, str] = {
+    "top": "top", "tops": "top", "shirt": "top", "blouse": "top", "tee": "top",
+    "tshirt": "top", "t-shirt": "top", "sweater": "top", "knit": "top",
+    "knitwear": "top", "hoodie": "outer", "cardigan": "outer",
+    "bottom": "bottom", "bottoms": "bottom", "pants": "bottom", "trousers": "bottom",
+    "jeans": "bottom", "denim": "bottom", "shorts": "bottom", "skirt": "bottom",
+    "dress": "dress", "gown": "dress", "jumpsuit": "dress",
+    "outer": "outer", "jacket": "outer", "coat": "outer", "blazer": "outer",
+    "shoes": "shoes", "footwear": "shoes", "boots": "shoes", "heels": "shoes",
+    "sneakers": "shoes", "bag": "bag", "handbag": "bag", "tote": "bag",
+    "necklace": "necklace", "ring": "ring", "earrings": "earrings",
+    "bracelet": "bracelet", "jewellery": "necklace", "jewelry": "necklace",
+}
+
+
+def _validate_scan_image(image: str) -> str:
+    cleaned = (image or "").strip()
+    if not cleaned:
+        raise HTTPException(status_code=422, detail="A garment photo is needed before scanning.")
+    if len(cleaned) > _SCAN_MAX_ENCODED:
+        raise HTTPException(status_code=422, detail="That photo is too large to scan (max 8 MB). Nothing was added.")
+    if not _SCAN_IMAGE_RE.match(cleaned):
+        raise HTTPException(
+            status_code=422,
+            detail="That file is not a PNG, JPEG or WebP garment photo. Nothing was added.",
+        )
+    return cleaned
+
+
 @router.post("/wardrobe/scan-add", summary="Classify a garment photo and add it to the WYA wardrobe")
 async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Photo → WYA fabric scan → WYA wardrobe (the one wardrobe store).
 
-    Honest failures: no image, no WYA link, or WYA down all return a typed
-    error and add nothing. The local photo itself is never stored by the
-    gateway (only the classification fields go to WYA).
+    Honest failures: no/invalid image, no WYA link, or WYA down all return a
+    typed error and add nothing. Low-confidence classifications (unknown
+    category, or missing colour/fabric) are still filed — in the scan-
+    normalised category — but flagged ``needs_review`` so the wardrobe UI
+    prompts a one-tap correction through the item update endpoint. The photo
+    is stored by WYA as the garment's image (the gateway keeps no copy).
     """
-    if not body.image.strip():
-        raise HTTPException(status_code=422, detail="A garment photo is needed before scanning.")
+    image = _validate_scan_image(body.image)
     from .services.wya_service import get_wya_service
 
     service = get_wya_service()
     try:
         token = get_wya_token(auth_user_id)
-        classification = await service.scan_fabric(token, body.image)
+        classification = await service.scan_fabric(token, image)
     except HTTPException:
         raise
     except Exception as exc:
@@ -305,7 +345,10 @@ async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_c
         classification = {}
     nested = classification.get("classification") if isinstance(classification.get("classification"), dict) else {}
     merged = {**classification, **nested}
-    category = str(merged.get("category") or merged.get("type") or "top").strip().lower()
+    raw_category = str(merged.get("category") or merged.get("type") or "").strip().lower()
+    category = _CATEGORY_ALIASES.get(raw_category, "") or _CATEGORY_ALIASES.get(raw_category.replace(" ", ""), "")
+    needs_review = not category
+    category = category or "top"
     color_raw = merged.get("color") or merged.get("colour") or ""
     if isinstance(color_raw, dict):
         color = str(color_raw.get("hex") or color_raw.get("name") or "")
@@ -314,6 +357,8 @@ async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_c
     else:
         color = str(color_raw)
     fabric = str(merged.get("fabric") or merged.get("material") or "")
+    if not color or not fabric:
+        needs_review = True
     name = body.name.strip() or str(merged.get("name") or f"{category.title()} piece")
     try:
         item = await service.add_wardrobe_item(token, {
@@ -321,13 +366,21 @@ async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_c
             "category": category,
             "color": color,
             "fabric": fabric,
+            "image_url": image,
         })
     except Exception as exc:
         raise HTTPException(
             status_code=503,
             detail=f"WYA wardrobe is unavailable right now — the garment was not added. ({str(exc)[:80]})",
         ) from exc
-    return {"success": True, "source": "wya", "item": item, "classification": merged}
+    return {
+        "success": True,
+        "source": "wya",
+        "item": item,
+        "classification": merged,
+        "needs_review": needs_review,
+        "normalised_category": category,
+    }
 
 
 @router.get("/state", summary="Load the persistent ORVYNE game state")

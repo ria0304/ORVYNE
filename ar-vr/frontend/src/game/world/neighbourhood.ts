@@ -411,6 +411,18 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   const plinthMat = mat(0x2b2723, 0.95)
   const roofMats = [mat(0x2c3038, 0.9), mat(0x6e3a30, 0.9)]
   let lotIndex = 0
+  // Window frames and panes are the most repeated meshes in the Lane, so
+  // they are collected here and emitted as a handful of InstancedMeshes
+  // after the lot loop (the draw-call win named in PERFORMANCE.md).
+  const windowTrimMatrices: THREE.Matrix4[] = []
+  const litPaneMatrices: THREE.Matrix4[] = []
+  const darkPaneMatrices: THREE.Matrix4[] = []
+  const bayTrimMatrices: THREE.Matrix4[] = []
+  const bayLitMatrices: THREE.Matrix4[] = []
+  const bayDarkMatrices: THREE.Matrix4[] = []
+  const collect = (list: THREE.Matrix4[], x: number, y: number, z: number) => {
+    list.push(new THREE.Matrix4().makeTranslation(x, y, z))
+  }
   let boutique: NeighbourhoodResult['boutique'] = null
   let cafe: NeighbourhoodResult['cafe'] = null
   const cafeSeats: NeighbourhoodResult['seats'] = []
@@ -478,8 +490,8 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
         scene.add(box(1.45, 0.18, 2.55, trim, frontX - side * 0.42, 3.58, bayZ))
         for (const y of [1.15, 2.6]) {
           const litBay = hash(lotIndex * 23 + y * 7) < 0.5
-          scene.add(box(0.06, 1.2, 1.9, trim, frontX - side * 0.98, y, bayZ))
-          scene.add(box(0.08, 1.0, 1.7, litBay ? litWindowMaterial : darkGlass, frontX - side * 1.02, y, bayZ))
+          collect(bayTrimMatrices, frontX - side * 0.98, y, bayZ)
+          collect(litBay ? bayLitMatrices : bayDarkMatrices, frontX - side * 1.02, y, bayZ)
         }
         colliders.push({
           ax: side * (FRONT_X - 1.05), az: bayZ - 1.15,
@@ -496,8 +508,8 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
           const z = lot.z - lot.depth / 2 + 1.6 + col * ((lot.depth - 3.2) / 2)
           const lit = hash(lotIndex * 131 + floor * 17 + col * 7 + (side > 0 ? 1 : 0)) < 0.45
           // Trim frame sits just behind the pane so a border shows around it.
-          scene.add(box(0.05, 1.5, 1.2, trim, side * (FRONT_X - 0.03), y, z))
-          scene.add(box(0.08, 1.25, 0.95, lit ? litWindowMaterial : darkGlass, windowX, y, z))
+          collect(windowTrimMatrices, side * (FRONT_X - 0.03), y, z)
+          collect(lit ? litPaneMatrices : darkPaneMatrices, windowX, y, z)
         }
       }
 
@@ -524,6 +536,22 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
       lotIndex++
     }
   }
+
+  const addInstanced = (geometry: THREE.BoxGeometry, material: THREE.Material, matrices: THREE.Matrix4[]) => {
+    if (matrices.length === 0) return
+    const mesh = new THREE.InstancedMesh(geometry, material, matrices.length)
+    for (let i = 0; i < matrices.length; i++) mesh.setMatrixAt(i, matrices[i])
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    scene.add(mesh)
+  }
+  addInstanced(new THREE.BoxGeometry(0.05, 1.5, 1.2), trim, windowTrimMatrices)
+  addInstanced(new THREE.BoxGeometry(0.08, 1.25, 0.95), litWindowMaterial, litPaneMatrices)
+  addInstanced(new THREE.BoxGeometry(0.08, 1.25, 0.95), darkGlass, darkPaneMatrices)
+  addInstanced(new THREE.BoxGeometry(0.06, 1.2, 1.9), trim, bayTrimMatrices)
+  addInstanced(new THREE.BoxGeometry(0.08, 1.0, 1.7), litWindowMaterial, bayLitMatrices)
+  addInstanced(new THREE.BoxGeometry(0.08, 1.0, 1.7), darkGlass, bayDarkMatrices)
 
   // Street trees and planters in the gaps between lots. Pack 2: tapered
   // trunks with clustered canopies instead of box-trunk lollipops.

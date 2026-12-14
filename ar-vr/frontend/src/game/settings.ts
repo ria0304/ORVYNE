@@ -106,6 +106,12 @@ export interface ResumeVehicle {
 export type ResumeCameraMode = 'follow' | 'first' | 'photo'
 const CAMERA_MODES: ResumeCameraMode[] = ['follow', 'first', 'photo']
 
+/** A seat the player was sitting on (matched by position on resume). */
+export interface ResumeSeat {
+  x: number
+  z: number
+}
+
 /** Local player-position save (Pack 11 resume): versioned, validated on read. */
 export interface ResumeSave {
   version: 2
@@ -120,6 +126,10 @@ export interface ResumeSave {
   laneSeconds: number | null
   /** Last camera mode; photo is restored as follow (photo is deliberate). */
   cameraMode: ResumeCameraMode | null
+  /** Vertical look angle, so the view doesn't snap on reload. */
+  pitch: number | null
+  /** Seat the player was sitting on, matched to the nearest seat on resume. */
+  seat: ResumeSeat | null
 }
 
 export interface ResumeSaveInput {
@@ -130,6 +140,8 @@ export interface ResumeSaveInput {
   vehicle?: ResumeVehicle | null
   laneSeconds?: number | null
   cameraMode?: ResumeCameraMode | null
+  pitch?: number | null
+  seat?: ResumeSeat | null
 }
 
 const SAVE_KEY = 'ory-save-v1'
@@ -137,6 +149,20 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 
 function sanitiseCameraMode(value: unknown): ResumeCameraMode | null {
   return CAMERA_MODES.includes(value as ResumeCameraMode) ? (value as ResumeCameraMode) : null
+}
+
+function sanitiseSeat(value: unknown): ResumeSeat | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<ResumeSeat>
+  if (!finite(raw.x) || !finite(raw.z)) return null
+  return { x: raw.x, z: raw.z }
+}
+
+const MAX_PITCH = 1.2
+
+function sanitisePitch(value: unknown): number | null {
+  if (!finite(value)) return null
+  return Math.max(-MAX_PITCH, Math.min(MAX_PITCH, value))
 }
 
 function sanitiseVehicle(value: unknown): ResumeVehicle | null {
@@ -156,6 +182,8 @@ export function writeResumeSave(save: ResumeSaveInput): void {
       vehicle: sanitiseVehicle(save.vehicle),
       laneSeconds: finite(save.laneSeconds) && save.laneSeconds >= 0 ? save.laneSeconds : null,
       cameraMode: sanitiseCameraMode(save.cameraMode),
+      pitch: sanitisePitch(save.pitch),
+      seat: sanitiseSeat(save.seat),
       savedAt: Date.now(),
     }
     globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify(payload))
@@ -190,6 +218,8 @@ export function readResumeSave(): ResumeSave | null {
       vehicle: sanitiseVehicle(parsed.vehicle),
       laneSeconds: finite(parsed.laneSeconds) && parsed.laneSeconds >= 0 ? parsed.laneSeconds : null,
       cameraMode: sanitiseCameraMode(parsed.cameraMode),
+      pitch: sanitisePitch(parsed.pitch),
+      seat: sanitiseSeat(parsed.seat),
     }
   } catch {
     return null

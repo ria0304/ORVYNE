@@ -13,6 +13,8 @@ import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
 import { loadHomeBuild, loadVisitedHomeBuild } from './net/homeApi'
+import { usePresence } from './state/usePresence'
+import { garmentKind } from '../lib/garment'
 import { clearResumeSave, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
@@ -179,9 +181,14 @@ function GameShell() {
     return line
   }
 
+  const presenceRef = useRef<ReturnType<typeof usePresence> | null>(null)
   const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
     if (emote === 'sit') setSeatToggle(v => v + 1)
-    else { emoteNonceRef.current++; setEmoteRequest({ emote, nonce: emoteNonceRef.current }) }
+    else {
+      emoteNonceRef.current++
+      setEmoteRequest({ emote, nonce: emoteNonceRef.current })
+      presenceRef.current?.sendEmote(emote)
+    }
     setEmoteOpen(false)
     playChime('interact', !soundOn, 0.5)
   }
@@ -619,6 +626,35 @@ function GameShell() {
     buildScale: previewScale.build,
   }), [avatar, previewScale])
 
+  // Priority 4: live presence — `city` scope on the Lane, `home:<host>`
+  // while visiting (server re-validates admission on every message and
+  // closes revoked sockets, which ends the visit cleanly below).
+  const presence = usePresence({
+    scope: screen === 'play' ? (visiting ? `home:${visiting.hostId}` : 'city') : null,
+    displayName: avatarName || 'Neighbour',
+    avatar: {
+      type: avatar.type === 'dog' ? 'dog' : avatar.type,
+      primary: avatar.primary,
+      secondary: avatar.secondary,
+      outfit: (look?.items ?? []).map(item => ({
+        kind: garmentKind(item.category),
+        slot: item.slot,
+        color: item.color,
+        name: item.name,
+      })),
+    },
+    positionRef: playerPosRef,
+    onRevoked: () => {
+      setVisiting(prev => {
+        if (!prev) return prev
+        setVisitingBuild(null)
+        setLuna(`Your visit to ${prev.hostName}'s home ended — the host closed it, or the session expired. You're back at your own door.`)
+        return null
+      })
+    },
+  })
+  presenceRef.current = presence
+
   const drawerActive = drawer !== null
   const paused = screen !== 'play' || drawerActive
 
@@ -672,6 +708,8 @@ function GameShell() {
             resumeCameraMode={initialResume?.cameraMode ?? null}
             onVehicleChange={setVehicle}
             colourBlind={gameSettings.colourBlind}
+            remotePlayers={presence.players}
+            remoteEmotes={presence.remoteEmotes}
             onDrivingChange={next => {
               setDriving(next)
               if (next) {
@@ -853,6 +891,23 @@ function GameShell() {
         }}
         onLunaAppearance={appearance => setLunaAppearance(appearance)}
         onNavigate={navigateGuidance}
+        presence={{
+          connected: presence.connected,
+          players: presence.players,
+          messages: presence.messages,
+          activity: presence.activity,
+          note: presence.note,
+          onChat: text => presence.sendChat(text),
+          onEmote: wire => handleEmote(
+            wire === 'dance' ? 'dance' : wire === 'bow' || wire === 'clap' ? 'pose' : wire === 'laugh' ? 'twirl' : 'wave',
+          ),
+          onStartActivity: kind => presence.startActivity(kind),
+          onJoinActivity: id => presence.joinActivity(id),
+          onActivityAction: (action, id) => {
+            if (action === 'finish') presence.finishActivity(id)
+            else presence.leaveActivity(id)
+          },
+        }}
       />
 
       {screen === 'play' && morningDay !== null && !drawerActive && introStep === 0 && !briefing && (

@@ -12,7 +12,7 @@ import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './scr
 import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
-import { loadHomeBuild } from './net/homeApi'
+import { loadHomeBuild, loadVisitedHomeBuild } from './net/homeApi'
 import { clearResumeSave, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
@@ -103,6 +103,12 @@ function GameShell() {
   const [cameraMode, setCameraMode] = useState<'follow' | 'first' | 'photo'>('follow')
   const [homeBuild, setHomeBuild] = useState<HomeBuildStateData | null>(null)
   const [visiting, setVisiting] = useState<{ hostId: string; sessionId: string; hostName: string } | null>(null)
+  // Priority 4: while visiting, the host's saved home (rooms, furniture,
+  // paint, floor, lighting) replaces ours in the world; our own build is
+  // untouched underneath and returns the moment the visit ends.
+  const [visitingBuild, setVisitingBuild] = useState<HomeBuildStateData | null>(null)
+  const preVisitPosRef = useRef<{ x: number; z: number; yaw: number } | null>(null)
+  const playerPosRef = useRef({ x: 0, z: 9, yaw: 0 })
   const [pet, setPet] = useState<{ species: string; name: string; coat_color?: string; accessory?: string } | null>(null)
   const [petsCount, setPetsCount] = useState(0)
   const [capturesCount, setCapturesCount] = useState(0)
@@ -252,12 +258,14 @@ function GameShell() {
     missionId: state?.active_mission?.id ?? null,
     vehicle,
     laneSeconds: laneTime?.elapsed ?? null,
+    cameraMode,
   })
   resumeSnapshotRef.current = {
     x: player.x, z: player.z, yaw: player.yaw,
     missionId: state?.active_mission?.id ?? null,
     vehicle,
     laneSeconds: laneTime?.elapsed ?? null,
+    cameraMode,
   }
   useEffect(() => {
     if (screen !== 'play') return
@@ -637,7 +645,7 @@ function GameShell() {
             paused={paused}
             onNear={setNear}
             onInteract={interact}
-            onPosition={(x, z, yaw) => setPlayer({ x, z, yaw })}
+            onPosition={(x, z, yaw) => { playerPosRef.current = { x, z, yaw }; setPlayer({ x, z, yaw }) }}
             onClock={setLaneTime}
             onNpcNear={setNpcNear}
             onTalkNpc={talkToNpc}
@@ -661,6 +669,7 @@ function GameShell() {
             teleportRequest={teleportRequest}
             resumeVehicle={initialResume?.vehicle ?? null}
             resumeClockSeconds={initialResume?.laneSeconds ?? null}
+            resumeCameraMode={initialResume?.cameraMode ?? null}
             onVehicleChange={setVehicle}
             colourBlind={gameSettings.colourBlind}
             onDrivingChange={next => {
@@ -669,12 +678,12 @@ function GameShell() {
                 try { globalThis.localStorage?.setItem('ory-drove', '1') } catch { /* session only */ }
               }
             }}
-            furniture={homeBuild?.furniture ?? []}
-            wallPaint={homeBuild?.wallColors}
-            floorStyle={homeBuild?.floorStyle}
-            lightingPreset={homeBuild?.lighting}
-            photoStudio={Object.values(homeBuild?.roomFunctions ?? {}).includes('studio')
-              || (homeBuild?.rooms ?? []).some(room => room.function === 'studio')}
+            furniture={(visitingBuild ?? homeBuild)?.furniture ?? []}
+            wallPaint={(visitingBuild ?? homeBuild)?.wallColors}
+            floorStyle={(visitingBuild ?? homeBuild)?.floorStyle}
+            lightingPreset={(visitingBuild ?? homeBuild)?.lighting}
+            photoStudio={Object.values((visitingBuild ?? homeBuild)?.roomFunctions ?? {}).includes('studio')
+              || ((visitingBuild ?? homeBuild)?.rooms ?? []).some(room => room.function === 'studio')}
       />
       {screen === 'play' && (
         <>
@@ -805,8 +814,10 @@ function GameShell() {
         onSay={setLuna}
         onEmote={emote => handleEmote(emote)}
         onOpenPhoto={() => { setDrawer(null); setPhotoToggle(v => v + 1) }}
-        homeBuild={homeBuild}
-        onHomeChanged={setHomeBuild}
+        homeBuild={visitingBuild ?? homeBuild}
+        onHomeChanged={next => { if (!visitingBuild) setHomeBuild(next) }}
+        homeReadOnly={Boolean(visitingBuild)}
+        homeHostName={visiting?.hostName}
         iconModeUnlocked={(state?.unlocks ?? []).some(u => u.key === 'title:lane-icon')}
         onTravel={place => {
           setTeleportRequest({ x: place.x, z: place.z, yaw: 0, nonce: Date.now() })
@@ -814,12 +825,31 @@ function GameShell() {
           playChime('interact', !soundOn, 0.5)
         }}
         visitingSessionId={visiting?.sessionId ?? null}
-        onEndVisit={() => setVisiting(null)}
-        onVisitHome={(hostId, sessionId, hostName) => {
-          setVisiting({ hostId, sessionId, hostName })
-          setDrawer(null)
-          setLuna(`Visiting ${hostName}'s home — same Lane layout here, read-only. End the visit from Friends when you're done.`)
-          setEdgeGlowKey(k => k + 1)
+        onEndVisit={() => {
+          const back = preVisitPosRef.current
+          setVisiting(null)
+          setVisitingBuild(null)
+          if (back) setTeleportRequest({ x: back.x, z: back.z, yaw: back.yaw, nonce: Date.now() })
+          setLuna('Back at your own front door — your home kept exactly as you left it.')
+        }}
+        onVisitHome={async (hostId, sessionId, hostName) => {
+          // Priority 4: load the host's saved home first. Only when it
+          // arrives do we swap the world to their furniture, paint, floor
+          // and lighting; a failure (revoked/expired) is reported honestly
+          // instead of dressing our own home up as theirs.
+          try {
+            const hostBuild = await loadVisitedHomeBuild(hostId)
+            preVisitPosRef.current = { ...playerPosRef.current }
+            setVisiting({ hostId, sessionId, hostName })
+            setVisitingBuild(hostBuild)
+            setDrawer(null)
+            setTeleportRequest({ x: 0, z: 6.5, yaw: 0, nonce: Date.now() })
+            const pieces = hostBuild.furniture?.length ?? 0
+            setLuna(`Welcome to ${hostName}'s home — ${pieces} piece${pieces === 1 ? '' : 's'} of furniture, ${hostBuild.floorStyle} floors, ${hostBuild.lighting} light, exactly as they saved it. Read-only while you visit; end it from Friends.`)
+            setEdgeGlowKey(k => k + 1)
+          } catch (err) {
+            setError(err instanceof Error ? `That visit could not be loaded: ${err.message} Your own home is unchanged.` : 'That visit could not be loaded — your own home is unchanged.')
+          }
         }}
         onLunaAppearance={appearance => setLunaAppearance(appearance)}
         onNavigate={navigateGuidance}

@@ -51,12 +51,13 @@ describe('game settings (F11.2)', () => {
         x: 2, z: -4, yaw: 1.2, missionId: 'lane-welcome',
         vehicle: { driving: true, x: 3.4, z: -7, yaw: 0.5 },
         laneSeconds: 1234.5,
+        cameraMode: 'first',
       })
       const save = readResumeSave()
       expect(save).toMatchObject({
         version: 2, x: 2, z: -4, yaw: 1.2, missionId: 'lane-welcome',
         vehicle: { driving: true, x: 3.4, z: -7, yaw: 0.5 },
-        laneSeconds: 1234.5,
+        laneSeconds: 1234.5, cameraMode: 'first',
       })
 
       // v1 payload (no vehicle) is accepted and normalised to v2.
@@ -66,6 +67,10 @@ describe('game settings (F11.2)', () => {
       // A negative/NaN clock is discarded rather than resumed into the past.
       writeResumeSave({ x: 1, z: 9, yaw: 0, missionId: null, laneSeconds: -5 })
       expect(readResumeSave()?.laneSeconds).toBeNull()
+
+      // Unknown camera modes fall back to null instead of being trusted.
+      store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0, cameraMode: 'orbital' }))
+      expect(readResumeSave()?.cameraMode).toBeNull()
 
       // Malformed vehicle is dropped rather than trusted.
       store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0, vehicle: { x: 'nope' } }))

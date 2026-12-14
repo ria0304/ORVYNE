@@ -130,6 +130,10 @@ export interface HomeFurnitureItem {
 }
 
 export interface HomeBuildStateData {
+  /** Present when this payload was loaded for a home visit (Priority 4). */
+  host_user_id?: string
+  /** True for a visited host's home: display everything, edit nothing. */
+  read_only?: boolean
   plan: Record<string, unknown>
   rooms: { id: string; label: string; x: number; z: number; w: number; d: number; function: string; wallColor: string }[]
   furniture: HomeFurnitureItem[]

@@ -1338,7 +1338,13 @@
         "color": "Sapphire",
         "sizes": []
       }
-    ]
+    ],
+    "slot": "necklace",
+    "metal": "yellow gold",
+    "gemstone": "emerald",
+    "carat": 1.2,
+    "shape": "oval",
+    "collection": "Atelier Classics"
   },
   {
     "id": "mall-jewels-1",
@@ -1370,7 +1376,13 @@
           "8"
         ]
       }
-    ]
+    ],
+    "slot": "ring",
+    "metal": "silver",
+    "gemstone": "",
+    "carat": 0,
+    "shape": "round",
+    "collection": "Atelier Classics"
   },
   {
     "id": "mall-jewels-2",
@@ -1394,6 +1406,320 @@
         "color": "Pearl",
         "sizes": []
       }
-    ]
+    ],
+    "slot": "earrings",
+    "metal": "white gold",
+    "gemstone": "pearl",
+    "carat": 0,
+    "shape": "drop",
+    "collection": "Atelier Classics"
+  },
+  {
+    "id": "velaris-solitaire-ring",
+    "storeId": "mall-jewels",
+    "name": "Solitaire diamond ring",
+    "price": 340,
+    "stock": 3,
+    "description": "A single brilliant-cut diamond held in a slim white-gold four-claw setting.",
+    "category": "jewellery",
+    "subcategory": "ring",
+    "sizes": [
+      "6",
+      "7",
+      "8"
+    ],
+    "colors": [
+      "White gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-solitaire-ring-main",
+        "color": "White gold",
+        "sizes": [
+          "6",
+          "7",
+          "8"
+        ]
+      }
+    ],
+    "slot": "ring",
+    "metal": "white gold",
+    "gemstone": "diamond",
+    "carat": 1.0,
+    "shape": "round",
+    "collection": "Signature"
+  },
+  {
+    "id": "velaris-ruby-necklace",
+    "storeId": "mall-jewels",
+    "name": "Ruby pendant necklace",
+    "price": 290,
+    "stock": 4,
+    "description": "An oval ruby pendant on a fine rose-gold chain, made to sit at the collarbone.",
+    "category": "jewellery",
+    "subcategory": "necklace",
+    "sizes": [],
+    "colors": [
+      "Rose gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-ruby-necklace-main",
+        "color": "Rose gold",
+        "sizes": []
+      }
+    ],
+    "slot": "necklace",
+    "metal": "rose gold",
+    "gemstone": "ruby",
+    "carat": 2.0,
+    "shape": "oval",
+    "collection": "Signature"
+  },
+  {
+    "id": "velaris-sapphire-studs",
+    "storeId": "mall-jewels",
+    "name": "Sapphire stud earrings",
+    "price": 180,
+    "stock": 6,
+    "description": "Round sapphire studs in white gold \u2014 small, bright, and worn every day.",
+    "category": "jewellery",
+    "subcategory": "earrings",
+    "sizes": [],
+    "colors": [
+      "White gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-sapphire-studs-main",
+        "color": "White gold",
+        "sizes": []
+      }
+    ],
+    "slot": "earrings",
+    "metal": "white gold",
+    "gemstone": "sapphire",
+    "carat": 0.6,
+    "shape": "round",
+    "collection": "Everyday"
+  },
+  {
+    "id": "velaris-emerald-bracelet",
+    "storeId": "mall-jewels",
+    "name": "Emerald line bracelet",
+    "price": 260,
+    "stock": 4,
+    "description": "Emerald-cut emeralds set in a yellow-gold line bracelet.",
+    "category": "jewellery",
+    "subcategory": "bracelet",
+    "sizes": [
+      "S",
+      "M"
+    ],
+    "colors": [
+      "Yellow gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-emerald-bracelet-main",
+        "color": "Yellow gold",
+        "sizes": [
+          "S",
+          "M"
+        ]
+      }
+    ],
+    "slot": "bracelet",
+    "metal": "yellow gold",
+    "gemstone": "emerald",
+    "carat": 1.5,
+    "shape": "emerald",
+    "collection": "Signature"
+  },
+  {
+    "id": "velaris-pearl-pendant",
+    "storeId": "mall-jewels",
+    "name": "Pearl pendant",
+    "price": 95,
+    "stock": 8,
+    "description": "A single freshwater pearl on a silver chain.",
+    "category": "jewellery",
+    "subcategory": "necklace",
+    "sizes": [],
+    "colors": [
+      "Silver"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-pearl-pendant-main",
+        "color": "Silver",
+        "sizes": []
+      }
+    ],
+    "slot": "necklace",
+    "metal": "silver",
+    "gemstone": "pearl",
+    "carat": 0,
+    "shape": "round",
+    "collection": "Everyday"
+  },
+  {
+    "id": "velaris-gold-band",
+    "storeId": "mall-jewels",
+    "name": "Polished gold band",
+    "price": 75,
+    "stock": 10,
+    "description": "A plain polished yellow-gold band with a soft comfort profile.",
+    "category": "jewellery",
+    "subcategory": "ring",
+    "sizes": [
+      "6",
+      "7",
+      "8",
+      "9"
+    ],
+    "colors": [
+      "Yellow gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-gold-band-main",
+        "color": "Yellow gold",
+        "sizes": [
+          "6",
+          "7",
+          "8",
+          "9"
+        ]
+      }
+    ],
+    "slot": "ring",
+    "metal": "yellow gold",
+    "gemstone": "",
+    "carat": 0,
+    "shape": "round",
+    "collection": "Everyday"
+  },
+  {
+    "id": "velaris-diamond-bracelet",
+    "storeId": "mall-jewels",
+    "name": "Diamond line bracelet",
+    "price": 420,
+    "stock": 2,
+    "description": "A river of round diamonds in white gold; the atelier's evening piece.",
+    "category": "jewellery",
+    "subcategory": "bracelet",
+    "sizes": [
+      "S",
+      "M"
+    ],
+    "colors": [
+      "White gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-diamond-bracelet-main",
+        "color": "White gold",
+        "sizes": [
+          "S",
+          "M"
+        ]
+      }
+    ],
+    "slot": "bracelet",
+    "metal": "white gold",
+    "gemstone": "diamond",
+    "carat": 2.5,
+    "shape": "round",
+    "collection": "Evening"
+  },
+  {
+    "id": "velaris-amethyst-earrings",
+    "storeId": "mall-jewels",
+    "name": "Amethyst drop earrings",
+    "price": 140,
+    "stock": 5,
+    "description": "Oval amethysts on rose-gold drops that move as you turn.",
+    "category": "jewellery",
+    "subcategory": "earrings",
+    "sizes": [],
+    "colors": [
+      "Rose gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-amethyst-earrings-main",
+        "color": "Rose gold",
+        "sizes": []
+      }
+    ],
+    "slot": "earrings",
+    "metal": "rose gold",
+    "gemstone": "amethyst",
+    "carat": 0.8,
+    "shape": "oval",
+    "collection": "Evening"
+  },
+  {
+    "id": "velaris-opal-ring",
+    "storeId": "mall-jewels",
+    "name": "Opal cabochon ring",
+    "price": 210,
+    "stock": 4,
+    "description": "A glowing oval opal cabochon in rose gold.",
+    "category": "jewellery",
+    "subcategory": "ring",
+    "sizes": [
+      "6",
+      "7",
+      "8"
+    ],
+    "colors": [
+      "Rose gold"
+    ],
+    "image": "https://images.unsplash.com/photo-1515562141207-7a88fb7ce338?w=600&q=80&auto=format&fit=crop",
+    "previewType": "avatar",
+    "destination": "velaris",
+    "variants": [
+      {
+        "id": "velaris-opal-ring-main",
+        "color": "Rose gold",
+        "sizes": [
+          "6",
+          "7",
+          "8"
+        ]
+      }
+    ],
+    "slot": "ring",
+    "metal": "rose gold",
+    "gemstone": "opal",
+    "carat": 1.1,
+    "shape": "oval",
+    "collection": "Signature"
   }
 ]

@@ -496,6 +496,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       onModeChange: mode => onCameraModeRef.current?.(mode),
     })
     photoActionRef.current = () => cam.togglePhoto()
+    // Resume first-person only; photo mode is always a deliberate re-entry.
+    if (resumeCameraMode === 'first') cam.setMode('first')
     cam.update(0.016, true)
 
     const TITLE_ELAPSED = 103 // ~18:40 dusk on day 0 under laneClock's mapping

@@ -54,6 +54,15 @@ def _load_catalog() -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
             "colors": [str(c) for c in (row.get("colors") or []) if isinstance(c, str)],
             "sizes": [str(s) for s in (row.get("sizes") or []) if isinstance(s, str)],
         }
+        # Authored VELARIS jewellery metadata (Priority 3): preserved only when
+        # well-typed, so older catalogue rows stay valid without these fields.
+        for key in ("slot", "metal", "gemstone", "shape", "collection"):
+            value = row.get(key)
+            if isinstance(value, str) and value.strip() and len(value) <= 80:
+                product[key] = value.strip()
+        carat = row.get("carat")
+        if isinstance(carat, (int, float)) and not isinstance(carat, bool) and 0 <= float(carat) <= 20:
+            product["carat"] = float(carat)
         if not product["id"] or product["price"] < 1 or product["stock"] < 1:
             raise RuntimeError(f"Invalid mall product: {product!r}")
         if product["id"] in products:

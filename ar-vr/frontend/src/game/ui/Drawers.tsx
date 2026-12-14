@@ -57,6 +57,9 @@ interface Props {
   onPetChanged?: (pet: unknown) => void
   homeBuild?: import('../state/types').HomeBuildStateData | null
   onHomeChanged?: (build: import('../state/types').HomeBuildStateData) => void
+  /** Priority 4: while visiting, homeBuild is the host's saved home. */
+  homeReadOnly?: boolean
+  homeHostName?: string
   laneWeather?: string
   laneIsNight?: boolean
   styleTab?: StyleTab
@@ -477,7 +480,7 @@ export function Drawers(props: Props) {
           />
         )}
         {drawer === 'jewellery' && <JewelleryPanel onTryPiece={piece => onTryPiece?.(piece)} />}
-        {drawer === 'home' && <BuildPanel build={props.homeBuild ?? null} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} onChanged={props.onHomeChanged} />}
+        {drawer === 'home' && <BuildPanel build={props.homeBuild ?? null} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} onChanged={props.onHomeChanged} readOnly={props.homeReadOnly} hostName={props.homeHostName} />}
         {drawer === 'friends' && (
           <>
             <FriendshipList state={state} />

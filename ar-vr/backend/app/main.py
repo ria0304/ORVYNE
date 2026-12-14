@@ -54,6 +54,8 @@ from . import luna_proactive as luna_proactive_mod
 from . import luna_reminders
 from . import luna_briefing
 from . import mall
+from . import velaris_catalogue
+from . import fitting_service
 from . import memory_service
 from . import ml_adapters
 from . import model_readiness
@@ -2665,6 +2667,14 @@ def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
             "preview_type": product.get("previewType"),
             "price": product.get("price"),
             "description": product.get("description"),
+            # Authored VELARIS metadata (Priority 3) so purchased jewellery is
+            # wearable from the one wardrobe with its design fields intact.
+            "slot": product.get("slot"),
+            "metal": product.get("metal"),
+            "gemstone": product.get("gemstone"),
+            "carat": product.get("carat"),
+            "shape": product.get("shape"),
+            "collection": product.get("collection"),
         })
     return items
 
@@ -2769,6 +2779,69 @@ async def wardrobe_fabric_scan(body: FabricScanBody, auth_user_id: str = Depends
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().scan_fabric(t, body.image))
     _record_activity(auth_user_id, "fabric_scanned", {"source": "wya"})
     return {"source": "wya", "classification": result}
+
+
+_WARDROBE_ITEM_FIELDS = ("name", "category", "color", "fabric", "brand")
+
+
+class WardrobeItemUpdateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, max_length=160)
+    category: str | None = Field(default=None, max_length=60)
+    color: str | None = Field(default=None, max_length=80)
+    fabric: str | None = Field(default=None, max_length=80)
+    brand: str | None = Field(default=None, max_length=80)
+
+
+def _wya_owned_item_id(item_id: str) -> str:
+    """Only genuine WYA wardrobe ids can be edited/deleted/worn via WYA.
+
+    Mall/thrift pieces are ownership projections in the gateway (their ids
+    are ``mall:…`` / ``thrift:…``); they have no WYA row to mutate, and
+    pretending otherwise would corrupt ownership. Refuse honestly.
+    """
+    cleaned = str(item_id or "").strip()
+    if not cleaned or cleaned.startswith(("mall:", "thrift:")):
+        raise HTTPException(
+            status_code=422,
+            detail="Purchased pieces are owned in your inventory and cannot be edited or deleted from the wardrobe list.",
+        )
+    return cleaned
+
+
+@app.put("/api/wardrobe/items/{item_id}", tags=["wardrobe"], summary="Correct a WYA wardrobe item (classification fix)")
+async def wardrobe_item_update(item_id: str, body: WardrobeItemUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    fields = {k: v for k, v in body.model_dump(exclude_none=True).items() if k in _WARDROBE_ITEM_FIELDS and str(v).strip()}
+    if not fields:
+        raise HTTPException(status_code=422, detail="Nothing to update — name, category, color, fabric or brand is needed.")
+    target = _wya_owned_item_id(item_id)
+    result = await _wya_call(auth_user_id, lambda t: get_wya_service().update_wardrobe_item(t, target, fields))
+    _record_activity(auth_user_id, "wardrobe_item_updated", {"item_id": target, "fields": sorted(fields)})
+    return {"success": True, "item_id": target, "updated": fields, "wya": result}
+
+
+@app.delete("/api/wardrobe/items/{item_id}", tags=["wardrobe"], summary="Remove a garment from the WYA wardrobe")
+async def wardrobe_item_delete(item_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    target = _wya_owned_item_id(item_id)
+    result = await _wya_call(auth_user_id, lambda t: get_wya_service().delete_wardrobe_item(t, target))
+    _record_activity(auth_user_id, "wardrobe_item_deleted", {"item_id": target})
+    return {"success": True, "item_id": target, "wya": result}
+
+
+class WardrobeWearBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    occasion: str | None = Field(default=None, max_length=80)
+    weather: str | None = Field(default=None, max_length=40)
+
+
+@app.post("/api/wardrobe/items/{item_id}/wear", tags=["wardrobe"], summary="Record a wear of a WYA garment")
+async def wardrobe_item_wear(item_id: str, body: WardrobeWearBody | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    target = _wya_owned_item_id(item_id)
+    payload = body.model_dump(exclude_none=True) if body else {}
+    result = await _wya_call(auth_user_id, lambda t: get_wya_service().record_wear(t, target, payload))
+    return {"success": True, "item_id": target, "wya": result}
 
 
 # ── Wardrobe Permission Endpoints ───────────────────────────────────────────
@@ -3136,6 +3209,28 @@ async def tryon_status(auth_user_id: str = Depends(get_current_user)) -> Dict[st
         raise downstream_error("TryOn", e)
 
 
+class TryOnFitBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    garment: dict[str, Any] = Field(default_factory=dict, max_length=40)
+    avatar: dict[str, Any] = Field(default_factory=dict, max_length=40)
+    size: str | None = Field(default=None, max_length=8)
+    ease_preference: str | None = Field(default=None, max_length=24)
+
+
+@app.post("/api/tryon/fit", tags=["tryon"], summary="Parametric fit report for a garment on the shared avatar")
+def tryon_fit(body: TryOnFitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Size/ease/fabric-behaviour report (Priority 3).
+
+    Deterministic and body-neutral: estimates from the avatar spec's build
+    signals and the garment size chart. The live drape itself is simulated
+    on the shared avatar in 3D; this endpoint never claims photoreal cloth.
+    """
+    report = fitting_service.fit_report(body.garment, body.avatar, body.size, body.ease_preference)
+    _record_activity(auth_user_id, "tryon_fit_reported", {"category": report["category"], "size": report["size"]})
+    return report
+
+
 # ── VELARIS — Jewellery boutique ──────────────────────────────────────────────
 
 def _persist_design_save(db: Any, user_id: str, design: Dict[str, Any], req: Dict[str, Any]) -> None:
@@ -3208,7 +3303,44 @@ def jewellery_saved_designs(auth_user_id: str = Depends(get_current_user)) -> Di
         db.close()
 
 
-@app.get("/api/jewellery/designs", tags=["jewellery"], summary="VELARIS design trends")
+@app.get("/api/velaris/catalogue", tags=["velaris"], summary="Authored VELARIS jewellery catalogue (priced pieces)")
+def velaris_catalogue_list(
+    slot: str | None = Query(default=None, max_length=24),
+    q: str | None = Query(default=None, max_length=80),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """The real VELARIS catalogue: authored pieces with prices, stock and the
+    signed-in user's ownership. Distinct from trends, which are inspiration
+    only and carry no price/stock/ownership."""
+    db = database.get_db_session()
+    try:
+        return velaris_catalogue.catalogue_payload(db, auth_user_id, slot=slot, query=q)
+    finally:
+        db.close()
+
+
+@app.post("/api/velaris/catalogue/{product_id}/purchase", tags=["velaris"], summary="Buy one VELARIS catalogue piece (idempotent)")
+def velaris_catalogue_purchase(
+    product_id: str,
+    idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Purchase via the server-authoritative wallet; the piece lands in the
+    user's wardrobe/inventory projection and can then be worn on the shared
+    avatar. Replays with the same key charge nothing twice."""
+    db = database.get_db_session()
+    try:
+        result = velaris_catalogue.purchase_piece(db, auth_user_id, product_id, idempotency_header)
+        _record_activity(auth_user_id, "velaris_piece_purchased", {"product_id": product_id}, db=db)
+        return result
+    except mall.MallError as error:
+        db.rollback()
+        _raise_mall_error(error)
+    finally:
+        db.close()
+
+
+@app.get("/api/jewellery/designs", tags=["jewellery"], summary="VELARIS design trends (inspiration, not a catalogue)")
 async def jewellery_list_designs(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     try:
         designs = await get_velaris_service().list_designs()

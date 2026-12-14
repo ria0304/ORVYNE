@@ -40,11 +40,16 @@ const toDraft = (build: HomeBuildStateData): Draft => ({
   palette: [...(build.palette ?? [])],
 })
 
-export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
+export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false, hostName }: {
   build: HomeBuildStateData | null
   dayIndex: number
   onSay?: (line: string) => void
   onChanged?: (build: HomeBuildStateData) => void
+  /** Visiting someone else's home (Priority 4): show their saved rooms,
+   * furniture, paint and floors, but every edit path is inert — the
+   * gateway would only ever write the visitor's own home anyway. */
+  readOnly?: boolean
+  hostName?: string
 }) {
   const [draft, setDraft] = useState<Draft | null>(build ? toDraft(build) : null)
   const [starterRooms] = useState(() => build?.rooms ?? [])
@@ -66,10 +71,13 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
   const harmony = build?.harmony
   const selectedItem = draft?.furniture.find(item => item.id === selectedItemId) ?? null
 
-  const patch = (next: Partial<Draft>) => setDraft(prev => (prev ? { ...prev, ...next } : prev))
+  const patch = (next: Partial<Draft>) => {
+    if (readOnly) return
+    setDraft(prev => (prev ? { ...prev, ...next } : prev))
+  }
 
   const save = async () => {
-    if (!draft) return
+    if (!draft || readOnly) return
     setSaving(true)
     setNote('')
     try {
@@ -189,6 +197,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
   }
 
   const hostParty = async () => {
+    if (readOnly) return
     setPartyBusy(true)
     setNote('')
     try {
@@ -213,6 +222,12 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
 
   return (
     <div className="ory-build">
+      {readOnly && (
+        <p className="ory-note" role="status">
+          You are visiting {hostName ? <strong>{hostName}</strong> : 'a neighbour'}&rsquo;s home — exactly as they saved it.
+          This view is read-only; end the visit from Friends to go back to editing your own home.
+        </p>
+      )}
       <p className="ory-lead">
         Your home, planned. Place furniture on the plan and watch it appear in the rooms;
         paint, floors and lighting follow. Esc closes drawers without moving you.
@@ -283,7 +298,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
           <span>{label}</span>
           {PAINT_SWATCHES.map(color => (
             <button
-              key={color} type="button" className={`ory-paint-swatch${(draft.wallColors[zone] ?? '') === color ? ' active' : ''}`}
+              key={color} type="button" disabled={readOnly} className={`ory-paint-swatch${(draft.wallColors[zone] ?? '') === color ? ' active' : ''}`}
               style={{ background: color }} aria-label={`Paint ${label} ${color}`}
               onClick={() => patch({ wallColors: { ...draft.wallColors, [zone]: color } })}
             />
@@ -292,14 +307,14 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
       ))}
       <label className="ory-settings-row">
         <span>Floor</span>
-        <select value={draft.floorStyle} aria-label="Floor style"
+        <select value={draft.floorStyle} aria-label="Floor style" disabled={readOnly}
           onChange={event => patch({ floorStyle: event.target.value })}>
           {FLOOR_STYLES.map(style => <option key={style} value={style}>{style}</option>)}
         </select>
       </label>
       <label className="ory-settings-row">
         <span>Lighting</span>
-        <select value={draft.lighting} aria-label="Lighting preset"
+        <select value={draft.lighting} aria-label="Lighting preset" disabled={readOnly}
           onChange={event => patch({ lighting: event.target.value })}>
           {LIGHTING.map(preset => <option key={preset} value={preset}>{preset}</option>)}
         </select>
@@ -311,7 +326,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
         <label key={room.id} className="ory-settings-row">
           <span>{room.label}</span>
           <select
-            value={draft.roomFunctions[room.id] ?? room.function}
+            value={draft.roomFunctions[room.id] ?? room.function} disabled={readOnly}
             aria-label={`Function for ${room.label}`}
             onChange={event => patch({
               roomFunctions: { ...draft.roomFunctions, [room.id]: event.target.value },
@@ -327,11 +342,11 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
         <label className="ory-btn ory-btn--ghost">
           {planBusy ? 'Processing…' : 'Upload floor plan'}
           <input
-            type="file" accept="image/*,.pdf" hidden aria-label="Upload floor plan"
+            type="file" accept="image/*,.pdf" hidden aria-label="Upload floor plan" disabled={readOnly}
             onChange={event => { void onPlanFile(event.target.files?.[0]); event.target.value = '' }}
           />
         </label>
-        <button type="button" className="ory-btn ory-btn--ghost"
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly}
           onClick={() => { patch({ rooms: starterRooms }); setNote('Starter plan restored to the draft — press Save to keep it.') }}>
           Use starter plan
         </button>
@@ -343,7 +358,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
       <label className="ory-btn ory-btn--ghost">
         {boardBusy ? 'Reading colours…' : 'Choose inspiration images'}
         <input
-          type="file" accept="image/*" multiple hidden aria-label="Mood-board inspiration images"
+          type="file" accept="image/*" multiple hidden aria-label="Mood-board inspiration images" disabled={readOnly}
           onChange={event => { void onMoodFiles(event.target.files); event.target.value = '' }}
         />
       </label>
@@ -368,7 +383,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
       )}
       <h3 className="ory-mission-season">Housewarming</h3>
       <p className="ory-note">Invite the neighbours in. Their reactions follow your harmony score — and everyone leaves a little fonder.</p>
-      <button type="button" className="ory-btn ory-btn--primary" disabled={partyBusy} onClick={() => void hostParty()}>
+      <button type="button" className="ory-btn ory-btn--primary" disabled={partyBusy || readOnly} onClick={() => void hostParty()}>
         {partyBusy ? 'Inviting…' : 'Invite the neighbours'}
       </button>
       {guests.map(guest => (
@@ -377,8 +392,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
 
       {note && <p className="ory-note" role="status">{note}</p>}
       <div className="ory-drawer-actions">
-        <button type="button" className="ory-btn ory-btn--primary" disabled={saving} onClick={() => void save()}>
-          {saving ? 'Saving…' : 'Save home'}
+        <button type="button" className="ory-btn ory-btn--primary" disabled={saving || readOnly} onClick={() => void save()}>
+          {saving ? 'Saving…' : readOnly ? 'Visiting — read-only' : 'Save home'}
         </button>
       </div>
     </div>

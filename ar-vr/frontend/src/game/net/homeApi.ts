@@ -9,6 +9,18 @@ export async function loadHomeBuild(): Promise<HomeBuildResponse> {
   return api<HomeBuildResponse>('/api/game/home/build')
 }
 
+/**
+ * Load a visited host's saved home (Priority 4): their rooms, furniture,
+ * wall paint, floor style and lighting exactly as they saved them. The
+ * gateway admits only active-session/policy-permitted visitors and flags
+ * the payload read_only; a 403 here means the visit was revoked or never
+ * permitted, and callers must not fall back to showing their own home as
+ * the host's.
+ */
+export async function loadVisitedHomeBuild(hostUserId: string): Promise<HomeBuildResponse> {
+  return api<HomeBuildResponse>(`/api/game/home/build?host_user_id=${encodeURIComponent(hostUserId)}`)
+}
+
 export async function saveHomeBuild(patch: {
   rooms?: HomeBuildStateData['rooms']
   furniture?: HomeFurnitureItem[]
@@ -18,9 +30,19 @@ export async function saveHomeBuild(patch: {
   roomFunctions?: Record<string, string>
   palette?: string[]
 }): Promise<HomeBuildResponse> {
+  // Send the gateway's canonical snake_case keys (the backend also accepts
+  // the camelCase aliases, but one spelling keeps the contract obvious).
   return api<HomeBuildResponse>('/api/game/home/build', {
     method: 'PUT',
-    body: JSON.stringify(patch),
+    body: JSON.stringify({
+      rooms: patch.rooms,
+      furniture: patch.furniture,
+      wall_colors: patch.wallColors,
+      floor_style: patch.floorStyle,
+      lighting: patch.lighting,
+      room_functions: patch.roomFunctions,
+      palette: patch.palette,
+    }),
   })
 }
 

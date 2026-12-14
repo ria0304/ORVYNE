@@ -130,6 +130,27 @@ class WYAService:
         response.raise_for_status()
         return response.json()
 
+    async def update_wardrobe_item(self, token: str, item_id: str, fields: Dict[str, Any]) -> Dict[str, Any]:
+        """Correct a garment's fields: WYA `PUT /api/wardrobe/{item_id}` (multipart form)."""
+        data = {key: value for key, value in fields.items() if value is not None}
+        response = await self.client.put(
+            f"{self.base_url}/api/wardrobe/{item_id}",
+            headers={"Authorization": f"Bearer {token}"},
+            data=data,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    async def record_wear(self, token: str, item_id: str, payload: Dict[str, Any] | None = None) -> Dict[str, Any]:
+        """Record one wear in WYA: WYA `POST /api/wardrobe/{item_id}/wear`."""
+        response = await self.client.post(
+            f"{self.base_url}/api/wardrobe/{item_id}/wear",
+            headers={"Authorization": f"Bearer {token}"},
+            json=payload or {},
+        )
+        response.raise_for_status()
+        return response.json()
+
     async def get_preferences(self, user_id: str, token: str) -> Dict[str, Any]:
         """Get user color/brand preferences from WYA backend."""
         response = await self.client.get(

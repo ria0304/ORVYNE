@@ -712,7 +712,9 @@ function GameShell() {
   // while visiting (server re-validates admission on every message and
   // closes revoked sockets, which ends the visit cleanly below).
   const presence = usePresence({
-    scope: screen === 'play' ? (visiting ? `home:${visiting.hostId}` : 'city') : null,
+    scope: screen === 'play'
+      ? (visiting ? `home:${visiting.hostId}` : place ? `venue:${place.destinationId}` : 'city')
+      : null,
     displayName: avatarName || 'Neighbour',
     avatar: {
       type: avatar.type === 'dog' ? 'dog' : avatar.type,

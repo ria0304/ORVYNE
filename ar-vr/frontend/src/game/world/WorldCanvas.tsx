@@ -762,13 +762,28 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       let next: Record<string, unknown> = { ...prev }
       if (info.kind === 'streetlight') next = { on: prev.on === false ? true : false }
       else if (info.kind === 'environmental_control') {
-        const presets = ['day', 'evening', 'night']
+        const presets = ['day', 'evening', 'night', 'rain', 'clear']
         const current = presets.indexOf(String(prev.preset ?? 'day'))
         next = { preset: presets[(current + 1) % presets.length] }
       } else if (info.kind === 'door') next = { open: prev.open !== true }
       interactiveState.set(info.key, next)
       handle?.applyState(next)
       onVenueInteractRef.current?.(info)
+      // Persist the same transition server-side so it survives reload, travel
+      // and device changes. The gateway's returned state wins once it arrives
+      // (it also knows presets the local cycle does not, e.g. rain/clear).
+      const request = venueInteractionRequest(activeVenue.site.destinationId, info.key, info.kind, prev)
+      if (request) {
+        const siteId = activeVenue.site.destinationId
+        void interactWorldObject(request)
+          .then(row => {
+            if (!activeVenue || activeVenue.site.destinationId !== siteId) return
+            const target = activeVenue.build.interactives.find(candidate => candidate.key === info.key)
+            interactiveState.set(info.key, { ...row.state })
+            target?.applyState(row.state)
+          })
+          .catch(() => undefined)
+      }
     }
 
     // Walk-to-waypoint beacon (waypointBeacon.ts): ring + column for guidance.

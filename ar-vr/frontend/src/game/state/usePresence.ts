@@ -4,6 +4,7 @@ import type { AvatarOutfitPiece } from '../../lib/avatar'
 import {
   appendPresenceSocial,
   describeActivityError,
+  normalizePresenceObject,
   normalizePresenceSocial,
   presenceWebSocketUrl,
   reducePresence,
@@ -43,13 +44,13 @@ export interface PresencePosition {
 /** Build the wire update for one position report (pure, unit-tested). */
 export function buildPresenceUpdate(
   position: PresencePosition,
-  self: { displayName: string; avatar: PresenceSelfAvatar },
+  self: { displayName: string; avatar: PresenceSelfAvatar; room?: string },
 ): Record<string, unknown> {
   return {
     type: 'update',
     position: { x: position.x, y: 0, z: position.z },
     yaw: position.yaw,
-    room: 'orvyne-lane',
+    room: self.room ?? 'orvyne-lane',
     display_name: self.displayName,
     avatar: {
       type: self.avatar.type,
@@ -66,6 +67,13 @@ export interface RemoteEmoteEvent {
   nonce: number
 }
 
+/** One peer change to a shared venue object (lights, climate, doors). */
+export interface RemoteObjectEvent {
+  state: Record<string, string | number | boolean | null>
+  userId: string
+  nonce: number
+}
+
 export interface GamePresence {
   connected: boolean
   players: PresencePlayer[]
@@ -74,8 +82,11 @@ export interface GamePresence {
   /** Human-readable note for the last presence failure (never silent). */
   note: string
   remoteEmotes: Record<string, RemoteEmoteEvent>
+  /** Latest peer object-state per object key, versioned by `nonce`. */
+  remoteObjects: Record<string, RemoteObjectEvent>
   sendChat: (text: string) => void
   sendEmote: (emote: 'wave' | 'twirl' | 'pose' | 'dance') => void
+  sendObjectState: (objectKey: string, kind: string, state: Record<string, string | number | boolean | null>) => void
   startActivity: (kind: PresenceActivityKind) => void
   joinActivity: (activityId: string) => void
   finishActivity: (activityId: string) => void
@@ -101,6 +112,7 @@ export function usePresence(input: {
   const [activity, setActivity] = useState<PresenceActivity | null>(null)
   const [note, setNote] = useState('')
   const [remoteEmotes, setRemoteEmotes] = useState<Record<string, RemoteEmoteEvent>>({})
+  const [remoteObjects, setRemoteObjects] = useState<Record<string, RemoteObjectEvent>>({})
 
   const socketRef = useRef<WebSocket | null>(null)
   const selfRef = useRef({ displayName: input.displayName, avatar: input.avatar })
@@ -108,6 +120,7 @@ export function usePresence(input: {
   const onRevokedRef = useRef(onRevoked)
   onRevokedRef.current = onRevoked
   const emoteNonceRef = useRef(0)
+  const objectNonceRef = useRef(0)
 
   const send = useCallback((payload: Record<string, unknown>) => {
     const socket = socketRef.current
@@ -121,6 +134,7 @@ export function usePresence(input: {
       setConnected(false)
       setPlayers([])
       setActivity(null)
+      setRemoteObjects({})
       return
     }
     const token = getToken()
@@ -129,6 +143,12 @@ export function usePresence(input: {
       setNote('Presence unavailable — sign in again to see neighbours here.')
       return
     }
+    // The scope already isolates who we can see (city / venue / home); the
+    // room label follows it so remote observers and reconnect recovery read
+    // the same place the player is actually standing in.
+    const room = scope.startsWith('venue:')
+      ? scope.slice('venue:'.length)
+      : scope.startsWith('home:') ? 'home' : 'orvyne-lane'
 
     let disposed = false
     let socket: WebSocket | null = null
@@ -214,7 +234,7 @@ export function usePresence(input: {
         || Math.abs(pos.yaw - lastSent.yaw) > 0.02
       if (!moved) return
       lastSent = { ...pos }
-      send(buildPresenceUpdate(pos, selfRef.current))
+      send(buildPresenceUpdate(pos, { ...selfRef.current, room }))
     }
     updateTimer = globalThis.setInterval(tick, UPDATE_MS)
     connect()

@@ -19,6 +19,19 @@ describe('buildPresenceUpdate', () => {
     expect(update.yaw).toBeCloseTo(0.7)
     expect(update.display_name).toBe('Ada')
     expect((update.avatar as { outfit: unknown[] }).outfit).toHaveLength(1)
+    expect(update.room).toBe('orvyne-lane')
+  })
+
+  it('labels the room with the venue the player is inside', () => {
+    const update = buildPresenceUpdate(
+      { x: 410, z: 240, yaw: 1 },
+      {
+        displayName: 'Ada',
+        room: 'orvyne-museum',
+        avatar: { type: 'human', primary: 1, secondary: 2, outfit: [] },
+      },
+    )
+    expect(update.room).toBe('orvyne-museum')
   })
 
   it('never carries private fields (no token, photo or memory)', () => {

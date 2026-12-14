@@ -182,7 +182,15 @@ class GemstoneDetector:
             return self._predict_yolo(image)
         if self.backend == "cv-color":
             return self._predict_cv_color(image)
-        return self._predict_owl(image)
+        result = self._predict_owl(image)
+        if not result:
+            # Zero-shot OWL-ViT misses regularly on product photos; give the
+            # classical colour detector a chance before reporting nothing.
+            try:
+                return self._predict_cv_color(image)
+            except Exception:
+                return result
+        return result
 
     def _predict_cv_color(self, image) -> List[Dict]:
         """Saturated-hue blob detection with compactness gating (see __init__)."""

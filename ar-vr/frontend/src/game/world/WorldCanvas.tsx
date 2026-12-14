@@ -170,6 +170,10 @@ interface Props {
   onVenueNear?: (info: VenueNearInfo | null) => void
   /** A venue interactive was used (service doors open drawers in the shell). */
   onVenueInteract?: (info: VenueNearInfo) => void
+  /** Broadcast a shared venue-object state change to peers in the same place. */
+  onVenueObjectChange?: (objectKey: string, kind: string, state: Record<string, string | number | boolean | null>) => void
+  /** Latest peer venue-object states keyed by object key (nonce fires once). */
+  remoteObjects?: Record<string, { state: Record<string, string | number | boolean | null>; userId: string; nonce: number }>
   /** Increment to use the nearest destination door / venue interactive (HUD/touch E). */
   venueToggle?: number
   /** Reports the seat the player sits on (or null when standing). */
@@ -198,7 +202,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onVenueNear, onVenueInteract, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -239,6 +243,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const southpawRef = useRef(southpaw)
   const remotePlayersRef = useRef<PresencePlayer[]>(remotePlayers)
   const remoteEmotesRef = useRef(remoteEmotes)
+  const remoteObjectsRef = useRef(remoteObjects)
+  const onVenueObjectChangeRef = useRef(onVenueObjectChange)
   const resumePlaceRef = useRef(resumePlace)
   const onPlaceRef = useRef(onPlace)
   const onVenueNearRef = useRef(onVenueNear)
@@ -297,6 +303,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   southpawRef.current = southpaw
   remotePlayersRef.current = remotePlayers
   remoteEmotesRef.current = remoteEmotes
+  remoteObjectsRef.current = remoteObjects
+  onVenueObjectChangeRef.current = onVenueObjectChange
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -441,6 +449,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let currentColliders = layout.colliders
     let currentBounds: { minX: number; maxX: number; minZ: number; maxZ: number } = CITY_BOUNDS
     const interactiveState = new Map<string, Record<string, unknown>>()
+    // Highest peer nonce already applied per object key, so a peer's change is
+    // applied exactly once and never re-fires on later frames.
+    const remoteObjectNonce = new Map<string, number>()
     let venueNearInfo: VenueNearInfo | null = null
     let streetSiteNear: DestinationSite | null = null
     let lastVenueNearKey: string | null = null
@@ -644,6 +655,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (!blueprint) return
       const loadSeq = ++venueLoadSeq
       const keepReturn = activeVenue?.returnSpot
+      remoteObjectNonce.clear()
       disposeActiveVenue()
       if (sittingSeat) { standUp(); reportSeat() }
       const build = buildVenueScene(blueprint)
@@ -774,6 +786,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       // (it also knows presets the local cycle does not, e.g. rain/clear).
       const request = venueInteractionRequest(activeVenue.site.destinationId, info.key, info.kind, prev)
       if (request) {
+        const shared = next as Record<string, string | number | boolean | null>
+        // Share the change with anyone standing in the same venue scope.
+        onVenueObjectChangeRef.current?.(info.key, info.kind, shared)
         const siteId = activeVenue.site.destinationId
         void interactWorldObject(request)
           .then(row => {
@@ -781,6 +796,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
             const target = activeVenue.build.interactives.find(candidate => candidate.key === info.key)
             interactiveState.set(info.key, { ...row.state })
             target?.applyState(row.state)
+            onVenueObjectChangeRef.current?.(
+              info.key,
+              info.kind,
+              row.state as Record<string, string | number | boolean | null>,
+            )
           })
           .catch(() => undefined)
       }
@@ -1128,6 +1148,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         remoteLayer.sync(lastRemoteSync)
       }
       remoteLayer.update(dt, elapsed, remoteEmotesRef.current, player.position, qualityRef.current.tier)
+      // Shared venue objects: apply each peer's change once (lights, climate,
+      // doors), so visitors see the same room state without a second protocol.
+      for (const [key, update] of Object.entries(remoteObjectsRef.current)) {
+        if ((remoteObjectNonce.get(key) ?? 0) >= update.nonce) continue
+        remoteObjectNonce.set(key, update.nonce)
+        if (!activeVenue) continue
+        const handle = activeVenue.build.interactives.find(candidate => candidate.key === key)
+        if (!handle) continue
+        interactiveState.set(key, { ...update.state })
+        handle.applyState(update.state)
+      }
       trafficLayer.update(dt, player.position, clock.isNight)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label

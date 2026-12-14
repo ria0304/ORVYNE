@@ -23,6 +23,26 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
+## 2026-12-14 - World continuity follow-up (venue presence + persistent interactions)
+
+| Check | Result |
+|---|---|
+| Frontend Vitest (full) | **866 passed in 117 files** |
+| Targeted (venueObjects, worldObjectsApi, usePresence) | **15 passed** |
+| TypeScript `tsc --noEmit` / production build | **passed** |
+
+### What changed
+
+- **Venue-scoped presence in the game shell.** While a player is inside a streamed destination the presence socket now uses `venue:<destinationId>` instead of the whole-city `city` scope (home visits keep `home:<host>`). Players only see/chat/emote/share activities with people in the same venue, remote avatars are no longer broadcast across unrelated cells, and the presence `room` label follows the real place. Reconnect resumption is still keyed by scope.
+- **Persistent venue interactive state.** Venue lights, climate controls and doors now round-trip through the gateway's existing per-user `/api/world/objects` state machine instead of living only in the streamed cell's memory. Opening a venue loads that user's saved state for the destination; toggling an object applies the same transition locally, persists it, and reconciles with the gateway's authoritative state. Offline/in-flight failures keep the optimistic local state, so the world stays playable and nothing is faked.
+- **Shared venue interactions.** A persisted environment toggle also broadcasts an `object` presence message to everyone in the same venue scope, and peers apply each nonce once. Two visitors in the same room now see the same lights/climate/door state without a second protocol. New pure helpers (`game/world/venueObjects.ts`) and gateway client (`game/net/worldObjectsApi.ts`) are unit-tested.
+
+### Remaining gaps after this entry
+
+- Interior cells are streamed behind facades, not one physically merged city block (doorway fade hides the swap; the geometry merge is still future work).
+- Venue-interactive sharing is live within one gateway instance/outbox transport, not yet a durable shared world edit (each user keeps their own persisted state).
+- `laneNpcs.test.ts` simulations are slow (120 s+) under the concurrent per-frame skirt cloth; cloth LOD gating helps runtime tiers but sim tests without a player still run full-detail cloth.
+
 ## 2026-12-14 - Priority 1 persistent world + Priority 2 shared avatar (game shell)
 
 | Check | Result |
@@ -42,7 +62,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 ### Remaining gaps after this entry
 
 - Interior cells are streamed behind facades, not one physically merged city block (doorway fade hides the swap; the geometry merge is still future work).
-- Venue interactive state (lights/climate/doors) is session-resident, not yet gateway-persisted per venue.
+- ~~Venue interactive state (lights/climate/doors) is session-resident~~ — resolved in the 2026-12-14 world-continuity follow-up above (gateway-persisted per user and shared to venue peers).
 - `laneNpcs.test.ts` simulations are slow (120 s+) under the concurrent per-frame skirt cloth; cloth LOD gating helps runtime tiers but sim tests without a player still run full-detail cloth.
 
 ## 2026-12-12 - current verified state (supersedes the Phase 7 table below)

@@ -821,6 +821,8 @@ function GameShell() {
             colourBlind={gameSettings.colourBlind}
             remotePlayers={presence.players}
             remoteEmotes={presence.remoteEmotes}
+            remoteObjects={presence.remoteObjects}
+            onVenueObjectChange={(objectKey, kind, state) => presence.sendObjectState(objectKey, kind, state)}
             onDrivingChange={next => {
               setDriving(next)
               if (next) {

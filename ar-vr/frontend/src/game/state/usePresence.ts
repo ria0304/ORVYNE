@@ -189,6 +189,18 @@ export function usePresence(input: {
           }
           return
         }
+        if (message.type === 'object') {
+          const update = normalizePresenceObject(message)
+          if (update) {
+            objectNonceRef.current += 1
+            const nonce = objectNonceRef.current
+            setRemoteObjects(prev => ({
+              ...prev,
+              [update.objectKey]: { state: update.state, userId: update.userId, nonce },
+            }))
+          }
+          return
+        }
         if (message.type === 'activity_error') {
           setNote(`Shared activity: ${describeActivityError(message.error)}`)
           return
@@ -261,6 +273,14 @@ export function usePresence(input: {
     send({ type: 'emote', emote: wire })
   }, [send])
 
+  const sendObjectState = useCallback((
+    objectKey: string,
+    kind: string,
+    state: Record<string, string | number | boolean | null>,
+  ) => {
+    send({ type: 'object', object_key: objectKey, kind, state })
+  }, [send])
+
   const startActivity = useCallback((kind: PresenceActivityKind) => {
     setNote('')
     send({ type: 'activity_start', activity: kind })
@@ -279,7 +299,7 @@ export function usePresence(input: {
   }, [send])
 
   return {
-    connected, players, messages, activity, note, remoteEmotes,
-    sendChat, sendEmote, startActivity, joinActivity, finishActivity, leaveActivity,
+    connected, players, messages, activity, note, remoteEmotes, remoteObjects,
+    sendChat, sendEmote, sendObjectState, startActivity, joinActivity, finishActivity, leaveActivity,
   }
 }

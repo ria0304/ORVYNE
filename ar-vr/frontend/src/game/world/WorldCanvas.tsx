@@ -29,7 +29,7 @@ import { RenderPipeline } from './rendererPipeline'
 import { lodRanges } from './lod'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
-  venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
+  venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
 } from './destinations'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../lib/venues3d'
 import { VenueLifeLayer } from './venueLife'
@@ -670,12 +670,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // avatar, Luna and pet snapped along) just inside. The car stays parked
     // on the street exactly where it was; exiting restores the exact return
     // spot recorded on entry. One renderer/scene throughout.
+    const setStreetVisibility = (visible: boolean) => {
+      layout.cityRoot.visible = visible
+      npcLayer.group.visible = visible
+      trafficLayer.group.visible = visible
+    }
     const disposeActiveVenue = () => {
       if (!activeVenue) return
       activeVenue.life.dispose(scene)
       activeVenue.build.dispose()
       scene.remove(activeVenue.build.group)
       activeVenue = null
+      setStreetVisibility(true)
+      for (const portal of layout.districtPortals.values()) portal.visible = true
     }
     const backToStreet = (spot: { x: number; z: number; yaw: number }) => {
       const before = activeVenue ? captureTransitionState(activeVenue.site.destinationId) : null
@@ -715,24 +722,31 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       remoteObjectNonce.clear()
       disposeActiveVenue()
       if (sittingSeat) { standUp(); reportSeat() }
+      const size = blueprint.size
+      const placement = venuePlacement(site, size)
       const build = buildVenueScene(blueprint)
-      build.group.position.set(site.cellOrigin.x, 0, site.cellOrigin.z)
+      build.group.position.set(placement.x, placement.y, placement.z)
+      build.group.rotation.y = placement.yaw
       scene.add(build.group)
-      const ox = site.cellOrigin.x
-      const oz = site.cellOrigin.z
-      const collidersWorld = build.colliders.map(c => ({
-        ax: c.ax + ox, az: c.az + oz, bx: c.bx + ox, bz: c.bz + oz, r: c.r,
-      }))
+      const toWorld = (x: number, z: number) => localToWorld(site, size, { x, z })
+      const collidersWorld = build.colliders.map(c => {
+        const a = toWorld(c.ax, c.az)
+        const b = toWorld(c.bx, c.bz)
+        return { ax: a.x, az: a.z, bx: b.x, bz: b.z, r: c.r }
+      })
       const venueSeats: SeatSpot[] = build.interactives
         .filter(handle => handle.kind === 'bench' || handle.kind === 'furniture')
-        .map(handle => ({
-          id: handle.key,
-          label: handle.label,
-          x: ox + handle.object.position.x,
-          z: oz + handle.object.position.z,
-          yaw: yawFacing({ x: -handle.object.position.x, z: -handle.object.position.z }),
-          surfaceY: 0.5,
-        }))
+        .map(handle => {
+          const world = toWorld(handle.object.position.x, handle.object.position.z)
+          return {
+            id: handle.key,
+            label: handle.label,
+            x: world.x,
+            z: world.z,
+            yaw: placement.yaw + yawFacing({ x: -handle.object.position.x, z: -handle.object.position.z }),
+            surfaceY: 0.5,
+          }
+        })
       for (const handle of build.interactives) {
         const saved = interactiveState.get(handle.key)
         if (saved) handle.applyState(saved)
@@ -747,13 +761,16 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         returnSpot,
       }
       currentColliders = collidersWorld
-      currentBounds = venueWorldBounds(site, blueprint.size)
+      currentBounds = venueWorldBounds(site, size)
+      setStreetVisibility(false)
+      const activePortal = layout.districtPortals.get(site.destinationId)
+      if (activePortal) activePortal.visible = false
       if (opts.target) {
         player.position.set(opts.target.x, 0, opts.target.z)
         player.yaw = opts.target.yaw
         if (typeof opts.target.pitch === 'number' && Number.isFinite(opts.target.pitch)) player.pitch = opts.target.pitch
       } else {
-        const spawn = localToWorld(site, blueprint.spawn)
+        const spawn = localToWorld(site, size, blueprint.spawn)
         player.position.set(spawn.x, 0, spawn.z)
         player.yaw = venueEntryYaw(blueprint, opts.approachYaw ?? null)
         // Carry the player's look angle through the door instead of snapping
@@ -1004,9 +1021,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           && [resumePlace.returnSpot.x, resumePlace.returnSpot.z, resumePlace.returnSpot.yaw].every(Number.isFinite)
           ? resumePlace.returnSpot
           : site.returnSpot
+        const blueprint = getVenueBlueprint(site.destinationId)
+        const bounds = blueprint ? venueWorldBounds(site, blueprint.size) : null
+        // Older saves stored far-cell coordinates. If the spot is not inside
+        // this venue's real lot, fall back to the threshold spawn rather than
+        // stranding the player outside the room.
+        const inside = !!bounds
+          && resumePlace.x >= bounds.minX && resumePlace.x <= bounds.maxX
+          && resumePlace.z >= bounds.minZ && resumePlace.z <= bounds.maxZ
         enterDestination(site, {
           returnSpot: spot,
-          target: { x: resumePlace.x, z: resumePlace.z, yaw: resumePlace.yaw, pitch: resumePlace.pitch },
+          target: inside
+            ? { x: resumePlace.x, z: resumePlace.z, yaw: resumePlace.yaw, pitch: resumePlace.pitch }
+            : undefined,
         })
         prevFootX = player.position.x
         prevFootZ = player.position.z
@@ -1278,14 +1305,18 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         } else {
           streetSiteNear = null
           const blueprint = getVenueBlueprint(activeVenue.site.destinationId)
-          const local = worldToLocal(activeVenue.site, player.position)
+          const local = worldToLocal(activeVenue.site, blueprint.size, player.position)
           const atExitGap = !!blueprint && local.z > blueprint.size.depth / 2 - 0.7 && Math.abs(local.x) < 1.8
           if (atExitGap && !driving) portalTo(exitActiveVenue)
           let best: VenueNearInfo | null = null
           let bestD = 2.3
           for (const handle of activeVenue.build.interactives) {
-            const wx = activeVenue.site.cellOrigin.x + handle.object.position.x
-            const wz = activeVenue.site.cellOrigin.z + handle.object.position.z
+            const world = localToWorld(activeVenue.site, blueprint.size, {
+              x: handle.object.position.x,
+              z: handle.object.position.z,
+            })
+            const wx = world.x
+            const wz = world.z
             const d = Math.hypot(player.position.x - wx, player.position.z - wz)
             if (d < bestD) {
               bestD = d

@@ -251,11 +251,13 @@ function GameShell() {
     x: player.x, z: player.z, yaw: player.yaw,
     missionId: state?.active_mission?.id ?? null,
     vehicle,
+    laneSeconds: laneTime?.elapsed ?? null,
   })
   resumeSnapshotRef.current = {
     x: player.x, z: player.z, yaw: player.yaw,
     missionId: state?.active_mission?.id ?? null,
     vehicle,
+    laneSeconds: laneTime?.elapsed ?? null,
   }
   useEffect(() => {
     if (screen !== 'play') return
@@ -658,6 +660,7 @@ function GameShell() {
             southpaw={gameSettings.southpaw}
             teleportRequest={teleportRequest}
             resumeVehicle={initialResume?.vehicle ?? null}
+            resumeClockSeconds={initialResume?.laneSeconds ?? null}
             onVehicleChange={setVehicle}
             colourBlind={gameSettings.colourBlind}
             onDrivingChange={next => {

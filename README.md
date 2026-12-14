@@ -53,10 +53,11 @@ three forgiving mini-games) landed the same night.
 Pack 11 (full settings incl. resolution/FOV/sensitivity/remap/subtitles/text
 scale, versioned local resume save with vehicle/driving state, F9 debug overlay
 with measured budgets in report/ar-vr/PERFORMANCE.md, AmbientFx extraction)
-landed the same night. World continuity: the parked/mid-drive Lane car and
-driving state survive reloads (flushed on page-hide, cleared at sign-out),
-“Guide me” drops a pulsing in-world beacon at the destination, and
-distance-based LOD (`world/lod.ts`) culls far NPC rigs on weaker devices.
+landed the same night. World continuity: the parked/mid-drive Lane car,
+driving state and the Lane clock (world day, weather, season, night) survive
+reloads (flushed on page-hide, cleared at sign-out), “Guide me” drops a
+pulsing in-world beacon at the destination, and distance-based LOD
+(`world/lod.ts`) culls far NPC rigs on weaker devices.
 Press F9 in-game for the live renderer stats.
 Bonus backlog landed the same night: Lane Phone with trend widget/camera,
 fast-travel to unlocked places, intro + season title cards, weather events

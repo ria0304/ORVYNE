@@ -675,6 +675,39 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
     scene.add(box(0.45, 0.45, 0.16, mat(0x2b2e37, 0.7, 0.3), x, 0.22, z + 0.8))
   }
 
+  // R2 A2 merge pass: every direct-child static box whose material is in
+  // mergeMats is baked into one merged mesh per material (see mergeMats).
+  // InstancedMeshes (window grids) and grouped props (trees) are skipped.
+  {
+    const byMat = new Map<THREE.Material, THREE.Mesh[]>()
+    for (const child of [...scene.children]) {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh || mesh instanceof THREE.InstancedMesh) continue
+      const material = mesh.material as THREE.Material
+      if (!mergeMats.has(material)) continue
+      const list = byMat.get(material) ?? []
+      list.push(mesh)
+      byMat.set(material, list)
+    }
+    for (const [material, parts] of byMat) {
+      if (parts.length < 2) continue
+      const geos = parts.map(part => {
+        part.updateMatrix()
+        const geo = part.geometry.clone()
+        geo.applyMatrix4(part.matrix)
+        return geo
+      })
+      const mergedGeo = mergeGeometries(geos, false)
+      geos.forEach(geo => geo.dispose())
+      if (!mergedGeo) continue
+      const merged = new THREE.Mesh(mergedGeo, material)
+      merged.castShadow = parts.some(part => part.castShadow)
+      merged.receiveShadow = parts.some(part => part.receiveShadow)
+      for (const part of parts) scene.remove(part)
+      scene.add(merged)
+    }
+  }
+
   return {
     litWindowMaterial,
     leafMaterials: leafMats,

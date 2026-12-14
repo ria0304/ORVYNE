@@ -134,6 +134,8 @@ export interface DanceGrade {
   windows_ms: Record<string, number>
   rewards?: { coins: number; xp: number }
   luna_line?: string
+  /** R2 D2: true when tonight's reward was already paid by an earlier set. */
+  night_replay?: boolean
 }
 
 export interface CostumeBrief {
@@ -154,7 +156,7 @@ export interface CostumeBrief {
 export interface CostumeRating {
   total: number
   stars: number
-  breakdown: { brief_fit: number; completeness: number; harmony: number; originality: number; story_details: number }
+  breakdown: { brief_fit: number; completeness: number; harmony: number; originality: number; story_details: number; sustainability?: number }
   keyword_hits: string[]
   items: LookItem[]
 }
@@ -225,10 +227,42 @@ export const submitCostume = (briefId: string, items: LookItem[]) =>
     `/api/style/costume/briefs/${encodeURIComponent(briefId)}/submit`,
     { method: 'POST', body: JSON.stringify({ items }) },
   )
-export const photoMatch = (imageDataUrl: string, wardrobeItems: unknown[]) =>
-  api<PhotoMatchResult>('/api/style/photo-match', {
+export interface CapsuleScore {
+  success: boolean
+  total: number
+  breakdown: { versatility: number; climate: number; rewear: number; harmony: number }
+  outfits: number
+  outfit_examples: string[]
+  climates: { warm: boolean; cold: boolean; rain: boolean }
+  green_gain: number
+  green_awarded: number
+  green_score: number
+  xp_awarded: number
+  replayed: boolean
+  luna_line: string
+}
+
+export const scoreCapsule = (items: unknown[]) =>
+  api<CapsuleScore>('/api/style/capsule/score', {
     method: 'POST',
-    body: JSON.stringify({ image_data_url: imageDataUrl, wardrobe_items: wardrobeItems }),
+    body: JSON.stringify({ items }),
+  })
+
+/** On-device tags only (R2 D7): colours/bands extracted in the browser —
+ *  the photo itself is never uploaded. */
+export interface PhotoTagsPayload {
+  colours: { hex: string; share: number }[]
+  bands: { upper: string | null; middle: string | null; lower: string | null }
+  contrast: string
+  dark_share: number
+  pale_share: number
+  mean_luminance: number
+}
+
+export const photoMatchTags = (tags: PhotoTagsPayload, wardrobeItems: unknown[]) =>
+  api<PhotoMatchResult>('/api/style/photo-match/tags', {
+    method: 'POST',
+    body: JSON.stringify({ ...tags, wardrobe_items: wardrobeItems }),
   })
 
 /** Save any style-feature look (photo recreation, costume, …) to the lookbook. */

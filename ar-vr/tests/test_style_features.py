@@ -288,6 +288,26 @@ def test_dance_floor_session_scoring_and_replay(client):
     assert history["sessions"][0]["grade"] == "S"
 
 
+def test_dance_reward_is_once_per_night(client):
+    """R2 D2: a second scored set the same day grades but pays nothing."""
+    user = "style-dance-night-user"
+    def play_once():
+        started = client.post("/api/style/dance/session", headers=headers(user), json={"day_index": 7, "hour": 21})
+        chart = started.json()["chart"]
+        hits = [{"note_index": n["index"], "offset_ms": 0} for n in chart["notes"]]
+        return client.post(
+            f"/api/style/dance/session/{started.json()['session_id']}/score",
+            headers=headers(user), json={"hits": hits},
+        ).json()
+    first = play_once()
+    assert first["rewards"]["coins"] == 60
+    assert first["grade_result"].get("night_replay") is False
+    second = play_once()
+    assert second["grade_result"]["percent"] == 100  # still graded…
+    assert second["rewards"] == {"coins": 0, "xp": 0}  # …but the night already paid
+    assert second["grade_result"].get("night_replay") is True
+
+
 def test_dance_grading_is_forgiving():
     notes = [{"index": i} for i in range(10)]
     # Every hit 250ms late is still an "ok" — the floor never fails you outright.
@@ -320,11 +340,14 @@ def test_costume_challenge_submit_and_resubmit(client):
     assert body["rewards"]["coins"] > 0
     assert "Mara" in body["client_quote"]
 
+    assert body["rating"]["breakdown"]["sustainability"] == 0, "first submission: nothing re-worn yet"
+
     second = client.post("/api/style/costume/briefs/ghost-story/submit", headers=headers(user), json={"items": gothic})
     assert second.json()["first_reward_paid"] is False
     assert second.json()["rewards"]["coins"] == 0
     assert second.json()["attempts"] == 2
-    assert second.json()["rating"]["breakdown"]["originality"] == 5, "exact repeat scores low on originality"
+    assert second.json()["rating"]["breakdown"]["originality"] == 4, "exact repeat scores low on originality"
+    assert second.json()["rating"]["breakdown"]["sustainability"] == 15, "same pieces re-worn in full"
 
     mine = client.get("/api/style/costume/my", headers=headers(user)).json()
     assert mine["progress"][0]["brief_id"] == "ghost-story"
@@ -389,6 +412,39 @@ def test_photo_match_fallback_pool_and_validation(client):
     ).status_code == 422
     assert client.post(
         "/api/style/photo-match", headers=headers(user), json={}
+    ).status_code == 422
+
+
+def test_photo_match_tags_only_no_image(client):
+    """R2 D7: on-device tags (hex + shares + bands) match with no photo bytes."""
+    user = "style-photo-tags-user"
+    wardrobe = [
+        {"slot": "top", "category": "top", "item_id": "w-coral-top", "name": "Coral top", "color": "#FF7F6B"},
+        {"slot": "bottom", "category": "bottom", "item_id": "w-navy-trouser", "name": "Navy trousers", "color": "#1B2A4A"},
+        {"slot": "shoes", "category": "shoes", "item_id": "w-white-sneaker", "name": "White sneakers", "color": "#F4EFE7"},
+    ]
+    result = client.post(
+        "/api/style/photo-match/tags", headers=headers(user),
+        json={
+            "colours": [{"hex": "#FF7F6B", "share": 42.0}, {"hex": "#1B2A4A", "share": 31.0}],
+            "bands": {"upper": "#FF7F6B", "middle": "#C9A24A", "lower": "#1B2A4A"},
+            "contrast": "high", "dark_share": 31.0, "pale_share": 5.0, "mean_luminance": 110.0,
+            "wardrobe_items": wardrobe,
+        },
+    )
+    assert result.status_code == 200, result.text
+    body = result.json()
+    assert body["pool_source"] == "wardrobe"
+    assert body["suggested_look"]["items"], "a recreation was built from tags alone"
+    assert body["suggested_look"]["items"][0]["slot"] == "top"
+    assert "only colour tags were sent" in body["privacy"]
+    # Validation: bad hex and empty colours are honest 422s.
+    assert client.post(
+        "/api/style/photo-match/tags", headers=headers(user),
+        json={"colours": [{"hex": "banana", "share": 10}], "bands": {}},
+    ).status_code == 422
+    assert client.post(
+        "/api/style/photo-match/tags", headers=headers(user), json={"colours": [], "bands": {}},
     ).status_code == 422
 
 

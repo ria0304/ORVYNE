@@ -44,6 +44,36 @@ export function wheelPoints(items: LookItem[], radius = 1): WheelPoint[] {
   })
 }
 
+function rgbOf(color: string | undefined): [number, number, number] | null {
+  const hex = (color ?? '').trim().replace('#', '')
+  if (!/^[0-9a-f]{6}$/i.test(hex)) return null
+  return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)]
+}
+
+/** Distance (RGB Euclidean, 0–441) under which an item counts as "in palette". */
+export const PALETTE_MATCH_DISTANCE = 110
+
+/** True when `color` sits close to any hex in the season palette (R2 D1). */
+export function itemMatchesPalette(color: string | undefined, palette: readonly string[]): boolean {
+  const rgb = rgbOf(color)
+  if (!rgb || palette.length === 0) return false
+  for (const entry of palette) {
+    const target = rgbOf(entry)
+    if (!target) continue
+    const d = Math.hypot(rgb[0] - target[0], rgb[1] - target[1], rgb[2] - target[2])
+    if (d <= PALETTE_MATCH_DISTANCE) return true
+  }
+  return false
+}
+
+/** % of look items whose colour sits in the saved season palette (0–100). */
+export function paletteMatchPercent(items: LookItem[], palette: readonly string[]): number {
+  const coloured = items.filter(item => rgbOf(item.color))
+  if (coloured.length === 0 || palette.length === 0) return 0
+  const hits = coloured.filter(item => itemMatchesPalette(item.color, palette)).length
+  return Math.round((hits / coloured.length) * 100)
+}
+
 /** Colour-family cohesion %, mirroring game_scoring's harmony families. */
 export function harmonyPercent(items: LookItem[]): number {
   const families = new Set(items.map(i => (i.color || '').trim().toLowerCase()))

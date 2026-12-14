@@ -314,3 +314,10 @@ export async function claimGardenSecret(dayIndex: number): Promise<{ xp_awarded:
     body: JSON.stringify({ day_index: dayIndex }),
   })
 }
+
+export async function claimRooftopSecret(dayIndex: number): Promise<{ xp_awarded: number; unlock: string; replayed: boolean }> {
+  return api('/api/game/events/secrets/rooftop/claim', {
+    method: 'POST',
+    body: JSON.stringify({ day_index: dayIndex }),
+  })
+}

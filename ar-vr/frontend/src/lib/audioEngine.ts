@@ -107,6 +107,24 @@ const CHORDS: Record<MusicMood, number[][]> = {
 
 const CHORD_SECONDS: Record<MusicMood, number> = { calm: 6, dreamy: 8, upbeat: 3.5, event: 2.5 }
 
+/** Ambient-audio profile inside a streamed venue (R2 B2): mood music plus
+ *  how chatty the room sounds. Pure so the mapping is unit-testable. */
+export interface VenueAmbience {
+  mood: MusicMood
+  /** Per-chord-tick probability of a café-chatter blip (0 = hushed). */
+  chatterRate: number
+}
+
+export function venueAmbienceFor(category: string): VenueAmbience {
+  switch (category) {
+    case 'cultural': return { mood: 'dreamy', chatterRate: 0.03 }
+    case 'recreational': return { mood: 'upbeat', chatterRate: 0.28 }
+    case 'residential': return { mood: 'calm', chatterRate: 0.05 }
+    case 'commercial':
+    default: return { mood: 'calm', chatterRate: 0.18 }
+  }
+}
+
 export function chordFor(mood: MusicMood, index: number): number[] {
   const chords = CHORDS[mood]
   const wrapped = ((Math.floor(index) % chords.length) + chords.length) % chords.length
@@ -124,6 +142,7 @@ class AudioEngine {
   private nextChordAt = 0
   private chordIndex = 0
   private mood: MusicMood = 'calm'
+  private chatterRate = 0.12
   private lastFootstepAt = 0
   private unlocked = false
 
@@ -223,7 +242,7 @@ class AudioEngine {
       this.chordIndex++
     }
     // Café chatter blips ride the ambience bus while music plays.
-    if (Math.random() < 0.12) this.chatterBlip()
+    if (Math.random() < this.chatterRate) this.chatterBlip()
   }
 
   private playChord(at: number): void {
@@ -306,6 +325,15 @@ class AudioEngine {
 
   getMood(): MusicMood {
     return this.mood
+  }
+
+  /** Room chatter density (R2 B2 venue ambience; 0.12 = street default). */
+  setChatterRate(rate: number): void {
+    this.chatterRate = Math.min(0.6, Math.max(0, rate))
+  }
+
+  getChatterRate(): number {
+    return this.chatterRate
   }
 
   /** Footstep tap filtered by surface. Throttled to one per 70 ms. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   audioEngine, chordFor, loadAudioSettings, moodForContext,
-  sanitiseAudioSettings, saveAudioSettings,
+  sanitiseAudioSettings, saveAudioSettings, venueAmbienceFor,
 } from './audioEngine'
 
 describe('audio settings (Pack 4)', () => {
@@ -40,6 +40,25 @@ describe('mood + chords', () => {
     expect(chordFor('calm', 1)).not.toEqual(chordFor('calm', 0))
     expect(chordFor('dreamy', 0)).not.toEqual(chordFor('calm', 0))
     expect(chordFor('event', -1)).toEqual(chordFor('event', 3))
+  })
+})
+
+describe('venue ambience (R2 B2)', () => {
+  it('maps each destination category to a distinct room profile', () => {
+    expect(venueAmbienceFor('cultural')).toEqual({ mood: 'dreamy', chatterRate: 0.03 })
+    expect(venueAmbienceFor('recreational')).toEqual({ mood: 'upbeat', chatterRate: 0.28 })
+    expect(venueAmbienceFor('residential')).toEqual({ mood: 'calm', chatterRate: 0.05 })
+    expect(venueAmbienceFor('commercial')).toEqual({ mood: 'calm', chatterRate: 0.18 })
+    expect(venueAmbienceFor('unknown')).toEqual({ mood: 'calm', chatterRate: 0.18 })
+  })
+
+  it('clamps the chatter rate into a sane band', () => {
+    audioEngine.setChatterRate(9)
+    expect(audioEngine.getChatterRate()).toBe(0.6)
+    audioEngine.setChatterRate(-1)
+    expect(audioEngine.getChatterRate()).toBe(0)
+    audioEngine.setChatterRate(0.12)
+    expect(audioEngine.getChatterRate()).toBe(0.12)
   })
 })
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { harmonyPercent, hueOf, wheelPoints } from './smartMirrorMath'
+import { harmonyPercent, hueOf, itemMatchesPalette, paletteMatchPercent, wheelPoints } from './smartMirrorMath'
 import type { LookItem } from '../state/types'
 
 const item = (color: string, name = 'piece'): LookItem =>
@@ -25,5 +25,18 @@ describe('smart mirror math (F5.2)', () => {
     expect(harmonyPercent([item('#111111'), item('#222222')])).toBe(92)
     expect(harmonyPercent([item('#111111'), item('#222222'), item('#333333')])).toBe(74)
     expect(harmonyPercent([])).toBe(92)
+  })
+
+  it('palette match counts near-palette colours only (R2 D1 season tint)', () => {
+    // Autumn palette entry #A9522F (rust): exact + near matches count, icy blue does not.
+    expect(itemMatchesPalette('#A9522F', ['#A9522F'])).toBe(true)
+    expect(itemMatchesPalette('#B45A36', ['#A9522F'])).toBe(true)
+    expect(itemMatchesPalette('#A7C4E2', ['#A9522F'])).toBe(false)
+    expect(itemMatchesPalette('#A9522F', [])).toBe(false)
+    expect(itemMatchesPalette(undefined, ['#A9522F'])).toBe(false)
+    const autumn = ['#A9522F', '#C9A24A', '#6B7048']
+    expect(paletteMatchPercent([item('#A9522F'), item('#C9A24A'), item('#A7C4E2')], autumn)).toBe(67)
+    expect(paletteMatchPercent([], autumn)).toBe(0)
+    expect(paletteMatchPercent([item('#A9522F')], [])).toBe(0)
   })
 })

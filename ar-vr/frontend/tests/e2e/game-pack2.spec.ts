@@ -19,7 +19,7 @@ async function register(page: Page, tag: string): Promise<string[]> {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
   const email = `pack2-${tag}-${Date.now()}@example.test`
-  await page.goto('/')
+  await page.goto('/?debug=1')
   await page.getByRole('button', { name: 'Create an account' }).click()
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Pack2 Tester')

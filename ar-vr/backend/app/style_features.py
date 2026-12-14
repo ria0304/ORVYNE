@@ -1301,11 +1301,21 @@ def score_dance(session_id: str, body: DanceScoreBody, auth_user_id: str = Depen
         chart = row.chart or {}
         result = grade_dance_hits(chart.get("notes") or [], body.hits)
         percent = int(result["percent"])
-        coins = 15 + round(percent / 100 * 45)
-        xp = _award_xp(db, auth_user_id, "companion", 5 + round(percent / 20), "dance_floor_scored",
-                       f"dance:{auth_user_id}:{session_id}", {"grade": result["grade"], "percent": percent})
-        _grant_coins_once(db, auth_user_id, coins, f"dance:{auth_user_id}:{session_id}",
-                          f"Dance Floor · {result['grade']}")
+        # R2 D2: the reward is once per night — later sets the same day are
+        # graded (and fun) but pay nothing, so the floor cannot be farmed.
+        paid_tonight = db.query(database.DanceSessions).filter_by(
+            user_id=auth_user_id, day_index=int(row.day_index), status="scored").first() is not None
+        night_key = f"dance:{auth_user_id}:d{int(row.day_index)}"
+        if paid_tonight:
+            coins = 0
+            xp = 0
+        else:
+            coins = 15 + round(percent / 100 * 45)
+            xp = _award_xp(db, auth_user_id, "companion", 5 + round(percent / 20), "dance_floor_scored",
+                           night_key, {"grade": result["grade"], "percent": percent})
+            coins = _grant_coins_once(db, auth_user_id, coins, night_key,
+                                      f"Dance Floor · {result['grade']}")
+        result["night_replay"] = paid_tonight
         result["rewards"] = {"coins": coins, "xp": xp}
         result["luna_line"] = (
             f"Grade {result['grade']} — {result['counts']['perfect']} perfect, max combo {result['max_combo']}. "
@@ -1397,7 +1407,7 @@ def _brief_by_id(brief_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _score_costume(brief: Dict[str, Any], items: List[Dict[str, Any]],
-                   previous_signatures: List[str]) -> Dict[str, Any]:
+                   previous_signatures: List[str], previously_worn_ids=frozenset()) -> Dict[str, Any]:
     rows = [i for i in items if isinstance(i, dict)]
     colours = [i.get("color") for i in rows if colour_key(i.get("color"))]
     tags = set(brief["tags"])
@@ -1405,7 +1415,7 @@ def _score_costume(brief: Dict[str, Any], items: List[Dict[str, Any]],
         matched_ratio = sum(1 for c in colours if classify_colour(c) & tags) / len(colours)
     else:
         matched_ratio = 0.0
-    brief_fit = round(matched_ratio * 40)
+    brief_fit = round(matched_ratio * 35)  # R2 D3 rebalance: sustainability axis added below
 
     slots = {slot for slot in (_slot_of(i) for i in rows) if slot}
     cats = {str(i.get("category") or "").lower() for i in rows}
@@ -1419,32 +1429,37 @@ def _score_costume(brief: Dict[str, Any], items: List[Dict[str, Any]],
             completeness_parts += 1 if _has("dress") or (_has("top") and _has("bottom")) else 0
         elif _has(req):
             completeness_parts += 1
-    completeness = round(25 * completeness_parts / total_parts) if total_parts else 0
+    completeness = round(20 * completeness_parts / total_parts) if total_parts else 0
 
     families = {colour_key(c) for c in colours}
-    harmony = 20 if len(families) <= 2 else 16 if len(families) == 3 else 12 if len(families) == 4 else 8
+    harmony = 15 if len(families) <= 2 else 12 if len(families) == 3 else 9 if len(families) == 4 else 6
 
     signature = look_signature(rows)
-    originality = 15
+    originality = 10
     if signature in previous_signatures:
-        originality = 5
+        originality = 4
     elif previous_signatures:
         # Near-duplicate of an earlier attempt at this same brief.
         mine = {item_key(i) for i in rows}
         # Recompute jaccard against stored signatures is not possible without
         # items; signature equality above is the honest repeat check here.
-        originality = 12 if len(mine) >= 3 else 10
+        originality = 8 if len(mine) >= 3 else 6
 
     haystack = " ".join(
         f"{i.get('name') or ''} {i.get('category') or ''} {i.get('color') or ''}".lower() for i in rows
     )
     keyword_hits = [kw for kw in brief["keywords"] if kw in haystack]
     story_bonus = min(5, len(keyword_hits))
-    total = int(min(100, brief_fit + completeness + harmony + originality + story_bonus))
+    # Sustainability (R2 D3): share of pieces already worn in earlier
+    # submissions (re-wear/upcycle over buy-new). Body type is never scored.
+    worn_keys = {item_key(i) for i in rows}
+    sustainability = round(len(worn_keys & set(previously_worn_ids)) / len(worn_keys) * 15) if worn_keys else 0
+    total = int(min(100, brief_fit + completeness + harmony + originality + story_bonus + sustainability))
     return {
         "total": total, "stars": _stars_for(total),
         "breakdown": {"brief_fit": brief_fit, "completeness": completeness,
-                      "harmony": harmony, "originality": originality, "story_details": story_bonus},
+                      "harmony": harmony, "originality": originality, "story_details": story_bonus,
+                      "sustainability": sustainability},
         "theme": brief["title"], "theme_tags": brief["tags"],
         "keyword_hits": keyword_hits, "signature": signature,
         "judge": "local-deterministic", "source": "local-deterministic", "body_neutral": True,
@@ -1496,7 +1511,12 @@ def submit_costume(brief_id: str, body: CostumeSubmitBody, auth_user_id: str = D
             row = database.CostumeChallengeProgress(user_id=auth_user_id, brief_id=brief_id)
             db.add(row)
             db.flush()
-        rating = _score_costume(brief, body.items, list(row.signatures or []))
+        worn_before = set()
+        for prior in db.query(database.CostumeChallengeProgress).filter_by(user_id=auth_user_id).all():
+            for prev_item in ((prior.last_score or {}).get("items") or []):
+                if isinstance(prev_item, dict):
+                    worn_before.add(item_key(prev_item))
+        rating = _score_costume(brief, body.items, list(row.signatures or []), worn_before)
         stars = int(rating["stars"])
         first_reward = not bool(row.rewarded)
         coins = xp = 0
@@ -1634,9 +1654,62 @@ def photo_match(body: PhotoMatchBody, auth_user_id: str = Depends(get_current_us
     except Exception as exc:
         raise HTTPException(status_code=422, detail=f"Photo could not be read: {str(exc)[:120]}") from exc
 
+    return _match_from_extracted(
+        colours, bands, contrast, dark_share, pale_share, mean_lum, width, height,
+        body.wardrobe_items,
+        "Processed locally in memory on the gateway and never stored — the photo is not saved.",
+    )
+
+
+class PhotoTagsBody(BaseModel):
+    """On-device extraction tags (R2 D7): colour data only, never the photo."""
+    model_config = ConfigDict(extra="ignore")
+    colours: List[Dict[str, Any]] = Field(default_factory=list, max_length=12)
+    bands: Dict[str, Any] = Field(default_factory=dict)
+    contrast: str = Field(default="soft", max_length=16)
+    dark_share: float = 0.0
+    pale_share: float = 0.0
+    mean_luminance: float = 128.0
+    wardrobe_items: List[Dict[str, Any]] = Field(default_factory=list, max_length=60)
+
+
+@router.post("/photo-match/tags", summary="Match on-device photo colour tags (no image uploaded)")
+def photo_match_tags(body: PhotoTagsBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """R2 D7 local-only path: the browser extracts palette/bands on-device
+    and sends only hex tags + shares. No photo bytes reach the server."""
+    colours = []
+    for entry in body.colours:
+        hex_value = str(entry.get("hex") or "")
+        if _rgb_of(hex_value) is None:
+            raise HTTPException(status_code=422, detail=f"Invalid colour hex: {hex_value[:24]}")
+        try:
+            share = float(entry.get("share", 0))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="Colour share must be a number")
+        colours.append({
+            "hex": hex_value, "families": sorted(classify_colour(hex_value)),
+            "share": round(max(0.0, min(100.0, share)), 1),
+        })
+    if not colours:
+        raise HTTPException(status_code=422, detail="Send at least one extracted colour")
+    bands: Dict[str, Optional[str]] = {}
+    for name in ("upper", "middle", "lower"):
+        raw = body.bands.get(name) if isinstance(body.bands, dict) else None
+        bands[name] = raw if raw and _rgb_of(str(raw)) else None
+    contrast = body.contrast if body.contrast in ("high", "soft") else "soft"
+    return _match_from_extracted(
+        colours, bands, contrast,
+        max(0.0, min(100.0, float(body.dark_share))), max(0.0, min(100.0, float(body.pale_share))),
+        float(body.mean_luminance), 0, 0, body.wardrobe_items,
+        "Extracted on your device — only colour tags were sent for matching. No photo left your browser and nothing was stored.",
+    )
+
+
+def _match_from_extracted(colours, bands, contrast, dark_share, pale_share, mean_lum, width, height, supplied_items, privacy_text):
+    """Shared matching core for /photo-match (image) and /photo-match/tags (on-device tags)."""
     # Candidate pool: the caller's wardrobe when supplied, else the starter
     # capsule the game guarantees every player owns.
-    supplied = [i for i in (body.wardrobe_items or []) if isinstance(i, dict)]
+    supplied = [i for i in (supplied_items or []) if isinstance(i, dict)]
     pool_source = "wardrobe" if supplied else "starter-capsule"
     pool_raw = supplied if supplied else STARTER_PIECES
     pool: List[Dict[str, Any]] = []
@@ -1699,7 +1772,7 @@ def photo_match(body: PhotoMatchBody, auth_user_id: str = Depends(get_current_us
         and _distance(_rgb_of(bands["upper"] or "#000000"), _rgb_of(bands["lower"] or "#ffffff")) > 160 else "tonal"
     return {
         "success": True,
-        "privacy": "Processed locally in memory on the gateway and never stored — the photo is not saved.",
+        "privacy": privacy_text,
         "image": {"width": width, "height": height},
         "extracted": {
             "colours": colours, "bands": bands,

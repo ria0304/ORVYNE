@@ -54,8 +54,10 @@ export interface VenuePlacement {
   yaw: number
 }
 
-/** Walkable/drivable rectangle of the city district (streets + pavements). */
-export const CITY_BOUNDS = { minX: -35, maxX: 35, minZ: -64, maxZ: 17 }
+/** Walkable/drivable rectangle of the city district (streets + pavements).
+ *  maxZ 21.5 includes the starter house backyard + roof dressing (R2 B1:
+ *  the roof back strip and chest sit at z≈19–21). */
+export const CITY_BOUNDS = { minX: -35, maxX: 35, minZ: -64, maxZ: 21.5 }
 
 /** Facade door gap width (metres) and lobby depth behind the front line. */
 export const DOOR_GAP = 2.4

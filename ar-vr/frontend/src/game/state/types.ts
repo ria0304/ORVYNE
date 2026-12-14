@@ -127,7 +127,7 @@ export type DrawerId =
 /** Style Daybook tabs (Passport, Colour Season, … Photo Match). */
 export type StyleTab =
   | 'passport' | 'season' | 'forecast' | 'thrift'
-  | 'magazine' | 'dance' | 'costume' | 'photo'
+  | 'magazine' | 'dance' | 'costume' | 'photo' | 'capsule'
 
 export interface HomeFurnitureItem {
   id: string

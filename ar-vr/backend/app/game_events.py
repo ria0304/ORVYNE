@@ -543,3 +543,24 @@ def claim_garden_secret(body: Pack10Body, auth_user_id: str = Depends(get_curren
                 "replayed": xp_awarded == 0 and existing is not None}
     finally:
         db.close()
+
+
+@router.post("/secrets/rooftop/claim", summary="Claim the secret rooftop chest (once ever)")
+def claim_rooftop_secret(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    """R2 B1: the crate-and-ledge climb to Theo's lookout on the house roof.
+    Separate reward key from the garden secret; replays pay nothing extra."""
+    db = database.get_db_session()
+    try:
+        xp_awarded = _grant_xp(db, auth_user_id, 40, "game:secret-rooftop:xp", {"secret": "rooftop"})
+        unlock_key = "cosmetic:rooftop-shawl"
+        existing = db.query(database.GameUnlock).filter_by(user_id=auth_user_id, unlock_key=unlock_key).first()
+        if existing is None:
+            db.add(database.GameUnlock(
+                user_id=auth_user_id, unlock_key=unlock_key, unlock_kind="cosmetic",
+                label="Rooftop shawl", source="secret:rooftop",
+            ))
+        db.commit()
+        return {"success": True, "xp_awarded": xp_awarded, "unlock": unlock_key,
+                "replayed": xp_awarded == 0 and existing is not None}
+    finally:
+        db.close()

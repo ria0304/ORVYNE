@@ -250,6 +250,9 @@ function buildFacade(
   sign.name = 'facade-sign'
   sign.userData.texturedMat = sign.material
   sign.userData.plainMat = SIGN_PLAIN_MAT
+  // Start plain (R2 A2): the textured canvas uploads only once the LOD loop
+  // swaps it in near the player, not on frame 1 for every visible facade.
+  sign.material = SIGN_PLAIN_MAT
   group.add(sign)
   // Dark portal panel at the threshold. It is hidden the moment the room is
   // active, so the player walks straight through into the venue.

@@ -1134,3 +1134,49 @@ and all other Pack 8 features are unaffected. See DECISIONS D-OV-7.
   651/9, pack11 + pack2 + pack4 + bonus specs, pack3/5/6/7/8/9/10 + lane
   and limits specs re-passed. Snapshots: `baseline-start-1012.tgz`,
   `polish3-1025.tgz`, `polish3b-1053.tgz` (last green).
+
+---
+
+## Round 2 addendum — 2026-12-14 13:14→16:05 (autonomous, STOP_AT was 07:00 next day; wrapped voluntarily with tree green)
+
+Full detail: `MORNING_REPORT_R2.md`, `OVERNIGHT_LOG.md` (R2 lines),
+`DECISIONS.md` (D-R2-1..7), `PERFORMANCE.md` (R2 section),
+`PAYMENTS_AUDIT.md`, `ACCESSIBILITY.md`.
+
+- **A1** Writer active in bursts (13:01–13:25 edits, parallel sessions +
+  ollama load to ~5); pre-existing dev/gateway processes left running;
+  e2e moved to production preview (`playwright.preview.config.ts`).
+- **A2 perf recovered**: lane route point (0,-20) Medium 2,881→530–606 calls,
+  geo 889→~360, tex 50→26, ~60 fps idle. Techniques in PERFORMANCE.md.
+  True indoor spawn still ~1,003 calls (interior dressing).
+- **A4 flake hunt**: preview sequential runs 18/23 → fixes → 23/23 ×2.
+  Bugs found+fixed: dev-only seek hook (now ?debug=1 gated), BuildPanel
+  room-click stopPropagation killing furniture placement.
+- **A5 payments**: Razorpay flow was already REMOVED 2026-12-13 in af12b49;
+  audit in PAYMENTS_AUDIT.md (doc drift + orphan table remain for owner).
+- **B1 platforms + secret rooftop**: crates/ledges east of house to roof
+  (4.86), chest → cosmetic:rooftop-shawl (once, backend-tested), garden kept.
+- **B2 interiors**: all 24 streamed already; added venue ambience profiles
+  + honest unavailable notice (onNotice).
+- **B3 co-op studio**: drawer section over presence (roster/emote/chat),
+  shared-look wear + undo; two-client preview test green (roster, emote
+  sync, wear/undo). Offline banner code-present, not browser-observed.
+- **B4**: minimap now full-city (roads + 24 dots); rest audited present.
+- **C**: assets_incoming README + `npm run assets:check` (licence gate —
+  strict names, rig/triangle validation, ASSETS auto-rows, manifest) +
+  loader/selector with procedural fallback (real files: NOT TESTED, none supplied).
+- **D1** quiz pre-existing + Smart Mirror season tint. **D2** dance:
+  once-per-night pay + calm-cues + crowd line. **D3** costume: sustainability
+  axis added. **D4** magazine: auto-compose on season turn. **D5** capsule:
+  new module+panel (82/100 E2E). **D6** finale: plaza crowd + bunting window.
+  **D7** photo match now local-only (tags endpoint; only a 281-byte request). **D8**
+  weather NPCs: umbrellas/coats/shelter/comments (rain-night screenshot).
+- **E**: intro cards teach controls + Skip; ACCESSIBILITY.md audit
+  (photosensitivity table; gaps: SFX captions, full remap).
+- **F polish 1**: scores in OVERNIGHT_LOG; door-glow softened, garden
+  fireflies delight, museum content verified present (framing).
+- **Deferred**: A3 splits (D-R2-6), full key remap, SFX caption track.
+- Suites at wrap: unit 926/123 files, backend 696+9 skipped, preview
+  game specs 23/23 ×2 runs. Snapshots in ../orvyne_snapshots (env wipes
+  it periodically — recreate if missing); last green `final-green`.
+  No git/GitHub actions by this run (read-only git log/show for audit only).

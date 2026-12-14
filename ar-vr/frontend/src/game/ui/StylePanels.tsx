@@ -4,13 +4,16 @@ import { danceJudgement, scoreDanceHits } from '../../lib/styleFeatures'
 import { loadWardrobe } from '../net/fashionApi'
 import {
   buyThrift, downloadStylePng, downloadStyleSvg, generateMagazine, getColourQuiz, getColourSeason, getCostumeBriefs,
-  getForecast, getMagazine, getPassport, getThriftMarket, itemsToLook, photoMatch, rateForecast, saveStyleLook,
+  getForecast, getMagazine, getPassport, getThriftMarket, itemsToLook, photoMatchTags, rateForecast, saveStyleLook,
   scoreDance, startDance, submitColourQuiz, submitCostume, upcycleThrift,
   type CostumeBrief, type CostumeRating, type DanceChart, type DanceGrade, type Forecast,
   type MagazineCoverData, type Passport, type PhotoMatchResult, type QuizQuestion,
   type SeasonResult, type ThriftMarket,
 } from '../net/styleApi'
 import { STARTER_LOOKS } from '../state/mission'
+import { extractPhotoTags } from './photoMatchMath'
+import { harmonyPercent } from './smartMirrorMath'
+import { CapsulePanel } from './CapsulePanel'
 import type { Look, LookItem, StyleTab } from '../state/types'
 
 const TABS: { id: StyleTab; label: string; icon: string }[] = [
@@ -22,6 +25,7 @@ const TABS: { id: StyleTab; label: string; icon: string }[] = [
   { id: 'dance', label: 'Dance Floor', icon: '♪' },
   { id: 'costume', label: 'Costume', icon: '✦' },
   { id: 'photo', label: 'Photo Match', icon: '◎' },
+  { id: 'capsule', label: 'Capsule', icon: '▦' },
 ]
 
 interface HubProps {
@@ -503,8 +507,8 @@ const DANCE_LANE_KEYS = ['a', 's', 'd', 'f']
 const DANCE_LANE_ARROWS = ['ArrowLeft', 'ArrowDown', 'ArrowUp', 'ArrowRight']
 const DANCE_APPROACH_MS = 1600
 
-function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
-  dayIndex: number; hour: number; isNight: boolean; soundOn: boolean; onSay: (line: string) => void
+function DancePanel({ dayIndex, hour, isNight, soundOn, onSay, look }: {
+  dayIndex: number; hour: number; isNight: boolean; soundOn: boolean; onSay: (line: string) => void; look?: Look | null
 }) {
   const [chart, setChart] = useState<DanceChart | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
@@ -517,6 +521,16 @@ function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
   const hitsRef = useRef(new Map<number, number>())
   const finishedRef = useRef(false)
   const rafRef = useRef(0)
+  // R2 D2 accessibility: calm cues = slower approach, no audio-beat reliance.
+  // Notes never flash (static judgement colours, chart density ≤ ~2/s).
+  const [calmCues, setCalmCues] = useState(() => {
+    try { return localStorage.getItem('ory-dance-calm') === '1' } catch { return false }
+  })
+  const approachMs = calmCues ? 2600 : DANCE_APPROACH_MS
+  const toggleCalm = (next: boolean) => {
+    setCalmCues(next)
+    try { localStorage.setItem('ory-dance-calm', next ? '1' : '0') } catch { /* private mode */ }
+  }
 
   const finish = useCallback(async (sid: string, hits: { note_index: number; offset_ms: number }[]) => {
     if (finishedRef.current) return
@@ -543,7 +557,7 @@ function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
       rafRef.current = requestAnimationFrame(tick)
     }
     rafRef.current = requestAnimationFrame(tick)
-    const beatId = globalThis.setInterval(() => playChime('interact', !soundOn, 0.12), Math.round(60000 / chart.bpm))
+    const beatId = globalThis.setInterval(() => playChime('interact', !soundOn || calmCues, 0.12), Math.round(60000 / chart.bpm))
     return () => {
       cancelAnimationFrame(rafRef.current)
       globalThis.clearInterval(beatId)
@@ -607,6 +621,10 @@ function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
         {isNight ? 'Club night is on. ' : 'The Lane floor is warmed up for you. '}
         Tap <b>A S D F</b> (or ← ↓ ↑ →) as notes cross the line — windows are generous, groove first.
       </p>
+      <label className="ory-note" style={{ display: 'block', marginBottom: 8 }}>
+        <input type="checkbox" checked={calmCues} onChange={event => toggleCalm(event.target.checked)} aria-label="Calm cues slower notes" />{' '}
+        Calm cues — slower notes, visuals only, no flashing
+      </label>
       {error && <p className="ory-error" role="alert">{error}</p>}
       {phase === 'playing' && chart && (
         <>
@@ -615,10 +633,10 @@ function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
               <div key={lane} className="ory-dance-lane">
                 {chart.notes.filter(n => n.lane === lane).map(note => {
                   const remaining = note.time_ms - elapsed
-                  if (remaining > DANCE_APPROACH_MS || remaining < -350) return null
+                  if (remaining > approachMs || remaining < -350) return null
                   const hit = hitsRef.current.has(note.index)
                   const judgement = hit ? danceJudgement(hitsRef.current.get(note.index) ?? 999) : null
-                  const progressed = 100 - (remaining / DANCE_APPROACH_MS) * 100
+                  const progressed = 100 - (remaining / approachMs) * 100
                   return (
                     <span
                       key={note.index}
@@ -653,6 +671,13 @@ function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
             <span>⛁ +{grade.rewards?.coins ?? 0} ORV</span>
             <span>✧ +{grade.rewards?.xp ?? 0} XP</span>
           </div>
+          {grade.night_replay && <p className="ory-note">Tonight&apos;s reward is already banked — this set was for the groove.</p>}
+          {look && (
+            <p className="ory-note">
+              The floor notices the look: {harmonyPercent(look.items)}% harmony
+              {harmonyPercent(look.items) >= 74 ? ' — heads turn when you cross the light.' : ' — a braver palette would turn more heads.'}
+            </p>
+          )}
           <p className="ory-note">{grade.luna_line}</p>
         </div>
       )}
@@ -759,11 +784,12 @@ function CostumePanel({ look, onSay, onFashionChanged }: {
               <strong>{result.rating.total} / 100</strong>
               <div className="ory-stars">{'★'.repeat(result.rating.stars)}{'☆'.repeat(Math.max(0, 3 - result.rating.stars))}</div>
               <BreakdownBars rows={[
-                { label: 'Brief fit', score: result.rating.breakdown.brief_fit, max: 40 },
-                { label: 'Completeness', score: result.rating.breakdown.completeness, max: 25 },
-                { label: 'Harmony', score: result.rating.breakdown.harmony, max: 20 },
-                { label: 'Originality', score: result.rating.breakdown.originality, max: 15 },
+                { label: 'Brief fit', score: result.rating.breakdown.brief_fit, max: 35 },
+                { label: 'Completeness', score: result.rating.breakdown.completeness, max: 20 },
+                { label: 'Harmony', score: result.rating.breakdown.harmony, max: 15 },
+                { label: 'Originality', score: result.rating.breakdown.originality, max: 10 },
                 { label: 'Story details', score: result.rating.breakdown.story_details, max: 5 },
+                { label: 'Sustainability (re-worn pieces)', score: result.rating.breakdown.sustainability ?? 0, max: 15 },
               ]} />
               <p>{result.quote}</p>
               {result.rating.keyword_hits.length > 0 && (
@@ -791,38 +817,6 @@ function CostumePanel({ look, onSay, onFashionChanged }: {
 
 // ------------------------------------------------------------------- photo
 
-async function fileToDataUrl(file: File): Promise<string> {
-  const bitmap = await createImageBitmap(file).catch(() => null)
-  const canvas = document.createElement('canvas')
-  const maxSide = 512
-  if (bitmap) {
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas unavailable.')
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  } else {
-    const url = URL.createObjectURL(file)
-    try {
-      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new Image()
-        img.onload = () => resolve(img)
-        img.onerror = () => reject(new Error('That photo could not be read.'))
-        img.src = url
-      })
-      const scale = Math.min(1, maxSide / Math.max(image.naturalWidth, image.naturalHeight))
-      canvas.width = Math.max(1, Math.round(image.naturalWidth * scale))
-      canvas.height = Math.max(1, Math.round(image.naturalHeight * scale))
-      const ctx = canvas.getContext('2d')
-      if (!ctx) throw new Error('Canvas unavailable.')
-      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
-    } finally {
-      URL.revokeObjectURL(url)
-    }
-  }
-  return canvas.toDataURL('image/jpeg', 0.85)
-}
 
 function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
   onSay: (line: string) => void; onWearLook: (look: Look) => void; onFashionChanged?: () => void
@@ -850,12 +844,37 @@ function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
     if (!file) return
     setBusy(true); setError(''); setResult(null); setSaved(false)
     try {
-      const dataUrl = await fileToDataUrl(file)
+      // R2 D7 local-only: decode + quantise on-device; only colour tags are
+      // sent for matching. The photo bytes never leave the browser.
+      const bitmap = await createImageBitmap(file).catch(() => null)
+      const canvas = document.createElement('canvas')
+      canvas.width = 96
+      canvas.height = 96
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Canvas unavailable.')
+      if (bitmap) {
+        ctx.drawImage(bitmap, 0, 0, 96, 96)
+        bitmap.close()
+      } else {
+        const url = URL.createObjectURL(file)
+        try {
+          const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+            const img = new Image()
+            img.onload = () => resolve(img)
+            img.onerror = () => reject(new Error('That photo could not be read.'))
+            img.src = url
+          })
+          ctx.drawImage(image, 0, 0, 96, 96)
+        } finally {
+          URL.revokeObjectURL(url)
+        }
+      }
+      const tags = extractPhotoTags(ctx.getImageData(0, 0, 96, 96))
       let wardrobe: unknown[] = []
       try {
         wardrobe = await loadWardrobe()
       } catch { wardrobe = [] }
-      const next = await photoMatch(dataUrl, wardrobe)
+      const next = await photoMatchTags(tags, wardrobe)
       setResult(next)
       onSay(next.luna_line)
     } catch (err) {
@@ -863,10 +882,15 @@ function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
     } finally { setBusy(false) }
   }
 
+  const clearPhoto = () => {
+    setResult(null); setSaved(false); setError('')
+    if (inputRef.current) inputRef.current.value = ''
+  }
+
   return (
     <div className="ory-style-panel">
-      <p className="ory-lead">Bring a real outfit photo. Luna reads its colours and bands locally — the photo is never stored — and recreates the look from your wardrobe.</p>
-      <p className="ory-note">Processed in memory on the gateway and discarded. Nothing is uploaded to a third party.</p>
+      <p className="ory-lead">Bring a real outfit photo. Luna reads its colours and bands right here in your browser and recreates the look from your wardrobe.</p>
+      <p className="ory-note">Local-only: your photo never leaves this device — only its extracted colour tags are sent for matching, and Clear removes the result from this screen.</p>
       {error && <p className="ory-error" role="alert">{error}</p>}
       <input
         ref={inputRef} type="file" accept="image/png,image/jpeg,image/webp" className="ory-style-file"
@@ -913,6 +937,9 @@ function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
             >
               Wear this recreation
             </button>
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={clearPhoto}>
+              Clear photo &amp; result
+            </button>
           </div>
         </div>
       )}
@@ -939,6 +966,7 @@ export function StyleHub(props: HubProps) {
       </div>
       {tab === 'passport' && <PassportPanel onSay={props.onSay} />}
       {tab === 'season' && <SeasonPanel onSay={props.onSay} onWearLook={props.onWearLook} />}
+      {tab === 'capsule' && <CapsulePanel onSay={props.onSay} />}
       {tab === 'forecast' && (
         <ForecastPanel look={props.look} dayIndex={props.laneDayIndex} weather={props.laneWeather} onSay={props.onSay} />
       )}
@@ -948,7 +976,7 @@ export function StyleHub(props: HubProps) {
       {tab === 'magazine' && <MagazinePanel onSay={props.onSay} />}
       {tab === 'dance' && (
         <DancePanel dayIndex={props.laneDayIndex} hour={props.laneHour} isNight={props.laneIsNight}
-          soundOn={props.soundOn} onSay={props.onSay} />
+          soundOn={props.soundOn} onSay={props.onSay} look={props.look} />
       )}
       {tab === 'costume' && <CostumePanel look={props.look} onSay={props.onSay} onFashionChanged={props.onFashionChanged} />}
       {tab === 'photo' && (

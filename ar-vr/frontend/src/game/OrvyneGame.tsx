@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
-import { audioEngine, loadAudioSettings, moodForContext, playChime, saveAudioSettings, sanitiseAudioSettings, type AudioSettings } from '../lib/audioEngine'
+import { audioEngine, loadAudioSettings, moodForContext, playChime, saveAudioSettings, sanitiseAudioSettings, venueAmbienceFor, type AudioSettings } from '../lib/audioEngine'
 import type { AvatarProps } from './avatar/types'
 import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear, type PlaceInfo, type VenueNearInfo } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
@@ -22,10 +22,10 @@ import { garmentKind } from '../lib/garment'
 import { clearResumeSave, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
-import { getForecast } from './net/styleApi'
+import { generateMagazine, getForecast } from './net/styleApi'
 import type { LunaAppearanceState } from './ui/LunaPanel'
 import { listCaptures, saveCapture } from './net/eventsApi'
-import { claimGardenSecret, listPets, type PetRow } from './net/socialApi'
+import { claimGardenSecret, claimRooftopSecret, listPets, type PetRow } from './net/socialApi'
 import type { HomeBuildStateData } from './state/types'
 import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar,
@@ -343,13 +343,17 @@ function GameShell() {
   }, [])
 
   useEffect(() => {
-    // Radio on wheels: upbeat while driving, otherwise surface mood.
-    audioEngine.setMood(driving ? 'upbeat' : moodForContext({ isNight: laneTime?.isNight ?? false, drawer }))
-  }, [laneTime?.isNight, drawer, driving])
+    // Radio on wheels: upbeat while driving; inside a streamed venue the
+    // room's own ambience profile leads (R2 B2); otherwise surface mood.
+    const venue = place ? venueAmbienceFor(place.category) : null
+    audioEngine.setMood(driving ? 'upbeat' : venue ? venue.mood : moodForContext({ isNight: laneTime?.isNight ?? false, drawer }))
+    audioEngine.setChatterRate(venue ? venue.chatterRate : 0.12)
+  }, [laneTime?.isNight, drawer, driving, place?.destinationId, place?.category])
 
   useEffect(() => {
-    audioEngine.setRain(laneTime?.weather === 'rain')
-  }, [laneTime?.weather])
+    // Rain is muffled indoors: streamed venues are roofed spaces.
+    audioEngine.setRain(laneTime?.weather === 'rain' && !place)
+  }, [laneTime?.weather, place?.destinationId])
 
   useEffect(() => {
     if (!laneTime) return
@@ -358,6 +362,11 @@ function GameShell() {
     prevSeasonRef.current = season
     if (prev !== null && prev !== season) {
       setSeasonCard(season)
+      // R2 D4: the season-end cover auto-composes (idempotent per season;
+      // failures stay silent here — the Magazine tab can always rebuild it).
+      generateMagazine(false)
+        .then(next => { if (!next.replayed) setLuna(`A new season, a new cover — "${next.cover.headline}". Find it in the Magazine tab.`) })
+        .catch(() => undefined)
       const id = globalThis.setTimeout(() => setSeasonCard(null), 3400)
       return () => globalThis.clearTimeout(id)
     }
@@ -661,6 +670,19 @@ function GameShell() {
       return
     }
     playChime('interact', !soundOn)
+    if (target === 'rooftop-secret') {
+      claimRooftopSecret(laneTime?.dayIndex ?? 0)
+        .then(result => {
+          // NPC story beat: Theo leaves his lookout cache up here.
+          setLuna(result.replayed
+            ? 'Theo\'s rooftop shawl is already yours — he waves from the planters below.'
+            : 'Theo\'s rooftop cache! He climbs up here to sketch the Lane — the rooftop shawl is yours.')
+          setEdgeGlowKey(k => k + 1)
+          void refresh().catch(() => undefined)
+        })
+        .catch(err => setError(err instanceof Error ? err.message : 'The rooftop chest would not open just now.'))
+      return
+    }
     if (target === 'secret') {
       claimGardenSecret(laneTime?.dayIndex ?? 0)
         .then(result => {
@@ -824,6 +846,7 @@ function GameShell() {
                 setLuna(`Welcome to ${info.name}. Luna is right beside you — the door behind you leads back to the street.`)
               }
             }}
+            onNotice={message => setLuna(message)}
             onVenueNear={setVenueNear}
             onVenueInteract={handleVenueInteract}
             onSeatChange={setSeated}

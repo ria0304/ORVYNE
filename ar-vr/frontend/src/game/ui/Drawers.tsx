@@ -9,6 +9,7 @@ import { LunaPanel, type LunaAppearanceState } from './LunaPanel'
 import { EventsPanel } from './EventsPanel'
 import { DiaryList, SocialPanel } from './SocialPanel'
 import { CreatorPanel } from './CreatorPanel'
+import { CoopStudioPanel } from './CoopStudioPanel'
 import { StoriesPanel } from './StoriesPanel'
 import { DailyMuseSection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
 import { PetSection } from './SocialPanel'
@@ -565,7 +566,12 @@ export function Drawers(props: Props) {
             <DiaryList />
           </>
         )}
-        {drawer === 'studio' && <CreatorPanel onSay={onSay} onImportToHome={props.onImportCreationToHome} importDisabled={props.homeImportDisabled} />}
+        {drawer === 'studio' && (
+          <>
+            <CoopStudioPanel presence={props.presence} look={look} onPickLook={onPickLook} onWearWardrobe={props.onWearWardrobe} />
+            <CreatorPanel onSay={onSay} onImportToHome={props.onImportCreationToHome} importDisabled={props.homeImportDisabled} />
+          </>
+        )}
         {drawer === 'events' && (
           <>
           <EventsPanel

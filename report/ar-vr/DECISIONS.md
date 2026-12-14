@@ -122,3 +122,24 @@
 ## D-R2-2: STOP_AT interpretation
 - Decision: 07:00 local = 2026-12-15 07:00 IST (next occurrence); wrap-up from 06:15.
 - Reason: 13:14 is past today's 07:00.
+
+## D-R2-3: A2 performance recovery choices
+- Decision: canonical spawn-view measurement point = R1 pack11 route point (0,-20) (the 1,210-call reading in the prompt came from there); true indoor spawn (0,0,9) also reported honestly (~1,003 calls). Facade LOD radius reduced to tier `reduced`; mirror Reflector gated to 3.2 m; shadow casting gated by distance for NPCs/traffic/pet/interiors; garment geometries NOT shared (cloth solver mutates positions per avatar).
+- Alternatives: (a) merge home-interior furniture by material to also hit ≤600 at true spawn — rejected for now: scene.ts box() mints a material per call, so grouping needs a material-cache refactor plus region-split merges; interior dressing is the remaining debt, recorded in PERFORMANCE.md. (b) throttled shadow-map updates — rejected: moving shadows would step visibly and the overlay number would depend on sampling phase.
+- Reason: A2 targets met at the canonical point with honest reporting of the indoor number.
+## D-R2-4: Texture LOD for facade signs
+- Decision: signs start with a plain gold material and swap to their canvas texture only within the tier `full` range (Medium 20 m); implemented via userData materials set in district.ts and swapped in the WorldCanvas LOD tick.
+- Reason: first-frame uploads before the first LOD tick cost ~17 GPU textures (43→26 measured).
+
+## D-R2-5: B3 sequencing
+- Decision: after B1/B2, do B4 audit fixes, then Part C pipeline and D1/D8 (bounded, unit-testable), then a minimal in-game Co-op Studio drawer on the existing presence/venue-object services with a two-client spec; deeper co-editing only if GREEN.
+- Alternatives: build full B3 co-edit surface first.
+- Reason: B3 substrate (presence avatars/emotes, shared venue objects with server ordering, two-editor studio convergence) already exists and is tested; the missing in-game drawer is the smallest honest slice, while B4/C/D1 are quick verified wins. Prompt order is guidance; HARD LIMITS + testability govern.
+
+## D-R2-6: A3 file-size splits deferred (not done in R2)
+- Decision: do not split WorldCanvas.tsx (~1,500 lines), OrvyneGame.tsx (~1,100), StylePanels.tsx (~960) or style_features.py (~1,750) in this round; record as owner-daylight debt with the snapshot safety net in place.
+- Alternatives: extract input/camera/debug pieces from WorldCanvas now.
+- Reason: every split touches the render loop / drawer wiring that all 23 e2e specs exercise; the round's remaining budget is better spent on verified features (B1/B2/B3/D1-D8) and a green wrap. New code this round went into new files (platforms, capsule, minimap, photoMatchMath, CoopStudioPanel) and style_features.py grew only by the D7 tags endpoint sharing the existing core.
+## D-R2-7: Capsule/Dance/Costume placement
+- Decision: Capsule challenge lives in new backend module capsule.py + new frontend CapsulePanel.tsx (registered as a Style Daybook tab); Dance/Costume/Magazine/Photo existed from the concurrent writer and were completed in place (once-per-night dance pay, sustainability axis, local-only photo tags, magazine auto-compose on season turn).
+- Reason: hard limit on adding to over-budget files; existing surfaces already wired to real endpoints/tests.

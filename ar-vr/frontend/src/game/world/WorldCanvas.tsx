@@ -15,7 +15,7 @@ import { AmbientFx } from './ambientFx'
 import { cruiserAutopilotInput } from '../../lib/cruiserAutopilot'
 import { clockState, daylightFor } from './laneClock'
 import { trendForDay } from './trend'
-import { LaneNpcLayer } from './laneNpcs'
+import { LaneNpcLayer, finaleWindow } from './laneNpcs'
 import { RemotePlayerLayer } from './remotePlayers'
 import { AmbientTrafficLayer } from './traffic'
 import { applyHomeAppearance } from './homeAppearance'
@@ -27,6 +27,8 @@ import { CameraController } from './cameraController'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
 import { backdropVisible, facadeVisible, lodRanges } from './lod'
+import { platformGroundAt } from './platforms'
+import { manifestHdriUrl } from '../../lib/assetPackages'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
   venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
@@ -41,7 +43,7 @@ import {
   type WorldSnapshot,
 } from '../../lib/worldTransition'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'destination' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'rooftop-secret' | 'destination' | null
 
 /** A destination door or venue interactive the player can use with E. */
 export interface VenueNearInfo {
@@ -170,6 +172,8 @@ interface Props {
   travelRequest?: { destinationId: string; nonce: number } | null
   /** Fired when entering/leaving a streamed destination (null on the streets). */
   onPlace?: (info: PlaceInfo | null) => void
+  /** Plain-language notice for the player (e.g. a venue with no interior yet). */
+  onNotice?: (message: string) => void
   /** Nearest destination door / venue interactive in reach, or null. */
   onVenueNear?: (info: VenueNearInfo | null) => void
   /** A venue interactive was used (service doors open drawers in the shell). */
@@ -206,7 +210,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -251,8 +255,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onVenueObjectChangeRef = useRef(onVenueObjectChange)
   const resumePlaceRef = useRef(resumePlace)
   const onPlaceRef = useRef(onPlace)
+  const lookRef = useRef(look)
   const onVenueNearRef = useRef(onVenueNear)
   const onVenueInteractRef = useRef(onVenueInteract)
+  const onNoticeRef = useRef(onNotice)
   const travelActionRef = useRef<((destinationId: string) => void) | null>(null)
   const travelSeenRef = useRef(0)
   const venueActionRef = useRef<(() => void) | null>(null)
@@ -298,8 +304,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   resumeClockRef.current = resumeClockSeconds
   resumePlaceRef.current = resumePlace
   onPlaceRef.current = onPlace
+  lookRef.current = look
   onVenueNearRef.current = onVenueNear
   onVenueInteractRef.current = onVenueInteract
+  onNoticeRef.current = onNotice
   onVehicleChangeRef.current = onVehicleChange
   baseFovRef.current = baseFov
   sensitivityRef.current = lookSensitivity
@@ -384,6 +392,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const environment = createEnvironment()
     scene.add(environment.group)
     const npcLayer = new LaneNpcLayer(clockState(0).hour)
+    // R2 D8: neighbour weather comments ride the same Luna line as notices.
+    npcLayer.onWeatherComment = (name, line) => onNoticeRef.current?.(`${name}: “${line}”`)
     scene.add(npcLayer.group)
     // Priority 4: remote visitors (presence socket) as rigged avatars.
     const remoteLayer = new RemotePlayerLayer()
@@ -405,6 +415,27 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const pipeline = new RenderPipeline(renderer, scene, camera, tier => onQualityEffectiveRef.current?.(tier))
     pipeline.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
     pipeline.applyTier(qualityRef.current)
+
+    // Pack 2b (R2 C3): licensed HDRI as image-based lighting when a valid
+    // pack provides one; the shipped empty manifest keeps the procedural sky.
+    let hdriTarget: THREE.WebGLRenderTarget | null = null
+    const hdriUrl = manifestHdriUrl()
+    if (hdriUrl) {
+      void (async () => {
+        try {
+          const { RGBELoader } = await import('three/examples/jsm/loaders/RGBELoader.js')
+          const equirect = await new RGBELoader().loadAsync(hdriUrl)
+          equirect.mapping = THREE.EquirectangularReflectionMapping
+          const pmrem = new THREE.PMREMGenerator(renderer)
+          hdriTarget = pmrem.fromEquirectangular(equirect)
+          scene.environment = hdriTarget.texture
+          equirect.dispose()
+          pmrem.dispose()
+        } catch {
+          // Fall back to the procedural sky — never block the world on art.
+        }
+      })()
+    }
 
     const player = createPlayer(layout.spawn)
     if (Number.isFinite(resumePitch)) player.pitch = Math.max(-1.2, Math.min(1.2, resumePitch as number))
@@ -720,7 +751,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const previousPitch = player.pitch
       if (driving) parkCar()
       const blueprint = getVenueBlueprint(site.destinationId)
-      if (!blueprint) return
+      if (!blueprint) {
+        // R2 B2 honesty: never silently swallow a door with no interior.
+        onNoticeRef.current?.(`${site.name} isn't open just yet — that interior hasn't reached this build of the Lane.`)
+        return
+      }
       const loadSeq = ++venueLoadSeq
       const keepReturn = activeVenue?.returnSpot
       remoteObjectNonce.clear()
@@ -916,11 +951,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let positionClock = 0
     let lastClockLabel = ''
 
-    // Dev/test only: let browser tests seek the Lane clock (night/rain)
+    // Test/debug only: let browser tests seek the Lane clock (night/rain)
     // instead of waiting minutes of real time. `seconds` is loop elapsed
-    // (0 = arrival morning; see laneClock.clockState). Never installed in
-    // production builds.
-    if (import.meta.env.DEV) {
+    // (0 = arrival morning; see laneClock.clockState). Installed in dev
+    // builds, or in production only behind the same ?debug=1 gate as the
+    // F9 debug overlay (which already exposes a time scrubber) — R2 A4:
+    // production-preview spec runs need it, plain production does not get it.
+    const debugQuery = typeof globalThis.location !== 'undefined' &&
+      new URLSearchParams(globalThis.location.search).has('debug')
+    if (import.meta.env.DEV || debugQuery) {
       ;(globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane =
         (seconds: number) => {
           if (Number.isFinite(seconds)) elapsed = Math.max(0, seconds)
@@ -1096,7 +1135,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       } else if (!pausedRef.current && !transitioning && !sittingSeat && !photoActive) {
         const beforeX = player.position.x
         const beforeZ = player.position.z
-        stepPlayer(player, input, dt, { canJump: true, canSprint: true, canCrouch: true, bounds: currentBounds }, currentColliders)
+        stepPlayer(player, input, dt, {
+          canJump: true, canSprint: true, canCrouch: true, bounds: currentBounds,
+          // Street platforms (crates/ledges/roof); venue interiors stay flat.
+          groundHeight: activeVenue ? undefined : (x, z, y) => platformGroundAt(layout.platforms, x, z, y),
+        }, currentColliders)
         if (wantsMove) {
           const moved = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ)
           const expected = (input.sprint ? 7 : 4) * dt
@@ -1220,7 +1263,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
       // Bonus weather events: festival bunting on festival days (every 14th),
       // and a photosensitivity-safe soft storm flash in rain (tiny, rare).
-      layout.festival.visible = clock.dayIndex % 14 === 6
+      layout.festival.visible = clock.dayIndex % 14 === 6 || finaleWindow(clock.dayIndex)
+      layout.gardenFireflies.visible = clock.isNight
       if (isRain && elapsed > nextFlashAt) {
         nextFlashAt = elapsed + 14 + Math.random() * 14
         flashUntil = elapsed + 0.12
@@ -1241,7 +1285,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         })
       }
       petFollower.update(dt, elapsed, player.position, player.yaw, moving, player.onGround)
-      npcLayer.update(dt, clock.hour, player.position, clock.wind, qualityRef.current.tier, clock.dayIndex)
+      npcLayer.update(dt, clock.hour, player.position, clock.wind, qualityRef.current.tier, clock.dayIndex, clock.weather, lookRef.current?.items.some(item => item.slot === 'outer') ?? false)
       if (remotePlayersRef.current !== lastRemoteSync) {
         lastRemoteSync = remotePlayersRef.current
         remoteLayer.sync(lastRemoteSync)
@@ -1366,6 +1410,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const cafeDistance = layout.cafe ? player.position.distanceTo(layout.cafe) : Infinity
       const wardrobeDistance = player.position.distanceTo(layout.wardrobe)
       const secretDistance = player.position.distanceTo(layout.secret)
+      const rooftopSecretDistance = player.position.distanceTo(layout.secretRooftop)
       const carDistance = driving ? 0 : Math.hypot(player.position.x - carParkX, player.position.z - carParkZ)
       carNear = !driving && carDistance < 3.2
       seatNear = sittingSeat ? null : nearestSeat()
@@ -1375,7 +1420,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           ? 'car'
           : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
             : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
-              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : secretDistance < 2.8 ? 'secret'
+              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : rooftopSecretDistance < 2.8 ? 'rooftop-secret' : secretDistance < 2.8 ? 'secret'
                 : (streetSiteNear || venueNearInfo?.kind === 'door') ? 'destination' : carDistance < 3.2 ? 'car'
                 : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
@@ -1392,7 +1437,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         onSeatPromptRef.current?.(seatPrompt)
       }
 
-      const npcNear = npcLayer.nearest(player.position.x, player.position.z, 2.6)
+      // R2 B1: no ground-level talks from ledges/roof (nearest is XZ-only).
+      const npcNear = player.position.y < 1.5
+        ? npcLayer.nearest(player.position.x, player.position.z, 2.6)
+        : null
       const npcId = npcNear?.npc.id ?? null
       if (npcId !== npcNearRef.current) {
         npcNearRef.current = npcId
@@ -1437,6 +1485,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       trafficLayer.dispose()
       waypointBeacon.dispose()
       environment.dispose()
+      hdriTarget?.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
       delete (globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene
       delete (globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera

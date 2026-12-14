@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
-import { bondLineAt, LANE_NPCS, placeAt, segmentAt, waypointFor, type LaneNpc } from './npcSchedule'
+import { bondLineAt, LANE_NPCS, placeAt, segmentAt, waypointFor, type LaneNpc, type PlaceId } from './npcSchedule'
 import { lookAngles } from './characterLife'
+import { seasonForDay } from './laneClock'
 import { lodFor, lodRanges, wantsDetail } from './lod'
 import type { EffectiveTier } from './quality'
 
@@ -33,6 +34,12 @@ export interface NpcWalker {
   /** Face-feature meshes (eyes/brows/nose/mouth/blush), hidden far away. */
   faceParts: THREE.Mesh[]
   faceVisible: boolean
+  /** Weather kit (R2 D8): umbrella raised outdoors in rain. */
+  umbrella: THREE.Group
+  /** Weather kit (R2 D8): coat shell worn in the cold. */
+  coat: THREE.Mesh
+  /** Seconds until this neighbour may comment on the weather again. */
+  weatherCd: number
 }
 
 export interface NearestNpc {
@@ -44,9 +51,64 @@ export interface NearestNpc {
 
 const WALK_SPEED = 1.35 // m/s, a Lane stroll
 
+/**
+ * Weather-living neighbours (R2 D8): umbrellas in rain, coats in the cold,
+ * shelter under awnings when caught out, and comments on the player's own
+ * weather-appropriate look. Places under a roof/awning never raise an
+ * umbrella; shelter anchors are the doorway thresholds NPCs already use.
+ */
+const SHELTERED_PLACES: ReadonlySet<PlaceId> = new Set(['boutique', 'cafeTables', 'studio'])
+const SHELTER_ANCHORS: readonly { x: number; z: number }[] = [
+  { x: -8.0, z: -2 }, // boutique door
+  { x: 8.2, z: -12 }, // café door
+  { x: 1.9, z: -24 }, // Studio 12 porch
+  { x: 0, z: 0.8 }, // your front-door step
+]
+const UMBRELLA_GEO = new THREE.ConeGeometry(0.58, 0.24, 8)
+const POLE_GEO = new THREE.CylinderGeometry(0.014, 0.014, 1.0, 6)
+const COAT_GEO = new THREE.CapsuleGeometry(0.27, 0.42, 6, 12)
+const UMBRELLA_COLOURS = [0x8d3f3a, 0x33524f, 0x23202a, 0x6b4a5a, 0x3d4a6b]
+const COAT_COLOURS = [0x2e2a33, 0x4a3b2c, 0x33404d, 0x54383e, 0x2f4038]
+
+function hashWalker(id: string, mod: number): number {
+  let h = 0
+  for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0
+  return h % mod
+}
+
+/** Deep-night cold, or any hour in the winter season. Pure + tested. */
+export function isColdHour(hour: number, dayIndex: number): boolean {
+  return seasonForDay(dayIndex) === 'winter' || hour < 5.5 || hour >= 23
+}
+
+/**
+ * Fashion Week Finale window (R2 D6): the last three days of winter, when
+ * the Winter Gala invitation is live. Neighbours gather at the Studio 12
+ * plaza as judges/crowd and the street bunting goes up.
+ */
+export function finaleWindow(dayIndex: number): boolean {
+  const day = Number.isFinite(dayIndex) ? Math.max(0, Math.floor(dayIndex)) : 0
+  return seasonForDay(day) === 'winter' && day % 28 >= 25
+}
+
+const FINALE_CENTRE = { x: 1.9, z: -22.3 }
+
+/** Deterministic plaza gathering spot per neighbour (ring around Studio 12). */
+export function finalePlaceFor(npcId: string): { x: number; z: number; label: string } {
+  const angle = (hashWalker(npcId, 628) / 100) * Math.PI * 2
+  const radius = 1.8 + (hashWalker(npcId + '#r', 3)) * 0.8
+  return {
+    x: FINALE_CENTRE.x + Math.sin(angle) * radius,
+    z: FINALE_CENTRE.z + Math.cos(angle) * radius * 0.7,
+    label: 'the Fashion Week plaza',
+  }
+}
+
 export class LaneNpcLayer {
   readonly group = new THREE.Group()
   private walkers: NpcWalker[] = []
+  /** R2 D8: neighbour weather comments ("Good coat!" / "You'll catch cold…"). */
+  onWeatherComment: ((npcName: string, line: string) => void) | null = null
 
   constructor(startHour: number) {
     this.group.name = 'lane-npcs'
@@ -68,7 +130,30 @@ export class LaneNpcLayer {
       presence.mesh.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
       const faceParts = parts.filter(part =>
         /eye|brow|nose|mouth|blush/.test(part.name))
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true })
+      // R2 D8 weather kit: umbrella on the head pivot, coat shell on the body.
+      const umbrella = new THREE.Group()
+      const canopy = new THREE.Mesh(
+        UMBRELLA_GEO,
+        new THREE.MeshStandardMaterial({ color: UMBRELLA_COLOURS[hashWalker(npc.id, UMBRELLA_COLOURS.length)], roughness: 0.85 }),
+      )
+      canopy.castShadow = true
+      const pole = new THREE.Mesh(POLE_GEO, new THREE.MeshStandardMaterial({ color: 0x2b2e37, roughness: 0.6, metalness: 0.4 }))
+      pole.position.set(0.09, -0.45, 0.05)
+      pole.rotation.z = -0.16
+      umbrella.add(canopy, pole)
+      umbrella.position.set(0.1, 0.48, 0.12)
+      umbrella.visible = false
+      const headPivot = presence.mesh.getObjectByName('avatar-head-pivot') ?? presence.mesh
+      headPivot.add(umbrella)
+      const coat = new THREE.Mesh(
+        COAT_GEO,
+        new THREE.MeshStandardMaterial({ color: COAT_COLOURS[hashWalker(npc.id, COAT_COLOURS.length)], roughness: 0.95 }),
+      )
+      coat.position.set(0, 0.98, 0)
+      coat.castShadow = true
+      coat.visible = false
+      ;(presence.mesh.getObjectByName('avatar-body') ?? presence.mesh).add(coat)
+      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0 })
     }
   }
 
@@ -83,13 +168,30 @@ export class LaneNpcLayer {
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false): void {
     const step = Math.max(0, Math.min(dt, 0.1))
+    const raining = weather === 'rain'
+    const cold = isColdHour(hour, dayIndex)
     for (const walker of this.walkers) {
       // Priority 5: weekend routines + door-aware steering so neighbours
       // enter the boutique/café through their doorways, never the walls.
-      const place = placeAt(walker.npc, hour, dayIndex)
-      const target = waypointFor(place, walker.position)
+      const finale = finaleWindow(dayIndex)
+      const place = finale ? finalePlaceFor(walker.npc.id) : placeAt(walker.npc, hour, dayIndex)
+      const sheltered = finale ? false : SHELTERED_PLACES.has(segmentAt(walker.npc, hour, dayIndex).place)
+      let target = waypointFor(place, walker.position)
+      // R2 D8: caught outdoors in the rain -> drift to the nearest awning.
+      if (raining && !sheltered) {
+        const toPlace = Math.hypot(target.x - walker.position.x, target.z - walker.position.z)
+        if (toPlace <= 0.25) {
+          let best: { x: number; z: number } | null = null
+          let bestD = 7
+          for (const anchor of SHELTER_ANCHORS) {
+            const d = Math.hypot(anchor.x - walker.position.x, anchor.z - walker.position.z)
+            if (d < bestD) { bestD = d; best = anchor }
+          }
+          if (best) target = best
+        }
+      }
       const dx = target.x - walker.position.x
       const dz = target.z - walker.position.z
       const distance = Math.hypot(dx, dz)
@@ -128,6 +230,21 @@ export class LaneNpcLayer {
       if (wantFace !== walker.faceVisible) {
         walker.faceVisible = wantFace
         for (const part of walker.faceParts) part.visible = wantFace
+      }
+      // R2 D8 weather kit + comment on the player's own weather readiness.
+      walker.umbrella.visible = raining && !sheltered
+      walker.coat.visible = cold
+      walker.weatherCd = Math.max(0, walker.weatherCd - step)
+      if (player && (raining || cold) && playerDistance <= 2.6 && playerDistance > 0.01 && walker.weatherCd <= 0 && this.onWeatherComment) {
+        const line = raining
+          ? (playerHasCoat
+            ? 'Good coat for this weather — the Lane approves.'
+            : 'You\'ll catch cold out in this — find a coat or an awning!')
+          : (playerHasCoat
+            ? 'Wrapped up warm — sensible. It bites out here tonight.'
+            : 'Brr — no coat in this cold? You\'re braver than me.')
+        this.onWeatherComment(walker.npc.name, line)
+        walker.weatherCd = 45
       }
       let lookYaw = 0
       let lookPitch = 0

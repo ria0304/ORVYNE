@@ -5,6 +5,7 @@ import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
 import { buildFestivalBunting, buildGardenSecret, buildSkyline, buildStreetBase, buildStreetProps, buildWardrobeRail } from './props'
 import { buildDistrict } from './district'
+import { buildPlatforms, type PlatformBox } from './platforms'
 import { DESTINATION_SITES, type DestinationSite } from './destinations'
 
 export interface SeatSpot {
@@ -44,6 +45,12 @@ export interface WorldLayout {
   displayMaterials: THREE.MeshStandardMaterial[]
   /** Hidden garden-nook secret chest point (Pack 10). */
   secret: THREE.Vector3
+  /** Rooftop chest point above the starter house (R2 B1). */
+  secretRooftop: THREE.Vector3
+  /** Garden-nook fireflies, shown after dark (R2 polish). */
+  gardenFireflies: THREE.Object3D
+  /** Standable platform rects (crates/ledges/roof) for groundHeight. */
+  platforms: readonly PlatformBox[]
   /** Festival bunting group, visible on festival days (bonus weather events). */
   festival: THREE.Group
   /** Tree foliage materials tinted per season (polish). */
@@ -422,12 +429,13 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   sign.position.set(0, 4.5, -26.58)
   cityRoot.add(sign)
   const doorGlow = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.6), new THREE.MeshBasicMaterial({
-    color: 0xffd7a0, transparent: true, opacity: 0.18,
+    color: 0xffd7a0, transparent: true, opacity: 0.12,
   }))
   doorGlow.position.set(0, 1.4, -26.44)
   cityRoot.add(doorGlow)
-  cityRoot.add(new THREE.PointLight(0xffbe78, 12, 12, 2).translateX(0).translateY(2.4).translateZ(-24.6))
-  cityRoot.add(new THREE.SpotLight(0xffd6a0, 18, 12, Math.PI / 5, 0.6, 1.4).translateX(0).translateY(5).translateZ(-22))
+  // R2 polish: softened from 12/18 — the pair blew out to white on bloom at night.
+  cityRoot.add(new THREE.PointLight(0xffbe78, 7, 12, 2).translateX(0).translateY(2.4).translateZ(-24.6))
+  cityRoot.add(new THREE.SpotLight(0xffd6a0, 10, 12, Math.PI / 5, 0.6, 1.4).translateX(0).translateY(5).translateZ(-22))
   const awning = box(4.6, 0.15, 1.4, 0x8d3f3a, 0, 3.35, -25.9, 0.8)
   cityRoot.add(awning)
   const marker = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 40), new THREE.MeshBasicMaterial({
@@ -485,6 +493,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   const secret = buildGardenSecret(cityRoot)
   const festival = buildFestivalBunting(cityRoot)
   buildSkyline(cityRoot, litWindowMaterial)
+  // R2 B1: crate-and-ledge climb to the secret rooftop (east side of the house).
+  const platformsBuilt = buildPlatforms(cityRoot, colliders)
 
   // R2 A2: home-interior meshes do not cast shadows. The roof slab lets the
   // sun through (castShadow off, so rooms stay lit), and ~150 interior
@@ -514,6 +524,9 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     puddleMaterial,
     wardrobe,
     secret,
+    secretRooftop: platformsBuilt.rooftopChest,
+    gardenFireflies: cityRoot.getObjectByName('garden-fireflies') ?? new THREE.Group(),
+    platforms: platformsBuilt.platforms,
     festival,
     leafMaterials,
     displayMaterials,

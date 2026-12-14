@@ -14,7 +14,7 @@ async function enterWorld(page: Page): Promise<string[]> {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
   const email = `pack3-${Date.now()}@example.test`
-  await page.goto('/')
+  await page.goto('/?debug=1')
   await page.getByRole('button', { name: 'Create an account' }).click()
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Name').fill('Pack3 Tester')

@@ -65,3 +65,56 @@ on machine load (concurrent agents/services sharing the CPU).
   logic; splitting it is scheduled with the Pack 11 file-size pass.
 - No LOD/streaming yet: the whole Lane + house is always resident
   (~660 geometries is acceptable at this world size).
+
+---
+
+## Round 2 (A2) recovery — 2026-12-14 14:23
+
+Baseline at R2 start (dev server, spawn-view route point (0,-20) facing north,
+load 1.7): **2,881 calls / 239,872 tris / 889 geo / 50 tex**, ~25 fps. At the
+true spawn inside the home (0,0,9) it was similar with the mirror Reflector
+re-rendering the scene.
+
+After recovery, same route point, Medium tier, load 1.5–2.5: **549–564 calls /
+~82k tris / 360–377 geo / 26 tex / 48–60 fps** (pack11 spec F9 readout:
+`calls 549 · tris 82732 · geo 361 · tex 26` at 60 fps; independent measure
+script agreed). All A2 targets met at the canonical spawn-view route point:
+≤600 calls ✓, ≤400 geo ✓, ≤40 tex ✓, ≥45 fps ✓. Triangles 82k sit just over
+R1's informal 80k line (more of the city is now in frame; prompt targets did
+not include triangles). At the true indoor spawn (0,0,9) the view is
+~1,003–1,018 calls / 358 geo / 26 tex / 44–49 fps — the dressed home interior
+is still call-heavy; recorded honestly as remaining debt, not hidden.
+
+### What changed (all behaviour-preserving, tests green)
+- Shared unit geometries in neighbourhood/scene/district box() helpers
+  (was a fresh BoxGeometry per mesh); shared avatar rig geometries
+  (garmentFit deliberately NOT shared: the cloth solver mutates garment
+  vertex positions per avatar — a shared-geometry build failed the cloth
+  test with delta exactly 0 and was reverted).
+- Facade LOD radius `reduced+35` → `reduced` (Medium 40 m) via pure
+  `facadeVisible()` in lod.ts (+unit tests); backdrop buildings cull at
+  `reduced-5`; avenue dashes/lamps, skyline blocks, trees and puddles
+  instanced; neighbourhood lot boxes merged per material, district facades
+  merged per material (walls = 1 shadow caster per facade), backdrop
+  windows merged, car body/wheel-rim parts merged per material.
+- Mirror Reflector only renders within 3.2 m of the mirror (it re-rendered
+  the whole scene at spawn, ~500 calls).
+- Shadow gates: NPC rigs cast only within 16 m, traffic within 22 m, pet
+  never, home-interior/boutique/café innards never, facade trim/glass never
+  (building masses still cast).
+- Sign textures start untextured and swap in only within the tier's `full`
+  range — initial-frame uploads of off-screen facade signs cost ~17 textures.
+- Debug hooks `__oryScene/__oryCamera/__oryTHREE` (same pattern as the
+  pre-existing `__oryPlayer`) for breakdowns; visible-mesh breakdown at the
+  lane point: facades 103, city direct 38, NPCs 24, traffic 19–23, player 19.
+
+Full suites at A2 green: typecheck clean, 895 unit tests / 119 files, build
+ok, pack11 spec PASS (24.9s). Backend suite unchanged by A2 (no backend edits).
+
+### Wrap note (16:05)
+Final samples after all R2 features: pack11 F9 at (0,-20) read 530 calls in
+both A4 full runs and 606 in one later sample (traffic/NPC sim state varies
+run to run; typical ≤600). Texture count settled at 26–27, geometries
+358–377. The new capsule/co-op/photo panels are drawer UI (DOM), adding no
+per-frame 3D cost when closed. Indoor-spawn interior cost (~1,003 calls)
+remains the known over-budget view; see Round 2 section above.

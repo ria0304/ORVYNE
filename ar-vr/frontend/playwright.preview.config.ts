@@ -1,0 +1,38 @@
+import { defineConfig } from '@playwright/test'
+
+/**
+ * Production-build e2e (R2 A1/A4): same specs as playwright.config.ts but
+ * served by `vite preview` — no dev-server HMR, so concurrent file saves
+ * cannot reload the page mid-test (the R1 flake source).
+ *
+ * Prereqs: a gateway must be listening on the API origin baked into the
+ * build. Build+serve manually, e.g.:
+ *   VITE_API_URL=http://127.0.0.1:8002 npm run build
+ *   npx vite preview --host 127.0.0.1 --port 4173
+ * Rebuild + restart the preview server after code changes (an already
+ * running server on 4173 is reused).
+ */
+export default defineConfig({
+  testDir: './tests/e2e',
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts'],
+  timeout: 90000,
+  expect: {
+    timeout: 15000,
+  },
+  use: {
+    baseURL: 'http://127.0.0.1:4173',
+    trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
+    channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
+    launchOptions: {
+      args: ['--enable-gpu', '--use-angle=gl'],
+    },
+  },
+  webServer: {
+    command: 'npx vite preview --host 127.0.0.1 --port 4173',
+    url: 'http://127.0.0.1:4173',
+    reuseExistingServer: true,
+    timeout: 120000,
+    env: process.env,
+  },
+})

@@ -81,7 +81,8 @@ function InvitationsSection({ look, dayIndex, onSay }: {
           ...prev,
           [invite.id]: result.replayed
             ? `${invite.host} already rated this visit — rewards stay paid once.`
-            : `${invite.host} rated it ${result.rating.total}/100 (${result.rating.stars}★, +${result.rewards.coins} coins, +${result.rewards.xp} XP).`,
+            : `${invite.host} rated it ${result.rating.total}/100 (${result.rating.stars}★, +${result.rewards.coins} coins, +${result.rewards.xp} XP).`
+              + (result.rewards.unlock ? ' Title earned: Winter Gala Guest — the season finale is yours.' : ''),
         }))
         setInvites(prev => prev.map(i => i.id === invite.id ? { ...i, status: 'attended', score: result.rating } : i))
         onSay?.(`Luna: “${invite.title} — ${invite.host} loved the entrance.”`)
@@ -103,6 +104,12 @@ function InvitationsSection({ look, dayIndex, onSay }: {
           <p className="ory-eyebrow">{invite.season} · hosted by {invite.host}{invite.finale ? ' · season finale' : ''}</p>
           <strong>{invite.title}</strong>
           <p className="ory-note">{invite.venue_label} — {invite.dress_code}</p>
+          {invite.finale && (
+            <p className="ory-note">
+              Fashion Week Finale: all five neighbours gather at the Studio 12 plaza to judge.
+              Arrive dressed, walk the runway, and earn the Winter Gala Guest title.
+            </p>
+          )}
           {!invite.window_open && <p className="ory-note">Arrives in {invite.season}.</p>}
           {results[invite.id] && <p className="ory-note" role="status">{results[invite.id]}</p>}
           <div className="ory-row">

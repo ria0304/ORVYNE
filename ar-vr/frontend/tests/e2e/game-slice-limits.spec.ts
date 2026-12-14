@@ -24,7 +24,7 @@ async function enterWorld(page: Page): Promise<string[]> {
   page.on('pageerror', error => pageErrors.push(error.message))
 
   const email = `lane-limits-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.test`
-  await page.goto('/')
+  await page.goto('/?debug=1')
   await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
   await page.getByRole('button', { name: 'Create an account' }).click()
   await page.getByLabel('Email').fill(email)

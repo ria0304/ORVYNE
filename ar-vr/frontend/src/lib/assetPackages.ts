@@ -1,0 +1,81 @@
+import * as THREE from 'three'
+import manifestData from './assetPackManifest.json'
+
+/**
+ * Real-asset pack loading (Pack 2b / C3): the checker script
+ * (`npm run assets:check`) writes `assetPackManifest.json` containing ONLY
+ * packs that passed licence + glTF validation. This module re-checks the
+ * licence gate defensively and loads models through the same GLTFLoader
+ * the avatar/furniture paths already use. With the shipped empty manifest
+ * every entry point returns the procedural fallback — zero behaviour change
+ * until the owner drops licensed packs into `ar-vr/assets_incoming/`.
+ */
+
+export interface LicensedPackModel {
+  file: string
+  triangles: number
+  joints: number
+}
+
+export interface LicensedPack {
+  pack: string
+  licenceFile: string | null
+  models: LicensedPackModel[]
+  hdri: string[]
+  textures: string[]
+}
+
+export interface AssetManifest {
+  generatedBy?: string
+  packs: LicensedPack[]
+}
+
+export const ASSET_MANIFEST: AssetManifest = manifestData as AssetManifest
+
+/** Base path the owner mirrors validated packs under (frontend/public). */
+export const PACK_BASE_URL = 'assets-incoming'
+
+/** Packs allowed to ship: licence file present (checker enforces; re-checked). */
+export function licensedPacks(manifest: AssetManifest = ASSET_MANIFEST): LicensedPack[] {
+  return (manifest.packs ?? []).filter(pack => Boolean(pack.licenceFile))
+}
+
+export function shouldUseRealAssets(manifest: AssetManifest = ASSET_MANIFEST): boolean {
+  return licensedPacks(manifest).some(pack => pack.models.length > 0 || pack.hdri.length > 0)
+}
+
+export function packAssetUrl(pack: LicensedPack, file: string): string {
+  return `${PACK_BASE_URL}/${pack.pack}/${file}`
+}
+
+/** First licensed HDRI file URL, or null (procedural sky stays in charge). */
+export function manifestHdriUrl(manifest: AssetManifest = ASSET_MANIFEST): string | null {
+  for (const pack of licensedPacks(manifest)) {
+    if (pack.hdri.length > 0) return packAssetUrl(pack, pack.hdri[0])
+  }
+  return null
+}
+
+export interface PackModelLoader {
+  loadAsync: (url: string) => Promise<{ scene: THREE.Object3D }>
+}
+
+/**
+ * Load one licensed model; resolves null on ANY failure (missing file,
+ * bad glTF, loader error) so callers fall back to procedural art. The
+ * loader is injectable for tests; production uses GLTFLoader.
+ */
+export async function loadPackModel(
+  pack: LicensedPack,
+  file: string,
+  loader?: PackModelLoader,
+): Promise<THREE.Object3D | null> {
+  if (!pack.licenceFile) return null
+  try {
+    const active = loader ?? new (await import('three/examples/jsm/loaders/GLTFLoader.js')).GLTFLoader()
+    const gltf = await active.loadAsync(packAssetUrl(pack, file))
+    return gltf.scene
+  } catch {
+    return null
+  }
+}

@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { LaneNpcLayer } from './laneNpcs'
-import { LANE_PLACES } from './npcSchedule'
+import { LaneNpcLayer, finalePlaceFor, finaleWindow, isColdHour } from './laneNpcs'
+import { LANE_PLACES, segmentAt } from './npcSchedule'
 
 const step = (layer: LaneNpcLayer, hour: number, times: number) => {
   for (let i = 0; i < times; i++) layer.update(0.1, hour)
@@ -105,6 +105,104 @@ describe('LaneNpcLayer', () => {
     const layer = new LaneNpcLayer(10)
     expect(layer.activityOf('ines', 10)).toContain('Studio 12')
     expect(layer.activityOf('nobody', 10)).toBe('')
+    layer.dispose()
+  })
+})
+
+interface WalkerView {
+  npc: { id: string; name: string }
+  position: THREE.Vector3
+  umbrella: { visible: boolean }
+  coat: { visible: boolean }
+}
+
+describe('weather-living neighbours (R2 D8)', () => {
+  const walkersOf = (layer: LaneNpcLayer) =>
+    (layer as unknown as { walkers: WalkerView[] }).walkers
+
+  it('cold hours are deep night or winter days', () => {
+    expect(isColdHour(2, 0)).toBe(true)
+    expect(isColdHour(23.5, 0)).toBe(true)
+    expect(isColdHour(10, 0)).toBe(false)
+    expect(isColdHour(10, 90)).toBe(true) // winter season (days 84–111)
+  })
+
+  it('umbrellas rise only outdoors in rain; coats only in the cold', () => {
+    const layer = new LaneNpcLayer(10)
+    layer.update(0.1, 10, { x: 0, z: 0 }, 0, 'medium', 0, 'rain', false)
+    const sheltered = new Set(['boutique', 'cafeTables', 'studio'])
+    let anyUmbrella = false
+    for (const walker of walkersOf(layer)) {
+      const placeId = segmentAt(walker.npc as never, 10, 0).place
+      if (walker.umbrella.visible) {
+        anyUmbrella = true
+        expect(sheltered.has(placeId), `${walker.npc.id} umbrella at sheltered ${placeId}`).toBe(false)
+      }
+      expect(walker.coat.visible).toBe(false) // 10:00 spring morning is not cold
+    }
+    expect(anyUmbrella).toBe(true)
+    layer.dispose()
+
+    const coldLayer = new LaneNpcLayer(2)
+    coldLayer.update(0.1, 2, { x: 0, z: 0 }, 0, 'medium', 0, 'clear', false)
+    for (const walker of walkersOf(coldLayer)) expect(walker.coat.visible).toBe(true)
+    coldLayer.dispose()
+  })
+
+  it('comments on the player coat once, then cools down', () => {
+    const layer = new LaneNpcLayer(10)
+    const seen: string[] = []
+    layer.onWeatherComment = (_name, line) => { seen.push(line) }
+    const walker = walkersOf(layer)[0]
+    const near = { x: walker.position.x + 1, z: walker.position.z }
+    layer.update(0.1, 10, near, 0, 'medium', 0, 'rain', true)
+    expect(seen).toContain('Good coat for this weather — the Lane approves.')
+    layer.update(0.1, 10, near, 0, 'medium', 0, 'rain', true)
+    expect(seen).toHaveLength(1)
+    layer.dispose()
+
+    const soaked = new LaneNpcLayer(10)
+    const lines: string[] = []
+    soaked.onWeatherComment = (_name, line) => { lines.push(line) }
+    const w2 = walkersOf(soaked)[0]
+    soaked.update(0.1, 10, { x: w2.position.x + 1, z: w2.position.z }, 0, 'medium', 0, 'rain', false)
+    expect(lines[0]).toContain('catch cold')
+    soaked.dispose()
+  })
+
+  it('finale window gathers neighbours at the Studio 12 plaza (R2 D6)', () => {
+    expect(finaleWindow(110)).toBe(true) // winter day 26 of 28
+    expect(finaleWindow(100)).toBe(false) // winter day 16
+    expect(finaleWindow(26)).toBe(false) // spring day 26
+    const layer = new LaneNpcLayer(10)
+    for (let i = 0; i < 300; i++) layer.update(0.1, 10, { x: 500, z: 500 }, 0, 'high', 110, 'clear', false)
+    const near = layer.positions().filter(p => Math.hypot(p.x - 1.9, p.z + 22.3) < 4.5)
+    expect(near.length).toBeGreaterThanOrEqual(5)
+    const spot = finalePlaceFor('ines')
+    expect(spot.label).toContain('Fashion Week')
+    layer.dispose()
+  })
+
+  it('sheltering: an outdoor neighbour drifts to an awning in the rain', () => {
+    const layer = new LaneNpcLayer(10)
+    const anchorsAll = [{ x: -8, z: -2 }, { x: 8.2, z: -12 }, { x: 1.9, z: -24 }, { x: 0, z: 0.8 }]
+    const walker = walkersOf(layer).find(w => {
+      const p = segmentAt(w.npc as never, 10, 0).place
+      if (['boutique', 'cafeTables', 'studio'].includes(p)) return false
+      const place = LANE_PLACES[p]
+      return anchorsAll.some(a => Math.hypot(a.x - place.x, a.z - place.z) < 7)
+    })!
+    expect(walker).toBeTruthy()
+    // Stand the walker at her scheduled outdoor place, then rain on her.
+    const place = LANE_PLACES[segmentAt(walker.npc as never, 10, 0).place]
+    walker.position.set(place.x, 0, place.z)
+    const anchors = [{ x: -8, z: -2 }, { x: 8.2, z: -12 }, { x: 1.9, z: -24 }, { x: 0, z: 0.8 }]
+    const nearest = (x: number, z: number) => Math.min(...anchors.map(a => Math.hypot(a.x - x, a.z - z)))
+    const before = nearest(walker.position.x, walker.position.z)
+    for (let i = 0; i < 40; i++) layer.update(0.1, 10, { x: 500, z: 500 }, 0, 'high', 0, 'rain', false)
+    const after = nearest(walker.position.x, walker.position.z)
+    expect(after).toBeLessThan(before)
+    // In clear weather she simply stays at her place.
     layer.dispose()
   })
 })

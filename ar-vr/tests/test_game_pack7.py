@@ -179,6 +179,25 @@ def test_minigame_quest_travel_secret_once_only(client: TestClient):
     assert second.json()["xp_awarded"] == 0
 
 
+def test_rooftop_secret_claim_is_once_ever(client: TestClient):
+    """R2 B1: rooftop chest pays once (own reward key), replay pays 0 XP and
+    does not re-grant the unlock; garden secret stays independent."""
+    user = "pack7-rooftop-secret"
+    first = client.post("/api/game/events/secrets/rooftop/claim", json={"day_index": 5}, headers=headers(user))
+    assert first.status_code == 200, first.text
+    assert first.json()["unlock"] == "cosmetic:rooftop-shawl"
+    assert first.json()["xp_awarded"] == 40
+    assert first.json()["replayed"] is False
+    second = client.post("/api/game/events/secrets/rooftop/claim", json={"day_index": 6}, headers=headers(user))
+    assert second.status_code == 200, second.text
+    assert second.json()["xp_awarded"] == 0
+    assert second.json()["replayed"] is True
+    # Independent from the garden secret: claiming rooftop does not consume it.
+    garden = client.post("/api/game/events/secrets/garden/claim", json={"day_index": 5}, headers=headers(user))
+    assert garden.json()["unlock"] == "cosmetic:garden-scarf"
+    assert garden.json()["xp_awarded"] == 25
+
+
 def test_birthday_bonus_in_talk(client: TestClient):
     user = "pack7-birthday"
     # Mara's birthday is day-of-season 11 (educational: day 39 % 28 == 11).

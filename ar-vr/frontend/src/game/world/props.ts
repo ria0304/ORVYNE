@@ -506,6 +506,27 @@ export function buildGardenSecret(scene: THREE.Object3D): THREE.Vector3 {
   bush.position.set(7.5, 0.35, -17.6)
   bush.castShadow = true
   group.add(bush)
+  // R2 polish delight: fireflies drifting over the nook after dark
+  // (WorldCanvas toggles visibility at night; deterministic scatter).
+  const flyCount = 42
+  const flyPos = new Float32Array(flyCount * 3)
+  for (let i = 0; i < flyCount; i++) {
+    const a = i * 2.39996 // golden-angle scatter, no Math.random
+    const r = 0.5 + (i % 7) * 0.32
+    flyPos[i * 3] = 6.9 + Math.cos(a) * r
+    flyPos[i * 3 + 1] = 0.35 + ((i * 37) % 11) * 0.11
+    flyPos[i * 3 + 2] = -16.8 + Math.sin(a) * r
+  }
+  const flyGeo = new THREE.BufferGeometry()
+  flyGeo.setAttribute('position', new THREE.BufferAttribute(flyPos, 3))
+  const fireflies = new THREE.Points(flyGeo, new THREE.PointsMaterial({
+    color: 0xffd98a, size: 0.09, sizeAttenuation: true,
+    transparent: true, opacity: 0.85, depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }))
+  fireflies.name = 'garden-fireflies'
+  fireflies.visible = false
+  group.add(fireflies)
   scene.add(group)
   return new THREE.Vector3(6.9, 0, -16.8)
 }

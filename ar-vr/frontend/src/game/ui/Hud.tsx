@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import type { LaneTimeInfo, NearTarget } from '../world/WorldCanvas'
+import { MAP_DESTINATIONS, MAP_ROADS, minimapPoint } from './minimap'
 
 interface Props {
   objective: string
@@ -66,15 +67,27 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
     ctx.fillRect(0, 0, width, height)
     ctx.strokeStyle = 'rgba(216,185,138,0.25)'
     ctx.strokeRect(0.5, 0.5, width - 1, height - 1)
-    ctx.strokeStyle = 'rgba(216,185,138,0.16)'
+    // R2 B4: full-city map — avenue roads and every destination door, not
+    // just the Lane. Pure transform lives in ./minimap (unit-tested).
+    ctx.strokeStyle = 'rgba(216,185,138,0.28)'
+    ctx.lineWidth = 2
     ctx.beginPath()
-    ctx.moveTo(width / 2, 8)
-    ctx.lineTo(width / 2, height - 8)
+    for (const road of MAP_ROADS) {
+      const a = minimapPoint(road.x1, road.z1, width, height)
+      const b = minimapPoint(road.x2, road.z2, width, height)
+      ctx.moveTo(a.x, a.y)
+      ctx.lineTo(b.x, b.y)
+    }
     ctx.stroke()
-    const toMap = (x: number, z: number) => ({
-      x: width / 2 + x * 4.2,
-      y: height / 2 + (z + 6.5) * 3.5,
-    })
+    ctx.fillStyle = 'rgba(240,217,181,0.55)'
+    for (const dest of MAP_DESTINATIONS) {
+      const p = minimapPoint(dest.x, dest.z, width, height)
+      ctx.beginPath()
+      ctx.arc(p.x, p.y, 1.6, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.lineWidth = 1
+    const toMap = (x: number, z: number) => minimapPoint(x, z, width, height)
     const playerPoint = toMap(player.x, player.z)
     const target = toMap(0, -22)
     ctx.fillStyle = completed ? 'rgba(134,200,168,0.9)' : 'rgba(240,217,181,0.95)'
@@ -117,6 +130,8 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
               ? 'E · Café counter — meet neighbours'
             : near === 'wardrobe'
               ? 'E · Open your wardrobe'
+            : near === 'rooftop-secret'
+              ? 'E · Open the rooftop chest'
             : near === 'secret'
               ? 'E · Open the hidden chest'
             : near === 'destination'
@@ -253,10 +268,13 @@ export function EdgeGlow({ glowKey }: { glowKey: number }) {
   return <div key={glowKey} className="ory-edge-glow" aria-hidden />
 }
 
+// R2 E3: the three first-entry cards double as the 90-second controls tour
+// (move · interact · mirror · mission · photo) — same card flow as before,
+// with the working knowledge written into the bodies and a Skip on each card.
 const INTRO_CARDS = [
-  { icon: '⌂', title: 'Welcome to ORVYNE Lane', body: 'One home, one Lane, one persistent you. The world stays alive behind every menu.' },
-  { icon: '▣', title: 'Style is how you move through it', body: 'Missions, neighbours who remember your outfits, and a Codex that fills as you live.' },
-  { icon: '❋', title: 'Luna walks with you', body: 'She talks, remembers, speaks aloud if you like — and never guilt-trips you for a day off.' },
+  { icon: '⌂', title: 'Welcome to ORVYNE Lane', body: 'One home, one Lane, one persistent you. Move with WASD or the arrows, drag to look around, Shift to hurry — your home is right here.' },
+  { icon: '▣', title: 'Style is how you move through it', body: 'Start at the mirror on your left wall, then head down the Lane to Studio 12. Press E near gold rings, doors and neighbours to interact. Missions, neighbours who remember your outfits, and a Codex that fills as you live.' },
+  { icon: '❋', title: 'Luna walks with you', body: 'She talks, remembers, speaks aloud if you like — and never guilt-trips you for a day off. Press P for photo mode whenever the light is right.' },
 ]
 
 /** Cinematic intro cards on first entering the world (bonus #3). */
@@ -279,7 +297,10 @@ export function IntroCards({ step, onNext, onDone }: {
       >
         {last ? 'Step into the Lane' : 'Continue'}
       </button>
-      <small>{step} / {INTRO_CARDS.length}</small>
+      <small>{step} / {INTRO_CARDS.length}</small>{' '}
+      <button type="button" className="ory-btn ory-btn--ghost" onClick={onDone}>
+        Skip tour
+      </button>
     </div>
   )
 }

@@ -295,8 +295,12 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         aria-label="Floor plan — click to place the selected furniture"
         onClick={placeAt}
       >
+        {/* Room clicks intentionally do NOT stop propagation (R2 A4): rooms
+            tile the whole plan, so stopping here made svg furniture placement
+            unreachable. A room click selects the room AND places the armed
+            furniture kind there. */}
         {draft.rooms.map(room => (
-          <g key={room.id} onClick={event => { event.stopPropagation(); setSelectedRoomId(room.id) }}>
+          <g key={room.id} onClick={() => setSelectedRoomId(room.id)}>
             <rect
               x={room.x} y={room.z} width={room.w} height={room.d}
               fill={draft.wallColors[room.id] ?? room.wallColor ?? '#5b4c63'}

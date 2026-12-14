@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { WallCollider } from '../../lib/collision'
 import { getVenueBlueprint } from '../../lib/venues3d'
 import { DESTINATION_CATEGORIES } from '../../lib/worldDestinations'
@@ -195,30 +196,38 @@ function buildFacade(
   // The five structural walls are tagged `mainWall`: only they cast shadows
   // (R2 A2 — trim/glass/signs rendered into the shadow pass doubled calls).
   const segW = (W / 2 - gap)
-  const mainWall = (m: THREE.Mesh) => { m.userData.mainWall = true; return m }
-  mainWall(frameBox(group, frame, site.entrance, -(gap + segW / 2), 0, segW, H, 0.24, wallMat))
-  mainWall(frameBox(group, frame, site.entrance, gap + segW / 2, 0, segW, H, 0.24, wallMat))
-  mainWall(frameBox(group, frame, site.entrance, 0, 0, DOOR_GAP, H - 3.1, 0.24, wallMat, 3.1 + (H - 3.1) / 2))
+  // R2 A2: same-material parts are merged into one mesh per facade at the
+  // end of this builder (walls 5→1, trim/glass likewise), cutting both
+  // main-pass and shadow-pass calls for all 24 sites.
+  const wallParts: THREE.Mesh[] = []
+  const trimParts: THREE.Mesh[] = []
+  const accentParts: THREE.Mesh[] = []
+  const litGlassParts: THREE.Mesh[] = []
+  const darkGlassParts: THREE.Mesh[] = []
+  wallParts.push(frameBox(group, frame, site.entrance, -(gap + segW / 2), 0, segW, H, 0.24, wallMat))
+  wallParts.push(frameBox(group, frame, site.entrance, gap + segW / 2, 0, segW, H, 0.24, wallMat))
+  wallParts.push(frameBox(group, frame, site.entrance, 0, 0, DOOR_GAP, H - 3.1, 0.24, wallMat, 3.1 + (H - 3.1) / 2))
   // Side walls, roof and lobby floor. The back wall is deliberately absent:
   // the streamed venue's own front wall (with its entrance gap) becomes the
   // back of the lobby, so walking through is physically continuous.
-  mainWall(frameBox(group, frame, site.entrance, -W / 2, D / 2, 0.24, H, D, wallMat))
-  mainWall(frameBox(group, frame, site.entrance, W / 2, D / 2, 0.24, H, D, wallMat))
+  wallParts.push(frameBox(group, frame, site.entrance, -W / 2, D / 2, 0.24, H, D, wallMat))
+  wallParts.push(frameBox(group, frame, site.entrance, W / 2, D / 2, 0.24, H, D, wallMat))
   const roof = frameBox(group, frame, site.entrance, 0, D / 2, W + 0.5, 0.28, D + 0.5, mat(0x2e2a38, 0.9), H + 0.14)
   roof.castShadow = false
   frameBox(group, frame, site.entrance, 0, D / 2, W, 0.08, D, mat(0x54402f, 1), 0.02)
   // Plinth + cornice lines.
   frameBox(group, frame, site.entrance, 0, 0, W + 0.2, 0.5, 0.34, mat(0x2b2723, 0.95), 0.25)
-  frameBox(group, frame, site.entrance, 0, -0.05, W + 0.2, 0.2, 0.36, TRIM, 3.15)
+  trimParts.push(frameBox(group, frame, site.entrance, 0, -0.05, W + 0.2, 0.2, 0.36, TRIM, 3.15))
   // Door frame trim + step.
-  frameBox(group, frame, site.entrance, -gap - 0.08, -0.05, 0.18, 3.1, 0.4, accentMat, 1.55)
-  frameBox(group, frame, site.entrance, gap + 0.08, -0.05, 0.18, 3.1, 0.4, accentMat, 1.55)
+  accentParts.push(frameBox(group, frame, site.entrance, -gap - 0.08, -0.05, 0.18, 3.1, 0.4, accentMat, 1.55))
+  accentParts.push(frameBox(group, frame, site.entrance, gap + 0.08, -0.05, 0.18, 3.1, 0.4, accentMat, 1.55))
   frameBox(group, frame, site.entrance, 0, -0.75, DOOR_GAP + 0.7, 0.09, 1.3, mat(0x8a7a63, 1), 0.045)
   // Shopfront glass flanking the door (lit or dark by hash).
   for (const sideSign of [-1, 1] as const) {
     const lit = hash(seed * 17 + (sideSign > 0 ? 5 : 11)) < 0.55
-    frameBox(group, frame, site.entrance, sideSign * (gap + segW / 2), -0.14, segW - 0.7, 2.1, 0.06, lit ? litWindowMaterial : DARK_GLASS, 1.75)
-    frameBox(group, frame, site.entrance, sideSign * (gap + segW / 2), -0.16, segW - 0.5, 2.3, 0.05, TRIM, 1.75)
+    const glass = frameBox(group, frame, site.entrance, sideSign * (gap + segW / 2), -0.14, segW - 0.7, 2.1, 0.06, lit ? litWindowMaterial : DARK_GLASS, 1.75)
+    ;(lit ? litGlassParts : darkGlassParts).push(glass)
+    trimParts.push(frameBox(group, frame, site.entrance, sideSign * (gap + segW / 2), -0.16, segW - 0.5, 2.3, 0.05, TRIM, 1.75))
   }
   // Sign above the door, facing the street.
   const signCentre = at(frame, site.entrance, 0, -0.28)
@@ -252,7 +261,34 @@ function buildFacade(
   bulb.position.set(bulbCentre.x, 3.0, bulbCentre.z)
   group.add(bulb)
 
-  // Shadow pass: structural walls only (see mainWall above).
+  // Merge same-material parts (R2 A2). The merged wall mesh is tagged
+  // mainWall so the shadow pass keeps exactly one caster per facade.
+  const mergeParts = (parts: THREE.Mesh[], isWall: boolean) => {
+    if (parts.length === 0) return
+    if (parts.length === 1) {
+      if (isWall) parts[0].userData.mainWall = true
+      return
+    }
+    const geos = parts.map(part => {
+      part.updateMatrix()
+      const geo = part.geometry.clone()
+      geo.applyMatrix4(part.matrix)
+      return geo
+    })
+    const merged = new THREE.Mesh(mergeGeometries(geos, false), parts[0].material)
+    geos.forEach(geo => geo.dispose())
+    merged.receiveShadow = true
+    if (isWall) merged.userData.mainWall = true
+    for (const part of parts) group.remove(part)
+    group.add(merged)
+  }
+  mergeParts(wallParts, true)
+  mergeParts(trimParts, false)
+  mergeParts(accentParts, false)
+  mergeParts(litGlassParts, false)
+  mergeParts(darkGlassParts, false)
+
+  // Shadow pass: structural walls only.
   group.traverse(obj => {
     const mesh = obj as THREE.Mesh
     if (mesh.isMesh && !mesh.userData.mainWall) mesh.castShadow = false

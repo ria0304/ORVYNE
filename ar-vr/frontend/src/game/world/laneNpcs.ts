@@ -26,6 +26,10 @@ export interface NpcWalker {
   moving: boolean
   /** Seconds of wave emote remaining (Pack 2). */
   waveRemaining: number
+  /** Cached rig meshes for the shadow-range gate (R2 A2). */
+  parts: THREE.Mesh[]
+  /** Current shadow-casting state of `parts` (toggled by distance). */
+  casting: boolean
 }
 
 export interface NearestNpc {
@@ -57,7 +61,9 @@ export class LaneNpcLayer {
       const position = new THREE.Vector3(place.x, 0, place.z)
       presence.mesh.position.copy(position)
       this.group.add(presence.mesh)
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0 })
+      const parts: THREE.Mesh[] = []
+      presence.mesh.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
+      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true })
     }
   }
 
@@ -101,6 +107,13 @@ export class LaneNpcLayer {
       const level = lodFor(playerDistance, tier)
       walker.presence.mesh.visible = level !== 'culled'
       if (level === 'culled') continue
+      // R2 A2: only neighbours near the player pay into the shadow pass
+      // (each rig is ~35 casters; distant shadows are unreadable at Lane scale).
+      const wantCast = playerDistance <= 16
+      if (wantCast !== walker.casting) {
+        walker.casting = wantCast
+        for (const part of walker.parts) part.castShadow = wantCast
+      }
       let lookYaw = 0
       let lookPitch = 0
       if (player && wantsDetail(playerDistance, tier) && playerDistance <= 3 && playerDistance > 0.01) {

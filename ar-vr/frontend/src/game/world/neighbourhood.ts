@@ -471,10 +471,16 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       }
       // Stone plinth (front face flush with the collider line) and a
       // cornice line above the ground floor.
+      // R2 A2: plinth/cornice are ground-hugging trim — no shadow cast
+      // (the building mass + roof carry the lot's shadow).
       if (!isBoutique && !isCafe) {
-        scene.add(box(WIDTH + 0.3, 0.7, lot.depth + 0.3, plinthMat, cx, 0.35, lot.z))
+        const plinth = box(WIDTH + 0.3, 0.7, lot.depth + 0.3, plinthMat, cx, 0.35, lot.z)
+        plinth.castShadow = false
+        scene.add(plinth)
       }
-      scene.add(box(0.18, 0.22, lot.depth, trim, frontX - side * 0.08, 3.1, lot.z))
+      const cornice = box(0.18, 0.22, lot.depth, trim, frontX - side * 0.08, 3.1, lot.z)
+      cornice.castShadow = false
+      scene.add(cornice)
 
       // Roof: hip (4-sided cone scaled to the lot) or a flat parapet cap.
       const flatRoof = isBoutique || isCafe ? true : hash(lotIndex * 11 + 4) < 0.35
@@ -501,8 +507,12 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       // real walk-in doorway instead.)
       if (!isBoutique && !isCafe) {
         const doorZ = lot.z + lot.depth / 2 - 1.4
-        scene.add(box(0.14, 2.3, 1.05, doorMat, windowX, 1.15, doorZ))
-        scene.add(box(0.9, 0.16, 1.4, trim, frontX - side * 0.5, 0.08, doorZ))
+        const door = box(0.14, 2.3, 1.05, doorMat, windowX, 1.15, doorZ)
+        door.castShadow = false
+        scene.add(door)
+        const step = box(0.9, 0.16, 1.4, trim, frontX - side * 0.5, 0.08, doorZ)
+        step.castShadow = false
+        scene.add(step)
       }
 
       // Bay window on some lots: protrudes toward the Lane with its own
@@ -511,7 +521,9 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
         const bayZ = lot.z - lot.depth / 4
         const bayWall = mat(WALL_COLORS[(lotIndex + 3) % WALL_COLORS.length], 0.9)
         scene.add(box(1.15, 3.5, 2.3, bayWall, frontX - side * 0.42, 1.75, bayZ))
-        scene.add(box(1.45, 0.18, 2.55, trim, frontX - side * 0.42, 3.58, bayZ))
+        const bayCap = box(1.45, 0.18, 2.55, trim, frontX - side * 0.42, 3.58, bayZ)
+        bayCap.castShadow = false
+        scene.add(bayCap)
         for (const y of [1.15, 2.6]) {
           const litBay = hash(lotIndex * 23 + y * 7) < 0.5
           collect(bayTrimMatrices, frontX - side * 0.98, y, bayZ)
@@ -542,7 +554,9 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       } else if (!isBoutique && hash(lotIndex * 3 + 9) < 0.5) {
         // Ground-floor shop window with a small awning.
         const shopZ = lot.z - lot.depth / 2 + 2
-        scene.add(box(0.1, 1.7, 2.4, darkGlass, windowX, 1.25, shopZ))
+        const shopGlass = box(0.1, 1.7, 2.4, darkGlass, windowX, 1.25, shopZ)
+        shopGlass.castShadow = false
+        scene.add(shopGlass)
         const awning = box(1.1, 0.08, 2.6, new THREE.MeshStandardMaterial({ map: stripeTexture('#4a3b52', '#d8b98a'), roughness: 0.85 }), frontX - side * 0.55, 2.3, shopZ)
         awning.rotation.z = side * 0.28
         scene.add(awning)

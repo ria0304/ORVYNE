@@ -484,6 +484,21 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   const festival = buildFestivalBunting(cityRoot)
   buildSkyline(cityRoot, litWindowMaterial)
 
+  // R2 A2: home-interior meshes do not cast shadows. The roof slab lets the
+  // sun through (castShadow off, so rooms stay lit), and ~150 interior
+  // casters were rendering into the shadow pass every frame for contact
+  // shadows nobody reads at Lane scale. Exterior walls sit on the boundary
+  // (excluded below) and keep casting onto the street.
+  {
+    const wp = new THREE.Vector3()
+    cityRoot.traverse(obj => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh) return
+      mesh.getWorldPosition(wp)
+      if (wp.x > -4.8 && wp.x < 4.8 && wp.z > 2.2 && wp.z < 19.8 && wp.y < 4.5) mesh.castShadow = false
+    })
+  }
+
   return {
     colliders, mirror, studio,
     spawn: new THREE.Vector3(0, 0, 9),

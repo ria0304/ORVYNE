@@ -70,9 +70,10 @@ def test_sanitize_avatar_shares_canonical_spec_and_outfit_safely():
             "limitations": ["must not be shared in presence frames"],
         },
         "outfit": [
-            {"kind": "top", "slot": "top", "color": "#654321", "name": "Silk shirt", "asset_url": "data:model/gltf-binary;base64,AAA"},
+            {"kind": "top", "slot": "top", "color": "#654321", "name": "Silk shirt", "fabric": "silk", "easeMetres": 0.02, "asset_url": "data:model/gltf-binary;base64,AAA"},
             {"kind": "dragon", "slot": "top"},
-            {"kind": "accessory", "slot": "ring", "color": "gold", "name": "Band", "image_url": "https://cdn.example/ring.png"},
+            {"kind": "accessory", "slot": "ring", "color": "gold", "name": "Band", "ease_metres": 9, "image_url": "https://cdn.example/ring.png"},
+            {"kind": "shoes", "slot": "shoes", "easeMetres": "loose"},
         ],
     })
 
@@ -83,8 +84,9 @@ def test_sanitize_avatar_shares_canonical_spec_and_outfit_safely():
     assert spec["glb_url"] == "https://cdn.example/me.glb"
     assert "source" not in spec and "limitations" not in spec
     assert sanitized["outfit"] == [
-        {"kind": "top", "slot": "top", "color": "#654321", "name": "Silk shirt"},
-        {"kind": "accessory", "slot": "ring", "color": "gold", "name": "Band", "image_url": "https://cdn.example/ring.png"},
+        {"kind": "top", "slot": "top", "color": "#654321", "name": "Silk shirt", "fabric": "silk", "easeMetres": 0.02},
+        {"kind": "accessory", "slot": "ring", "color": "gold", "name": "Band", "easeMetres": 0.06, "image_url": "https://cdn.example/ring.png"},
+        {"kind": "shoes", "slot": "shoes"},
     ]
     assert "SECRET" not in json.dumps(sanitized)
     assert "data:model" not in json.dumps(sanitized)

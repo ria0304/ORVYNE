@@ -80,18 +80,18 @@ describe('normalizePresencePlayer', () => {
           outfit: { top: '#654321', bottom: '#23283a' },
         },
         outfit: [
-          { kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', image_url: 'https://cdn.example/top.png' },
+          { kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', fabric: 'silk', ease_metres: 0.03, image_url: 'https://cdn.example/top.png' },
           { kind: 'dragon', slot: 'top' },
-          { kind: 'accessory', slot: 'ring', asset_url: 'data:model/gltf-binary;base64,AAA' },
-          { kind: 'shoes', slot: 'wings', image_url: 'javascript:alert(1)' },
+          { kind: 'accessory', slot: 'ring', asset_url: 'data:model/gltf-binary;base64,AAA', easeMetres: 9 },
+          { kind: 'shoes', slot: 'wings', image_url: 'javascript:alert(1)', easeMetres: 'loose' },
         ],
       },
     })
     expect(result?.avatar.modelSpec?.body.height_m).toBe(1.9)
     expect(result?.avatar.modelSpec?.fingerprint).toBe('server-fp')
     expect(result?.avatar.outfit).toEqual([
-      { kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', image_url: 'https://cdn.example/top.png' },
-      { kind: 'accessory', slot: 'ring' },
+      { kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', fabric: 'silk', easeMetres: 0.03, image_url: 'https://cdn.example/top.png' },
+      { kind: 'accessory', slot: 'ring', easeMetres: 0.06 },
       { kind: 'shoes' },
     ])
   })

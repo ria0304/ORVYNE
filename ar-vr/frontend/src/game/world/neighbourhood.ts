@@ -436,7 +436,9 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
   // materials are added per lot below; boutique/café shells share the lot
   // wall material, so they merge too. Interior props use their own
   // materials and are untouched.
-  const mergeMats = new Set<THREE.Material>([darkGlass, trim, doorMat, plinthMat, ...roofMats])
+  // Hip-roof cones are deliberately excluded: they stay individual meshes
+  // (≤8, one per lot) so the roofline test's cone count stays meaningful.
+  const mergeMats = new Set<THREE.Material>([darkGlass, trim, doorMat, plinthMat])
   const shopAwningMat = new THREE.MeshStandardMaterial({ map: stripeTexture('#4a3b52', '#d8b98a'), roughness: 0.85 })
   mergeMats.add(shopAwningMat)
   let lotIndex = 0
@@ -470,6 +472,9 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       const frontX = side * FRONT_X
       const windowX = side * (FRONT_X - 0.06)
 
+      // R2 A2: boutique/café interiors do not cast shadows (their shells
+      // merge into the wall meshes below, which cast as building masses).
+      const beforeInnards = new Set(scene.children)
       if (isBoutique) {
         boutique = buildBoutique(scene, colliders, lot, wall, height)
       } else if (isCafe) {

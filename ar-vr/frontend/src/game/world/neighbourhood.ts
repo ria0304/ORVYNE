@@ -401,7 +401,7 @@ function buildCafe(
   return { point: { x: 12.0, z: lot.z }, seats }
 }
 
-export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]): NeighbourhoodResult {
+export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollider[]): NeighbourhoodResult {
   const litWindowMaterial = new THREE.MeshStandardMaterial({
     color: 0xffd79b, emissive: 0xffb45e, emissiveIntensity: 0.12, roughness: 0.4,
   })

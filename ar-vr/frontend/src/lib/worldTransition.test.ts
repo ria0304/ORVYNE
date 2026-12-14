@@ -7,7 +7,7 @@ import {
 function base(overrides: Partial<SnapshotInput> = {}): SnapshotInput {
   return {
     destinationId: null,
-    player: { x: 4, z: 9, yaw: 0.5, pitch: 0.2 },
+    player: { x: 4, z: 9, yaw: 0, pitch: 0.2 },
     cameraMode: 'follow',
     vehicle: { driving: false, x: -3, z: 7, yaw: 1.1 },
     companions: { luna: { x: 4.95, z: 8.75 }, pet: { x: 3.15, z: 9.55 } },
@@ -36,7 +36,7 @@ describe('world transition continuity', () => {
     const after = captureWorldSnapshot(base({
       destinationId: 'orvyne-museum',
       player: { x: 400, z: 248.5, yaw: Math.PI, pitch: 0.2 },
-      companions: { luna: { x: 400.95, z: 248.25 }, pet: { x: 399.15, z: 249.05 } },
+      companions: { luna: { x: 399.05, z: 248.75 }, pet: { x: 400.85, z: 247.95 } },
       vehicle: { driving: false, x: -3, z: 7, yaw: 1.1 },
       clockSeconds: 412.6,
     }))
@@ -56,7 +56,7 @@ describe('world transition continuity', () => {
       player: { x: 400, z: 248.5, yaw: Math.PI, pitch: 0 },
       cameraMode: 'first',
       vehicle: { driving: false, x: 0, z: 0, yaw: 0 },
-      companions: { luna: { x: 401.6, z: 249.4 }, pet: { x: 399.4, z: 250.2 } },
+      companions: { luna: { x: 0, z: 0 }, pet: { x: 0, z: 0 } },
       clockSeconds: 0,
     }))
 
@@ -80,7 +80,7 @@ describe('world transition continuity', () => {
     expect(transitionOpacity(0.2)).toBeCloseTo(0.5)
     expect(transitionOpacity(0.45)).toBe(1)
     expect(transitionOpacity(0.5)).toBe(1)
-    expect(transitionOpacity(1)).toBe(0)
+    expect(transitionOpacity(1)).toBeCloseTo(0)
   })
 
   it('walks through the transition stages in order', () => {

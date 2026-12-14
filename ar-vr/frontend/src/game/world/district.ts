@@ -34,6 +34,8 @@ export interface DistrictResult {
   group: THREE.Group
   /** Per-destination facade groups keyed by destination id (for LOD visibility). */
   siteGroups: Map<string, THREE.Group>
+  /** Portal plane per destination, hidden while that room is physically active. */
+  portals: Map<string, THREE.Mesh>
   seats: DistrictSeat[]
 }
 
@@ -144,6 +146,7 @@ function perimeterColliders(
   halfWidth: number,
   depth: number,
   doorGapHalf = 0,
+  openBack = false,
 ) {
   const c = (along: number, d: number) => at(frame, entrance, along, d)
   const frontA = c(-halfWidth, 0)
@@ -154,7 +157,7 @@ function perimeterColliders(
   seg(colliders, frontA.x, frontA.z, frontB.x, frontB.z)
   if (doorGapHalf > 0) seg(colliders, c(doorGapHalf, 0).x, c(doorGapHalf, 0).z, frontC.x, frontC.z)
   else seg(colliders, frontB.x, frontB.z, frontC.x, frontC.z)
-  seg(colliders, backA.x, backA.z, backB.x, backB.z)
+  if (!openBack) seg(colliders, backA.x, backA.z, backB.x, backB.z)
   seg(colliders, frontA.x, frontA.z, backA.x, backA.z)
   seg(colliders, frontC.x, frontC.z, backB.x, backB.z)
 }
@@ -184,10 +187,11 @@ function buildFacade(
   frameBox(group, frame, site.entrance, -(gap + segW / 2), 0, segW, H, 0.24, wallMat)
   frameBox(group, frame, site.entrance, gap + segW / 2, 0, segW, H, 0.24, wallMat)
   frameBox(group, frame, site.entrance, 0, 0, DOOR_GAP, H - 3.1, 0.24, wallMat, 3.1 + (H - 3.1) / 2)
-  // Side + back walls, roof, lobby floor.
+  // Side walls, roof and lobby floor. The back wall is deliberately absent:
+  // the streamed venue's own front wall (with its entrance gap) becomes the
+  // back of the lobby, so walking through is physically continuous.
   frameBox(group, frame, site.entrance, -W / 2, D / 2, 0.24, H, D, wallMat)
   frameBox(group, frame, site.entrance, W / 2, D / 2, 0.24, H, D, wallMat)
-  frameBox(group, frame, site.entrance, 0, D, W, H, 0.24, wallMat)
   const roof = frameBox(group, frame, site.entrance, 0, D / 2, W + 0.5, 0.28, D + 0.5, mat(0x2e2a38, 0.9), H + 0.14)
   roof.castShadow = false
   frameBox(group, frame, site.entrance, 0, D / 2, W, 0.08, D, mat(0x54402f, 1), 0.02)
@@ -216,7 +220,8 @@ function buildFacade(
   sign.position.set(signCentre.x, 3.95, signCentre.z)
   sign.rotation.y = Math.atan2(site.outward.x, site.outward.z)
   group.add(sign)
-  // Dark portal panel on the lobby back wall (the streamed interior waits behind it).
+  // Dark portal panel at the threshold. It is hidden the moment the room is
+  // active, so the player walks straight through into the venue.
   const backCentre = at(frame, site.entrance, 0, D - 0.05)
   const portal = new THREE.Mesh(
     new THREE.PlaneGeometry(DOOR_GAP + 0.5, 3.0),
@@ -224,6 +229,7 @@ function buildFacade(
   )
   portal.position.set(backCentre.x, 1.5, backCentre.z)
   portal.rotation.y = Math.atan2(site.outward.x, site.outward.z)
+  portal.userData.venuePortal = site.destinationId
   group.add(portal)
   // Warm lobby bulb (emissive only — lights stay cheap).
   const bulbCentre = at(frame, site.entrance, 0, D / 2)
@@ -234,7 +240,7 @@ function buildFacade(
   bulb.position.set(bulbCentre.x, 3.0, bulbCentre.z)
   group.add(bulb)
 
-  perimeterColliders(colliders, frame, site.entrance, W / 2, D, gap)
+  perimeterColliders(colliders, frame, site.entrance, W / 2, D, gap, true)
   return group
 }
 
@@ -282,7 +288,7 @@ function roadPlane(group: THREE.Group, material: THREE.Material, w: number, d: n
 }
 
 export function buildDistrict(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   colliders: WallCollider[],
   opts: { roadMaterial: THREE.Material; litWindowMaterial: THREE.Material },
 ): DistrictResult {
@@ -290,6 +296,7 @@ export function buildDistrict(
   group.name = 'orvyne-district'
   scene.add(group)
   const siteGroups = new Map<string, THREE.Group>()
+  const portals = new Map<string, THREE.Mesh>()
   const backdropGroup = new THREE.Group()
   backdropGroup.name = 'district-backdrop'
   group.add(backdropGroup)
@@ -332,6 +339,8 @@ export function buildDistrict(
     const facade = buildFacade(site, colliders, opts.litWindowMaterial, index + 3)
     group.add(facade)
     siteGroups.set(site.destinationId, facade)
+    const portal = facade.children.find(child => child.userData.venuePortal === site.destinationId)
+    if (portal instanceof THREE.Mesh) portals.set(site.destinationId, portal)
   })
 
   // Backdrop buildings fill the remaining frontage.
@@ -395,5 +404,5 @@ export function buildDistrict(
     seats.push({ id: `studio-green-bench-${i}`, label: 'Studio Green bench', x: bx, z: bz, yaw: yaw + Math.PI / 2, surfaceY: 0.53 })
   })
 
-  return { group, siteGroups, seats }
+  return { group, siteGroups, portals, seats }
 }

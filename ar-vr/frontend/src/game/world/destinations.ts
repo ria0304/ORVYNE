@@ -3,11 +3,12 @@
  *
  * Pure layout data for the 24 catalogue destinations: where each one fronts
  * onto the navigable city streets (the Lane, East/West Avenues and North
- * Avenue), where the player walks in, where they come back out, and which
- * world-space interior cell it streams into. No THREE/React here — the
+ * Avenue), where the player walks in, where they come back out, and where its
+ * full interior physically stands behind that lot. No THREE/React here — the
  * district builder (district.ts) renders these sites and WorldCanvas streams
  * the interiors, so tests can prove every destination has exactly one
- * reachable entrance and one non-overlapping cell.
+ * reachable entrance and that its room is placed at the real lot rather than
+ * in a disconnected cell.
  *
  * City ground plan (x east, z south-negative = "down the Lane"):
  *   - The Lane runs north-south at x=0 (home at its north end, Studio 12 at
@@ -15,12 +16,12 @@
  *   - East Avenue (road centre x=24) and West Avenue (x=-24) run parallel,
  *     joined to the Lane by connector streets at z=-24 and to each other by
  *     North Avenue (road centre z=-52).
- *   - Each destination_owns a shallow street facade on its lot: a real door
- *     gap in a collided front wall, a sign, and a lobby. Crossing the lobby
- *     streams the destination's full interior (lib/venues3d blueprint) into
- *     its cell; the exit gap in the venue shell returns the player to the
- *     exact street return spot recorded here. Cells sit on a far grid
- *     (x>=400) so only the active interior is ever loaded.
+ *   - Each destination owns a shallow street facade on its lot: a real door
+ *     gap in a collided front wall, a sign, and a lobby. The destination's
+ *     full interior (lib/venues3d blueprint) is streamed in directly behind
+ *     that facade, rotated to face the street, and only the active room is
+ *     rendered at any time. The exit gap in the venue shell returns the
+ *     player to the exact street return spot recorded here.
  */
 
 import { DESTINATIONS, findDestination, type DestinationCategory } from '../../lib/worldDestinations'
@@ -40,10 +41,17 @@ export interface DestinationSite {
   outward: Outward
   /** Where the player reappears on exit: just outside the door, facing the street. */
   returnSpot: Vec2 & { yaw: number }
-  /** Point inside the lobby that triggers the streamed interior. */
+  /** Point just inside the lobby, at the room threshold that triggers streaming. */
   lobbyPoint: Vec2
-  /** World-space origin of this destination's interior cell. */
-  cellOrigin: Vec2
+}
+
+/** Where a venue body sits in world space so its front wall meets its lot. */
+export interface VenuePlacement {
+  x: number
+  y: number
+  z: number
+  /** Yaw that turns the venue's local +z entrance toward the street. */
+  yaw: number
 }
 
 /** Walkable/drivable rectangle of the city district (streets + pavements). */
@@ -55,18 +63,18 @@ export const LOBBY_DEPTH = 4.4
 export const FACADE_WIDTH = 10.4
 export const FACADE_HEIGHT = 5.2
 
-/** Interior cells: a far grid so only one venue is loaded at a time. */
-export const CELL_GRID_ORIGIN = { x: 400, z: 240 }
-export const CELL_PITCH = 46
-export const CELL_COLUMNS = 5
+/**
+ * Distance from the street front line to the venue's own front wall. The
+ * lobby is exactly this deep, so the streamed room's entrance gap lines up
+ * with the back of the lobby instead of sitting in a far cell.
+ */
+export const VENUE_LOT_FRONT_GAP = LOBBY_DEPTH
 
-export function cellOriginForIndex(index: number): Vec2 {
-  const i = Math.max(0, Math.floor(index))
-  return {
-    x: CELL_GRID_ORIGIN.x + (i % CELL_COLUMNS) * CELL_PITCH,
-    z: CELL_GRID_ORIGIN.z - Math.floor(i / CELL_COLUMNS) * CELL_PITCH,
-  }
-}
+/**
+ * Small lift so the venue floor (top at local y=0) clears the street slabs
+ * (tops at y≈0.12) without creating a visible threshold step.
+ */
+export const VENUE_LOT_Y = 0.14
 
 /** Yaw whose forward (-sin yaw, -cos yaw) equals `dir`. */
 export function yawFacing(dir: Vec2): number {
@@ -127,7 +135,7 @@ const SITE_SPECS: readonly SiteSpec[] = [
   { destinationId: 'cultural-festivals', entrance: { x: 0, z: -46.6 }, outward: NORTH },
 ]
 
-function buildSite(spec: SiteSpec, index: number): DestinationSite {
+function buildSite(spec: SiteSpec): DestinationSite {
   const destination = findDestination(spec.destinationId)
   if (!destination) throw new Error(`Unknown destination for site: ${spec.destinationId}`)
   const into = { x: -spec.outward.x, z: -spec.outward.z }
@@ -143,10 +151,9 @@ function buildSite(spec: SiteSpec, index: number): DestinationSite {
       yaw: yawFacing(spec.outward),
     },
     lobbyPoint: {
-      x: spec.entrance.x + into.x * 2.7,
-      z: spec.entrance.z + into.z * 2.7,
+      x: spec.entrance.x + into.x * (VENUE_LOT_FRONT_GAP - 0.5),
+      z: spec.entrance.z + into.z * (VENUE_LOT_FRONT_GAP - 0.5),
     },
-    cellOrigin: cellOriginForIndex(index),
   }
 }
 
@@ -164,25 +171,71 @@ export function sitesCoverCatalogue(): boolean {
   return DESTINATIONS.every(destination => SITE_INDEX.has(destination.id))
 }
 
-export function localToWorld(site: DestinationSite, local: Vec2): Vec2 {
-  return { x: site.cellOrigin.x + local.x, z: site.cellOrigin.z + local.z }
+/**
+ * Place a venue's centre so its local front wall (at +depth/2, where the
+ * entrance gap is) lands VENUE_LOT_FRONT_GAP behind the street entrance and
+ * its local +z faces the street.
+ */
+export function venuePlacement(
+  site: DestinationSite,
+  size: { depth: number },
+): VenuePlacement {
+  const into = { x: -site.outward.x, z: -site.outward.z }
+  const distance = VENUE_LOT_FRONT_GAP + size.depth / 2
+  return {
+    x: site.entrance.x + into.x * distance,
+    y: VENUE_LOT_Y,
+    z: site.entrance.z + into.z * distance,
+    yaw: Math.atan2(site.outward.x, site.outward.z),
+  }
 }
 
-export function worldToLocal(site: DestinationSite, world: Vec2): Vec2 {
-  return { x: world.x - site.cellOrigin.x, z: world.z - site.cellOrigin.z }
+export function localToWorld(
+  site: DestinationSite,
+  size: { depth: number },
+  local: Vec2,
+): Vec2 {
+  const placement = venuePlacement(site, size)
+  const cos = Math.cos(placement.yaw)
+  const sin = Math.sin(placement.yaw)
+  return {
+    x: placement.x + local.x * cos + local.z * sin,
+    z: placement.z - local.x * sin + local.z * cos,
+  }
 }
 
-/** World-space walk bounds of a streamed interior cell. */
+export function worldToLocal(
+  site: DestinationSite,
+  size: { depth: number },
+  world: Vec2,
+): Vec2 {
+  const placement = venuePlacement(site, size)
+  const cos = Math.cos(placement.yaw)
+  const sin = Math.sin(placement.yaw)
+  const dx = world.x - placement.x
+  const dz = world.z - placement.z
+  return {
+    x: dx * cos - dz * sin,
+    z: dx * sin + dz * cos,
+  }
+}
+
+/** World-space walk bounds of a venue room standing at its real lot. */
 export function venueWorldBounds(
   site: DestinationSite,
   size: { width: number; depth: number },
 ): { minX: number; maxX: number; minZ: number; maxZ: number } {
   const margin = 1.2
+  const placement = venuePlacement(site, size)
+  const cos = Math.abs(Math.cos(placement.yaw))
+  const sin = Math.abs(Math.sin(placement.yaw))
+  const halfX = (size.width / 2) * cos + (size.depth / 2) * sin + margin
+  const halfZ = (size.width / 2) * sin + (size.depth / 2) * cos + margin
   return {
-    minX: site.cellOrigin.x - size.width / 2 - margin,
-    maxX: site.cellOrigin.x + size.width / 2 + margin,
-    minZ: site.cellOrigin.z - size.depth / 2 - margin,
-    maxZ: site.cellOrigin.z + size.depth / 2 + margin,
+    minX: placement.x - halfX,
+    maxX: placement.x + halfX,
+    minZ: placement.z - halfZ,
+    maxZ: placement.z + halfZ,
   }
 }
 

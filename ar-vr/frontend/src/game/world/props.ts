@@ -50,7 +50,7 @@ function hash(n: number): number {
  * rest are emissive heads only (the Lane's main frame-cost saving).
  * Returns the road material so rain can wet it (F2.4).
  */
-export function buildStreetBase(scene: THREE.Scene): { roadMaterial: THREE.MeshStandardMaterial } {
+export function buildStreetBase(scene: THREE.Object3D): { roadMaterial: THREE.MeshStandardMaterial } {
   const street = new THREE.Mesh(new THREE.PlaneGeometry(100, 118), mat(0x232836, 1))
   street.rotation.x = -Math.PI / 2
   // Just above the environment ground plane (-0.02) to avoid z-fighting.
@@ -98,7 +98,7 @@ export function buildStreetBase(scene: THREE.Scene): { roadMaterial: THREE.MeshS
  * via a single InstancedMesh. Deterministic placement (hash-seeded).
  */
 export function buildSkyline(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   litWindowMaterial: THREE.MeshStandardMaterial,
 ): void {
   const blockMat = mat(0x2c3242, 1)
@@ -202,7 +202,7 @@ export interface StreetPropsResult {
  * the foreground layer of the Pack 2 spawn screenshot. Solid pieces push
  * colliders; flush wall pieces don't.
  */
-export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]): StreetPropsResult {
+export function buildStreetProps(scene: THREE.Object3D, colliders: WallCollider[]): StreetPropsResult {
   const group = new THREE.Group()
   group.name = 'lane-props'
   const woodMat = mat(0x8f6448, 0.8)
@@ -340,7 +340,7 @@ export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]):
  * drawer (WYA is the one wardrobe store). Returns the interact point in
  * front of the rail.
  */
-export function buildWardrobeRail(scene: THREE.Scene): THREE.Vector3 {
+export function buildWardrobeRail(scene: THREE.Object3D): THREE.Vector3 {
   const group = new THREE.Group()
   group.name = 'walk-in-wardrobe'
   const chrome = mat(0xb9bec7, 0.35, 0.8)
@@ -478,7 +478,7 @@ export function buildFurnitureMesh(kind: string, colorHex: string): THREE.Group 
 }
 
 /** Hidden garden-nook chest behind the café (Pack 10 secret, F10.8). */
-export function buildGardenSecret(scene: THREE.Scene): THREE.Vector3 {
+export function buildGardenSecret(scene: THREE.Object3D): THREE.Vector3 {
   const group = new THREE.Group()
   group.name = 'garden-secret'
   const wood = mat(0x6b4a3a, 0.85)
@@ -597,7 +597,7 @@ export function buildPetMesh(species: string, coatHex: string, accessory: string
 }
 
 /** Festival bunting strung across the Lane (visible on festival days, Pack 10 bonus). */
-export function buildFestivalBunting(scene: THREE.Scene): THREE.Group {
+export function buildFestivalBunting(scene: THREE.Object3D): THREE.Group {
   const group = new THREE.Group()
   group.name = 'festival-bunting'
   const cols = [0xe08aa8, 0xd8b98a, 0x7fbfa8, 0xe0a86a, 0xb49ae0]

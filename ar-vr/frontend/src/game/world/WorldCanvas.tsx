@@ -475,6 +475,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const petOffset = new THREE.Vector3(-0.85, 0, 0.55).applyAxisAngle(up, player.yaw)
       petFollower.group.position.set(player.position.x + petOffset.x, 0, player.position.z + petOffset.z)
     }
+    // Companions start in formation with the player, not at their build-time
+    // defaults, so the first doorway transition has a valid formation to keep.
+    snapFollowers()
 
     // Pack 6 studio photo light (only meaningful in photo mode, Pack 6 F6.3).
     const studioLight = new THREE.PointLight(0xffffff, 0, 9, 1.6)

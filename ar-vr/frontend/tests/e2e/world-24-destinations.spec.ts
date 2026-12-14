@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { DESTINATIONS } from '../../src/lib/worldDestinations'
+import { getVenueBlueprint } from '../../src/lib/venues3d'
+import { localToWorld, siteForDestination } from '../../src/game/world/destinations'
 
 /**
  * Priority 1 continuous-world regression: make the complete journey through all
@@ -76,12 +78,16 @@ test('continuous world: the full 24-destination journey keeps one player, car, c
     expect(visited, `${destination.id} must be visited once`).not.toContain(placeId)
     visited.push(placeId!)
 
-    // The streamed interior is a real cell, not the same camera on the street.
+    // The interior stands at this destination's own street lot, and the player
+    // is placed at that venue's real spawn rather than reset to the street.
+    const site = siteForDestination(destination.id)!
+    const blueprint = getVenueBlueprint(destination.id)!
+    const expectedSpawn = localToWorld(site, blueprint.size, blueprint.spawn)
     const inside = await page.evaluate(() => {
       const player = (globalThis as unknown as Hooks).__oryPlayer!
       return { x: player.position.x, z: player.position.z }
     })
-    expect(inside.x, `${destination.id} has a streamed interior cell`).toBeGreaterThan(300)
+    expect(Math.hypot(inside.x - expectedSpawn.x, inside.z - expectedSpawn.z), `${destination.id} spawn`).toBeLessThan(2)
 
     // Continuity contract: no camera/vehicle/companion/clock reset on the swap.
     const transition = await page.evaluate(() => (globalThis as unknown as Hooks).__oryTransition ?? null)
@@ -94,15 +100,18 @@ test('continuous world: the full 24-destination journey keeps one player, car, c
   expect(new Set(visited).size).toBe(24)
 
   // Walk back out of the last venue through the exit threshold, exactly as the
-  // player would on foot, and land on the street in the same world session.
-  const inside = await page.evaluate(() => {
-    const player = (globalThis as unknown as Hooks).__oryPlayer!
-    return { x: player.position.x, z: player.position.z }
+  // player would on foot, and land on the original street return spot.
+  const last = DESTINATIONS[DESTINATIONS.length - 1]
+  const lastSite = siteForDestination(last.id)!
+  const lastBlueprint = getVenueBlueprint(last.id)!
+  const exitPoint = localToWorld(lastSite, lastBlueprint.size, {
+    x: 0,
+    z: lastBlueprint.size.depth / 2 - 0.2,
   })
   await page.evaluate(([x, z]) => {
     const player = (globalThis as unknown as Hooks).__oryPlayer!
-    player.position.set(x, 0, z + 100)
-  }, [inside.x, inside.z])
+    player.position.set(x, 0, z)
+  }, [exitPoint.x, exitPoint.z])
 
   await expect.poll(
     () => page.evaluate(() => (globalThis as unknown as Hooks).__oryPlace ?? null),
@@ -112,7 +121,8 @@ test('continuous world: the full 24-destination journey keeps one player, car, c
     const player = (globalThis as unknown as Hooks).__oryPlayer!
     return { x: player.position.x, z: player.position.z }
   })
-  expect(back.x).toBeLessThan(300)
+  const firstSite = siteForDestination(DESTINATIONS[0].id)!
+  expect(Math.hypot(back.x - firstSite.returnSpot.x, back.z - firstSite.returnSpot.z)).toBeLessThan(2)
 
   const exitTransition = await page.evaluate(() => (globalThis as unknown as Hooks).__oryTransition ?? null)
   expect(exitTransition!.to.destinationId).toBeNull()

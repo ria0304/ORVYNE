@@ -1515,6 +1515,104 @@ class MagazineCovers(Base):
     __table_args__ = (UniqueConstraint("user_id", "cover_id", name="ux_magazine_cover_user_id"),)
 
 
+class HomeBuildState(Base):
+    """One row per user: floor plan, placed furniture, paint + lighting (Pack 6)."""
+
+    __tablename__ = "home_build_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    plan = Column(JSON, nullable=False, default=dict)
+    rooms = Column(JSON, nullable=False, default=list)
+    furniture = Column(JSON, nullable=False, default=list)
+    wall_colors = Column(JSON, nullable=False, default=dict)
+    floor_style = Column(String(32), nullable=False, default="wood")
+    lighting = Column(String(32), nullable=False, default="warm")
+    room_functions = Column(JSON, nullable=False, default=dict)
+    palette = Column(JSON, nullable=False, default=list)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", name="ux_home_build_user"),
+    )
+
+
+class GameInvitation(Base):
+    """RSVP + attendance state for one seasonal invitation (Pack 7)."""
+
+    __tablename__ = "game_invitations"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    invitation_id = Column(String(120), nullable=False)
+    status = Column(String(24), nullable=False, default="invited")
+    score = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "invitation_id", name="ux_game_invitation_user_inv"),
+    )
+
+
+class GameBattleEntry(Base):
+    """One player's submitted look for a weekly style battle (Pack 7)."""
+
+    __tablename__ = "game_battle_entries"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    week_index = Column(Integer, nullable=False)
+    look = Column(JSON, nullable=False, default=dict)
+    score = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "week_index", name="ux_game_battle_user_week"),
+    )
+
+
+class GameBattleVote(Base):
+    """One vote per user per weekly battle (Pack 7, friendly, no wagering)."""
+
+    __tablename__ = "game_battle_votes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    week_index = Column(Integer, nullable=False)
+    choice = Column(String(16), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "week_index", name="ux_game_battle_vote_user_week"),
+    )
+
+
+class ClosetSwap(Base):
+    """A cosmetic-copy closet swap loan (Pack 9, F9.2).
+
+    The borrower receives a *copy* of the look JSON; the lender's original
+    wardrobe/mission records are never touched, and loans auto-expire at
+    the end of their day. Returning is idempotent.
+    """
+
+    __tablename__ = "closet_swaps"
+
+    id = Column(Integer, primary_key=True, index=True)
+    swap_id = Column(String(64), nullable=False, index=True)
+    owner_id = Column(String(64), nullable=False, index=True)
+    borrower_id = Column(String(64), nullable=False, index=True)
+    label = Column(String(160), nullable=False, default="")
+    look = Column(JSON, nullable=False, default=dict)
+    day_index = Column(Integer, nullable=False, default=0)
+    status = Column(String(24), nullable=False, default="active")
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("swap_id", name="ux_closet_swap_id"),
+    )
+
+
 class RoomHarmonyState(Base):
     """Server-computed Room Harmony score and tier per user and room."""
 

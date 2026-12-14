@@ -16,6 +16,7 @@ from sqlalchemy import func
 
 from . import database, mall, npc_friendship, progression_service
 from .game_achievements import evaluate_achievements
+from . import home_build as _home_build_module
 from .game_missions import MISSIONS
 from .game_scoring import item_key, look_signature, score_outfit
 from .auth import get_current_user, get_wya_token
@@ -40,6 +41,8 @@ class MissionCompleteBody(BaseModel):
     hour: float | None = Field(default=None)
     weather: str = Field(default="", max_length=24)
     day_index: int | None = Field(default=None)
+    # Icon Mode (bonus NG+): effective only after all 10 chapters are complete.
+    ng_plus: bool = False
 
 
 class NpcTalkBody(BaseModel):
@@ -439,9 +442,22 @@ def complete_mission(
             "hour": body.hour,
             "day_index": body.day_index,
         }
+        ng_applied = False
         stars = int(rating["stars"])
         coins = 30 + stars * 30
         xp = 10 + stars * 15
+        # Icon Mode: replaying chapters after the finale pays double XP and
+        # 1.5x coins, once per mission as usual (same dedupe keys).
+        prior_completed = (
+            db.query(database.GameMissionProgress)
+            .filter_by(user_id=auth_user_id, status="completed")
+            .count()
+        )
+        if body.ng_plus and prior_completed >= 9:  # the chapter that completes the set pays double
+            xp *= 2
+            coins = int(coins * 1.5)
+            ng_applied = True
+            rating["ng_plus"] = True
         unlock_key = mission["unlock_key"]
         unlock_label = mission["unlock_label"]
 
@@ -513,3 +529,10 @@ def reputation_ranks() -> Dict[str, Any]:
             for index, (threshold, name) in enumerate(RANK_THRESHOLDS)
         ]
     }
+
+# Home build (Pack 6) routes live in home_build.py under /api/game/home.
+router.include_router(_home_build_module.router)
+from . import game_events as _game_events_module
+router.include_router(_game_events_module.router)
+from . import game_social as _game_social_module
+router.include_router(_game_social_module.router)

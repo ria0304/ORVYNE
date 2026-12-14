@@ -1,0 +1,386 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  hostHousewarming, proposeMoodboard, saveHomeBuild, uploadFloorPlan,
+  type HomeBuildResponse, type MoodboardProposal,
+} from '../net/homeApi'
+import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
+import {
+  FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint,
+} from './buildMath'
+
+/**
+ * Home Build mode (Pack 6): a full-height drawer over the live 3D house.
+ * Plan editor (SVG), furniture placement that appears in the world, wall
+ * paint + floors + lighting presets, room functions, floor-plan upload via
+ * BATISSE, a local mood-board decorator, and housewarming evenings.
+ * Everything persists through the gateway (`/api/game/home/build`).
+ */
+
+const FLOOR_STYLES = ['wood', 'tile', 'carpet'] as const
+const LIGHTING = ['warm', 'bright', 'romantic', 'studio'] as const
+const FUNCTIONS = ['lounge', 'bedroom', 'kitchen', 'studio', 'wardrobe', 'bathroom'] as const
+
+interface Draft {
+  rooms: HomeBuildStateData['rooms']
+  furniture: HomeFurnitureItem[]
+  wallColors: Record<string, string>
+  floorStyle: string
+  lighting: string
+  roomFunctions: Record<string, string>
+  palette: string[]
+}
+
+const toDraft = (build: HomeBuildStateData): Draft => ({
+  rooms: build.rooms,
+  furniture: build.furniture,
+  wallColors: { ...build.wallColors },
+  floorStyle: build.floorStyle,
+  lighting: build.lighting,
+  roomFunctions: { ...build.roomFunctions },
+  palette: [...(build.palette ?? [])],
+})
+
+export function BuildPanel({ build, dayIndex, onSay, onChanged }: {
+  build: HomeBuildStateData | null
+  dayIndex: number
+  onSay?: (line: string) => void
+  onChanged?: (build: HomeBuildStateData) => void
+}) {
+  const [draft, setDraft] = useState<Draft | null>(build ? toDraft(build) : null)
+  const [starterRooms] = useState(() => build?.rooms ?? [])
+  const [selectedKind, setSelectedKind] = useState(FURNITURE_CATALOGUE[0])
+  const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [note, setNote] = useState('')
+  const [planBusy, setPlanBusy] = useState(false)
+  const [proposal, setProposal] = useState<MoodboardProposal | null>(null)
+  const [boardBusy, setBoardBusy] = useState(false)
+  const [guests, setGuests] = useState<{ name: string; line: string; kind: string }[]>([])
+  const [partyBusy, setPartyBusy] = useState(false)
+  const svgRef = useRef<SVGSVGElement>(null)
+
+  useEffect(() => {
+    if (build) setDraft(toDraft(build))
+  }, [build])
+
+  const harmony = build?.harmony
+  const selectedItem = draft?.furniture.find(item => item.id === selectedItemId) ?? null
+
+  const patch = (next: Partial<Draft>) => setDraft(prev => (prev ? { ...prev, ...next } : prev))
+
+  const save = async () => {
+    if (!draft) return
+    setSaving(true)
+    setNote('')
+    try {
+      const saved = await saveHomeBuild({
+        rooms: draft.rooms,
+        furniture: draft.furniture,
+        wallColors: draft.wallColors,
+        floorStyle: draft.floorStyle,
+        lighting: draft.lighting,
+        roomFunctions: draft.roomFunctions,
+        palette: draft.palette,
+      })
+      onChanged?.(saved)
+      setNote('Home saved — look around the room, it is already decorated.')
+      onSay?.('Luna: “Home, organised. The light in here is doing half the work.”')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'The home could not be saved right now.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const placeAt = (event: React.MouseEvent<SVGSVGElement>) => {
+    if (!draft || !svgRef.current) return
+    const rect = svgRef.current.getBoundingClientRect()
+    const x = Math.round(Math.min(9.7, Math.max(0.3, ((event.clientX - rect.left) / rect.width) * 10)) * 100) / 100
+    const z = Math.round(Math.min(7.7, Math.max(0.3, ((event.clientY - rect.top) / rect.height) * 8)) * 100) / 100
+    const item: HomeFurnitureItem = {
+      id: `${selectedKind.kind}-${Date.now()}`,
+      kind: selectedKind.kind,
+      room_id: roomAtPoint(draft.rooms, x, z) ?? 'living',
+      x, z, rotation: 0, color: selectedKind.color,
+    }
+    patch({ furniture: [...draft.furniture, item] })
+    setSelectedItemId(item.id)
+  }
+
+  const rotateSelected = () => {
+    if (!draft || !selectedItem) return
+    patch({
+      furniture: draft.furniture.map(item =>
+        item.id === selectedItem.id ? { ...item, rotation: (item.rotation + 45) % 360 } : item),
+    })
+  }
+
+  const deleteSelected = () => {
+    if (!draft || !selectedItem) return
+    patch({ furniture: draft.furniture.filter(item => item.id !== selectedItem.id) })
+    setSelectedItemId(null)
+  }
+
+  const onPlanFile = async (file: File | undefined) => {
+    if (!file || !draft) return
+    setPlanBusy(true)
+    setNote('')
+    try {
+      const rooms = await uploadFloorPlan(file)
+      patch({ rooms })
+      setNote(`Plan applied — ${rooms.length} rooms. Press Save to keep it.`)
+      onSay?.('Luna: “New walls! I will learn the shortcuts by lunchtime.”')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'That plan could not be applied.')
+    } finally {
+      setPlanBusy(false)
+    }
+  }
+
+  const onMoodFiles = async (files: FileList | null) => {
+    if (!files || !files.length) return
+    setBoardBusy(true)
+    setNote('')
+    try {
+      const palette: string[] = []
+      for (const file of [...files].slice(0, 3)) {
+        palette.push(...await extractImageColours(file, 3))
+      }
+      const unique = [...new Set(palette)].slice(0, 5)
+      if (!unique.length) {
+        setNote('No colours could be read from those images — try brighter photos.')
+        return
+      }
+      const response = await proposeMoodboard(unique)
+      setProposal(response.proposal)
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'The mood-board proposal is unavailable right now.')
+    } finally {
+      setBoardBusy(false)
+    }
+  }
+
+  const acceptProposal = () => {
+    if (!draft || !proposal) return
+    const wallColors = { ...draft.wallColors }
+    const added: HomeFurnitureItem[] = []
+    for (const entry of proposal.layout) {
+      const zone = entry.room_id === 'living' ? 'living' : entry.room_id === 'bedroom' ? 'bedroom'
+        : entry.room_id === 'kitchen' ? 'kitchen' : entry.room_id === 'bath' ? 'bath' : entry.room_id
+      wallColors[zone] = entry.wallColor
+      const room = draft.rooms.find(r => r.id === entry.room_id)
+      entry.furniture.forEach((kind, i) => {
+        const catalogue = FURNITURE_CATALOGUE.find(f => f.kind === kind)
+        if (!catalogue) return
+        added.push({
+          id: `mood-${kind}-${Date.now()}-${i}`,
+          kind,
+          room_id: entry.room_id,
+          x: (room?.x ?? 1) + 1 + i * 1.4,
+          z: (room?.z ?? 1) + 1,
+          rotation: 0,
+          color: catalogue.color,
+        })
+      })
+    }
+    patch({ wallColors, furniture: [...draft.furniture, ...added], palette: proposal.palette })
+    setProposal(null)
+    setNote('Mood-board applied to the draft — press Save to keep it in the house.')
+  }
+
+  const hostParty = async () => {
+    setPartyBusy(true)
+    setNote('')
+    try {
+      const result = await hostHousewarming(dayIndex)
+      setGuests(result.guests)
+      setNote(result.replayed
+        ? 'The neighbours still loved it — the welcome bonus for today is already counted once.'
+        : `Housewarming warm (+${result.xp_awarded} XP). Harmony ${result.harmony.score}/100.`)
+      onSay?.('Luna: “Guests, compliments, warm light. A successful evening.”')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'The housewarming could not be hosted right now.')
+    } finally {
+      setPartyBusy(false)
+    }
+  }
+
+  const boardColours = useMemo(() => proposal?.palette ?? [], [proposal])
+
+  if (!draft) {
+    return <p className="ory-note">Home build is loading… if this stays blank, reopen Home Build in a moment.</p>
+  }
+
+  return (
+    <div className="ory-build">
+      <p className="ory-lead">
+        Your home, planned. Place furniture on the plan and watch it appear in the rooms;
+        paint, floors and lighting follow. Esc closes drawers without moving you.
+      </p>
+      {harmony && (
+        <p className="ory-note" role="status">
+          Interior harmony <strong>{harmony.score}/100</strong>
+          {harmony.suggestions[0] ? ` — Luna: “${harmony.suggestions[0]}”` : ''}
+        </p>
+      )}
+
+      <svg
+        ref={svgRef}
+        className="ory-plan-svg"
+        viewBox="0 0 10 8"
+        role="img"
+        aria-label="Floor plan — click to place the selected furniture"
+        onClick={placeAt}
+      >
+        {draft.rooms.map(room => (
+          <g key={room.id}>
+            <rect
+              x={room.x} y={room.z} width={room.w} height={room.d}
+              fill={draft.wallColors[room.id] ?? room.wallColor ?? '#5b4c63'}
+              fillOpacity={0.55}
+              stroke="rgba(244,239,231,0.5)" strokeWidth={0.04}
+            />
+            <text x={room.x + 0.15} y={room.z + 0.35} fontSize={0.32} fill="#f4efe7">{room.label}</text>
+          </g>
+        ))}
+        {draft.furniture.map(item => (
+          <g key={item.id} transform={`rotate(${item.rotation} ${item.x} ${item.z})`}
+            onClick={event => { event.stopPropagation(); setSelectedItemId(item.id) }}>
+            <rect
+              x={item.x - 0.3} y={item.z - 0.22} width={0.6} height={0.44}
+              fill={item.color}
+              stroke={item.id === selectedItemId ? '#f0d9b5' : 'rgba(0,0,0,0.4)'}
+              strokeWidth={item.id === selectedItemId ? 0.06 : 0.03}
+            />
+            <text x={item.x} y={item.z + 0.08} fontSize={0.24} textAnchor="middle" fill="#fff">{item.kind.slice(0, 3)}</text>
+          </g>
+        ))}
+      </svg>
+
+      <div className="ory-chip-row" aria-label="Furniture palette">
+        {FURNITURE_CATALOGUE.map(entry => (
+          <button
+            key={entry.kind} type="button"
+            className={selectedKind.kind === entry.kind ? 'active' : ''}
+            onClick={() => setSelectedKind(entry)}
+            aria-label={`Place ${entry.label}`}
+          >
+            <i className="ory-swatch-dot" style={{ background: entry.color }} aria-hidden /> {entry.label}
+          </button>
+        ))}
+      </div>
+      {selectedItem && (
+        <div className="ory-row">
+          <span className="ory-note">Selected: {selectedItem.kind} in {selectedItem.room_id}</span>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={rotateSelected}>Rotate 45°</button>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={deleteSelected}>Remove</button>
+        </div>
+      )}
+
+      <h3 className="ory-mission-season">Walls, floors, light</h3>
+      {Object.entries(ZONE_LABELS).map(([zone, label]) => (
+        <div key={zone} className="ory-row">
+          <span>{label}</span>
+          {PAINT_SWATCHES.map(color => (
+            <button
+              key={color} type="button" className={`ory-paint-swatch${(draft.wallColors[zone] ?? '') === color ? ' active' : ''}`}
+              style={{ background: color }} aria-label={`Paint ${label} ${color}`}
+              onClick={() => patch({ wallColors: { ...draft.wallColors, [zone]: color } })}
+            />
+          ))}
+        </div>
+      ))}
+      <label className="ory-settings-row">
+        <span>Floor</span>
+        <select value={draft.floorStyle} aria-label="Floor style"
+          onChange={event => patch({ floorStyle: event.target.value })}>
+          {FLOOR_STYLES.map(style => <option key={style} value={style}>{style}</option>)}
+        </select>
+      </label>
+      <label className="ory-settings-row">
+        <span>Lighting</span>
+        <select value={draft.lighting} aria-label="Lighting preset"
+          onChange={event => patch({ lighting: event.target.value })}>
+          {LIGHTING.map(preset => <option key={preset} value={preset}>{preset}</option>)}
+        </select>
+      </label>
+
+      <h3 className="ory-mission-season">Room functions</h3>
+      <p className="ory-note">A studio room unlocks the photo-mode studio light. Wardrobe rooms keep the rail company.</p>
+      {draft.rooms.map(room => (
+        <label key={room.id} className="ory-settings-row">
+          <span>{room.label}</span>
+          <select
+            value={draft.roomFunctions[room.id] ?? room.function}
+            aria-label={`Function for ${room.label}`}
+            onChange={event => patch({
+              roomFunctions: { ...draft.roomFunctions, [room.id]: event.target.value },
+            })}
+          >
+            {FUNCTIONS.map(fn => <option key={fn} value={fn}>{fn}</option>)}
+          </select>
+        </label>
+      ))}
+
+      <h3 className="ory-mission-season">Floor plan</h3>
+      <div className="ory-row">
+        <label className="ory-btn ory-btn--ghost">
+          {planBusy ? 'Processing…' : 'Upload floor plan'}
+          <input
+            type="file" accept="image/*,.pdf" hidden aria-label="Upload floor plan"
+            onChange={event => { void onPlanFile(event.target.files?.[0]); event.target.value = '' }}
+          />
+        </label>
+        <button type="button" className="ory-btn ory-btn--ghost"
+          onClick={() => { patch({ rooms: starterRooms }); setNote('Starter plan restored to the draft — press Save to keep it.') }}>
+          Use starter plan
+        </button>
+      </div>
+      <p className="ory-note">Uploads go to BATISSE for room detection. If it is unavailable, the starter plan still builds.</p>
+
+      <h3 className="ory-mission-season">Mood-board decorator</h3>
+      <p className="ory-note">Drop up to 3 inspiration images — Luna reads their colours locally and sketches a palette + layout. Accept, tweak, or reject below.</p>
+      <label className="ory-btn ory-btn--ghost">
+        {boardBusy ? 'Reading colours…' : 'Choose inspiration images'}
+        <input
+          type="file" accept="image/*" multiple hidden aria-label="Mood-board inspiration images"
+          onChange={event => { void onMoodFiles(event.target.files); event.target.value = '' }}
+        />
+      </label>
+      {proposal && (
+        <div className="ory-moodboard-proposal">
+          <p>{proposal.summary}</p>
+          <div className="ory-row">
+            {boardColours.map(color => (
+              <i key={color} className="ory-swatch-dot" style={{ background: color }} title={color} aria-label={color} />
+            ))}
+          </div>
+          <ul>
+            {proposal.layout.map(entry => (
+              <li key={entry.room_id}>{entry.room_id}: {entry.wallColor} walls, {entry.furniture.join(', ') || 'breathing room'}</li>
+            ))}
+          </ul>
+          <div className="ory-row">
+            <button type="button" className="ory-btn ory-btn--primary" onClick={acceptProposal}>Accept proposal</button>
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setProposal(null)}>Reject</button>
+          </div>
+        </div>
+      )}
+      <h3 className="ory-mission-season">Housewarming</h3>
+      <p className="ory-note">Invite the neighbours in. Their reactions follow your harmony score — and everyone leaves a little fonder.</p>
+      <button type="button" className="ory-btn ory-btn--primary" disabled={partyBusy} onClick={() => void hostParty()}>
+        {partyBusy ? 'Inviting…' : 'Invite the neighbours'}
+      </button>
+      {guests.map(guest => (
+        <p key={guest.name} className="ory-note"><strong>{guest.name}:</strong> “{guest.line}”</p>
+      ))}
+
+      {note && <p className="ory-note" role="status">{note}</p>}
+      <div className="ory-drawer-actions">
+        <button type="button" className="ory-btn ory-btn--primary" disabled={saving} onClick={() => void save()}>
+          {saving ? 'Saving…' : 'Save home'}
+        </button>
+      </div>
+    </div>
+  )
+}

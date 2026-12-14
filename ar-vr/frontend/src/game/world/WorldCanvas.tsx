@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { applyLook, createPlayer, createVehicleState, emptyInput, stepPlayer, stepVehicle, type InputState, type VehicleState } from '../../lib/player'
 import { createCarModel, type CarModel } from '../../lib/vehicleModel'
@@ -6,19 +6,23 @@ import { createAvatar, type AvatarEmote, type AvatarOutfitPiece, type AvatarPres
 import { surfaceAt, SURFACE_DUST_COLOR, type FootstepSurface } from './footsteps'
 import { garmentKind } from '../../lib/garment'
 import { createEnvironment } from '../../lib/environment'
-import { currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent } from '../../lib/input'
+import { InputController } from './inputController'
 import type { AvatarProps } from '../avatar/types'
-import type { Look } from '../state/types'
-import { buildLuna, buildWorld, type SeatSpot } from './scene'
-import { clockState, daylightFor, SEASON } from './laneClock'
+import type { HomeFurnitureItem, Look } from '../state/types'
+import { buildLuna, buildWorld, type LunaAppearanceSpec, type SeatSpot } from './scene'
+import { PetFollower, rebuildPlacedFurniture } from './entities'
+import { AmbientFx } from './ambientFx'
+import { cruiserAutopilotInput } from '../../lib/cruiserAutopilot'
+import { clockState, daylightFor } from './laneClock'
+import { trendForDay } from './trend'
 import { LaneNpcLayer } from './laneNpcs'
 import { lineAt, segmentAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
-import { dampFactor, firstPersonPose, followPose, fovForSpeed, photoPose, segmentHitT } from './cameraRig'
+import { CameraController } from './cameraController'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | null
 
 export interface NpcNear {
   id: string
@@ -75,6 +79,32 @@ interface Props {
   emoteRequest?: { emote: Exclude<AvatarEmote, 'none'>; nonce: number } | null
   /** Fired on each footfall with the surface underfoot (audio footsteps). */
   onFootstep?: (surface: FootstepSurface) => void
+  /** Pack 6 placed furniture (plan coords) rendered inside the house. */
+  furniture?: HomeFurnitureItem[]
+  /** Pack 6 zone wall colours keyed living/bedroom/kitchen/bath. */
+  wallPaint?: Record<string, string>
+  /** Pack 6 floor style: wood | tile | carpet. */
+  floorStyle?: string
+  /** Pack 6 lighting preset: warm | bright | romantic | studio. */
+  lightingPreset?: string
+  /** Pack 6: a room functions as a studio → photo mode gets a fill light. */
+  photoStudio?: boolean
+  /** Pack 8 Luna appearance (dress-Luna + drone upgrade from the Luna drawer). */
+  lunaAppearance?: LunaAppearanceSpec
+  /** Pack 10 adopted pet following at the player's shoulder (ground level). */
+  pet?: { species: string; name: string; coat_color?: string; accessory?: string } | null
+  /** Waypoint for driving autopilot (T key while driving). */
+  waypoint?: { x: number; z: number } | null
+  onDrivingChange?: (driving: boolean) => void
+  /** Pack 11 settings: base FOV, look sensitivity, interact remap, southpaw pads. */
+  baseFov?: number
+  lookSensitivity?: number
+  interactKey?: string
+  southpaw?: boolean
+  /** Pack 11 resume/fast-travel teleport request. */
+  teleportRequest?: { x: number; z: number; yaw: number; nonce: number } | null
+  /** Colour-vision simulation mode for the canvas (accessibility). */
+  colourBlind?: 'none' | 'protan' | 'deutan' | 'tritan'
 }
 
 function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
@@ -87,9 +117,10 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, colourBlind = 'none' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
+  const debugRef = useRef<HTMLSpanElement>(null)
   const pausedRef = useRef(paused)
   const onNearRef = useRef(onNear)
   const onInteractRef = useRef(onInteract)
@@ -102,7 +133,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const qualityRef = useRef<ResolvedQuality>(quality ?? resolveQuality('auto', 1, false))
   const onQualityEffectiveRef = useRef(onQualityEffective)
   const modeRef = useRef(mode)
-  const cameraModeRef = useRef<'follow' | 'first' | 'photo'>('follow')
   const photoFovRef = useRef(photoFov)
   const onCameraModeRef = useRef(onCameraMode)
   const photoActionRef = useRef<(() => void) | null>(null)
@@ -110,6 +140,23 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const emoteActionRef = useRef<((emote: Exclude<AvatarEmote, 'none'>) => void) | null>(null)
   const emoteSeenRef = useRef(0)
   const onFootstepRef = useRef(onFootstep)
+  const furnitureRef = useRef<HomeFurnitureItem[]>(furniture)
+  const furnitureRebuildRef = useRef<(() => void) | null>(null)
+  const lunaAppearanceRef = useRef(lunaAppearance)
+  const lunaRebuildRef = useRef<(() => void) | null>(null)
+  const petRef = useRef(pet)
+  const petRebuildRef = useRef<(() => void) | null>(null)
+  const waypointRef = useRef(waypoint)
+  const onDrivingChangeRef = useRef(onDrivingChange)
+  const baseFovRef = useRef(baseFov)
+  const sensitivityRef = useRef(lookSensitivity)
+  const interactKeyRef = useRef(interactKey)
+  const southpawRef = useRef(southpaw)
+  const teleportActionRef = useRef<((x: number, z: number, yaw: number) => void) | null>(null)
+  const teleportSeenRef = useRef(0)
+  const seekRef = useRef<((seconds: number) => void) | null>(null)
+  const [debugOn, setDebugOn] = useState(() =>
+    typeof globalThis.location !== 'undefined' && new URLSearchParams(globalThis.location.search).has('debug'))
   const seatActionRef = useRef<(() => void) | null>(null)
   const seatToggleSeenRef = useRef(seatToggle)
   const carActionRef = useRef<(() => void) | null>(null)
@@ -117,8 +164,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const interactionRef = useRef<NearTarget>(null)
   const npcNearRef = useRef<string | null>(null)
   const avatarRef = useRef<AvatarPresence | null>(null)
+  const layoutRef = useRef<ReturnType<typeof buildWorld> | null>(null)
   const inputRef = useRef<InputState | null>(null)
-  const touchPressedRef = useRef(new Set<keyof InputState>())
+  const inputControllerRef = useRef<InputController | null>(null)
   pausedRef.current = paused
   onNearRef.current = onNear
   onInteractRef.current = onInteract
@@ -134,6 +182,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   photoFovRef.current = photoFov
   onCameraModeRef.current = onCameraMode
   onFootstepRef.current = onFootstep
+  furnitureRef.current = furniture
+  lunaAppearanceRef.current = lunaAppearance
+  petRef.current = pet
+  waypointRef.current = waypoint
+  onDrivingChangeRef.current = onDrivingChange
+  baseFovRef.current = baseFov
+  sensitivityRef.current = lookSensitivity
+  interactKeyRef.current = interactKey
+  southpawRef.current = southpaw
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -142,10 +199,28 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   }, [seatToggle])
 
   useEffect(() => {
+    if (!teleportRequest || teleportSeenRef.current === teleportRequest.nonce) return
+    teleportSeenRef.current = teleportRequest.nonce
+    teleportActionRef.current?.(teleportRequest.x, teleportRequest.z, teleportRequest.yaw)
+  }, [teleportRequest])
+
+  useEffect(() => {
     if (photoToggleSeenRef.current === photoToggle) return
     photoToggleSeenRef.current = photoToggle
     photoActionRef.current?.()
   }, [photoToggle])
+
+  useEffect(() => {
+    furnitureRebuildRef.current?.()
+  }, [furniture])
+
+  useEffect(() => {
+    lunaRebuildRef.current?.()
+  }, [lunaAppearance])
+
+  useEffect(() => {
+    petRebuildRef.current?.()
+  }, [pet])
 
   useEffect(() => {
     if (!emoteRequest || emoteSeenRef.current === emoteRequest.nonce) return
@@ -164,13 +239,24 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     if (!host) return
     const scene = new THREE.Scene()
     const layout = buildWorld(scene)
+    layoutRef.current = layout
+    // Perf: tiny props (<0.35m) do not cast shadows — big call saving in the
+    // shadow pass for near-zero visual difference at Lane scale.
+    scene.traverse(obj => {
+      const mesh = obj as THREE.Mesh
+      if (!mesh.isMesh || !mesh.geometry) return
+      mesh.geometry.computeBoundingSphere()
+      const radius = mesh.geometry.boundingSphere?.radius ?? 0
+      const scaleY = Math.abs(mesh.scale.y) || 1
+      if (radius * scaleY < 0.35) mesh.castShadow = false
+    })
     // Day/night sky, sun/moon and rain from the tested environment module.
     const environment = createEnvironment()
     scene.add(environment.group)
     const npcLayer = new LaneNpcLayer(clockState(0).hour)
     scene.add(npcLayer.group)
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120)
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -179,6 +265,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     renderer.toneMappingExposure = 1.5
     host.appendChild(renderer.domElement)
     // Pack 2 graphics tiers: composer behind direct-render fallback.
+    renderer.info.autoReset = false // debug overlay accumulates all composer passes per frame
     const pipeline = new RenderPipeline(renderer, scene, camera, tier => onQualityEffectiveRef.current?.(tier))
     pipeline.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
     pipeline.applyTier(qualityRef.current)
@@ -188,40 +275,46 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
     avatarRef.current = avatarPresence
     scene.add(avatarPresence.mesh)
-    const luna = buildLuna()
+    let luna = buildLuna(lunaAppearanceRef.current)
     luna.group.position.set(1.2, 1.4, 8)
     luna.group.scale.setScalar(0.62)
     scene.add(luna.group)
-
-    // Pack 4 footstep dust: a small recycled Points pool at the feet.
-    const DUST_N = 90
-    const dustPos = new Float32Array(DUST_N * 3).fill(-10)
-    const dustVel = new Float32Array(DUST_N * 3)
-    const dustLife = new Float32Array(DUST_N)
-    let dustCursor = 0
-    const dustGeo = new THREE.BufferGeometry()
-    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
-    const dustMat = new THREE.PointsMaterial({
-      color: SURFACE_DUST_COLOR.pavement, size: 0.09, transparent: true, opacity: 0.5,
-      depthWrite: false, sizeAttenuation: true,
-    })
-    const dust = new THREE.Points(dustGeo, dustMat)
-    dust.frustumCulled = false
-    scene.add(dust)
-    const spawnDust = (x: number, z: number, surface: FootstepSurface) => {
-      dustMat.color.setHex(SURFACE_DUST_COLOR[surface])
-      for (let n = 0; n < 2; n++) {
-        const i = dustCursor
-        dustCursor = (dustCursor + 1) % DUST_N
-        dustPos[i * 3] = x + (Math.random() - 0.5) * 0.22
-        dustPos[i * 3 + 1] = 0.06
-        dustPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.22
-        dustVel[i * 3] = (Math.random() - 0.5) * 0.35
-        dustVel[i * 3 + 1] = 0.35 + Math.random() * 0.3
-        dustVel[i * 3 + 2] = (Math.random() - 0.5) * 0.35
-        dustLife[i] = 0.55
-      }
+    lunaRebuildRef.current = () => {
+      const previous = luna
+      scene.remove(previous.group)
+      luna = buildLuna(lunaAppearanceRef.current)
+      luna.group.position.copy(previous.group.position)
+      luna.group.scale.copy(previous.group.scale)
+      scene.add(luna.group)
     }
+
+    // Pack 6 placed furniture: rebuilt when the build state changes, with
+    // a grow-in animation per piece (construction reveal, scaled by age).
+    const furnitureGroup = new THREE.Group()
+    furnitureGroup.name = 'placed-furniture'
+    scene.add(furnitureGroup)
+    const furnitureBorn = new Map<string, number>()
+    let furnitureClock = 0
+    const rebuildFurniture = () =>
+      rebuildPlacedFurniture(furnitureGroup, furnitureRef.current, layout.colliders, furnitureBorn, furnitureClock)
+    furnitureRebuildRef.current = rebuildFurniture
+    rebuildFurniture()
+
+    // Pack 10 pet follower (entities.ts): rebuilds on appearance change.
+    const petFollower = new PetFollower(scene)
+    petRebuildRef.current = () => petFollower.rebuild(petRef.current)
+    petFollower.rebuild(petRef.current)
+
+    // Pack 6 studio photo light (only meaningful in photo mode, Pack 6 F6.3).
+    const studioLight = new THREE.PointLight(0xffffff, 0, 9, 1.6)
+    scene.add(studioLight)
+
+    // Ambient particles (footstep dust + seasonal fall) extracted in Pack 11.
+    const ambientFx = new AmbientFx(scene)
+    let lastTrendWeek = -1
+    let lastLeafSeason = ''
+    let nextFlashAt = 20
+    let flashUntil = -1
 
     const input = emptyInput()
     inputRef.current = input
@@ -271,12 +364,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const vehicleScratch = new THREE.Vector3()
     let driving = false
     let carNear = false
+    let autopilotOn = false
     let carParkX = layout.car.x
     let carParkZ = layout.car.z
     let carParkYaw = 0
     const toggleCar = () => {
       if (driving) {
         driving = false
+        autopilotOn = false
+        onDrivingChangeRef.current?.(false)
         vehicle.speed = 0
         carParkX = player.position.x
         carParkZ = player.position.z
@@ -290,6 +386,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       } else if (carNear) {
         sittingSeat = null
         driving = true
+        onDrivingChangeRef.current?.(true)
         player.position.set(carParkX, 0, carParkZ)
         player.yaw = carParkYaw
         player.pitch = 0
@@ -301,11 +398,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // Bump feedback: sustained input with almost no displacement = solid.
     let bumpTime = 0
     let lastBumpAt = -10
-    const pressed = new Set<string>()
-    let dragging = false
-    let dragMoved = false
-    let lastX = 0
-    let lastY = 0
     let frame = 0
     let fpsFrames = 0
     let fpsStart = performance.now()
@@ -325,116 +417,28 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         }
     }
 
-    // Pack 4 camera modes: follow (smoothed) / first-person / photo free-cam.
-    let bobPhase = 0
-    let photoYaw = player.yaw
-    let photoPitch = 0.18
-    let photoDist = 5
-    const photoFocus = new THREE.Vector3(player.position.x, 1.3, player.position.z)
-    const smoothedLook = new THREE.Vector3(player.position.x, 1.25, player.position.z)
-    const camTmp = new THREE.Vector3()
-    const setCameraMode = (next: 'follow' | 'first' | 'photo') => {
-      if (cameraModeRef.current === next) return
-      cameraModeRef.current = next
-      if (next === 'photo') {
-        photoFocus.set(player.position.x, 1.3, player.position.z)
-        photoYaw = player.yaw
-        photoPitch = 0.18
-      }
-      onCameraModeRef.current?.(next)
-    }
-    photoActionRef.current = () =>
-      setCameraMode(cameraModeRef.current === 'photo' ? 'follow' : 'photo')
+    // Pack 4/11 camera controller: follow / first-person / photo + cinematic poses.
+    const cam = new CameraController({
+      camera,
+      player,
+      colliders: () => layout.colliders,
+      driving: () => driving,
+      sittingSeat: () => sittingSeat,
+      input: () => input,
+      vehicleSpeed: () => vehicle.speed,
+      baseFov: () => baseFovRef.current,
+      photoFov: () => photoFovRef.current,
+      onModeChange: mode => onCameraModeRef.current?.(mode),
+    })
+    photoActionRef.current = () => cam.togglePhoto()
+    cam.update(0.016, true)
 
-    const updateCamera = (dt = 0.016, snap = false) => {
-      const cm = cameraModeRef.current
-      const movingNow = !driving && (input.forward || input.backward || input.left || input.right)
-      let pose
-      let fovTarget: number
-      if (cm === 'photo') {
-        pose = photoPose(photoFocus, photoYaw, photoPitch, photoDist)
-        // Photo cameras clamp against walls too (indoor framing stays usable).
-        const hitT = segmentHitT(photoFocus, pose.position, layout.colliders)
-        if (hitT < 1) {
-          const k = Math.max(0.12, hitT * 0.9)
-          pose = {
-            position: {
-              x: photoFocus.x + (pose.position.x - photoFocus.x) * k,
-              y: photoFocus.y + (pose.position.y - photoFocus.y) * k,
-              z: photoFocus.z + (pose.position.z - photoFocus.z) * k,
-            },
-            look: pose.look,
-          }
-        }
-        fovTarget = photoFovRef.current
-      } else if (cm === 'first' && !driving) {
-        if (movingNow && player.onGround) bobPhase += dt * (input.sprint ? 2.8 : 1.9)
-        pose = firstPersonPose(
-          { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
-          bobPhase, movingNow,
-        )
-        fovTarget = 68
-      } else {
-        pose = followPose({
-          player: { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
-          driving,
-          sitting: Boolean(sittingSeat),
-          seatYaw: sittingSeat?.yaw ?? player.yaw,
-          colliders: layout.colliders,
-        })
-        fovTarget = fovForSpeed(driving ? Math.abs(vehicle.speed) : movingNow ? (input.sprint ? 7 : 4) : 0, driving)
-      }
-      const posK = snap ? 1 : dampFactor(dt, 14)
-      camera.position.lerp(camTmp.set(pose.position.x, pose.position.y, pose.position.z), posK)
-      smoothedLook.lerp(camTmp.set(pose.look.x, pose.look.y, pose.look.z), snap ? 1 : dampFactor(dt, 12))
-      camera.lookAt(smoothedLook)
-      const newFov = camera.fov + (fovTarget - camera.fov) * (snap ? 1 : dampFactor(dt, 4))
-      if (Math.abs(newFov - camera.fov) > 0.01) {
-        camera.fov = newFov
-        camera.updateProjectionMatrix()
-      }
-    }
-    updateCamera(0.016, true)
-
-    // Pack 2 cinematic cameras for the living title/avatar/arrival scenes.
-    // Same renderer + scene; only the camera (and, on title, the clock)
-    // differs. Motion is damped so screen changes glide instead of cutting.
     const TITLE_ELAPSED = 103 // ~18:40 dusk on day 0 under laneClock's mapping
     const TITLE_SPOT = new THREE.Vector3(-0.7, 0, 0.6) // pavement just outside the porch, clear of the parked car
-    const cineTarget = new THREE.Vector3(0, 1.2, -10)
-    const cinePos = new THREE.Vector3()
-    const cineLook = new THREE.Vector3()
-    const updateCinematicCamera = (dt: number) => {
-      const mode = modeRef.current
-      if (mode === 'avatar' || mode === 'reveal') {
-        // Reveal: slow push-in orbit while the judge's stars land.
-        const reveal = mode === 'reveal'
-        const angle = elapsed * (reveal ? 0.3 : 0.45)
-        const radius = reveal ? 2.1 : 2.7
-        cinePos.set(
-          player.position.x + Math.sin(angle) * radius,
-          reveal ? 1.45 : 1.55,
-          player.position.z + Math.cos(angle) * radius,
-        )
-        cineLook.set(player.position.x, reveal ? 1.2 : 1.15, player.position.z)
-      } else if (mode === 'arrive') {
-        cinePos.set(2.2, 2.0, 4.2)
-        cineLook.set(player.position.x, 1.2, player.position.z)
-      } else {
-        // title: dusk wide down the Lane from the street outside the house,
-        // with the avatar + Luna staged on the porch pavement below.
-        cinePos.set(3.0, 2.3, 0.6)
-        cineLook.set(-0.8, 1.2, -17)
-      }
-      const k = Math.min(1, Math.max(0, dt) * 2.5)
-      camera.position.lerp(cinePos, k)
-      cineTarget.lerp(cineLook, k)
-      camera.lookAt(cineTarget)
-    }
 
-    let prevPadButtons: boolean[] = []
+    let debugAt = 0
     const triggerInteract = () => {
-      if (cameraModeRef.current === 'photo') return
+      if (cam.isPhoto) return
       if (interactionRef.current) onInteractRef.current(interactionRef.current)
       else if (npcNearRef.current) {
         npcLayer.requestWave(npcNearRef.current)
@@ -442,75 +446,31 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
     }
 
-    const key = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return
-      const k = event.key.toLowerCase()
-      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
-        event.preventDefault()
-      }
-      if (event.type === 'keydown') {
-        pressed.add(k)
-        if (k === 'e' && !pausedRef.current) triggerInteract()
-        if (k === 'r' && !pausedRef.current) {
-          player.yaw = 0
-          player.pitch = 0
-        }
-        if (k === 'v' && !pausedRef.current && modeRef.current === 'play' && !driving) {
-          setCameraMode(cameraModeRef.current === 'first' ? 'follow' : 'first')
-        }
-        if (k === 'p' && !pausedRef.current && modeRef.current === 'play') {
-          photoActionRef.current?.()
-        }
-        if (k === 'escape' && cameraModeRef.current !== 'follow') {
-          setCameraMode('follow')
-        }
-      } else {
-        pressed.delete(k)
-      }
-      input.forward = pressed.has('w') || pressed.has('arrowup')
-      input.backward = pressed.has('s') || pressed.has('arrowdown')
-      input.left = pressed.has('a') || pressed.has('arrowleft')
-      input.right = pressed.has('d') || pressed.has('arrowright')
-      input.sprint = pressed.has('shift')
-      input.jump = pressed.has(' ')
-    }
-    const down = (event: PointerEvent) => {
-      if (event.button !== 0) return
-      dragging = true
-      dragMoved = false
-      lastX = event.clientX
-      lastY = event.clientY
-      ;(event.target as HTMLElement).setPointerCapture?.(event.pointerId)
-    }
-    const move = (event: PointerEvent) => {
-      if (!dragging) return
-      const dx = event.clientX - lastX
-      const dy = event.clientY - lastY
-      if (Math.abs(dx) + Math.abs(dy) > 2) dragMoved = true
-      if (dragMoved && modeRef.current === 'play') {
-        if (cameraModeRef.current === 'photo') {
-          photoYaw -= dx * 0.005
-          photoPitch = Math.max(-1.2, Math.min(1.2, photoPitch + dy * 0.005))
-        } else {
-          applyLook(player, dx, dy, 0.0034)
-        }
-      }
-      lastX = event.clientX
-      lastY = event.clientY
-    }
-    const up = () => { dragging = false; dragMoved = false }
-    const onWheel = (event: WheelEvent) => {
-      if (cameraModeRef.current !== 'photo') return
-      photoDist = Math.max(1.5, Math.min(14, photoDist * (1 + event.deltaY * 0.001)))
-    }
+    const inputController = new InputController({
+      isPaused: () => pausedRef.current,
+      isPlayMode: () => modeRef.current === 'play',
+      isPhoto: () => cam.isPhoto,
+      isDriving: () => driving,
+      interactKey: () => interactKeyRef.current,
+      sensitivity: () => sensitivityRef.current,
+      southpaw: () => southpawRef.current,
+      onInteract: () => triggerInteract(),
+      onResetLook: () => { player.yaw = 0; player.pitch = 0 },
+      onToggleFirst: () => cam.toggleFirst(),
+      onTogglePhoto: () => photoActionRef.current?.(),
+      onToggleAutopilot: () => { autopilotOn = !autopilotOn },
+      onEscapeCamera: () => { if (cam.mode !== 'follow') cam.setMode('follow') },
+      onToggleDebug: () => setDebugOn(value => !value),
+      onDragLook: (dx, dy) => applyLook(player, dx, dy, 0.0034 * sensitivityRef.current),
+      onDragPhoto: (dx, dy) => cam.orbitBy(dx, dy),
+      onPadLook: intent => {
+        if (cam.isPhoto) cam.orbitByIntent(intent.yaw, intent.pitch)
+        else applyLook(player, -intent.yaw / 0.0034, -intent.pitch / 0.0034, 0.0034 * sensitivityRef.current)
+      },
+      onWheelPhoto: deltaY => cam.zoomBy(deltaY),
+    }, renderer.domElement, input)
+    inputControllerRef.current = inputController
 
-    globalThis.addEventListener('keydown', key)
-    globalThis.addEventListener('keyup', key)
-    renderer.domElement.addEventListener('pointerdown', down)
-    renderer.domElement.addEventListener('pointermove', move)
-    renderer.domElement.addEventListener('pointerup', up)
-    renderer.domElement.addEventListener('pointercancel', up)
-    renderer.domElement.addEventListener('wheel', onWheel)
 
     const resize = () => {
       pipeline.resize(Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))
@@ -526,10 +486,17 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let prevFootX = player.position.x
     let prevFootZ = player.position.z
     let stepAcc = 0
+    teleportActionRef.current = (x, z, yaw) => {
+      player.position.set(x, 0, z)
+      player.yaw = yaw
+      player.pitch = 0
+    }
+    seekRef.current = seconds => { elapsed = Math.max(0, seconds) }
     emoteActionRef.current = emote => {
       const durations: Record<string, number> = { wave: 1.4, twirl: 0.9, pose: 1.8, dance: 4 }
       activeEmote = emote
       emoteUntil = elapsed + (durations[emote] ?? 1)
+      if (emote === 'twirl' || emote === 'dance') petFollower.triggerSpin(elapsed)
     }
 
     const DRY_ROAD = new THREE.Color(0x323947)
@@ -539,45 +506,35 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const dt = Math.min(0.05, (now - last) / 1000)
       last = now
       elapsed += dt
+      furnitureClock = elapsed
+      // Placed furniture grows in (construction reveal) after being put down.
+      for (const child of furnitureGroup.children) {
+        const born = furnitureBorn.get(String(child.userData.furnitureId)) ?? elapsed
+        const grow = Math.min(1, Math.max(0, (elapsed - born) / 0.45))
+        const eased = 1 - (1 - grow) * (1 - grow)
+        child.scale.setScalar(Math.max(0.01, eased))
+      }
+      studioLight.intensity = photoStudio && cam.isPhoto ? 7 : 0
+      if (studioLight.intensity > 0) studioLight.position.copy(camera.position)
       // Merge keyboard + touch + gamepad into InputState each frame.
       // Gamepad mapping reuses the tested lib/input helpers; with no pad
       // connected this is a no-op beyond the existing keyboard/touch sets.
-      const pad = currentGamepadState()
-      if (pad.connected && !pausedRef.current) {
-        const intent = gamepadFirstPersonIntent(pad, dt)
-        if (cameraModeRef.current === 'photo') {
-          photoYaw -= intent.yaw
-          photoPitch = Math.max(-1.2, Math.min(1.2, photoPitch - intent.pitch))
-        } else {
-          applyLook(player, -intent.yaw / 0.0034, -intent.pitch / 0.0034, 0.0034)
-        }
-        if (gamepadButtonPressed(pad, 0, prevPadButtons)) triggerInteract()
-      }
-      prevPadButtons = pad.buttons
-      const touchHeld = touchPressedRef.current
-      const padMove = pad.connected ? pad.move : null
-      input.forward = pressed.has('w') || pressed.has('arrowup') || touchHeld.has('forward') || (padMove !== null && padMove.y < -0.25)
-      input.backward = pressed.has('s') || pressed.has('arrowdown') || touchHeld.has('backward') || (padMove !== null && padMove.y > 0.25)
-      input.left = pressed.has('a') || pressed.has('arrowleft') || touchHeld.has('left') || (padMove !== null && padMove.x < -0.25)
-      input.right = pressed.has('d') || pressed.has('arrowright') || touchHeld.has('right') || (padMove !== null && padMove.x > 0.25)
-      input.sprint = pressed.has('shift') || touchHeld.has('sprint') || (pad.connected && pad.triggers.right > 0.2)
-      input.jump = pressed.has(' ')
-      input.crouch = pressed.has('c') || touchHeld.has('crouch')
+      inputController.poll(dt)
       const wantsMove = input.forward || input.backward || input.left || input.right
-      const photoActive = cameraModeRef.current === 'photo'
-      if (photoActive && !pausedRef.current) {
-        // Photo free-cam pan: WASD relative to camera, Space up, C down.
-        const pan = (input.sprint ? 12 : 6) * dt
-        const s = Math.sin(photoYaw)
-        const c = Math.cos(photoYaw)
-        const fwdAmt = (input.forward ? 1 : 0) - (input.backward ? 1 : 0)
-        const rightAmt = (input.right ? 1 : 0) - (input.left ? 1 : 0)
-        photoFocus.x = Math.max(-35, Math.min(35, photoFocus.x + (-s * fwdAmt + c * rightAmt) * pan))
-        photoFocus.z = Math.max(-45, Math.min(35, photoFocus.z + (-c * fwdAmt - s * rightAmt) * pan))
-        photoFocus.y = Math.max(0.2, Math.min(10, photoFocus.y + ((input.jump ? 1 : 0) - (input.crouch ? 1 : 0)) * 3 * dt))
-      }
+      const photoActive = cam.isPhoto
+      if (photoActive && !pausedRef.current) cam.panBy(dt)
       if (sittingSeat && wantsMove && !pausedRef.current && !photoActive) standUp()
       if (!pausedRef.current && driving && !photoActive) {
+        if (autopilotOn && waypointRef.current) {
+          const auto = cruiserAutopilotInput(
+            { x: player.position.x, z: player.position.z }, player.yaw, waypointRef.current, vehicle.speed,
+          )
+          input.forward = auto.forward
+          input.backward = auto.backward
+          input.left = auto.left
+          input.right = auto.right
+          input.sprint = auto.sprint
+        }
         const beforeSpeed = vehicle.speed
         stepVehicle(player, vehicle, input, dt, layout.colliders, vehicleScratch, { minX: -7.3, maxX: 7.3, minZ: -25.4, maxZ: 8 })
         if (beforeSpeed > 7 && vehicle.speed === 0 && elapsed - lastBumpAt > 3.5) {
@@ -612,7 +569,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       // (-sin yaw, -cos yaw), so the mesh needs +PI to face travel
       // direction instead of the camera.
       // Avatar creator: slow turntable so form + outfit read from all sides.
-      if (!driving) avatarPresence.mesh.visible = cameraModeRef.current !== 'first'
+      if (!driving) avatarPresence.mesh.visible = !cam.isFirst
       avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' ? elapsed * 0.55
         : modeRef.current === 'title' ? elapsed * 0.3 + Math.PI : player.yaw + Math.PI
       // Pack 2: glance at the nearest neighbour when one is close.
@@ -648,22 +605,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           if (stepAcc >= 0.75) {
             stepAcc = 0
             const surface = surfaceAt(player.position.x, player.position.z)
-            spawnDust(player.position.x, player.position.z, surface)
+            ambientFx.spawnDust(player.position.x, player.position.z, surface)
             onFootstepRef.current?.(surface)
           }
         } else {
           stepAcc = 0
         }
-        for (let i = 0; i < DUST_N; i++) {
-          if (dustLife[i] <= 0) continue
-          dustLife[i] -= dt
-          if (dustLife[i] <= 0) { dustPos[i * 3 + 1] = -5; continue }
-          dustPos[i * 3] += dustVel[i * 3] * dt
-          dustPos[i * 3 + 1] += dustVel[i * 3 + 1] * dt
-          dustPos[i * 3 + 2] += dustVel[i * 3 + 2] * dt
-          dustVel[i * 3 + 1] -= 0.25 * dt
-        }
-        dustGeo.getAttribute('position').needsUpdate = true
       }
 
       // Living Lane: sky, weather, lit windows and neighbour schedules.
@@ -671,7 +618,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const clock = modeRef.current === 'title' ? clockState(TITLE_ELAPSED) : clockState(elapsed)
       if (scene.background instanceof THREE.Color) {
         environment.update(clock.timeOfDay, clock.weather, dt, scene.background, {
-          season: SEASON, wind: clock.wind,
+          season: clock.season, wind: clock.wind,
         })
         if (scene.fog instanceof THREE.Fog) scene.fog.color.copy(scene.background)
       }
@@ -686,11 +633,46 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const wetK = Math.min(1, dt * 1.5)
       layout.roadMaterial.roughness += ((isRain ? 0.35 : 0.95) - layout.roadMaterial.roughness) * wetK
       layout.roadMaterial.metalness += ((isRain ? 0.12 : 0) - layout.roadMaterial.metalness) * wetK
-      layout.roadMaterial.color.lerp(isRain ? WET_ROAD : DRY_ROAD, wetK)
+      const SNOW_ROAD = new THREE.Color(0x8f9aa6)
+      layout.roadMaterial.color.lerp(isRain ? WET_ROAD : clock.season === 'winter' ? SNOW_ROAD : DRY_ROAD, wetK)
+      ambientFx.update(dt, elapsed, clock.season)
+      if (clock.season !== lastLeafSeason) {
+        lastLeafSeason = clock.season
+        const leafTints: Record<string, number[]> = {
+          spring: [0x4c7a5c, 0x5d8a6a, 0x43755a],
+          summer: [0x3e6b55, 0x4c7a5c, 0x35604a],
+          autumn: [0xc26a2e, 0xd9822b, 0xa85a28],
+          winter: [0x8a9a8a, 0x96a894, 0x7d8f7d],
+        }
+        const tints = leafTints[clock.season]
+        layout.leafMaterials.forEach((material, index) => material.color.setHex(tints[index % tints.length]))
+      }
+      const trendWeek = Math.floor(clock.dayIndex / 7)
+      if (trendWeek !== lastTrendWeek) {
+        lastTrendWeek = trendWeek
+        const trend = trendForDay(clock.dayIndex)
+        layout.displayMaterials.forEach((material, index) => {
+          const tint = new THREE.Color(trend.accent)
+          tint.offsetHSL(0, 0, (index - 1) * 0.07)
+          material.color.copy(tint)
+        })
+      }
       layout.puddleMaterial.opacity += ((isRain ? 0.85 : 0) - layout.puddleMaterial.opacity) * wetK
+      const isDawnFog = clock.hour >= 5.5 && clock.hour < 8.5 && !isRain
       if (scene.fog instanceof THREE.Fog) {
-        scene.fog.near += ((isRain ? 20 : 36) - scene.fog.near) * wetK
-        scene.fog.far += ((isRain ? 62 : 95) - scene.fog.far) * wetK
+        scene.fog.near += ((isRain ? 20 : isDawnFog ? 12 : 36) - scene.fog.near) * wetK
+        scene.fog.far += ((isRain ? 62 : isDawnFog ? 52 : 95) - scene.fog.far) * wetK
+      }
+      // Bonus weather events: festival bunting on festival days (every 14th),
+      // and a photosensitivity-safe soft storm flash in rain (tiny, rare).
+      layout.festival.visible = clock.dayIndex % 14 === 6
+      if (isRain && elapsed > nextFlashAt) {
+        nextFlashAt = elapsed + 14 + Math.random() * 14
+        flashUntil = elapsed + 0.12
+      }
+      if (layout.houseLights.hemi) {
+        const baseHemi = layout.houseLights.hemi.intensity
+        layout.houseLights.hemi.intensity = elapsed < flashUntil ? baseHemi + 0.22 : baseHemi
       }
       if (driving) {
         car.group.position.copy(player.position)
@@ -703,6 +685,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           dt,
         })
       }
+      petFollower.update(dt, elapsed, player.position, player.yaw, moving, player.onGround)
       npcLayer.update(dt, clock.hour, player.position, clock.wind)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
@@ -712,8 +695,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         })
       }
       luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)
-      if (modeRef.current === 'play') updateCamera(dt)
-      else updateCinematicCamera(dt)
+      if (modeRef.current === 'play') cam.update(dt)
+      else cam.updateCinematic(dt, modeRef.current, elapsed)
       positionClock += dt
       if (positionClock > 0.12) {
         positionClock = 0
@@ -726,6 +709,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const trialDistance = player.position.distanceTo(layout.trial)
       const cafeDistance = layout.cafe ? player.position.distanceTo(layout.cafe) : Infinity
       const wardrobeDistance = player.position.distanceTo(layout.wardrobe)
+      const secretDistance = player.position.distanceTo(layout.secret)
       const carDistance = driving ? 0 : Math.hypot(player.position.x - carParkX, player.position.z - carParkZ)
       carNear = !driving && carDistance < 3.2
       seatNear = sittingSeat ? null : nearestSeat()
@@ -735,7 +719,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           ? 'car'
           : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
             : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
-              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : carDistance < 3.2 ? 'car'
+              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : secretDistance < 2.8 ? 'secret' : carDistance < 3.2 ? 'car'
                 : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next
@@ -758,7 +742,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         onNpcNearRef.current?.(npcNear ? {
           id: npcNear.npc.id,
           name: npcNear.npc.name,
-          line: lineAt(npcNear.npc, clock.hour),
+          line: `${lineAt(npcNear.npc, clock.hour)} (${trendForDay(clock.dayIndex).label.toLowerCase()} is everywhere this week.)${lunaAppearanceRef.current?.accessory && lunaAppearanceRef.current.accessory !== 'none' ? ` (Luna's ${lunaAppearanceRef.current.accessory} caught their eye.)` : ''}`,
           activity: segmentAt(npcNear.npc, clock.hour).activity,
           x: npcNear.x,
           z: npcNear.z,
@@ -773,20 +757,22 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         fpsStart = now
       }
       pipeline.applyTier(qualityRef.current)
+      renderer.info.reset()
       pipeline.render(dt)
+      if (debugRef.current && now - debugAt > 500) {
+        debugAt = now
+        const info = renderer.info
+        debugRef.current.textContent =
+          `fps ${fpsRef.current?.textContent ?? '—'} · calls ${info.render.calls} · tris ${info.render.triangles} · geo ${info.memory.geometries} · tex ${info.memory.textures}`
+      }
     }
     frame = requestAnimationFrame(animate)
 
     return () => {
       cancelAnimationFrame(frame)
       observer.disconnect()
-      globalThis.removeEventListener('keydown', key)
-      globalThis.removeEventListener('keyup', key)
-      renderer.domElement.removeEventListener('pointerdown', down)
-      renderer.domElement.removeEventListener('pointermove', move)
-      renderer.domElement.removeEventListener('pointerup', up)
-      renderer.domElement.removeEventListener('pointercancel', up)
-      renderer.domElement.removeEventListener('wheel', onWheel)
+      inputController.dispose()
+      inputControllerRef.current = null
       renderer.domElement.remove()
       pipeline.dispose()
       npcLayer.dispose()
@@ -798,8 +784,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       seatActionRef.current = null
       photoActionRef.current = null
       emoteActionRef.current = null
-      dustGeo.dispose()
-      dustMat.dispose()
+      furnitureRebuildRef.current = null
+      lunaRebuildRef.current = null
+      petRebuildRef.current = null
+      teleportActionRef.current = null
+      seekRef.current = null
+      ambientFx.dispose()
       carActionRef.current = null
       car.dispose()
       avatarPresence.dispose()
@@ -810,17 +800,65 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     avatarRef.current?.setAppearance(avatar, outfitPieces(look))
   }, [avatar, look])
 
+  // Pack 6 paint / floors / lighting presets applied to the live house.
+  useEffect(() => {
+    const layout = layoutRef.current
+    if (!layout) return
+    const zones = layout.zoneMaterials
+    const paint = (key: string, color: string | undefined) => {
+      if (color && zones[key as keyof typeof zones]) zones[key as keyof typeof zones].color.set(color)
+    }
+    paint('living', wallPaint?.living)
+    paint('bedroom', wallPaint?.bedroom)
+    paint('kitchen', wallPaint?.kitchen)
+    paint('bath', wallPaint?.bath)
+    const floorColors: Record<string, number> = { wood: 0x54402f, tile: 0x8a939e, carpet: 0x6e3c34 }
+    if (floorStyle && floorColors[floorStyle] !== undefined) layout.floorMaterial.color.setHex(floorColors[floorStyle])
+    const presets: Record<string, { hemi: number; hemiColor: number; mirror: number; mirrorColor: number }> = {
+      warm: { hemi: 0.95, hemiColor: 0xcfe0f2, mirror: 10, mirrorColor: 0xffc98a },
+      bright: { hemi: 1.3, hemiColor: 0xffffff, mirror: 14, mirrorColor: 0xfff6e0 },
+      romantic: { hemi: 0.65, hemiColor: 0xffc98a, mirror: 7, mirrorColor: 0xff9db0 },
+      studio: { hemi: 1.15, hemiColor: 0xe8f0ff, mirror: 13, mirrorColor: 0xffffff },
+    }
+    const preset = presets[lightingPreset ?? 'warm'] ?? presets.warm
+    layout.houseLights.hemi.intensity = preset.hemi
+    layout.houseLights.hemi.color.setHex(preset.hemiColor)
+    layout.houseLights.mirror.intensity = preset.mirror
+    layout.houseLights.mirror.color.setHex(preset.mirrorColor)
+  }, [wallPaint, floorStyle, lightingPreset])
+
   // Touch-held movement lives in a set merged with keyboard + gamepad
   // every frame in the loop (previously touch wrote InputState directly,
   // which would fight the per-frame gamepad merge).
   const touch = (field: keyof InputState, down: boolean) => {
-    if (down) touchPressedRef.current.add(field)
-    else touchPressedRef.current.delete(field)
+    inputControllerRef.current?.setTouch(field, down)
   }
 
   return (
-    <div ref={hostRef} className="ory-world" aria-label="ORVYNE Lane 3D world">
+    <div
+      ref={hostRef}
+      className="ory-world"
+      aria-label="ORVYNE Lane 3D world"
+      style={colourBlind !== 'none' ? { filter: `url(#ory-cb-${colourBlind})` } : undefined}
+    >
       <span ref={fpsRef} className="ory-fps" aria-label="frames per second">— fps</span>
+      {debugOn && (
+        <div className="ory-debug-overlay" role="status">
+          <span ref={debugRef}>measuring…</span>
+          <label>
+            Lane time scrub
+            <input
+              type="range" min={0} max={480} step={5} defaultValue={0} aria-label="Debug time scrubber"
+              onChange={event => seekRef.current?.(Number(event.target.value))}
+            />
+          </label>
+          <span className="ory-row">
+            <button type="button" onClick={() => teleportActionRef.current?.(0, 9, 0)}>Home</button>
+            <button type="button" onClick={() => teleportActionRef.current?.(0, -20, 0)}>Studio</button>
+            <button type="button" onClick={() => teleportActionRef.current?.(5.4, -12, 0)}>Café</button>
+          </span>
+        </div>
+      )}
       <div className="ory-touch-move" aria-label="Touch movement">
         <button type="button" onPointerDown={() => touch('forward', true)} onPointerUp={() => touch('forward', false)} onPointerLeave={() => touch('forward', false)} aria-label="Move forward">▲</button>
         <div>

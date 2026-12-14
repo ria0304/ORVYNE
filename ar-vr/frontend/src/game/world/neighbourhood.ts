@@ -15,6 +15,8 @@ import type { WallCollider } from '../../lib/collision'
 export interface NeighbourhoodResult {
   /** Shared window material; raise emissiveIntensity at night. */
   litWindowMaterial: THREE.MeshStandardMaterial
+  /** Tree/planter foliage materials tinted by season (Pack 10 polish). */
+  leafMaterials: THREE.MeshStandardMaterial[]
   /** Bench spots the player can sit on (shape mirrors scene.SeatSpot). */
   seats: { id: string; label: string; x: number; z: number; yaw: number; surfaceY: number }[]
   /** Boutique interact points (shop terminal / trial-room terminal), if built. */
@@ -62,6 +64,27 @@ function signTexture(text: string, sub = ''): THREE.Texture {
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness })
+
+/** Striped awning canvas (runtime-generated; 1px fallback under node tests). */
+function stripeTexture(a: string, b: string): THREE.Texture {
+  if (typeof document === 'undefined') {
+    const tex = new THREE.DataTexture(new Uint8Array([141, 63, 58, 255]), 1, 1)
+    tex.needsUpdate = true
+    return tex
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = 128
+  canvas.height = 32
+  const ctx = canvas.getContext('2d')!
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? a : b
+    ctx.fillRect(i * 16, 0, 16, 32)
+  }
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.wrapS = THREE.RepeatWrapping
+  return texture
+}
 
 function box(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material)
@@ -302,7 +325,7 @@ function buildCafe(
   const glass = new THREE.MeshStandardMaterial({ color: 0xbfd9e8, transparent: true, opacity: 0.28, roughness: 0.12, metalness: 0.1 })
   scene.add(box(0.08, 2.6, segLenA - 0.4, glass, frontX - 0.1, 1.5, z0 + segLenA / 2))
   scene.add(box(0.08, 2.6, segLenB - 0.4, glass, frontX - 0.1, 1.5, doorGap.b + segLenB / 2))
-  const awning = box(1.5, 0.1, 4.8, mat(0x8d3f3a, 0.8), frontX - 0.75, 2.75, lot.z)
+  const awning = box(1.5, 0.1, 4.8, new THREE.MeshStandardMaterial({ map: stripeTexture('#8d3f3a', '#e9dcc6'), roughness: 0.85 }), frontX - 0.75, 2.75, lot.z)
   awning.rotation.z = -0.3
   scene.add(awning)
   const sign = new THREE.Mesh(
@@ -484,7 +507,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
         // Ground-floor shop window with a small awning.
         const shopZ = lot.z - lot.depth / 2 + 2
         scene.add(box(0.1, 1.7, 2.4, darkGlass, windowX, 1.25, shopZ))
-        const awning = box(1.1, 0.08, 2.6, mat(0x4a3b52, 0.85), frontX - side * 0.55, 2.3, shopZ)
+        const awning = box(1.1, 0.08, 2.6, new THREE.MeshStandardMaterial({ map: stripeTexture('#4a3b52', '#d8b98a'), roughness: 0.85 }), frontX - side * 0.55, 2.3, shopZ)
         awning.rotation.z = side * 0.28
         scene.add(awning)
       }
@@ -554,6 +577,7 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
   return {
     litWindowMaterial,
+    leafMaterials: leafMats,
     boutique,
     cafe,
     seats: [

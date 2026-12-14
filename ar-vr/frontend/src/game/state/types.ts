@@ -112,12 +112,34 @@ export type Screen = 'title' | 'avatar' | 'arrive' | 'play'
 export type DrawerId =
   | 'missions' | 'map' | 'wardrobe' | 'fitting' | 'jewellery' | 'home' | 'shop'
   | 'friends' | 'stories' | 'memories' | 'studio' | 'luna' | 'settings' | 'phone'
-  | 'more' | 'mirror' | 'challenge' | 'style' | null
+  | 'more' | 'mirror' | 'challenge' | 'style' | 'events' | null
 
 /** Style Daybook tabs (Passport, Colour Season, … Photo Match). */
 export type StyleTab =
   | 'passport' | 'season' | 'forecast' | 'thrift'
   | 'magazine' | 'dance' | 'costume' | 'photo'
+
+export interface HomeFurnitureItem {
+  id: string
+  kind: string
+  room_id: string
+  x: number
+  z: number
+  rotation: number
+  color: string
+}
+
+export interface HomeBuildStateData {
+  plan: Record<string, unknown>
+  rooms: { id: string; label: string; x: number; z: number; w: number; d: number; function: string; wallColor: string }[]
+  furniture: HomeFurnitureItem[]
+  wallColors: Record<string, string>
+  floorStyle: string
+  lighting: string
+  roomFunctions: Record<string, string>
+  palette: string[]
+  harmony?: { score: number; aspects: Record<string, number>; suggestions: string[] }
+}
 
 export interface LunaLine {
   id: number

@@ -93,10 +93,11 @@ export function followPose(options: FollowOptions): CameraPose {
 }
 
 /** Vertical FOV (degrees) widening with speed: calm walk → sprint → driving. */
-export function fovForSpeed(speedMps: number, driving: boolean): number {
+export function fovForSpeed(speedMps: number, driving: boolean, baseFov = 58): number {
   const speed = Number.isFinite(speedMps) ? Math.abs(speedMps) : 0
-  if (driving) return clamp(58 + speed * 1.1, 58, 71)
-  return clamp(58 + Math.max(0, speed - 4) * 1.6, 58, 65)
+  const base = clamp(baseFov, 50, 75)
+  if (driving) return clamp(base + speed * 1.1, base, base + 13)
+  return clamp(base + Math.max(0, speed - 4) * 1.6, base, base + 7)
 }
 
 /** First-person eye pose with a subtle stride bob. */

@@ -3,7 +3,7 @@ import { Reflector } from 'three/addons/objects/Reflector.js'
 import type { WallCollider } from '../../lib/collision'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
-import { buildSkyline, buildStreetBase, buildStreetProps, buildWardrobeRail } from './props'
+import { buildFestivalBunting, buildGardenSecret, buildSkyline, buildStreetBase, buildStreetProps, buildWardrobeRail } from './props'
 
 export interface SeatSpot {
   id: string
@@ -38,6 +38,20 @@ export interface WorldLayout {
   puddleMaterial: THREE.MeshStandardMaterial
   /** Walk-in wardrobe interact point in the bedroom (Pack 5, F5.1). */
   wardrobe: THREE.Vector3
+  /** Boutique window-display materials tinted by the weekly trend (Pack 7). */
+  displayMaterials: THREE.MeshStandardMaterial[]
+  /** Hidden garden-nook secret chest point (Pack 10). */
+  secret: THREE.Vector3
+  /** Festival bunting group, visible on festival days (bonus weather events). */
+  festival: THREE.Group
+  /** Tree foliage materials tinted per season (polish). */
+  leafMaterials: THREE.MeshStandardMaterial[]
+  /** Paintable zone wall materials (Pack 6 build mode). */
+  zoneMaterials: Record<'living' | 'bedroom' | 'kitchen' | 'bath', THREE.MeshStandardMaterial>
+  /** Shared house floor material (Pack 6 floor styles). */
+  floorMaterial: THREE.MeshStandardMaterial
+  /** House lights adjustable by lighting presets (Pack 6). */
+  houseLights: { hemi: THREE.HemisphereLight; mirror: THREE.PointLight }
 }
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
@@ -49,6 +63,14 @@ function box(
   roughness = 0.85, metalness = 0,
 ) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat(color, roughness, metalness))
+  mesh.position.set(x, y, z)
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  return mesh
+}
+
+function boxMat(width: number, height: number, depth: number, material: THREE.Material, x: number, y: number, z: number) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material)
   mesh.position.set(x, y, z)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -158,18 +180,25 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   //   Front (z 2..12): living room + dressing mirror on the west wall.
   //   Back west (z 12..20): bedroom. Back east: kitchen/dining (z 12..16)
   //   and bathroom (z 16..20). Front door gap x -1.5..1.5 at z=2.
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 18), mat(0x3a2d25, 0.92))
+  const floorMaterial = mat(0x54402f, 0.92)
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(10, 18), floorMaterial)
   floor.rotation.x = -Math.PI / 2
   floor.position.set(0, 0, 11)
   floor.receiveShadow = true
   scene.add(floor)
-  scene.add(box(9.2, 0.04, 17.6, 0x5a4133, 0, 0.03, 11, 1))
+  scene.add(boxMat(9.2, 0.04, 17.6, floorMaterial, 0, 0.03, 11))
   scene.add(box(9.4, 0.1, 0.16, 0xd8b98a, 0, 0.06, 2.1, 0.7, 0.2))
   scene.add(box(0.16, 0.1, 17.8, 0xd8b98a, -4.95, 0.06, 11, 0.7, 0.2))
   scene.add(box(0.16, 0.1, 17.8, 0xd8b98a, 4.95, 0.06, 11, 0.7, 0.2))
 
   const wallColor = 0x4a4157
-  const innerWall = 0x5b4c63
+  // Paintable zone materials (Pack 6): defaults match the starter plan.
+  const zoneMaterials = {
+    living: mat(0x5b4c63, 0.92),
+    bedroom: mat(0x4a4157, 0.92),
+    kitchen: mat(0x33524f, 0.9),
+    bath: mat(0x7fb4a8, 0.85),
+  }
   // Outer shell.
   scene.add(box(10, 4.5, 0.22, wallColor, 0, 2.25, 20))
   scene.add(box(0.22, 4.5, 18, wallColor, -5, 2.25, 11))
@@ -184,19 +213,22 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(0.9, 1.6, 0.9, 0x6b4a3a, 3.4, 5.5, 17.5, 0.95))
   // Interior partitions with doorway gaps (bedroom x -2.2..-0.8, kitchen
   // x 0.8..2.2 at z=12; bathroom door x 3.8..4.8 at z=16).
-  scene.add(box(2.8, 4.5, 0.18, innerWall, -3.6, 2.25, 12))
-  scene.add(box(1.6, 4.5, 0.18, innerWall, 0, 2.25, 12))
-  scene.add(box(2.8, 4.5, 0.18, innerWall, 3.6, 2.25, 12))
-  scene.add(box(0.18, 4.5, 8, innerWall, 0.5, 2.25, 16))
-  scene.add(box(3.3, 4.5, 0.18, innerWall, 2.15, 2.25, 16))
+  scene.add(boxMat(2.8, 4.5, 0.18, zoneMaterials.bedroom, -3.6, 2.25, 12))
+  scene.add(boxMat(1.6, 4.5, 0.18, zoneMaterials.bedroom, 0, 2.25, 12))
+  scene.add(boxMat(2.8, 4.5, 0.18, zoneMaterials.kitchen, 3.6, 2.25, 12))
+  scene.add(boxMat(0.18, 4.5, 8, zoneMaterials.kitchen, 0.5, 2.25, 16))
+  scene.add(boxMat(3.3, 4.5, 0.18, zoneMaterials.bath, 2.15, 2.25, 16))
+  // Living-room interior liners so the living zone can be painted too.
+  scene.add(boxMat(0.06, 3, 8, zoneMaterials.living, -4.86, 1.7, 7))
+  scene.add(boxMat(0.06, 3, 8, zoneMaterials.living, 4.86, 1.7, 7))
   // Facade + side windows (glass reads from both sides of the wall).
   for (const wx of [-3.3, 3.3]) {
     scene.add(box(1.7, 1.9, 0.3, 0xd8b98a, wx, 2.35, 2, 0.5, 0.3))
-    scene.add(box(1.45, 1.65, 0.34, 0x9fc4de, wx, 2.35, 2, 0.18, 0.15))
+    scene.add(box(1.45, 1.65, 0.34, 0x5f7f96, wx, 2.35, 2, 0.18, 0.15))
   }
-  scene.add(box(0.3, 1.5, 1.8, 0x9fc4de, -5, 2.4, 16, 0.18, 0.15))
-  scene.add(box(0.3, 1.5, 1.8, 0x9fc4de, 5, 2.4, 18, 0.18, 0.15))
-  scene.add(box(0.3, 1.3, 1.5, 0x9fc4de, 5, 2.4, 13.5, 0.18, 0.15))
+  scene.add(box(0.3, 1.5, 1.8, 0x5f7f96, -5, 2.4, 16, 0.18, 0.15))
+  scene.add(box(0.3, 1.5, 1.8, 0x5f7f96, 5, 2.4, 18, 0.18, 0.15))
+  scene.add(box(0.3, 1.3, 1.5, 0x5f7f96, 5, 2.4, 13.5, 0.18, 0.15))
   // Open front door, resting against the inside of the east front wall.
   scene.add(box(1.45, 3.1, 0.09, 0x3d2c22, 2.32, 1.55, 2.28, 0.7))
   // Porch roof, columns and stepping stones to the Lane.
@@ -242,6 +274,11 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   scene.add(box(1.2, 0.55, 3.2, 0xa67a5a, 4.1, 0.45, 9.5))
   scene.add(box(0.28, 0.7, 3.2, 0x8f6448, 4.72, 0.9, 9.5))
   scene.add(box(0.85, 0.34, 1.7, 0xc59b72, 2.6, 0.4, 9.5, 0.65))
+  // Wall art over the sofa: gold frames with colour panels (interior polish).
+  for (const [az, panelColor] of [[8.2, 0x8d3f3a], [9.5, 0xd8b98a], [10.8, 0x33524f]] as const) {
+    scene.add(box(0.08, 1.15, 0.95, 0xd8b98a, 4.9, 2.5, az))
+    scene.add(box(0.1, 0.95, 0.78, panelColor, 4.88, 2.5, az))
+  }
   scene.add(box(0.3, 1.35, 2.3, 0x0d1016, -4.82, 1.75, 10.6, 0.25, 0.4))
   scene.add(box(0.45, 0.5, 2.5, 0x3a2d25, -4.68, 0.25, 10.6, 0.8))
   scene.add(box(0.95, 0.5, 0.9, 0x7d5a76, -3.8, 0.42, 6.5, 0.9))
@@ -406,12 +443,14 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   ]
 
   // The neighbourhood flanks the Lane between home and Studio 12.
-  const { litWindowMaterial, seats: laneSeats, boutique: boutiquePoints, cafe: cafePoint } = buildNeighbourhood(scene, colliders)
+  const { litWindowMaterial, leafMaterials, seats: laneSeats, boutique: boutiquePoints, cafe: cafePoint } = buildNeighbourhood(scene, colliders)
   seats.push(...laneSeats)
 
   // Pack 2 depth layers: foreground props on the pavement, skyline behind.
-  const { puddleMaterial } = buildStreetProps(scene, colliders)
+  const { puddleMaterial, displayMaterials } = buildStreetProps(scene, colliders)
   const wardrobe = buildWardrobeRail(scene)
+  const secret = buildGardenSecret(scene)
+  const festival = buildFestivalBunting(scene)
   buildSkyline(scene, litWindowMaterial)
 
   return {
@@ -426,6 +465,13 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     roadMaterial,
     puddleMaterial,
     wardrobe,
+    secret,
+    festival,
+    leafMaterials,
+    displayMaterials,
+    zoneMaterials,
+    floorMaterial,
+    houseLights: { hemi, mirror: mirrorLight },
   }
 }
 
@@ -439,30 +485,59 @@ export interface LunaPresence {
   animate: (dt: number, target: THREE.Vector3, elapsed: number, yaw?: number, hour?: number) => void
 }
 
-export function buildLuna(): LunaPresence {
+export interface LunaAppearanceSpec {
+  shellColor?: string
+  eyeColor?: string
+  accentColor?: string
+  accessory?: string
+  drone?: boolean
+}
+
+export function buildLuna(appearance?: LunaAppearanceSpec): LunaPresence {
   const group = new THREE.Group()
   group.name = 'luna'
+  const hex = (value: string | undefined, fallback: number) => {
+    const parsed = Number.parseInt((value ?? '').replace('#', ''), 16)
+    return Number.isFinite(parsed) && value ? parsed : fallback
+  }
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.26, 24, 18), new THREE.MeshStandardMaterial({
-    color: 0xf4e8e0, roughness: 0.35, metalness: 0.2, emissive: 0x5f3344, emissiveIntensity: 0.35,
+    color: hex(appearance?.shellColor, 0xf4e8e0), roughness: 0.35, metalness: 0.2, emissive: 0x5f3344, emissiveIntensity: 0.35,
   }))
   body.castShadow = true
   group.add(body)
   const eye = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 14), new THREE.MeshStandardMaterial({
-    color: 0xffc2d4, emissive: 0xff7fa6, emissiveIntensity: 2.4, roughness: 0.2,
+    color: hex(appearance?.eyeColor, 0xffc2d4), emissive: hex(appearance?.eyeColor, 0xff7fa6), emissiveIntensity: 2.4, roughness: 0.2,
   }))
   eye.position.set(0.2, 0.05, -0.26)
   group.add(eye)
   const ring = new THREE.Mesh(new THREE.TorusGeometry(0.37, 0.016, 8, 48), new THREE.MeshStandardMaterial({
-    color: 0xe08aa8, emissive: 0xe08aa8, emissiveIntensity: 1.1, metalness: 0.5, roughness: 0.3,
+    color: hex(appearance?.accentColor, 0xe08aa8), emissive: hex(appearance?.accentColor, 0xe08aa8), emissiveIntensity: 1.1, metalness: 0.5, roughness: 0.3,
   }))
   ring.rotation.x = Math.PI / 2.6
   group.add(ring)
-  const light = new THREE.PointLight(0xe08aa8, 2.2, 4, 2)
+  const light = new THREE.PointLight(hex(appearance?.accentColor, 0xe08aa8), 2.2, 4, 2)
   group.add(light)
+  // Pack 8 dress-Luna accessories (unlocked by bond in the Luna drawer).
+  if (appearance?.accessory === 'antenna') {
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.3, 8), ring.material)
+    stem.position.set(0, 0.38, 0)
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), eye.material)
+    tip.position.set(0, 0.56, 0)
+    group.add(stem, tip)
+  } else if (appearance?.accessory === 'visor') {
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.1, 0.06), ring.material)
+    visor.position.set(0, 0.1, -0.22)
+    group.add(visor)
+  } else if (appearance?.accessory === 'halo') {
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.02, 8, 32), eye.material)
+    halo.rotation.x = Math.PI / 2.4
+    halo.position.y = 0.42
+    group.add(halo)
+  }
 
   // Beside the player's shoulder and slightly ahead, far enough from the
   // camera that she reads as a companion, not a planet crossing the lens.
-  const offset = new THREE.Vector3(0.95, 1.45, -0.25)
+  const offset = new THREE.Vector3(0.95, appearance?.drone ? 2.0 : 1.45, -0.25)
   const desired = new THREE.Vector3()
   const eyeMat = eye.material as THREE.MeshStandardMaterial
   return {
@@ -474,7 +549,7 @@ export function buildLuna(): LunaPresence {
       desired.y = offset.y + Math.sin(elapsed * 2.2) * 0.08
       desired.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
       desired.add(target)
-      group.position.lerp(desired, Math.min(1, dt * 3.2))
+      group.position.lerp(desired, Math.min(1, dt * (appearance?.drone ? 5 : 3.2)))
       // Luna's eye sits at local -Z; face along the player's forward (-Z rotated by yaw).
       group.rotation.y = yaw
       ring.rotation.z += dt * 0.9

@@ -1,0 +1,160 @@
+import { api, BASE_URL, getToken, ApiError } from '../../lib/api'
+import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
+
+export interface HomeBuildResponse extends HomeBuildStateData {
+  success: boolean
+}
+
+export async function loadHomeBuild(): Promise<HomeBuildResponse> {
+  return api<HomeBuildResponse>('/api/game/home/build')
+}
+
+export async function saveHomeBuild(patch: {
+  rooms?: HomeBuildStateData['rooms']
+  furniture?: HomeFurnitureItem[]
+  wallColors?: Record<string, string>
+  floorStyle?: string
+  lighting?: string
+  roomFunctions?: Record<string, string>
+  palette?: string[]
+}): Promise<HomeBuildResponse> {
+  return api<HomeBuildResponse>('/api/game/home/build', {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+}
+
+export interface MoodboardProposal {
+  palette: string[]
+  layout: { room_id: string; function: string; wallColor: string; furniture: string[] }[]
+  summary: string
+}
+
+export async function proposeMoodboard(colours: string[]): Promise<{ success: boolean; proposal: MoodboardProposal }> {
+  return api('/api/game/home/moodboard', {
+    method: 'POST',
+    body: JSON.stringify({ colours }),
+  })
+}
+
+export interface HousewarmingResult {
+  success: boolean
+  guests: { npc_id: string; name: string; kind: string; line: string; level?: number }[]
+  harmony: { score: number; aspects: Record<string, number>; suggestions: string[] }
+  xp_awarded: number
+  replayed: boolean
+}
+
+export async function hostHousewarming(dayIndex: number): Promise<HousewarmingResult> {
+  return api<HousewarmingResult>('/api/game/home/housewarming', {
+    method: 'POST',
+    body: JSON.stringify({ day_index: dayIndex }),
+  })
+}
+
+/**
+ * Upload a floor-plan image to BATISSE through the gateway and extract room
+ * rectangles (normalised to the 10x8 plan) from whatever geometry comes back.
+ * Throws ApiError with the gateway's honest message when BATISSE is down or
+ * returns no usable rooms — the caller offers the starter plan instead.
+ */
+export async function uploadFloorPlan(file: File): Promise<HomeBuildStateData['rooms']> {
+  const form = new FormData()
+  form.append('file', file)
+  const token = getToken()
+  let res: Response
+  try {
+    res = await fetch(`${BASE_URL}/api/batisse/upload`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      body: form,
+    })
+  } catch (err) {
+    throw new ApiError(0, err instanceof Error ? `Network error: ${err.message}` : 'Network error')
+  }
+  const text = await res.text()
+  let payload: unknown = null
+  try { payload = JSON.parse(text) } catch { /* handled below */ }
+  if (!res.ok) {
+    const detail = (payload as { detail?: unknown } | null)?.detail
+    throw new ApiError(res.status, typeof detail === 'string' ? detail : 'BATISSE could not process that plan right now.')
+  }
+  const rooms = extractRooms(payload)
+  if (!rooms.length) {
+    throw new ApiError(422, 'BATISSE processed the plan but returned no rooms the game can build from yet — you can apply the starter plan instead.')
+  }
+  return rooms
+}
+
+interface RawRoom { id?: unknown; label?: unknown; name?: unknown; x?: unknown; z?: unknown; w?: unknown; d?: unknown; width?: unknown; depth?: unknown; points?: unknown; polygon?: unknown; function?: unknown }
+
+function findRoomList(value: unknown, depth = 0): RawRoom[] | null {
+  if (depth > 4 || value === null || typeof value !== 'object') return null
+  if (Array.isArray(value)) {
+    const looksLikeRooms = value.length > 0 && value.every(item =>
+      item !== null && typeof item === 'object' && ('points' in item || 'polygon' in item || 'width' in item || 'w' in item))
+    return looksLikeRooms ? (value as RawRoom[]) : null
+  }
+  const record = value as Record<string, unknown>
+  for (const key of ['rooms', 'geometry', 'project', 'data', 'result']) {
+    const found = findRoomList(record[key], depth + 1)
+    if (found) return found
+  }
+  return null
+}
+
+function pointsOf(raw: RawRoom): { x: number; z: number }[] {
+  const source = raw.points ?? raw.polygon
+  if (!Array.isArray(source)) return []
+  const pts: { x: number; z: number }[] = []
+  for (const entry of source) {
+    if (Array.isArray(entry) && entry.length >= 2) pts.push({ x: Number(entry[0]), z: Number(entry[1]) })
+    else if (entry && typeof entry === 'object') {
+      const point = entry as Record<string, unknown>
+      pts.push({ x: Number(point.x ?? point[0]), z: Number(point.z ?? point.y ?? point[1]) })
+    }
+  }
+  return pts.filter(p => Number.isFinite(p.x) && Number.isFinite(p.z))
+}
+
+export function extractRooms(payload: unknown): HomeBuildStateData['rooms'] {
+  const rawRooms = findRoomList(payload)
+  if (!rawRooms) return []
+  const boxes: { id: string; label: string; minX: number; maxX: number; minZ: number; maxZ: number }[] = []
+  rawRooms.forEach((raw, index) => {
+    let minX = Number(raw.x)
+    let minZ = Number(raw.z)
+    let w = Number(raw.w ?? raw.width)
+    let d = Number(raw.d ?? raw.depth)
+    if (!(w > 0) || !(d > 0)) {
+      const pts = pointsOf(raw)
+      if (!pts.length) return
+      minX = Math.min(...pts.map(p => p.x)); minZ = Math.min(...pts.map(p => p.z))
+      w = Math.max(...pts.map(p => p.x)) - minX
+      d = Math.max(...pts.map(p => p.z)) - minZ
+    }
+    if (!Number.isFinite(minX) || !Number.isFinite(minZ) || !(w > 0) || !(d > 0)) return
+    boxes.push({
+      id: `room-${index + 1}`,
+      label: String(raw.label ?? raw.name ?? `Room ${index + 1}`).slice(0, 60),
+      minX, maxX: minX + w, minZ, maxZ: minZ + d,
+    })
+  })
+  if (!boxes.length) return []
+  const allMinX = Math.min(...boxes.map(b => b.minX))
+  const allMaxX = Math.max(...boxes.map(b => b.maxX))
+  const allMinZ = Math.min(...boxes.map(b => b.minZ))
+  const allMaxZ = Math.max(...boxes.map(b => b.maxZ))
+  const spanX = Math.max(0.001, allMaxX - allMinX)
+  const spanZ = Math.max(0.001, allMaxZ - allMinZ)
+  return boxes.map(box => ({
+    id: box.id,
+    label: box.label,
+    x: Math.round(((box.minX - allMinX) / spanX) * 10 * 100) / 100,
+    z: Math.round(((box.minZ - allMinZ) / spanZ) * 8 * 100) / 100,
+    w: Math.max(0.5, Math.round(((box.maxX - box.minX) / spanX) * 10 * 100) / 100),
+    d: Math.max(0.5, Math.round(((box.maxZ - box.minZ) / spanZ) * 8 * 100) / 100),
+    function: 'lounge',
+    wallColor: '#5b4c63',
+  })).slice(0, 12)
+}

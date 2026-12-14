@@ -83,7 +83,7 @@ export function createEnvironment(): Environment {
   rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3))
   const rain = new THREE.Points(
     rainGeometry,
-    new THREE.PointsMaterial({ color: 0x88c0d0, size: 0.15, transparent: true, opacity: 0.8 }),
+    new THREE.PointsMaterial({ color: 0x88c0d0, size: 0.22, transparent: true, opacity: 0.85 }),
   )
   rain.visible = false
   group.add(rain)

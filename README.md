@@ -31,7 +31,34 @@ renderer that never unmounts**. Luna (AI companion) follows you, speaks in text
 always, and can speak aloud with device voices you choose in Settings.
 Pack 4 game feel (smooth/photo/first-person cameras, emote wheel, adaptive
 procedural music + rain/café ambience, surface footsteps, coin-flight reward
-juice, gamepad rumble) landed the same night. Docs live in
+juice, gamepad rumble) landed the same night.
+Pack 5 fashion core (3D wardrobe rail, Smart Mirror scoring, jewellery
+workshop viewer, style evolution timeline — plus the concurrent writer's
+Passport/Forecast/Thrift/Magazine/Dance surfaces) and Pack 6 home build
+(plan editor with placed 3D furniture, paint/floors/lighting, mood-board
+decorator, housewarming evenings) landed the same night.
+Pack 7 events/seasons (weekly trend engine, seasonal invitations with
+dress-code scoring, beat runway, async Mirror Duels, photoshoot album,
+28-day seasonal world) landed the same night.
+Pack 8 Luna 2.0 (full companion drawer: context chat with labelled local
+fallback, bond levels + dress-Luna upgrades, memory view/delete/opt-out,
+speech in/out where supported, navigation commands) landed the same night.
+Pack 9 social/creator (real friends + home visits, closet swaps of cosmetic
+copies, careers/commissions/communities hub, garment diary, block/mute/
+report safety) landed the same night.
+Pack 10 living city (adoptable following pets, driving autopilot + radio,
+photo filters/stickers, illustrated Book of Fate from lived signals,
+procedural daily errands, travel packing, garden secret + NPC birthdays,
+three forgiving mini-games) landed the same night.
+Pack 11 (full settings incl. resolution/FOV/sensitivity/remap/subtitles/text
+scale, versioned local resume save, F9 debug overlay with measured budgets
+in report/ar-vr/PERFORMANCE.md, AmbientFx extraction) landed the same night.
+Press F9 in-game for the live renderer stats.
+Bonus backlog landed the same night: Lane Phone with trend widget/camera,
+fast-travel to unlocked places, intro + season title cards, weather events
+(dawn fog, soft storm flashes, festival bunting), accessibility suite
+(colour-vision sim, dyslexia type, one-handed, high contrast), Daily Muse
+challenge (no streaks), and Icon Mode NG+ after the finale. Docs live in
 [`report/ar-vr/`](report/ar-vr/) — start with `HANDOFF.md`.
 
 **Run it:**

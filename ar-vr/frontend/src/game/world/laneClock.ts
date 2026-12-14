@@ -17,8 +17,18 @@ export const DAY_LENGTH_SECONDS = 240
 /** Start at 08:24 world time so the first minutes are a bright morning. */
 export const START_ELAPSED_SECONDS = 84
 export const SEASON: Season = 'spring'
+export const SEASON_DAYS = 28
+const SEASON_CYCLE: Season[] = ['spring', 'summer', 'autumn', 'winter']
+
+/** Season for a world day (28-day seasons, Pack 7 F7.7). */
+export function seasonForDay(dayIndex: number): Season {
+  const day = Number.isFinite(dayIndex) ? Math.max(0, Math.floor(dayIndex)) : 0
+  return SEASON_CYCLE[Math.floor(day / SEASON_DAYS) % SEASON_CYCLE.length]
+}
 
 export interface LaneClockState {
+  /** Season of this world day (Pack 7). */
+  season: Season
   /** 0..1, for createEnvironment().update */
   timeOfDay: number
   /** 0..23.999 fractional world hour */
@@ -70,6 +80,7 @@ export function clockState(elapsedSeconds: number): LaneClockState {
   const minute = totalMinutes % 60
   const label = `${String(wholeHour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`
   return {
+    season: seasonForDay(dayIndex),
     timeOfDay,
     hour,
     dayIndex,

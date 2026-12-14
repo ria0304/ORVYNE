@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import type { WallCollider } from '../../lib/collision'
-import { buildSkyline, buildStreetBase, buildStreetProps } from './props'
+import { buildFurnitureMesh, buildSkyline, buildStreetBase, buildStreetProps, planToWorld } from './props'
 
 describe('street props (Pack 2, F2.3)', () => {
   it('builds the street base with a wettable road material and lamps', () => {
@@ -45,5 +45,25 @@ describe('street props (Pack 2, F2.3)', () => {
     buildStreetProps(new THREE.Scene(), first)
     buildStreetProps(new THREE.Scene(), second)
     expect(second).toEqual(first)
+  })
+})
+
+
+describe('home furniture + plan mapping (Pack 6)', () => {
+  it('maps plan corners into the house footprint', () => {
+    expect(planToWorld(0, 0)).toEqual({ x: -4.6, z: 2.4 })
+    expect(planToWorld(10, 8).x).toBeCloseTo(4.6)
+    expect(planToWorld(10, 8).z).toBeCloseTo(19.6)
+    expect(planToWorld(99, -3)).toEqual({ x: 4.6, z: 2.4 })
+  })
+
+  it('builds a mesh per furniture kind', () => {
+    for (const kind of ['sofa', 'table', 'lamp', 'plant', 'wardrobe', 'mystery']) {
+      const mesh = buildFurnitureMesh(kind, '#7a1f2b')
+      expect(mesh.name).toBe(`furniture-${kind}`)
+      let count = 0
+      mesh.traverse(obj => { if (obj instanceof THREE.Mesh) count++ })
+      expect(count).toBeGreaterThan(0)
+    }
   })
 })

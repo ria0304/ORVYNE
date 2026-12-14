@@ -190,6 +190,8 @@ function posterTexture(title: string, sub: string, bg: string, fg: string): THRE
 export interface StreetPropsResult {
   /** Shared puddle material; WorldCanvas raises opacity in rain (F2.4). */
   puddleMaterial: THREE.MeshStandardMaterial
+  /** Window-display garment materials; WorldCanvas tints them to the weekly trend (Pack 7). */
+  displayMaterials: THREE.MeshStandardMaterial[]
 }
 
 /**
@@ -299,8 +301,9 @@ export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]):
   // Window display: frame, coloured garment blocks and a glass sheen.
   group.add(box(0.18, 2.1, 3.4, mat(0x3d2c22, 0.7), -8.55, 1.35, -22))
   const displayCols = [0x8d3f3a, 0xd8b98a, 0x33524f]
-  displayCols.forEach((color, i) => {
-    group.add(box(0.1, 1.5, 0.62, mat(color, 0.85), -8.42, 1.3, -23 + i * 1.0))
+  const displayMaterials = displayCols.map(color => mat(color, 0.85))
+  displayMaterials.forEach((material, i) => {
+    group.add(box(0.1, 1.5, 0.62, material, -8.42, 1.3, -23 + i * 1.0))
   })
   const glass = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 1.9),
@@ -312,9 +315,9 @@ export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]):
 
   // Rain puddles: glossy flattened discs on the road (opacity driven by weather).
   const puddleMaterial = new THREE.MeshStandardMaterial({
-    color: 0x39465c, roughness: 0.08, metalness: 0.15, transparent: true, opacity: 0,
+    color: 0x5a6f8a, roughness: 0.05, metalness: 0.35, transparent: true, opacity: 0,
   })
-  for (const [x, z, sx, sz] of [[-1.6, -6, 2.4, 1.2], [1.8, -14, 3.0, 1.5], [-1.2, -20, 2.2, 1.1], [2.2, -3, 1.8, 0.9]] as const) {
+  for (const [x, z, sx, sz] of [[-1.6, -6, 2.4, 1.2], [1.8, -14, 3.0, 1.5], [-1.2, -20, 2.2, 1.1], [2.2, -3, 1.8, 0.9], [0.4, -9.5, 2.6, 1.3], [-0.8, -17, 2.2, 1.1]] as const) {
     const puddle = new THREE.Mesh(UNIT_CYLINDER, puddleMaterial)
     puddle.scale.set(sx, 0.015, sz)
     puddle.position.set(x, 0.025, z)
@@ -323,7 +326,7 @@ export function buildStreetProps(scene: THREE.Scene, colliders: WallCollider[]):
   }
 
   scene.add(group)
-  return { puddleMaterial }
+  return { puddleMaterial, displayMaterials }
 }
 
 
@@ -376,4 +379,243 @@ export function buildWardrobeRail(scene: THREE.Scene): THREE.Vector3 {
   })
   scene.add(group)
   return new THREE.Vector3(-3.55, 0, 14.3)
+}
+
+/** Map plan units (10 x 8) into the house footprint (x -4.6..4.6, z 2.4..19.6). */
+export function planToWorld(px: number, pz: number): { x: number; z: number } {
+  return {
+    x: -4.6 + (clamp01(px / 10)) * 9.2,
+    z: 2.4 + (clamp01(pz / 8)) * 17.2,
+  }
+}
+
+function clamp01(value: number): number {
+  return Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0
+}
+
+/** Stylised furniture mesh per kind (Pack 6 build mode). Colours from the item. */
+export function buildFurnitureMesh(kind: string, colorHex: string): THREE.Group {
+  const group = new THREE.Group()
+  group.name = `furniture-${kind}`
+  const color = Number.parseInt(colorHex.replace('#', ''), 16) || 0x8f6448
+  const body = mat(color, 0.85)
+  const dark = mat(0x3a2d25, 0.8)
+  switch (kind) {
+    case 'sofa':
+      group.add(box(1.6, 0.45, 0.7, body, 0, 0.32, 0))
+      group.add(box(1.6, 0.55, 0.18, body, 0, 0.75, -0.28))
+      group.add(box(0.18, 0.62, 0.7, body, -0.72, 0.5, 0))
+      group.add(box(0.18, 0.62, 0.7, body, 0.72, 0.5, 0))
+      break
+    case 'table':
+      group.add(box(1.1, 0.06, 0.7, body, 0, 0.62, 0))
+      group.add(box(0.08, 0.6, 0.08, dark, -0.45, 0.3, -0.25))
+      group.add(box(0.08, 0.6, 0.08, dark, 0.45, 0.3, -0.25))
+      group.add(box(0.08, 0.6, 0.08, dark, -0.45, 0.3, 0.25))
+      group.add(box(0.08, 0.6, 0.08, dark, 0.45, 0.3, 0.25))
+      break
+    case 'chair':
+      group.add(box(0.45, 0.05, 0.45, body, 0, 0.45, 0))
+      group.add(box(0.45, 0.55, 0.05, body, 0, 0.72, -0.22))
+      break
+    case 'lamp': {
+      const pole = new THREE.Mesh(UNIT_CYLINDER, dark)
+      pole.scale.set(0.06, 1.3, 0.06)
+      pole.position.y = 0.65
+      group.add(pole)
+      const shade = new THREE.Mesh(
+        new THREE.ConeGeometry(0.28, 0.3, 16, 1, true),
+        new THREE.MeshStandardMaterial({ color, emissive: 0xffc98a, emissiveIntensity: 0.7, roughness: 0.7 }),
+      )
+      shade.position.y = 1.42
+      group.add(shade)
+      break
+    }
+    case 'plant': {
+      const pot = new THREE.Mesh(UNIT_CYLINDER, mat(0x8d3f3a, 0.9))
+      pot.scale.set(0.3, 0.32, 0.3)
+      pot.position.y = 0.16
+      group.add(pot)
+      const bush = new THREE.Mesh(UNIT_SPHERE, mat(0x4f8a68, 0.95))
+      bush.scale.set(0.5, 0.55, 0.5)
+      bush.position.y = 0.62
+      bush.castShadow = true
+      group.add(bush)
+      break
+    }
+    case 'frame':
+      group.add(box(0.7, 0.9, 0.05, dark, 0, 0.95, 0))
+      group.add(box(0.56, 0.76, 0.06, body, 0, 0.95, 0.005))
+      group.add(box(0.08, 0.5, 0.08, dark, 0, 0.25, 0))
+      break
+    case 'desk':
+      group.add(box(1.3, 0.06, 0.65, body, 0, 0.72, 0))
+      group.add(box(0.5, 0.68, 0.6, dark, -0.38, 0.36, 0))
+      group.add(box(0.08, 0.72, 0.6, dark, 0.6, 0.36, 0))
+      break
+    case 'shelf':
+      group.add(box(0.9, 1.5, 0.3, body, 0, 0.75, 0))
+      group.add(box(0.78, 0.04, 0.24, dark, 0, 0.85, 0.04))
+      group.add(box(0.78, 0.04, 0.24, dark, 0, 0.4, 0.04))
+      break
+    case 'rug':
+      group.add(box(1.6, 0.03, 1.1, body, 0, 0.02, 0))
+      break
+    case 'wardrobe':
+      group.add(box(0.95, 1.9, 0.5, body, 0, 0.95, 0))
+      group.add(box(0.03, 1.7, 0.03, dark, 0, 0.95, 0.26))
+      break
+    default:
+      group.add(box(0.5, 0.5, 0.5, body, 0, 0.25, 0))
+  }
+  group.traverse(obj => {
+    const mesh = obj as THREE.Mesh
+    if (mesh.isMesh) mesh.castShadow = true
+  })
+  return group
+}
+
+/** Hidden garden-nook chest behind the café (Pack 10 secret, F10.8). */
+export function buildGardenSecret(scene: THREE.Scene): THREE.Vector3 {
+  const group = new THREE.Group()
+  group.name = 'garden-secret'
+  const wood = mat(0x6b4a3a, 0.85)
+  const gold = mat(0xd8b98a, 0.4, 0.7)
+  group.add(box(0.72, 0.42, 0.48, wood, 6.9, 0.21, -16.8, 0.5))
+  group.add(box(0.76, 0.1, 0.52, gold, 6.9, 0.46, -16.8, 0.5))
+  group.add(box(0.14, 0.18, 0.05, gold, 6.62, 0.3, -16.58, 0.5))
+  const flowerCols = [0xe08aa8, 0xd8b98a, 0x7fbfa8, 0x9e1b32]
+  flowerCols.forEach((color, i) => {
+    const angle = (i / flowerCols.length) * Math.PI * 2
+    const flower = new THREE.Mesh(UNIT_SPHERE, mat(color, 0.9))
+    flower.scale.set(0.22, 0.18, 0.22)
+    flower.position.set(6.9 + Math.cos(angle) * 0.75, 0.22, -16.8 + Math.sin(angle) * 0.75)
+    flower.castShadow = true
+    group.add(flower)
+  })
+  const bush = new THREE.Mesh(UNIT_SPHERE, mat(0x4f8a68, 0.95))
+  bush.scale.set(1.1, 0.8, 1.1)
+  bush.position.set(7.5, 0.35, -17.6)
+  bush.castShadow = true
+  group.add(bush)
+  scene.add(group)
+  return new THREE.Vector3(6.9, 0, -16.8)
+}
+
+/** Stylised companion pet mesh (Pack 10, F10.4): dog / cat / bird by species. */
+export function buildPetMesh(species: string, coatHex: string, accessory: string): THREE.Group {
+  const group = new THREE.Group()
+  group.name = `pet-${species}`
+  const coat = Number.parseInt(coatHex.replace('#', ''), 16) || 0xc9a96e
+  const bodyMat = mat(coat, 0.95)
+  const darkMat = mat(0x2a2320, 0.9)
+  const ball = (r: number, x: number, y: number, z: number, material: THREE.Material = bodyMat, sy?: number) => {
+    const mesh = new THREE.Mesh(UNIT_SPHERE, material)
+    mesh.scale.set(r * 2, (sy ?? r) * 2, r * 2)
+    mesh.position.set(x, y, z)
+    mesh.castShadow = true
+    group.add(mesh)
+    return mesh
+  }
+  if (species === 'cat') {
+    ball(0.16, 0, 0.3, 0, bodyMat, 0.13)
+    ball(0.13, 0, 0.48, 0.14)
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.12, 6), bodyMat)
+      ear.position.set(side * 0.09, 0.63, 0.14)
+      ear.castShadow = true
+      group.add(ear)
+    }
+    const tail = new THREE.Mesh(UNIT_CYLINDER, bodyMat)
+    tail.scale.set(0.05, 0.34, 0.05)
+    tail.position.set(0, 0.48, -0.2)
+    tail.rotation.x = -0.5
+    group.add(tail)
+    for (const [x, z] of [[-0.09, 0.1], [0.09, 0.1]] as const) {
+      const leg = new THREE.Mesh(UNIT_CYLINDER, bodyMat)
+      leg.scale.set(0.05, 0.22, 0.05)
+      leg.position.set(x, 0.1, z)
+      group.add(leg)
+    }
+  } else if (species === 'bird') {
+    ball(0.14, 0, 0.34, 0, bodyMat, 0.12)
+    ball(0.1, 0, 0.52, 0.1)
+    const beak = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 8), mat(0xe0a86a, 0.6))
+    beak.rotation.x = Math.PI / 2
+    beak.position.set(0, 0.5, 0.24)
+    group.add(beak)
+    for (const side of [-1, 1]) {
+      const wing = box(0.03, 0.16, 0.3, bodyMat, side * 0.16, 0.36, -0.02)
+      wing.rotation.z = side * 0.5
+      group.add(wing)
+    }
+    group.add(box(0.16, 0.03, 0.22, darkMat, 0, 0.3, -0.2))
+  } else {
+    // dog (default)
+    ball(0.2, 0, 0.34, 0, bodyMat, 0.16)
+    ball(0.15, 0, 0.52, 0.2)
+    ball(0.09, 0, 0.46, 0.34, mat(0xe8dcc8, 0.95), 0.07)
+    for (const side of [-1, 1]) {
+      group.add(box(0.06, 0.18, 0.1, darkMat, side * 0.15, 0.52, 0.2))
+    }
+    const tail = new THREE.Mesh(UNIT_CYLINDER, bodyMat)
+    tail.scale.set(0.045, 0.26, 0.045)
+    tail.position.set(0, 0.48, -0.24)
+    tail.rotation.x = 0.8
+    group.add(tail)
+    for (const [x, z] of [[-0.11, 0.13], [0.11, 0.13], [-0.11, -0.13], [0.11, -0.13]] as const) {
+      const leg = new THREE.Mesh(UNIT_CYLINDER, bodyMat)
+      leg.scale.set(0.06, 0.26, 0.06)
+      leg.position.set(x, 0.13, z)
+      group.add(leg)
+    }
+  }
+  // Accessories
+  if (accessory === 'collar' || accessory === 'bandana') {
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.02, 8, 20), mat(0x9e1b32, 0.6))
+    collar.rotation.x = Math.PI / 2.4
+    collar.position.set(0, species === 'bird' ? 0.46 : 0.44, species === 'bird' ? 0.06 : 0.16)
+    group.add(collar)
+    if (accessory === 'bandana') {
+      const bib = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.16, 4), mat(0xe08aa8, 0.9))
+      bib.rotation.x = Math.PI
+      bib.position.set(0, species === 'bird' ? 0.4 : 0.36, species === 'bird' ? 0.12 : 0.24)
+      group.add(bib)
+    }
+  } else if (accessory === 'hat') {
+    const brim = new THREE.Mesh(UNIT_CYLINDER, mat(0xd8b98a, 0.85))
+    brim.scale.set(0.24, 0.02, 0.24)
+    brim.position.set(0, species === 'bird' ? 0.62 : 0.64, species === 'bird' ? 0.1 : 0.2)
+    const crown = new THREE.Mesh(UNIT_CYLINDER, mat(0xd8b98a, 0.85))
+    crown.scale.set(0.13, 0.14, 0.13)
+    crown.position.set(0, (species === 'bird' ? 0.62 : 0.64) + 0.07, species === 'bird' ? 0.1 : 0.2)
+    group.add(brim, crown)
+  }
+  return group
+}
+
+/** Festival bunting strung across the Lane (visible on festival days, Pack 10 bonus). */
+export function buildFestivalBunting(scene: THREE.Scene): THREE.Group {
+  const group = new THREE.Group()
+  group.name = 'festival-bunting'
+  const cols = [0xe08aa8, 0xd8b98a, 0x7fbfa8, 0xe0a86a, 0xb49ae0]
+  for (const z of [-6, -16]) {
+    const rope = new THREE.Mesh(UNIT_CYLINDER, mat(0x3a2d25, 0.9))
+    rope.scale.set(0.03, 11, 0.03)
+    rope.rotation.z = Math.PI / 2
+    rope.position.set(0, 5.4, z)
+    group.add(rope)
+    for (let i = 0; i < 11; i++) {
+      const x = -5 + i
+      const sag = Math.sin((i / 10) * Math.PI) * -0.5
+      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.4, 4), mat(cols[i % cols.length], 0.9))
+      flag.rotation.x = Math.PI
+      flag.rotation.y = Math.PI / 4
+      flag.position.set(x, 5.15 + sag, z)
+      group.add(flag)
+    }
+  }
+  group.visible = false
+  scene.add(group)
+  return group
 }

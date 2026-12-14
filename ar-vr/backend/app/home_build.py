@@ -1,0 +1,385 @@
+"""Home build backend (Pack 6): plan, furniture, paint, harmony, events.
+
+Additive router mounted under /api/game/home by game.py. Storage is one
+`home_build_states` row per user. Everything here is deterministic:
+plan validation, interior harmony scoring, mood-board proposals and
+housewarming reactions are pure functions of the stored state, and the
+housewarming XP grant is deduped per day (`game:housewarming:day<N>` —
+one key per day, replays pay nothing extra).
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, List, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import database, progression_service
+from .auth import get_current_user
+from .game_scoring import classify_colour
+from .npc_friendship import PERSONAS, level_for_points
+
+router = APIRouter(prefix="/home", tags=["home-build"])  # mounted under /api/game by game.py
+
+PLAN_W = 10.0
+PLAN_D = 8.0
+FLOOR_STYLES = ("wood", "tile", "carpet")
+LIGHTING_PRESETS = ("warm", "bright", "romantic", "studio")
+ROOM_FUNCTIONS = ("lounge", "bedroom", "kitchen", "studio", "wardrobe", "bathroom")
+
+DEFAULT_ROOMS: List[Dict[str, Any]] = [
+    {"id": "living", "label": "Living room", "x": 0, "z": 0, "w": 10, "d": 4, "function": "lounge", "wallColor": "#5b4c63"},
+    {"id": "bedroom", "label": "Bedroom", "x": 0, "z": 4, "w": 5, "d": 4, "function": "bedroom", "wallColor": "#4a4157"},
+    {"id": "kitchen", "label": "Kitchen", "x": 5, "z": 4, "w": 5, "d": 2.2, "function": "kitchen", "wallColor": "#33524f"},
+    {"id": "bath", "label": "Bathroom", "x": 5, "z": 6.2, "w": 5, "d": 1.8, "function": "bathroom", "wallColor": "#7fb4a8"},
+]
+
+FURNITURE_KINDS = ("sofa", "table", "chair", "lamp", "plant", "frame", "desk", "shelf", "rug", "wardrobe")
+
+
+def validate_plan(rooms: Any) -> List[Dict[str, Any]]:
+    """Validate authored room rectangles in plan units (10 x 8)."""
+    if not isinstance(rooms, list) or not (1 <= len(rooms) <= 12):
+        raise ValueError("A plan needs between 1 and 12 rooms.")
+    cleaned: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in rooms:
+        if not isinstance(raw, dict):
+            raise ValueError("Each room must be an object.")
+        room_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("id") or "").strip().lower()).strip("-")
+        if not room_id or room_id in seen:
+            raise ValueError("Room ids must be unique slugs.")
+        seen.add(room_id)
+        try:
+            x, z = float(raw.get("x")), float(raw.get("z"))
+            w, d = float(raw.get("w")), float(raw.get("d"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Room {room_id} needs numeric x/z/w/d.") from exc
+        if w < 0.5 or d < 0.5 or x < 0 or z < 0 or x + w > PLAN_W + 0.01 or z + d > PLAN_D + 0.01:
+            raise ValueError(f"Room {room_id} must fit the 10x8 plan (min 0.5 each side).")
+        function = str(raw.get("function") or "lounge").strip().lower()
+        cleaned.append({
+            "id": room_id,
+            "label": str(raw.get("label") or room_id).strip()[:60] or room_id,
+            "x": round(x, 2), "z": round(z, 2), "w": round(w, 2), "d": round(d, 2),
+            "function": function if function in ROOM_FUNCTIONS else "lounge",
+            "wallColor": str(raw.get("wallColor") or "#5b4c63")[:16],
+        })
+    for i, a in enumerate(cleaned):
+        for b in cleaned[i + 1:]:
+            overlap_x = a["x"] < b["x"] + b["w"] - 0.01 and b["x"] < a["x"] + a["w"] - 0.01
+            overlap_z = a["z"] < b["z"] + b["d"] - 0.01 and b["z"] < a["z"] + a["d"] - 0.01
+            if overlap_x and overlap_z:
+                raise ValueError(f"Rooms {a['id']} and {b['id']} overlap — adjust the plan.")
+    return cleaned
+
+
+def _family(colour: Any) -> str:
+    tags = classify_colour(colour)
+    for tag in ("warm", "cool", "neutral", "pale", "bright", "dark"):
+        if tag in tags:
+            return tag
+    return "neutral"
+
+
+def harmony_score(state: Dict[str, Any]) -> Dict[str, Any]:
+    """Deterministic interior harmony: cohesion + painted rooms + furnishing."""
+    rooms = state.get("rooms") or []
+    walls = state.get("wall_colors") or {}
+    furniture = state.get("furniture") or []
+    colours: List[Any] = [r.get("wallColor") for r in rooms] + list(walls.values())
+    colours += [f.get("color") for f in furniture if isinstance(f, dict)]
+    families = {_family(c) for c in colours if c}
+    if len(families) <= 2:
+        cohesion = 90
+    elif len(families) == 3:
+        cohesion = 74
+    elif len(families) == 4:
+        cohesion = 58
+    else:
+        cohesion = 42
+    painted = sum(1 for r in rooms if walls.get(r["id"]) or r.get("wallColor"))
+    completeness = round(100 * painted / max(1, len(rooms))) if rooms else 0
+    furnishing = min(100, len(furniture) * 14)
+    score = round(cohesion * 0.45 + completeness * 0.3 + furnishing * 0.25)
+    suggestions: List[str] = []
+    if completeness < 100:
+        suggestions.append("Paint walls in the rooms still showing the builder's cream — colour is half the harmony.")
+    if len(families) > 3:
+        suggestions.append("Your palette spans many colour families — pick two to lead and let the rest become accents.")
+    if furnishing < 50:
+        suggestions.append("Rooms feel echoey without furniture — a lamp, a plant and something soft will settle them.")
+    if not suggestions:
+        suggestions.append("The rooms hang together beautifully — gold light at dusk will do the rest.")
+    return {
+        "score": int(score),
+        "aspects": {"cohesion": cohesion, "completeness": completeness, "furnishing": furnishing},
+        "suggestions": suggestions,
+    }
+
+
+def moodboard_proposal(colours: List[Any]) -> Dict[str, Any]:
+    """Deterministic decorator proposal from extracted inspiration colours."""
+    cleaned = [str(c).strip().lower() for c in colours if isinstance(c, str) and re.fullmatch(r"#[0-9a-f]{6}", str(c).strip().lower())]
+    palette = list(dict.fromkeys(cleaned))[:5] or ["#d8b98a", "#5b4c63"]
+    furniture_by_function = {
+        "lounge": ["sofa", "lamp", "rug"],
+        "bedroom": ["frame", "lamp"],
+        "kitchen": ["table", "chair"],
+        "studio": ["desk", "shelf", "lamp"],
+        "wardrobe": ["wardrobe", "shelf"],
+        "bathroom": ["plant"],
+    }
+    layout = []
+    for index, room in enumerate(DEFAULT_ROOMS):
+        layout.append({
+            "room_id": room["id"],
+            "function": room["function"],
+            "wallColor": palette[index % len(palette)],
+            "furniture": furniture_by_function.get(room["function"], []),
+        })
+    return {
+        "palette": palette,
+        "layout": layout,
+        "summary": f"Luna's sketch: lead with {palette[0]} walls, accents from the rest of your board, and furniture where each room earns it.",
+    }
+
+
+def housewarming_reactions(state: Dict[str, Any], harmony: int) -> List[Dict[str, Any]]:
+    furniture_count = len(state.get("furniture") or [])
+    guests = []
+    for npc_id, persona in PERSONAS.items():
+        if harmony >= 75:
+            line = f"{persona['name']} of the Lane — these rooms feel like you. I love what the light does here."
+            kind = "delighted"
+        elif harmony >= 50:
+            line = "It's coming together beautifully — one more layer and these rooms will sing."
+            kind = "warm"
+        else:
+            line = "A good bones start. Paint and one or two pieces you love, and this will feel like home."
+            kind = "kind"
+        if furniture_count >= 6 and kind == "delighted":
+            line += f" And {furniture_count} pieces placed — someone has been nesting with intent."
+        guests.append({"npc_id": npc_id, "name": persona["name"], "kind": kind, "line": line})
+    return guests
+
+
+class BuildPutBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    rooms: list[dict[str, Any]] | None = None
+    furniture: list[dict[str, Any]] | None = None
+    wall_colors: dict[str, str] | None = None
+    floor_style: str | None = None
+    lighting: str | None = None
+    room_functions: dict[str, str] | None = None
+    palette: list[str] | None = None
+
+
+class PlanBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    rooms: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class MoodboardBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    colours: list[str] = Field(default_factory=list, max_length=12)
+
+
+class HousewarmingBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    day_index: int = 0
+
+
+def _state_row(db: Any, user_id: str):
+    row = db.query(database.HomeBuildState).filter_by(user_id=user_id).first()
+    if row is None:
+        walls = {r["id"]: r.get("wallColor", "#5b4c63") for r in DEFAULT_ROOMS}
+        row = database.HomeBuildState(
+            user_id=user_id,
+            plan={"source": "starter"},
+            rooms=[dict(r) for r in DEFAULT_ROOMS],
+            furniture=[],
+            wall_colors=walls,
+            floor_style="wood",
+            lighting="warm",
+            room_functions={r["id"]: r["function"] for r in DEFAULT_ROOMS},
+            palette=[],
+        )
+        db.add(row)
+        db.flush()
+    return row
+
+
+def _payload(row: Any) -> Dict[str, Any]:
+    state = {
+        "rooms": row.rooms or [],
+        "wall_colors": row.wall_colors or {},
+        "furniture": row.furniture or [],
+    }
+    return {
+        "success": True,
+        "plan": row.plan or {},
+        "rooms": row.rooms or [],
+        "furniture": row.furniture or [],
+        "wallColors": row.wall_colors or {},
+        "floorStyle": row.floor_style or "wood",
+        "lighting": row.lighting or "warm",
+        "roomFunctions": row.room_functions or {},
+        "palette": row.palette or [],
+        "harmony": harmony_score(state),
+    }
+
+
+def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
+    cleaned = []
+    for raw in items or []:
+        if not isinstance(raw, dict):
+            continue
+        kind = str(raw.get("kind") or "").strip().lower()
+        if kind not in FURNITURE_KINDS:
+            continue
+        try:
+            x, z = float(raw.get("x")), float(raw.get("z"))
+            rot = float(raw.get("rotation") or 0)
+        except (TypeError, ValueError):
+            continue
+        if not (0 <= x <= PLAN_W and 0 <= z <= PLAN_D):
+            continue
+        room_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("room_id") or "").strip().lower()).strip("-")
+        cleaned.append({
+            "id": str(raw.get("id") or f"{kind}-{len(cleaned)}"),
+            "kind": kind,
+            "room_id": room_id,
+            "x": round(x, 2), "z": round(z, 2),
+            "rotation": round(rot, 2),
+            "color": str(raw.get("color") or "#8f6448")[:16],
+        })
+    return cleaned[:60]
+
+
+@router.get("/build", summary="Load the player's home-build state")
+def get_build(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, auth_user_id)
+        payload = _payload(row)
+        db.commit()
+        return payload
+    finally:
+        db.close()
+
+
+@router.put("/build", summary="Save home-build state (plan, furniture, paint, lighting)")
+def put_build(body: BuildPutBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, auth_user_id)
+        if body.rooms is not None:
+            try:
+                row.rooms = validate_plan(body.rooms)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if body.furniture is not None:
+            row.furniture = _clean_furniture(body.furniture)
+        if body.wall_colors is not None:
+            row.wall_colors = {str(k)[:40]: str(v)[:16] for k, v in list(body.wall_colors.items())[:24]}
+            for room in row.rooms or []:
+                if room["id"] in row.wall_colors:
+                    room["wallColor"] = row.wall_colors[room["id"]]
+            row.rooms = row.rooms
+        if body.floor_style is not None:
+            row.floor_style = body.floor_style if body.floor_style in FLOOR_STYLES else "wood"
+        if body.lighting is not None:
+            row.lighting = body.lighting if body.lighting in LIGHTING_PRESETS else "warm"
+        if body.room_functions is not None:
+            row.room_functions = {
+                str(k)[:40]: (v if v in ROOM_FUNCTIONS else "lounge")
+                for k, v in list(body.room_functions.items())[:24]
+            }
+        if body.palette is not None:
+            row.palette = [str(c)[:16] for c in body.palette[:8]]
+        payload = _payload(row)
+        db.commit()
+        return payload
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/plan", summary="Apply a floor plan (validated room rectangles)")
+def apply_plan(body: PlanBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        try:
+            rooms = validate_plan(body.rooms)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        row = _state_row(db, auth_user_id)
+        row.rooms = rooms
+        row.plan = {"source": "applied", "room_count": len(rooms)}
+        row.room_functions = {r["id"]: r["function"] for r in rooms}
+        for room in rooms:
+            row.wall_colors = {**(row.wall_colors or {}), room["id"]: room.get("wallColor", "#5b4c63")}
+        payload = _payload(row)
+        db.commit()
+        return payload
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/moodboard", summary="Propose a room layout + palette from inspiration colours")
+def moodboard(body: MoodboardBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    return {"success": True, "proposal": moodboard_proposal(body.colours)}
+
+
+@router.post("/housewarming", summary="Invite the neighbours in (once-per-day reward)")
+def housewarming(body: HousewarmingBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = _state_row(db, auth_user_id)
+        state = {"rooms": row.rooms or [], "wall_colors": row.wall_colors or {}, "furniture": row.furniture or []}
+        harmony = harmony_score(state)
+        guests = housewarming_reactions(state, harmony["score"])
+        # Friendship: every guest gains a little warmth from being invited in.
+        gain = 2 if harmony["score"] >= 60 else 1
+        for guest in guests:
+            rel = (
+                db.query(database.NpcFriendship)
+                .filter_by(user_id=auth_user_id, npc_id=guest["npc_id"])
+                .first()
+            )
+            if rel is None:
+                rel = database.NpcFriendship(
+                    user_id=auth_user_id, npc_id=guest["npc_id"], points=0, talks=0, topics=[], seen_looks=[],
+                )
+                db.add(rel)
+            rel.points = int(rel.points or 0) + gain
+            guest["level"] = level_for_points(int(rel.points))
+        day = max(0, int(body.day_index or 0))
+        xp_result = progression_service.award_xp(
+            db, auth_user_id, pillar="architect", xp=15,
+            source_kind="game_housewarming",
+            detail={"day_index": day, "harmony": harmony["score"]},
+            dedupe_key=f"game:housewarming:day{day}",
+        )
+        db.commit()
+        return {
+            "success": True,
+            "guests": guests,
+            "harmony": harmony,
+            "xp_awarded": int(xp_result.get("awarded") or 0),
+            "replayed": int(xp_result.get("awarded") or 0) == 0,
+        }
+    finally:
+        db.close()

@@ -20,9 +20,11 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'friends', label: 'Friends', icon: '♡', accent: 'var(--ory-luna)' },
   { id: 'stories', label: 'Stories', icon: '❖', accent: 'var(--ory-gold)' },
   { id: 'memories', label: 'Memories', icon: '▧', accent: 'var(--ory-gold)' },
+  { id: 'events', label: 'Events', icon: '✿', accent: 'var(--ory-gold)' },
   { id: 'studio', label: 'Studio', icon: '⌘', accent: 'var(--ory-gold)' },
   { id: 'luna', label: 'Luna', icon: '❋', accent: 'var(--ory-luna)' },
   { id: 'settings', label: 'Settings', icon: '⚙', accent: 'var(--ory-muted)' },
+  { id: 'phone', label: 'Phone', icon: '▣', accent: 'var(--ory-luna)' },
 ]
 
 const MOBILE_MAIN = NAV_ITEMS.slice(0, 5)

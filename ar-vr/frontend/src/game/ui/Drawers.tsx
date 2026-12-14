@@ -4,9 +4,20 @@ import { StyleHub } from './StylePanels'
 import { SettingsPanel } from '../screens/Screens'
 import { SmartMirror } from './SmartMirror'
 import { JewelleryPanel } from './JewelleryPanel'
+import { BuildPanel } from './BuildPanel'
+import { LunaPanel, type LunaAppearanceState } from './LunaPanel'
+import { EventsPanel } from './EventsPanel'
+import { DiaryList, SocialPanel } from './SocialPanel'
+import { CreatorPanel } from './CreatorPanel'
+import { StoriesPanel } from './StoriesPanel'
+import { DailyMuseSection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
+import { PetSection } from './SocialPanel'
+import { MISSION_LOCATIONS, metersBetween } from '../state/mission'
+import { trendForDay } from '../world/trend'
 import type { EffectiveTier, QualityTier } from '../world/quality'
 import type { LunaVoiceSettings } from '../luna/lunaVoice'
 import type { AudioSettings } from '../../lib/audioEngine'
+import type { GameSettings } from '../settings'
 import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 
@@ -33,16 +44,33 @@ interface Props {
   onTestLunaVoice?: () => void
   audioSettings?: AudioSettings
   onAudioSettings?: (settings: AudioSettings) => void
+  gameSettings?: GameSettings
+  onGameSettings?: (settings: GameSettings) => void
   wardrobeVersion?: number
   onWearWardrobe?: (look: Look) => void
   onFashionChanged?: () => void
   laneHour?: number
   laneDayIndex?: number
+  playerPos?: { x: number; z: number }
+  petsCount?: number
+  capturesCount?: number
+  onPetChanged?: (pet: unknown) => void
+  homeBuild?: import('../state/types').HomeBuildStateData | null
+  onHomeChanged?: (build: import('../state/types').HomeBuildStateData) => void
   laneWeather?: string
   laneIsNight?: boolean
   styleTab?: StyleTab
   onStyleTab?: (tab: StyleTab) => void
   onSay?: (line: string) => void
+  onEmote?: (emote: 'wave' | 'twirl' | 'pose' | 'dance') => void
+  onOpenPhoto?: () => void
+  onVisitHome?: (hostId: string, sessionId: string, hostName: string) => void
+  onTravel?: (place: { id: string; x: number; z: number; label: string }) => void
+  iconModeUnlocked?: boolean
+  onEndVisit?: () => void
+  visitingSessionId?: string | null
+  onLunaAppearance?: (appearance: LunaAppearanceState & { drone: boolean }) => void
+  onNavigate?: (locationId: string) => string
   previewLook?: Look | null
   onTryPiece?: (piece: LookItem) => void
   onClearPreview?: () => void
@@ -60,6 +88,7 @@ const TITLES: Record<string, string> = {
   friends: 'Friends',
   stories: 'Stories',
   memories: 'Memories',
+  events: 'Events',
   studio: 'Studio',
   luna: 'Luna',
   settings: 'Settings',
@@ -317,14 +346,29 @@ function FriendshipList({ state }: { state: GameState | null }) {
   )
 }
 
-function Phone({ onOpen }: { onOpen: (id: Exclude<DrawerId, null>) => void }) {
+function Phone({ onOpen, onOpenPhoto, dayIndex }: {
+  onOpen: (id: Exclude<DrawerId, null>) => void
+  onOpenPhoto?: () => void
+  dayIndex?: number
+}) {
+  const trend = trendForDay(dayIndex ?? 0)
   return (
-    <div className="ory-phone-apps">
-      {NAV_ITEMS.filter(item => !['missions', 'map', 'wardrobe', 'shop'].includes(item.id)).map(item => (
-        <button key={item.id} type="button" onClick={() => onOpen(item.id)}>
-          <span aria-hidden>{item.icon}</span><strong>{item.label}</strong>
-        </button>
-      ))}
+    <div className="ory-phone-apps-wrap">
+      <div className="ory-phone-widget" role="status">
+        <strong>📱 Lane Phone</strong>
+        <p className="ory-note">Trend this week: {trend.label.toLowerCase()} — {trend.mood} · {trend.silhouette}.</p>
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => onOpenPhoto?.()}>📷 Camera</button>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => onOpen('luna')}>💬 Luna messages</button>
+        </div>
+      </div>
+      <div className="ory-phone-apps">
+        {NAV_ITEMS.filter(item => !['missions', 'map', 'wardrobe', 'shop'].includes(item.id)).map(item => (
+          <button key={item.id} type="button" onClick={() => onOpen(item.id)}>
+            <span aria-hidden>{item.icon}</span><strong>{item.label}</strong>
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -337,7 +381,7 @@ export function Drawers(props: Props) {
   } = props
   if (!drawer) return null
   const title = TITLES[drawer] ?? 'ORVYNE'
-  const wide = drawer === 'mirror' || drawer === 'challenge' || drawer === 'style'
+  const wide = drawer === 'mirror' || drawer === 'challenge' || drawer === 'style' || drawer === 'home'
   return (
     <aside className={`ory-drawer${wide ? ' ory-drawer--wide' : ''}`} aria-label={title}>
       <header>
@@ -350,13 +394,36 @@ export function Drawers(props: Props) {
         {drawer === 'missions' && <Missions state={state} onOpen={onOpen} onAcceptMission={props.onAcceptMission} />}
         {drawer === 'map' && (
           <>
-            <div className="ory-map-card">
-              <span className="ory-map-home">⌂ Home</span>
-              <span className="ory-map-line" aria-hidden />
-              <span className="ory-map-target">◉ Studio 12</span>
-            </div>
-            <p>Walk straight down the Lane. The amber ring marks Studio 12.</p>
-            <p className="ory-note">No fast travel in this slice; the mission requires actual travel.</p>
+            <p className="ory-lead">The Lane at a glance — distances update as you walk. “Guide me” asks Luna for the way; roads themselves are walked, never teleported.</p>
+            {Object.entries(MISSION_LOCATIONS).map(([id, place]) => {
+              const metres = props.playerPos ? metersBetween(props.playerPos.x, props.playerPos.z, place.x, place.z) : null
+              return (
+                <div key={id} className="ory-codex-item">
+                  <div>
+                    <strong>{place.label}</strong>
+                    <p>{metres === null ? 'You are here-ish' : metres < 4 ? 'You are here' : `About ${metres} metres away`}</p>
+                  </div>
+                  <span className="ory-row">
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      onClick={() => { props.onNavigate?.(id); onClose() }}
+                    >
+                      Guide me
+                    </button>
+                    {(id === 'home' || id === 'home-mirror'
+                      || (state?.missions ?? []).some(m => m.status === 'completed' && m.location_id === id)) && (
+                      <button
+                        type="button" className="ory-btn ory-btn--ghost"
+                        onClick={() => { props.onTravel?.({ id, x: place.x, z: place.z, label: place.label }); onClose() }}
+                      >
+                        Travel
+                      </button>
+                    )}
+                  </span>
+                </div>
+              )
+            })}
+            <p className="ory-note">The wider city's 24 destinations live beyond the Lane in the Studio world routes; this map covers the playable Lane streets.</p>
           </>
         )}
         {drawer === 'wardrobe' && (
@@ -377,8 +444,8 @@ export function Drawers(props: Props) {
             onOpenWardrobe={() => onOpen('wardrobe')}
           />
         )}
-        {drawer === 'phone' && <Phone onOpen={onOpen} />}
-        {drawer === 'more' && <Phone onOpen={onOpen} />}
+        {drawer === 'phone' && <Phone onOpen={onOpen} onOpenPhoto={props.onOpenPhoto} dayIndex={props.laneDayIndex ?? 0} />}
+        {drawer === 'more' && <Phone onOpen={onOpen} onOpenPhoto={props.onOpenPhoto} dayIndex={props.laneDayIndex ?? 0} />}
         {drawer === 'settings' && (
           <SettingsPanel
             soundOn={soundOn}
@@ -391,14 +458,12 @@ export function Drawers(props: Props) {
             onTestLunaVoice={onTestLunaVoice}
             audioSettings={props.audioSettings}
             onAudioSettings={props.onAudioSettings}
+            gameSettings={props.gameSettings}
+            onGameSettings={props.onGameSettings}
+            iconModeUnlocked={props.iconModeUnlocked}
           />
         )}
-        {drawer === 'luna' && (
-          <>
-            <p className="ory-lead">“I’m right here. The mirror first, then Studio 12 down the Lane. I’ll keep the objective visible.”</p>
-            <p className="ory-note">Luna’s full chat, memory and navigation systems arrive after the slice.</p>
-          </>
-        )}
+        {drawer === 'luna' && <LunaPanel lunaVoice={props.lunaVoice} onSay={onSay} onNavigate={props.onNavigate} onAppearanceChange={props.onLunaAppearance} />}
         {drawer === 'fitting' && (
           <TryOnPanel
             look={look}
@@ -412,16 +477,46 @@ export function Drawers(props: Props) {
           />
         )}
         {drawer === 'jewellery' && <JewelleryPanel onTryPiece={piece => onTryPiece?.(piece)} />}
-        {drawer === 'home' && <Placeholder title="Home build" body="Your starter home is walkable. Structural editing and furniture placement arrive with the home-build system." onClose={onClose} />}
+        {drawer === 'home' && <BuildPanel build={props.homeBuild ?? null} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} onChanged={props.onHomeChanged} />}
         {drawer === 'friends' && (
           <>
             <FriendshipList state={state} />
+            <SocialPanel
+              look={look}
+              dayIndex={props.laneDayIndex ?? 0}
+              onWearLook={next => onWearWardrobe?.(next)}
+              onVisit={props.onVisitHome}
+              visitingSessionId={props.visitingSessionId}
+              onEndVisit={props.onEndVisit}
+            />
+            <PetSection onSay={onSay} onPetChanged={next => props.onPetChanged?.(next)} />
             <FriendsPanel hour={laneHour} onSay={line => onSay?.(line)} />
           </>
         )}
-        {drawer === 'stories' && <Placeholder title="Stories" body="The Book of Fate continues after the first mission." onClose={onClose} />}
-        {drawer === 'memories' && <Codex state={state} onClose={onClose} />}
-        {drawer === 'studio' && <Placeholder title="Studio" body="Creation tools arrive after the core slice." onClose={onClose} />}
+        {drawer === 'stories' && <StoriesPanel state={state} petsCount={props.petsCount ?? 0} capturesCount={props.capturesCount ?? 0} onClose={onClose} />}
+        {drawer === 'memories' && (
+          <>
+            <Codex state={state} onClose={onClose} />
+            <DiaryList />
+          </>
+        )}
+        {drawer === 'studio' && <CreatorPanel onSay={onSay} />}
+        {drawer === 'events' && (
+          <>
+          <EventsPanel
+            look={look}
+            dayIndex={props.laneDayIndex ?? 0}
+            rankIndex={state?.player.rank_index ?? 0}
+            onSay={onSay}
+            onEmote={props.onEmote}
+            onOpenPhoto={props.onOpenPhoto}
+          />
+          <QuestSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
+          <TravelSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
+          <MiniGamesSection dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
+          <DailyMuseSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
+          </>
+        )}
         {drawer === 'style' && (
           <StyleHub
             look={look}

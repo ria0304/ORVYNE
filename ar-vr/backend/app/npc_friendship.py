@@ -36,6 +36,7 @@ def level_for_points(points: int) -> int:
 
 PERSONAS: Dict[str, Dict[str, Any]] = {
     "ines": {
+        "birthday_day": 3,
         "name": "Ines",
         "role": "shop_keeper",
         "interests": ["Studio 12", "first impressions", "warm neutrals"],
@@ -48,6 +49,7 @@ PERSONAS: Dict[str, Dict[str, Any]] = {
         },
     },
     "mara": {
+        "birthday_day": 11,
         "name": "Mara",
         "role": "barista",
         "interests": ["café gossip", "jewel tones", "slow mornings"],
@@ -59,6 +61,7 @@ PERSONAS: Dict[str, Dict[str, Any]] = {
         },
     },
     "theo": {
+        "birthday_day": 18,
         "name": "Theo",
         "role": "gardener",
         "interests": ["planters", "seasonal colour", "morning markets"],
@@ -70,6 +73,7 @@ PERSONAS: Dict[str, Dict[str, Any]] = {
         },
     },
     "jun": {
+        "birthday_day": 22,
         "name": "Jun",
         "role": "reader",
         "interests": ["quiet corners", "autumn light", "good sentences"],
@@ -81,6 +85,7 @@ PERSONAS: Dict[str, Dict[str, Any]] = {
         },
     },
     "suki": {
+        "birthday_day": 7,
         "name": "Suki",
         "role": "maker",
         "interests": ["portraits", "monochrome", "golden hour"],
@@ -139,6 +144,13 @@ def process_talk(db: Any, user_id: str, npc_id: str, body: Dict[str, Any]) -> Di
     items = body.get("items") or []
     seen = list(row.seen_looks or [])
     sentence, bonus, kind = outfit_comment(persona, items, seen)
+    # Pack 10 birthdays: remembering earns a little warmth (never guilt for forgetting).
+    day_index = body.get("day_index")
+    birthday_day = persona.get("birthday_day")
+    if isinstance(day_index, int) and isinstance(birthday_day, int) and day_index % 28 == birthday_day:
+        sentence = f"Today is my birthday — you remembered. That counts for a lot. {sentence}".strip()
+        bonus += 2
+        kind = "birthday" if kind == "none" else kind
 
     npc_payload = {
         "npc_id": npc_id,

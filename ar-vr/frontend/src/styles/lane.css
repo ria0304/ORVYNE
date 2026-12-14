@@ -401,3 +401,226 @@
 .ory-evolution-row small { color: var(--ory-gold-bright); }
 .ory-mirror-score strong { display: block; }
 .ory-mirror-score > span { display: block; margin-bottom: 8px; }
+
+/* Pack 6 build panel */
+.ory-plan-svg {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--ory-line);
+  border-radius: var(--ory-radius-md);
+  background: rgba(255, 255, 255, 0.03);
+  cursor: crosshair;
+  margin: 10px 0;
+}
+.ory-swatch-dot {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.4); display: inline-block;
+  vertical-align: -2px;
+}
+.ory-paint-swatch {
+  width: 26px; height: 26px; border-radius: 50%;
+  border: 2px solid transparent; cursor: pointer;
+}
+.ory-paint-swatch.active { border-color: var(--ory-gold-bright); }
+.ory-moodboard-proposal {
+  border: 1px solid var(--ory-line-strong);
+  border-radius: var(--ory-radius-md);
+  padding: 10px 12px;
+  margin: 10px 0;
+  background: var(--ory-gold-soft);
+}
+
+/* Pack 7 events */
+.ory-event-card {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: var(--ory-radius-md);
+  padding: 10px 12px;
+  margin: 8px 0;
+  background: rgba(255, 255, 255, 0.03);
+}
+.ory-runway-stage { margin: 10px 0; }
+.ory-runway-cue {
+  font-family: var(--ory-font-display);
+  font-size: 1.4rem;
+  color: var(--ory-gold-bright);
+  letter-spacing: 0.08em;
+}
+.ory-chip-btn { min-width: 92px; }
+.ory-album {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 10px 0;
+}
+.ory-album img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line);
+}
+.ory-photo-bar select {
+  padding: 4px 8px; border-radius: var(--ory-radius-sm);
+  border: 1px solid var(--ory-line); background: var(--ory-elevated);
+  color: var(--ory-text); font: inherit; font-size: 0.82rem;
+}
+
+/* Pack 10 mini-games, stories, pets */
+.ory-latte-track {
+  position: relative;
+  height: 44px;
+  margin: 8px 0;
+  border-radius: var(--ory-radius-pill);
+  background: linear-gradient(90deg, #6b4a3a, #e9dcc6 50%, #6b4a3a);
+  overflow: hidden;
+}
+.ory-latte-track span {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #fff7e8;
+  font-size: 1.3rem;
+  text-shadow: 0 1px 6px rgba(0,0,0,0.5);
+}
+.ory-sparkle-stage {
+  position: relative;
+  width: 100%;
+  height: 120px;
+  margin-top: 8px;
+  border-radius: var(--ory-radius-md);
+  border: 1px solid var(--ory-line);
+  background: radial-gradient(circle at 50% 40%, #241d2e, #14111c);
+  color: var(--ory-text);
+  cursor: pointer;
+  font: inherit;
+}
+.ory-sparkle-gem {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  color: var(--ory-gold-bright);
+  font-size: 1.8rem;
+  text-shadow: 0 0 16px var(--ory-gold-glow);
+}
+.ory-story-hero {
+  height: 110px;
+  border-radius: var(--ory-radius-md);
+  display: grid;
+  place-items: center;
+  font-size: 2.6rem;
+  margin-bottom: 10px;
+}
+.ory-chapter summary { cursor: pointer; padding: 8px 2px; font-family: var(--ory-font-display); }
+.ory-chapter summary small { color: var(--ory-muted); font-family: var(--ory-font-body); }
+.ory-page-turn {
+  border: 1px solid var(--ory-line-strong);
+  border-radius: var(--ory-radius-md);
+  background: var(--ory-gold-soft);
+  padding: 14px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  text-align: center;
+  animation: ory-page-flip 0.7s var(--ory-ease-out) both;
+  cursor: pointer;
+}
+@keyframes ory-page-flip {
+  from { transform: perspective(700px) rotateY(-72deg); opacity: 0; }
+  to { transform: perspective(700px) rotateY(0deg); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ory-page-turn { animation-duration: 0.01s; }
+}
+
+/* Pack 11 debug overlay + subtitles off */
+.ory-debug-overlay {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 55;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 8px 14px;
+  border-radius: var(--ory-radius-pill);
+  background: rgba(6, 7, 10, 0.88);
+  border: 1px solid var(--ory-line-strong);
+  color: var(--ory-gold-bright);
+  font-family: var(--ory-font-mono);
+  font-size: 0.72rem;
+}
+.ory-game--no-subtitles .ory-luna-speech { display: none; }
+
+/* Bonus accessibility suite */
+.ory-game--dyslexia { font-family: Verdana, 'Segoe UI', system-ui, sans-serif; letter-spacing: 0.02em; word-spacing: 0.06em; }
+.ory-game--highcontrast {
+  --ory-line: rgba(240, 217, 181, 0.6);
+  --ory-line-strong: rgba(240, 217, 181, 0.85);
+  --ory-muted: #e3e3ea;
+  --ory-dim: #c9c9d4;
+  --ory-panel-solid: #05060a;
+  --ory-glass-strong: rgba(5, 6, 10, 0.94);
+}
+.ory-game--one-handed .ory-touch-move {
+  left: auto !important;
+  right: 10px;
+}
+.ory-game--one-handed .ory-touch-move button { width: 52px; height: 52px; font-size: 1.15rem; }
+
+/* Bonus intro/season cards + phone + daily muse */
+.ory-intro-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 48;
+  width: min(440px, 90vw);
+  text-align: center;
+  padding: 28px 30px;
+  border-radius: var(--ory-radius-xl);
+  border: 1px solid var(--ory-line-strong);
+  background: rgba(10, 11, 16, 0.92);
+  backdrop-filter: blur(var(--ory-blur));
+  box-shadow: var(--ory-shadow-lg);
+  animation: ory-page-flip 0.55s var(--ory-ease-out) both;
+}
+.ory-intro-icon { font-size: 2.4rem; color: var(--ory-gold-bright); }
+.ory-intro-card h2 { font-family: var(--ory-font-display); margin: 8px 0; }
+.ory-intro-card p { color: var(--ory-muted); line-height: 1.6; }
+.ory-intro-card small { display: block; margin-top: 10px; color: var(--ory-dim); }
+.ory-season-card {
+  position: fixed;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  z-index: 47;
+  text-align: center;
+  padding: 18px 34px;
+  border-radius: var(--ory-radius-xl);
+  border: 1px solid var(--ory-line-strong);
+  background: rgba(10, 11, 16, 0.85);
+  backdrop-filter: blur(var(--ory-blur));
+  animation: ory-page-flip 0.6s var(--ory-ease-out) both;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ory-season-card span { font-size: 1.8rem; }
+.ory-season-card strong { font-family: var(--ory-font-display); font-size: 1.5rem; color: var(--ory-gold-bright); }
+.ory-season-card small { color: var(--ory-muted); }
+.ory-phone-widget {
+  border: 1px solid var(--ory-line);
+  border-radius: var(--ory-radius-md);
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--ory-gold-soft);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ory-intro-card, .ory-season-card { animation-duration: 0.01s; }
+}
+.ory-intro-card { pointer-events: none; }
+.ory-intro-card button { pointer-events: auto; }

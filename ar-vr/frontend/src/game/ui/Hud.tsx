@@ -24,6 +24,11 @@ interface Props {
   photoFov?: number
   onPhotoFov?: (fov: number) => void
   onExitPhoto?: () => void
+  onCapture?: () => void
+  photoFilter?: 'none' | 'warm' | 'mono'
+  onPhotoFilter?: (filter: 'none' | 'warm' | 'mono') => void
+  photoSticker?: string
+  onPhotoSticker?: (sticker: string) => void
 }
 
 const EMOTES: { id: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit'; label: string; icon: string; angle: number }[] = [
@@ -93,7 +98,7 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker }: Props) {
   const prompt = near === 'mirror'
     ? 'E · Look in the mirror'
     : near === 'studio'
@@ -108,6 +113,8 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
               ? 'E · Café counter — meet neighbours'
             : near === 'wardrobe'
               ? 'E · Open your wardrobe'
+            : near === 'secret'
+              ? 'E · Open the hidden chest'
         : npcPrompt
           ? `E · Talk to ${npcPrompt}`
           : null
@@ -168,6 +175,24 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
               onChange={event => onPhotoFov?.(Number(event.target.value))}
             />
           </label>
+          <label>
+            Filter
+            <select value={photoFilter} aria-label="Photo filter" onChange={event => onPhotoFilter?.(event.target.value as 'none' | 'warm' | 'mono')}>
+              <option value="none">Original</option>
+              <option value="warm">Golden</option>
+              <option value="mono">Mono</option>
+            </select>
+          </label>
+          <label>
+            Sticker
+            <select value={photoSticker} aria-label="Photo sticker" onChange={event => onPhotoSticker?.(event.target.value)}>
+              <option value="none">None</option>
+              <option value="✿">✿ Bloom</option>
+              <option value="★">★ Star</option>
+              <option value="❋">❋ Luna</option>
+            </select>
+          </label>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => onCapture?.()}>Capture</button>
           <button type="button" className="ory-btn ory-btn--primary" onClick={() => onExitPhoto?.()}>Done</button>
         </div>
       )}
@@ -220,4 +245,47 @@ export function CoinArc({ flyKey }: { flyKey: number }) {
 export function EdgeGlow({ glowKey }: { glowKey: number }) {
   if (!glowKey) return null
   return <div key={glowKey} className="ory-edge-glow" aria-hidden />
+}
+
+const INTRO_CARDS = [
+  { icon: '⌂', title: 'Welcome to ORVYNE Lane', body: 'One home, one Lane, one persistent you. The world stays alive behind every menu.' },
+  { icon: '▣', title: 'Style is how you move through it', body: 'Missions, neighbours who remember your outfits, and a Codex that fills as you live.' },
+  { icon: '❋', title: 'Luna walks with you', body: 'She talks, remembers, speaks aloud if you like — and never guilt-trips you for a day off.' },
+]
+
+/** Cinematic intro cards on first entering the world (bonus #3). */
+export function IntroCards({ step, onNext, onDone }: {
+  step: number
+  onNext: () => void
+  onDone: () => void
+}) {
+  if (step < 1 || step > INTRO_CARDS.length) return null
+  const card = INTRO_CARDS[step - 1]
+  const last = step === INTRO_CARDS.length
+  return (
+    <div className="ory-intro-card" role="dialog" aria-label={card.title}>
+      <span className="ory-intro-icon" aria-hidden>{card.icon}</span>
+      <h2>{card.title}</h2>
+      <p>{card.body}</p>
+      <button
+        type="button" className="ory-btn ory-btn--primary"
+        onClick={() => (last ? onDone() : onNext())}
+      >
+        {last ? 'Step into the Lane' : 'Continue'}
+      </button>
+      <small>{step} / {INTRO_CARDS.length}</small>
+    </div>
+  )
+}
+
+/** Season-change title card (bonus #3), auto-dismissed by the owner. */
+export function SeasonCard({ season }: { season: string }) {
+  const label = season.charAt(0).toUpperCase() + season.slice(1)
+  return (
+    <div className="ory-season-card" role="status" aria-live="polite">
+      <span aria-hidden>{season === 'winter' ? '❄' : season === 'autumn' ? '🍂' : season === 'summer' ? '☀' : '✿'}</span>
+      <strong>{label} on the Lane</strong>
+      <small>The light, the leaves and the looks are changing.</small>
+    </div>
+  )
 }

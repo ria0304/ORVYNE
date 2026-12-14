@@ -1,0 +1,316 @@
+import { api } from '../../lib/api'
+import type { LookItem } from '../state/types'
+
+/**
+ * Social + creator clients (Pack 9). Friends/blocks/visits/commissions/
+ * careers/communities live in the existing gateway social services;
+ * swaps + diary are the game-shell additions in `game_social.py`.
+ * Every call is authenticated by the shared api() helper.
+ */
+
+export interface PublicPerson {
+  id?: string
+  user_id?: string
+  display_name?: string
+  name?: string
+  username?: string
+  [key: string]: unknown
+}
+
+export const personId = (person: PublicPerson): string =>
+  String(person.id ?? person.user_id ?? '')
+export const personName = (person: PublicPerson): string =>
+  String(person.display_name ?? person.name ?? person.username ?? 'Resident')
+
+export async function listFriends(): Promise<PublicPerson[]> {
+  const response = await api<{ friends: PublicPerson[] }>('/api/social/friends')
+  return response.friends ?? []
+}
+
+export interface FriendRequestRow {
+  id: number
+  sender_id: string
+  receiver_id: string
+  message?: string
+  user?: PublicPerson | null
+}
+
+export async function listFriendRequests(): Promise<{ incoming: FriendRequestRow[]; outgoing: FriendRequestRow[] }> {
+  return api('/api/social/friend-requests')
+}
+
+export async function sendFriendRequest(userId: string): Promise<unknown> {
+  return api('/api/social/friend-requests', {
+    method: 'POST',
+    body: JSON.stringify({ user_id: userId, message: 'Would love to swap style notes on the Lane.' }),
+  })
+}
+
+export async function acceptFriendRequest(requestId: number): Promise<unknown> {
+  return api('/api/social/friend-requests/accept', {
+    method: 'POST',
+    body: JSON.stringify({ request_id: requestId }),
+  })
+}
+
+export async function listSuggestions(limit = 5): Promise<PublicPerson[]> {
+  const response = await api<{ suggestions: PublicPerson[] }>(`/api/social/suggestions?limit=${limit}`)
+  return response.suggestions ?? []
+}
+
+export async function blockUser(userId: string): Promise<unknown> {
+  return api('/api/social/block', { method: 'POST', body: JSON.stringify({ user_id: userId }) })
+}
+
+export async function muteUser(userId: string): Promise<unknown> {
+  return api('/api/social/mute', { method: 'POST', body: JSON.stringify({ user_id: userId, scope: 'chat' }) })
+}
+
+export async function reportUser(userId: string, reason = ''): Promise<unknown> {
+  return api('/api/social/report', {
+    method: 'POST',
+    body: JSON.stringify({ target_user_id: userId, category: 'other', reason }),
+  })
+}
+
+export interface HomeInviteRow {
+  invite_id: string
+  host_user_id: string
+  invitee_user_id: string
+  status: string
+  expires_at?: string | null
+  host?: PublicPerson | null
+  invitee?: PublicPerson | null
+}
+
+export async function listHomeInvites(): Promise<{ incoming: HomeInviteRow[]; outgoing: HomeInviteRow[] }> {
+  return api('/api/social/home-invites')
+}
+
+export async function inviteHomeVisit(friendId: string): Promise<unknown> {
+  return api('/api/social/home-invites', {
+    method: 'POST',
+    body: JSON.stringify({ invitee_user_id: friendId }),
+  })
+}
+
+export async function acceptHomeInvite(inviteId: string): Promise<{ session_id: string; host_user_id: string }> {
+  return api('/api/social/home-invites/accept', {
+    method: 'POST',
+    body: JSON.stringify({ invite_id: inviteId }),
+  })
+}
+
+export async function revokeHomeVisit(sessionId: string): Promise<unknown> {
+  return api('/api/social/home-visits/revoke', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: sessionId }),
+  })
+}
+
+export interface ClosetSwap {
+  swap_id: string
+  owner_id: string
+  borrower_id: string
+  label: string
+  look: { items: LookItem[] }
+  day_index: number
+  status: string
+  direction?: string
+  other_name?: string
+}
+
+export async function createSwap(friendId: string, label: string, items: LookItem[], dayIndex: number): Promise<ClosetSwap> {
+  const response = await api<{ swap: ClosetSwap }>('/api/game/social/swaps', {
+    method: 'POST',
+    body: JSON.stringify({ friend_id: friendId, label, items, day_index: dayIndex }),
+  })
+  return response.swap
+}
+
+export async function listSwaps(dayIndex: number): Promise<ClosetSwap[]> {
+  const response = await api<{ swaps: ClosetSwap[] }>(`/api/game/social/swaps?day_index=${dayIndex}`)
+  return response.swaps ?? []
+}
+
+export async function returnSwap(swapId: string, dayIndex: number): Promise<unknown> {
+  return api(`/api/game/social/swaps/${encodeURIComponent(swapId)}/return`, {
+    method: 'POST',
+    body: JSON.stringify({ day_index: dayIndex }),
+  })
+}
+
+export interface DiaryGarment {
+  key: string
+  name: string
+  color: string
+  category: string
+  wears: number
+  missions: string[]
+  last_location: string
+  noticed_by: string[]
+}
+
+export async function loadDiary(): Promise<{ garments: DiaryGarment[]; captures_total: number }> {
+  return api('/api/game/social/diary')
+}
+
+export interface CareerRow {
+  career_key: string
+  title: string
+  skill: string
+  description: string
+  xp: number
+  level: number
+  reputation: number
+  credits_earned: number
+  projects_completed: number
+}
+
+export async function listCareers(): Promise<CareerRow[]> {
+  const response = await api<{ careers: CareerRow[] }>('/api/careers')
+  return response.careers ?? []
+}
+
+export interface CommissionRow {
+  commission_id: string
+  title: string
+  prompt: string
+  status: string
+  rewards?: Record<string, unknown>
+  current_step?: number
+  total_steps?: number
+}
+
+export async function listCommissions(): Promise<CommissionRow[]> {
+  const response = await api<{ commissions: CommissionRow[] }>('/api/commissions')
+  return response.commissions ?? []
+}
+
+export async function acceptCommission(id: string): Promise<unknown> {
+  return api(`/api/commissions/${encodeURIComponent(id)}/accept`, { method: 'POST', body: '{}' })
+}
+
+export async function dismissCommission(id: string): Promise<unknown> {
+  return api(`/api/commissions/${encodeURIComponent(id)}/dismiss`, { method: 'POST', body: '{}' })
+}
+
+export async function claimCommission(id: string, requestId: string): Promise<unknown> {
+  return api(`/api/commissions/${encodeURIComponent(id)}/claim`, {
+    method: 'POST',
+    body: JSON.stringify({ request_id: requestId }),
+  })
+}
+
+export interface CommunityRow {
+  community_id?: string
+  id?: string
+  name?: string
+  title?: string
+  description?: string
+  [key: string]: unknown
+}
+
+export async function listCommunities(): Promise<CommunityRow[]> {
+  const response = await api<{ communities?: CommunityRow[] } | CommunityRow[]>('/api/communities')
+  if (Array.isArray(response)) return response
+  return response.communities ?? []
+}
+
+export async function joinCommunity(id: string): Promise<unknown> {
+  return api(`/api/communities/${encodeURIComponent(id)}/join`, { method: 'POST', body: '{}' })
+}
+
+export interface PetRow {
+  pet_id: string
+  species: string
+  name: string
+  coat_color: string
+  accessory: string
+  mood?: string
+  needs?: Record<string, number>
+  cooldowns?: Record<string, number>
+  [key: string]: unknown
+}
+
+export async function listPets(): Promise<PetRow[]> {
+  const response = await api<{ pets: PetRow[] }>('/api/pets')
+  return response.pets ?? []
+}
+
+export async function adoptPet(species: string, name: string, coatColor: string): Promise<PetRow> {
+  return api<PetRow>('/api/pets/adopt', {
+    method: 'POST',
+    body: JSON.stringify({ species, name, coat_color: coatColor }),
+  })
+}
+
+export async function carePet(petId: string, action: string): Promise<PetRow> {
+  return api<PetRow>(`/api/pets/${encodeURIComponent(petId)}/care`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  })
+}
+
+export async function updatePet(petId: string, patch: { accessory?: string; name?: string; coat_color?: string }): Promise<PetRow> {
+  return api<PetRow>(`/api/pets/${encodeURIComponent(petId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(patch),
+  })
+}
+
+export async function submitMinigame(game: string, score: number, dayIndex: number): Promise<{ scored: boolean; xp_awarded?: number; replayed?: boolean; reason?: string }> {
+  return api('/api/game/events/minigame', {
+    method: 'POST',
+    body: JSON.stringify({ game, score, day_index: dayIndex }),
+  })
+}
+
+export interface SideQuest {
+  quest_id: string
+  kind: string
+  title: string
+  venue_id: string
+  venue_label: string
+  theme_tags: string[]
+  prompt: string
+  day_index: number
+}
+
+export async function rollQuest(dayIndex: number): Promise<SideQuest> {
+  const response = await api<{ quest: SideQuest }>('/api/game/events/quests/roll', {
+    method: 'POST',
+    body: JSON.stringify({ day_index: dayIndex }),
+  })
+  return response.quest
+}
+
+export async function completeQuest(items: LookItem[], dayIndex: number): Promise<{ rewards: { coins: number; xp: number }; replayed: boolean; rating: { total: number } }> {
+  return api('/api/game/events/quests/complete', {
+    method: 'POST',
+    body: JSON.stringify({ items, day_index: dayIndex }),
+  })
+}
+
+export interface TravelResult {
+  climate: string
+  practicality: number
+  style_total: number
+  total: number
+  rewards: { coins: number; xp: number }
+  replayed: boolean
+}
+
+export async function packTravel(climate: string, items: LookItem[], dayIndex: number): Promise<TravelResult> {
+  return api<TravelResult>('/api/game/events/travel/pack', {
+    method: 'POST',
+    body: JSON.stringify({ climate, items, day_index: dayIndex }),
+  })
+}
+
+export async function claimGardenSecret(dayIndex: number): Promise<{ xp_awarded: number; unlock: string; replayed: boolean }> {
+  return api('/api/game/events/secrets/garden/claim', {
+    method: 'POST',
+    body: JSON.stringify({ day_index: dayIndex }),
+  })
+}

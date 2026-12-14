@@ -50,3 +50,16 @@
 - Follow-up: update stale `ar-vr/HANDOFF.md`-style path references in code
   comments opportunistically; MORNING_REPORT.md will be written at
   report/ar-vr/MORNING_REPORT.md.
+
+## D-OV-7: Luna chat provider errors propagate (no local fallback)
+- Decision: Reverted a temporary labelled local-reply fallback in
+  `POST /api/luna/chat`. The existing contract test
+  (`test_live_chat_keeps_real_wya_errors_and_never_falls_back_to_mock`)
+  deliberately requires honest propagation; the panel already surfaces
+  the gateway detail to the player (F8.6 honesty), and navigation
+  commands work locally regardless.
+- Alternatives: (a) labelled local fallback on 502/503/424 — rejected:
+  contradicts the tested contract; (b) propagate (chosen).
+- Reason: Existing tested contract wins; Pack 8 spec now asserts either
+  a live/local reply or the honest error, both being correct behaviour
+  depending on WYA Luna provider health.

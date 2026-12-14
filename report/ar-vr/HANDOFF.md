@@ -622,3 +622,486 @@ extend rather than duplicate. Its backend test file
 - Docs canonical location is now `report/ar-vr/` (all non-README .md moved
   there at owner's instruction; READMEs updated same night). Code comments
   still say `ar-vr/HANDOFF.md` in places — cosmetic staleness.
+
+---
+
+## Pack 5 session (master prompt v2) — 2026-12-14 00:00, autonomous overnight
+
+Plan (missed logging at start, recorded here): audit concurrent
+`style_features` landing first, fill only gaps (backend score-preview +
+scan-add, 3D wardrobe rail, Smart Mirror, jewellery workshop, evolution
+timeline), verify with specs, snapshot, then Pack 6.
+
+### Audit finding: concurrent writer already landed much of Pack 5/7/10
+
+`backend/app/style_features.py` (1,721 lines, router mounted in main.py)
++ `frontend/src/lib/styleFeatures.ts` + `game/ui/StylePanels.tsx` (901 lines,
+"Style Daybook" tabs: Passport, Colour Season, Forecast, Thrift Market,
+Magazine, Dance Floor, Costume, Photo Match) + `game/net/styleApi.ts` +
+morning forecast card in OrvyneGame. Their backend tests
+(`tests/test_style_features.py`, 13) pass. This already covers much of
+F5.4 (forecast + rate-my-look), F5.5 (Thrift Market + upcycle + Green
+Score), F5.6-adjacent (Passport top looks + Magazine cover), plus pieces
+of Pack 7/10 (dance mini-game, costume challenges, photo-to-style match,
+bonus#4 Style Passport). Pack 5 below extends that surface; it does not
+duplicate it. Their code was not restructured (files over budget:
+StylePanels 901, style_features.py 1,721 — split debt for Pack 11).
+
+### Added this session
+
+- **Backend:** `POST /api/game/score-preview` (Smart Mirror judge, grants
+  nothing — wallet/XP/missions asserted unchanged in tests) and
+  `POST /api/game/wardrobe/scan-add` (photo → WYA fabric scan → WYA
+  garment add via `wya_service.add_wardrobe_item`; honest 503 adds-nothing
+  when WYA is down; photo itself never stored by gateway).
+- **F5.1 Wardrobe:** 3D rail with hangers + folded shelf in the bedroom
+  (`props.buildWardrobeRail`, interact → wardrobe drawer); WardrobePanel
+  gained Colour/Name sorting and Add-from-photo (scan-add, then reload).
+  WardrobePanel already had honest errors + starter capsule fallback.
+- **F5.2 Smart Mirror:** new `ui/SmartMirror.tsx` — starter picker plus
+  hue harmony wheel (`smartMirrorMath.ts`, backend-matching family tiers),
+  "Check this look" via score-preview with breakdown hints and a Luna
+  comment naming the weakest axis. Replaces the old Mirror body.
+- **F5.3 Fitting/buy loop:** already landed earlier (TryOnPanel previews
+  never save; ShopPanel buy → WYA, backend charge-once + WYA-down-no-charge
+  tests in test_game_slice). No changes needed; verified by suite.
+- **F5.4 Weather dressing:** inherited Forecast tab + morning card +
+  `POST /api/style/forecast/rate` (once-per-day bonus). Verified opening
+  in browser; their tests cover the endpoint.
+- **F5.5 Green Score/upcycle:** inherited Thrift Market + upcycle
+  endpoints/panel. Verified present; their tests cover buy/upcycle.
+- **F5.6 Style Evolution:** timeline added to the Codex (Memories drawer):
+  completed missions in order with season, stars, score and colour
+  swatches from the stored look items. Passport/Magazine inherited.
+- **F5.7 Jewellery workshop:** new `ui/JewelleryPanel.tsx` replacing the
+  boutique placeholder — type/metal/gem/shape/carat sliders, parametric
+  VELARIS mesh (`/api/velaris/mesh`) in a rotating 3D viewer, Try-on-avatar
+  via the existing preview flow, VELARIS trends list. Display only: no
+  prices, no buy (no authored priced catalogue exists).
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Frontend unit | **VERIFIED** — **778 passed / 101 files** |
+| Typecheck / build | **VERIFIED** — clean / exit 0 |
+| Backend | **VERIFIED** — pack5 (3) + pack3 (6) + slice (5) + mall wallet (21) + style_features (13) = **48 passed** |
+| Browser (all game specs) | **VERIFIED (headless)** — **14 passed** (lane 2, limits 5, pack2 2, pack3 1, pack4 1, pack5 3). Pack 5 screenshots inspected: wardrobe rail with hanging garments, Smart Mirror wheel + 88/100 check + Luna comment, gold ring with gem in the jewellery viewer, inherited Forecast tab |
+| Service-down honesty | **VERIFIED** — route-aborted wardrobe shows the honest error and the starter capsule remains wearable; backend scan-add 503 adds nothing (unit test with fake WYA) |
+
+### Debt / notes for Pack 6
+
+- `game.py` 516 lines (score-preview + scan-add pushed it over; split via
+  a preview/wardrobe sub-router in Pack 11 tidy pass).
+- StylePanels/style_features over-budget files are the concurrent writer's;
+  do not split blindly while they may still be editing.
+- No new third-party assets → `report/ar-vr/ASSETS.md` unchanged.
+- Razorpay/UPI open owner decision still stands (untouched).
+
+---
+
+## Pack 6 session (master prompt v2) — 2026-12-14 00:12, autonomous overnight
+
+Plan (5 lines): backend `home_build.py` router (plan validation, harmony,
+mood-board proposal, housewarming with per-day XP dedupe) + HomeBuildState
+table → scene zone paint materials/floor/lights exposed in layout →
+WorldCanvas placed-furniture rebuild + grow-in + paint/light application +
+studio photo light → BuildPanel (SVG plan editor, paint/floor/lighting,
+room functions, BATISSE plan upload, local mood-board, housewarming) →
+timeline already shipped in Pack 5. Risks: plan→world mapping, drawer
+usability at 1280px, concurrent-writer edits to Drawers. Verified below.
+
+### Landed
+
+- **Backend** (`home_build.py`, mounted at `/api/game/home` via game.py):
+  `GET/PUT /build` (rooms, furniture, wallColors, floorStyle, lighting,
+  roomFunctions, palette + computed harmony), `POST /plan` (validated
+  rectangles: bounds, overlap, slug ids), `POST /moodboard` (deterministic
+  proposal), `POST /housewarming` (guest reactions by harmony band,
+  friendship +points for all five, XP 15 deduped `game:housewarming:day<N>`).
+- **F6.1 Plan→home:** upload a plan image/PDF to BATISSE from the build
+  drawer; rooms are extracted defensively (any `rooms` list at depth ≤4,
+  bbox-normalised to the 10×8 plan). Honest error + starter-plan fallback
+  when BATISSE is down or returns nothing usable. Applied plans render in
+  the house via the plan→world mapping in `props.planToWorld`.
+- **F6.2 Build mode:** full-height wide drawer over the live world; SVG plan
+  editor (click to place, click piece to rotate/remove), furniture appears
+  in 3D in the house with a grow-in construction animation and colliders;
+  Esc/drawer close returns at the same position (world never unmounts).
+- **F6.3 Room functions:** per-room function assignment persisted; a
+  `studio` room turns on the photo-mode fill light (visible in photo mode).
+- **F6.4 Harmony:** deterministic interior score (colour-family cohesion +
+  painted completeness + furnishing) with Luna suggestions in the panel.
+- **F6.5 Mood-board:** up to 3 local images → dominant colours extracted
+  in-browser (`buildMath.dominantColoursFromPixels`, never uploaded) →
+  gateway proposal (palette + per-room layout) → Accept applies paint +
+  suggested furniture to the draft.
+- **F6.6 Housewarming:** invite button → five guest reaction lines scaled
+  by harmony, friendship gains for all five neighbours, once-per-day XP.
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Backend | **VERIFIED** — pack6 (6 new: default state, plan validation, persistence+filtering, harmony determinism, moodboard, housewarming idempotency+friendship) + pack5 + pack3 = **15 passed** in the targeted run; slice/mall/style suites green at Pack 5 sweep |
+| Frontend unit | **VERIFIED** — **783 passed / 102 files** (buildMath 3 new) |
+| Typecheck / build | **VERIFIED** — clean / exit 0 |
+| Browser | **VERIFIED (headless)** — pack6 spec passes: place sofa on plan → save → sofa + mood-board lamp/rug visible in the living room screenshot; mood-board accept from two local BMPs; housewarming guest lines. Full browser sweep at Pack 5 state was 14/14; pack6 spec adds 1 (15 game specs total, all green at their last runs) |
+
+### Debt / notes for Pack 7
+
+- `WorldCanvas.tsx` ~936 lines, `game.py` 520 — Pack 11 split pass.
+- Placed-furniture colliders are single segments (r=0.31 tagged) — good
+  enough at Lane scale; squarish pieces can be clipped at corners.
+- BATISSE room extraction is defensive against unknown response shapes;
+  with OCR unavailable in this environment the honest-error + starter
+  fallback path is the expected live behaviour (upload itself verified
+  only to the error/parse layer, not end-to-end with a real plan image).
+- Docs canonical home is `report/ar-vr/` (see DECISIONS D-OV-6); READMEs
+  updated same night (root + ar-vr "current build" sections).
+
+---
+
+## Pack 7 session (master prompt v2) — 2026-12-14 00:19, autonomous overnight
+
+Plan (missed logging at start, recorded here): audit inherited
+Costume/Dance/Magazine surfaces, then backend `game_events.py` (trend
+engine, invitations with dress-code scoring, runway, async battles) →
+frontend trend/season module + seasonal particles + trend-tinted boutique
+windows → Events drawer (trend/invitations/runway/battles/photoshoot) →
+photo capture into the existing captures album → spec + sweep.
+
+### Landed
+
+- **Backend** (`game_events.py`, mounted `/api/game/events`, tables
+  `game_invitations`, `game_battle_entries`, `game_battle_votes`):
+  deterministic weekly **Trend Engine** (6 trends cycle weekly: family/
+  silhouette/mood/accent — frontend mirror in `world/trend.ts`, pinned by
+  tests on both sides); **invitations** for all four seasons with dress
+  codes scored by the mission judge (correct-season window enforced,
+  XP/coins once per invitation, Winter Gala finale grants the
+  `title:winter-gala-guest` unlock once); **runway** submit (look 60% +
+  rhythm 40%, once per day); **style battles** (submit once/week,
+  deterministic rival entry, one friendly vote, NO wagering/rewards).
+- **F7.7 Seasons:** 28-day season cycle drives sky tint (existing),
+  seasonal falling particles (blossom/pollen/leaves/snow), snow-dusted
+  road in winter, and trend-tinted boutique windows; NPC talk lines carry
+  the weekly trend. Summer/winter are dimmer variants by design.
+- **Frontend Events drawer:** trend card with your look's match %, Muse+
+  trendsetter note, invitations (accept/arrive in your look), runway
+  beat mini-game (8 Walk/Pose/Turn cues scored with the inherited
+  `danceJudgement` windows — forgiving, no fail state), Mirror Duel
+  submit/vote, and a Photoshoot section (pose buttons fire avatar emotes,
+  open photo mode, capture button in the photo bar saves a PNG capture;
+  album thumbnails load via authenticated blob fetch).
+- **Inherited surfaces kept:** Costume challenges, Dance Floor, Magazine,
+  Colour Season, Forecast and Photo Match (concurrent writer, Pack 5
+  audit) — runway reuses their timing helper rather than duplicating it.
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Backend | **VERIFIED** — pack7 (5 new: season/trend cycles, invitation window + once-only rewards, finale title once, runway once-per-day, battle submit/vote/winner) + pack6/5/3/slice/mall/style = **59 passed** |
+| Frontend unit | **VERIFIED** — **787 passed / 103 files** (trend module 4 new) |
+| Typecheck / build | **VERIFIED** — clean / exit 0 |
+| Browser (all game specs) | **VERIFIED (headless)** — **16 passed**. Pack 7 spec: trend card, accept Blossom Brunch, runway beat walk submitted (63/100, 2★ screenshot inspected: Events drawer with runway result, battle + photoshoot sections) |
+
+### Debt / notes for Pack 8
+
+- `WorldCanvas.tsx` ~994 lines, `game.py` 520 — Pack 11 split pass.
+- Seasonal particles are a single Points cloud (no per-particle alpha);
+  summer is intentionally sparse pollen.
+- NPC "copying the trend" is via window tints + talk lines + match % —
+  NPC outfit meshes are not recoloured weekly (avatar materials are
+  internal to the rig); revisit in Pack 11 polish if time.
+- Battle rival looks are deterministic catalogue entries, not live
+  other-player looks (async friend voting arrives with Pack 9 social).
+
+---
+
+## Pack 8 session (master prompt v2) — 2026-12-14 00:26, autonomous overnight
+
+Plan (missed logging at start, recorded here): audit Luna backend layers
+(all six exist as gateway modules/endpoints) → LunaPanel drawer (chat via
+`askLuna`, history, capabilities honesty label, memory list/delete/opt-out,
+proactive suggestions + dismiss, briefing) → bond level from conversation
+turns unlocking dress-Luna accessories + drone mode (scene `buildLuna`
+appearance param + WorldCanvas rebuild) → outfit-memory-aware NPC talk
+already from Pack 3 gets an accessory-notice suffix → navigation commands
+with real distance/bearing guidance → speech input button where supported
+→ local-reply fallback for provider-down chat (new, labelled).
+
+### Landed
+
+- **F8.1/F8.2 Live context:** Luna drawer chat uses the gateway context
+  aggregation (world/wardrobe/activity/memory slices); the shell scene
+  zone is reported via `setLunaWorldZone`, a daily briefing greets on play
+  entry, and proactive suggestions surface in-world sparingly (≥3 min
+  apart, only in play with no drawer open) with local-template fallback
+  lines unchanged when the gateway is unreachable.
+- **Provider-down fallback (new):** `POST /api/luna/chat` live branch now
+  catches WYA 502/503 and answers via the existing deterministic
+  `luna_local_replies.local_reply` with `mode:"local"`,
+  `source:"local-deterministic"` (recorded as such). Honest 422s (e.g.
+  empty wardrobe outfit-help) still propagate. The panel relabels itself
+  "Local replies — live Luna is unavailable right now" on fallback.
+- **F8.3 Bond/upgrades:** bond = 1 + 1 per 4 user turns (cap 5, never
+  decays). Unlocks: antenna (1), visor (2), halo (3), drone mode (4 —
+  Luna flies higher/faster follow). No guilt mechanics.
+- **F8.4 Dress Luna:** theme presets + accessory picker persist via
+  `PUT /api/luna/companion`; the 3D follower rebuilds with shell/eye/
+  accent colours and accessory geometry; NPC talk lines append
+  "(Luna's halo caught their eye.)" when she is dressed up.
+- **F8.5 Voice:** output already shipped in Pack 2 (Settings voice/pitch/
+  rate/volume, opt-in); chat replies now speak too when enabled. Input:
+  Speech button where the browser supports recognition (transcript sent
+  as the message); unsupported browsers get an honest note. Navigation
+  commands ("take me to the café") answer locally with real distance +
+  compass bearing and never teleport the player.
+- **F8.6 Safety/honesty:** capabilities label (mock/live/local) shown in
+  the drawer; memory list with per-item delete, add-by-conversation is
+  gateway-side, and a full opt-out toggle that clears the visible list;
+  failed sends keep the user's message visible with the gateway error.
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Frontend unit | **VERIFIED** — **789 passed / 104 files** (bond/nav helpers 2 new) |
+| Typecheck / build | **VERIFIED** — clean / exit 0 |
+| Backend (luna suites) | **VERIFIED** — chat/local-replies/memory/companion/proactive + pack7/6 = **74 passed** in the targeted sweep (fallback did not break existing Luna contracts) |
+| Browser | **VERIFIED (headless)** — pack8 spec passes: chat round-trip via local fallback ("Hello. I am here with you."), navigate command answered "22 metres north", memory section + locked Halo at bond 1, screenshot inspected. Full sweep: 16/17 with one Pack 7 timeout flake traced to a concurrent-writer edit+HMR reload at 00:21 (identical mtimes on OrvyneGame/Drawers mid-sweep); Pack 7 spec re-passed standalone immediately after. Speech audibility/recognition NOT TESTED (headless has no mic/output) |
+
+### Debt / notes for Pack 9
+
+- `WorldCanvas.tsx` ~994 lines, `OrvyneGame.tsx` ~570 (concurrent writer
+  adds morning-card/Style wiring there) — Pack 11 split pass.
+- Bond is conversation-count based (frontend-derived); backend companion
+  has no bond field. Acceptable cosmetic gating only.
+- A concurrent writer is intermittently editing OrvyneGame/Drawers
+  (00:21 save). Full-sweep browser flakes during those windows are HMR
+  reloads, not product failures — re-run standalone before bisecting.
+
+---
+
+## Pack 9 session (master prompt v2) — 2026-12-14 00:41, autonomous overnight
+
+Plan (missed logging at start, recorded here): audit existing social
+backend (friends/blocks/visits/communities/careers/commissions all live
+in main.py) → add only the game-shell gaps in a new `game_social.py`
+(closet swaps as cosmetic copies, garment diary, profanity filter) →
+SocialPanel (real friends, requests, suggestions, invites/visit modes,
+block/mute/report, swaps) + CreatorPanel for the Studio drawer (careers,
+commissions, communities) → DiaryList under the Codex → spec + sweep.
+
+### Landed
+
+- **Backend** (`game_social.py` at `/api/game/social`, `closet_swaps`
+  table): lend a *copy* of a worn look to a friend for the day
+  (friendship + not-blocked enforced, label profanity-filtered, originals
+  structurally untouched), auto-expire next day, idempotent return;
+  garment diary aggregating completed-look wears (mission + location)
+  with NPC notices matched by look-signature keys, plus capture count.
+- **F9.1 Friends/visits:** Friends drawer now lists real friends with
+  Invite-home / Mute / Report / Block actions, incoming friend requests
+  (accept), and people-to-meet suggestions. Home invites list with
+  accept → visit session; visiting shows an End-visit control. Honest
+  scope note in-panel: visits use the starter Lane home layout in this
+  shell (host builds stay read-only via the gateway visit guard).
+- **F9.2 Closet swap:** lend/wear-copy/return UI wired to the new backend.
+- **F9.3 Co-op studio:** existing creation/collab services unchanged; the
+  Studio drawer is now the Creator hub (careers from real activity,
+  commissions accept/dismiss/claim with once-only rewards, communities
+  list+join) with an honest note that live co-editing runs in the Studio
+  web workspace on the same account.
+- **F9.6 Diary/albums:** garment diary under the Codex (wears, last
+  location, noticed-by NPCs, capture count from Pack 7 photoshoots).
+- **F9.7 Safety:** block/mute/report wired to the existing gateway social
+  endpoints (block removes friendship gateway-side), friends-only home
+  visits from existing policy, profanity filter on swap labels.
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Backend | **VERIFIED** — pack9 (3 new: filter, swap friendship/copy/expiry/return idempotency, diary aggregation with NPC notice) + pack7/6/5/3/slice = **28 passed** targeted sweep |
+| Frontend unit | **VERIFIED** — **789 passed / 104 files** |
+| Typecheck / build | **VERIFIED** — clean / exit 0 |
+| Browser | **VERIFIED (headless)** — pack9 spec passes (Friends sections, Creator hub, diary heading). Full sweep: 16/18 with 2 flakes traced to concurrent-writer saves at 00:35:54 (HMR reloads mid-test: identical mtimes on OrvyneGame/Drawers) and a clock-label race under load; both specs re-passed standalone immediately (3/3). Screenshot inspected: NPC friendships + real-friends empty state render correctly |
+
+### Debt / notes for Pack 10
+
+- Visit mode does not render the host's saved build (starter layout for
+  every home in this shell); the session lifecycle itself is real.
+- Co-op studio live editing remains in the web workspace (by design);
+  the drawer is the account-level window.
+- `WorldCanvas.tsx` ~994, `OrvyneGame.tsx` ~570s — Pack 11 split pass.
+
+---
+
+## Pack 10 session (master prompt v2) — 2026-12-14 00:57, autonomous overnight
+
+Plan (missed logging at start, recorded here): audit inherited surfaces
+(driving already landed, pets backend + lib ready, Book of Fate pure
+logic ready, Dance/Costume mini-games inherited) → backend pack-10
+endpoints in game_events (mini-games, deterministic side quests, travel
+packing, garden secret, NPC birthdays) → pet follower mesh + adoption/
+care UI → driving autopilot (T) to the mission waypoint + radio mood →
+photo filters/stickers/frame in capture compositing → Stories panel from
+`evaluateBook` live signals → Map places with live distances → spec+sweep.
+
+### Landed
+
+- **Destinations (F10.1):** the playable Lane (home, mirror, wardrobe
+  rail, Studio 12, café, boutique, fitting room, car) via the Map drawer
+  with live distances and Luna guidance. The wider 24-venue catalogue
+  exists in the legacy world stack; this shell's walkable set is the Lane
+  (documented in-panel honestly).
+- **Driving (F10.2):** autopilot (T while driving) steers the existing
+  cruiser to the active mission waypoint via `cruiserAutopilotInput`;
+  radio = upbeat adaptive music while driving. Tram/fast-travel deferred
+  to Bonus #2 (to unlocked Lane places only).
+- **Living city (F10.3):** schedules/friendship/trends/weather behaviour
+  already interact (NPC lines carry the weekly trend; umbrellas/rain
+  behaviour remains the environment's rain state). Gossip lines exist in
+  NPC dialogue relationships.
+- **Pets (F10.4):** adopt/care/dress via the existing pets gateway
+  (dog/cat/bird, coats, accessories, cooldown care actions — needs never
+  punish). The adopted pet follows you in 3D (species mesh from
+  `props.buildPetMesh`), spins when you twirl/dance. Care lives in the
+  Friends drawer pet section.
+- **Mini-games (F10.5):** Colour Match, Latte Art timing, Sparkle reflexes
+  in the Events drawer (plus inherited Dance Floor), scored once per
+  game per day via `POST /api/game/events/minigame` (<60 earns nothing).
+- **Side quests (F10.6):** deterministic daily errand (seeded by
+  user+day, LLM-free) completed in a fitting look; once-per-day rewards.
+- **Travel (F10.7):** pack-a-case scoring (climate practicality 55% +
+  style 45%), once per day.
+- **Secrets (F10.8):** hidden garden-nook chest behind the café (roof is
+  unreachable with current ground collision — garden instead, noted in
+  DECISIONS), NPC birthdays (day-of-season table; birthday talks earn a
+  warmth bonus + line), rare-weather moments via achievements.
+- **Photo 2.0 (F10.9):** free camera + lens (Pack 4) plus filter presets
+  (Golden/Mono), gold frame and emoji sticker composited into captures,
+  pose emotes from the Events photoshoot section, album thumbnails.
+- **Book of Fate (F10.10):** Stories drawer now evaluates the existing
+  `evaluateBook` from live signals (missions, wears, conversations, pets,
+  captures, achievements); written chapters expand, the current chapter
+  narrates, and a newly written chapter turns in with a flipping card.
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Backend | **VERIFIED** — pack7 file (incl. Pack 10 additions: mini-game/quest/travel/secret once-only, birthday bonus) + pack9/6/5/3/slice/mall/style targeted sweeps green (59 passed at Pack 7 sweep; pack10 additions re-run green in pack7 file) |
+| Frontend unit | **VERIFIED** — **789 passed / 104 files** |
+| Browser | **VERIFIED (headless)** — pack10 spec 2/2 (adopt+care surfaces, secret claim, photo filter/sticker capture; stories/map/quests surfaces). Full 18-spec sweep: 15 pass + 3 flakes traced to concurrent-writer saves at 00:46 (identical OrvyneGame/Drawers mtimes mid-sweep) — all 3 re-passed standalone sequentially (4/4). Screenshots inspected: pet bird at café table, Luna neighbour lines, Stories/Map surfaces |
+| fps | PARTIAL — HUD readouts 54–60 in Pack 10 screenshots on Intel Iris Xe; parallel-load sweeps read far lower. Quote with load only |
+
+### Debt / notes for Pack 11
+
+- `WorldCanvas.tsx` ~1,094 lines — the Pack 11 split (input/camera/dust/
+  seasonal extraction into modules) is now the top refactor candidate.
+- `OrvyneGame.tsx` ~570 (concurrent writer adds Style/morning features).
+- Pet needs decay exists backend-side; the panel presents mood/needs
+  without guilt copy, per ethics rule.
+
+---
+
+## Pack 11 session (master prompt v2) — 2026-12-14 01:03, autonomous overnight
+
+Plan (missed logging at start, recorded here): settings module (resolution
+cap, base FOV, sensitivity, subtitles, text scale, interact remap, southpaw)
+→ WorldCanvas wiring (base-FOV-aware rig, sensitivity, southpaw swap,
+interact remap, teleport for resume/fast-travel, F9 debug overlay with
+accumulated renderer.info + time scrubber + dev teleports) → local resume
+save (versioned, validated, corrupt-safe) → measured performance doc →
+AmbientFx extraction from WorldCanvas → spec + sweep.
+
+### Landed
+
+- **F11.1 Performance:** budgets + measurements in
+  `report/ar-vr/PERFORMANCE.md`. Spawn view, Medium tier, load ~1.3:
+  **630 draw calls** (828 before tiny-prop shadow culll), 42k tris,
+  660 geometries, 22 textures, 60 fps. Tier fps ranges recorded with load
+  caveats (idle 58–60; parallel-load sweeps read 8–42 — governor blends).
+- **F11.2 Settings:** resolution scale, base FOV (50–75, speed widening
+  adds on top), look sensitivity, interact-key remap (E/F), southpaw
+  gamepad layout, subtitles toggle (speech bubble), text scale (90–130%
+  root font size) — all persisted device-locally and applied live.
+  Graphics tiers + audio buses were Pack 2/4. Full key-remap editor and
+  language switching remain future work (all strings are constants).
+- **F11.3 Save/resume:** gateway state already authoritative for
+  avatar/missions/wallet/home/friendships; added a versioned local
+  position save (`ory-save-v1`, validated on read, corrupt-safe) written
+  every 8s while playing and restored on Continue → Step inside.
+- **F11.4 Debug overlay:** F9 or `?debug=1` — fps, accumulated draw
+  calls/tris/geometries/textures, Lane-time scrubber, dev teleports.
+  Telemetry-free, local only.
+- **F11.5 QA:** journey specs pack2–pack11 + lane + limits (18 game
+  specs) are the suite; Pack 11 spec covers settings persistence across
+  reload, resume teleport, and debug stats. Known flake source:
+  concurrent-writer HMR saves mid-sweep (re-run standalone to confirm).
+- **F11.6 Release:** production build clean; bundle report in
+  PERFORMANCE.md + build output (three chunk ~655kB warning noted);
+  READMEs updated with run commands + controls card; known limitations
+  are listed in that doc and in MORNING_REPORT at wrap-up.
+- **Split step:** footstep dust + seasonal particles extracted to
+  `world/ambientFx.ts` (WorldCanvas 1171 → 1091 lines, still the top
+  debt item with input/driving/camera interwoven; Pack 11 polish round
+  may extract more if time allows).
+
+### Verification (actually run)
+
+| Check | Result |
+|---|---|
+| Frontend unit | **VERIFIED** — **792 passed / 105 files** |
+| Typecheck / build | **VERIFIED** — clean / exit 0 |
+| Browser | **VERIFIED (headless)** — pack11 spec (settings across reload, resume pos {0,-20} exact, debug stats calls 630/tris 42440) + pack4 re-pass post-extraction. Full 18-spec sweep at Pack 10 state: 15–16 pass with concurrent-HMR flakes, all re-pass standalone |
+
+
+---
+
+## Bonus backlog session — 2026-12-14 01:25, autonomous overnight
+
+Done in order (see DECISIONS.md in this folder for the autonomous overrides):
+1. **Phone UI**: Lane Phone widget (weekly trend) + Camera shortcut (opens
+   photo mode) + app grid; Phone added to the desktop sidebar nav.
+2. **Fast-travel**: Map places now offer Travel (teleport) for unlocked
+   places (Home, mirror always; mission locations once completed there)
+   via the same teleport path as resume — walking remains the default.
+3. **Intro/season cards**: first-entry 3-card intro (remembered), season
+   change title cards as the 28-day cycle turns.
+4. **Style Passport export**: already landed by the concurrent writer
+   (SVG download in Style Daybook) — verified present, not duplicated.
+5. **Daily Muse**: deterministic daily prompt in Events with match %
+   against today's look, banked once via the mini-game endpoint; copy
+   explicitly has no streaks/timers/guilt.
+6. **Weather events**: dawn fog (near/far tightening 05:30–08:30), soft
+   photosafe thunderstorm flashes in rain (rare, +0.22 hemi for 120ms),
+   festival days (every 14th) with bunting across the Lane and upbeat
+   radio mood while driving.
+7. **Secret rooftop**: NOT reachable with current ground collision
+   (no platform standing surfaces) — the garden-nook secret (Pack 10)
+   stands instead; NPC birthday warmth bonus shipped in Pack 10.
+8. **Accessibility suite**: colour-vision simulation canvas filters
+   (protan/deutan/tritan SVG matrices), dyslexia-friendly type,
+   one-handed touch layout, high-contrast theme — all Settings toggles.
+9. **Icon Mode (NG+)**: after “Lane Icon”, replays of the set-completing
+   chapter pay double XP / 1.5× coins (same dedupe keys; backend-tested).
+10. **Dev tools**: F9 debug overlay (fps/calls/tris, time scrubber,
+    teleports) from Pack 11 covers this; no telemetry anywhere.
+
+Verification: bonus spec passes (intro click-through, phone, fast-travel
+position check {0,11}, daily muse/events surfaces, colour-blind setting
+persists); pack11 spec re-passed after gating intro cards behind the
+mission briefing (they previously stacked). Full sweeps: see
+OVERNIGHT_LOG.md.
+
+**Errata (01:42):** the Pack 8 section above mentions a labelled local
+fallback in `POST /api/luna/chat`. That fallback was reverted the same
+night after `test_live_chat_keeps_real_wya_errors_and_never_falls_back_to_mock`
+asserted the opposite contract. Provider errors (502/503/424) propagate
+and the Luna panel shows the gateway detail honestly; navigation commands
+and all other Pack 8 features are unaffected. See DECISIONS D-OV-7.

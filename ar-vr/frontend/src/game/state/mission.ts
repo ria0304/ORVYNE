@@ -62,6 +62,11 @@ export const MISSION_LOCATIONS: Record<string, { x: number; z: number; label: st
   'lane-cafe': { x: 6.9, z: -12, label: 'The Lane café' },
   'lane-boutique': { x: -9.5, z: -3.6, label: 'Lane Boutique' },
   'home-mirror': { x: -3.9, z: 8, label: 'Your dressing mirror' },
+  'home': { x: 0, z: 11, label: 'Home' },
+  'wardrobe-rail': { x: -3.55, z: 14.3, label: 'Bedroom wardrobe' },
+  'fitting-room': { x: -12.5, z: -5.6, label: 'Fitting room' },
+  'parked-car': { x: 3.4, z: -7, label: 'Your car' },
+  'garden-secret': { x: 6.9, z: -16.8, label: 'Café garden corner' },
 }
 
 export function locationForMission(mission: Mission | null): { x: number; z: number; label: string } {

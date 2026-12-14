@@ -173,7 +173,7 @@ def _talk(client: TestClient, user: str, npc_id: str, items, **overrides):
         "items": items,
         "hour": 10,
         "weather": "clear",
-        "day_index": 3,
+        "day_index": 5,
         "location_id": "lane-cafe",
         "location_label": "The Lane café",
         "scheduled_line": "Studio 12 opens at nine.",

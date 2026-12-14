@@ -4,13 +4,22 @@ import { audioEngine, loadAudioSettings, moodForContext, playChime, saveAudioSet
 import type { AvatarProps } from './avatar/types'
 import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
-import { CoinArc, EdgeGlow, Hud } from './ui/Hud'
+import { CoinArc, EdgeGlow, Hud, IntroCards, SeasonCard } from './ui/Hud'
+import { seasonForDay } from './world/trend'
 import { rumbleGamepad } from '../lib/haptics'
 import { Drawers } from './ui/Drawers'
 import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './screens/Screens'
 import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
+import { loadHomeBuild } from './net/homeApi'
+import { loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings } from './settings'
+import { api as lunaApi } from '../lib/api'
+import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
+import type { LunaAppearanceState } from './ui/LunaPanel'
+import { listCaptures, saveCapture } from './net/eventsApi'
+import { claimGardenSecret, listPets, type PetRow } from './net/socialApi'
+import type { HomeBuildStateData } from './state/types'
 import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar,
 } from './net/gameApi'
@@ -71,6 +80,16 @@ function GameShell() {
   const morningSeenRef = useRef<Set<number>>(new Set())
   // Pack 4 audio buses (music/ambience/sfx); SFX on/off replaces the old toggle.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings())
+  const [gameSettings, setGameSettingsState] = useState<GameSettings>(() => loadGameSettings())
+  const chooseGameSettings = (next: GameSettings) => {
+    const clean = sanitiseGameSettings(next)
+    setGameSettingsState(clean)
+    saveGameSettings(clean)
+  }
+  const [teleportRequest, setTeleportRequest] = useState<{ x: number; z: number; yaw: number; nonce: number } | null>(null)
+  const [introStep, setIntroStep] = useState(0)
+  const [seasonCard, setSeasonCard] = useState<string | null>(null)
+  const prevSeasonRef = useRef<string | null>(null)
   const soundOn = audioSettings.sfx.on
   const chooseAudioSettings = (next: AudioSettings) => {
     const clean = sanitiseAudioSettings(next)
@@ -80,6 +99,15 @@ function GameShell() {
   }
   // Pack 4 camera + emote UI state.
   const [cameraMode, setCameraMode] = useState<'follow' | 'first' | 'photo'>('follow')
+  const [homeBuild, setHomeBuild] = useState<HomeBuildStateData | null>(null)
+  const [visiting, setVisiting] = useState<{ hostId: string; sessionId: string; hostName: string } | null>(null)
+  const [pet, setPet] = useState<{ species: string; name: string; coat_color?: string; accessory?: string } | null>(null)
+  const [petsCount, setPetsCount] = useState(0)
+  const [capturesCount, setCapturesCount] = useState(0)
+  const [driving, setDriving] = useState(false)
+  const [photoFilter, setPhotoFilter] = useState<'none' | 'warm' | 'mono'>('none')
+  const [photoSticker, setPhotoSticker] = useState('none')
+  const [lunaAppearance, setLunaAppearance] = useState<LunaAppearanceState & { drone: boolean } | null>(null)
   const [photoFov, setPhotoFov] = useState(55)
   const [photoToggle, setPhotoToggle] = useState(0)
   const [emoteOpen, setEmoteOpen] = useState(false)
@@ -88,6 +116,56 @@ function GameShell() {
   // Pack 4 reward juice triggers.
   const [coinFlyKey, setCoinFlyKey] = useState(0)
   const [edgeGlowKey, setEdgeGlowKey] = useState(0)
+  const capturePhoto = async () => {
+    const canvas = document.querySelector('.ory-world canvas') as HTMLCanvasElement | null
+    if (!canvas) return
+    try {
+      // Photo Mode 2.0: filters, gold frame and sticker composited locally.
+      const out = document.createElement('canvas')
+      out.width = canvas.width
+      out.height = canvas.height
+      const ctx2d = out.getContext('2d')
+      if (ctx2d) {
+        ctx2d.filter = photoFilter === 'warm' ? 'sepia(0.35) saturate(1.25)' : photoFilter === 'mono' ? 'grayscale(1) contrast(1.1)' : 'none'
+        ctx2d.drawImage(canvas, 0, 0)
+        ctx2d.filter = 'none'
+        const lw = Math.max(8, Math.round(out.width * 0.012))
+        ctx2d.strokeStyle = 'rgba(216,185,138,0.95)'
+        ctx2d.lineWidth = lw
+        ctx2d.strokeRect(lw / 2, lw / 2, out.width - lw, out.height - lw)
+        if (photoSticker !== 'none') {
+          ctx2d.font = `${Math.round(out.width * 0.055)}px serif`
+          ctx2d.fillText(photoSticker, out.width - lw - Math.round(out.width * 0.09), lw + Math.round(out.height * 0.07))
+        }
+      }
+      const dataUrl = out.toDataURL('image/png')
+      await saveCapture(
+        dataUrl,
+        `Lane ${laneTime?.label ?? ''} · Day ${(laneTime?.dayIndex ?? 0) + 1}`,
+        locationIdNear(player.x, player.z).id,
+        { fov: photoFov, mode: 'photo' },
+      )
+      setCapturesCount(count => count + 1)
+      setLuna('Captured. It is in your album — the Codex counts photo moments.')
+      setEdgeGlowKey(k => k + 1)
+      playChime('interact', !soundOn, 0.6)
+      void refresh().catch(() => undefined)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That capture could not be saved.')
+    }
+  }
+
+  const navigateGuidance = (locationId: string): string => {
+    const target = locationForMission({ ...mission, location_id: locationId } as never)
+    const metres = metersBetween(player.x, player.z, target.x, target.z)
+    const bearing = Math.atan2(-(target.x - player.x), -(target.z - player.z))
+    const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+    const dir = dirs[Math.round((((bearing % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]
+    return metres < 4
+      ? `We are basically there — ${target.label} is right here.`
+      : `${target.label} is about ${metres} metres ${dir} of us. Follow the Lane and I will keep you company.`
+  }
+
   const handleEmote = (emote: 'wave' | 'twirl' | 'pose' | 'dance' | 'sit') => {
     if (emote === 'sit') setSeatToggle(v => v + 1)
     else { emoteNonceRef.current++; setEmoteRequest({ emote, nonce: emoteNonceRef.current }) }
@@ -139,10 +217,10 @@ function GameShell() {
     }
   }, [state?.achievements])
 
-  const resolvedQuality = useMemo(
-    () => resolveQuality(qualityTierSel, globalThis.devicePixelRatio || 1, reducedMotion),
-    [qualityTierSel, reducedMotion],
-  )
+  const resolvedQuality = useMemo(() => {
+    const base = resolveQuality(qualityTierSel, globalThis.devicePixelRatio || 1, reducedMotion)
+    return { ...base, pixelRatioCap: Math.min(base.pixelRatioCap, gameSettings.resolutionScale) }
+  }, [qualityTierSel, reducedMotion, gameSettings.resolutionScale])
   const chooseQualityTier = (tier: QualityTier) => {
     setQualityTierSel(tier)
     saveQualityTier(tier)
@@ -152,6 +230,21 @@ function GameShell() {
     saveLunaVoiceSettings(settings)
     if (!settings.enabled) stopLunaVoice()
   }
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${(16 * gameSettings.textScale) / 100}px`
+    return () => { document.documentElement.style.fontSize = '' }
+  }, [gameSettings.textScale])
+
+  // Resume save: position + current mission, refreshed while playing.
+  useEffect(() => {
+    if (screen !== 'play') return
+    const id = globalThis.setInterval(() => {
+      writeResumeSave({ x: player.x, z: player.z, yaw: player.yaw, missionId: state?.active_mission?.id ?? null })
+    }, 8000)
+    return () => globalThis.clearInterval(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screen, player.x, player.z, player.yaw, state?.active_mission?.id])
+
   const onQualityEffective = (tier: EffectiveTier) => {
     setEffectiveTier(tier)
     if (tier === 'low' && resolvedQuality.tier !== 'low') {
@@ -172,12 +265,83 @@ function GameShell() {
   }, [])
 
   useEffect(() => {
-    audioEngine.setMood(moodForContext({ isNight: laneTime?.isNight ?? false, drawer }))
-  }, [laneTime?.isNight, drawer])
+    // Radio on wheels: upbeat while driving, otherwise surface mood.
+    audioEngine.setMood(driving ? 'upbeat' : moodForContext({ isNight: laneTime?.isNight ?? false, drawer }))
+  }, [laneTime?.isNight, drawer, driving])
 
   useEffect(() => {
     audioEngine.setRain(laneTime?.weather === 'rain')
   }, [laneTime?.weather])
+
+  useEffect(() => {
+    if (!laneTime) return
+    const season = seasonForDay(laneTime.dayIndex)
+    const prev = prevSeasonRef.current
+    prevSeasonRef.current = season
+    if (prev !== null && prev !== season) {
+      setSeasonCard(season)
+      const id = globalThis.setTimeout(() => setSeasonCard(null), 3400)
+      return () => globalThis.clearTimeout(id)
+    }
+    return undefined
+  }, [laneTime?.dayIndex])
+
+  // Pack 8: tell the gateway Luna where we are, greet with a briefing once
+  // per day, and surface proactive suggestions sparingly (never guilt).
+  useEffect(() => {
+    if (screen !== 'play') return
+    const insideHome = player.x >= -5 && player.x <= 5 && player.z >= 2 && player.z <= 20
+    setLunaWorldZone(insideHome ? 'home' : 'orvyne-lane')
+  }, [screen, player.x, player.z])
+
+  // Delight: Luna hums after ~25s idle (polish rounds).
+  const lastMoveRef = useRef({ x: player.x, z: player.z, at: Date.now() })
+  useEffect(() => {
+    const moved = Math.hypot(player.x - lastMoveRef.current.x, player.z - lastMoveRef.current.z)
+    if (moved > 0.6) lastMoveRef.current = { x: player.x, z: player.z, at: Date.now() }
+  }, [player.x, player.z])
+  useEffect(() => {
+    if (screen !== 'play') return
+    const id = globalThis.setInterval(() => {
+      if (drawer) return
+      if (Date.now() - lastMoveRef.current.at > 25000 && audioEngine.hum()) {
+        lastMoveRef.current.at = Date.now()
+        setLuna('Luna: “♪ ∼ ♪”')
+      }
+    }, 5000)
+    return () => globalThis.clearInterval(id)
+  }, [screen, drawer])
+
+  const briefedDayRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (screen !== 'play' || !laneTime || briefedDayRef.current === laneTime.dayIndex) return
+    briefedDayRef.current = laneTime.dayIndex
+    lunaApi<Record<string, unknown>>('/api/luna/briefing')
+      .then(data => {
+        const text = String(data.body ?? data.text ?? data.summary ?? '')
+        if (text) setLuna(`Luna: “${text}”`)
+      })
+      .catch(() => undefined)
+  }, [screen, laneTime?.dayIndex])
+
+  const lastProactiveRef = useRef(0)
+  useEffect(() => {
+    if (screen !== 'play' || drawer) return
+    const id = globalThis.setInterval(() => {
+      const now = Date.now()
+      if (now - lastProactiveRef.current < 180000) return
+      getLunaProactive()
+        .then(response => {
+          const first = response.suggestions?.[0]
+          if (first) {
+            lastProactiveRef.current = now
+            setLuna(`Luna: “${first.body}”`)
+          }
+        })
+        .catch(() => undefined)
+    }, 45000)
+    return () => globalThis.clearInterval(id)
+  }, [screen, drawer])
 
   // Morning Outfit Weather Forecast card: once per Lane day Luna points at
   // today's wear forecast (full card lives in the Style Daybook forecast tab).
@@ -190,6 +354,36 @@ function GameShell() {
     const weatherLabel = laneTime.weather === 'rain' ? 'rain' : laneTime.weather === 'cloudy' ? 'cloud' : 'clear skies'
     setLuna(`Morning on the Lane — ${weatherLabel} today, Day ${day + 1}. Your wear forecast is ready in the Style drawer; dress for the sky and I'll rate it.`)
   }, [laneTime?.dayIndex, screen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    let active = true
+    loadHomeBuild()
+      .then(next => { if (active) setHomeBuild(next) })
+      .catch(() => undefined)
+    listPets()
+      .then(list => {
+        if (!active) return
+        setPetsCount(list.length)
+        const first = list[0]
+        setPet(first ? { species: first.species, name: first.name, coat_color: first.coat_color, accessory: first.accessory } : null)
+      })
+      .catch(() => undefined)
+    listCaptures()
+      .then(list => { if (active) setCapturesCount(list.length) })
+      .catch(() => undefined)
+    lunaApi<{ shell_color: string; eye_color: string; accent_color: string; accessory: string; theme: string }>('/api/luna/companion')
+      .then(row => {
+        if (!active) return
+        setLunaAppearance({
+          shellColor: row.shell_color, eyeColor: row.eye_color, accentColor: row.accent_color,
+          accessory: (row.accessory as LunaAppearanceState['accessory']) ?? 'none',
+          theme: (row.theme as LunaAppearanceState['theme']) ?? 'companion',
+          drone: false,
+        })
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
 
   const refresh = useCallback(async () => {
     const next = await loadGameState()
@@ -247,6 +441,13 @@ function GameShell() {
   }, [completed, mission?.status, hasLook])
 
   const enterPlay = () => {
+    try {
+      if (globalThis.localStorage?.getItem('ory-intro-seen') !== '1') setIntroStep(1)
+    } catch { /* intro is best-effort */ }
+    const saved = readResumeSave()
+    if (saved && Math.hypot(saved.x - 0, saved.z - 9) > 2) {
+      setTeleportRequest({ x: saved.x, z: saved.z, yaw: saved.yaw, nonce: Date.now() })
+    }
     setScreen('play')
     setDrawer(null)
     setBriefing(!completed)
@@ -290,6 +491,7 @@ function GameShell() {
       setBusy, setError, setLuna, setLook, setDraftLook, setPreviewLook,
       setDrawer, setWardrobeVersion, setResult, refresh,
       onRewardFx: () => { setCoinFlyKey(k => k + 1); setEdgeGlowKey(k => k + 1) },
+      ngPlus: gameSettings.iconMode && (state?.unlocks ?? []).some(u => u.key === 'title:lane-icon'),
     })
 
   const bumpLines = [
@@ -332,6 +534,18 @@ function GameShell() {
       return
     }
     playChime('interact', !soundOn)
+    if (target === 'secret') {
+      claimGardenSecret(laneTime?.dayIndex ?? 0)
+        .then(result => {
+          setLuna(result.replayed
+            ? 'The garden chest is already yours — the scarf is in your unlocks.'
+            : 'You found the garden chest! Garden scarf unlocked — some secrets are worth the detour.')
+          setEdgeGlowKey(k => k + 1)
+          void refresh().catch(() => undefined)
+        })
+        .catch(err => setError(err instanceof Error ? err.message : 'The chest would not open just now.'))
+      return
+    }
     if (target === 'wardrobe') open('wardrobe')
     else if (target === 'mirror') open('mirror')
     else if (target === 'studio') open('challenge')
@@ -359,7 +573,20 @@ function GameShell() {
   const paused = screen !== 'play' || drawerActive
 
   return (
-    <div className="ory-game">
+    <div className={[
+      'ory-game',
+      gameSettings.subtitles ? '' : 'ory-game--no-subtitles',
+      gameSettings.dyslexiaFont ? 'ory-game--dyslexia' : '',
+      gameSettings.oneHanded ? 'ory-game--one-handed' : '',
+      gameSettings.highContrast ? 'ory-game--highcontrast' : '',
+    ].filter(Boolean).join(' ')}>
+      <svg width="0" height="0" aria-hidden style={{ position: 'absolute' }}>
+        <defs>
+          <filter id="ory-cb-protan"><feColorMatrix type="matrix" values="0.567 0.433 0 0 0  0.558 0.442 0 0 0  0 0.242 0.758 0 0  0 0 0 1 0" /></filter>
+          <filter id="ory-cb-deutan"><feColorMatrix type="matrix" values="0.625 0.375 0 0 0  0.7 0.3 0 0 0  0 0.3 0.7 0 0  0 0 0 1 0" /></filter>
+          <filter id="ory-cb-tritan"><feColorMatrix type="matrix" values="0.95 0.05 0 0 0  0 0.433 0.567 0 0  0 0.475 0.525 0 0  0 0 0 1 0" /></filter>
+        </defs>
+      </svg>
       {/* Pack 2: one renderer for every screen — the world never unmounts. */}
       <WorldCanvas
             avatar={avatarHex}
@@ -382,6 +609,27 @@ function GameShell() {
             onCameraMode={setCameraMode}
             emoteRequest={emoteRequest}
             onFootstep={surface => audioEngine.playFootstep(surface)}
+            lunaAppearance={lunaAppearance ?? undefined}
+            pet={pet}
+            waypoint={missionLocation}
+            baseFov={gameSettings.baseFov}
+            lookSensitivity={gameSettings.sensitivity}
+            interactKey={gameSettings.interactKey}
+            southpaw={gameSettings.southpaw}
+            teleportRequest={teleportRequest}
+            colourBlind={gameSettings.colourBlind}
+            onDrivingChange={next => {
+              setDriving(next)
+              if (next) {
+                try { globalThis.localStorage?.setItem('ory-drove', '1') } catch { /* session only */ }
+              }
+            }}
+            furniture={homeBuild?.furniture ?? []}
+            wallPaint={homeBuild?.wallColors}
+            floorStyle={homeBuild?.floorStyle}
+            lightingPreset={homeBuild?.lighting}
+            photoStudio={Object.values(homeBuild?.roomFunctions ?? {}).includes('studio')
+              || (homeBuild?.rooms ?? []).some(room => room.function === 'studio')}
       />
       {screen === 'play' && (
         <>
@@ -404,8 +652,22 @@ function GameShell() {
             photoFov={photoFov}
             onPhotoFov={setPhotoFov}
             onExitPhoto={() => setPhotoToggle(v => v + 1)}
+            onCapture={() => void capturePhoto()}
+            photoFilter={photoFilter}
+            onPhotoFilter={setPhotoFilter}
+            photoSticker={photoSticker}
+            onPhotoSticker={setPhotoSticker}
           />
           <CoinArc flyKey={coinFlyKey} />
+          <IntroCards
+            step={introStep}
+            onNext={() => setIntroStep(step => step + 1)}
+            onDone={() => {
+              setIntroStep(0)
+              try { globalThis.localStorage?.setItem('ory-intro-seen', '1') } catch { /* session only */ }
+            }}
+          />
+          {seasonCard && <SeasonCard season={seasonCard} />}
           <EdgeGlow glowKey={edgeGlowKey} />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>
@@ -441,7 +703,7 @@ function GameShell() {
       )}
       {screen === 'arrive' && <ArrivalScreen onEnter={enterPlay} />}
 
-      {screen === 'play' && briefing && mission && !completed && (
+      {screen === 'play' && briefing && introStep === 0 && mission && !completed && (
         <MissionBriefing
           mission={mission}
           onOpenMission={() => { setBriefing(false); open('missions') }}
@@ -467,6 +729,8 @@ function GameShell() {
         effectiveTier={effectiveTier}
         onQualityTier={chooseQualityTier}
         audioSettings={audioSettings}
+        gameSettings={gameSettings}
+        onGameSettings={chooseGameSettings}
         onAudioSettings={chooseAudioSettings}
         lunaVoice={lunaVoice}
         onLunaVoice={chooseLunaVoice}
@@ -481,14 +745,42 @@ function GameShell() {
         onFashionChanged={fashionChanged}
         laneHour={laneTime?.hour ?? 12}
         laneDayIndex={laneTime?.dayIndex ?? 0}
+        playerPos={{ x: player.x, z: player.z }}
+        petsCount={petsCount}
+        capturesCount={capturesCount}
+        onPetChanged={next => {
+          const row = next as PetRow | null
+          setPet(row ? { species: row.species, name: row.name, coat_color: row.coat_color, accessory: row.accessory } : null)
+          void listPets().then(list => setPetsCount(list.length)).catch(() => undefined)
+        }}
         laneWeather={laneTime?.weather ?? 'clear'}
         laneIsNight={laneTime?.isNight ?? false}
         styleTab={styleTab}
         onStyleTab={setStyleTab}
         onSay={setLuna}
+        onEmote={emote => handleEmote(emote)}
+        onOpenPhoto={() => { setDrawer(null); setPhotoToggle(v => v + 1) }}
+        homeBuild={homeBuild}
+        onHomeChanged={setHomeBuild}
+        iconModeUnlocked={(state?.unlocks ?? []).some(u => u.key === 'title:lane-icon')}
+        onTravel={place => {
+          setTeleportRequest({ x: place.x, z: place.z, yaw: 0, nonce: Date.now() })
+          setLuna(`Travelling to ${place.label} — fast feet today.`)
+          playChime('interact', !soundOn, 0.5)
+        }}
+        visitingSessionId={visiting?.sessionId ?? null}
+        onEndVisit={() => setVisiting(null)}
+        onVisitHome={(hostId, sessionId, hostName) => {
+          setVisiting({ hostId, sessionId, hostName })
+          setDrawer(null)
+          setLuna(`Visiting ${hostName}'s home — same Lane layout here, read-only. End the visit from Friends when you're done.`)
+          setEdgeGlowKey(k => k + 1)
+        }}
+        onLunaAppearance={appearance => setLunaAppearance(appearance)}
+        onNavigate={navigateGuidance}
       />
 
-      {screen === 'play' && morningDay !== null && !drawerActive && (
+      {screen === 'play' && morningDay !== null && !drawerActive && !(briefing && introStep === 0) && (
         <div className="ory-morning-card" role="status">
           <p>
             <small>Luna · What to wear today</small>

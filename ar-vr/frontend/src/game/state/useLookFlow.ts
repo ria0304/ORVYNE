@@ -37,13 +37,14 @@ export interface LookFlowDeps {
   refresh: () => Promise<GameState>
   /** Pack 4 reward juice (coin arc + edge glow); rumble fires here too. */
   onRewardFx?: () => void
+  ngPlus?: boolean
 }
 
 export function useLookFlow(deps: LookFlowDeps) {
   const {
     mission, look, draftLook, previewLook, npcNear, player, laneTime, soundOn,
     setBusy, setError, setLuna, setLook, setDraftLook, setPreviewLook,
-    setDrawer, setWardrobeVersion, setResult, refresh, onRewardFx,
+    setDrawer, setWardrobeVersion, setResult, refresh, onRewardFx, ngPlus = false,
   } = deps
   const confirmLook = async () => {
     if (!draftLook) return
@@ -97,6 +98,7 @@ export function useLookFlow(deps: LookFlowDeps) {
         weather: laneTime?.weather ?? '',
         hour: laneTime?.hour,
         day_index: laneTime?.dayIndex,
+        ngPlus,
       })
       setResult({ rating: response.rating, rewards: response.rewards, giver: mission.giver })
       await refresh()

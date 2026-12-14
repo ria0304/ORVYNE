@@ -5,6 +5,7 @@ import {
   listLunaVoices, lunaVoiceSupported, sanitiseLunaVoice, type LunaVoiceSettings,
 } from '../luna/lunaVoice'
 import { sanitiseAudioSettings, type AudioSettings } from '../../lib/audioEngine'
+import { sanitiseGameSettings, type GameSettings } from '../settings'
 import { STARTER_LOOKS } from '../state/mission'
 import type { Look, Mission } from '../state/types'
 
@@ -182,6 +183,9 @@ export function SettingsPanel({
   onTestLunaVoice,
   audioSettings,
   onAudioSettings,
+  gameSettings,
+  onGameSettings,
+  iconModeUnlocked = false,
 }: {
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
@@ -193,7 +197,13 @@ export function SettingsPanel({
   onTestLunaVoice?: () => void
   audioSettings?: AudioSettings
   onAudioSettings?: (settings: AudioSettings) => void
+  gameSettings?: GameSettings
+  onGameSettings?: (settings: GameSettings) => void
+  iconModeUnlocked?: boolean
 } = {}) {
+  const game = sanitiseGameSettings(gameSettings)
+  const setGame = (patch: Partial<GameSettings>) =>
+    onGameSettings?.(sanitiseGameSettings({ ...game, ...patch }))
   const audio = sanitiseAudioSettings(audioSettings)
   const setBus = (bus: 'music' | 'ambience' | 'sfx', patch: { on?: boolean; volume?: number }) =>
     onAudioSettings?.(sanitiseAudioSettings({ ...audio, [bus]: { ...audio[bus], ...patch } }))
@@ -248,6 +258,57 @@ export function SettingsPanel({
         <input type="range" min={0} max={1} step={0.05} value={audio.sfx.volume}
           disabled={!audio.sfx.on}
           onChange={event => setBus('sfx', { volume: Number(event.target.value) })} />
+      </label>
+      <h3>Game</h3>
+      <label className="ory-settings-row">
+        <span>Resolution scale</span>
+        <select value={game.resolutionScale} aria-label="Resolution scale"
+          onChange={event => setGame({ resolutionScale: Number(event.target.value) })}>
+          <option value={1}>1× (fastest)</option>
+          <option value={1.5}>1.5×</option>
+          <option value={2}>Up to 2× (quality tier cap)</option>
+        </select>
+      </label>
+      <label className="ory-settings-row">
+        <span>Field of view · {game.baseFov}°</span>
+        <input type="range" min={50} max={75} step={1} value={game.baseFov} aria-label="Base field of view"
+          onChange={event => setGame({ baseFov: Number(event.target.value) })} />
+      </label>
+      <label className="ory-settings-row">
+        <span>Look sensitivity · {game.sensitivity.toFixed(1)}×</span>
+        <input type="range" min={0.4} max={2.2} step={0.1} value={game.sensitivity} aria-label="Look sensitivity"
+          onChange={event => setGame({ sensitivity: Number(event.target.value) })} />
+      </label>
+      <label className="ory-settings-row">
+        <span>Interact key</span>
+        <select value={game.interactKey} aria-label="Interact key"
+          onChange={event => setGame({ interactKey: event.target.value })}>
+          <option value="e">E</option>
+          <option value="f">F</option>
+        </select>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.southpaw}
+          onChange={event => setGame({ southpaw: event.target.checked })} />
+        <span>Southpaw gamepad (move right stick, look left)</span>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.subtitles}
+          onChange={event => setGame({ subtitles: event.target.checked })} />
+        <span>Subtitles for Luna and neighbour speech</span>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.iconMode} disabled={!iconModeUnlocked}
+          onChange={event => setGame({ iconMode: event.target.checked })} />
+        <span>Icon Mode (NG+) — the set-completing chapter pays double XP</span>
+      </label>
+      {!iconModeUnlocked && (
+        <p className="ory-note">Icon Mode unlocks after “Lane Icon”, the season finale — it revisits chapters, never replaces them.</p>
+      )}
+      <label className="ory-settings-row">
+        <span>Text size · {game.textScale}%</span>
+        <input type="range" min={90} max={130} step={5} value={game.textScale} aria-label="Text size"
+          onChange={event => setGame({ textScale: Number(event.target.value) })} />
       </label>
       <h3>Graphics</h3>
       <label className="ory-settings-row">
@@ -328,8 +389,37 @@ export function SettingsPanel({
         <div><dt>Sprint</dt><dd>Shift</dd></div>
         <div><dt>Interact</dt><dd>E or the prompt</dd></div>
         <div><dt>Gamepad</dt><dd>Left stick move · right stick look · bottom button interact · right trigger sprint</dd></div>
+        <div><dt>First-person / Photo</dt><dd>V first-person · P photo mode (drag aim, WASD pan, wheel zoom)</dd></div>
+        <div><dt>Driving</dt><dd>Enter car with E near it · T autopilot to your mission</dd></div>
+        <div><dt>Debug (dev)</dt><dd>F9 overlay · time scrubber in the overlay</dd></div>
         <div><dt>Menu</dt><dd>Tab / L or the side bar</dd></div>
       </dl>
+      <h3>Accessibility</h3>
+      <label className="ory-settings-row">
+        <span>Colour vision simulation</span>
+        <select value={game.colourBlind} aria-label="Colour vision simulation"
+          onChange={event => setGame({ colourBlind: event.target.value as GameSettings['colourBlind'] })}>
+          <option value="none">None</option>
+          <option value="protan">Protanopia</option>
+          <option value="deutan">Deuteranopia</option>
+          <option value="tritan">Tritanopia</option>
+        </select>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.dyslexiaFont}
+          onChange={event => setGame({ dyslexiaFont: event.target.checked })} />
+        <span>Dyslexia-friendly type</span>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.oneHanded}
+          onChange={event => setGame({ oneHanded: event.target.checked })} />
+        <span>One-handed touch controls (right thumb)</span>
+      </label>
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.highContrast}
+          onChange={event => setGame({ highContrast: event.target.checked })} />
+        <span>High contrast</span>
+      </label>
       <h3>Access</h3>
       <p>Reduced motion is respected through the system setting. No flashing, energy timers, loot boxes or real-money purchases.</p>
       <h3>Privacy</h3>

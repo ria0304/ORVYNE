@@ -386,6 +386,31 @@ class AudioEngine {
     }
   }
 
+  /** Luna's idle hum: two soft music-bus notes (delight, polish rounds). */
+  hum(): boolean {
+    const ctx = this.ctx
+    if (!ctx || !this.musicGain || !this.settings.music.on || !this.unlocked) return false
+    try {
+      const now = ctx.currentTime
+      ;[659.25, 783.99].forEach((freq, idx) => {
+        const osc = ctx.createOscillator()
+        osc.type = 'sine'
+        osc.frequency.value = freq
+        const gain = ctx.createGain()
+        const at = now + idx * 0.22
+        gain.gain.setValueAtTime(0, at)
+        gain.gain.linearRampToValueAtTime(0.035, at + 0.08)
+        gain.gain.linearRampToValueAtTime(0, at + 0.5)
+        osc.connect(gain).connect(this.musicGain!)
+        osc.start(at)
+        osc.stop(at + 0.55)
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
   /** Positional chime: pan + distance gain from listener pose to a source. */
   playSpatialChime(kind: ChimeKind, listener: ListenerPose, source: Vec3Like): boolean {
     const pan = spatialPan(listener, source)

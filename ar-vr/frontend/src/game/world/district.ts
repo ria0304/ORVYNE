@@ -39,6 +39,8 @@ export interface DistrictResult {
   portals: Map<string, THREE.Mesh>
   /** Backdrop-building groups with their centre, for the facade LOD cull. */
   backdropCulls: { group: THREE.Group; x: number; z: number }[]
+  /** Sign mesh per destination (texture swapped by distance LOD, R2 A2). */
+  signs: Map<string, THREE.Mesh>
   seats: DistrictSeat[]
 }
 
@@ -173,6 +175,11 @@ function perimeterColliders(
 }
 
 const DARK_GLASS = mat(0x141e28, 0.25, 0.4)
+/** Untextured sign face used beyond the sign-detail range (R2 A2): stops
+ *  distant facade sign canvases from uploading GPU textures. */
+const SIGN_PLAIN_MAT = new THREE.MeshStandardMaterial({
+  color: 0x2a2118, emissive: 0xd8b98a, emissiveIntensity: 0.18, roughness: 0.6,
+})
 const TRIM = mat(0x8a6f4d, 0.6, 0.3)
 
 function buildFacade(
@@ -240,6 +247,9 @@ function buildFacade(
   )
   sign.position.set(signCentre.x, 3.95, signCentre.z)
   sign.rotation.y = Math.atan2(site.outward.x, site.outward.z)
+  sign.name = 'facade-sign'
+  sign.userData.texturedMat = sign.material
+  sign.userData.plainMat = SIGN_PLAIN_MAT
   group.add(sign)
   // Dark portal panel at the threshold. It is hidden the moment the room is
   // active, so the player walks straight through into the venue.
@@ -444,12 +454,15 @@ export function buildDistrict(
   instancedBoxes(lampSpotsKept, 5.05, 0.7, 0.18, 0.7, lampHeadMat)
 
   // Destination facades (one LOD group per site).
+  const signs = new Map<string, THREE.Mesh>()
   DESTINATION_SITES.forEach((site, index) => {
     const facade = buildFacade(site, colliders, opts.litWindowMaterial, index + 3)
     group.add(facade)
     siteGroups.set(site.destinationId, facade)
     const portal = facade.children.find(child => child.userData.venuePortal === site.destinationId)
     if (portal instanceof THREE.Mesh) portals.set(site.destinationId, portal)
+    const sign = facade.getObjectByName('facade-sign')
+    if (sign instanceof THREE.Mesh) signs.set(site.destinationId, sign)
   })
 
   // Backdrop buildings fill the remaining frontage.
@@ -527,5 +540,5 @@ export function buildDistrict(
     seats.push({ id: `studio-green-bench-${i}`, label: 'Studio Green bench', x: bx, z: bz, yaw: yaw + Math.PI / 2, surfaceY: 0.53 })
   })
 
-  return { group, siteGroups, portals, backdropCulls, seats }
+  return { group, siteGroups, portals, backdropCulls, signs, seats }
 }

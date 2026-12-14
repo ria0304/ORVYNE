@@ -120,7 +120,7 @@ const WIDTH = 5.2
 
 const GARMENT_COLORS = [0xc68b59, 0x5a3e2b, 0xe9dcc6, 0x6e2b35, 0x23202a, 0x4a6b8a, 0x3f6b56, 0xa9522f, 0xd9b99b, 0x8d3f3a]
 
-function railBar(scene: THREE.Scene, material: THREE.Material, x: number, z: number, length: number, alongZ: boolean) {
+function railBar(scene: THREE.Object3D, material: THREE.Material, x: number, z: number, length: number, alongZ: boolean) {
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, length, 10), material)
   bar.position.set(x, 1.68, z)
   if (alongZ) bar.rotation.x = Math.PI / 2
@@ -135,7 +135,7 @@ function railBar(scene: THREE.Scene, material: THREE.Material, x: number, z: num
   }
 }
 
-function hangingGarment(scene: THREE.Scene, hangerMat: THREE.Material, x: number, z: number, color: number, alongZ: boolean, index: number) {
+function hangingGarment(scene: THREE.Object3D, hangerMat: THREE.Material, x: number, z: number, color: number, alongZ: boolean, index: number) {
   const cloth = mat(color, 0.92)
   const garment = alongZ
     ? box(0.07, 0.95, 0.5, cloth, x, 1.02, z)
@@ -166,7 +166,7 @@ function hangingGarment(scene: THREE.Scene, hangerMat: THREE.Material, x: number
  * curtained trial room at the back holds the TryOn fitting terminal.
  */
 function buildBoutique(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   colliders: WallCollider[],
   lot: Lot,
   wall: THREE.Material,
@@ -298,7 +298,7 @@ function buildBoutique(
  * shopfront, counter, round tables with chairs you can sit at.
  */
 function buildCafe(
-  scene: THREE.Scene,
+  scene: THREE.Object3D,
   colliders: WallCollider[],
   lot: Lot,
   wall: THREE.Material,

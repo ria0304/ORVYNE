@@ -1305,12 +1305,13 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         } else {
           streetSiteNear = null
           const blueprint = getVenueBlueprint(activeVenue.site.destinationId)
-          const local = worldToLocal(activeVenue.site, blueprint.size, player.position)
+          const local = blueprint ? worldToLocal(activeVenue.site, blueprint.size, player.position) : { x: 0, z: -99 }
           const atExitGap = !!blueprint && local.z > blueprint.size.depth / 2 - 0.7 && Math.abs(local.x) < 1.8
           if (atExitGap && !driving) portalTo(exitActiveVenue)
           let best: VenueNearInfo | null = null
           let bestD = 2.3
           for (const handle of activeVenue.build.interactives) {
+            if (!blueprint) break
             const world = localToWorld(activeVenue.site, blueprint.size, {
               x: handle.object.position.x,
               z: handle.object.position.z,

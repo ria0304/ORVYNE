@@ -23,6 +23,27 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
+## 2026-12-14 - Physical venue lots (interiors at their real doors)
+
+| Check | Result |
+|---|---|
+| Frontend Vitest (full) | **873 passed in 118 files** |
+| TypeScript `tsc --noEmit` / production build | **passed** |
+
+### What changed
+
+- **Interiors no longer stream into a far grid (x≥400).** Every destination now stands physically behind its own facade (`venuePlacement`/`localToWorld`/`worldToLocal`/`venueWorldBounds` in `game/world/destinations.ts`): the venue is rotated so its entrance gap faces the street, its front wall lands exactly at the back of the lobby, and colliders/seats/interactive positions/NPC loops are rotated to match. The lobby back wall and its colliders are removed so the venue shell itself closes the lobby; the dark portal panel hides the moment the room is active.
+- **Street isolation while inside.** All exterior geometry (Lane/avenues/district/props/home) now lives under one `cityRoot` group (`scene.ts`); entering a venue hides that root (plus lane NPCs and traffic), so neighbouring buildings that would overlap a deep lot never clip through the room. Remote avatars in the same venue scope stay visible. Exit restores visibility, portals and the exact street return spot.
+- **Player state preserved.** The doorway fade still conceals the short inward step (lobby trigger just inside the threshold → venue spawn a few metres in), so position/yaw/pitch, avatar, Luna, pet, the parked car and the clock survive exactly as before. Saved far-cell resumes are detected and fall back to the threshold spawn instead of stranding the player outside the room.
+- **Tests.** `destinations.test.ts` now proves every interior's entrance faces its street, its front wall sits `LOBBY_DEPTH` behind the front line, its spawn is inside its physical bounds, and coordinates round-trip under rotation.
+
+### Remaining gaps after this entry
+
+- Only the active room is rendered, so neighbouring venues' latent lots may overlap on paper; that overlap is invisible because street geometry is hidden inside and interiors are disposed on exit. A full city re-layout with deeper lots remains future work.
+- Venue-interactive sharing is live within one gateway instance/outbox transport, not yet a durable shared world edit (each user keeps their own persisted state).
+- `laneNpcs.test.ts` simulations are slow under the concurrent per-frame skirt cloth; cloth LOD gating helps runtime tiers but sim tests without a player still run full-detail cloth.
+
+---
 ## 2026-12-14 - World continuity follow-up (venue presence + persistent interactions)
 
 | Check | Result |

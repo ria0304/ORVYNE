@@ -720,11 +720,16 @@ function GameShell() {
       type: avatar.type === 'dog' ? 'dog' : avatar.type,
       primary: avatar.primary,
       secondary: avatar.secondary,
+      // Priority 2: remote rigs draw the same saved body (proportions, face,
+      // hair and palette), not a generic stand-in. The photo is never sent.
+      modelSpec: avatar.modelSpec ?? null,
       outfit: (look?.items ?? []).map(item => ({
         kind: garmentKind(item.category),
         slot: item.slot,
         color: item.color,
         name: item.name,
+        fabric: item.fabric,
+        easeMetres: item.ease,
         image_url: item.image_url,
         asset_url: item.asset_url,
       })),

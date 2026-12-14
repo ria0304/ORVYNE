@@ -138,6 +138,10 @@ export function normalizePresenceOutfit(raw: unknown): AvatarOutfitPiece[] {
     if (colour) piece.color = colour
     const name = text(record.name, 48)
     if (name) piece.name = name
+    const fabric = text(record.fabric, 32)
+    if (fabric) piece.fabric = fabric
+    const ease = finite(record.easeMetres ?? record.ease_metres)
+    if (ease !== null) piece.easeMetres = clamp(ease, -0.02, 0.06)
     const imageUrl = presenceUrl(record.image_url)
     if (imageUrl) piece.image_url = imageUrl
     const assetUrl = presenceUrl(record.asset_url)

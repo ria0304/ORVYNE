@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { BASE_URL, getToken } from '../../lib/api'
 import type { AvatarOutfitPiece } from '../../lib/avatar'
+import { normalizeAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
 import {
   appendPresenceSocial,
   describeActivityError,
@@ -25,13 +26,16 @@ import { gameEmoteToPresence } from '../world/remotePlayers'
  * against active visit sessions/policies and closes the socket (1008) the
  * moment access is revoked, which the shell answers by ending the visit.
  * Position updates are throttled and only sent when the player actually
- * moved or turned; chat/emotes/shared activities ride the same socket.
+ * moved/turned or their published appearance changed; chat/emotes/shared
+ * activities ride the same socket.
  */
 
 export interface PresenceSelfAvatar {
   type: 'human' | 'elf' | 'cat' | 'dog'
   primary: number
   secondary: number
+  /** Saved parametric body (proportions/palette/hair/face). Never the photo. */
+  modelSpec?: AvatarModelSpec | null
   outfit: AvatarOutfitPiece[]
 }
 
@@ -41,25 +45,89 @@ export interface PresencePosition {
   yaw: number
 }
 
+/** The gateway drops frames over this many UTF-8 bytes (presence.MAX_MESSAGE_BYTES). */
+const MAX_PRESENCE_FRAME_BYTES = 4096
+
+function presenceModelSpec(spec: AvatarModelSpec | null | undefined): AvatarModelSpec | undefined {
+  const normalized = normalizeAvatarModel(spec)
+  if (!normalized) return undefined
+  const { source: _source, limitations: _limitations, fallback_reason: _fallbackReason, glb_url, ...publicSpec } = normalized
+  void _source
+  void _limitations
+  void _fallbackReason
+  const safeGlb = typeof glb_url === 'string'
+    && glb_url.length <= 512
+    && !glb_url.toLowerCase().startsWith('data:')
+    && !glb_url.includes('..')
+    ? glb_url
+    : undefined
+  return { ...publicSpec, ...(safeGlb ? { glb_url: safeGlb } : {}) }
+}
+
+function presenceOutfit(pieces: readonly AvatarOutfitPiece[]): AvatarOutfitPiece[] {
+  return pieces.slice(0, 10).map(piece => {
+    const out: AvatarOutfitPiece = { ...piece }
+    const fabric = typeof piece.fabric === 'string' ? piece.fabric.trim().slice(0, 32) : ''
+    if (fabric) out.fabric = fabric
+    else delete out.fabric
+    if (typeof piece.easeMetres === 'number' && Number.isFinite(piece.easeMetres)) {
+      out.easeMetres = Math.max(-0.02, Math.min(0.06, piece.easeMetres))
+    } else {
+      delete out.easeMetres
+    }
+    return out
+  })
+}
+
+function frameBytes(payload: Record<string, unknown>): number {
+  const json = JSON.stringify(payload)
+  const Encoder = globalThis.TextEncoder
+  return typeof Encoder === 'function' ? new Encoder().encode(json).length : json.length
+}
+
 /** Build the wire update for one position report (pure, unit-tested). */
 export function buildPresenceUpdate(
   position: PresencePosition,
   self: { displayName: string; avatar: PresenceSelfAvatar; room?: string },
 ): Record<string, unknown> {
-  return {
+  const modelSpec = presenceModelSpec(self.avatar.modelSpec)
+  const update: Record<string, unknown> = {
     type: 'update',
     position: { x: position.x, y: 0, z: position.z },
     yaw: position.yaw,
     room: self.room ?? 'orvyne-lane',
-    display_name: self.displayName,
+    display_name: self.displayName.slice(0, 48),
     avatar: {
       type: self.avatar.type,
       primary: self.avatar.primary,
       secondary: self.avatar.secondary,
-      outfit: self.avatar.outfit,
+      ...(modelSpec ? { modelSpec } : {}),
+      outfit: presenceOutfit(self.avatar.outfit ?? []),
     },
     companion: { name: 'Luna', mode: 'following', accessory: 'antenna' },
   }
+  // Never let a rich saved body/outfit make the gateway drop the whole frame:
+  // shed the bulkiest optional references first and keep the parametric body.
+  let guard = 0
+  while (frameBytes(update) > MAX_PRESENCE_FRAME_BYTES && guard++ < 40) {
+    const avatar = update.avatar as { modelSpec?: AvatarModelSpec; outfit: AvatarOutfitPiece[] }
+    const withUrl = [...avatar.outfit].reverse().find(piece => piece.asset_url || piece.image_url)
+    if (withUrl) {
+      delete withUrl.asset_url
+      delete withUrl.image_url
+      continue
+    }
+    if (avatar.modelSpec?.glb_url) {
+      delete avatar.modelSpec.glb_url
+      continue
+    }
+    if (avatar.modelSpec) {
+      delete avatar.modelSpec
+      continue
+    }
+    break
+  }
+  return update
 }
 
 export interface RemoteEmoteEvent {
@@ -156,6 +224,7 @@ export function usePresence(input: {
     let updateTimer: number | undefined
     let backoff = 1000
     let lastSent: PresencePosition | null = null
+    let lastAvatarSignature: string | null = null
     let revoked = false
 
     const connect = () => {
@@ -168,6 +237,7 @@ export function usePresence(input: {
         setConnected(true)
         setNote('')
         lastSent = null
+        lastAvatarSignature = null
       }
       socket.onmessage = event => {
         if (disposed) return
@@ -244,8 +314,11 @@ export function usePresence(input: {
       const moved = !lastSent
         || Math.hypot(pos.x - lastSent.x, pos.z - lastSent.z) > 0.04
         || Math.abs(pos.yaw - lastSent.yaw) > 0.02
-      if (!moved) return
+      const signature = JSON.stringify(selfRef.current)
+      const appearanceChanged = signature !== lastAvatarSignature
+      if (!moved && !appearanceChanged) return
       lastSent = { ...pos }
+      lastAvatarSignature = signature
       send(buildPresenceUpdate(pos, { ...selfRef.current, room }))
     }
     updateTimer = globalThis.setInterval(tick, UPDATE_MS)

@@ -39,6 +39,8 @@ export interface LaneTimeInfo {
   weather: string
   isNight: boolean
   dayIndex: number
+  /** Raw seconds on the Lane clock (for resume/continuity). */
+  elapsed: number
 }
 
 interface Props {
@@ -105,6 +107,8 @@ interface Props {
   teleportRequest?: { x: number; z: number; yaw: number; nonce: number } | null
   /** Restore the Lane car / driving state on world mount (resume). */
   resumeVehicle?: { driving: boolean; x: number; z: number; yaw: number } | null
+  /** Restore the Lane clock (world day/time) on world mount (resume). */
+  resumeClockSeconds?: number | null
   /** Reports the car's parked position and whether the player is driving. */
   onVehicleChange?: (state: { driving: boolean; x: number; z: number; yaw: number }) => void
   /** Colour-vision simulation mode for the canvas (accessibility). */
@@ -121,7 +125,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, onVehicleChange, colourBlind = 'none' }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, onVehicleChange, colourBlind = 'none' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -153,6 +157,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const waypointRef = useRef(waypoint)
   const onDrivingChangeRef = useRef(onDrivingChange)
   const resumeVehicleRef = useRef(resumeVehicle)
+  const resumeClockRef = useRef(resumeClockSeconds)
   const onVehicleChangeRef = useRef(onVehicleChange)
   const baseFovRef = useRef(baseFov)
   const sensitivityRef = useRef(lookSensitivity)
@@ -194,6 +199,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   waypointRef.current = waypoint
   onDrivingChangeRef.current = onDrivingChange
   resumeVehicleRef.current = resumeVehicle
+  resumeClockRef.current = resumeClockSeconds
   onVehicleChangeRef.current = onVehicleChange
   baseFovRef.current = baseFov
   sensitivityRef.current = lookSensitivity
@@ -453,7 +459,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let frame = 0
     let fpsFrames = 0
     let fpsStart = performance.now()
-    let elapsed = 0
+    // Resume the Lane clock where the player left off (world day, weather,
+    // season and night all derive from this), clamped to a sane value.
+    const resumeClock = resumeClockRef.current
+    let elapsed = typeof resumeClock === 'number' && Number.isFinite(resumeClock) && resumeClock > 0
+      ? resumeClock
+      : 0
     let last = performance.now()
     let positionClock = 0
     let lastClockLabel = ''
@@ -756,7 +767,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         lastClockLabel = clock.label
         onClockRef.current?.({
           hour: clock.hour, label: clock.label, weather: clock.weather,
-          isNight: clock.isNight, dayIndex: clock.dayIndex,
+          isNight: clock.isNight, dayIndex: clock.dayIndex, elapsed,
         })
       }
       luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)

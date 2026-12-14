@@ -113,6 +113,8 @@ export interface ResumeSave {
   savedAt: number
   /** Car/vehicle state so a parked or mid-drive car survives reload. */
   vehicle: ResumeVehicle | null
+  /** Raw Lane-clock seconds so world day, weather and season continue. */
+  laneSeconds: number | null
 }
 
 export interface ResumeSaveInput {
@@ -121,6 +123,7 @@ export interface ResumeSaveInput {
   yaw: number
   missionId: string | null
   vehicle?: ResumeVehicle | null
+  laneSeconds?: number | null
 }
 
 const SAVE_KEY = 'ory-save-v1'
@@ -141,6 +144,7 @@ export function writeResumeSave(save: ResumeSaveInput): void {
       x: save.x, z: save.z, yaw: save.yaw,
       missionId: save.missionId ?? null,
       vehicle: sanitiseVehicle(save.vehicle),
+      laneSeconds: finite(save.laneSeconds) && save.laneSeconds >= 0 ? save.laneSeconds : null,
       savedAt: Date.now(),
     }
     globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify(payload))
@@ -173,6 +177,7 @@ export function readResumeSave(): ResumeSave | null {
       missionId: typeof parsed.missionId === 'string' ? parsed.missionId : null,
       savedAt: finite(parsed.savedAt) ? parsed.savedAt : 0,
       vehicle: sanitiseVehicle(parsed.vehicle),
+      laneSeconds: finite(parsed.laneSeconds) && parsed.laneSeconds >= 0 ? parsed.laneSeconds : null,
     }
   } catch {
     return null

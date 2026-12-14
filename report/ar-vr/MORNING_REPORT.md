@@ -55,7 +55,7 @@ degrades with honest in-game messages when they are down. Tests:
 | Bonus 10 Dev tools | VERIFIED | F9 debug overlay: fps/calls/tris, time scrubber, teleports |
 
 Full suites at last full run: frontend **799 unit tests**, backend
-**650 passed + 9 skipped** (full `tests/`), browser **19 game specs**
+**651 passed + 9 skipped** (full `tests/`), browser **19 game specs**
 (lane, limits, pack2–11, bonus) passing standalone; parallel sweeps
 occasionally flake when the concurrent writer saves files mid-run
 (HMR reloads) — every flake re-passed standalone, evidence in
@@ -85,7 +85,7 @@ OVERNIGHT_LOG.md.
 
 ## Key decisions
 
-See `DECISIONS.md` in this folder (D-OV-1..9): driving kept per owner
+See `DECISIONS.md` in this folder (D-OV-1..11): driving kept per owner
 instruction, custom photoscan deferred, height/build preview-only,
 snapshots instead of git, docs canonical in `report/`, Luna chat errors
 propagate per the existing tested contract (no silent fallback), and
@@ -111,9 +111,9 @@ polish-3's twilight/streak-rain/soft-particle rendering choices.
 
 In `../orvyne_snapshots/` (newest 12 kept): the environment cleaned the
 directory before the 10:12 resume, so this session recreated it and took
-`baseline-start-1012.tgz`, `polish3-1025.tgz`, `polish3b-1053.tgz`. **Last fully green:
-`polish3b-1053.tgz`** (typecheck, 799 unit, build, backend 650/9, pack11 +
-pack2 + pack4 + bonus browser specs).
+`baseline-start-1012.tgz`, `polish3-1025.tgz`, `polish3b-1053.tgz`,
+`polish3c-1100.tgz`. **Last fully green: `polish3c-1100.tgz`** (typecheck,
+799 unit, build, backend 651/9, pack2–11 + bonus + lane/limits browser specs).
 
 ## Git / GitHub confirmation
 

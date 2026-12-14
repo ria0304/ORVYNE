@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
  *
  * Start at home, walk to a destination door on the Lane (Museum facade at
  * the west lot), E through it into the streamed interior (same canvas,
- * cell-space position, vehicle/avatar/Luna untouched), walk back out of
+ * standing physically behind the facade, vehicle/avatar/Luna untouched), walk back out of
  * the venue entrance gap, and land on the exact street return spot.
  * Re-enter by walking through the lobby. Gateway on :8001 + dev server
  * (playwright config webServer) required; downstream services may be down.
@@ -69,15 +69,18 @@ test('destinations: enter the Museum through its street door and return to the s
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Welcome to ORVYNE Museum', { timeout: 15000 })
 
-  // Same world/session: the player is now inside the streamed cell (x>=400).
+  // Same world/session: the player is inside the room standing behind the
+  // Museum facade (front wall x≈-13.1, spawn x≈-16.6 at the same z).
   const inside = await playerPos(page)
-  expect(inside.x).toBeGreaterThan(300)
+  expect(inside.x).toBeLessThan(-13)
+  expect(Math.abs(inside.z - -12)).toBeLessThan(6)
   await page.screenshot({ path: '/tmp/opencode/orvyne-destination-inside.png' })
 
-  // Walk out through the venue entrance gap: far +z clamps to the cell bound
-  // past the gap, which is the same trigger as walking out on foot.
-  await setPlayer(page, inside.x, inside.z + 100)
-  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(0)
+  // Walk out through the venue entrance gap: far toward the street (the
+  // Museum's local +z is world +x) clamps past the gap, the same trigger as
+  // walking out on foot.
+  await setPlayer(page, inside.x + 100, inside.z)
+  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeGreaterThan(-9)
   const back = await playerPos(page)
   // Exact street return spot for the Museum door: just east of the facade.
   expect(Math.abs(back.x - -7.0)).toBeLessThan(2.5)
@@ -86,7 +89,7 @@ test('destinations: enter the Museum through its street door and return to the s
 
   // Walk-through entry: stand in the lobby trigger and the interior streams in.
   await setPlayer(page, -11.4, -12)
-  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeGreaterThan(300)
+  await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(-13)
 
   expect(pageErrors, pageErrors.join('\n')).toEqual([])
 })

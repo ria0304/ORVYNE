@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildPresenceUpdate } from './usePresence'
 import { gameEmoteToPresence, presenceEmoteToAvatar } from '../world/remotePlayers'
+import { defaultAvatarSpec, normalizeAvatarModel } from '../../lib/avatarModel'
 
 describe('buildPresenceUpdate', () => {
   it('builds a sanitiser-compatible update with avatar + outfit', () => {
@@ -20,6 +21,54 @@ describe('buildPresenceUpdate', () => {
     expect(update.display_name).toBe('Ada')
     expect((update.avatar as { outfit: unknown[] }).outfit).toHaveLength(1)
     expect(update.room).toBe('orvyne-lane')
+  })
+
+  it('publishes the saved body spec and fitted outfit, stripped for the wire', () => {
+    const spec = normalizeAvatarModel({
+      ...defaultAvatarSpec(),
+      body: { height_m: 1.9, build: 1.15, shoulder_width: 1.1, head_scale: 0.95, leg_length: 1.08 },
+      glb_url: 'data:model/gltf-binary;base64,QUJD',
+      source: { width: 800, height: 1200 },
+      limitations: ['must not ride presence frames'],
+    })
+    const update = buildPresenceUpdate(
+      { x: 0, z: 0, yaw: 0 },
+      {
+        displayName: 'Ada',
+        avatar: {
+          type: 'human', primary: 0x654321, secondary: 0xa29bfe, modelSpec: spec,
+          outfit: [{ kind: 'top', slot: 'top', color: '#654321', name: 'Silk top', fabric: ' silk ', easeMetres: 9 }],
+        },
+      },
+    )
+    const avatar = update.avatar as { modelSpec?: Record<string, unknown>; outfit: Record<string, unknown>[] }
+    expect(avatar.modelSpec?.body).toMatchObject({ height_m: 1.9, build: 1.15 })
+    expect(avatar.modelSpec).not.toHaveProperty('source')
+    expect(avatar.modelSpec).not.toHaveProperty('limitations')
+    expect(avatar.modelSpec).not.toHaveProperty('glb_url')
+    expect(avatar.outfit[0]).toMatchObject({ fabric: 'silk', easeMetres: 0.06 })
+    expect(JSON.stringify(update)).not.toMatch(/full_body_image|data:image/i)
+  })
+
+  it('keeps frames inside the gateway byte budget by shedding outfit URLs first', () => {
+    const longUrl = `https://cdn.example/${'a'.repeat(220)}.png`
+    const update = buildPresenceUpdate(
+      { x: 0, z: 0, yaw: 0 },
+      {
+        displayName: 'Ada',
+        avatar: {
+          type: 'human', primary: 1, secondary: 2, modelSpec: defaultAvatarSpec(),
+          outfit: Array.from({ length: 10 }, (_, i) => ({
+            kind: 'top' as const, slot: 'top', color: '#111111', name: `Piece ${i}`,
+            image_url: longUrl, asset_url: longUrl,
+          })),
+        },
+      },
+    )
+    expect(new TextEncoder().encode(JSON.stringify(update)).length).toBeLessThanOrEqual(4096)
+    const avatar = update.avatar as { modelSpec?: unknown; outfit: { image_url?: string; asset_url?: string }[] }
+    expect(avatar.modelSpec).toBeTruthy()
+    expect(avatar.outfit.every(piece => !piece.image_url && !piece.asset_url)).toBe(true)
   })
 
   it('labels the room with the venue the player is inside', () => {

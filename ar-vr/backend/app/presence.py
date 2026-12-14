@@ -127,7 +127,12 @@ def _sanitize_presence_model_spec(raw_spec: Any) -> Optional[Dict[str, Any]]:
 
 
 def _sanitize_presence_outfit(raw: Any) -> List[Dict[str, Any]]:
-    """Share equipped garment kinds/slots/colours only, with bounded URLs."""
+    """Share equipped garments with bounded fit fields and URLs.
+
+    Fabric and wearing ease ride along (clamped to the same band the avatar
+    uses locally) so remote rigs drape the same fitted garment, not a generic
+    cotton stand-in.
+    """
     if not isinstance(raw, (list, tuple)):
         return []
     pieces: List[Dict[str, Any]] = []
@@ -147,6 +152,12 @@ def _sanitize_presence_outfit(raw: Any) -> List[Dict[str, Any]]:
         name = _clean_text(item.get("name"), 48)
         if name:
             piece["name"] = name
+        fabric = _clean_text(item.get("fabric"), 32)
+        if fabric:
+            piece["fabric"] = fabric
+        ease = _finite(item.get("easeMetres", item.get("ease_metres")))
+        if ease is not None:
+            piece["easeMetres"] = _clamp(ease, -0.02, 0.06)
         image_url = _presence_url(item.get("image_url"))
         if image_url:
             piece["image_url"] = image_url

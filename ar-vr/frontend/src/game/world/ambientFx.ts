@@ -19,6 +19,28 @@ const SEASON_FX: Record<Season, { color: number; opacity: number; fall: number }
   winter: { color: 0xffffff, opacity: 0.95, fall: 0.85 },
 }
 
+/**
+ * Soft radial sprite generated in code (no image files) so blossom, pollen,
+ * leaves and dust read as soft motes instead of hard square points.
+ */
+function softDotTexture(): THREE.Texture | null {
+  const canvas = globalThis.document?.createElement?.('canvas')
+  if (!canvas) return null
+  canvas.width = 32
+  canvas.height = 32
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return null
+  const gradient = ctx.createRadialGradient(16, 16, 0, 16, 16, 16)
+  gradient.addColorStop(0, 'rgba(255,255,255,1)')
+  gradient.addColorStop(0.55, 'rgba(255,255,255,0.85)')
+  gradient.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, 32, 32)
+  const texture = new THREE.CanvasTexture(canvas)
+  texture.needsUpdate = true
+  return texture
+}
+
 export class AmbientFx {
   private dustPos = new Float32Array(DUST_N * 3).fill(-10)
   private dustVel = new Float32Array(DUST_N * 3)
@@ -33,10 +55,11 @@ export class AmbientFx {
   private lastSeason = ''
 
   constructor(scene: THREE.Scene) {
+    const sprite = softDotTexture()
     this.dustGeo.setAttribute('position', new THREE.BufferAttribute(this.dustPos, 3))
     this.dustMat = new THREE.PointsMaterial({
       color: SURFACE_DUST_COLOR.pavement, size: 0.09, transparent: true, opacity: 0.5,
-      depthWrite: false, sizeAttenuation: true,
+      depthWrite: false, sizeAttenuation: true, map: sprite ?? null,
     })
     const dust = new THREE.Points(this.dustGeo, this.dustMat)
     dust.frustumCulled = false
@@ -50,7 +73,8 @@ export class AmbientFx {
     }
     this.seasonalGeo.setAttribute('position', new THREE.BufferAttribute(this.seasonalPos, 3))
     this.seasonalMat = new THREE.PointsMaterial({
-      color: 0xf2b8c6, size: 0.13, transparent: true, opacity: 0.85, depthWrite: false, sizeAttenuation: true,
+      color: 0xf2b8c6, size: 0.13, transparent: true, opacity: 0.85, depthWrite: false,
+      sizeAttenuation: true, map: sprite ?? null,
     })
     const points = new THREE.Points(this.seasonalGeo, this.seasonalMat)
     points.frustumCulled = false
@@ -102,6 +126,8 @@ export class AmbientFx {
   }
 
   dispose(): void {
+    this.dustMat.map?.dispose()
+    this.seasonalMat.map?.dispose()
     this.dustGeo.dispose()
     this.dustMat.dispose()
     this.seasonalGeo.dispose()

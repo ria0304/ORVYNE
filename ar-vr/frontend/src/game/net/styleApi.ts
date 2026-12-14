@@ -231,6 +231,24 @@ export const photoMatch = (imageDataUrl: string, wardrobeItems: unknown[]) =>
     body: JSON.stringify({ image_data_url: imageDataUrl, wardrobe_items: wardrobeItems }),
   })
 
+/** Save any style-feature look (photo recreation, costume, …) to the lookbook. */
+export const saveStyleLook = (name: string, items: LookItem[]) =>
+  api<{ success: boolean; look_id: string; note: string }>('/api/integrate/save-look', {
+    method: 'POST',
+    body: JSON.stringify({
+      name,
+      garment_type: 'outfit',
+      items: items.map(item => ({
+        kind: 'avatar_outfit',
+        slot: item.slot,
+        category: item.category || item.slot,
+        item_id: item.item_id,
+        name: item.name,
+        color: item.color,
+      })),
+    }),
+  })
+
 function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')

@@ -63,3 +63,26 @@
 - Reason: Existing tested contract wins; Pack 8 spec now asserts either
   a live/local reply or the honest error, both being correct behaviour
   depending on WYA Luna provider health.
+
+## D-OV-8: Twilight daylight curve + streak rain + soft particles
+- Decision: In `lib/environment.ts`, daylight = clamp((elevation + 0.12)
+  * 1.9) so dawn/dusk keep a civil-twilight glow; rain is drawn as
+  `THREE.LineSegments` streaks (2 vertices/drop) instead of square Points;
+  `ambientFx.ts` paints a code-generated radial sprite for petals/dust.
+- Alternatives: (a) raise fixed exposure at night — rejected: washes out
+  lamps and hides the night mood; (b) keep square Points rain — rejected:
+  reads as snow in stills; (c) ship a texture file — rejected by the
+  local-only/procedural asset rule.
+- Reason: Directly serves Pack 2 "mornings are not dark" and "wet rain"
+  pillars with no new assets. The one rain unit test that located rain by
+  `isPoints` was updated to locate the named `rain` object and now also
+  asserts both streak ends drift together — assertion strengthened, not
+  weakened. New test covers the dawn-vs-midnight sky luminance lift.
+
+## D-OV-9: Snapshot directory recreated
+- Decision: `/home/user/Downloads/orvyne_snapshots` was empty/missing at
+  session resume (environment cleanup). Recreated it and took a fresh
+  baseline, then `polish3-1025.tgz`.
+- Reason: Safety-net requirement; only new files created, nothing outside
+  the allowed snapshot path touched.
+

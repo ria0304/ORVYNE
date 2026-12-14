@@ -11,7 +11,7 @@ describe('LaneNpcLayer', () => {
   it('starts every neighbour at their scheduled morning place', () => {
     const layer = new LaneNpcLayer(10)
     const positions = layer.positions()
-    expect(positions).toHaveLength(5)
+    expect(positions.length).toBeGreaterThanOrEqual(10)
     const ines = positions.find(p => p.id === 'ines')!
     // 10:00 is inside Ines's 09–18 Studio 12 segment.
     expect(ines.x).toBeCloseTo(LANE_PLACES.studio.x, 3)
@@ -64,6 +64,40 @@ describe('LaneNpcLayer', () => {
     // Back in range they reappear and animate again.
     layer.update(0.1, 10, { x: LANE_PLACES.studio.x, z: LANE_PLACES.studio.z }, 0, 'high')
     expect(walkers.some(walker => walker.presence.mesh.visible)).toBe(true)
+    layer.dispose()
+  })
+
+  it('Priority 5: Boutique keeper enters through the door, not the shopfront', () => {
+    const layer = new LaneNpcLayer(10)
+    // Start Petra on the street (10:00 she schedules the boutique) and walk
+    // her through the morning: she must pass near the door x=-8 before
+    // ending inside, so sample her path for a door-adjacent visit.
+    const petra = (layer as unknown as {
+      walkers: { npc: { id: string }; position: { x: number; z: number } }[]
+    }).walkers.find(w => w.npc.id === 'petra')!
+    petra.position.x = 4.6; petra.position.z = -6 // start her out on the street
+    let viaDoor = false
+    for (let i = 0; i < 200; i++) {
+      layer.update(0.1, 10)
+      if (Math.hypot(petra.position.x + 8.0, petra.position.z + 2) < 1.2) viaDoor = true
+    }
+    expect(viaDoor).toBe(true)
+    expect(petra.position.x).toBeLessThan(-9)
+    layer.dispose()
+  })
+
+  it('Priority 5: hears a relationship line when the bonded neighbour is near', () => {
+    const layer = new LaneNpcLayer(10)
+    const walkers = (layer as unknown as {
+      walkers: { npc: { id: string }; position: { x: number; z: number } }[]
+    }).walkers
+    const ines = walkers.find(w => w.npc.id === 'ines')!
+    const mara = walkers.find(w => w.npc.id === 'mara')!
+    // Park both neighbours side by side mid-Lane, with the player there too.
+    ines.position.x = 4.6; ines.position.z = -6
+    mara.position.x = 5.2; mara.position.z = -6
+    const bond = layer.heardBond('ines', 4.6, -6)
+    expect(bond).toContain('Mara')
     layer.dispose()
   })
 

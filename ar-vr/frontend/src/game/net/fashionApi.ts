@@ -12,6 +12,14 @@ export interface WardrobeItem {
   source?: string
   price?: number
   description?: string
+  /** VELARIS catalogue metadata on purchased jewellery projections. */
+  slot?: string
+  metal?: string
+  gemstone?: string
+  carat?: number
+  shape?: string
+  collection?: string
+  mall_product_id?: string
 }
 
 export interface MallProduct {
@@ -28,6 +36,47 @@ export interface MallProduct {
   previewType: string
   colors: string[]
   sizes: string[]
+  /** Authored VELARIS metadata (present on jewellery pieces only). */
+  slot?: string
+  metal?: string
+  gemstone?: string
+  carat?: number
+  shape?: string
+  collection?: string
+}
+
+export interface VelarisPiece extends MallProduct {
+  slot: string
+  owned_qty: number
+  owned: boolean
+  available_stock: number
+  currency: string
+}
+
+export interface VelarisCatalogue {
+  success: boolean
+  source: string
+  currency: string
+  credits: number
+  count: number
+  pieces: VelarisPiece[]
+}
+
+/** The authored, priced VELARIS catalogue (not trends). */
+export async function loadVelarisCatalogue(slot?: string): Promise<VelarisCatalogue> {
+  const query = slot && slot !== 'all' ? `?slot=${encodeURIComponent(slot)}` : ''
+  return api<VelarisCatalogue>(`/api/velaris/catalogue${query}`)
+}
+
+/** Buy one catalogue piece; idempotent replay via the wallet key. */
+export async function buyVelarisPiece(pieceId: string): Promise<{ replayed?: boolean }> {
+  const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `velaris-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  return api<{ replayed?: boolean }>(`/api/velaris/catalogue/${encodeURIComponent(pieceId)}/purchase`, {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+  })
 }
 
 export async function loadWardrobe(): Promise<WardrobeItem[]> {
@@ -50,6 +99,11 @@ export async function loadOwnedMall(): Promise<Record<string, number>> {
 }
 
 export async function buyClothing(product: MallProduct): Promise<{ replayed?: boolean; item?: { item_id?: string } }> {
+  // VELARIS catalogue pieces buy through the jewellery checkout (wallet +
+  // wardrobe projection); clothing buys through WYA-first clothing checkout.
+  if (product.category === 'jewellery' || product.destination === 'velaris') {
+    return buyVelarisPiece(product.id)
+  }
   const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `buy-${Date.now()}-${Math.random().toString(36).slice(2)}`
@@ -64,6 +118,67 @@ export async function buyClothing(product: MallProduct): Promise<{ replayed?: bo
   })
 }
 
+/** Correct a WYA wardrobe item's classification fields. */
+export async function updateWardrobeItem(itemId: string, fields: {
+  name?: string; category?: string; color?: string; fabric?: string; brand?: string
+}): Promise<void> {
+  await api(`/api/wardrobe/items/${encodeURIComponent(itemId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(fields),
+  })
+}
+
+/** Remove a garment from the WYA wardrobe (owned purchases are refused server-side). */
+export async function deleteWardrobeItem(itemId: string): Promise<void> {
+  await api(`/api/wardrobe/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
+}
+
+/** Record a wear in WYA (the gateway wear log is kept separately and summed). */
+export async function recordWardrobeWear(itemId: string): Promise<void> {
+  await api(`/api/wardrobe/items/${encodeURIComponent(itemId)}/wear`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  })
+}
+
+export interface FitReport {
+  success: boolean
+  source: string
+  physically_accurate_fit: boolean
+  category: string
+  size: string
+  ease_preference: string
+  body_cm: Record<string, number>
+  garment_cm: Record<string, number>
+  ease_cm: Record<string, number>
+  ease_metres: number
+  verdict: string
+  suggested_size: string
+  warnings: string[]
+  fabric: { fabric: string; label: string; bendingStiffness: number; anisotropy: number; damping: number }
+  cloth: { bendingStiffness: number; anisotropy: number; damping: number; quality: string }
+  sizes: string[]
+  note: string
+}
+
+/** Parametric fit report for a garment on the shared avatar (Priority 3). */
+export async function loadFitReport(input: {
+  garment: { category: string; fabric?: string; size?: string; name?: string }
+  avatar?: { build?: number; build_scale?: number }
+  size?: string
+  easePreference?: string
+}): Promise<FitReport> {
+  return api<FitReport>('/api/tryon/fit', {
+    method: 'POST',
+    body: JSON.stringify({
+      garment: input.garment,
+      avatar: input.avatar ?? {},
+      size: input.size,
+      ease_preference: input.easePreference,
+    }),
+  })
+}
+
 
 
 export interface ScanAddResult {
@@ -71,6 +186,9 @@ export interface ScanAddResult {
   source: string
   item: WardrobeItem & { item_id: string }
   classification: Record<string, unknown>
+  /** True when the classifier's category/colour/fabric need a one-tap fix. */
+  needs_review?: boolean
+  normalised_category?: string
 }
 
 /** Classify a garment photo (local file → data URL) and add it to WYA. */

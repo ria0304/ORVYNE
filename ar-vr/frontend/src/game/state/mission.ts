@@ -139,6 +139,11 @@ export function outfitToLook(items: AvatarOutfitItem[]): Look | null {
         item_id: item.item_id,
         name: item.name || slot,
         color: item.color || '#C68B59',
+        fabric: typeof item.metadata.fabric === 'string' ? item.metadata.fabric : undefined,
+        size: typeof item.metadata.size === 'string' ? item.metadata.size : undefined,
+        ease: typeof item.metadata.ease_metres === 'number' ? item.metadata.ease_metres : undefined,
+        source: item.source,
+        metadata: item.metadata,
       }]
     }),
   }

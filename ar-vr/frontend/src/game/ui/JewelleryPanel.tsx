@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { generateJewelleryMesh, listJewelleryDesigns } from '../net/fashionApi'
+import {
+  buyVelarisPiece, generateJewelleryMesh, listJewelleryDesigns, loadVelarisCatalogue,
+  type VelarisPiece,
+} from '../net/fashionApi'
 import type { LookItem } from '../state/types'
 
 /**
- * Jewellery workshop (Pack 5, F5.7): design-your-own via sliders, parametric
- * 3D mesh from VELARIS, try-on on the avatar. Display only — VELARIS has no
- * authored priced catalogue yet, so nothing here is buyable and no prices
- * are shown (honest by design, per the redesign contract).
+ * VELARIS atelier (Priority 3): the authored, priced jewellery catalogue
+ * (buy → owned inventory → wear on the shared avatar), plus the original
+ * design-your-own workshop below it. Trends remain inspiration only —
+ * they carry no price, stock or ownership and are never sold here.
  */
 
 const TYPES = ['ring', 'necklace', 'earrings', 'bracelet', 'pendant'] as const
@@ -94,8 +97,141 @@ function MeshViewer({ meshUrl }: { meshUrl: string }) {
   return <div ref={hostRef} className="ory-jewellery-viewer" aria-label="3D jewellery preview" />
 }
 
-export function JewelleryPanel({ onTryPiece }: {
+const CATALOGUE_SLOTS = ['all', 'necklace', 'ring', 'earrings', 'bracelet'] as const
+
+function cataloguePieceToLookItem(piece: VelarisPiece): LookItem {
+  const slot = (CATALOGUE_SLOTS as readonly string[]).includes(piece.slot)
+    ? piece.slot as LookItem['slot'] : 'necklace'
+  return {
+    slot,
+    category: piece.subcategory || slot,
+    item_id: piece.id,
+    name: piece.name,
+    color: GEMS[piece.gemstone ?? ''] ?? piece.colors?.[0] ?? '#C9A24A',
+    source: 'velaris',
+    metadata: {
+      mall_product_id: piece.id,
+      metal: piece.metal ?? null,
+      gemstone: piece.gemstone ?? null,
+      carat: piece.carat ?? null,
+      shape: piece.shape ?? null,
+      collection: piece.collection ?? null,
+    },
+  }
+}
+
+function CatalogueSection({ onTryPiece, onWearPiece, walletCredits, onBought }: {
   onTryPiece?: (piece: LookItem) => void
+  onWearPiece?: (piece: LookItem) => void
+  walletCredits?: number
+  onBought?: () => void
+}) {
+  const [slot, setSlot] = useState<string>('all')
+  const [pieces, setPieces] = useState<VelarisPiece[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busyId, setBusyId] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    setLoading(true)
+    loadVelarisCatalogue(slot)
+      .then(data => { if (active) setPieces(data.pieces ?? []) })
+      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'The catalogue could not be opened.') })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [slot, reloadKey])
+
+  const buy = async (piece: VelarisPiece) => {
+    setBusyId(piece.id)
+    setError('')
+    setMessage('')
+    try {
+      const result = await buyVelarisPiece(piece.id)
+      setMessage(result.replayed
+        ? `${piece.name} was already yours — nothing was charged twice.`
+        : `${piece.name} bought. It is in your wardrobe inventory — wear it from here or the wardrobe.`)
+      setReloadKey(k => k + 1)
+      onBought?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That purchase could not be completed. Nothing was charged.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <section aria-label="VELARIS catalogue">
+      <p className="ory-lead">
+        The VELARIS catalogue — authored pieces with prices in ORV. Buying puts a piece
+        in your wardrobe inventory; wearing it puts it on your shared avatar everywhere.
+        {typeof walletCredits === 'number' && <> You have ⛁ {walletCredits}.</>}
+      </p>
+      <div className="ory-chip-row ory-filter-row">
+        {CATALOGUE_SLOTS.map(s => (
+          <button key={s} type="button" className={slot === s ? 'active' : ''} onClick={() => setSlot(s)}>
+            {s === 'all' ? 'All' : s}
+          </button>
+        ))}
+      </div>
+      {loading && <p className="ory-note">Opening the cases…</p>}
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {message && <p className="ory-shop-message" role="status">{message}</p>}
+      {!loading && !error && pieces.length === 0 && (
+        <p className="ory-note">No pieces in this case yet.</p>
+      )}
+      <div className="ory-shop-grid">
+        {pieces.map(piece => {
+          const soldOut = piece.available_stock < 1 && !piece.owned
+          const affordable = typeof walletCredits !== 'number' || walletCredits >= piece.price
+          const design = [
+            piece.metal, piece.gemstone, piece.carat ? `${piece.carat} ct` : null, piece.shape,
+          ].filter(Boolean).join(' · ')
+          return (
+            <article key={piece.id} className={`ory-shop-card${piece.owned ? ' owned' : ''}`}>
+              <div className="ory-shop-copy">
+                <small>{piece.collection ?? 'VELARIS Atelier'} · {piece.slot}</small>
+                <h3>{piece.name}</h3>
+                <p>{piece.description}</p>
+                {design && <p className="ory-note">{design}</p>}
+                <div className="ory-shop-buy">
+                  <strong>⛁ {piece.price}</strong>
+                  <small>{piece.owned ? `Owned ×${piece.owned_qty}` : soldOut ? 'Sold out' : `${piece.available_stock} in the case`}</small>
+                </div>
+                <div className="ory-row">
+                  <button type="button" className="ory-btn ory-btn--ghost"
+                    onClick={() => onTryPiece?.(cataloguePieceToLookItem(piece))}>
+                    Try on
+                  </button>
+                  {piece.owned ? (
+                    <button type="button" className="ory-btn ory-btn--primary"
+                      onClick={() => onWearPiece?.(cataloguePieceToLookItem(piece))}>
+                      Wear piece
+                    </button>
+                  ) : (
+                    <button type="button" className="ory-btn ory-btn--primary"
+                      disabled={soldOut || !affordable || busyId !== null}
+                      onClick={() => void buy(piece)}>
+                      {busyId === piece.id ? 'Buying…' : soldOut ? 'Sold out' : !affordable ? 'Need credits' : 'Buy'}
+                    </button>
+                  )}
+                </div>
+              </div>
+            </article>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBought }: {
+  onTryPiece?: (piece: LookItem) => void
+  onWearPiece?: (piece: LookItem) => void
+  walletCredits?: number
+  onBought?: () => void
 }) {
   const [jewelryType, setJewelryType] = useState<JewelleryType>('ring')
   const [metal, setMetal] = useState(METALS[0])
@@ -153,7 +289,14 @@ export function JewelleryPanel({ onTryPiece }: {
 
   return (
     <div className="ory-jewellery">
-      <p className="ory-lead">Design a piece, turn it in 3D light, then try it on your avatar. This is a display workshop — VELARIS has no priced catalogue yet, so nothing here is for sale.</p>
+      <CatalogueSection
+        onTryPiece={onTryPiece}
+        onWearPiece={onWearPiece}
+        walletCredits={walletCredits}
+        onBought={onBought}
+      />
+      <h3 className="ory-mission-season">Design workshop</h3>
+      <p className="ory-lead">Design a piece of your own, turn it in 3D light, then try it on your avatar. Workshop designs are yours to preview — to own a piece, buy it from the catalogue above.</p>
       <fieldset>
         <legend>Piece</legend>
         <div className="ory-chip-row">
@@ -203,7 +346,7 @@ export function JewelleryPanel({ onTryPiece }: {
         <div>
           <h3 className="ory-mission-season">Trending at VELARIS</h3>
           {trends.map((name, index) => <p key={`${name}-${index}`} className="ory-note">{name}</p>)}
-          <p className="ory-note">Trends are inspiration, not shop stock — there is no priced catalogue yet.</p>
+          <p className="ory-note">Trends are inspiration, not shop stock — the priced catalogue is above.</p>
         </div>
       )}
     </div>

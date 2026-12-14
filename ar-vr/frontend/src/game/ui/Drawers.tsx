@@ -437,6 +437,7 @@ export function Drawers(props: Props) {
             reloadKey={wardrobeVersion}
             onWear={(next) => onWearWardrobe?.(next)}
             onWearLook={(next) => onWearWardrobe?.(next)}
+            onTryPiece={piece => { onTryPiece?.(piece); onOpen('fitting') }}
             onOpenMirror={() => onOpen('mirror')}
             onOpenShop={() => onOpen('shop')}
           />
@@ -481,7 +482,21 @@ export function Drawers(props: Props) {
             onOpenWardrobe={() => onOpen('wardrobe')}
           />
         )}
-        {drawer === 'jewellery' && <JewelleryPanel onTryPiece={piece => onTryPiece?.(piece)} />}
+        {drawer === 'jewellery' && (
+          <JewelleryPanel
+            onTryPiece={piece => onTryPiece?.(piece)}
+            walletCredits={state?.wallet.credits}
+            onBought={() => onFashionChanged?.()}
+            onWearPiece={piece => {
+              const base = look ?? { id: 'worn', name: 'Worn look', note: 'Dressed from your wardrobe.', items: [] }
+              onWearWardrobe?.({
+                ...base,
+                name: 'Worn look',
+                items: [...base.items.filter(entry => entry.slot !== piece.slot), piece],
+              })
+            }}
+          />
+        )}
         {drawer === 'home' && <BuildPanel build={props.homeBuild ?? null} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} onChanged={props.onHomeChanged} readOnly={props.homeReadOnly} hostName={props.homeHostName} />}
         {drawer === 'friends' && (
           <>

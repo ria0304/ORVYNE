@@ -136,10 +136,12 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
     slot: item.slot,
     color: item.color,
     name: item.name,
+    fabric: item.fabric,
+    easeMetres: item.ease,
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -151,6 +153,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onNpcNearRef = useRef(onNpcNear)
   const onTalkNpcRef = useRef(onTalkNpc)
   const onSeatPromptRef = useRef(onSeatPrompt)
+  const onSeatChangeRef = useRef(onSeatChange)
   const onBumpRef = useRef(onBump)
   const qualityRef = useRef<ResolvedQuality>(quality ?? resolveQuality('auto', 1, false))
   const onQualityEffectiveRef = useRef(onQualityEffective)
@@ -202,6 +205,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onNpcNearRef.current = onNpcNear
   onTalkNpcRef.current = onTalkNpc
   onSeatPromptRef.current = onSeatPrompt
+  onSeatChangeRef.current = onSeatChange
   onBumpRef.current = onBump
   qualityRef.current = quality ?? qualityRef.current
   onQualityEffectiveRef.current = onQualityEffective
@@ -307,6 +311,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     pipeline.applyTier(qualityRef.current)
 
     const player = createPlayer(layout.spawn)
+    if (Number.isFinite(resumePitch)) player.pitch = Math.max(-1.2, Math.min(1.2, resumePitch as number))
     ;(globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer = player
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
     avatarRef.current = avatarPresence
@@ -373,9 +378,24 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       player.position.z = seat.z - Math.cos(seat.yaw) * 0.65
       player.yaw = seat.yaw
     }
+    const reportSeat = () => onSeatChangeRef.current?.(
+      sittingSeat ? { x: sittingSeat.x, z: sittingSeat.z, label: sittingSeat.label } : null,
+    )
+    // Resume sitting on the nearest seat to where the player left off.
+    if (resumeSeat && Number.isFinite(resumeSeat.x) && Number.isFinite(resumeSeat.z)) {
+      let bestSeat: SeatSpot | null = null
+      let bestSeatDistance = 1.6
+      for (const seat of layout.seats) {
+        const distance = Math.hypot(seat.x - resumeSeat.x, seat.z - resumeSeat.z)
+        if (distance < bestSeatDistance) { bestSeat = seat; bestSeatDistance = distance }
+      }
+      if (bestSeat) sitDown(bestSeat)
+    }
+    reportSeat()
     seatActionRef.current = () => {
       if (sittingSeat) standUp()
       else if (seatNear) sitDown(seatNear)
+      reportSeat()
     }
     carActionRef.current = () => {
       driving = !driving
@@ -446,6 +466,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         avatarPresence.mesh.visible = true
       } else if (carNear) {
         sittingSeat = null
+        reportSeat()
         driving = true
         onDrivingChangeRef.current?.(true)
         player.position.set(carParkX, 0, carParkZ)
@@ -610,7 +631,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const wantsMove = input.forward || input.backward || input.left || input.right
       const photoActive = cam.isPhoto
       if (photoActive && !pausedRef.current) cam.panBy(dt)
-      if (sittingSeat && wantsMove && !pausedRef.current && !photoActive) standUp()
+      if (sittingSeat && wantsMove && !pausedRef.current && !photoActive) { standUp(); reportSeat() }
       if (!pausedRef.current && driving && !photoActive) {
         if (autopilotOn && waypointRef.current) {
           const auto = cruiserAutopilotInput(
@@ -786,7 +807,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         })
       }
       petFollower.update(dt, elapsed, player.position, player.yaw, moving, player.onGround)
-      npcLayer.update(dt, clock.hour, player.position, clock.wind, qualityRef.current.tier)
+      npcLayer.update(dt, clock.hour, player.position, clock.wind, qualityRef.current.tier, clock.dayIndex)
       if (remotePlayersRef.current !== lastRemoteSync) {
         lastRemoteSync = remotePlayersRef.current
         remoteLayer.sync(lastRemoteSync)
@@ -847,8 +868,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         onNpcNearRef.current?.(npcNear ? {
           id: npcNear.npc.id,
           name: npcNear.npc.name,
-          line: `${lineAt(npcNear.npc, clock.hour)} (${trendForDay(clock.dayIndex).label.toLowerCase()} is everywhere this week.)${lunaAppearanceRef.current?.accessory && lunaAppearanceRef.current.accessory !== 'none' ? ` (Luna's ${lunaAppearanceRef.current.accessory} caught their eye.)` : ''}`,
-          activity: segmentAt(npcNear.npc, clock.hour).activity,
+          line: `${lineAt(npcNear.npc, clock.hour)} (${trendForDay(clock.dayIndex).label.toLowerCase()} is everywhere this week.)${lunaAppearanceRef.current?.accessory && lunaAppearanceRef.current.accessory !== 'none' ? ` (Luna's ${lunaAppearanceRef.current.accessory} caught their eye.)` : ''}${npcLayer.heardBond(npcNear.npc.id, player.position.x, player.position.z) ? ` ${npcLayer.heardBond(npcNear.npc.id, player.position.x, player.position.z)}` : ''}`,
+          activity: segmentAt(npcNear.npc, clock.hour, clock.dayIndex).activity,
           x: npcNear.x,
           z: npcNear.z,
         } : null)

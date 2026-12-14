@@ -428,6 +428,10 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
   const cafeSeats: NeighbourhoodResult['seats'] = []
   for (const side of [-1, 1] as const) {
     for (const lot of LOTS) {
+      // Priority 1 district: the z=-22 lots become the connector streets to
+      // East/West Avenues, and the west z=-12 lot becomes the Museum facade
+      // site — both are built by district.ts, so no lot building here.
+      if (lot.z === -22 || (side === -1 && lot.z === -12)) { lotIndex++; continue }
       const isCafe = side === 1 && lot.z === -12
       const isBoutique = side === -1 && lot.z === -2
       const height = isBoutique ? 5.4 : 5 + hash(lotIndex * 7 + (side > 0 ? 3 : 0)) * 5
@@ -526,12 +530,33 @@ export function buildNeighbourhood(scene: THREE.Scene, colliders: WallCollider[]
 
       // Keep the player on the Lane: collide with the whole front face.
       // (The boutique pushes its own shell colliders with a door gap.)
+      // Solid lots also get side/back perimeter colliders now that the
+      // wider city bounds let walkers and cars reach behind the Lane row.
       if (!isBoutique && !isCafe) {
-        colliders.push({
-          ax: side * (FRONT_X - 0.15), az: lot.z - lot.depth / 2,
-          bx: side * (FRONT_X - 0.15), bz: lot.z + lot.depth / 2,
-          r: 0.16,
-        })
+        const z0 = lot.z - lot.depth / 2
+        const z1 = lot.z + lot.depth / 2
+        colliders.push(
+          {
+            ax: side * (FRONT_X - 0.15), az: z0,
+            bx: side * (FRONT_X - 0.15), bz: z1,
+            r: 0.16,
+          },
+          {
+            ax: side * (CENTRE_X + WIDTH / 2 - 0.05), az: z0,
+            bx: side * (CENTRE_X + WIDTH / 2 - 0.05), bz: z1,
+            r: 0.16,
+          },
+          {
+            ax: side * FRONT_X, az: z0,
+            bx: side * (CENTRE_X + WIDTH / 2), bz: z0,
+            r: 0.16,
+          },
+          {
+            ax: side * FRONT_X, az: z1,
+            bx: side * (CENTRE_X + WIDTH / 2), bz: z1,
+            r: 0.16,
+          },
+        )
       }
       lotIndex++
     }

@@ -118,10 +118,13 @@ const SITE_SPECS: readonly SiteSpec[] = [
   { destinationId: 'historical-quarter', entrance: { x: -6, z: -57.4 }, outward: SOUTH },
   { destinationId: 'concert-venues', entrance: { x: 6, z: -57.4 }, outward: SOUTH },
   { destinationId: 'theatres', entrance: { x: 18, z: -57.4 }, outward: SOUTH },
-  // North Avenue, south side (fronts face north-west over Studio Green).
-  { destinationId: 'theme-parks', entrance: { x: -16, z: -46.6 }, outward: NORTH },
-  { destinationId: 'sports-complex', entrance: { x: -5.5, z: -46.6 }, outward: NORTH },
-  { destinationId: 'cultural-festivals', entrance: { x: 5.5, z: -46.6 }, outward: NORTH },
+  // The outer avenue z=-22 slots (opposite the connector mouths) and the
+  // single south-side North Avenue site over Studio Green. (A full south
+  // row would collide with the avenue corner buildings; the Green keeps
+  // the rest of that frontage as open plaza lawn.)
+  { destinationId: 'theme-parks', entrance: { x: 29.4, z: -22 }, outward: WEST },
+  { destinationId: 'sports-complex', entrance: { x: -29.4, z: -22 }, outward: EAST },
+  { destinationId: 'cultural-festivals', entrance: { x: 0, z: -46.6 }, outward: NORTH },
 ]
 
 function buildSite(spec: SiteSpec, index: number): DestinationSite {

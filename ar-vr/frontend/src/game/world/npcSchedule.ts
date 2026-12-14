@@ -13,11 +13,17 @@ import type { AvatarType } from '../avatar/types'
 
 export type PlaceId =
   | 'studio' | 'cafe' | 'laneNorth' | 'laneMid' | 'laneSouth' | 'eastHome' | 'westHome'
+  | 'boutique' | 'cafeTables' | 'market'
 
 export interface LanePlace {
   x: number
   z: number
   label: string
+  /**
+   * Street-side threshold for interior places (Priority 5): pedestrians
+   * route via the door instead of walking through shopfront walls.
+   */
+  door?: { x: number; z: number }
 }
 
 export const LANE_PLACES: Record<PlaceId, LanePlace> = {
@@ -28,6 +34,12 @@ export const LANE_PLACES: Record<PlaceId, LanePlace> = {
   laneSouth: { x: -4.6, z: 0, label: 'by your front door' },
   eastHome: { x: 6.9, z: 1, label: 'the east house' },
   westHome: { x: -6.9, z: -8, label: 'the west house' },
+  // Inside the Lane Boutique (west lot), just past the counter greeting point.
+  boutique: { x: -9.8, z: -1.4, label: 'the Lane Boutique', door: { x: -8.0, z: -2 } },
+  // Inside Café Mara (east lot), among the tables.
+  cafeTables: { x: 11.4, z: -12.4, label: 'Café Mara’s tables', door: { x: 8.2, z: -12 } },
+  // Weekend market stalls by Theo’s north-Lane planters.
+  market: { x: -6.8, z: -19.8, label: 'the north-Lane market stalls' },
 }
 
 export interface ScheduleSegment {
@@ -56,6 +68,12 @@ export interface LaneNpc {
   /** Garments worn on the rig, fed to createAvatar as outfit pieces. */
   outfit: NpcOutfitPiece[]
   schedule: ScheduleSegment[]
+  /** Weekend routine (Priority 5): when set, Saturdays/Sundays (Lane day
+   * index % 7 >= 5) follow this table instead of the weekday one. */
+  weekend?: ScheduleSegment[]
+  /** Relationship notes keyed by neighbour id, surfaced when the two are
+   * standing together near the player (Priority 5). */
+  bondNotes?: Record<string, string>
   lines: { morning: string; day: string; evening: string; night: string }
 }
 
@@ -84,6 +102,11 @@ export const LANE_NPCS: LaneNpc[] = [
       seg(18, 21, 'cafe', 'having tea at the café'),
       seg(21, 24, 'eastHome', 'at home, asleep'),
     ],
+    bondNotes: {
+      mara: 'Mara keeps my studio mornings fuelled — she leaves a cup by the door before I’ve even unlocked.',
+      petra: 'Petra at the boutique borrows my display rail every launch week. I pretend to mind.',
+      suki: 'Suki shoots my Studio 12 launches. Her eye is the reason my windows look half as good as they do.',
+    },
     lines: {
       morning: 'Studio 12 opens at nine. Come down the Lane and say hello.',
       day: 'Warm neutrals, smart casual — that is the brief for a first impression.',
@@ -109,6 +132,11 @@ export const LANE_NPCS: LaneNpc[] = [
       seg(15, 20, 'laneMid', 'doing the afternoon errands'),
       seg(20, 24, 'westHome', 'at home, asleep'),
     ],
+    bondNotes: {
+      ines: 'Ines orders tea by the potful for Studio 12 crits. I keep a pot with her name on it.',
+      omar: 'Omar’s market honey is the only sweetener I’ll put in the house blend — don’t tell him I said so.',
+      jun: 'Jun writes at my corner table and pays in perfect posture and poems I’m not allowed to read aloud.',
+    },
     lines: {
       morning: 'First pot is on. You can smell it from the north end.',
       day: 'Everyone on this Lane has an outfit they wear for coffee. I notice.',
@@ -136,6 +164,11 @@ export const LANE_NPCS: LaneNpc[] = [
       seg(17, 22, 'studio', 'teaching the evening class at Studio 12'),
       seg(22, 24, 'westHome', 'at home, asleep'),
     ],
+    bondNotes: {
+      suki: 'Suki photographs my planters every spring. Half the Lane thinks the winters are mine alone.',
+      omar: 'Omar trades me seedlings for market-morning coffee. Fairest deal on the Lane.',
+      ines: 'Ines lets me teach the evening class at Studio 12 — my students bring the bravest colour stories.',
+    },
     lines: {
       morning: 'Planters first, opinions second. That is the order of the Lane.',
       day: 'Colour harmony starts with what grows, honestly.',
@@ -162,6 +195,10 @@ export const LANE_NPCS: LaneNpc[] = [
       seg(18, 20, 'laneSouth', 'on the evening jog'),
       seg(20, 24, 'westHome', 'at home, asleep'),
     ],
+    bondNotes: {
+      mara: 'Mara’s corner table is my second office. She pretends not to notice the laptop.',
+      otto: 'Otto walks his night round past my window. On good nights we time each other’s loops.',
+    },
     lines: {
       morning: 'Six o\'clock run beats every alarm I own.',
       day: 'Working from home, watching the Lane go by. Best office.',
@@ -188,11 +225,210 @@ export const LANE_NPCS: LaneNpc[] = [
       seg(18, 22, 'studio', 'at Studio 12 for the evening critique'),
       seg(22, 24, 'eastHome', 'at home, asleep'),
     ],
+    weekend: [
+      seg(0, 9, 'eastHome', 'at home, asleep'),
+      seg(9, 15, 'market', 'sketching the market stalls for class'),
+      seg(15, 20, 'cafeTables', 'marking sketches over hot chocolate'),
+      seg(20, 24, 'eastHome', 'at home, asleep'),
+    ],
+    bondNotes: {
+      theo: 'Theo lets me shoot his planters at dawn. The light there is unfairly good.',
+      bea: 'Bea and I critique each other’s outfits every Friday. She is merciless and usually right.',
+      ines: 'Ines runs the critique I live for. Bring the brave look, she says. I do.',
+    },
     lines: {
       morning: 'Walk with me mid-Lane — I will talk your ears off about hemlines.',
       day: 'The café corner table is my second studio, unofficially.',
       evening: 'Critique night. Bring the look you almost wore and defend it.',
       night: 'Notes down, lights low. Tomorrow we look again.',
+    },
+  },
+  {
+    id: 'petra',
+    name: 'Petra',
+    role: 'Lane Boutique shopkeeper',
+    primary: 0x6e2b35,
+    secondary: 0xe9dcc6,
+    avatarType: 'human',
+    outfit: [
+      piece('dress', 'dress', '#6E2B35', 'Burgundy boutique dress'),
+      piece('shoes', 'shoes', '#2A2320', 'Black heeled boots'),
+      piece('accessory', 'accessory', '#D8B98A', 'Gold pendant'),
+    ],
+    schedule: [
+      seg(0, 9, 'eastHome', 'at home, asleep'),
+      seg(9, 18, 'boutique', 'running the Lane Boutique floor'),
+      seg(18, 21, 'cafe', 'debriefing over tea at the café'),
+      seg(21, 24, 'eastHome', 'at home, asleep'),
+    ],
+    weekend: [
+      seg(0, 10, 'eastHome', 'at home, asleep'),
+      seg(10, 16, 'boutique', 'Saturday rail — new-season fittings'),
+      seg(16, 21, 'cafeTables', 'people-watching from the café tables'),
+      seg(21, 24, 'eastHome', 'at home, asleep'),
+    ],
+    bondNotes: {
+      ines: 'Ines launches her season at my boutique window. We argue happily about everything except the colour burgundy.',
+      bea: 'Bea tries on half the rail every Saturday. She buys the brave things and makes the right call.',
+      mara: 'Mara sends me her overflow of gift-buyers with a wink. The Lane looks after its own.',
+    },
+    lines: {
+      morning: 'Rails dressed, lights up. The boutique opens at nine — come and be tempted.',
+      day: 'Try the brave silhouette. The fitting room forgives everything.',
+      evening: 'Floor swept, till counted. Tea at Mara’s, then home.',
+      night: 'The boutique sleeps behind glass. I dream in new-season colours.',
+    },
+  },
+  {
+    id: 'omar',
+    name: 'Omar',
+    role: 'Market vendor & delivery rider',
+    primary: 0xa9522f,
+    secondary: 0xf1e6d4,
+    avatarType: 'human',
+    outfit: [
+      piece('top', 'top', '#A9522F', 'Rust market jacket'),
+      piece('bottom', 'bottom', '#3B332A', 'Work trousers'),
+      piece('shoes', 'shoes', '#F1E6D4', 'Canvas sneakers'),
+      piece('bag', 'bag', '#8B5E3C', 'Delivery satchel'),
+    ],
+    schedule: [
+      seg(0, 7, 'westHome', 'at home, asleep'),
+      seg(7, 13, 'market', 'stalling at the north-Lane market'),
+      seg(13, 17, 'laneMid', 'delivering parcels mid-Lane'),
+      seg(17, 21, 'cafe', 'coffee and the market ledger at the café'),
+      seg(21, 24, 'westHome', 'at home, asleep'),
+    ],
+    weekend: [
+      seg(0, 8, 'westHome', 'at home, asleep'),
+      seg(8, 18, 'market', 'market day — every stall on the Lane is his cousin'),
+      seg(18, 22, 'laneSouth', 'walking the evening rounds'),
+      seg(22, 24, 'westHome', 'at home, asleep'),
+    ],
+    bondNotes: {
+      theo: 'Theo grows half my stall. His planters get the sunny end and the credit.',
+      mara: 'Mara’s coffee runs my market mornings. I pay in honey and gossip — both fairly priced.',
+      otto: 'Otto checks my stall locks on his night round. The Lane is safer for his lantern.',
+    },
+    lines: {
+      morning: 'Stall up by seven, honey out, kettle on. The market finds its own crowd.',
+      day: 'Parcels to mid-Lane, then back. Speed is a kindness.',
+      evening: 'Ledger balanced over coffee. Mara pretends not to listen to my prices.',
+      night: 'Satchel hung up. Even the Lane’s busiest cousin sleeps eventually.',
+    },
+  },
+  {
+    id: 'bea',
+    name: 'Bea',
+    role: 'Jewellery apprentice & boutique regular',
+    primary: 0x35604a,
+    secondary: 0xd8b98a,
+    avatarType: 'elf',
+    outfit: [
+      piece('top', 'top', '#35604A', 'Deep-green apprentice smock'),
+      piece('bottom', 'skirt', '#5B4C63', 'Plum skirt'),
+      piece('shoes', 'shoes', '#2A2320', 'Black flats'),
+      piece('necklace', 'accessory', '#D8B98A', 'Practice gold necklace'),
+    ],
+    schedule: [
+      seg(0, 8, 'eastHome', 'at home, asleep'),
+      seg(8, 12, 'cafeTables', 'bench experiments over breakfast at the café'),
+      seg(12, 17, 'boutique', 'browsing the boutique rails for inspiration'),
+      seg(17, 20, 'laneSouth', 'evening walk by the front doors'),
+      seg(20, 24, 'eastHome', 'at home, asleep'),
+    ],
+    weekend: [
+      seg(0, 10, 'eastHome', 'at home, asleep'),
+      seg(10, 15, 'boutique', 'Saturday fitting marathon with Petra'),
+      seg(15, 20, 'market', 'hunting vintage silver at the market stalls'),
+      seg(20, 24, 'eastHome', 'at home, asleep'),
+    ],
+    bondNotes: {
+      petra: 'Petra lets me raid the returns rail for “study”. My bench is full of her cast-offs and gratitude.',
+      suki: 'Suki critiques my outfits every Friday — merciless, precise, and annoyingly right about hemlines.',
+      mara: 'Mara’s corner table is my second bench. She checks my clasps like a master jeweller.',
+    },
+    lines: {
+      morning: 'Bench first, breakfast second. A clasp that survives morning tea survives anything.',
+      day: 'The boutique rails are a mood board you can wear. I take notes with my hands.',
+      evening: 'One walk down the Lane and the day’s design resolves itself. Usually.',
+      night: 'Tools down, necklace on its stand. Tomorrow I file something braver.',
+    },
+  },
+  {
+    id: 'otto',
+    name: 'Otto',
+    role: 'Night watch of the Lane',
+    primary: 0x23202a,
+    secondary: 0x8a939e,
+    avatarType: 'human',
+    outfit: [
+      piece('outer', 'outer', '#23202A', 'Night-watch coat'),
+      piece('top', 'top', '#3B3F4A', 'Grey watch sweater'),
+      piece('bottom', 'bottom', '#2E2E35', 'Dark trousers'),
+      piece('shoes', 'shoes', '#2A2320', 'Quiet-soled shoes'),
+    ],
+    schedule: [
+      seg(0, 6, 'laneNorth', 'on the night round, north Lane'),
+      seg(6, 9, 'laneSouth', 'finishing the round by the front doors'),
+      seg(9, 17, 'eastHome', 'asleep behind drawn curtains'),
+      seg(17, 21, 'cafe', 'evening coffee, off duty'),
+      seg(21, 24, 'laneMid', 'starting the night round'),
+    ],
+    weekend: [
+      seg(0, 6, 'laneNorth', 'on the night round, north Lane'),
+      seg(6, 10, 'laneSouth', 'finishing the round by the front doors'),
+      seg(10, 18, 'westHome', 'weekend sleep, blinds down'),
+      seg(18, 22, 'cafeTables', 'weekend coffee among the market crowd'),
+      seg(22, 24, 'laneMid', 'starting the night round'),
+    ],
+    bondNotes: {
+      jun: 'Jun runs his dawn loop as I finish mine. We nod like two clocks agreeing.',
+      omar: 'I check Omar’s stall locks last on the round. His kettle is always left warm for me.',
+    },
+    lines: {
+      morning: 'Round done. Locks checked, lamps counted, Lane dreaming. Now I sleep.',
+      day: 'Curtains drawn, watch asleep. The Lane looks after itself till dusk.',
+      evening: 'Off duty, one coffee, no lantern. Ordinary hours feel luxurious.',
+      night: 'Lantern lit. North Lane first — Omar’s locks, Theo’s planters, then home.',
+    },
+  },
+  {
+    id: 'rhea',
+    name: 'Rhea',
+    role: 'Studio 12 tutor & maker',
+    primary: 0x4a6b8a,
+    secondary: 0xf4dfb8,
+    avatarType: 'human',
+    outfit: [
+      piece('top', 'top', '#4A6B8A', 'Slate-blue tutor shirt'),
+      piece('bottom', 'bottom', '#F1E6D4', 'Cream trousers'),
+      piece('shoes', 'shoes', '#8B5E3C', 'Tan boots'),
+      piece('bag', 'bag', '#6E2B35', 'Pattern-book tote'),
+    ],
+    schedule: [
+      seg(0, 8, 'eastHome', 'at home, asleep'),
+      seg(8, 12, 'market', 'morning sketching at the market stalls'),
+      seg(12, 18, 'studio', 'teaching at Studio 12'),
+      seg(18, 21, 'laneSouth', 'evening walk, marking patterns in her head'),
+      seg(21, 24, 'eastHome', 'at home, asleep'),
+    ],
+    weekend: [
+      seg(0, 9, 'eastHome', 'at home, asleep'),
+      seg(9, 14, 'studio', 'Saturday open-studio class'),
+      seg(14, 19, 'market', 'market sketching club'),
+      seg(19, 24, 'eastHome', 'at home, asleep'),
+    ],
+    bondNotes: {
+      ines: 'Ines keeps Studio 12 like a lighthouse. I teach in her light gladly.',
+      theo: 'Theo’s planters are my colour theory final exam. I set it every spring.',
+      suki: 'Suki photographs my students’ best work. Her portraits make the bold ones braver.',
+    },
+    lines: {
+      morning: 'Sketch first, opinions second — Theo said it, I stole it, we both benefit.',
+      day: 'Studio 12, brushes out. Bring the look you almost wore; we start there.',
+      evening: 'Marking patterns on the walk home. The Lane is my notebook.',
+      night: 'Books shut. Tomorrow the brave looks come back for revision.',
     },
   },
 ]
@@ -206,17 +442,60 @@ export function npcById(id: string): LaneNpc | undefined {
   return LANE_NPCS.find(npc => npc.id === id)
 }
 
-/** The schedule segment covering a world hour (0..24). */
-export function segmentAt(npc: LaneNpc, hour: number): ScheduleSegment {
-  const h = normaliseHour(hour)
-  const found = npc.schedule.find(segment => h >= segment.from && h < segment.to)
-  // A complete schedule always matches; fall back to the first segment
-  // rather than crashing the render loop on malformed data.
-  return found ?? npc.schedule[0]
+/** Lane weekends (Priority 5): day index 5, 6, 12, 13, … of each 7-day cycle. */
+export function isWeekendDay(dayIndex: number): boolean {
+  if (!Number.isFinite(dayIndex)) return false
+  const day = Math.floor(dayIndex) % 7
+  return day >= 5
 }
 
-export function placeAt(npc: LaneNpc, hour: number): LanePlace {
-  return LANE_PLACES[segmentAt(npc, hour).place]
+/** The schedule segment covering a world hour (0..24), honouring the
+ * weekend table when a day index is supplied and the neighbour has one. */
+export function segmentAt(npc: LaneNpc, hour: number, dayIndex?: number): ScheduleSegment {
+  const h = normaliseHour(hour)
+  const table = dayIndex !== undefined && isWeekendDay(dayIndex) && npc.weekend ? npc.weekend : npc.schedule
+  const found = table.find(segment => h >= segment.from && h < segment.to)
+  // A complete schedule always matches; fall back to the first segment
+  // rather than crashing the render loop on malformed data.
+  return found ?? table[0]
+}
+
+export function placeAt(npc: LaneNpc, hour: number, dayIndex?: number): LanePlace {
+  return LANE_PLACES[segmentAt(npc, hour, dayIndex).place]
+}
+
+/**
+ * Door-aware pedestrian steering (Priority 5): where should a walker at
+ * `pos` head next on the way to `place`? Interior places (inside the
+ * boutique/café, |x| beyond the shopfront line) are entered via their
+ * street-side door; leaving an interior to a street place exits via that
+ * building's door. Pure geometry — the 3D layer just walks the returned
+ * point, so shopfront walls are never crossed.
+ */
+export interface LanePoint { x: number; z: number }
+
+const INTERIOR_DOORS: { door: LanePoint; contains: (p: LanePoint) => boolean }[] = [
+  { door: { x: -8.0, z: -2 }, contains: p => p.x < -8.5 && p.z > -6.8 && p.z < 2.8 },   // west boutique
+  { door: { x: 8.2, z: -12 }, contains: p => p.x > 8.5 && p.z > -16.2 && p.z < -7.8 },  // east café
+]
+
+export function waypointFor(place: LanePlace, pos: LanePoint): LanePoint {
+  if (place.door) {
+    const inside = place.x < 0 ? pos.x < -8.5 : pos.x > 8.5
+    const doorDistance = Math.hypot(pos.x - place.door.x, pos.z - place.door.z)
+    if (!inside && doorDistance > 0.7) return place.door
+    return place
+  }
+  // Heading for the street from inside a building: exit via its door first.
+  for (const { door, contains } of INTERIOR_DOORS) {
+    if (contains(pos) && Math.hypot(pos.x - door.x, pos.z - door.z) > 0.7) return door
+  }
+  return place
+}
+
+/** Relationship note `npc` has about `otherId`, if any (Priority 5). */
+export function bondLineAt(npc: LaneNpc, otherId: string): string | null {
+  return npc.bondNotes?.[otherId] ?? null
 }
 
 /** Neighbour line for the hour band: morning 6-12, day 12-18, evening 18-22, night else. */
@@ -235,9 +514,8 @@ export function nextChangeHour(npc: LaneNpc, hour: number): number {
   return segment.to >= 24 ? 0 : segment.to
 }
 
-/** True when the segments tile 0..24 with no gaps or overlaps. */
-export function scheduleIsComplete(npc: LaneNpc): boolean {
-  const sorted = [...npc.schedule].sort((a, b) => a.from - b.from)
+function tableTiles24(table: ScheduleSegment[]): boolean {
+  const sorted = [...table].sort((a, b) => a.from - b.from)
   if (sorted.length === 0) return false
   let cursor = 0
   for (const segment of sorted) {
@@ -246,4 +524,9 @@ export function scheduleIsComplete(npc: LaneNpc): boolean {
     cursor = segment.to
   }
   return cursor === 24
+}
+
+/** True when the weekday (and weekend, if any) segments tile 0..24 cleanly. */
+export function scheduleIsComplete(npc: LaneNpc): boolean {
+  return tableTiles24(npc.schedule) && (!npc.weekend || tableTiles24(npc.weekend))
 }

@@ -192,7 +192,8 @@ function GameShell() {
     setEmoteOpen(false)
     playChime('interact', !soundOn, 0.5)
   }
-  const [player, setPlayer] = useState({ x: 0, z: 9, yaw: 0 })
+  const [player, setPlayer] = useState<{ x: number; z: number; yaw: number; pitch: number }>({ x: 0, z: 9, yaw: 0, pitch: 0 })
+  const [seated, setSeated] = useState<{ x: number; z: number; label: string } | null>(null)
   const [navigationTarget, setNavigationTarget] = useState<{ x: number; z: number; label: string } | null>(null)
   const [wardrobeVersion, setWardrobeVersion] = useState(0)
   const [briefing, setBriefing] = useState(false)
@@ -266,6 +267,8 @@ function GameShell() {
     vehicle,
     laneSeconds: laneTime?.elapsed ?? null,
     cameraMode,
+    pitch: player.pitch,
+    seat: seated ? { x: seated.x, z: seated.z } : null,
   })
   resumeSnapshotRef.current = {
     x: player.x, z: player.z, yaw: player.yaw,
@@ -273,6 +276,8 @@ function GameShell() {
     vehicle,
     laneSeconds: laneTime?.elapsed ?? null,
     cameraMode,
+    pitch: player.pitch,
+    seat: seated ? { x: seated.x, z: seated.z } : null,
   }
   useEffect(() => {
     if (screen !== 'play') return
@@ -681,7 +686,7 @@ function GameShell() {
             paused={paused}
             onNear={setNear}
             onInteract={interact}
-            onPosition={(x, z, yaw) => { playerPosRef.current = { x, z, yaw }; setPlayer({ x, z, yaw }) }}
+            onPosition={(x, z, yaw, pitch = 0) => { playerPosRef.current = { x, z, yaw }; setPlayer({ x, z, yaw, pitch }) }}
             onClock={setLaneTime}
             onNpcNear={setNpcNear}
             onTalkNpc={talkToNpc}

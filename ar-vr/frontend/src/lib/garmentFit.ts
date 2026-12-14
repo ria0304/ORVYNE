@@ -10,7 +10,9 @@ import { ellipseCollision, relaxCloth } from './clothSimulation'
  * the same radius, so they z-fought. Here each garment gets a layer index; every layer sits a fixed thickness outside
  * the one beneath it, and materials are polygon-offset so layers never flicker.
  *
- * Honest scope: parametric shapes sized to the avatar, not a cloth simulation.
+ * Honest scope: parametric shapes sized to the avatar (with fit-report ease)
+ * plus a low-resolution position-based cloth relaxation for torso/skirt/dress
+ * drape driven by fabric presets — not a production cloth engine.
  */
 export type AttachPoint = 'body' | 'arm-left' | 'arm-right' | 'leg-left' | 'leg-right'
 
@@ -55,12 +57,54 @@ export interface GarmentShape {
   layerOffset: number
 }
 
-export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind)): GarmentShape {
+/**
+ * Fabric behaviour presets (Priority 3) — mirrored server-side in
+ * `fitting_service.FABRIC_PRESETS`. The fit report's cloth block and the
+ * classified garment fabric both resolve through here, so what the report
+ * promises is what the live solver does.
+ */
+export interface FabricPreset {
+  fabric: string
+  label: string
+  bendingStiffness: number
+  anisotropy: number
+  damping: number
+}
+
+const FABRIC_PRESETS: Record<string, Omit<FabricPreset, 'fabric'>> = {
+  silk: { label: 'fluid, liquid drape', bendingStiffness: 0.08, anisotropy: 0.35, damping: 0.1 },
+  satin: { label: 'fluid with body', bendingStiffness: 0.14, anisotropy: 0.3, damping: 0.1 },
+  chiffon: { label: 'sheer, floats', bendingStiffness: 0.05, anisotropy: 0.2, damping: 0.16 },
+  linen: { label: 'dry, crisp folds', bendingStiffness: 0.35, anisotropy: 0.25, damping: 0.08 },
+  knit: { label: 'stretchy, follows the body', bendingStiffness: 0.12, anisotropy: 0.1, damping: 0.18 },
+  velvet: { label: 'heavy, slow fall', bendingStiffness: 0.3, anisotropy: 0.15, damping: 0.14 },
+  denim: { label: 'stiff, holds its shape', bendingStiffness: 0.5, anisotropy: 0.15, damping: 0.05 },
+  leather: { label: 'rigid, barely drapes', bendingStiffness: 0.7, anisotropy: 0.1, damping: 0.04 },
+  wool: { label: 'structured, warm fall', bendingStiffness: 0.32, anisotropy: 0.2, damping: 0.12 },
+  cotton: { label: 'soft, casual drape', bendingStiffness: 0.2, anisotropy: 0.2, damping: 0.12 },
+}
+
+export function fabricPresetFor(fabric: string | undefined | null): FabricPreset {
+  const key = String(fabric ?? '').toLowerCase()
+  for (const name of Object.keys(FABRIC_PRESETS)) {
+    if (key.includes(name)) return { fabric: name, ...FABRIC_PRESETS[name] }
+  }
+  return { fabric: 'cotton', ...FABRIC_PRESETS.cotton }
+}
+
+/** Wearing ease (metres of cloth radius) from a fit report, clamped to a sane band. */
+export function easeMetresFromCm(easeCm: number | undefined | null): number {
+  if (typeof easeCm !== 'number' || !Number.isFinite(easeCm)) return 0
+  return Math.max(-0.02, Math.min(0.06, (easeCm / 100) * 0.16))
+}
+
+export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind), easeMetres = 0): GarmentShape {
   const layerOffset = layer * LAYER_THICKNESS
+  const ease = Math.max(-0.02, Math.min(0.06, easeMetres || 0))
   return {
-    torsoRadius: 0.21 + layerOffset,
+    torsoRadius: 0.21 + layerOffset + ease,
     torsoLength: 0.4,
-    sleeveRadius: 0.07 + layerOffset,
+    sleeveRadius: 0.07 + layerOffset + ease * 0.5,
     layerOffset,
   }
 }
@@ -73,21 +117,60 @@ export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind)): Garmen
  * passing through one another. This is a real position-based relaxation, not a
  * production cloth engine with fabric anisotropy.
  */
-export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: number): void {
+export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: number, fabric?: string): void {
   const position = geometry.getAttribute('position')
   const index = geometry.getIndex()
   if (!position || !index) return
+  const preset = fabricPresetFor(fabric)
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > 0.18,
     collide: ellipseCollision(torsoRadius, torsoRadius * 0.62),
     quality: 'balanced',
     steps: 18,
     iterations: 3,
-    bendingStiffness: 0.18,
-    anisotropy: 0.25,
+    damping: preset.damping,
+    bendingStiffness: preset.bendingStiffness,
+    anisotropy: preset.anisotropy,
     selfCollision: true,
     selfCollisionDistance: 0.012,
     selfCollisionStiffness: 0.6,
+  })
+  ;(position.array as Float32Array).set(draped)
+  position.needsUpdate = true
+  geometry.computeVertexNormals()
+  geometry.computeBoundingSphere()
+}
+
+/**
+ * Drape a skirt/dress hem cone: the waist ring is pinned, gravity pulls the
+ * hem down and out, and a height-varying ellipse keeps the flare outside
+ * the hips/legs. This extends the torso cloth solver below the waist —
+ * still a low-resolution relaxation, honestly not a production cloth sim.
+ */
+export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: number, hemRadius: number, fabric?: string): void {
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  if (!position || !index) return
+  const preset = fabricPresetFor(fabric)
+  const halfHeight = 0.19
+  const collide = (point: { x: number; y: number; z: number }) => {
+    const t = Math.max(0, Math.min(1, (halfHeight - point.y) / (halfHeight * 2)))
+    const rx = topRadius + (hemRadius - topRadius) * t + 0.012
+    const rz = rx * 0.78
+    return ellipseCollision(rx, rz, 0)(point)
+  }
+  const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
+    isPinned: (_index, point) => point.y > halfHeight - 0.03,
+    collide,
+    quality: 'balanced',
+    steps: 20,
+    iterations: 3,
+    damping: preset.damping,
+    bendingStiffness: preset.bendingStiffness,
+    anisotropy: preset.anisotropy,
+    selfCollision: true,
+    selfCollisionDistance: 0.014,
+    selfCollisionStiffness: 0.55,
   })
   ;(position.array as Float32Array).set(draped)
   position.needsUpdate = true
@@ -120,8 +203,15 @@ export function layerMaterial(material: THREE.MeshStandardMaterial, layer: numbe
  * sleeves swing with the arms, shoes with the legs, rings and bracelets with the hand. Positions are relative to that
  * joint and equal the old body-space positions when the avatar is at rest.
  */
-export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStandardMaterial, layer = layerIndexFor(kind), slot?: string): THREE.Mesh[] {
-  const shape = shapeFor(kind, layer)
+export interface GarmentFitOptions {
+  /** Classified fabric name — resolves the cloth preset. */
+  fabric?: string
+  /** Wearing ease in metres from the fit report (garment radius offset). */
+  easeMetres?: number
+}
+
+export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStandardMaterial, layer = layerIndexFor(kind), slot?: string, fit?: GarmentFitOptions): THREE.Mesh[] {
+  const shape = shapeFor(kind, layer, fit?.easeMetres)
   const order = 10 + layer
   const mat = () => layerMaterial(material.clone(), layer)
   const name = `garment-${kind}`
@@ -129,11 +219,15 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     return [-1, 1].map(side => place(new THREE.BoxGeometry(0.16, 0.1, 0.26), mat(), 0, 0.06 - 0.7, 0.05, name, order, side < 0 ? 'leg-left' : 'leg-right'))
   }
   if (kind === 'bottom' || kind === 'skirt') {
-    const pad = shape.layerOffset
-    return [place(
-      kind === 'skirt' ? new THREE.CylinderGeometry(0.19 + pad, 0.32 + pad, 0.38, 14) : new THREE.BoxGeometry(0.38 + pad * 2, 0.4, 0.24 + pad * 2),
-      mat(), 0, 0.55, 0, name, order,
-    )]
+    const pad = shape.layerOffset + (fit?.easeMetres ?? 0)
+    if (kind === 'skirt') {
+      const skirtGeometry = new THREE.CylinderGeometry(0.19 + pad, 0.32 + pad, 0.38, 14)
+      drapeSkirtGeometry(skirtGeometry, 0.19 + pad, 0.32 + pad, fit?.fabric)
+      const skirt = place(skirtGeometry, mat(), 0, 0.55, 0, name, order)
+      skirt.userData.clothSkirt = true
+      return [skirt]
+    }
+    return [place(new THREE.BoxGeometry(0.38 + pad * 2, 0.4, 0.24 + pad * 2), mat(), 0, 0.55, 0, name, order)]
   }
   if (kind === 'bag') return [place(new THREE.BoxGeometry(0.22, 0.22, 0.12), mat(), 0.32, 0.92, 0, name, order)]
   if (kind === 'accessory') {
@@ -149,10 +243,18 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, 1.42, 0.12, name, order)]
   }
   const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 6, 16)
-  drapeTorsoGeometry(torsoGeometry, shape.torsoRadius)
+  drapeTorsoGeometry(torsoGeometry, shape.torsoRadius, fit?.fabric)
   const torso = place(torsoGeometry, mat(), 0, 0.96, 0, name, order)
   torso.userData.clothTorso = true
   const meshes = [torso]
+  if (kind === 'dress') {
+    // A dress continues below the waist as a draped hem cone.
+    const hemGeometry = new THREE.CylinderGeometry(shape.torsoRadius * 0.92, 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0), 0.42, 14)
+    drapeSkirtGeometry(hemGeometry, shape.torsoRadius * 0.92, 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0), fit?.fabric)
+    const hem = place(hemGeometry, mat(), 0, 0.52, 0, name, order)
+    hem.userData.clothSkirt = true
+    meshes.push(hem)
+  }
   if (kind === 'outer' || kind === 'dress') {
     for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 4, 8), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }

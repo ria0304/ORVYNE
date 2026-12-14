@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  buyClothing, loadMallCatalog, loadOwnedMall, loadWardrobe, scanAddGarment,
-  type MallProduct, type WardrobeItem,
+  buyClothing, deleteWardrobeItem, loadFitReport, loadMallCatalog, loadOwnedMall, loadWardrobe,
+  recordWardrobeWear, scanAddGarment, updateWardrobeItem,
+  type FitReport, type MallProduct, type WardrobeItem,
 } from '../net/fashionApi'
 import { hueOf } from './smartMirrorMath'
 import { getColourSeason } from '../net/styleApi'
@@ -63,13 +64,16 @@ function wornFor(look: Look | null, slot: Slot): LookItem | undefined {
   return look?.items.find(item => item.slot === slot)
 }
 
+const isWyaItem = (item: WardrobeItem) => !item.item_id.startsWith('mall:') && !item.item_id.startsWith('thrift:')
+
 export function WardrobePanel({
-  look, reloadKey, onWear, onWearLook, onOpenMirror, onOpenShop,
+  look, reloadKey, onWear, onWearLook, onTryPiece, onOpenMirror, onOpenShop,
 }: {
   look: Look | null
   reloadKey: number
   onWear: (look: Look, slot: Slot) => void
   onWearLook: (look: Look) => void
+  onTryPiece?: (piece: LookItem) => void
   onOpenMirror: () => void
   onOpenShop: () => void
 }) {
@@ -85,6 +89,11 @@ export function WardrobePanel({
   const [paletteLabel, setPaletteLabel] = useState<string | null>(null)
   const [paletteSwatches, setPaletteSwatches] = useState<string[]>([])
   const [paletteOnly, setPaletteOnly] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDraft, setEditDraft] = useState({ name: '', category: '', color: '', fabric: '' })
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [manageBusyId, setManageBusyId] = useState<string | null>(null)
+  const [manageNonce, setManageNonce] = useState(0)
 
   // Colour Season tint: Luna marks wardrobe pieces inside your palette.
   useEffect(() => {
@@ -109,7 +118,7 @@ export function WardrobePanel({
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Wardrobe unavailable.') })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [reloadKey, scanNonce])
+  }, [reloadKey, scanNonce, manageNonce])
 
   const grouped = useMemo(() => {
     const rows = items

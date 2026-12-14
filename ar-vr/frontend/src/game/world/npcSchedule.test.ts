@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  LANE_NPCS, LANE_PLACES, lineAt, nextChangeHour, npcById, placeAt, scheduleIsComplete, segmentAt,
+  bondLineAt, isWeekendDay, LANE_NPCS, LANE_PLACES, lineAt, nextChangeHour, npcById, placeAt,
+  scheduleIsComplete, segmentAt, waypointFor,
 } from './npcSchedule'
 
 describe('npcSchedule', () => {
   it('every neighbour has a complete 0..24 schedule pointing at real places', () => {
-    expect(LANE_NPCS.length).toBe(5)
+    expect(LANE_NPCS.length).toBeGreaterThanOrEqual(10)
     const ids = new Set<string>()
     for (const npc of LANE_NPCS) {
       expect(ids.has(npc.id)).toBe(false)
@@ -75,6 +76,57 @@ describe('npcSchedule', () => {
     expect(placeAt(ines, 24 + 10)).toBe(placeAt(ines, 10))
     expect(placeAt(ines, -2)).toBe(placeAt(ines, 22))
     expect(placeAt(ines, Number.NaN)).toBe(placeAt(ines, 0))
+  })
+
+  it('Priority 5: shopkeepers, shoppers and the night watch keep their rounds', () => {
+    const petra = npcById('petra')!
+    expect(placeAt(petra, 10)).toBe(LANE_PLACES.boutique)
+    const omar = npcById('omar')!
+    expect(placeAt(omar, 9)).toBe(LANE_PLACES.market)
+    const otto = npcById('otto')!
+    expect(placeAt(otto, 2)).toBe(LANE_PLACES.laneNorth)
+    expect(placeAt(otto, 12)).toBe(LANE_PLACES.eastHome)
+    const bea = npcById('bea')!
+    expect(placeAt(bea, 13)).toBe(LANE_PLACES.boutique)
+    const rhea = npcById('rhea')!
+    expect(placeAt(rhea, 13)).toBe(LANE_PLACES.studio)
+  })
+
+  it('Priority 5: weekend routines replace weekday ones on days 5-6 of the cycle', () => {
+    expect(isWeekendDay(5)).toBe(true)
+    expect(isWeekendDay(6)).toBe(true)
+    expect(isWeekendDay(7)).toBe(false)
+    expect(isWeekendDay(2)).toBe(false)
+    const omar = npcById('omar')!
+    // Weekday 15:00 is mid-Lane deliveries; Saturday (day 5) 15:00 is market day.
+    expect(placeAt(omar, 15)).toBe(LANE_PLACES.laneMid)
+    expect(placeAt(omar, 15, 5)).toBe(LANE_PLACES.market)
+    expect(placeAt(omar, 15, 12)).toBe(LANE_PLACES.market)
+    // Neighbours without a weekend table keep their weekday routine.
+    const ines = npcById('ines')!
+    expect(placeAt(ines, 10, 5)).toBe(placeAt(ines, 10))
+  })
+
+  it('Priority 5: pedestrians route through doors, never shopfront walls', () => {
+    // From the street to the boutique: head for the door first.
+    expect(waypointFor(LANE_PLACES.boutique, { x: 4.6, z: -6 })).toEqual(LANE_PLACES.boutique.door)
+    // Already inside: go straight to the place.
+    expect(waypointFor(LANE_PLACES.boutique, { x: -9.5, z: -1 })).toBe(LANE_PLACES.boutique)
+    // Café from mid-Lane: via the café door.
+    expect(waypointFor(LANE_PLACES.cafeTables, { x: -4.6, z: -6 })).toEqual(LANE_PLACES.cafeTables.door)
+    // Leaving the boutique for the street: exit via the door.
+    expect(waypointFor(LANE_PLACES.laneMid, { x: -10, z: -2 })).toEqual(LANE_PLACES.boutique.door)
+    // Street to street: direct.
+    expect(waypointFor(LANE_PLACES.laneMid, { x: -4, z: -10 })).toBe(LANE_PLACES.laneMid)
+  })
+
+  it('Priority 5: relationship notes exist for the Lane web and resolve by id', () => {
+    const ines = npcById('ines')!
+    expect(bondLineAt(ines, 'mara')).toContain('Mara')
+    expect(bondLineAt(ines, 'petra')).toContain('Petra')
+    expect(bondLineAt(ines, 'nobody')).toBeNull()
+    const petra = npcById('petra')!
+    expect(bondLineAt(petra, 'bea')).toContain('Bea')
   })
 
   it('always has a neighbour line, banded by hour', () => {

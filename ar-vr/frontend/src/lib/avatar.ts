@@ -39,6 +39,9 @@ export interface AvatarOutfitPiece {
   image_url?: string
   /** Optional URL to a 3D garment asset (GLB/GLTF). */
   asset_url?: string
+  /** Priority 3 fitting: classified fabric + fit-report ease (metres). */
+  fabric?: string
+  easeMetres?: number
 }
 
 export interface AvatarMotion {
@@ -510,11 +513,11 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           const texMaterial = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
           texMaterial.map = texture
           texMaterial.needsUpdate = true
-          for (const part of buildGarmentMeshes(kind, texMaterial, layer, piece.slot)) addOutfitPart(part)
+          for (const part of buildGarmentMeshes(kind, texMaterial, layer, piece.slot, { fabric: piece.fabric, easeMetres: piece.easeMetres })) addOutfitPart(part)
         })
       } else {
         // No image or asset: layer-aware kind-based geometry with solid colour.
-        for (const part of buildGarmentMeshes(kind, material, layer, piece.slot)) addOutfitPart(part)
+        for (const part of buildGarmentMeshes(kind, material, layer, piece.slot, { fabric: piece.fabric, easeMetres: piece.easeMetres })) addOutfitPart(part)
       }
     }
   }

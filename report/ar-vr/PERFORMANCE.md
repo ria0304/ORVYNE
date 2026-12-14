@@ -11,9 +11,9 @@ on machine load (concurrent agents/services sharing the CPU).
 |---|---|---|
 | fps (idle load, spawn view) | ≥ 50 desktop | **60 fps** (HUD + rAF 5s counts 58–60 idle) |
 | fps (under heavy parallel load) | ≥ 25 playable | 8–31 observed in multi-worker sweeps; governor auto-steps effects down |
-| Draw calls / frame (all passes incl. shadow+composer) | ≤ 700 | **630** (after tiny-caster shadow cull; was 828 before) |
-| Triangles / frame | ≤ 80k | **42,440** |
-| Geometries alive | ≤ 700 | 660 |
+| Draw calls / frame (all passes incl. shadow+composer) | ≤ 700 | **557** (2026-12-14 12:04, after window instancing; was 630 after the shadow cull, 828 before) |
+| Triangles / frame | ≤ 80k | **43,384** (window instancing trades a few hundred shadow-pass tris for 80 fewer calls) |
+| Geometries alive | ≤ 700 | 594 |
 | Textures alive | ≤ 40 | 22 |
 
 ## How the numbers were taken
@@ -38,6 +38,10 @@ on machine load (concurrent agents/services sharing the CPU).
   scaled per mesh, one shared lit-window material, instanced skyline
   windows via a single InstancedMesh).
 - Tiny-prop shadow casting culled at build time (measured above).
+- Lane window frames and panes are emitted as six InstancedMeshes
+  (trim, lit/dark grid panes, trim, lit/dark bay panes) instead of two
+  meshes per window: draw calls 630 → 557 and geometries 660 → 594 at
+  the spawn view (pack11 debug overlay).
 - Points-based particles (footstep dust, seasonal fall) pooled in fixed
   buffers — zero per-frame allocation in those loops.
 - Canvas-generated textures only (no downloads); no KTX2/glTF shipped in
@@ -45,8 +49,9 @@ on machine load (concurrent agents/services sharing the CPU).
 
 ## Known costs / next optimizations (Pack 11 debt)
 
-- Neighbourhood buildings are individual meshes (biggest call contributor);
-  instancing window grids (as done for the skyline) is the next win.
+- Neighbourhood buildings are still individual meshes (now the biggest
+  call contributor); instancing repeated facade props (plinths, cornices,
+  chimneys) is the next win.
 - Shadow map renders casters every frame; static-scene shadow caching is
   not implemented (sun moves, so it would need invalidation logic).
 - `WorldCanvas.tsx` (~1,100 lines) bundles input/camera/dust/seasonal

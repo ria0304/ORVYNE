@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
-import { LANE_NPCS, placeAt, segmentAt, type LaneNpc } from './npcSchedule'
+import { bondLineAt, LANE_NPCS, placeAt, segmentAt, waypointFor, type LaneNpc } from './npcSchedule'
 import { lookAngles } from './characterLife'
 import { lodFor, wantsDetail } from './lod'
 import type { EffectiveTier } from './quality'
@@ -72,12 +72,15 @@ export class LaneNpcLayer {
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium'): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     for (const walker of this.walkers) {
-      const place = placeAt(walker.npc, hour)
-      const dx = place.x - walker.position.x
-      const dz = place.z - walker.position.z
+      // Priority 5: weekend routines + door-aware steering so neighbours
+      // enter the boutique/café through their doorways, never the walls.
+      const place = placeAt(walker.npc, hour, dayIndex)
+      const target = waypointFor(place, walker.position)
+      const dx = target.x - walker.position.x
+      const dz = target.z - walker.position.z
       const distance = Math.hypot(dx, dz)
       if (distance > 0.25 && step > 0) {
         const move = Math.min(distance, WALK_SPEED * step)
@@ -135,11 +138,29 @@ export class LaneNpcLayer {
   }
 
   /** What a neighbour is doing right now, for HUD lines/debug. */
-  activityOf(npcId: string, hour: number): string {
+  activityOf(npcId: string, hour: number, dayIndex?: number): string {
     const walker = this.walkers.find(item => item.npc.id === npcId)
     if (!walker) return ''
-    if (walker.moving) return `on the way to ${segmentAt(walker.npc, hour).activity.split(' at ')[0]}`
-    return segmentAt(walker.npc, hour).activity
+    if (walker.moving) return `on the way to ${segmentAt(walker.npc, hour, dayIndex).activity.split(' at ')[0]}`
+    return segmentAt(walker.npc, hour, dayIndex).activity
+  }
+
+  /**
+   * Relationship line (Priority 5): if `speakerId` is near the player and
+   * another neighbour they have a bond note about is also nearby, return
+   * that note so conversations visibly carry Lane relationships/memories.
+   */
+  heardBond(speakerId: string, x: number, z: number, radius = 4.5): string | null {
+    const speaker = this.walkers.find(item => item.npc.id === speakerId)
+    if (!speaker) return null
+    for (const other of this.walkers) {
+      if (other.npc.id === speakerId) continue
+      const distance = Math.hypot(other.position.x - x, other.position.z - z)
+      if (distance > radius) continue
+      const note = bondLineAt(speaker.npc, other.npc.id)
+      if (note) return note
+    }
+    return null
   }
 
   positions(): { id: string; x: number; z: number }[] {

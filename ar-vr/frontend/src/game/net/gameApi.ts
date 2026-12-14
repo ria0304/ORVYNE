@@ -38,12 +38,20 @@ export async function saveOutfit(look: Look): Promise<OutfitResponse> {
     body: JSON.stringify({
       items: look.items.map(item => ({
         slot: item.slot,
-        source: 'custom',
+        // Provenance for the shared avatar: catalogue jewellery must arrive
+        // as its catalogue id so the gateway can enforce ownership.
+        source: item.source ?? (item.item_id.startsWith('velaris-') ? 'velaris' : 'custom'),
         item_id: item.item_id,
         name: item.name,
         category: item.category,
         color: item.color,
-        metadata: { starter_look: look.id },
+        metadata: {
+          starter_look: look.id,
+          ...(item.fabric ? { fabric: item.fabric } : {}),
+          ...(item.size ? { size: item.size } : {}),
+          ...(typeof item.ease === 'number' ? { ease_metres: item.ease } : {}),
+          ...(item.metadata ?? {}),
+        },
       })),
     }),
   })

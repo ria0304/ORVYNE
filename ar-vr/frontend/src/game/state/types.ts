@@ -92,6 +92,13 @@ export interface LookItem {
   item_id: string
   name: string
   color: string
+  /** Priority 3 fitting: fabric drives the cloth preset; size/ease drive garment radius. */
+  fabric?: string
+  size?: string
+  ease?: number
+  /** Provenance for the shared-avatar outfit record (wya | tryon | velaris | crafted | custom). */
+  source?: 'wya' | 'tryon' | 'velaris' | 'crafted' | 'custom'
+  metadata?: Record<string, unknown>
 }
 
 export interface Look {

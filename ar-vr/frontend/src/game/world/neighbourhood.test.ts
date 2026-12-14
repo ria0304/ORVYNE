@@ -15,10 +15,18 @@ describe('buildNeighbourhood', () => {
     const fronts = colliders.filter(c =>
       Math.abs(Math.abs(c.ax) - (FRONT_X - 0.15)) < 0.01 &&
       Math.abs(Math.abs(c.bx) - (FRONT_X - 0.15)) < 0.01)
-    expect(fronts.length).toBeGreaterThanOrEqual(8)  // 8 solid lots + boutique front segments
+    // District layout: solid lots remain at W8/E8/E-2 (3 fronts) plus the
+    // boutique (2 segments) and café (2 segments) shells = 7. The z=-22
+    // lots are now the connector streets and the west z=-12 lot is the
+    // Museum facade site (built by district.ts), so no Lane fronts remain
+    // across those spans.
+    expect(fronts.length).toBeGreaterThanOrEqual(7)
     expect(colliders.length).toBeGreaterThanOrEqual(8)
     for (const collider of fronts) {
       expect(collider.bz).toBeGreaterThan(collider.az)
+      // No front crosses the z=-22 connector spans (z -26.5..-17.5).
+      const overlapsConnector = collider.az < -17.5 && collider.bz > -26.5
+      expect(overlapsConnector).toBe(false)
     }
     // Real geometry was added and windows start dim (daytime).
     expect(scene.children.length).toBeGreaterThan(40)

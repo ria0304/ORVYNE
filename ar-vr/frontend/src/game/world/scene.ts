@@ -4,6 +4,8 @@ import type { WallCollider } from '../../lib/collision'
 import { expressionForHour } from '../../lib/environment'
 import { buildNeighbourhood } from './neighbourhood'
 import { buildFestivalBunting, buildGardenSecret, buildSkyline, buildStreetBase, buildStreetProps, buildWardrobeRail } from './props'
+import { buildDistrict } from './district'
+import { DESTINATION_SITES, type DestinationSite } from './destinations'
 
 export interface SeatSpot {
   id: string
@@ -52,6 +54,10 @@ export interface WorldLayout {
   floorMaterial: THREE.MeshStandardMaterial
   /** House lights adjustable by lighting presets (Pack 6). */
   houseLights: { hemi: THREE.HemisphereLight; mirror: THREE.PointLight }
+  /** The 24 destination street sites (Priority 1 persistent world). */
+  destinationSites: readonly DestinationSite[]
+  /** Facade group per destination id, for distance LOD visibility. */
+  districtSiteGroups: Map<string, THREE.Group>
 }
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
@@ -446,6 +452,10 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
   const { litWindowMaterial, leafMaterials, seats: laneSeats, boutique: boutiquePoints, cafe: cafePoint } = buildNeighbourhood(scene, colliders)
   seats.push(...laneSeats)
 
+  // Priority 1 district: avenues + the 24 destination facades/lobbies.
+  const district = buildDistrict(scene, colliders, { roadMaterial, litWindowMaterial })
+  seats.push(...district.seats)
+
   // Pack 2 depth layers: foreground props on the pavement, skyline behind.
   const { puddleMaterial, displayMaterials } = buildStreetProps(scene, colliders)
   const wardrobe = buildWardrobeRail(scene)
@@ -472,6 +482,8 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     zoneMaterials,
     floorMaterial,
     houseLights: { hemi, mirror: mirrorLight },
+    destinationSites: DESTINATION_SITES,
+    districtSiteGroups: district.siteGroups,
   }
 }
 

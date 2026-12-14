@@ -208,6 +208,8 @@ export function avatarOutfitPieces(items: AvatarOutfitItem[]): AvatarOutfitPiece
         name: item.name,
         image_url: item.preview_url,
         asset_url: item.asset_url,
+        fabric: typeof item.metadata.fabric === 'string' ? item.metadata.fabric : undefined,
+        easeMetres: typeof item.metadata.ease_metres === 'number' ? item.metadata.ease_metres : undefined,
       }
     })
 }

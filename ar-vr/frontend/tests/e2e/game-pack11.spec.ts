@@ -80,7 +80,8 @@ test('pack11 settings persist + resume position + debug overlay stats', async ({
   await page.waitForTimeout(9500)
   const saved = await page.evaluate(() => globalThis.localStorage.getItem('ory-save-v1'))
   console.log(`PACK11INFO resumeSave=${saved}`)
-  expect(saved).toContain('"version":1')
+  expect(saved).toContain('"version":2')
+  expect(saved).toContain('"z":-20')
 
   // Debug overlay with live renderer stats (numbers feed PERFORMANCE.md).
   await page.keyboard.press('F9')

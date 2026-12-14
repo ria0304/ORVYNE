@@ -813,7 +813,7 @@ function GameShell() {
         onNavigate={navigateGuidance}
       />
 
-      {screen === 'play' && morningDay !== null && !drawerActive && !(briefing && introStep === 0) && (
+      {screen === 'play' && morningDay !== null && !drawerActive && introStep === 0 && !briefing && (
         <div className="ory-morning-card" role="status">
           <div className="ory-morning-copy">
             <p>

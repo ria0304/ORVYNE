@@ -51,8 +51,12 @@ photo filters/stickers, illustrated Book of Fate from lived signals,
 procedural daily errands, travel packing, garden secret + NPC birthdays,
 three forgiving mini-games) landed the same night.
 Pack 11 (full settings incl. resolution/FOV/sensitivity/remap/subtitles/text
-scale, versioned local resume save, F9 debug overlay with measured budgets
-in report/ar-vr/PERFORMANCE.md, AmbientFx extraction) landed the same night.
+scale, versioned local resume save with vehicle/driving state, F9 debug overlay
+with measured budgets in report/ar-vr/PERFORMANCE.md, AmbientFx extraction)
+landed the same night. World continuity: the parked/mid-drive Lane car and
+driving state survive reloads, “Guide me” drops a pulsing in-world beacon at
+the destination, and distance-based LOD (`world/lod.ts`) culls far NPC rigs on
+weaker devices.
 Press F9 in-game for the live renderer stats.
 Bonus backlog landed the same night: Lane Phone with trend widget/camera,
 fast-travel to unlocked places, intro + season title cards, weather events
@@ -400,7 +404,7 @@ Latest verified local run (2026-12-13):
 | Check | Result |
 |---|---|
 | Gateway pytest | **651 passed, 9 skipped** |
-| Frontend Vitest | **793 passed in 105 files** |
+| Frontend Vitest | **799 passed in 106 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |

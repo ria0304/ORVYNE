@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarEmote, type AvatarPresence } from '../../lib/avatar'
 import type { PresenceEmote, PresencePlayer } from '../../lib/presence'
+import { lodFor } from './lod'
+import type { EffectiveTier } from './quality'
 
 /**
  * Remote visitor avatars for the game shell (Priority 4, extracted from
@@ -138,6 +140,8 @@ export class RemotePlayerLayer {
     dt: number,
     elapsed: number,
     emotes: Record<string, { emote: string; nonce: number }> = {},
+    viewer?: { x: number; z: number },
+    tier: EffectiveTier = 'medium',
   ): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     for (const [userId, rig] of this.rigs) {
@@ -158,6 +162,14 @@ export class RemotePlayerLayer {
       while (diff < -Math.PI) diff += Math.PI * 2
       rig.yaw += diff * Math.min(1, step * 10)
       rig.presence.mesh.rotation.y = rig.yaw + Math.PI
+      // LOD: far visitors keep interpolating but stop paying the rig
+      // animation cost (and hide entirely past the budget).
+      const distance = viewer
+        ? Math.hypot(viewer.x - rig.position.x, viewer.z - rig.position.z)
+        : 0
+      const level = lodFor(distance, tier)
+      rig.presence.mesh.visible = level !== 'culled'
+      if (level === 'culled') continue
       rig.presence.animate(step, {
         moving: moved > 0.002,
         speed: 4,

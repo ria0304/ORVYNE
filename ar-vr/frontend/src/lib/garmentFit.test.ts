@@ -121,6 +121,32 @@ describe('Priority 3 fitting: fabric presets and ease', () => {
     expect(dressMeshes.length).toBeGreaterThanOrEqual(2)
     dressAvatar.dispose()
   })
+
+  it('tags torso and skirt meshes with live-cloth descriptors and fabric presets', () => {
+    const avatar = createAvatar(props, [
+      { kind: 'top', color: 'white', fabric: 'denim' },
+      { kind: 'skirt', color: 'green', fabric: 'silk' },
+    ])
+    const torso = garmentMeshes(avatar.mesh, 'top')[0]
+    const skirt = garmentMeshes(avatar.mesh, 'skirt')[0]
+    const torsoCloth = torso.userData.cloth as { kind: string; bendingStiffness: number }
+    const skirtCloth = skirt.userData.cloth as { kind: string; topRadius: number; bendingStiffness: number }
+    expect(torsoCloth.kind).toBe('torso')
+    expect(torsoCloth.bendingStiffness).toBe(0.5) // denim holds its shape
+    expect(skirtCloth.kind).toBe('skirt')
+    expect(skirtCloth.topRadius).toBeGreaterThan(0.18)
+    expect(skirtCloth.bendingStiffness).toBe(0.08) // silk flows
+    avatar.dispose()
+  })
+
+  it('builds higher-resolution cloth geometry than the old 14-segment cone', () => {
+    const avatar = createAvatar(props, [{ kind: 'skirt', color: 'green' }])
+    const skirt = garmentMeshes(avatar.mesh, 'skirt')[0]
+    const indexCount = skirt.geometry.getIndex()?.count ?? 0
+    // 24 radial x 6 height segments -> well over a thousand indices.
+    expect(indexCount).toBeGreaterThan(900)
+    avatar.dispose()
+  })
 })
 
 describe('Priority 2 garment attachment', () => {

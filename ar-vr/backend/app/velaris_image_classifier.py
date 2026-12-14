@@ -203,10 +203,18 @@ def classify_type_from_image(image_data: Any) -> dict[str, Any] | None:
     if hole > 0.08 and aspect < 0.7:
         scores["bracelet"] += 1.0
     if top_heavy and feats["extent"] < 0.55:
-        scores["necklace"] += 1.6
+        scores["necklace"] += 1.2
+    # A sagging chain: wide, sparse (low extent), no enclosed hole.
+    if aspect > 1.6 and feats["extent"] < 0.42 and hole < 0.10:
+        scores["necklace"] += 1.8
     if aspect > 1.8 and count <= 3 and hole < 0.10:
         scores["necklace"] += 0.8
-    if count >= 2:
+    # Earrings are several *small* separate pieces; a broken chain arc has
+    # few but large fragments, so gate on the largest component's share.
+    components = feats.get("components") or []
+    total_small = sum(int(c["size"]) for c in components) or 1
+    largest_share = (max((int(c["size"]) for c in components), default=0) / total_small)
+    if count >= 2 and largest_share < 0.62:
         scores["earrings"] += 1.4 + 0.3 * min(count, 6)
     if count == 1 and hole <= 0.05 and aspect > 1.2:
         scores["bracelet"] += 0.7
@@ -275,20 +283,6 @@ def classify_style_from_image(image_data: Any) -> dict[str, Any] | None:
     }
 
 
-def _hue_label(hue: float) -> str | None:
-    if hue >= 345.0 or hue <= 15.0:
-        return "Ruby"
-    if 200.0 <= hue <= 250.0:
-        return "Sapphire"
-    if 120.0 <= hue <= 175.0:
-        return "Emerald"
-    if 260.0 <= hue <= 305.0:
-        return "Amethyst"
-    if 35.0 <= hue <= 55.0:
-        return "Citrine"
-    return None
-
-
 def detect_gemstones_from_image(image_data: Any) -> dict[str, Any] | None:
     image = decode_image(image_data, max_edge=GEM_MAX_EDGE)
     if image is None:
@@ -300,28 +294,42 @@ def detect_gemstones_from_image(image_data: Any) -> dict[str, Any] | None:
 
     saturated = mask & (saturation > 0.45) & (value > 0.18)
     if int(saturated.sum()) >= 40:
-        # Downscale saturated mask for component labelling, boxes scaled back.
-        small = saturated[::2, ::2]
-        for comp in _components(small):
-            if comp["size"] < 6:
+        # Label pixels by hue first, then take components per label — a ruby
+        # touching a gold band stays its own detection instead of being
+        # swallowed by the band's hue. Components must also be reasonably
+        # compact (gems are blobs; chains/bands are sparse within their box),
+        # which keeps warm gold metal from reading as citrine.
+        for label in ("Ruby", "Sapphire", "Emerald", "Amethyst", "Citrine"):
+            if label == "Ruby":
+                label_mask = saturated & ((hue >= 345.0) | (hue <= 15.0))
+            elif label == "Sapphire":
+                label_mask = saturated & (hue >= 200.0) & (hue <= 250.0)
+            elif label == "Emerald":
+                label_mask = saturated & (hue >= 120.0) & (hue <= 175.0)
+            elif label == "Amethyst":
+                label_mask = saturated & (hue >= 260.0) & (hue <= 305.0)
+            else:  # Citrine
+                label_mask = saturated & (hue >= 35.0) & (hue <= 55.0)
+            if label_mask is None or int(label_mask.sum()) < 25:
                 continue
-            x0, y0, x1, y1 = comp["box"]
-            region_hue = hue[y0 * 2:y1 * 2 + 2, x0 * 2:x1 * 2 + 2]
-            region_sat = saturation[y0 * 2:y1 * 2 + 2, x0 * 2:x1 * 2 + 2]
-            keep = region_sat > 0.45
-            if int(keep.sum()) < 10:
-                continue
-            mean_hue = float(np.median(region_hue[keep]))
-            label = _hue_label(mean_hue)
-            if label is None:
-                continue
-            area_ratio = comp["size"] / max(1.0, float(small.size))
-            detections.append({
-                "label": label,
-                "confidence": round(float(min(0.95, 0.45 + min(0.5, area_ratio * 40.0) + float(region_sat[keep].mean()) * 0.2)), 3),
-                "box": [x0 * 2, y0 * 2, x1 * 2, y1 * 2],
-                "backend": "cv-color",
-            })
+            small = label_mask[::2, ::2]
+            for comp in _components(small):
+                if comp["size"] < 6:
+                    continue
+                x0, y0, x1, y1 = comp["box"]
+                box_area = max(1, (x1 - x0 + 1) * (y1 - y0 + 1))
+                extent = comp["size"] / box_area
+                if extent < 0.42:
+                    continue
+                region_sat = saturation[y0 * 2:y1 * 2 + 2, x0 * 2:x1 * 2 + 2]
+                mean_sat = float(region_sat.mean()) if region_sat.size else 0.0
+                area_ratio = comp["size"] / max(1.0, float(small.size))
+                detections.append({
+                    "label": label,
+                    "confidence": round(float(min(0.95, 0.45 + min(0.5, area_ratio * 40.0) + mean_sat * 0.2)), 3),
+                    "box": [x0 * 2, y0 * 2, x1 * 2, y1 * 2],
+                    "backend": "cv-color",
+                })
 
     # Bright, near-white sparkle inside/near foreground = diamond-like;
     # broad milky low-saturation region = pearl-like.

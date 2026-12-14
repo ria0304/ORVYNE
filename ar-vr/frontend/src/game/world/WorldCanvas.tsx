@@ -1082,7 +1082,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         lastRemoteSync = remotePlayersRef.current
         remoteLayer.sync(lastRemoteSync)
       }
-      remoteLayer.update(dt, elapsed, remoteEmotesRef.current)
+      remoteLayer.update(dt, elapsed, remoteEmotesRef.current, player.position, qualityRef.current.tier)
       trafficLayer.update(dt, player.position, clock.isNight)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label

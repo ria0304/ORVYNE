@@ -42,7 +42,8 @@ def ring_image() -> str:
 def necklace_image() -> str:
     img = Image.new("RGB", (320, 240), (250, 250, 250))
     draw = ImageDraw.Draw(img)
-    draw.arc([30, 10, 290, 300], start=25, end=155, fill=GOLD, width=8)
+    # Sagging chain: the lower arc of a tall ellipse, fully inside frame.
+    draw.arc([30, -70, 290, 230], start=25, end=155, fill=GOLD, width=8)
     return _png(img)
 
 

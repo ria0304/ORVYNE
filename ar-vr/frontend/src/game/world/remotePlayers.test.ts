@@ -39,6 +39,19 @@ describe('RemotePlayerLayer', () => {
     layer.dispose()
   })
 
+  it('culls far visitors on low-quality devices but brings them back', () => {
+    const layer = new RemotePlayerLayer()
+    layer.sync([player()])
+    const mesh = () => (layer as unknown as {
+      rigs: Map<string, { presence: { mesh: { visible: boolean } } }>
+    }).rigs.get('user-1')!.presence.mesh
+    layer.update(0.1, 0, {}, { x: 200, z: 200 }, 'low')
+    expect(mesh().visible).toBe(false)
+    layer.update(0.1, 0.1, {}, { x: 0, z: 0 }, 'high')
+    expect(mesh().visible).toBe(true)
+    layer.dispose()
+  })
+
   it('applies a remote emote exactly once per nonce', () => {
     const layer = new RemotePlayerLayer()
     layer.sync([player()])

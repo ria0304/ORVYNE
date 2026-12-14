@@ -143,7 +143,6 @@ export function outfitToLook(items: AvatarOutfitItem[]): Look | null {
         fabric: typeof item.metadata.fabric === 'string' ? item.metadata.fabric : undefined,
         size: typeof item.metadata.size === 'string' ? item.metadata.size : undefined,
         ease: typeof item.metadata.ease_metres === 'number' ? item.metadata.ease_metres : undefined,
-        image_url: item.preview_url,
         asset_url: item.asset_url,
         source: item.source,
         metadata: item.metadata,

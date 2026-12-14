@@ -111,7 +111,7 @@ export function stepTrafficCar(
 /** THREE layer: two loop cars drawn with the player's car model. */
 export class AmbientTrafficLayer {
   readonly group = new THREE.Group()
-  private cars: { state: TrafficCarState; model: CarModel }[] = []
+  private cars: { state: TrafficCarState; model: CarModel; parts: THREE.Mesh[]; casting: boolean }[] = []
 
   constructor() {
     this.group.name = 'ambient-traffic'
@@ -121,7 +121,9 @@ export class AmbientTrafficLayer {
       model.group.position.set(state.x, 0, state.z)
       model.group.rotation.y = state.yaw
       this.group.add(model.group)
-      this.cars.push({ state, model })
+      const parts: THREE.Mesh[] = []
+      model.group.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
+      this.cars.push({ state, model, parts, casting: true })
     }
   }
 
@@ -129,6 +131,12 @@ export class AmbientTrafficLayer {
     for (const entry of this.cars) {
       const before = entry.state.speed
       entry.state = stepTrafficCar(entry.state, dt, player)
+      // R2 A2: distant traffic does not pay into the shadow pass.
+      const wantCast = Math.hypot(player.x - entry.state.x, player.z - entry.state.z) <= 22
+      if (wantCast !== entry.casting) {
+        entry.casting = wantCast
+        for (const part of entry.parts) part.castShadow = wantCast
+      }
       entry.model.group.position.set(entry.state.x, 0, entry.state.z)
       entry.model.group.rotation.y = entry.state.yaw
       entry.model.update({

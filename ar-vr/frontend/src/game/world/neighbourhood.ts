@@ -441,6 +441,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
   const mergeMats = new Set<THREE.Material>([darkGlass, trim, doorMat, plinthMat])
   const shopAwningMat = new THREE.MeshStandardMaterial({ map: stripeTexture('#4a3b52', '#d8b98a'), roughness: 0.85 })
   mergeMats.add(shopAwningMat)
+  const wallMats = new Set<THREE.Material>()
   let lotIndex = 0
   // Window frames and panes are the most repeated meshes in the Lane, so
   // they are collected here and emitted as a handful of InstancedMeshes
@@ -468,6 +469,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       const height = isBoutique ? 5.4 : 5 + hash(lotIndex * 7 + (side > 0 ? 3 : 0)) * 5
       const wall = mat(WALL_COLORS[lotIndex % WALL_COLORS.length], 0.92)
       mergeMats.add(wall)
+      wallMats.add(wall)
       const cx = side * CENTRE_X
       const frontX = side * FRONT_X
       const windowX = side * (FRONT_X - 0.06)
@@ -483,6 +485,15 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
         cafeSeats.push(...built.seats)
       } else {
         scene.add(box(WIDTH, height, lot.depth, wall, cx, height / 2, lot.z))
+      }
+      if (isBoutique || isCafe) {
+        for (const child of scene.children) {
+          if (beforeInnards.has(child)) continue
+          child.traverse(obj => {
+            const mesh = obj as THREE.Mesh
+            if (mesh.isMesh) mesh.castShadow = false
+          })
+        }
       }
       // Stone plinth (front face flush with the collider line) and a
       // cornice line above the ground floor.
@@ -536,6 +547,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
         const bayZ = lot.z - lot.depth / 4
         const bayWall = mat(WALL_COLORS[(lotIndex + 3) % WALL_COLORS.length], 0.9)
         mergeMats.add(bayWall)
+        wallMats.add(bayWall)
         scene.add(box(1.15, 3.5, 2.3, bayWall, frontX - side * 0.42, 1.75, bayZ))
         const bayCap = box(1.45, 0.18, 2.55, trim, frontX - side * 0.42, 3.58, bayZ)
         bayCap.castShadow = false
@@ -706,7 +718,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       geos.forEach(geo => geo.dispose())
       if (!mergedGeo) continue
       const merged = new THREE.Mesh(mergedGeo, material)
-      merged.castShadow = parts.some(part => part.castShadow)
+      merged.castShadow = parts.some(part => part.castShadow) || wallMats.has(material)
       merged.receiveShadow = parts.some(part => part.receiveShadow)
       for (const part of parts) scene.remove(part)
       scene.add(merged)

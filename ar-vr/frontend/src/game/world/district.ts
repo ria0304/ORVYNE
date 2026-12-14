@@ -331,6 +331,34 @@ function buildBackdrop(parent: THREE.Group, spec: BackdropSpec, colliders: WallC
   }
   // A closed door (visual) so no backdrop reads as a missed entrance.
   frameBox(group, frame, entrance, spec.width / 4, -0.14, 1.0, 2.3, 0.1, mat(0x1d1a20, 0.7), 1.15)
+  // R2 A2: merge repeated window boxes per material (lit/dark panes).
+  {
+    const byMat = new Map<THREE.Material, THREE.Mesh[]>()
+    for (const child of [...group.children]) {
+      const mesh = child as THREE.Mesh
+      if (!mesh.isMesh) continue
+      const material = mesh.material as THREE.Material
+      const list = byMat.get(material) ?? []
+      list.push(mesh)
+      byMat.set(material, list)
+    }
+    for (const [material, parts] of byMat) {
+      if (parts.length < 2) continue
+      const geos = parts.map(part => {
+        part.updateMatrix()
+        const geo = part.geometry.clone()
+        geo.applyMatrix4(part.matrix)
+        return geo
+      })
+      const mergedGeo = mergeGeometries(geos, false)
+      geos.forEach(geo => geo.dispose())
+      if (!mergedGeo) continue
+      const merged = new THREE.Mesh(mergedGeo, material)
+      merged.receiveShadow = true
+      for (const part of parts) group.remove(part)
+      group.add(merged)
+    }
+  }
   // Only the solid mass + roof cap cast shadows (R2 A2 shadow-pass budget).
   group.traverse(obj => {
     const mesh = obj as THREE.Mesh

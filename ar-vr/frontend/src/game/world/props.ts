@@ -111,11 +111,11 @@ export function buildSkyline(
   const scl = new THREE.Vector3(1, 1, 1)
   const up = new THREE.Vector3(0, 1, 0)
 
+  const blockMats: THREE.Matrix4[] = []
   const addBlock = (x: number, z: number, w: number, d: number, h: number, seed: number, faceRy: number) => {
-    const block = box(w, h, d, blockMat, x, h / 2, z)
-    block.castShadow = false
-    block.receiveShadow = false
-    group.add(block)
+    // R2 A2: skyline blocks are one InstancedMesh (28 boxes → 1 call).
+    blockMats.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, h / 2, z), new THREE.Quaternion(), new THREE.Vector3(w, h, d)))
     quat.setFromAxisAngle(up, faceRy)
     const cols = Math.max(2, Math.floor(w / 2.4))
     for (let c = 0; c < cols; c++) {
@@ -144,6 +144,12 @@ export function buildSkyline(
     addBlock(52 + hash(i * 29 + 4) * 6, z - 4, 6, 6 + hash(i * 31) * 4, h * 0.9, 200 + i, -Math.PI / 2)
   }
 
+  if (blockMats.length) {
+    const blocks = new THREE.InstancedMesh(UNIT_BOX, blockMat, blockMats.length)
+    blockMats.forEach((matrix, index) => blocks.setMatrixAt(index, matrix))
+    blocks.instanceMatrix.needsUpdate = true
+    group.add(blocks)
+  }
   if (windowMats.length) {
     const windows = new THREE.InstancedMesh(WINDOW_PLANE, litWindowMaterial, windowMats.length)
     windowMats.forEach((matrix, index) => windows.setMatrixAt(index, matrix))

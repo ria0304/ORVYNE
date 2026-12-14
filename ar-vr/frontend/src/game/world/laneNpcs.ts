@@ -30,6 +30,9 @@ export interface NpcWalker {
   parts: THREE.Mesh[]
   /** Current shadow-casting state of `parts` (toggled by distance). */
   casting: boolean
+  /** Face-feature meshes (eyes/brows/nose/mouth/blush), hidden far away. */
+  faceParts: THREE.Mesh[]
+  faceVisible: boolean
 }
 
 export interface NearestNpc {
@@ -63,7 +66,9 @@ export class LaneNpcLayer {
       this.group.add(presence.mesh)
       const parts: THREE.Mesh[] = []
       presence.mesh.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true })
+      const faceParts = parts.filter(part =>
+        /eye|brow|nose|mouth|blush/.test(part.name))
+      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true })
     }
   }
 
@@ -113,6 +118,13 @@ export class LaneNpcLayer {
       if (wantCast !== walker.casting) {
         walker.casting = wantCast
         for (const part of walker.parts) part.castShadow = wantCast
+      }
+      // R2 A2: centimetre face features are subpixel beyond ~6 m; hide them
+      // there (they reappear for conversations, where the blink/smile reads).
+      const wantFace = playerDistance <= 6
+      if (wantFace !== walker.faceVisible) {
+        walker.faceVisible = wantFace
+        for (const part of walker.faceParts) part.visible = wantFace
       }
       let lookYaw = 0
       let lookPitch = 0

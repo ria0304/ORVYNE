@@ -132,13 +132,16 @@ export function createEnvironment(): Environment {
         const attr = rainGeometry.getAttribute('position') as THREE.BufferAttribute
         const drift = windDrift(options?.wind, dt)
         for (let i = 0; i < RAIN_COUNT; i++) {
-          let y = attr.getY(i) - (25 + drift * 2) * dt
-          if (y < 0) y += RAIN_HEIGHT
-          let x = attr.getX(i) + drift
+          const top = i * 6
+          let y = attr.getY(top) - (25 + drift * 2) * dt
+          if (y < RAIN_STREAK) y += RAIN_HEIGHT
+          let x = attr.getX(top) + drift
           if (x > RAIN_AREA / 2) x -= RAIN_AREA
           if (x < -RAIN_AREA / 2) x += RAIN_AREA
-          attr.setY(i, y)
-          attr.setX(i, x)
+          attr.setY(top, y)
+          attr.setY(top + 1, y - RAIN_STREAK)
+          attr.setX(top, x)
+          attr.setX(top + 1, x)
         }
         attr.needsUpdate = true
       }

@@ -30,4 +30,7 @@ Style Passport card + downloadable SVG, Colour Season Quiz, Outfit Weather
 Forecast (morning card from Luna), weekly Thrift Market with Green Score,
 end-of-season Fashion Magazine cover, forgiving Dance Floor rhythm nights,
 NPC Costume Design Challenges, and local Photo-to-Style Match (image is
-processed in memory and never stored).
+processed in memory and never stored). Purchased thrift pieces are projected
+into the one wardrobe (`/api/wardrobe`), style activity unlocks a **Style**
+family in the Codex, and Luna's daily briefing gains a read-only “Style today”
+section. Cards export as SVG or 2× PNG.

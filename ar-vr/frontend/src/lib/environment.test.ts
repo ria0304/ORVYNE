@@ -35,14 +35,28 @@ describe('environment', () => {
 
   it('blows rain sideways when wind is present', () => {
     const environment = createEnvironment()
-    const rain = environment.group.children.find(child => (child as THREE.Points).isPoints) as THREE.Points
+    const rain = environment.group.children.find(child => child.name === 'rain') as THREE.LineSegments
     const attribute = rain.geometry.getAttribute('position') as THREE.BufferAttribute
     attribute.setX(0, 0)
+    attribute.setX(1, 0)
     attribute.needsUpdate = true
 
     environment.update(0.5, 'rain', 0.05, new THREE.Color(), { wind: 1 })
 
     expect(attribute.getX(0)).toBeCloseTo(0.6, 5)
+    // Both ends of the streak drift together, keeping it a vertical line.
+    expect(attribute.getX(1)).toBeCloseTo(0.6, 5)
+    environment.dispose()
+  })
+
+  it('lifts dawn out of midnight darkness (twilight, not just direct sun)', () => {
+    const environment = createEnvironment()
+    const midnight = new THREE.Color()
+    const dawn = new THREE.Color()
+    environment.update(0, 'clear', 0.016, midnight)
+    environment.update(0.273, 'clear', 0.016, dawn)
+    const lum = (c: THREE.Color) => c.r + c.g + c.b
+    expect(lum(dawn)).toBeGreaterThan(lum(midnight) + 0.15)
     environment.dispose()
   })
 })

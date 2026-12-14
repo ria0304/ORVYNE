@@ -10,12 +10,13 @@ import { STARTER_LOOKS } from '../state/mission'
 import type { Look, Mission } from '../state/types'
 
 export function TitleScreen({
-  savedName, onNew, onContinue, onSettings,
+  savedName, onNew, onContinue, onSettings, resumeHint,
 }: {
   savedName: string
   onNew: () => void
   onContinue: () => void
   onSettings: () => void
+  resumeHint?: string
 }) {
   return (
     <section className="ory-title">
@@ -33,6 +34,7 @@ export function TitleScreen({
         </button>
         <button type="button" className="ory-btn ory-btn--ghost" onClick={onSettings}>Settings</button>
       </div>
+      {resumeHint && <p className="ory-title-resume" role="status">{resumeHint}</p>}
       <div className="ory-title-foot">
         <span>WASD move</span><span>Drag look</span><span>E interact</span><span>M map</span>
       </div>

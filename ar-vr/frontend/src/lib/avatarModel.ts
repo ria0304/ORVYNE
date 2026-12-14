@@ -156,11 +156,23 @@ export function withManualAvatarSpec(base: AvatarModelSpec | null, patch: Manual
       ...start.palette,
       ...(patch.skin ? { skin: patch.skin } : {}),
       ...(patch.hairColor ? { hair: patch.hairColor } : {}),
+      ...(patch.top ? { top: patch.top } : {}),
+      ...(patch.bottom ? { bottom: patch.bottom } : {}),
+      ...(patch.accent ? { accent: patch.accent } : {}),
     },
     hair: {
       ...start.hair,
       ...(patch.hairColor ? { color: patch.hairColor } : {}),
       ...(patch.hairStyle ? { style: patch.hairStyle } : {}),
+    },
+    face: {
+      ...(start.face ?? DEFAULT_AVATAR_FACE),
+      ...(patch.face ?? {}),
+    },
+    outfit: {
+      ...start.outfit,
+      ...(patch.top ? { top: patch.top } : {}),
+      ...(patch.bottom ? { bottom: patch.bottom } : {}),
     },
     body: {
       ...start.body,

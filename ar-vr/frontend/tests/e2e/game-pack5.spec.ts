@@ -77,9 +77,10 @@ test('pack5 jewellery workshop + inherited forecast tab', async ({ page }) => {
   test.setTimeout(240000)
   const pageErrors = await enterWorld(page)
 
-  // Jewellery workshop: generate a parametric mesh and view it.
+  // VELARIS catalogue + workshop: authored pieces are priced; generate a mesh too.
   await page.getByRole('button', { name: /Jewellery/ }).first().click()
-  await expect(page.locator('.ory-drawer')).toContainText(/display workshop/i, { timeout: 15000 })
+  await expect(page.locator('.ory-drawer')).toContainText(/VELARIS catalogue/i, { timeout: 15000 })
+  await expect(page.locator('.ory-drawer')).toContainText(/Solitaire diamond ring/i, { timeout: 15000 })
   await page.getByRole('button', { name: 'Generate 3D piece' }).click()
   await expect(page.locator('.ory-jewellery-viewer canvas')).toBeVisible({ timeout: 60000 })
   await page.waitForTimeout(1200)

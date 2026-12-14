@@ -215,6 +215,15 @@ def _analyse_with_pillow(raw: bytes, seed: str) -> Dict[str, Any]:
     }
 
 
+DEFAULT_FACE: Dict[str, Any] = {
+    "brow": "soft",
+    "nose_scale": 1.0,
+    "mouth": "soft",
+    "eye_color": "#33241a",
+    "blush": False,
+}
+
+
 def _fallback_spec(reason: str, seed: str) -> Dict[str, Any]:
     palette = _fallback_palette(seed)
     return {
@@ -225,6 +234,7 @@ def _fallback_spec(reason: str, seed: str) -> Dict[str, Any]:
             "head_scale": 1.0, "leg_length": 1.0,
         },
         "hair": {"style": "medium", "color": palette["hair"]},
+        "face": dict(DEFAULT_FACE),
         "outfit": {"top": palette["top"], "bottom": palette["bottom"]},
         "fallback_reason": reason,
     }
@@ -289,6 +299,7 @@ def generate_avatar_spec(image_data_url: str, seed: str = "") -> Dict[str, Any]:
         },
         "palette": body["palette"],
         "hair": body["hair"],
+        "face": dict(body.get("face") or DEFAULT_FACE),
         "outfit": body["outfit"],
         "source": body["source"],
         "limitations": list(LIMITATIONS),
@@ -390,6 +401,27 @@ def canonical_manual_spec(
         "style": hair_style,
         "color": _canonical_color(value["hair"].get("color"), _canonical_color(prev_hair.get("color"), palette["hair"])),
     }
+    # Face (Priority 2): optional section; value wins, then previous spec,
+    # then defaults — so legacy specs gain a canonical face on first save.
+    prev_face = previous.get("face") if previous and isinstance(previous.get("face"), dict) else {}
+    face_in = value.get("face") if isinstance(value.get("face"), dict) else {}
+    face = {
+        "brow": face_in.get("brow") if face_in.get("brow") in {"soft", "strong", "arched"} else (
+            prev_face.get("brow") if prev_face.get("brow") in {"soft", "strong", "arched"} else "soft"
+        ),
+        "nose_scale": _canonical_number(
+            face_in.get("nose_scale") if "nose_scale" in face_in else prev_face.get("nose_scale"),
+            DEFAULT_FACE["nose_scale"], 0.8, 1.3,
+        ),
+        "mouth": face_in.get("mouth") if face_in.get("mouth") in {"soft", "full", "wide"} else (
+            prev_face.get("mouth") if prev_face.get("mouth") in {"soft", "full", "wide"} else "soft"
+        ),
+        "eye_color": _canonical_color(
+            face_in.get("eye_color"),
+            _canonical_color(prev_face.get("eye_color"), DEFAULT_FACE["eye_color"]),
+        ),
+        "blush": face_in.get("blush") is True if "blush" in face_in else prev_face.get("blush") is True,
+    }
     outfit = {
         "top": _canonical_color(value["outfit"].get("top"), _canonical_color(prev_outfit.get("top"), palette["top"])),
         "bottom": _canonical_color(value["outfit"].get("bottom"), _canonical_color(prev_outfit.get("bottom"), palette["bottom"])),
@@ -415,6 +447,7 @@ def canonical_manual_spec(
         "body": body,
         "palette": palette,
         "hair": hair,
+        "face": face,
         "outfit": outfit,
         "limitations": limitations,
     }
@@ -468,6 +501,7 @@ def _glb_only_spec(seed: str) -> Dict[str, Any]:
         "body": dict(fallback["proportions"]),
         "palette": fallback["palette"],
         "hair": fallback["hair"],
+        "face": dict(fallback.get("face") or DEFAULT_FACE),
         "outfit": fallback["outfit"],
         "source": fallback["source"],
         "limitations": list(LIMITATIONS),

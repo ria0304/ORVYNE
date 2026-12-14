@@ -107,7 +107,8 @@ def test_housewarming_xp_once_per_day_and_friendship_grows(client: TestClient):
     assert first.status_code == 200, first.text
     body = first.json()
     assert body["xp_awarded"] == 15
-    assert {g["npc_id"] for g in body["guests"]} == {"ines", "mara", "theo", "jun", "suki"}
+    # Priority 5: the whole Lane cast (incl. Petra/Omar/Bea/Otto/Rhea) is invited.
+    assert {"ines", "mara", "theo", "jun", "suki"} <= {g["npc_id"] for g in body["guests"]}
     assert all(g["line"] for g in body["guests"])
 
     replay = client.post("/api/game/home/housewarming", json={"day_index": 4}, headers=headers(user))

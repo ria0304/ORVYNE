@@ -147,18 +147,22 @@ export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: 
  * the hips/legs. This extends the torso cloth solver below the waist —
  * still a low-resolution relaxation, honestly not a production cloth sim.
  */
-export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: number, hemRadius: number, fabric?: string): void {
-  const position = geometry.getAttribute('position')
-  const index = geometry.getIndex()
-  if (!position || !index) return
-  const preset = fabricPresetFor(fabric)
-  const halfHeight = 0.19
-  const collide = (point: { x: number; y: number; z: number }) => {
+/** Height-varying ellipse collision for skirt/dress hems (shared by build-time drape and the live solver). */
+export function skirtCollision(topRadius: number, hemRadius: number, halfHeight: number) {
+  return (point: { x: number; y: number; z: number }) => {
     const t = Math.max(0, Math.min(1, (halfHeight - point.y) / (halfHeight * 2)))
     const rx = topRadius + (hemRadius - topRadius) * t + 0.012
     const rz = rx * 0.78
     return ellipseCollision(rx, rz, 0)(point)
   }
+}
+
+export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: number, hemRadius: number, fabric?: string, halfHeight = 0.19): void {
+  const position = geometry.getAttribute('position')
+  const index = geometry.getIndex()
+  if (!position || !index) return
+  const preset = fabricPresetFor(fabric)
+  const collide = skirtCollision(topRadius, hemRadius, halfHeight)
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > halfHeight - 0.03,
     collide,
@@ -221,10 +225,11 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   if (kind === 'bottom' || kind === 'skirt') {
     const pad = shape.layerOffset + (fit?.easeMetres ?? 0)
     if (kind === 'skirt') {
-      const skirtGeometry = new THREE.CylinderGeometry(0.19 + pad, 0.32 + pad, 0.38, 14)
+      const skirtGeometry = new THREE.CylinderGeometry(0.19 + pad, 0.32 + pad, 0.38, 24, 6)
       drapeSkirtGeometry(skirtGeometry, 0.19 + pad, 0.32 + pad, fit?.fabric)
       const skirt = place(skirtGeometry, mat(), 0, 0.55, 0, name, order)
       skirt.userData.clothSkirt = true
+      skirt.userData.cloth = { kind: 'skirt', topRadius: 0.19 + pad, hemRadius: 0.32 + pad, halfHeight: 0.19, ...fabricPresetFor(fit?.fabric) }
       return [skirt]
     }
     // Trousers: a hip block on the body plus one thigh capsule per leg,
@@ -254,24 +259,28 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     }
     return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, -0.06, 0.12, name, order, 'head')]
   }
-  const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 6, 16)
+  const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 8, 28)
   drapeTorsoGeometry(torsoGeometry, shape.torsoRadius, fit?.fabric)
   const torso = place(torsoGeometry, mat(), 0, 0.96, 0, name, order)
   torso.userData.clothTorso = true
+  torso.userData.cloth = { kind: 'torso', torsoRadius: shape.torsoRadius, ...fabricPresetFor(fit?.fabric) }
   const meshes = [torso]
   if (kind === 'dress') {
     // A dress continues below the waist as a draped hem cone.
-    const hemGeometry = new THREE.CylinderGeometry(shape.torsoRadius * 0.92, 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0), 0.42, 14)
-    drapeSkirtGeometry(hemGeometry, shape.torsoRadius * 0.92, 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0), fit?.fabric)
+    const hemTop = shape.torsoRadius * 0.92
+    const hemBottom = 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0)
+    const hemGeometry = new THREE.CylinderGeometry(hemTop, hemBottom, 0.42, 24, 6)
+    drapeSkirtGeometry(hemGeometry, hemTop, hemBottom, fit?.fabric, 0.21)
     const hem = place(hemGeometry, mat(), 0, 0.52, 0, name, order)
     hem.userData.clothSkirt = true
+    hem.userData.cloth = { kind: 'skirt', topRadius: hemTop, hemRadius: hemBottom, halfHeight: 0.21, ...fabricPresetFor(fit?.fabric) }
     meshes.push(hem)
   }
   if (kind === 'outer' || kind === 'dress') {
-    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 4, 8), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 6, 16), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   } else if (kind === 'top') {
     // Short sleeves on a plain top, attached to the arms like the long ones.
-    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.16, 4, 8), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.16, 6, 16), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }
   return meshes
 }

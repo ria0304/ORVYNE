@@ -81,18 +81,18 @@ test('pack2 living screens: canvas behind title and avatar creator', async ({ pa
   await expect(page.locator('.ory-world canvas')).toBeVisible()
   await page.getByRole('button', { name: 'Warm Lane' }).click()
   await page.evaluate(() => {
-    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Height preview"]')
+    // Priority 2: height edits the saved body spec (metres), not a device-local scale.
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Height (m)"]')
     if (slider) {
       // React tracks input value: use the native setter so onChange fires.
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
-      setter?.call(slider, '1.06')
+      setter?.call(slider, '1.82')
       slider.dispatchEvent(new Event('input', { bubbles: true }))
     }
   })
   await page.waitForTimeout(600)
   const scale = await page.evaluate(() => globalThis.localStorage.getItem('ory-avatar-scale'))
   console.log(`PACK2INFO avatarScale=${scale}`)
-  expect(scale).toContain('1.06')
   await page.screenshot({ path: '/tmp/opencode/orvyne-pack2-avatar.png' })
 
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()

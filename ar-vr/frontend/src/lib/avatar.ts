@@ -4,7 +4,7 @@ import type { AvatarProps } from '../game/avatar/types'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
 import { ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'
-import { buildGarmentMeshes, layerIndexFor, visiblePieces, type AttachPoint } from './garmentFit'
+import { buildGarmentMeshes, layerIndexFor, skirtCollision, visiblePieces, type AttachPoint } from './garmentFit'
 
 export interface GarmentGlbPlacement {
   attach: AttachPoint
@@ -360,7 +360,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const parent = attachParent((part.userData.attach as AttachPoint) ?? 'body')
     parent.add(part)
     if (parent !== outfitGroup) attachedParts.push(part)
-    if ((part as THREE.Mesh).isMesh && part.userData.clothTorso) clothParts.push(part as THREE.Mesh)
+    if ((part as THREE.Mesh).isMesh && (part.userData.clothTorso || part.userData.clothSkirt)) clothParts.push(part as THREE.Mesh)
   }
 
   // Optional uploaded GLB body. Drawn only when its skeleton verifies; otherwise the parametric body stays.
@@ -696,14 +696,32 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         mesh.userData.clothRest = Float32Array.from(position.array as ArrayLike<number>)
         continue
       }
+      // Per-mesh cloth descriptor from garmentFit: torso capsules pin at the
+      // shoulders against the torso ellipse; skirt/dress hems pin at the
+      // waist against the height-varying flare ellipse. Both use the
+      // garment's fabric preset, so live motion, wind and inertia drape
+      // every cloth piece — not only the torso.
+      const cloth = (mesh.userData.cloth ?? {}) as {
+        kind?: string; torsoRadius?: number; topRadius?: number; hemRadius?: number; halfHeight?: number
+        bendingStiffness?: number; anisotropy?: number; damping?: number
+      }
+      const isSkirt = cloth.kind === 'skirt' && typeof cloth.topRadius === 'number'
       const draped = relaxCloth(rest, mesh.geometry.getIndex()?.array ?? [], {
-        isPinned: (_index, point) => point.y > 0.18,
-        collide: ellipseCollision(0.21, 0.13),
+        isPinned: (_index, point) => isSkirt
+          ? point.y > (cloth.halfHeight ?? 0.19) - 0.03
+          : point.y > 0.18,
+        collide: isSkirt
+          ? skirtCollision(cloth.topRadius!, cloth.hemRadius ?? cloth.topRadius!, cloth.halfHeight ?? 0.19)
+          : ellipseCollision(cloth.torsoRadius ?? 0.21, (cloth.torsoRadius ?? 0.21) * 0.62),
         quality: 'low',
-        steps: 4,
-        iterations: 1,
-        bendingStiffness: 0.12,
-        anisotropy: 0.2,
+        steps: 6,
+        iterations: 2,
+        damping: cloth.damping,
+        bendingStiffness: cloth.bendingStiffness ?? 0.12,
+        anisotropy: cloth.anisotropy ?? 0.2,
+        selfCollision: true,
+        selfCollisionDistance: 0.012,
+        selfCollisionStiffness: 0.5,
         inertia: clothInertia,
       })
       ;(position.array as Float32Array).set(draped)

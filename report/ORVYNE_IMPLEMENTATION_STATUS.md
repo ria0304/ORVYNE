@@ -54,6 +54,37 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 - **In‑world service doors:** WYA House and Luna Lounge now sit on ORVYNE Lane. Pressing E opens the service overlay over the home world and returns to the same street position, preserving avatar and outfit.
 - **In-world services**: the Luxury Shopping Avenue, Jewellery District and Wellness Centre now contain physical service doors for WYA, TryOn, VELARIS and Luna. Interacting opens the real service in a modal over the still-mounted venue, so the avatar, outfit and world context survive; closing returns to the same place. Standalone routes remain available as optional tools (`worldServices.ts`, `WorldServiceOverlay.tsx`, `venues3d.ts`, `VenueExplorer.tsx`).
 
+## 2026-12-14 - Priorities 4-7 session (home visits, living city, creator loop, splits)
+
+Verified in this workspace after the session: gateway pytest **679 passed, 9 skipped**; frontend Vitest **844 passed in 114 files**; `tsc --noEmit` passed; production build passed. (The tree also carries a concurrent writer's in-progress destination-streaming work in `WorldCanvas.tsx`; it typechecks and tests green alongside this session's changes.)
+
+### Priority 4 — home ownership and social visits (done in the game shell)
+
+- **Host home now actually loads for visitors.** `GET /api/game/home/build?host_user_id=…` (`home_build.visit_allowed`) returns the host's rooms, furniture, wall paint, floor style and lighting exactly as saved, gated by active visit session / host policy (friends/public/invite/private), with blocks overriding every policy. The game shell swaps the displayed build on visit (teleporting the visitor inside), keeps the visitor's own build untouched underneath, restores it on exit, and makes Home Build fully read-only while visiting. A failed load (revoked/expired) is reported as an error — the old code showed the visitor their *own* home while claiming it was the host's.
+- **Paint/floor save bug fixed:** the frontend sent camelCase (`wallColors`, `floorStyle`, `roomFunctions`) but the backend only accepted snake_case, silently dropping paint/floor/function saves. Both spellings are now accepted; the client sends canonical snake_case.
+- **Multiplayer movement/presence in the game shell** (previously unused there): one authenticated presence socket per screen — `city` scope on the Lane, `home:<host>` while visiting (server re-validates admission per message and closes revoked sockets, which ends the visit cleanly). Remote visitors render as rigged avatars with their outfits, walk-cycle interpolation, chat, emotes and server-owned shared activities (dance circle, outfit swaps, …) in the Friends drawer ("Neighbours here now"). New: `game/state/usePresence.ts`, `game/world/remotePlayers.ts`.
+
+### Priority 5 — a genuinely more alive Lane
+
+- Cast grew 5 → 10: Petra (boutique shopkeeper), Omar (market vendor/delivery), Bea (jewellery apprentice/shopper), Otto (night watch), Rhea (Studio 12 tutor), each with outfits, hourly lines, schedules, backend personas (friendship points, outfit memory, relationship mentions in dialogue), and friendship web notes.
+- **Weekend routines:** neighbours with a weekend table follow it on Lane days 5–6 of each 7-day cycle (market day, Saturday boutique rail, open-studio class…).
+- **Door-aware pedestrian steering** (`waypointFor`): neighbours enter/exit the boutique and café through their doorways instead of walking through shopfront walls.
+- **Relationship lines:** when a bonded neighbour stands nearby, the talk prompt carries their bond note (e.g. Ines on Mara's doorstep coffee).
+- **Ambient traffic:** two delivery cars loop the Lane (`world/traffic.ts`) and brake for the player stepping in front; they never brake for someone behind.
+
+### Priority 6 — creator and progression ecosystem
+
+- **Studio drawer is now a real creation loop:** create creations, publish to the marketplace (labelled pending moderation until approved — search only shows active listings), discover/buy residents' work with ORV, and **place owned creations into your actual game home** (server-recorded ownership; scene furniture assets map onto home pieces with colour/yaw, unmappable assets skipped honestly and counted).
+- **Progression connected:** furniture placed via Home Build/imports now counts toward the Interior Designer career (`careers.count_requirement` includes the game home build tally).
+- **Missions:** two new chain missions (Petra's *Brave Rail*, Omar's *Market Morning*) — 12 total, chain verified linear to the *Lane Icon* finale. Daily quests gained six destination templates referencing real Studio-catalogue venue ids (Luxury Shopping Avenue, Jewellery District, ORVYNE Museum, Botanical Gardens, Furniture Market, Wellness Centre) gifted by the new cast; birthday quests now cover all ten personas.
+- Not done here: entering those 24 destination interiors from the game shell is the concurrent Priority-1 streaming work in `WorldCanvas.tsx` (present in tree, verified green, not authored in this session); the gizmo co-editor with live cursors remains in the Studio web workspace by design.
+
+### Priority 7 — polish and splits
+
+- `WorldCanvas.tsx` extractions this session: `remotePlayers.ts`, `traffic.ts`, `homeAppearance.ts` (paint/floor/lighting application), `waypointBeacon.ts` — each with unit tests. The remaining monolith is the main effect (now entangled with the concurrent destination-streaming work); splitting it further should happen inside that workstream, not against it.
+- `applyTier` per-frame cost was audited — already identity-guarded; no change needed.
+- **Not done (honest gaps):** no licensed authored asset replacements were produced (all visuals remain the procedural, dependency-free set documented in `report/ar-vr/ASSETS.md`); no real-device pass (physical gamepads, microphones/speech recognition, weak-GPU profiling) was possible in this environment — existing unit/E2E coverage for input paths stands, device verification remains open.
+
 ### Phase 5 - Looks sync (2026-12-12)
 
 - Added `lib/looks.ts` helpers for saved-look outfit/preview/garment extraction and try-on payload construction, with unit tests.

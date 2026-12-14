@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { defaultAvatarSpec, normalizeAvatarModel, withManualAvatarSpec } from './avatarModel'
+import { DEFAULT_AVATAR_FACE, defaultAvatarSpec, normalizeAvatarFace, normalizeAvatarModel, withManualAvatarSpec } from './avatarModel'
 
 describe('defaultAvatarSpec', () => {
   it('produces a valid neutral parametric body', () => {
@@ -46,5 +46,30 @@ describe('withManualAvatarSpec', () => {
     const before = JSON.stringify(base)
     withManualAvatarSpec(base, { height_m: 1.5 })
     expect(JSON.stringify(base)).toBe(before)
+  })
+})
+
+describe('avatar face (Priority 2)', () => {
+  it('defaults legacy specs without a face section', () => {
+    expect(normalizeAvatarFace(undefined)).toEqual(DEFAULT_AVATAR_FACE)
+    expect(normalizeAvatarFace({ brow: 'bogus', nose_scale: 9, blush: 'yes' })).toEqual({
+      ...DEFAULT_AVATAR_FACE, nose_scale: 1.3,
+    })
+    const legacy = { ...defaultAvatarSpec() }
+    delete (legacy as { face?: unknown }).face
+    expect(normalizeAvatarModel(legacy)?.face).toEqual(DEFAULT_AVATAR_FACE)
+  })
+
+  it('round-trips a custom face through manual edits and normalisation', () => {
+    const spec = withManualAvatarSpec(null, {
+      face: { brow: 'arched', nose_scale: 1.22, mouth: 'full', eye_color: '#2E4A6B', blush: true },
+    })
+    expect(spec.face).toEqual({ brow: 'arched', nose_scale: 1.22, mouth: 'full', eye_color: '#2e4a6b', blush: true })
+    expect(normalizeAvatarModel(spec)?.face).toEqual(spec.face)
+  })
+
+  it('clamps nose scale and rejects bad enum / colour values', () => {
+    const face = normalizeAvatarFace({ brow: 'worried', nose_scale: 0.2, mouth: 'grin', eye_color: 'blue', blush: 1 })
+    expect(face).toEqual({ brow: 'soft', nose_scale: 0.8, mouth: 'soft', eye_color: DEFAULT_AVATAR_FACE.eye_color, blush: false })
   })
 })

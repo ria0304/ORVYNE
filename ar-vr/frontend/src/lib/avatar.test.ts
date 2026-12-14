@@ -117,6 +117,40 @@ describe('createAvatar', () => {
     expect(mouth.scale.x).toBeLessThan(neutralWidth + 0.15)
   })
 
+  it('draws the saved face (brows, nose scale, blush, eye colour) and scales features with the head', () => {
+    const spec = {
+      schema: 'orvyne.avatar/1',
+      method: 'manual-parametric-v1',
+      model_format: 'parametric-v1',
+      body: { height_m: 1.72, build: 1, shoulder_width: 1, head_scale: 1.15, leg_length: 1 },
+      palette: { skin: '#8d5524', hair: '#111111', top: '#112233', bottom: '#445566', accent: '#778899' },
+      hair: { style: 'short' as const, color: '#111111' },
+      face: { brow: 'arched' as const, nose_scale: 1.25, mouth: 'full' as const, eye_color: '#2e4a6b', blush: true },
+      outfit: { top: '#112233', bottom: '#445566' },
+      limitations: [],
+    }
+    const avatar = createAvatar({ ...props, modelSpec: spec }, outfit)
+    const eye = avatar.mesh.getObjectByName('avatar-eye-left') as THREE.Mesh
+    const brow = avatar.mesh.getObjectByName('avatar-brow-left') as THREE.Mesh
+    const nose = avatar.mesh.getObjectByName('avatar-nose') as THREE.Mesh
+    const blush = avatar.mesh.getObjectByName('avatar-blush-left')
+    expect(eye).toBeInstanceOf(THREE.Mesh)
+    expect(brow).toBeInstanceOf(THREE.Mesh)
+    expect(nose).toBeInstanceOf(THREE.Mesh)
+    expect(blush).toBeTruthy()
+    // Eye colour from the spec, nose widened by its scale, features scaled with head_scale.
+    expect(((eye.material as THREE.MeshStandardMaterial).color.getHex())).toBe(0x2e4a6b)
+    expect((nose.geometry as THREE.ConeGeometry).parameters.radius).toBeGreaterThan(0.026)
+    const faceGroup = eye.parent as THREE.Group
+    expect(faceGroup.scale.x).toBeCloseTo(1.15, 6)
+    avatar.dispose()
+    // No blush on a plain face.
+    const plain = createAvatar(props, outfit)
+    expect(plain.mesh.getObjectByName('avatar-blush-left')).toBeUndefined()
+    expect(plain.mesh.getObjectByName('avatar-brow-left')).toBeInstanceOf(THREE.Mesh)
+    plain.dispose()
+  })
+
   it('feeds live avatar motion into the torso cloth solver', () => {
     const moving = createAvatar(props, outfit)
     const still = createAvatar(props, outfit)

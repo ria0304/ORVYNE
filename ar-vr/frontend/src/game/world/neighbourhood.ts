@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { WallCollider } from '../../lib/collision'
 
 /**
@@ -430,6 +431,14 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
   const doorMat = mat(0x1d1a20, 0.7)
   const plinthMat = mat(0x2b2723, 0.95)
   const roofMats = [mat(0x2c3038, 0.9), mat(0x6e3a30, 0.9)]
+  // R2 A2: materials whose static lot boxes are merged into one mesh per
+  // material before returning (14 lots × ~9 boxes → ~12 draw calls). Wall
+  // materials are added per lot below; boutique/café shells share the lot
+  // wall material, so they merge too. Interior props use their own
+  // materials and are untouched.
+  const mergeMats = new Set<THREE.Material>([darkGlass, trim, doorMat, plinthMat, ...roofMats])
+  const shopAwningMat = new THREE.MeshStandardMaterial({ map: stripeTexture('#4a3b52', '#d8b98a'), roughness: 0.85 })
+  mergeMats.add(shopAwningMat)
   let lotIndex = 0
   // Window frames and panes are the most repeated meshes in the Lane, so
   // they are collected here and emitted as a handful of InstancedMeshes
@@ -456,6 +465,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       const isBoutique = side === -1 && lot.z === -2
       const height = isBoutique ? 5.4 : 5 + hash(lotIndex * 7 + (side > 0 ? 3 : 0)) * 5
       const wall = mat(WALL_COLORS[lotIndex % WALL_COLORS.length], 0.92)
+      mergeMats.add(wall)
       const cx = side * CENTRE_X
       const frontX = side * FRONT_X
       const windowX = side * (FRONT_X - 0.06)
@@ -520,6 +530,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       if (!isCafe && !isBoutique && hash(lotIndex * 19 + 8) < 0.45) {
         const bayZ = lot.z - lot.depth / 4
         const bayWall = mat(WALL_COLORS[(lotIndex + 3) % WALL_COLORS.length], 0.9)
+        mergeMats.add(bayWall)
         scene.add(box(1.15, 3.5, 2.3, bayWall, frontX - side * 0.42, 1.75, bayZ))
         const bayCap = box(1.45, 0.18, 2.55, trim, frontX - side * 0.42, 3.58, bayZ)
         bayCap.castShadow = false
@@ -557,7 +568,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
         const shopGlass = box(0.1, 1.7, 2.4, darkGlass, windowX, 1.25, shopZ)
         shopGlass.castShadow = false
         scene.add(shopGlass)
-        const awning = box(1.1, 0.08, 2.6, new THREE.MeshStandardMaterial({ map: stripeTexture('#4a3b52', '#d8b98a'), roughness: 0.85 }), frontX - side * 0.55, 2.3, shopZ)
+        const awning = box(1.1, 0.08, 2.6, shopAwningMat, frontX - side * 0.55, 2.3, shopZ)
         awning.rotation.z = side * 0.28
         scene.add(awning)
       }

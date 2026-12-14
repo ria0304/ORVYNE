@@ -6,6 +6,8 @@ import {
   type LunaHistoryMessage, type LunaMemory, type LunaProactiveSuggestion,
 } from '../../lib/lunaChat'
 import { LUNA_THEME_PRESETS, type LunaAccessory, type LunaTheme } from '../../lib/luna'
+import { parseLunaPlan, type LunaCommandIntent } from '../../lib/lunaCommands'
+import { DESTINATIONS } from '../../lib/worldDestinations'
 import { speakLuna, type LunaVoiceSettings } from '../luna/lunaVoice'
 
 /**
@@ -42,6 +44,19 @@ const NAV_ALIASES: Record<string, string> = {
   shop: 'lane-boutique', boutique: 'lane-boutique', mall: 'lane-boutique',
   café: 'lane-cafe', cafe: 'lane-cafe',
   studio: 'neighbour-studio', home: 'home', mirror: 'home-mirror',
+}
+
+const PLAN_STEP_PHRASES: Partial<Record<LunaCommandIntent, string>> = {
+  interact: 'greet whoever is there',
+  follow: 'follow you',
+  stay: 'wait where you leave me',
+  closer: 'come closer',
+  wardrobe: 'open your wardrobe when we arrive',
+  come_home: 'head home',
+  go_shopping: 'browse the shops',
+  find_match: 'find a match for your look',
+  studio: 'head to the studio',
+  briefing: 'brief you on the way',
 }
 
 /** Parse "take me to the café" style commands into a location id. */
@@ -138,6 +153,22 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onAppearanceChange }: 
     setError('')
     setMessages(prev => [...prev, { role: 'user', text }])
     setInput('')
+
+    // Multi-step errands first: execute the (resolved) navigation step for
+    // real and narrate the remaining steps in order, instead of losing the
+    // whole request to a single-verb reply.
+    const plan = parseLunaPlan(text, DESTINATIONS)
+    const navStep = plan.find(step => step.intent === 'navigate' && step.destinationId)
+    if (navStep?.destinationId && onNavigate) {
+      const guidance = onNavigate(navStep.destinationId)
+      const rest = plan
+        .filter(step => step !== navStep)
+        .map(step => PLAN_STEP_PHRASES[step.intent] ?? `deal with “${step.raw}”`)
+      const reply = rest.length ? `${guidance} Then ${rest.join(', then ')}.` : guidance
+      setMessages(prev => [...prev, { role: 'assistant', text: reply }])
+      onSay?.(`Luna: “${reply}”`)
+      return
+    }
 
     const navTarget = parseNavigateCommand(text)
     if (navTarget && onNavigate) {

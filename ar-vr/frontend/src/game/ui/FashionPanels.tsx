@@ -5,6 +5,7 @@ import {
   type FitReport, type MallProduct, type WardrobeItem,
 } from '../net/fashionApi'
 import { hueOf } from './smartMirrorMath'
+import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
 import { getColourSeason } from '../net/styleApi'
 import { isInPalette } from '../../lib/styleFeatures'
 import type { Look, LookItem } from '../state/types'
@@ -470,6 +471,7 @@ export function TryOnPanel({
   const [easePref, setEasePref] = useState('regular')
   const [fitReport, setFitReport] = useState<FitReport | null>(null)
   const [fitError, setFitError] = useState('')
+  const [compareLooks, setCompareLooks] = useState<FittedCompareLook[]>([])
 
   useEffect(() => {
     let active = true
@@ -591,6 +593,44 @@ export function TryOnPanel({
                 </p>
               )}
               {fitError && <p className="ory-note" role="alert">{fitError}</p>}
+              {fitReport && (
+                <button
+                  type="button" className="ory-btn ory-btn--ghost"
+                  onClick={() => setCompareLooks(prev => addFittedLook(prev, {
+                    itemId: previewPiece.item_id,
+                    name: previewPiece.name,
+                    size: fitReport.size,
+                    verdict: fitReport.verdict,
+                    easeCmBust: fitReport.ease_cm.bust,
+                    easePreference: easePref,
+                    suggestedSize: fitReport.suggested_size,
+                    warnings: fitReport.warnings,
+                    color: previewPiece.color,
+                  }))}
+                >
+                  Save fit to compare
+                </button>
+              )}
+              {compareLooks.length > 0 && (
+                <div aria-label="Compared fits">
+                  <p className="ory-note">Compared fits, closest first:</p>
+                  {rankFittedLooks(compareLooks).map((entry, index) => (
+                    <p key={`${entry.itemId}-${entry.size}`} className="ory-note">
+                      {index === 0 ? '★ Closest fit — ' : ''}
+                      <strong>{entry.name}</strong> · size {entry.size} · {entry.verdict} · {entry.easeCmBust} cm ease
+                      {entry.warnings.length > 0 && <> · {entry.warnings.join(' ')}</>}
+                      {' '}
+                      <button
+                        type="button" className="ory-btn ory-btn--ghost"
+                        aria-label={`Remove ${entry.name} size ${entry.size} from compare`}
+                        onClick={() => setCompareLooks(prev => removeFittedLook(prev, entry.itemId, entry.size))}
+                      >
+                        Remove
+                      </button>
+                    </p>
+                  ))}
+                </div>
+              )}
             </>
           )}
         </div>

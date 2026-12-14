@@ -41,3 +41,70 @@ export function addCompareLook(looks: readonly CompareLook[], look: CompareLook)
 export function removeCompareLook(looks: readonly CompareLook[], itemId: string): CompareLook[] {
   return looks.filter(entry => entry.itemId !== itemId)
 }
+
+/**
+ * Avatar-fitting comparison (Priority 2): the live fitting room previews on
+ * the shared avatar rather than with service images, so compare entries carry
+ * the fit evidence — verdict, ease and warnings — and can be ranked instead
+ * of merely listed. Lower score is a closer fit.
+ */
+export interface FittedCompareLook {
+  itemId: string
+  name: string
+  size: string
+  verdict: string
+  easeCmBust: number
+  easePreference: string
+  suggestedSize: string
+  warnings: string[]
+  color?: string
+}
+
+export const MAX_FITTED_LOOKS = 4
+
+const IDEAL_EASE_CM: Record<string, number> = {
+  close: 2,
+  regular: 6,
+  relaxed: 10,
+  oversized: 16,
+}
+
+const fittedKey = (look: FittedCompareLook): string => `${clean(look.itemId)}|${clean(look.size)}`
+
+/** Add (or refresh, same garment+size) a fitted look; oldest drops when full. */
+export function addFittedLook(looks: readonly FittedCompareLook[], look: FittedCompareLook): FittedCompareLook[] {
+  if (!clean(look?.itemId) || !clean(look?.size)) return [...looks]
+  const entry: FittedCompareLook = {
+    ...look,
+    name: clean(look.name) || clean(look.itemId),
+    warnings: [...(look.warnings ?? [])],
+  }
+  const key = fittedKey(entry)
+  const existing = looks.findIndex(candidate => fittedKey(candidate) === key)
+  const next = existing >= 0
+    ? looks.map((candidate, index) => (index === existing ? entry : candidate))
+    : [...looks, entry]
+  return next.length > MAX_FITTED_LOOKS ? next.slice(next.length - MAX_FITTED_LOOKS) : next
+}
+
+export function removeFittedLook(looks: readonly FittedCompareLook[], itemId: string, size?: string): FittedCompareLook[] {
+  return looks.filter(entry => entry.itemId !== itemId || (size !== undefined && entry.size !== size))
+}
+
+/** Closeness score: warnings hurt most, then a wrong suggested size, then ease drift. */
+export function fittedLookScore(look: FittedCompareLook): number {
+  const ideal = IDEAL_EASE_CM[clean(look.easePreference).toLowerCase()] ?? 6
+  const easeDrift = Number.isFinite(look.easeCmBust) ? Math.abs(look.easeCmBust - ideal) / 4 : 1
+  const sizePenalty = look.suggestedSize && look.size && look.suggestedSize !== look.size ? 2 : 0
+  return (look.warnings?.length ?? 0) * 5 + sizePenalty + easeDrift
+}
+
+/** Rank fitted looks closest-first without mutating the tray order. */
+export function rankFittedLooks(looks: readonly FittedCompareLook[]): FittedCompareLook[] {
+  return [...looks].sort((a, b) => fittedLookScore(a) - fittedLookScore(b)
+    || a.itemId.localeCompare(b.itemId) || a.size.localeCompare(b.size))
+}
+
+export function bestFittedLook(looks: readonly FittedCompareLook[]): FittedCompareLook | null {
+  return rankFittedLooks(looks)[0] ?? null
+}

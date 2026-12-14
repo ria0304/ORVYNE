@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { dominantColoursFromPixels, roomAtPoint } from './buildMath'
+import {
+  addRoom, clampRoom, dominantColoursFromPixels, moveRoom, removeRoom, resizeRoom,
+  roomAtPoint, roomsOverlap, type PlanRoom,
+} from './buildMath'
 
 describe('mood-board colour extraction (Pack 6, local-only)', () => {
   it('buckets pixels and returns dominant hex colours first', () => {
@@ -27,5 +30,54 @@ describe('plan geometry', () => {
     expect(roomAtPoint(rooms, 5, 2)).toBe('living')
     expect(roomAtPoint(rooms, 2, 6)).toBe('bed')
     expect(roomAtPoint(rooms, 8, 6)).toBeNull()
+  })
+})
+
+describe('structural plan editing (BATISSE)', () => {
+  const room = (overrides: Partial<PlanRoom> = {}): PlanRoom => ({
+    id: 'studio', label: 'Studio', x: 6, z: 4, w: 3, d: 3, function: 'studio', wallColor: '#33524f',
+    ...overrides,
+  })
+
+  it('clamps rooms inside the plan at a minimum size', () => {
+    const clamped = clampRoom(room({ x: 99, z: -4, w: 0.2, d: 99 }))
+    expect(clamped.x + clamped.w).toBeLessThanOrEqual(10)
+    expect(clamped.z).toBe(0)
+    expect(clamped.w).toBe(1.2)
+    expect(clamped.d).toBe(8)
+  })
+
+  it('resizes and moves without leaving the plan', () => {
+    expect(resizeRoom(room(), 5, -9)).toMatchObject({ w: 8, d: 1.2 })
+    const moved = moveRoom(room(), 5, 5)
+    expect(moved.x + moved.w).toBeLessThanOrEqual(10)
+    expect(moved.z + moved.d).toBeLessThanOrEqual(8)
+  })
+
+  it('detects overlap but allows shared walls', () => {
+    const a = room({ x: 0, z: 0, w: 5, d: 4 })
+    expect(roomsOverlap(a, room({ x: 4, z: 0, w: 3, d: 3 }))).toBe(true)
+    expect(roomsOverlap(a, room({ x: 5, z: 0, w: 3, d: 3 }))).toBe(false)
+  })
+
+  it('adds a room but refuses duplicates and overlaps', () => {
+    const base = [room({ id: 'living', x: 0, z: 0, w: 5, d: 4 })]
+    expect(addRoom(base, room())).toHaveLength(2)
+    expect(addRoom(base, room({ id: 'living' }))).toHaveLength(1)
+    expect(addRoom(base, room({ x: 2, z: 1 }))).toHaveLength(1)
+  })
+
+  it('removing a room reassigns its furniture instead of dropping it', () => {
+    const rooms = [room({ id: 'living', x: 0, z: 0, w: 10, d: 4 }), room({ id: 'bed', x: 0, z: 4, w: 5, d: 4 })]
+    const furniture = [
+      { room_id: 'bed', x: 2, z: 6 },
+      { room_id: 'living', x: 3, z: 2 },
+    ]
+    const next = removeRoom(rooms, furniture, 'bed')
+    expect(next.rooms.map(r => r.id)).toEqual(['living'])
+    expect(next.furniture[0].room_id).toBe('living')
+    expect(next.furniture[1].room_id).toBe('living')
+    // The last room is protected.
+    expect(removeRoom(next.rooms, next.furniture, 'living').rooms).toHaveLength(1)
   })
 })

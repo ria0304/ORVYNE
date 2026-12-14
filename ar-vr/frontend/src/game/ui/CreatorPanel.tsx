@@ -44,8 +44,13 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [busy, setBusy] = useState(false)
   const [newTitle, setNewTitle] = useState('')
   const [newKind, setNewKind] = useState<string>(CREATION_KINDS[0])
-  const [publishCategory, setPublishCategory] = useState<string>(MARKETPLACE_CATEGORY_OPTIONS[0])
-  const [publishPrice, setPublishPrice] = useState(50)
+  // Publish drafts are per-creation: one shared category/price state made
+  // every card silently overwrite the others' listing terms.
+  const [publishDrafts, setPublishDrafts] = useState<Record<string, { category: string; price: number }>>({})
+  const draftFor = (creationId: string) => publishDrafts[creationId]
+    ?? { category: MARKETPLACE_CATEGORY_OPTIONS[0], price: 50 }
+  const patchDraft = (creationId: string, patch: Partial<{ category: string; price: number }>) =>
+    setPublishDrafts(prev => ({ ...prev, [creationId]: { ...draftFor(creationId), ...patch } }))
   const [query, setQuery] = useState('')
   const [marketCategory, setMarketCategory] = useState('')
 
@@ -95,9 +100,11 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   }
 
   const publishMine = (creation: CreationRow) => {
+    const draft = draftFor(creation.creation_id)
+    const price = Math.max(1, Math.round(draft.price) || 1)
     void run(
-      () => publishCreation({ creationId: creation.creation_id, category: publishCategory, priceCredits: Math.max(1, Math.round(publishPrice) || 1) }),
-      `“${creation.title}” sent for moderation at ${Math.max(1, Math.round(publishPrice) || 1)} ORV. It appears in the marketplace once approved — no faking the queue.`,
+      () => publishCreation({ creationId: creation.creation_id, category: draft.category, priceCredits: price }),
+      `“${creation.title}” sent for moderation at ${price} ORV. It appears in the marketplace once approved — no faking the queue.`,
     )
   }
 
@@ -159,13 +166,13 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
             <div className="ory-row">
               {creation.role === 'owner' && (
                 <>
-                  <select value={publishCategory} onChange={event => setPublishCategory(event.target.value)} aria-label={`Marketplace category for ${creation.title}`}>
+                  <select value={draftFor(creation.creation_id).category} onChange={event => patchDraft(creation.creation_id, { category: event.target.value })} aria-label={`Marketplace category for ${creation.title}`}>
                     {MARKETPLACE_CATEGORY_OPTIONS.map(cat => <option key={cat} value={cat}>{cat}</option>)}
                   </select>
                   <input
-                    type="number" min={1} max={100000} value={publishPrice}
-                    onChange={event => setPublishPrice(Number(event.target.value))}
-                    aria-label="Listing price in ORV" style={{ width: '5.5rem' }}
+                    type="number" min={1} max={100000} value={draftFor(creation.creation_id).price}
+                    onChange={event => patchDraft(creation.creation_id, { price: Number(event.target.value) })}
+                    aria-label={`Listing price for ${creation.title}`} style={{ width: '5.5rem' }}
                   />
                   <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
                     onClick={() => publishMine(creation)}>
@@ -227,18 +234,22 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
       {owned.length > 0 && (
         <>
           <h3 className="ory-mission-season">I own these</h3>
-          {owned.slice(0, 8).map(row => (
+          {owned.slice(0, 8).map(row => {
+            const title = creations.find(creation => creation.creation_id === row.creation_id)?.title
+              ?? listings.find(listing => listing.creation_id === row.creation_id)?.title
+            return (
             <div key={row.purchase_id} className="ory-friend-row">
-              <strong>{row.creation_id}</strong>
-              <small>bought for {row.price_credits} ORV</small>
+              <strong>{title ?? row.creation_id}</strong>
+              <small>bought for {row.price_credits} ORV{title ? ` · ${row.creation_id}` : ''}</small>
               {onImportToHome && (
                 <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || importDisabled}
-                  onClick={() => placeInHome(row.creation_id, 'Purchased creation')}>
+                  onClick={() => placeInHome(row.creation_id, title ?? 'Purchased creation')}>
                   Place in my home
                 </button>
               )}
             </div>
-          ))}
+            )
+          })}
         </>
       )}
 

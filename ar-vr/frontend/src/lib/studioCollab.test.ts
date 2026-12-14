@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  applyLiveTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
+  applyLiveTransforms, applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
   STUDIO_PEER_TTL_SECONDS, studioCursors, studioPeerList,
 } from './studioCollab'
 import type { PresenceStudioState } from './presence'
@@ -51,6 +51,14 @@ describe('live transform merge', () => {
   it('returns the same array when nothing changes', () => {
     const next = applyLiveTransforms(objects, [{ id: 'lamp', position: { x: 1, y: 0, z: 1 } }], new Set())
     expect(next).toBe(objects)
+  })
+
+  it('lets the newest peer heartbeat win when two collaborators drag one object', () => {
+    const older = { ...peer('ava', { transforms: [{ id: 'lamp', position: { x: 5, y: 0, z: 5 } }], at: 10 }), lastSeen: 10 }
+    const newer = { ...peer('bo', { transforms: [{ id: 'lamp', position: { x: 9, y: 0, z: 9 } }], at: 20 }), lastSeen: 20 }
+    // Listed newest-first on purpose: ordering must come from `at`, not array order.
+    const next = applyPeerTransforms(objects, [newer, older], new Set())
+    expect(next.find(object => object.id === 'lamp')!.position).toEqual({ x: 9, y: 0, z: 9 })
   })
 
   it('merges rotation and scale without dropping untouched fields', () => {

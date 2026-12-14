@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyPresence, editorBadge, emptyPresence, mergeSceneDocuments, visibleCursors } from './collab'
+import { applyPresence, editorBadge, emptyPresence, mergeSceneDocuments, pruneCollabPresence, visibleCursors } from './collab'
 
 describe('collaboration presence', () => {
   it('merges heartbeat responses and lists active editors', () => {
@@ -12,6 +12,22 @@ describe('collaboration presence', () => {
     expect(joined.activeEditors).toEqual(['me', 'peer'])
     expect(editorBadge(joined)).toBe('2 collaborators')
     expect(visibleCursors(joined).map(peer => peer.user_id)).toEqual(['peer'])
+  })
+
+  it('prunes peers whose heartbeat went stale', () => {
+    const now = 1000
+    const presence = applyPresence(emptyPresence, {
+      self: 'me',
+      peers: [
+        { user_id: 'fresh', label: 'Fresh', color: '#fff', updated_at: now - 5 },
+        { user_id: 'stale', label: 'Stale', color: '#fff', updated_at: now - 120 },
+        { user_id: 'timeless', label: 'Timeless', color: '#fff' },
+      ],
+      active_editors: [{ user_id: 'me' }, { user_id: 'fresh' }, { user_id: 'stale' }],
+    }, now)
+    expect(presence.peers.map(peer => peer.user_id)).toEqual(['fresh', 'timeless'])
+    expect(presence.activeEditors).toEqual(['me', 'fresh'])
+    expect(pruneCollabPresence(presence, now)).toBe(presence)
   })
 
   it('hides peers without a valid cursor', () => {

@@ -757,7 +757,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         build,
         colliders: collidersWorld,
         seats: venueSeats,
-        life: new VenueLifeLayer(scene, site, blueprint),
+        life: new VenueLifeLayer(scene, site, blueprint, clockState(elapsed).hour),
         returnSpot,
       }
       currentColliders = collidersWorld

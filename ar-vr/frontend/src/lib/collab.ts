@@ -25,17 +25,39 @@ export interface CollabPresence {
 
 export const emptyPresence: CollabPresence = { self: null, peers: [], activeEditors: [] }
 
+/** A peer whose heartbeat is older than this is treated as gone. */
+export const COLLAB_PEER_TTL_SECONDS = 25
+
+/**
+ * Drop peers whose last heartbeat is older than the TTL. Peers without a
+ * timestamp are kept (older gateways), and the local user is never pruned
+ * from the active-editor list.
+ */
+export function pruneCollabPresence(
+  presence: CollabPresence,
+  now = Date.now() / 1000,
+  ttlSeconds = COLLAB_PEER_TTL_SECONDS,
+): CollabPresence {
+  const peers = presence.peers.filter(peer =>
+    typeof peer.updated_at !== 'number' || !Number.isFinite(peer.updated_at) || now - peer.updated_at <= ttlSeconds)
+  const peerIds = new Set(peers.map(peer => peer.user_id))
+  const activeEditors = presence.activeEditors.filter(id => id === presence.self || peerIds.has(id))
+  if (peers.length === presence.peers.length && activeEditors.length === presence.activeEditors.length) return presence
+  return { ...presence, peers, activeEditors }
+}
+
 /** Merge one heartbeat response into the current presence. */
 export function applyPresence(
   current: CollabPresence,
   incoming: { self?: string; peers?: CollabPeer[]; active_editors?: Array<{ user_id: string }> },
+  now = Date.now() / 1000,
 ): CollabPresence {
   const peers = [...(incoming.peers ?? current.peers)]
-  return {
+  return pruneCollabPresence({
     self: incoming.self ?? current.self,
     peers,
     activeEditors: (incoming.active_editors ?? peers.map(peer => ({ user_id: peer.user_id }))).map(editor => editor.user_id),
-  }
+  }, now)
 }
 
 /** People whose cursor should be drawn in the viewport. */

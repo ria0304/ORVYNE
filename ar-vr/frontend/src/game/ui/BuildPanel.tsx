@@ -6,6 +6,7 @@ import {
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 import {
   FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint,
+  addRoom as addPlanRoom, moveRoom, removeRoom, resizeRoom, roomsOverlap, type PlanRoom,
 } from './buildMath'
 
 /**
@@ -55,6 +56,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const [starterRooms] = useState(() => build?.rooms ?? [])
   const [selectedKind, setSelectedKind] = useState(FURNITURE_CATALOGUE[0])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
+  const [selectedRoomId, setSelectedRoomId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [note, setNote] = useState('')
   const [planBusy, setPlanBusy] = useState(false)
@@ -70,6 +72,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
 
   const harmony = build?.harmony
   const selectedItem = draft?.furniture.find(item => item.id === selectedItemId) ?? null
+  const selectedRoom = draft?.rooms.find(room => room.id === selectedRoomId) ?? null
 
   const patch = (next: Partial<Draft>) => {
     if (readOnly) return
@@ -127,6 +130,51 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     if (!draft || !selectedItem) return
     patch({ furniture: draft.furniture.filter(item => item.id !== selectedItem.id) })
     setSelectedItemId(null)
+  }
+
+  /** Structural edits (Priority 2): move/resize a room without overlapping another. */
+  const patchRoom = (next: PlanRoom) => {
+    if (!draft) return
+    if (draft.rooms.some(room => room.id !== next.id && roomsOverlap(room, next))) {
+      setNote('Rooms cannot overlap — shared walls are fine, double-booked floor is not.')
+      return
+    }
+    patch({ rooms: draft.rooms.map(room => (room.id === next.id ? next : room)) })
+  }
+
+  const addRoom = () => {
+    if (!draft || readOnly) return
+    const base: PlanRoom = {
+      id: `room-${Date.now()}`, label: 'New room', x: 0, z: 0, w: 2.4, d: 2.4,
+      function: 'lounge', wallColor: '#5b4c63',
+    }
+    // Find the first free corner for the new room on a coarse grid.
+    let placed: PlanRoom[] | null = null
+    for (let z = 0; z <= 5.6 && !placed; z += 0.8) {
+      for (let x = 0; x <= 7.6; x += 0.8) {
+        const candidate = addPlanRoom(draft.rooms, { ...base, x, z })
+        if (candidate.length > draft.rooms.length) { placed = candidate; break }
+      }
+    }
+    if (!placed) {
+      setNote('No free floor for a new room right now — shrink a room first.')
+      return
+    }
+    patch({ rooms: placed })
+    setSelectedRoomId(base.id)
+    setNote('Room added to the draft — press Save to keep it.')
+  }
+
+  const deleteSelectedRoom = () => {
+    if (!draft || !selectedRoom) return
+    const next = removeRoom(draft.rooms, draft.furniture, selectedRoom.id)
+    if (next.rooms.length === draft.rooms.length) {
+      setNote('The last room cannot be removed.')
+      return
+    }
+    patch({ rooms: next.rooms, furniture: next.furniture })
+    setSelectedRoomId(next.rooms[0]?.id ?? null)
+    setNote('Room removed — its furniture moved to the rooms that remain.')
   }
 
   const onPlanFile = async (file: File | undefined) => {
@@ -248,12 +296,12 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         onClick={placeAt}
       >
         {draft.rooms.map(room => (
-          <g key={room.id}>
+          <g key={room.id} onClick={event => { event.stopPropagation(); setSelectedRoomId(room.id) }}>
             <rect
               x={room.x} y={room.z} width={room.w} height={room.d}
               fill={draft.wallColors[room.id] ?? room.wallColor ?? '#5b4c63'}
               fillOpacity={0.55}
-              stroke="rgba(244,239,231,0.5)" strokeWidth={0.04}
+              stroke={room.id === selectedRoomId ? '#f0d9b5' : 'rgba(244,239,231,0.5)'} strokeWidth={room.id === selectedRoomId ? 0.09 : 0.04}
             />
             <text x={room.x + 0.15} y={room.z + 0.35} fontSize={0.32} fill="#f4efe7">{room.label}</text>
           </g>
@@ -289,6 +337,24 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
           <span className="ory-note">Selected: {selectedItem.kind} in {selectedItem.room_id}</span>
           <button type="button" className="ory-btn ory-btn--ghost" onClick={rotateSelected}>Rotate 45°</button>
           <button type="button" className="ory-btn ory-btn--ghost" onClick={deleteSelected}>Remove</button>
+        </div>
+      )}
+      <div className="ory-row">
+        <span className="ory-note">Rooms are structural: click one to select it.</span>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={addRoom}>Add room</button>
+      </div>
+      {selectedRoom && (
+        <div className="ory-row" aria-label={`Edit ${selectedRoom.label}`}>
+          <span className="ory-note">Room: {selectedRoom.label} ({selectedRoom.w.toFixed(1)}×{selectedRoom.d.toFixed(1)} m)</span>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, 0.4, 0))}>Wider</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, -0.4, 0))}>Narrower</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, 0, 0.4))}>Deeper</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, 0, -0.4))}>Shallower</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label="Move room north" onClick={() => patchRoom(moveRoom(selectedRoom, 0, -0.4))}>↑</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label="Move room south" onClick={() => patchRoom(moveRoom(selectedRoom, 0, 0.4))}>↓</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label="Move room west" onClick={() => patchRoom(moveRoom(selectedRoom, -0.4, 0))}>←</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label="Move room east" onClick={() => patchRoom(moveRoom(selectedRoom, 0.4, 0))}>→</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={deleteSelectedRoom}>Delete room</button>
         </div>
       )}
 

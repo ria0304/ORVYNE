@@ -94,3 +94,101 @@ export const ZONE_LABELS: Record<string, string> = {
 }
 
 export const PAINT_SWATCHES = ['#5b4c63', '#4a4157', '#33524f', '#7fb4a8', '#7a1f2b', '#d8b98a', '#e9dcc6', '#2e4057']
+
+/**
+ * Structural plan editing (Priority 2 / BATISSE): rooms can be added, removed,
+ * moved and resized directly on the plan, not only replaced by a fresh upload.
+ * The plan is a 10×8 metre rectangle; every edit is clamped inside it and
+ * rooms may touch but never overlap (shared walls are fine, double-booked
+ * floor is not).
+ */
+export interface PlanRoom {
+  id: string
+  label: string
+  x: number
+  z: number
+  w: number
+  d: number
+  function: string
+  wallColor: string
+}
+
+export const PLAN_WIDTH = 10
+export const PLAN_DEPTH = 8
+export const MIN_ROOM_SIZE = 1.2
+
+const finite = (value: unknown, fallback: number): number => {
+  const n = Number(value)
+  return Number.isFinite(n) ? n : fallback
+}
+
+const round2 = (value: number): number => Math.round(value * 100) / 100
+
+/** True when the two rooms share floor area (touching edges do not count). */
+export function roomsOverlap(a: PlanRoom, b: PlanRoom): boolean {
+  return a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6
+    && a.z < b.z + b.d - 1e-6 && b.z < a.z + a.d - 1e-6
+}
+
+/** Clamp a room inside the plan with a minimum usable size. */
+export function clampRoom(room: PlanRoom): PlanRoom {
+  const w = Math.min(PLAN_WIDTH, Math.max(MIN_ROOM_SIZE, round2(finite(room.w, MIN_ROOM_SIZE))))
+  const d = Math.min(PLAN_DEPTH, Math.max(MIN_ROOM_SIZE, round2(finite(room.d, MIN_ROOM_SIZE))))
+  return {
+    ...room,
+    x: round2(Math.max(0, Math.min(PLAN_WIDTH - w, finite(room.x, 0)))),
+    z: round2(Math.max(0, Math.min(PLAN_DEPTH - d, finite(room.z, 0)))),
+    w,
+    d,
+  }
+}
+
+/** Grow/shrink a room, clamped to the plan. Shrinking never goes below the minimum. */
+export function resizeRoom(room: PlanRoom, deltaW: number, deltaD: number): PlanRoom {
+  return clampRoom({ ...room, w: room.w + finite(deltaW, 0), d: room.d + finite(deltaD, 0) })
+}
+
+/** Move a room by a plan delta, clamped so it stays fully on the plan. */
+export function moveRoom(room: PlanRoom, deltaX: number, deltaZ: number): PlanRoom {
+  return clampRoom({ ...room, x: room.x + finite(deltaX, 0), z: room.z + finite(deltaZ, 0) })
+}
+
+/**
+ * Add a room. Returns the same array unchanged when the id already exists or
+ * the clamped room would overlap existing floor — the caller can surface that
+ * honestly instead of silently stacking rooms.
+ */
+export function addRoom(rooms: readonly PlanRoom[], room: PlanRoom): PlanRoom[] {
+  if (!room.id || rooms.some(existing => existing.id === room.id)) return [...rooms]
+  const next = clampRoom(room)
+  if (rooms.some(existing => roomsOverlap(existing, next))) return [...rooms]
+  return [...rooms, next]
+}
+
+export interface RemovableFurniture {
+  room_id: string
+  x: number
+  z: number
+}
+
+/**
+ * Remove a room. Furniture that stood in it is reassigned to the room that now
+ * contains its point, else the first remaining room — pieces are never dropped
+ * or left pointing at a deleted room. The last room cannot be removed.
+ */
+export function removeRoom<T extends RemovableFurniture>(
+  rooms: readonly PlanRoom[],
+  furniture: readonly T[],
+  roomId: string,
+): { rooms: PlanRoom[]; furniture: T[] } {
+  const remaining = rooms.filter(room => room.id !== roomId)
+  if (remaining.length === rooms.length || remaining.length === 0) {
+    return { rooms: [...rooms], furniture: [...furniture] }
+  }
+  const nextFurniture = furniture.map(item => {
+    if (item.room_id !== roomId) return item
+    const host = roomAtPoint(remaining, item.x, item.z) ?? remaining[0].id
+    return { ...item, room_id: host }
+  })
+  return { rooms: remaining, furniture: nextFurniture }
+}

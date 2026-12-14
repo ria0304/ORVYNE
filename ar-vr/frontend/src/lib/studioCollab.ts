@@ -98,3 +98,22 @@ export function applyLiveTransforms<T extends LiveObjectLike>(
   })
   return changed ? next : objects
 }
+
+/**
+ * Apply every peer's latest transforms in heartbeat-time order, so when two
+ * collaborators drag the same object the most recent edit wins deterministically
+ * instead of depending on map iteration order. Protected (locally edited)
+ * objects are still never touched.
+ */
+export function applyPeerTransforms<T extends LiveObjectLike>(
+  objects: T[],
+  peers: readonly StudioCollabPeer[],
+  protectedIds: ReadonlySet<string>,
+): T[] {
+  let next = objects
+  const ordered = [...peers].sort((a, b) => (a.at ?? 0) - (b.at ?? 0))
+  for (const peer of ordered) {
+    if (peer.transforms?.length) next = applyLiveTransforms(next, peer.transforms, protectedIds)
+  }
+  return next
+}

@@ -136,7 +136,9 @@ export function venueNpcPlan(
       traits: [...inhabitant.traits],
       interests: [...inhabitant.interests],
       activity,
-      stationed: role === 'shopkeeper' || role === 'cashier' || role === 'guide',
+      // Staff hold their post only during opening hours; after closing they
+      // are off duty and wander like everyone else.
+      stationed: staffedNow && (role === 'shopkeeper' || role === 'cashier' || role === 'guide'),
       staffedNow,
       lines: localLines(inhabitant, role, activity, venueName, staffedNow),
       relationships: inhabitant.relationships,
@@ -164,4 +166,27 @@ export function venueSocialExchange(
 
 export function isVenueStaff(role: VenueNpcRole): boolean {
   return role === 'shopkeeper' || role === 'cashier' || role === 'guide'
+}
+
+/**
+ * Pick what an inhabitant says given how familiar they are with the player
+ * (gateway familiarity points from `/api/npcs/{id}/interact`):
+ * 0 = stranger greeting, 1 = recognised regular, 2+ = friend who remembers.
+ * Closed staff always use their closing line — a shopkeeper off duty does
+ * not suddenly pitch you from the doorway.
+ */
+export function venueNpcLine(entry: VenueNpcPlanEntry, familiarity = 0, seed = 0): string {
+  const points = Number.isFinite(familiarity) ? Math.max(0, familiarity) : 0
+  if (!entry.staffedNow && isVenueStaff(entry.role)) {
+    return entry.lines[entry.lines.length - 1] ?? entry.lines[0] ?? `I am ${entry.activity}.`
+  }
+  const interest = entry.interests[0] ?? 'the neighbourhood'
+  if (points >= 3) {
+    return `Good to see you again — I was ${entry.activity}. ${interest.charAt(0).toUpperCase()}${interest.slice(1)} still has my eye; it will have yours too.`
+  }
+  if (points >= 1) {
+    return `Back again — welcome. I was ${entry.activity}; ask me before you choose.`
+  }
+  const index = Math.abs(Math.floor(seed)) % Math.max(1, entry.lines.length)
+  return entry.lines[index] ?? `I am ${entry.activity}.`
 }

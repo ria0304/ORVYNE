@@ -173,7 +173,12 @@ function GameShell() {
   }
 
   const navigateGuidance = (locationId: string): string => {
-    const target = locationForMission({ ...mission, location_id: locationId } as never)
+    // Destination ids (from Luna multi-step plans) guide to that venue's real
+    // street door; mission location ids keep their original points.
+    const site = DESTINATION_SITES.find(candidate => candidate.destinationId === locationId)
+    const target = site
+      ? { x: site.returnSpot.x, z: site.returnSpot.z, label: site.name }
+      : locationForMission({ ...mission, location_id: locationId } as never)
     const metres = metersBetween(player.x, player.z, target.x, target.z)
     const bearing = Math.atan2(-(target.x - player.x), -(target.z - player.z))
     const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']

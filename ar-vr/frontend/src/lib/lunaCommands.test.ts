@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isRememberRequest, normalizeLunaCommand, parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation, parseRememberCommand } from './lunaCommands'
+import { isRememberRequest, normalizeLunaCommand, parseCompoundFollowUp, parseLunaCommand, parseLunaNavigation, parseLunaPlan, parseRememberCommand } from './lunaCommands'
 import { DESTINATIONS } from './worldDestinations'
 
 describe('parseLunaCommand', () => {
@@ -108,5 +108,29 @@ describe('parseLunaNavigation', () => {
   it('returns null for unknown places and non-navigation text', () => {
     expect(parseLunaNavigation('go to atlantis', DESTINATIONS)).toBeNull()
     expect(parseLunaNavigation('follow me', DESTINATIONS)).toBeNull()
+  })
+})
+
+describe('parseLunaPlan (multi-step errands)', () => {
+  it('splits then-sequences into ordered, resolved steps', () => {
+    const plan = parseLunaPlan('take me to the museum, then say hello, then follow me', DESTINATIONS)
+    expect(plan.map(step => step.intent)).toEqual(['navigate', 'interact', 'follow'])
+    expect(plan[0].destinationId).toBe('orvyne-museum')
+    expect(plan[0].label).toBe('ORVYNE Museum')
+    expect(plan[1].destinationId).toBeUndefined()
+  })
+
+  it('keeps single commands as one-step plans and resolves beaches', () => {
+    expect(parseLunaPlan('take me to the beach', DESTINATIONS)).toEqual([
+      expect.objectContaining({ intent: 'navigate', destinationId: 'orvyne-beach' }),
+    ])
+    expect(parseLunaPlan('follow me')).toEqual([expect.objectContaining({ intent: 'follow' })])
+    expect(parseLunaPlan('')).toEqual([])
+  })
+
+  it('does not split ordinary sentences without a sequencer', () => {
+    const plan = parseLunaPlan('what should i do today', DESTINATIONS)
+    expect(plan).toHaveLength(1)
+    expect(plan[0].intent).toBe('briefing')
   })
 })

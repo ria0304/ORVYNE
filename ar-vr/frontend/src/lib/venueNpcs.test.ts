@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isVenueStaff, venueNpcPlan, venueSocialExchange, venueStaffedNow } from './venueNpcs'
+import { isVenueStaff, venueNpcLine, venueNpcPlan, venueSocialExchange, venueStaffedNow } from './venueNpcs'
 import { WORLD_INHABITANTS, inhabitantById, venueInhabitants } from './worldInhabitants'
 
 describe('venueStaffedNow', () => {
@@ -52,6 +52,22 @@ describe('venueNpcPlan', () => {
     expect(plan[0].lines[0]).toContain('closed')
     expect(plan[1].lines[0]).toContain('closed')
     expect(isVenueStaff(plan[0].role)).toBe(true)
+    // Off duty: nobody holds a post after closing.
+    expect(plan.every(entry => !entry.stationed)).toBe(true)
+  })
+
+  it('remembers familiarity: strangers, regulars and friends get different lines', () => {
+    const shopkeeper = venueNpcPlan('commercial', 12, 'Luxury Shopping Avenue', 'luxury-shopping-avenue')[0]
+    expect(venueNpcLine(shopkeeper, 0)).toContain('Welcome in')
+    expect(venueNpcLine(shopkeeper, 1)).toContain('Back again')
+    expect(venueNpcLine(shopkeeper, 5)).toContain('Good to see you again')
+    // Seed rotates the stranger lines deterministically.
+    expect(venueNpcLine(shopkeeper, 0, 1)).not.toBe(venueNpcLine(shopkeeper, 0, 0))
+  })
+
+  it('keeps closed staff on their closing line whatever familiarity says', () => {
+    const closed = venueNpcPlan('commercial', 23, 'Luxury Shopping Avenue', 'luxury-shopping-avenue')[0]
+    expect(venueNpcLine(closed, 9)).toContain('refreshed tomorrow')
   })
 
   it('gives cultural venues a guide and other categories plain visitors/residents', () => {

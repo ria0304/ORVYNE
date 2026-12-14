@@ -129,3 +129,40 @@ export function parseLunaNavigation(
   }
   return best ? { destinationId: best.destination.id, label: best.destination.name } : null
 }
+
+export interface LunaPlanStep {
+  intent: LunaCommandIntent
+  /** The normalised clause this step came from. */
+  raw: string
+  /** Resolved catalogue destination for navigation steps, when known. */
+  destinationId?: string
+  label?: string
+}
+
+/**
+ * Parse a multi-step errand ("take me to the museum, then say hello, then
+ * follow me") into ordered steps. Splitting is deliberately conservative —
+ * only `then`/`and then` sequences and semicolons divide steps, so ordinary
+ * sentences stay one step. Navigation steps resolve against the catalogue
+ * when the caller supplies it, making the plan context-aware: Luna can say
+ * "heading to ORVYNE Beach, then I'll greet them when we arrive".
+ */
+export function parseLunaPlan(
+  text: string,
+  destinations: ReadonlyArray<{ id: string; name: string }> = [],
+): LunaPlanStep[] {
+  const value = normalizeLunaCommand(text)
+  if (!value) return []
+  const segments = value
+    .split(/\s*;\s*|\s*,\s*(?:and\s+)?then\s+|\s+(?:and\s+)?then\s+/)
+    .map(segment => segment.trim())
+    .filter(Boolean)
+  return segments.map(raw => {
+    const intent = parseLunaCommand(raw)
+    if (intent !== 'navigate') return { intent, raw }
+    const target = parseLunaNavigation(raw, destinations)
+    return target
+      ? { intent, raw, destinationId: target.destinationId, label: target.label }
+      : { intent, raw }
+  })
+}

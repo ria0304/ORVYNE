@@ -129,6 +129,29 @@ export interface AvatarPresence {
 
 const DEFAULT_PROPS: AvatarProps = { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe }
 
+/**
+ * Shared geometries across every avatar instance (R2 A2): 10 rigged figures
+ * (player + 9 Lane neighbours) each used to allocate identical spheres,
+ * capsules and cones, inflating renderer.info.memory.geometries past budget.
+ * Keyed by constructor arguments; disposeObject() on rebuild releases the GPU
+ * copy, which Three re-uploads on next render, so sharing stays safe.
+ */
+const geoCache = new Map<string, THREE.BufferGeometry>()
+function cachedGeo<T extends THREE.BufferGeometry>(key: string, make: () => T): T {
+  const hit = geoCache.get(key) as T | undefined
+  if (hit) return hit
+  const geo = make()
+  geoCache.set(key, geo)
+  return geo
+}
+const geoSphere = (r: number, w: number, h: number, ps = 0, pl = Math.PI * 2, ts = 0, tl = Math.PI) =>
+  cachedGeo(`s:${r},${w},${h},${ps},${pl},${ts},${tl}`, () => new THREE.SphereGeometry(r, w, h, ps, pl, ts, tl))
+const geoCapsule = (r: number, len: number, cap: number, rad: number) =>
+  cachedGeo(`c:${r},${len},${cap},${rad}`, () => new THREE.CapsuleGeometry(r, len, cap, rad))
+const geoCone = (r: number, h: number, seg: number) =>
+  cachedGeo(`k:${r},${h},${seg}`, () => new THREE.ConeGeometry(r, h, seg))
+const geoBox = (w: number, h: number, d: number) =>
+  cachedGeo(`b:${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d))
 function mesh(geometry: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) {
   const item = new THREE.Mesh(geometry, material)
   item.position.set(x, y, z)
@@ -171,7 +194,7 @@ function disposeContents(group: THREE.Group) {
 function createLimb(material: THREE.Material, radius: number, length: number, x: number, y: number) {
   const pivot = new THREE.Group()
   pivot.position.set(x, y, 0)
-  pivot.add(mesh(new THREE.CapsuleGeometry(radius, length, 6, 10), material, 0, -length / 2 - radius, 0))
+  pivot.add(mesh(geoCapsule(radius, length, 6, 10), material, 0, -length / 2 - radius, 0))
   return pivot
 }
 
@@ -299,9 +322,9 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x12151d, roughness: 0.35, metalness: 0.05 })
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.8 })
 
-  const torso = mesh(new THREE.CapsuleGeometry(0.19, 0.42, 6, 14), primary, 0, 0.95, 0)
+  const torso = mesh(geoCapsule(0.19, 0.42, 6, 14), primary, 0, 0.95, 0)
   torso.name = 'avatar-torso'
-  const head = mesh(new THREE.SphereGeometry(0.17, 20, 16), skin, 0, 0, 0)
+  const head = mesh(geoSphere(0.17, 20, 16), skin, 0, 0, 0)
   head.name = 'avatar-head'
   body.add(torso)
   headPivot.add(head)
@@ -309,14 +332,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const arms = [-1, 1].map((side, index) => {
     const arm = createLimb(skin, 0.055, 0.42, side * 0.27, 1.25)
     arm.name = index === 0 ? 'avatar-arm-left' : 'avatar-arm-right'
-    arm.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), skin, 0, -0.5, 0))
+    arm.add(mesh(geoSphere(0.06, 10, 8), skin, 0, -0.5, 0))
     body.add(arm)
     return arm
   })
   const legs = [-1, 1].map((side, index) => {
     const leg = createLimb(dark, 0.075, 0.48, side * 0.1, 0.7)
     leg.name = index === 0 ? 'avatar-leg-left' : 'avatar-leg-right'
-    const foot = mesh(new THREE.BoxGeometry(0.14, 0.08, 0.25), shoeMat, 0, -0.55, 0.05)
+    const foot = mesh(geoBox(0.14, 0.08, 0.25), shoeMat, 0, -0.55, 0.05)
     leg.add(foot)
     body.add(leg)
     return leg
@@ -431,7 +454,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const mouthStyle = faceSpec?.mouth ?? 'soft'
     const eyeHex = faceSpec?.eye_color ? hexToNumber(faceSpec.eye_color, 0x2b2119) : 0x2b2119
     // Pivot-relative Y (head centre at pivot origin): eyes +0.025, nose -0.012, mouth -0.06.
-    const eyeGeometry = new THREE.SphereGeometry(0.024, 8, 8)
+    const eyeGeometry = geoSphere(0.024, 8, 8)
     for (const side of [-1, 1]) {
       const material = eyeMat.clone()
       material.color.setHex(eyeHex)
@@ -440,13 +463,13 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       faceGroup.add(eye)
       eyeMeshes.push(eye)
       // Brows: thin boxes whose weight/angle follow the saved brow style.
-      const browGeometry = new THREE.BoxGeometry(brow === 'strong' ? 0.068 : 0.056, brow === 'strong' ? 0.02 : 0.012, 0.012)
+      const browGeometry = geoBox(brow === 'strong' ? 0.068 : 0.056, brow === 'strong' ? 0.02 : 0.012, 0.012)
       const browMesh = mesh(browGeometry, material.clone(), side * 0.058, 0.062, 0.15)
       browMesh.name = side < 0 ? 'avatar-brow-left' : 'avatar-brow-right'
       browMesh.rotation.z = side * (brow === 'arched' ? -0.32 : brow === 'strong' ? 0.14 : 0.05)
       faceGroup.add(browMesh)
     }
-    const nose = mesh(new THREE.ConeGeometry(0.026 * noseScale, 0.06 * (0.75 + noseScale * 0.35), 6), skin.clone(), 0, -0.012, 0.172)
+    const nose = mesh(geoCone(0.026 * noseScale, 0.06 * (0.75 + noseScale * 0.35), 6), skin.clone(), 0, -0.012, 0.172)
     nose.rotation.x = Math.PI / 2
     nose.name = 'avatar-nose'
     faceGroup.add(nose)
@@ -455,14 +478,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const mouthMat = eyeMat.clone()
     if (mouthStyle === 'full') mouthMat.color.setHex(0xa8525a)
     else mouthMat.color.setHex(eyeHex)
-    const mouth = mesh(new THREE.BoxGeometry(mouthWidth, mouthHeight, 0.012), mouthMat, 0, -0.06, 0.158)
+    const mouth = mesh(geoBox(mouthWidth, mouthHeight, 0.012), mouthMat, 0, -0.06, 0.158)
     mouth.name = 'avatar-mouth'
     faceGroup.add(mouth)
     mouthMesh = mouth
     if (faceSpec?.blush) {
       const blushMat = new THREE.MeshStandardMaterial({ color: 0xe08a8a, roughness: 0.9, transparent: true, opacity: 0.5 })
       for (const side of [-1, 1]) {
-        const blush = mesh(new THREE.SphereGeometry(0.032, 10, 8), blushMat.clone(), side * 0.098, -0.038, 0.122)
+        const blush = mesh(geoSphere(0.032, 10, 8), blushMat.clone(), side * 0.098, -0.038, 0.122)
         blush.scale.set(1, 0.7, 0.35)
         blush.name = side < 0 ? 'avatar-blush-left' : 'avatar-blush-right'
         faceGroup.add(blush)
@@ -474,19 +497,19 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const buildHair = (hairSpec: AvatarModelSpec['hair'] | undefined) => {
     disposeContents(hairGroup)
     const style = hairSpec?.style ?? 'short'
-    const capGeometry = new THREE.SphereGeometry(0.181, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)
+    const capGeometry = geoSphere(0.181, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)
     const cap = mesh(capGeometry, hairMat.clone(), 0, 0.012, -0.006)
     cap.name = 'avatar-hair'
     hairGroup.add(cap)
     if (style === 'medium' || style === 'long') {
       for (const side of [-1, 1]) {
         const length = style === 'long' ? 0.42 : 0.24
-        const panel = mesh(new THREE.CapsuleGeometry(0.055, length, 4, 8), hairMat.clone(), side * 0.155, -0.15 - length / 2, -0.04)
+        const panel = mesh(geoCapsule(0.055, length, 4, 8), hairMat.clone(), side * 0.155, -0.15 - length / 2, -0.04)
         hairGroup.add(panel)
       }
     }
     if (style === 'long') {
-      const back = mesh(new THREE.CapsuleGeometry(0.11, 0.45, 4, 10), hairMat.clone(), 0, -0.24, -0.12)
+      const back = mesh(geoCapsule(0.11, 0.45, 4, 10), hairMat.clone(), 0, -0.24, -0.12)
       hairGroup.add(back)
     }
   }
@@ -526,16 +549,16 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const accessoryMaterial = new THREE.MeshStandardMaterial({ color: props.secondary, roughness: 0.65 })
     if (props.type === 'elf') {
       for (const side of [-1, 1]) {
-        const ear = mesh(new THREE.ConeGeometry(0.055, 0.19, 6), accessoryMaterial.clone(), side * 0.17, 0.07, 0)
+        const ear = mesh(geoCone(0.055, 0.19, 6), accessoryMaterial.clone(), side * 0.17, 0.07, 0)
         ear.rotation.z = -side * 0.55
         headGear.add(ear)
       }
     }
     if (props.type === 'cat' || props.type === 'dog') {
       for (const side of [-1, 1]) {
-        headGear.add(mesh(new THREE.ConeGeometry(0.06, 0.16, 5), accessoryMaterial.clone(), side * 0.11, 0.19, 0))
+        headGear.add(mesh(geoCone(0.06, 0.16, 5), accessoryMaterial.clone(), side * 0.11, 0.19, 0))
       }
-      const tail = mesh(new THREE.CapsuleGeometry(0.035, 0.32, 4, 8), accessoryMaterial.clone(), 0, 0.9, -0.25)
+      const tail = mesh(geoCapsule(0.035, 0.32, 4, 8), accessoryMaterial.clone(), 0, 0.9, -0.25)
       tail.rotation.x = 0.9
       accessories.add(tail)
     }

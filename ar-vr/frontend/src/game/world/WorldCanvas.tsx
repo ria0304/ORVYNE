@@ -1288,6 +1288,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           const d = Math.hypot(player.position.x - cull.x, player.position.z - cull.z)
           cull.group.visible = facadeVisible(d, qualityRef.current.tier)
         }
+        // Mirror Reflector re-renders the scene: only pay for it at the mirror.
+        layout.mirrorGlass.visible = Math.hypot(
+          player.position.x - layout.mirror.x, player.position.z - layout.mirror.z) < 3.2
       }
       if (!pausedRef.current && modeRef.current === 'play' && !transitioning && !cam.isPhoto) {
         if (!activeVenue) {

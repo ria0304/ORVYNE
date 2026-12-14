@@ -62,6 +62,9 @@ export interface WorldLayout {
   districtPortals: Map<string, THREE.Mesh>
   /** Backdrop-building groups + centres, culled by the facade LOD radius. */
   districtBackdropCulls: { group: THREE.Group; x: number; z: number }[]
+  /** Live mirror Reflector mesh; WorldCanvas hides it beyond mirror range
+   *  (R2 A2: the Reflector re-renders the whole scene every frame). */
+  mirrorGlass: THREE.Object3D
   /** Everything exterior (Lane, roads, district, props) for venue isolation. */
   cityRoot: THREE.Group
 }
@@ -504,6 +507,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     districtSiteGroups: district.siteGroups,
     districtPortals: district.portals,
     districtBackdropCulls: district.backdropCulls,
+    mirrorGlass: glass,
     cityRoot,
   }
 }

@@ -112,10 +112,11 @@ polish-3's twilight/streak-rain/soft-particle rendering choices.
 
 In `../orvyne_snapshots/` (newest 12 kept): the environment cleaned the
 directory before the 10:12 resume, so this session recreated it and took
-`baseline-start-1012.tgz`, `polish3-1025.tgz`, `polish3b-1053.tgz`,
-`polish3c-1100.tgz`, `polish4-1214.tgz`. **Last fully green:
-`polish4-1214.tgz`** (typecheck, 827 unit, build, backend 651/9, pack11 +
-pack2 re-passed; earlier full spec sweep also passed).
+`polish3-1025.tgz`, `polish3b-1053.tgz`, `polish3c-1100.tgz`,
+`polish4b-1245.tgz` (the earlier `baseline-start-1012.tgz` later
+disappeared from the directory). **Last fully green:
+`polish4b-1245.tgz`** (typecheck, 827 unit, build, backend 651/9;
+pack2, pack3, pack9 and pack11 browser specs re-passed standalone).
 
 ## Git / GitHub confirmation
 

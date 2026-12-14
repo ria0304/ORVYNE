@@ -175,6 +175,8 @@ export class RemotePlayerLayer {
         speed: 4,
         onGround: true,
         emote: elapsed < rig.emoteUntil ? rig.emote : 'none',
+        // Remote visitors are background actors: skip per-vertex cloth.
+        cloth: false,
       })
     }
   }

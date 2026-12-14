@@ -122,8 +122,9 @@ export class LaneNpcLayer {
         lookPitch,
         emote: waving ? 'wave' : 'none',
         wind,
-        // Streaming LOD: cloth relaxation only pays at full detail range.
-        cloth: level === 'full',
+        // Background actors skip the per-vertex cloth solver; the local
+        // player avatar keeps it. Big win for many simultaneous NPCs.
+        cloth: false,
       })
     }
   }

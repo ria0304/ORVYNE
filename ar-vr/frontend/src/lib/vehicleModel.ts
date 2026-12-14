@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
 /**
  * A recognisable modern coupe built from a bevelled side-profile extrusion, glass greenhouse, spoked wheels and lit
@@ -123,6 +124,7 @@ export function createCarModel(paintColor = 0x1d4ed8): CarModel {
   // Lamps
   const headGeo = new THREE.BoxGeometry(0.52, 0.12, 0.08)
   const tailGeo = new THREE.BoxGeometry(0.66, 0.1, 0.07)
+  const lampParts: THREE.Mesh[] = []
   for (const sx of [-1, 1]) {
     const head = new THREE.Mesh(headGeo, headlightMaterial)
     head.position.set(sx * 0.68, 0.66, -L / 2 + 0.04)
@@ -135,10 +137,42 @@ export function createCarModel(paintColor = 0x1d4ed8): CarModel {
     exhaust.rotation.x = Math.PI / 2
     exhaust.position.set(sx * 0.42, 0.3, L / 2 + 0.05)
     group.add(head, tail, mirror, exhaust)
+    lampParts.push(head, tail, mirror, exhaust)
   }
   const plate = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.12, 0.02), new THREE.MeshStandardMaterial({ color: 0xf3f4f6, roughness: 0.5 }))
   plate.position.set(0, 0.55, L / 2 + 0.04)
   group.add(plate)
+
+  // R2 A2: merge static body parts by material (16 meshes → 8). Wheels,
+  // lights beams and the animated materials are untouched: merged meshes
+  // keep the same material instances the update loop drives.
+  {
+    const statics = [body, roof, splitter, diffuser, skirtL, skirtR, grille, plate, ...lampParts]
+    const byMat = new Map<THREE.Material, THREE.Mesh[]>()
+    for (const part of statics) {
+      const list = byMat.get(part.material as THREE.Material) ?? []
+      list.push(part)
+      byMat.set(part.material as THREE.Material, list)
+    }
+    for (const [material, parts] of byMat) {
+      if (parts.length < 2) continue
+      const geos = parts.map(part => {
+        part.updateMatrix()
+        let geo: THREE.BufferGeometry = part.geometry.clone()
+        if (geo.index) geo = geo.toNonIndexed()
+        geo.applyMatrix4(part.matrix)
+        return geo
+      })
+      const mergedGeo = mergeGeometries(geos, false)
+      geos.forEach(geo => geo.dispose())
+      if (!mergedGeo) continue
+      const merged = new THREE.Mesh(mergedGeo, material)
+      merged.castShadow = parts.some(part => part.castShadow)
+      merged.receiveShadow = parts.some(part => part.receiveShadow)
+      for (const part of parts) group.remove(part)
+      group.add(merged)
+    }
+  }
 
   // Wheels: tyre + rim + five spokes; fronts sit in steering pivots.
   const wheels: THREE.Object3D[] = []
@@ -151,13 +185,28 @@ export function createCarModel(paintColor = 0x1d4ed8): CarModel {
   const makeWheel = () => {
     const w = new THREE.Group()
     const tyre = new THREE.Mesh(tyreGeo, rubber)
-    const hub = new THREE.Mesh(rimGeo, rim)
     tyre.castShadow = true
-    w.add(tyre, hub)
+    w.add(tyre)
+    // R2 A2: hub + five spokes merged into one rim mesh per wheel.
+    const rimParts: THREE.Mesh[] = [new THREE.Mesh(rimGeo, rim)]
     for (let i = 0; i < 5; i++) {
       const spoke = new THREE.Mesh(spokeGeo, rim)
       spoke.rotation.x = (i / 5) * Math.PI
-      w.add(spoke)
+      rimParts.push(spoke)
+    }
+    const rimGeos = rimParts.map(part => {
+      part.updateMatrix()
+      let geo: THREE.BufferGeometry = part.geometry.clone()
+      if (geo.index) geo = geo.toNonIndexed()
+      geo.applyMatrix4(part.matrix)
+      return geo
+    })
+    const mergedRim = mergeGeometries(rimGeos, false)
+    rimGeos.forEach(geo => geo.dispose())
+    if (mergedRim) {
+      w.add(new THREE.Mesh(mergedRim, rim))
+    } else {
+      rimParts.forEach(part => w.add(part))
     }
     return w
   }

@@ -101,3 +101,16 @@
   concurrent writer edited frontend settings files. Restored at 10:54
   from `polish3-1025.tgz` and continued appending.
 - Reason: They are the run's memory; the environment cleaned them, not us.
+
+## D-OV-12: Lane window grids instanced
+- Decision: window trim + panes in `neighbourhood.ts` are collected and
+  emitted as six `InstancedMesh`es (grid trim/lit/dark, bay trim/lit/dark)
+  instead of two meshes per window.
+- Alternatives: (a) leave as-is (PERFORMANCE.md listed instancing as the
+  next win); (b) instance whole buildings — rejected: each lot has unique
+  dimensions/materials.
+- Reason: pack11 debug overlay at the spawn view went from 630 calls /
+  660 geometries (documented baseline) to **557 calls / 594 geometries**,
+  triangles 42,440 → 43,384 (all window instances draw in the shadow
+  pass). Visual output is unchanged; `neighbourhood.test.ts` still
+  passes its geometry/determinism checks.

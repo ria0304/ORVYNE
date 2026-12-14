@@ -159,7 +159,13 @@ def count_requirement(db: Session, user_id: str, kind: str) -> int:
     if kind == "captures":
         return db.query(database.Captures).filter_by(user_id=user_id).count()
     if kind == "furniture_placed":
-        return db.query(database.FurnitureSaves).filter_by(user_id=user_id).count()
+        legacy = db.query(database.FurnitureSaves).filter_by(user_id=user_id).count()
+        # Priority 6: the game home build (Build drawer + creations imported
+        # from the marketplace) is where furniture is actually placed now,
+        # so count it too — the greater of the two studios' tallies.
+        row = db.query(database.HomeBuildState).filter_by(user_id=user_id).first()
+        game_home = len(row.furniture or []) if row else 0
+        return max(legacy, game_home)
     if kind == "jewellery_designs":
         return db.query(database.DesignSaves).filter_by(user_id=user_id).count()
     if kind == "npc_conversations":

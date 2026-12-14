@@ -112,6 +112,20 @@ export interface ResumeSeat {
   z: number
 }
 
+/**
+ * Inside a streamed destination (Priority 1 persistent world): the venue
+ * the player is in, their exact world-space spot inside its cell, and the
+ * street spot the exit door returns them to. Null while on the city streets.
+ */
+export interface ResumePlace {
+  destinationId: string
+  x: number
+  z: number
+  yaw: number
+  pitch: number | null
+  returnSpot: { x: number; z: number; yaw: number }
+}
+
 /** Local player-position save (Pack 11 resume): versioned, validated on read. */
 export interface ResumeSave {
   version: 2
@@ -130,6 +144,8 @@ export interface ResumeSave {
   pitch: number | null
   /** Seat the player was sitting on, matched to the nearest seat on resume. */
   seat: ResumeSeat | null
+  /** Streamed destination the player is inside, if any (Priority 1). */
+  place: ResumePlace | null
 }
 
 export interface ResumeSaveInput {
@@ -142,6 +158,7 @@ export interface ResumeSaveInput {
   cameraMode?: ResumeCameraMode | null
   pitch?: number | null
   seat?: ResumeSeat | null
+  place?: ResumePlace | null
 }
 
 const SAVE_KEY = 'ory-save-v1'
@@ -156,6 +173,21 @@ function sanitiseSeat(value: unknown): ResumeSeat | null {
   const raw = value as Partial<ResumeSeat>
   if (!finite(raw.x) || !finite(raw.z)) return null
   return { x: raw.x, z: raw.z }
+}
+
+function sanitisePlace(value: unknown): ResumePlace | null {
+  if (!value || typeof value !== 'object') return null
+  const raw = value as Partial<ResumePlace>
+  if (typeof raw.destinationId !== 'string' || !raw.destinationId) return null
+  if (!finite(raw.x) || !finite(raw.z) || !finite(raw.yaw)) return null
+  const spot = raw.returnSpot as Partial<ResumePlace['returnSpot']> | undefined
+  if (!spot || !finite(spot.x) || !finite(spot.z) || !finite(spot.yaw)) return null
+  return {
+    destinationId: raw.destinationId,
+    x: raw.x, z: raw.z, yaw: raw.yaw,
+    pitch: sanitisePitch(raw.pitch),
+    returnSpot: { x: spot.x, z: spot.z, yaw: spot.yaw },
+  }
 }
 
 const MAX_PITCH = 1.2
@@ -184,6 +216,7 @@ export function writeResumeSave(save: ResumeSaveInput): void {
       cameraMode: sanitiseCameraMode(save.cameraMode),
       pitch: sanitisePitch(save.pitch),
       seat: sanitiseSeat(save.seat),
+      place: sanitisePlace(save.place),
       savedAt: Date.now(),
     }
     globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify(payload))
@@ -220,6 +253,7 @@ export function readResumeSave(): ResumeSave | null {
       cameraMode: sanitiseCameraMode(parsed.cameraMode),
       pitch: sanitisePitch(parsed.pitch),
       seat: sanitiseSeat(parsed.seat),
+      place: sanitisePlace(parsed.place),
     }
   } catch {
     return null

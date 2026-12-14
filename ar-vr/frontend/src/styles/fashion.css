@@ -191,3 +191,9 @@
 .ory-bonds { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ory-bonds > span { color: var(--ory-luna); letter-spacing: 0.12em; font-size: 12px; }
 .ory-bonds .ory-btn { padding: 5px 10px; font-size: 9px; }
+/* Priority 3: wardrobe garment management (fit / edit / delete actions) */
+.ory-garment-card { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ory-garment-card > .ory-row { gap: 4px; flex-wrap: wrap; }
+.ory-garment-card > .ory-row .ory-btn { padding: 4px 8px; font-size: 9px; }
+.ory-edit-form { display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--ory-line); border-radius: var(--ory-radius-md); background: var(--ory-glass); }
+.ory-edit-form input { width: 100%; }

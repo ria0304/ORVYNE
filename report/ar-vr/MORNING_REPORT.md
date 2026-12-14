@@ -33,7 +33,7 @@ degrades with honest in-game messages when they are down. Tests:
 
 | Pack / feature | Status | Evidence |
 |---|---|---|
-| Pack 2 look: art bible, living characters, street depth, lighting, post tiers, living title/avatar | VERIFIED | 793 unit incl. palette/cameraRig/props tests; pack2 spec (title+avatar canvas, 4 lighting shots, tier fps logged); screenshots inspected. Polish 3: dawn twilight lift + streak rain + soft petals re-shot |
+| Pack 2 look: art bible, living characters, street depth, lighting, post tiers, living title/avatar | VERIFIED | 827 unit incl. palette/cameraRig/props tests; pack2 spec (title+avatar canvas, 4 lighting shots, tier fps logged); screenshots inspected. Polish 3: dawn twilight lift + streak rain + soft petals re-shot |
 | Pack 3 missions/characters/progression | VERIFIED | Backend pack3 tests (chain, gates, reward keys, friendship memory, achievements); pack3 browser spec full loop + reveal/Codex screenshots |
 | Pack 4 game feel (camera, emotes, adaptive audio, UI motion, haptics) | VERIFIED (audio audibility NOT TESTED) | pack4 spec re-run 10:13: 60ms input latency, emote wheel, photo/FP toggles, 12 oscillators scheduled; unit tests for rig/audio/haptics pure logic |
 | Pack 5 fashion core | VERIFIED | Smart Mirror score-preview (no-grant test), 3D wardrobe rail, jewellery mesh viewer screenshot, inherited Forecast/Thrift/Passport surfaces (their 13 backend tests pass); buy-once service-down backend tests |
@@ -42,7 +42,7 @@ degrades with honest in-game messages when they are down. Tests:
 | Pack 8 Luna 2.0 | VERIFIED (speech audibility/recognition NOT TESTED) | Chat round-trips (live or honest gateway error per existing contract), navigate guidance with real metres, bond locks, memory delete/opt-out UI; backend luna suites pass |
 | Pack 9 social/creator | VERIFIED (visit visuals PARTIAL) | Swap copy/expiry/return + diary backend tests; browser surfaces pass. Visit sessions are real; host homes render as the starter layout in this shell |
 | Pack 10 living city | PARTIAL | Pets adopt/care/follow ✓, autopilot ✓, photo filters/stickers ✓, Book of Fate from live signals ✓, quests/travel/minigames/singles ✓ backend+UI. 24-destination catalogue exists in the legacy stack; this shell walks the Lane streets only (honest in-panel note). Secret rooftop → garden-nook secret instead (roof unreachable with current ground collision) |
-| Pack 11 performance/settings/save/QA | VERIFIED | PERFORMANCE.md budgets (630 calls/42k tris/60fps idle spawn, load-caveated); settings persistence + resume tested in browser; debug overlay stats; full suites below |
+| Pack 11 performance/settings/save/QA | VERIFIED (perf budget now exceeded by concurrent expansion) | PERFORMANCE.md budgets; window instancing cut ~80 calls (630 → 557 at 12:04), then the concurrent city expansion raised the overlay to 1,210 calls / 799 geometries / 50 textures (over budget, documented honestly); settings persistence + resume tested in browser; full suites below |
 | Bonus 1 Phone UI | VERIFIED | Trend widget + camera/messages shortcuts (bonus spec) |
 | Bonus 2 Minimap + fast-travel | VERIFIED | Minimap HUD since Pack 1; Travel (teleport) to unlocked places tested with position assert |
 | Bonus 3 Intro/season cards | VERIFIED | First-entry cards + season-change cards in bonus spec |
@@ -54,7 +54,7 @@ degrades with honest in-game messages when they are down. Tests:
 | Bonus 9 Icon Mode NG+ | VERIFIED | Backend double-pay only after the chain completes (tested), settings toggle gated on the finale title |
 | Bonus 10 Dev tools | VERIFIED | F9 debug overlay: fps/calls/tris, time scrubber, teleports |
 
-Full suites at last full run: frontend **799 unit tests**, backend
+Full suites at last full run: frontend **827 unit tests**, backend
 **651 passed + 9 skipped** (full `tests/`), browser **19 game specs**
 (lane, limits, pack2–11, bonus) passing standalone; parallel sweeps
 occasionally flake when the concurrent writer saves files mid-run
@@ -96,10 +96,11 @@ polish-3's twilight/streak-rain/soft-particle rendering choices.
 - **Audio audibility, physical gamepad/touch, speech recognition**: not
   testable headless — synthesis scheduling, synthetic pads and emulated
   touch are verified; ears/devices are not.
-- **fps**: Intel Iris Xe, spawn view, idle load: **60 fps** (630 calls,
-  42k tris, Medium tier). Under parallel test load the same scene reads
-  8–42 fps and the governor steps effects down. Load ~1.3 at the paused
-  measurement; see PERFORMANCE.md.
+- **fps**: Intel Iris Xe, spawn view, idle load: **60 fps** at the
+  01:01 measurement (Medium tier). After the concurrent city expansion
+  the spawn view reads 54 fps in a single-worker spec run. Under
+  parallel test load the same scene reads 8–42 fps and the governor
+  steps effects down; see PERFORMANCE.md.
 - **Live downstream AI** (WYA Luna provider, TryOn image generation,
   BATISSE OCR) depends on those services being up and configured; every
   such path fails with an honest in-game message when they are not.
@@ -112,8 +113,9 @@ polish-3's twilight/streak-rain/soft-particle rendering choices.
 In `../orvyne_snapshots/` (newest 12 kept): the environment cleaned the
 directory before the 10:12 resume, so this session recreated it and took
 `baseline-start-1012.tgz`, `polish3-1025.tgz`, `polish3b-1053.tgz`,
-`polish3c-1100.tgz`. **Last fully green: `polish3c-1100.tgz`** (typecheck,
-799 unit, build, backend 651/9, pack2–11 + bonus + lane/limits browser specs).
+`polish3c-1100.tgz`, `polish4-1214.tgz`. **Last fully green:
+`polish4-1214.tgz`** (typecheck, 827 unit, build, backend 651/9, pack11 +
+pack2 re-passed; earlier full spec sweep also passed).
 
 ## Git / GitHub confirmation
 

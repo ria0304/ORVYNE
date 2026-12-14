@@ -20,6 +20,7 @@ import type { AudioSettings } from '../../lib/audioEngine'
 import type { GameSettings } from '../settings'
 import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
+import { DESTINATION_SITES } from '../world/destinations'
 
 interface Props {
   drawer: DrawerId
@@ -69,17 +70,27 @@ interface Props {
   onOpenPhoto?: () => void
   onVisitHome?: (hostId: string, sessionId: string, hostName: string) => void
   onTravel?: (place: { id: string; x: number; z: number; label: string }) => void
+  /** Priority 1: portal-travel straight into a destination interior. */
+  onDestinationTravel?: (destinationId: string) => void
+  /** Priority 1: beacon-guide to a destination door on the street. */
+  onDestinationGuide?: (destinationId: string) => void
+  /** Destination the player is currently inside, if any. */
+  placeId?: string | null
   iconModeUnlocked?: boolean
   onEndVisit?: () => void
   visitingSessionId?: string | null
   onLunaAppearance?: (appearance: LunaAppearanceState & { drone: boolean }) => void
   onNavigate?: (locationId: string) => string
   previewLook?: Look | null
+  avatarBuild?: number
   onTryPiece?: (piece: LookItem) => void
   onClearPreview?: () => void
   onWearPreview?: () => void
   /** Priority 4: live presence shared with the Friends drawer. */
   presence?: import('./SocialPanel').PresenceSectionProps
+  /** Priority 6: merge purchased/owned creation furniture into my home. */
+  onImportCreationToHome?: (items: import('../state/types').HomeFurnitureItem[], title: string) => Promise<number>
+  homeImportDisabled?: boolean
 }
 
 const TITLES: Record<string, string> = {
@@ -428,7 +439,39 @@ export function Drawers(props: Props) {
                 </div>
               )
             })}
-            <p className="ory-note">The wider city's 24 destinations live beyond the Lane in the Studio world routes; this map covers the playable Lane streets.</p>
+            <h3 className="ory-mission-season">City destinations</h3>
+            <p className="ory-lead">All 24 destinations front onto the Lane, East and West Avenues and North Avenue — walk or drive to any door and step in. “Visit” uses the doorway itself (same world, same you, car stays parked outside).</p>
+            {DESTINATION_SITES.map(site => {
+              const metres = props.playerPos && !props.placeId
+                ? metersBetween(props.playerPos.x, props.playerPos.z, site.returnSpot.x, site.returnSpot.z)
+                : null
+              const here = props.placeId === site.destinationId
+              return (
+                <div key={site.destinationId} className="ory-codex-item">
+                  <div>
+                    <strong>{site.name}</strong>
+                    <p>{here ? 'You are inside' : metres === null ? site.category : metres < 4 ? 'At the door' : `About ${metres} metres to the door`}</p>
+                  </div>
+                  <span className="ory-row">
+                    {!here && (
+                      <button
+                        type="button" className="ory-btn ory-btn--ghost"
+                        onClick={() => { props.onDestinationGuide?.(site.destinationId); onClose() }}
+                      >
+                        Guide me
+                      </button>
+                    )}
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      disabled={here}
+                      onClick={() => { props.onDestinationTravel?.(site.destinationId); onClose() }}
+                    >
+                      {here ? 'Inside' : 'Visit'}
+                    </button>
+                  </span>
+                </div>
+              )
+            })}
           </>
         )}
         {drawer === 'wardrobe' && (
@@ -480,6 +523,7 @@ export function Drawers(props: Props) {
             onBought={() => onFashionChanged?.()}
             onOpenShop={() => onOpen('shop')}
             onOpenWardrobe={() => onOpen('wardrobe')}
+            avatarBuild={props.avatarBuild}
           />
         )}
         {drawer === 'jewellery' && (
@@ -521,7 +565,7 @@ export function Drawers(props: Props) {
             <DiaryList />
           </>
         )}
-        {drawer === 'studio' && <CreatorPanel onSay={onSay} />}
+        {drawer === 'studio' && <CreatorPanel onSay={onSay} onImportToHome={props.onImportCreationToHome} importDisabled={props.homeImportDisabled} />}
         {drawer === 'events' && (
           <>
           <EventsPanel

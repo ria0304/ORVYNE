@@ -1,6 +1,28 @@
 import { api } from './api'
 import { isSafeGlbUrl } from './avatarRig'
 
+/**
+ * Face customisation (Priority 2) — canonicalised identically by the
+ * frontend normaliser and the backend `canonical_manual_spec`, so a face
+ * saved in the creator is the face drawn everywhere (home, wardrobe,
+ * fitting room, jewellery, multiplayer presence).
+ */
+export interface AvatarFaceSpec {
+  brow: 'soft' | 'strong' | 'arched'
+  nose_scale: number
+  mouth: 'soft' | 'full' | 'wide'
+  eye_color: string
+  blush: boolean
+}
+
+export const DEFAULT_AVATAR_FACE: AvatarFaceSpec = {
+  brow: 'soft',
+  nose_scale: 1,
+  mouth: 'soft',
+  eye_color: '#33241a',
+  blush: false,
+}
+
 export interface AvatarModelSpec {
   schema: string
   method: string
@@ -15,6 +37,7 @@ export interface AvatarModelSpec {
   }
   palette: { skin: string; hair: string; top: string; bottom: string; accent: string }
   hair: { style: 'short' | 'medium' | 'long'; color: string }
+  face: AvatarFaceSpec
   outfit: { top: string; bottom: string }
   source?: { width?: number; height?: number; subject_box?: number[]; aspect?: number }
   limitations: string[]
@@ -31,6 +54,18 @@ const num = (value: unknown, fallback: number, low: number, high: number): numbe
 }
 const color = (value: unknown, fallback: string): string =>
   typeof value === 'string' && HEX.test(value) ? value.toLowerCase() : fallback
+
+/** Normalise the optional face section; legacy specs without one get defaults. */
+export function normalizeAvatarFace(value: unknown): AvatarFaceSpec {
+  const raw = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+  return {
+    brow: raw.brow === 'strong' || raw.brow === 'arched' ? raw.brow : 'soft',
+    nose_scale: num(raw.nose_scale, 1, 0.8, 1.3),
+    mouth: raw.mouth === 'full' || raw.mouth === 'wide' ? raw.mouth : 'soft',
+    eye_color: color(raw.eye_color, DEFAULT_AVATAR_FACE.eye_color),
+    blush: raw.blush === true,
+  }
+}
 
 export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {
   if (!value || typeof value !== 'object') return null
@@ -61,6 +96,7 @@ export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {
       accent: color(palette.accent, '#a29bfe'),
     },
     hair: { style, color: color(hair.color, color(palette.hair, '#3c302a')) },
+    face: normalizeAvatarFace(row.face),
     outfit: {
       top: color(outfit.top, color(palette.top, '#6c5ce7')),
       bottom: color(outfit.bottom, color(palette.bottom, '#23283a')),
@@ -82,6 +118,7 @@ export function defaultAvatarSpec(): AvatarModelSpec {
     body: { height_m: 1.72, build: 1, shoulder_width: 1, head_scale: 1, leg_length: 1 },
     palette: { skin: '#e8b899', hair: '#3c302a', top: '#6c5ce7', bottom: '#23283a', accent: '#a29bfe' },
     hair: { style: 'medium', color: '#3c302a' },
+    face: { ...DEFAULT_AVATAR_FACE },
     outfit: { top: '#6c5ce7', bottom: '#23283a' },
     limitations: [],
   })
@@ -98,6 +135,10 @@ export interface ManualAvatarPatch {
   shoulderWidth?: number
   headScale?: number
   legLength?: number
+  top?: string
+  bottom?: string
+  accent?: string
+  face?: Partial<AvatarFaceSpec>
 }
 
 /**

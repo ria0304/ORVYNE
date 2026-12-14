@@ -163,7 +163,7 @@ export function WardrobePanel({
     reader.onload = () => {
       scanAddGarment(String(reader.result ?? ''))
         .then(result => {
-          setScanNote(`Added “${result.item.name ?? 'garment'}” to your WYA wardrobe.`)
+          setScanNote(`Added “${result.item.name ?? 'garment'}” to your WYA wardrobe.${result.needs_review ? ' The scan was unsure of its category — tap Edit on the piece to fix it in one go.' : ''}`)
           setScanNonce(n => n + 1)
         })
         .catch(err => setScanNote(err instanceof Error ? err.message : 'WYA wardrobe unavailable — garment not added.'))
@@ -173,14 +173,26 @@ export function WardrobePanel({
     reader.readAsDataURL(file)
   }
 
+  const pieceFor = (item: WardrobeItem, slot: Slot, color: string): LookItem => ({
+    slot,
+    category: item.category ?? slot,
+    item_id: toSharedItemId(item),
+    name: item.name || SLOT_LABEL[slot],
+    color,
+    fabric: item.fabric || undefined,
+    source: item.metal || item.gemstone || item.slot ? 'velaris' : 'wya',
+    metadata: {
+      ...(item.mall_product_id ? { mall_product_id: item.mall_product_id } : {}),
+      ...(item.metal ? { metal: item.metal } : {}),
+      ...(item.gemstone ? { gemstone: item.gemstone } : {}),
+    },
+  })
+
+  /** Catalogue pieces wear by their product id (ownership-checked server-side). */
+  const toSharedItemId = (item: WardrobeItem): string => item.mall_product_id ?? item.item_id
+
   const wear = (item: WardrobeItem, slot: Slot, color: string) => {
-    const piece: LookItem = {
-      slot,
-      category: item.category ?? slot,
-      item_id: item.item_id,
-      name: item.name || SLOT_LABEL[slot],
-      color,
-    }
+    const piece = pieceFor(item, slot, color)
     const base: Look = look ?? { id: 'worn', name: 'Worn look', note: 'Dressed from your wardrobe.', items: [] }
     const kept = base.items.filter(entry => entry.slot !== slot)
     // A dress replaces the top/bottom pairing; the reverse also applies.
@@ -190,6 +202,54 @@ export function WardrobePanel({
         ? kept.filter(entry => entry.slot !== 'dress')
         : kept
     onWear({ ...base, name: 'Worn look', note: 'Dressed from your wardrobe.', items: [...normalised, piece] }, slot)
+    if (isWyaItem(item)) {
+      // Best-effort wear record in WYA itself; the outfit is already worn.
+      void recordWardrobeWear(item.item_id).catch(() => undefined)
+    }
+  }
+
+  const startEdit = (item: WardrobeItem) => {
+    setEditingId(item.item_id)
+    setConfirmDeleteId(null)
+    setEditDraft({
+      name: item.name ?? '',
+      category: item.category ?? '',
+      color: item.color ?? '',
+      fabric: item.fabric ?? '',
+    })
+  }
+
+  const saveEdit = async (item: WardrobeItem) => {
+    setManageBusyId(item.item_id)
+    try {
+      await updateWardrobeItem(item.item_id, {
+        name: editDraft.name.trim() || undefined,
+        category: editDraft.category.trim() || undefined,
+        color: editDraft.color.trim() || undefined,
+        fabric: editDraft.fabric.trim() || undefined,
+      })
+      setEditingId(null)
+      setScanNote(`“${editDraft.name || item.name || 'Piece'}” updated in your WYA wardrobe.`)
+      setManageNonce(n => n + 1)
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'That edit could not be saved.')
+    } finally {
+      setManageBusyId(null)
+    }
+  }
+
+  const removeItem = async (item: WardrobeItem) => {
+    setManageBusyId(item.item_id)
+    try {
+      await deleteWardrobeItem(item.item_id)
+      setConfirmDeleteId(null)
+      setScanNote(`“${item.name || 'Piece'}” removed from your WYA wardrobe.`)
+      setManageNonce(n => n + 1)
+    } catch (err) {
+      setScanNote(err instanceof Error ? err.message : 'That piece could not be removed.')
+    } finally {
+      setManageBusyId(null)
+    }
   }
 
   return (
@@ -311,22 +371,68 @@ export function WardrobePanel({
           <h3>{SLOT_LABEL[slot]}</h3>
           <div className="ory-garment-grid">
             {rows.map(({ item, slot: rowSlot, color }) => {
-              const worn = wornFor(look, rowSlot)?.item_id === item.item_id
+              const wornId = wornFor(look, rowSlot)?.item_id
+              const worn = wornId === item.item_id || wornId === item.mall_product_id
+              const editable = isWyaItem(item)
+              const busy = manageBusyId === item.item_id
               return (
-                <button
-                  key={item.item_id}
-                  type="button"
-                  className={`ory-garment${worn ? ' worn' : ''}`}
-                  onClick={() => wear(item, rowSlot, color)}
-                  aria-label={`Wear ${item.name ?? rowSlot}`}
-                >
-                  <GarmentTile color={color} name={item.name ?? SLOT_LABEL[rowSlot]} />
-                  <span>
-                    <strong>{item.name ?? SLOT_LABEL[rowSlot]}{isInPalette(color, paletteTags) && <i className="ory-garment-palette-dot" title="In your colour-season palette" aria-label="In your colour-season palette" />}</strong>
-                    <small>{item.brand || (item.source === 'mall_purchase' ? 'ORVYNE Mall' : 'WYA wardrobe')}</small>
+                <article key={item.item_id} className={`ory-garment-card${worn ? ' worn' : ''}`}>
+                  <button
+                    type="button"
+                    className={`ory-garment${worn ? ' worn' : ''}`}
+                    onClick={() => wear(item, rowSlot, color)}
+                    aria-label={`Wear ${item.name ?? rowSlot}`}
+                  >
+                    <GarmentTile color={color} name={item.name ?? SLOT_LABEL[rowSlot]} />
+                    <span>
+                      <strong>{item.name ?? SLOT_LABEL[rowSlot]}{isInPalette(color, paletteTags) && <i className="ory-garment-palette-dot" title="In your colour-season palette" aria-label="In your colour-season palette" />}</strong>
+                      <small>{item.brand || (item.source === 'mall_purchase' ? 'ORVYNE Mall' : 'WYA wardrobe')}{item.fabric ? ` · ${item.fabric}` : ''}</small>
+                    </span>
+                    <em>{worn ? 'Worn ✓' : 'Wear'}</em>
+                  </button>
+                  <span className="ory-row">
+                    <button type="button" className="ory-btn ory-btn--ghost"
+                      onClick={() => onTryPiece?.(pieceFor(item, rowSlot, color))}>
+                      Fit it
+                    </button>
+                    {editable && (
+                      <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                        onClick={() => editingId === item.item_id ? setEditingId(null) : startEdit(item)}>
+                        {editingId === item.item_id ? 'Close' : 'Edit'}
+                      </button>
+                    )}
+                    {editable && (confirmDeleteId === item.item_id ? (
+                      <button type="button" className="ory-btn ory-btn--primary" disabled={busy}
+                        onClick={() => void removeItem(item)}>
+                        {busy ? 'Removing…' : 'Confirm delete'}
+                      </button>
+                    ) : (
+                      <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                        onClick={() => { setConfirmDeleteId(item.item_id); setEditingId(null) }}>
+                        Delete
+                      </button>
+                    ))}
                   </span>
-                  <em>{worn ? 'Worn ✓' : 'Wear'}</em>
-                </button>
+                  {editingId === item.item_id && (
+                    <form className="ory-edit-form" onSubmit={event => { event.preventDefault(); void saveEdit(item) }}>
+                      <label className="ory-settings-row"><span>Name</span>
+                        <input value={editDraft.name} onChange={e => setEditDraft(d => ({ ...d, name: e.target.value }))} aria-label="Name" />
+                      </label>
+                      <label className="ory-settings-row"><span>Category</span>
+                        <input value={editDraft.category} onChange={e => setEditDraft(d => ({ ...d, category: e.target.value }))} aria-label="Category" />
+                      </label>
+                      <label className="ory-settings-row"><span>Colour</span>
+                        <input value={editDraft.color} onChange={e => setEditDraft(d => ({ ...d, color: e.target.value }))} aria-label="Colour" />
+                      </label>
+                      <label className="ory-settings-row"><span>Fabric</span>
+                        <input value={editDraft.fabric} onChange={e => setEditDraft(d => ({ ...d, fabric: e.target.value }))} aria-label="Fabric" />
+                      </label>
+                      <button type="submit" className="ory-btn ory-btn--primary" disabled={busy}>
+                        {busy ? 'Saving…' : 'Save'}
+                      </button>
+                    </form>
+                  )}
+                </article>
               )
             })}
           </div>
@@ -340,7 +446,7 @@ export function WardrobePanel({
 
 
 export function TryOnPanel({
-  look, preview, onTry, onClearPreview, onWearPreview, onBought, onOpenShop, onOpenWardrobe,
+  look, preview, onTry, onClearPreview, onWearPreview, onBought, onOpenShop, onOpenWardrobe, avatarBuild,
 }: {
   look: Look | null
   preview: Look | null
@@ -350,6 +456,7 @@ export function TryOnPanel({
   onBought: () => void
   onOpenShop: () => void
   onOpenWardrobe: () => void
+  avatarBuild?: number
 }) {
   const [catalog, setCatalog] = useState<MallProduct[]>([])
   const [owned, setOwned] = useState<Record<string, number>>({})
@@ -357,6 +464,10 @@ export function TryOnPanel({
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [fitSize, setFitSize] = useState('M')
+  const [easePref, setEasePref] = useState('regular')
+  const [fitReport, setFitReport] = useState<FitReport | null>(null)
+  const [fitError, setFitError] = useState('')
 
   useEffect(() => {
     let active = true
@@ -379,10 +490,30 @@ export function TryOnPanel({
       color: colorOf(product.colors?.[0], index),
     }))
     .filter((row): row is { product: MallProduct; slot: Slot; color: string } => Boolean(row.slot)
-      && (['clothing', 'footwear', 'accessories'].includes(row.product.category) || ['tryon', 'avatar'].includes(row.product.destination)))
+      && (['clothing', 'footwear', 'accessories', 'jewellery'].includes(row.product.category) || ['tryon', 'avatar', 'velaris'].includes(row.product.destination)))
     .sort((a, b) => a.product.price - b.product.price), [catalog])
 
   const effective = preview ?? look
+  const previewPiece = preview?.items[preview.items.length - 1] ?? null
+
+  const requestFit = (piece: LookItem, size: string, ease: string) => {
+    setFitError('')
+    loadFitReport({
+      garment: { category: piece.category, fabric: piece.fabric, size, name: piece.name },
+      avatar: { build: avatarBuild },
+      size,
+      easePreference: ease,
+    }).then(report => {
+      setFitReport(report)
+      // Feed the report back into the previewed piece so the 3D drape on the
+      // shared avatar uses this size's ease and this fabric's cloth preset.
+      onTry({ ...piece, size: report.size, ease: report.ease_metres, fabric: report.fabric.fabric })
+    }).catch(() => {
+      setFitReport(null)
+      setFitError('Fit report unavailable right now — the preview still shows on your avatar.')
+    })
+  }
+
   const tryOn = (product: MallProduct, slot: Slot, color: string) => {
     setError('')
     setMessage('')
@@ -392,8 +523,17 @@ export function TryOnPanel({
       item_id: product.id,
       name: product.name,
       color,
+      source: product.destination === 'velaris' ? 'velaris' : 'tryon',
+      metadata: product.destination === 'velaris' ? { mall_product_id: product.id } : undefined,
     })
   }
+
+  useEffect(() => {
+    if (previewPiece) requestFit(previewPiece, previewPiece.size ?? fitSize, easePref)
+    else setFitReport(null)
+    // Only on preview-piece identity change; size/ease changes refetch explicitly.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewPiece?.item_id])
 
   const buy = async (product: MallProduct) => {
     setBusyId(product.id)
@@ -421,6 +561,35 @@ export function TryOnPanel({
             <button type="button" className="ory-btn ory-btn--ghost" onClick={onClearPreview}>Remove preview</button>
             <button type="button" className="ory-btn ory-btn--primary" onClick={onWearPreview}>Wear this look</button>
           </span>
+          {previewPiece && (
+            <>
+              <div className="ory-chip-row ory-filter-row" aria-label="Size">
+                {(fitReport?.sizes ?? ['XS', 'S', 'M', 'L', 'XL']).map(size => (
+                  <button key={size} type="button" className={fitSize === size ? 'active' : ''}
+                    onClick={() => { setFitSize(size); requestFit(previewPiece, size, easePref) }}>
+                    {size}
+                  </button>
+                ))}
+              </div>
+              <div className="ory-chip-row ory-filter-row" aria-label="Ease preference">
+                {['close', 'regular', 'relaxed', 'oversized'].map(ease => (
+                  <button key={ease} type="button" className={easePref === ease ? 'active' : ''}
+                    onClick={() => { setEasePref(ease); requestFit(previewPiece, fitSize, ease) }}>
+                    {ease}
+                  </button>
+                ))}
+              </div>
+              {fitReport && (
+                <p className="ory-note">
+                  Fit: <strong>{fitReport.verdict}</strong> · {fitReport.ease_cm.bust} cm ease at the bust ·
+                  {' '}{fitReport.fabric.label} ({fitReport.fabric.fabric}) ·
+                  suggested size {fitReport.suggested_size}.
+                  {fitReport.warnings.length > 0 && <> {fitReport.warnings.join(' ')}</>}
+                </p>
+              )}
+              {fitError && <p className="ory-note" role="alert">{fitError}</p>}
+            </>
+          )}
         </div>
       )}
       {loading && <p className="ory-note">Bringing the rails over…</p>}
@@ -510,7 +679,7 @@ export function ShopPanel({
   }, [catalog])
 
   const rows = useMemo(() => {
-    const wearables = catalog.filter(product => ['clothing', 'footwear', 'accessories'].includes(product.category) || ['tryon', 'avatar'].includes(product.destination))
+    const wearables = catalog.filter(product => ['clothing', 'footwear', 'accessories', 'jewellery'].includes(product.category) || ['tryon', 'avatar', 'velaris'].includes(product.destination))
     return wearables
       .filter(product => category === 'all' || product.category === category)
       .sort((a, b) => a.price - b.price)
@@ -574,7 +743,7 @@ export function ShopPanel({
           )
         })}
       </div>
-      <p className="ory-note">Authored catalogue only. VELARIS jewellery has no priced catalogue yet, so it is not sold here; nothing pretends to be in stock.</p>
+      <p className="ory-note">Authored catalogue only — including the priced VELARIS jewellery pieces. Clothing buys land in your WYA wardrobe; jewellery buys land in your wardrobe inventory, ready to wear.</p>
     </div>
   )
 }

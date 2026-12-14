@@ -17,14 +17,51 @@ import { clockState, daylightFor } from './laneClock'
 import { trendForDay } from './trend'
 import { LaneNpcLayer } from './laneNpcs'
 import { RemotePlayerLayer } from './remotePlayers'
+import { AmbientTrafficLayer } from './traffic'
+import { applyHomeAppearance } from './homeAppearance'
+import { WaypointBeacon } from './waypointBeacon'
 import type { PresencePlayer } from '../../lib/presence'
 import { lineAt, segmentAt } from './npcSchedule'
 import { lookAngles } from './characterLife'
 import { CameraController } from './cameraController'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
+import { lodRanges } from './lod'
+import {
+  CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
+  venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
+} from './destinations'
+import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../lib/venues3d'
+import { VenueLifeLayer } from './venueLife'
+import type { ResumePlace } from '../settings'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'destination' | null
+
+/** A destination door or venue interactive the player can use with E. */
+export interface VenueNearInfo {
+  destinationId: string
+  /** Interactive key (venues3d spec), or 'enter' for a street destination door. */
+  key: string
+  kind: string
+  label: string
+  service?: string
+}
+
+export interface PlaceInfo {
+  destinationId: string
+  name: string
+  category: string
+  returnSpot: { x: number; z: number; yaw: number }
+}
+
+interface ActiveVenueState {
+  site: DestinationSite
+  build: VenueBuild
+  colliders: ReturnType<typeof buildVenueScene>['colliders']
+  seats: SeatSpot[]
+  life: VenueLifeLayer
+  returnSpot: { x: number; z: number; yaw: number }
+}
 
 export interface NpcNear {
   id: string
@@ -51,7 +88,7 @@ interface Props {
   paused: boolean
   onNear: (target: NearTarget) => void
   onInteract: (target: NearTarget) => void
-  onPosition: (x: number, z: number, yaw: number) => void
+  onPosition: (x: number, z: number, yaw: number, pitch: number) => void
   onClock?: (info: LaneTimeInfo) => void
   onNpcNear?: (near: NpcNear | null) => void
   onTalkNpc?: () => void
@@ -72,7 +109,7 @@ interface Props {
    * title/avatar/arrive keep the same renderer mounted with cinematic
    * cameras (the world never unmounts).
    */
-  mode?: 'play' | 'title' | 'avatar' | 'arrive' | 'reveal'
+  mode?: 'play' | 'title' | 'avatar' | 'arrive' | 'reveal' | 'fitting'
   /** Photo-mode focal length as vertical FOV (Pack 4); default 55. */
   photoFov?: number
   /** Increment to toggle photo mode from React UI (HUD exit button). */
@@ -117,6 +154,22 @@ interface Props {
   resumePitch?: number | null
   /** Restore sitting on the nearest seat to this position. */
   resumeSeat?: { x: number; z: number } | null
+  /** Priority 1: resume inside a streamed destination cell (exact spot + street return). */
+  resumePlace?: ResumePlace | null
+  /**
+   * Priority 1: portal-travel to a destination interior (map "Visit").
+   * From the streets the door\'s own return spot is used; from inside
+   * another venue the original street return spot is kept.
+   */
+  travelRequest?: { destinationId: string; nonce: number } | null
+  /** Fired when entering/leaving a streamed destination (null on the streets). */
+  onPlace?: (info: PlaceInfo | null) => void
+  /** Nearest destination door / venue interactive in reach, or null. */
+  onVenueNear?: (info: VenueNearInfo | null) => void
+  /** A venue interactive was used (service doors open drawers in the shell). */
+  onVenueInteract?: (info: VenueNearInfo) => void
+  /** Increment to use the nearest destination door / venue interactive (HUD/touch E). */
+  venueToggle?: number
   /** Reports the seat the player sits on (or null when standing). */
   onSeatChange?: (seat: { x: number; z: number; label: string } | null) => void
   /** Reports the car's parked position and whether the player is driving. */
@@ -141,7 +194,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onVenueNear, onVenueInteract, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -182,6 +235,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const southpawRef = useRef(southpaw)
   const remotePlayersRef = useRef<PresencePlayer[]>(remotePlayers)
   const remoteEmotesRef = useRef(remoteEmotes)
+  const resumePlaceRef = useRef(resumePlace)
+  const onPlaceRef = useRef(onPlace)
+  const onVenueNearRef = useRef(onVenueNear)
+  const onVenueInteractRef = useRef(onVenueInteract)
+  const travelActionRef = useRef<((destinationId: string) => void) | null>(null)
+  const travelSeenRef = useRef(0)
+  const venueActionRef = useRef<(() => void) | null>(null)
+  const venueToggleSeenRef = useRef(venueToggle)
+  const [portalFade, setPortalFade] = useState(false)
   const teleportActionRef = useRef<((x: number, z: number, yaw: number) => void) | null>(null)
   const teleportSeenRef = useRef(0)
   const seekRef = useRef<((seconds: number) => void) | null>(null)
@@ -220,6 +282,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onDrivingChangeRef.current = onDrivingChange
   resumeVehicleRef.current = resumeVehicle
   resumeClockRef.current = resumeClockSeconds
+  resumePlaceRef.current = resumePlace
+  onPlaceRef.current = onPlace
+  onVenueNearRef.current = onVenueNear
+  onVenueInteractRef.current = onVenueInteract
   onVehicleChangeRef.current = onVehicleChange
   baseFovRef.current = baseFov
   sensitivityRef.current = lookSensitivity
@@ -271,6 +337,18 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   }, [carToggle])
 
   useEffect(() => {
+    if (!travelRequest || travelSeenRef.current === travelRequest.nonce) return
+    travelSeenRef.current = travelRequest.nonce
+    travelActionRef.current?.(travelRequest.destinationId)
+  }, [travelRequest])
+
+  useEffect(() => {
+    if (venueToggleSeenRef.current === venueToggle) return
+    venueToggleSeenRef.current = venueToggle
+    venueActionRef.current?.()
+  }, [venueToggle])
+
+  useEffect(() => {
     const host = hostRef.current
     if (!host) return
     const scene = new THREE.Scene()
@@ -294,6 +372,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // Priority 4: remote visitors (presence socket) as rigged avatars.
     const remoteLayer = new RemotePlayerLayer()
     scene.add(remoteLayer.group)
+    const trafficLayer = new AmbientTrafficLayer()
+    scene.add(trafficLayer.group)
     let lastRemoteSync: PresencePlayer[] | null = null
     const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
@@ -346,6 +426,33 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     petRebuildRef.current = () => petFollower.rebuild(petRef.current)
     petFollower.rebuild(petRef.current)
 
+    // Priority 1 world zones: the city streets, or one streamed venue cell.
+    // `currentColliders`/`currentBounds` swap wholesale on portal transitions;
+    // the player, avatar, Luna, pet and car objects never rebuild.
+    let activeVenue: ActiveVenueState | null = null
+    let currentColliders = layout.colliders
+    let currentBounds: { minX: number; maxX: number; minZ: number; maxZ: number } = CITY_BOUNDS
+    const interactiveState = new Map<string, Record<string, unknown>>()
+    let venueNearInfo: VenueNearInfo | null = null
+    let streetSiteNear: DestinationSite | null = null
+    let lastVenueNearKey: string | null = null
+    let transitioning = false
+    const reportVenueNear = (info: VenueNearInfo | null) => {
+      venueNearInfo = info
+      const key = info ? `${info.destinationId}:${info.key}` : null
+      if (key !== lastVenueNearKey) {
+        lastVenueNearKey = key
+        onVenueNearRef.current?.(info)
+      }
+    }
+    const snapFollowers = () => {
+      const up = new THREE.Vector3(0, 1, 0)
+      const lunaOffset = new THREE.Vector3(0.95, 1.45, -0.25).applyAxisAngle(up, player.yaw)
+      luna.group.position.set(player.position.x + lunaOffset.x, lunaOffset.y, player.position.z + lunaOffset.z)
+      const petOffset = new THREE.Vector3(-0.85, 0, 0.55).applyAxisAngle(up, player.yaw)
+      petFollower.group.position.set(player.position.x + petOffset.x, 0, player.position.z + petOffset.z)
+    }
+
     // Pack 6 studio photo light (only meaningful in photo mode, Pack 6 F6.3).
     const studioLight = new THREE.PointLight(0xffffff, 0, 9, 1.6)
     scene.add(studioLight)
@@ -382,7 +489,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       sittingSeat ? { x: sittingSeat.x, z: sittingSeat.z, label: sittingSeat.label } : null,
     )
     // Resume sitting on the nearest seat to where the player left off.
-    if (resumeSeat && Number.isFinite(resumeSeat.x) && Number.isFinite(resumeSeat.z)) {
+    // (Inside a streamed venue the place resume below owns the spot.)
+    if (!resumePlaceRef.current && resumeSeat && Number.isFinite(resumeSeat.x) && Number.isFinite(resumeSeat.z)) {
       let bestSeat: SeatSpot | null = null
       let bestSeatDistance = 1.6
       for (const seat of layout.seats) {
@@ -407,6 +515,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       for (const seat of layout.seats) {
         const d = Math.hypot(player.position.x - seat.x, player.position.z - seat.z)
         if (d < bestDist) { best = seat; bestDist = d }
+      }
+      if (activeVenue) {
+        for (const seat of activeVenue.seats) {
+          const d = Math.hypot(player.position.x - seat.x, player.position.z - seat.z)
+          if (d < bestDist) { best = seat; bestDist = d }
+        }
       }
       return best
     }
@@ -449,21 +563,26 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
     }
     reportVehicle()
+    /** Park the car wherever it stands and step out (shared by E and portal entry). */
+    const parkCar = () => {
+      driving = false
+      autopilotOn = false
+      onDrivingChangeRef.current?.(false)
+      vehicle.speed = 0
+      carParkX = player.position.x
+      carParkZ = player.position.z
+      carParkYaw = player.yaw
+      car.group.position.set(carParkX, 0, carParkZ)
+      car.group.rotation.y = carParkYaw
+      // Step out to the right of the car.
+      player.position.x = carParkX + Math.cos(carParkYaw) * 1.9
+      player.position.z = carParkZ - Math.sin(carParkYaw) * 1.9
+      avatarPresence.mesh.visible = true
+      reportVehicle()
+    }
     const toggleCar = () => {
       if (driving) {
-        driving = false
-        autopilotOn = false
-        onDrivingChangeRef.current?.(false)
-        vehicle.speed = 0
-        carParkX = player.position.x
-        carParkZ = player.position.z
-        carParkYaw = player.yaw
-        car.group.position.set(carParkX, 0, carParkZ)
-        car.group.rotation.y = carParkYaw
-        // Step out to the right of the car.
-        player.position.x = carParkX + Math.cos(carParkYaw) * 1.9
-        player.position.z = carParkZ - Math.sin(carParkYaw) * 1.9
-        avatarPresence.mesh.visible = true
+        parkCar()
       } else if (carNear) {
         sittingSeat = null
         reportSeat()
@@ -478,23 +597,151 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     }
     carActionRef.current = toggleCar
 
-    // Walk-to-waypoint beacon: a soft gold ring + light column so "Guide me"
-    // points at an actual spot in the world rather than only narrating it.
-    const waypointMarker = new THREE.Group()
-    waypointMarker.name = 'waypoint-beacon'
-    const beaconRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.85, 0.06, 8, 40),
-      new THREE.MeshBasicMaterial({ color: 0xd8b98a, transparent: true, opacity: 0.85, depthWrite: false }),
-    )
-    beaconRing.rotation.x = -Math.PI / 2
-    const beaconBeam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.05, 4.4, 8, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0xd8b98a, transparent: true, opacity: 0.32, depthWrite: false }),
-    )
-    beaconBeam.position.y = 2.2
-    waypointMarker.add(beaconRing, beaconBeam)
-    waypointMarker.visible = false
-    scene.add(waypointMarker)
+    // Priority 1 portal transitions: stream a destination interior into its
+    // far cell, swap colliders/bounds wholesale, and put the player (with
+    // avatar, Luna and pet snapped along) just inside. The car stays parked
+    // on the street exactly where it was; exiting restores the exact return
+    // spot recorded on entry. One renderer/scene throughout.
+    const disposeActiveVenue = () => {
+      if (!activeVenue) return
+      activeVenue.life.dispose(scene)
+      activeVenue.build.dispose()
+      scene.remove(activeVenue.build.group)
+      activeVenue = null
+    }
+    const backToStreet = (spot: { x: number; z: number; yaw: number }) => {
+      disposeActiveVenue()
+      currentColliders = layout.colliders
+      currentBounds = CITY_BOUNDS
+      if (sittingSeat) { sittingSeat = null; reportSeat() }
+      player.position.set(spot.x, 0, spot.z)
+      player.yaw = spot.yaw
+      player.pitch = 0
+      snapFollowers()
+      reportVenueNear(null)
+      onPlaceRef.current?.(null)
+    }
+    const enterDestination = (
+      site: DestinationSite,
+      opts: {
+        approachYaw?: number | null
+        target?: { x: number; z: number; yaw: number; pitch?: number | null }
+        returnSpot?: { x: number; z: number; yaw: number }
+      } = {},
+    ) => {
+      if (driving) parkCar()
+      if (activeVenue?.site.destinationId === site.destinationId) return
+      const blueprint = getVenueBlueprint(site.destinationId)
+      if (!blueprint) return
+      const keepReturn = activeVenue?.returnSpot
+      disposeActiveVenue()
+      if (sittingSeat) { standUp(); reportSeat() }
+      const build = buildVenueScene(blueprint)
+      build.group.position.set(site.cellOrigin.x, 0, site.cellOrigin.z)
+      scene.add(build.group)
+      const ox = site.cellOrigin.x
+      const oz = site.cellOrigin.z
+      const collidersWorld = build.colliders.map(c => ({
+        ax: c.ax + ox, az: c.az + oz, bx: c.bx + ox, bz: c.bz + oz, r: c.r,
+      }))
+      const venueSeats: SeatSpot[] = build.interactives
+        .filter(handle => handle.kind === 'bench' || handle.kind === 'furniture')
+        .map(handle => ({
+          id: handle.key,
+          label: handle.label,
+          x: ox + handle.object.position.x,
+          z: oz + handle.object.position.z,
+          yaw: yawFacing({ x: -handle.object.position.x, z: -handle.object.position.z }),
+          surfaceY: 0.5,
+        }))
+      for (const handle of build.interactives) {
+        const saved = interactiveState.get(handle.key)
+        if (saved) handle.applyState(saved)
+      }
+      const returnSpot = opts.returnSpot ?? keepReturn ?? site.returnSpot
+      activeVenue = {
+        site,
+        build,
+        colliders: collidersWorld,
+        seats: venueSeats,
+        life: new VenueLifeLayer(scene, site, blueprint),
+        returnSpot,
+      }
+      currentColliders = collidersWorld
+      currentBounds = venueWorldBounds(site, blueprint.size)
+      if (opts.target) {
+        player.position.set(opts.target.x, 0, opts.target.z)
+        player.yaw = opts.target.yaw
+        if (typeof opts.target.pitch === 'number' && Number.isFinite(opts.target.pitch)) player.pitch = opts.target.pitch
+      } else {
+        const spawn = localToWorld(site, blueprint.spawn)
+        player.position.set(spawn.x, 0, spawn.z)
+        player.yaw = venueEntryYaw(blueprint, opts.approachYaw ?? null)
+      }
+      player.velocityY = 0
+      snapFollowers()
+      reportVenueNear(null)
+      onPlaceRef.current?.({
+        destinationId: site.destinationId,
+        name: site.name,
+        category: site.category,
+        returnSpot,
+      })
+    }
+    const exitActiveVenue = () => {
+      if (!activeVenue) return
+      backToStreet(activeVenue.returnSpot)
+    }
+    const portalTo = (fn: () => void) => {
+      if (transitioning) return
+      const reduce = typeof globalThis.matchMedia === 'function'
+        && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (reduce) { fn(); return }
+      transitioning = true
+      setPortalFade(true)
+      globalThis.setTimeout(() => {
+        fn()
+        setPortalFade(false)
+        transitioning = false
+      }, 170)
+    }
+    travelActionRef.current = destinationId => {
+      const site = siteForDestination(destinationId)
+      if (site) portalTo(() => enterDestination(site, {}))
+    }
+    const useVenueInteractive = (info: VenueNearInfo) => {
+      if (!activeVenue) return
+      if (info.key === 'exit' || (info.kind === 'door' && info.key.includes('entrance'))) {
+        portalTo(exitActiveVenue)
+        return
+      }
+      if (info.kind === 'service') {
+        onVenueInteractRef.current?.(info)
+        return
+      }
+      if (info.kind === 'bench' || info.kind === 'furniture') {
+        const seat = activeVenue.seats.find(candidate => candidate.id === info.key)
+        if (seat) { sitDown(seat); reportSeat() }
+        onVenueInteractRef.current?.(info)
+        return
+      }
+      const handle = activeVenue.build.interactives.find(candidate => candidate.key === info.key)
+      const prev = interactiveState.get(info.key) ?? {}
+      let next: Record<string, unknown> = { ...prev }
+      if (info.kind === 'streetlight') next = { on: prev.on === false ? true : false }
+      else if (info.kind === 'environmental_control') {
+        const presets = ['day', 'evening', 'night']
+        const current = presets.indexOf(String(prev.preset ?? 'day'))
+        next = { preset: presets[(current + 1) % presets.length] }
+      } else if (info.kind === 'door') next = { open: prev.open !== true }
+      interactiveState.set(info.key, next)
+      handle?.applyState(next)
+      onVenueInteractRef.current?.(info)
+    }
+
+    // Walk-to-waypoint beacon (waypointBeacon.ts): ring + column for guidance.
+    const waypointBeacon = new WaypointBeacon()
+    scene.add(waypointBeacon.group)
 
     // Bump feedback: sustained input with almost no displacement = solid.
     let bumpTime = 0
@@ -502,6 +749,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let frame = 0
     let fpsFrames = 0
     let fpsStart = performance.now()
+    let lodClock = 0
     // Resume the Lane clock where the player left off (world day, weather,
     // season and night all derive from this), clamped to a sane value.
     const resumeClock = resumeClockRef.current
@@ -527,7 +775,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const cam = new CameraController({
       camera,
       player,
-      colliders: () => layout.colliders,
+      colliders: () => currentColliders,
       driving: () => driving,
       sittingSeat: () => sittingSeat,
       input: () => input,
@@ -547,12 +795,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let debugAt = 0
     const triggerInteract = () => {
       if (cam.isPhoto) return
+      if (venueNearInfo) { useVenueInteractive(venueNearInfo); return }
+      if (streetSiteNear && !activeVenue && !driving) {
+        const site = streetSiteNear
+        portalTo(() => enterDestination(site, { approachYaw: player.yaw }))
+        return
+      }
       if (interactionRef.current) onInteractRef.current(interactionRef.current)
       else if (npcNearRef.current) {
         npcLayer.requestWave(npcNearRef.current)
         onTalkNpcRef.current?.()
       }
     }
+    venueActionRef.current = () => triggerInteract()
 
     const inputController = new InputController({
       isPaused: () => pausedRef.current,
@@ -595,9 +850,32 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     let prevFootZ = player.position.z
     let stepAcc = 0
     teleportActionRef.current = (x, z, yaw) => {
+      // Fast travel always lands on the streets: leave any streamed venue first.
+      if (activeVenue) backToStreet(activeVenue.returnSpot)
       player.position.set(x, 0, z)
       player.yaw = yaw
       player.pitch = 0
+      prevFootX = x
+      prevFootZ = z
+      snapFollowers()
+    }
+    // Priority 1 resume: back inside the streamed destination at the exact
+    // spot (and pitch) where the player left it, street return intact.
+    const resumePlace = resumePlaceRef.current
+    if (resumePlace && Number.isFinite(resumePlace.x) && Number.isFinite(resumePlace.z) && Number.isFinite(resumePlace.yaw)) {
+      const site = siteForDestination(resumePlace.destinationId)
+      if (site) {
+        const spot = resumePlace.returnSpot
+          && [resumePlace.returnSpot.x, resumePlace.returnSpot.z, resumePlace.returnSpot.yaw].every(Number.isFinite)
+          ? resumePlace.returnSpot
+          : site.returnSpot
+        enterDestination(site, {
+          returnSpot: spot,
+          target: { x: resumePlace.x, z: resumePlace.z, yaw: resumePlace.yaw, pitch: resumePlace.pitch },
+        })
+        prevFootX = player.position.x
+        prevFootZ = player.position.z
+      }
     }
     seekRef.current = seconds => { elapsed = Math.max(0, seconds) }
     emoteActionRef.current = emote => {
@@ -632,7 +910,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       const photoActive = cam.isPhoto
       if (photoActive && !pausedRef.current) cam.panBy(dt)
       if (sittingSeat && wantsMove && !pausedRef.current && !photoActive) { standUp(); reportSeat() }
-      if (!pausedRef.current && driving && !photoActive) {
+      if (!pausedRef.current && !transitioning && driving && !photoActive) {
         if (autopilotOn && waypointRef.current) {
           const auto = cruiserAutopilotInput(
             { x: player.position.x, z: player.position.z }, player.yaw, waypointRef.current, vehicle.speed,
@@ -644,15 +922,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           input.sprint = auto.sprint
         }
         const beforeSpeed = vehicle.speed
-        stepVehicle(player, vehicle, input, dt, layout.colliders, vehicleScratch, { minX: -7.3, maxX: 7.3, minZ: -25.4, maxZ: 8 })
+        stepVehicle(player, vehicle, input, dt, currentColliders, vehicleScratch, CITY_BOUNDS)
         if (beforeSpeed > 7 && vehicle.speed === 0 && elapsed - lastBumpAt > 3.5) {
           lastBumpAt = elapsed
           onBumpRef.current?.()
         }
-      } else if (!pausedRef.current && !sittingSeat && !photoActive) {
+      } else if (!pausedRef.current && !transitioning && !sittingSeat && !photoActive) {
         const beforeX = player.position.x
         const beforeZ = player.position.z
-        stepPlayer(player, input, dt, { canJump: true, canSprint: true, canCrouch: true }, layout.colliders)
+        stepPlayer(player, input, dt, { canJump: true, canSprint: true, canCrouch: true, bounds: currentBounds }, currentColliders)
         if (wantsMove) {
           const moved = Math.hypot(player.position.x - beforeX, player.position.z - beforeZ)
           const expected = (input.sprint ? 7 : 4) * dt
@@ -678,7 +956,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       // direction instead of the camera.
       // Avatar creator: slow turntable so form + outfit read from all sides.
       if (!driving) avatarPresence.mesh.visible = !cam.isFirst
-      avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' ? elapsed * 0.55
+      avatarPresence.mesh.rotation.y = modeRef.current === 'avatar' || modeRef.current === 'fitting' ? elapsed * 0.55
         : modeRef.current === 'title' ? elapsed * 0.3 + Math.PI : player.yaw + Math.PI
       // Pack 2: glance at the nearest neighbour when one is close.
       let playerLookYaw = 0
@@ -746,17 +1024,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       ambientFx.update(dt, elapsed, clock.season)
       // Waypoint beacon (walk guidance / drive autopilot target), hidden once
       // the player is basically standing on it or on non-play screens.
-      const beaconTarget = waypointRef.current
-      if (beaconTarget && modeRef.current === 'play') {
-        const beaconDistance = Math.hypot(player.position.x - beaconTarget.x, player.position.z - beaconTarget.z)
-        waypointMarker.visible = beaconDistance > 2.2
-        waypointMarker.position.set(beaconTarget.x, 0.06, beaconTarget.z)
-        const pulse = 1 + Math.sin(elapsed * 2.4) * 0.08
-        beaconRing.scale.setScalar(pulse)
-        ;(beaconBeam.material as THREE.MeshBasicMaterial).opacity = 0.22 + (Math.sin(elapsed * 2.4) * 0.5 + 0.5) * 0.18
-      } else {
-        waypointMarker.visible = false
-      }
+      waypointBeacon.update(modeRef.current === 'play', waypointRef.current, player.position, elapsed)
       if (clock.season !== lastLeafSeason) {
         lastLeafSeason = clock.season
         const leafTints: Record<string, number[]> = {
@@ -813,6 +1081,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         remoteLayer.sync(lastRemoteSync)
       }
       remoteLayer.update(dt, elapsed, remoteEmotesRef.current)
+      trafficLayer.update(dt, player.position, clock.isNight)
       if (clock.label !== lastClockLabel) {
         lastClockLabel = clock.label
         onClockRef.current?.({
@@ -826,7 +1095,72 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       positionClock += dt
       if (positionClock > 0.12) {
         positionClock = 0
-        onPositionRef.current(player.position.x, player.position.z, player.yaw)
+        onPositionRef.current(player.position.x, player.position.z, player.yaw, player.pitch)
+      }
+
+      // Priority 1 portals + facade streaming LOD. Entry is walking through
+      // the lobby (or E at the door); exit is walking out of the venue shell
+      // entrance gap (or E on its door). The active cell is the only venue
+      // interior loaded — everything else streams by distance.
+      lodClock += dt
+      if (lodClock > 0.3) {
+        lodClock = 0
+        const visibleDist = lodRanges(qualityRef.current.tier).reduced + 35
+        for (const site of layout.destinationSites) {
+          const facadeGroup = layout.districtSiteGroups.get(site.destinationId)
+          if (!facadeGroup) continue
+          const d = Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
+          facadeGroup.visible = d <= visibleDist
+        }
+      }
+      if (!pausedRef.current && modeRef.current === 'play' && !transitioning && !cam.isPhoto) {
+        if (!activeVenue) {
+          streetSiteNear = driving ? null : siteNearEntrance(player.position.x, player.position.z, 2.8, layout.destinationSites)
+          let entered = false
+          if (!driving) {
+            for (const site of layout.destinationSites) {
+              if (insideLobby(site, player.position.x, player.position.z)) {
+                portalTo(() => enterDestination(site, { approachYaw: player.yaw }))
+                entered = true
+                break
+              }
+            }
+          }
+          reportVenueNear(!driving && streetSiteNear && !entered
+            ? { destinationId: streetSiteNear.destinationId, key: 'enter', kind: 'enter', label: `Enter ${streetSiteNear.name}` }
+            : null)
+        } else {
+          streetSiteNear = null
+          const blueprint = getVenueBlueprint(activeVenue.site.destinationId)
+          const local = worldToLocal(activeVenue.site, player.position)
+          const atExitGap = !!blueprint && local.z > blueprint.size.depth / 2 - 0.7 && Math.abs(local.x) < 1.8
+          if (atExitGap && !driving) portalTo(exitActiveVenue)
+          let best: VenueNearInfo | null = null
+          let bestD = 2.3
+          for (const handle of activeVenue.build.interactives) {
+            const wx = activeVenue.site.cellOrigin.x + handle.object.position.x
+            const wz = activeVenue.site.cellOrigin.z + handle.object.position.z
+            const d = Math.hypot(player.position.x - wx, player.position.z - wz)
+            if (d < bestD) {
+              bestD = d
+              best = {
+                destinationId: activeVenue.site.destinationId,
+                key: handle.key,
+                kind: handle.kind,
+                label: handle.label,
+                service: handle.service,
+              }
+            }
+          }
+          reportVenueNear(atExitGap
+            ? { destinationId: activeVenue.site.destinationId, key: 'exit', kind: 'door', label: `Exit · ${activeVenue.site.name}` }
+            : best)
+          activeVenue.life.update(dt, elapsed, player.position)
+        }
+      } else {
+        streetSiteNear = null
+        reportVenueNear(null)
+        if (activeVenue) activeVenue.life.update(dt, elapsed, player.position)
       }
 
       const mirrorDistance = player.position.distanceTo(layout.mirror)
@@ -845,7 +1179,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           ? 'car'
           : mirrorDistance < 2.6 ? 'mirror' : studioDistance < 5.8 ? 'studio'
             : trialDistance < 2.6 ? 'trial' : boutiqueDistance < 2.6 ? 'boutique'
-              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : secretDistance < 2.8 ? 'secret' : carDistance < 3.2 ? 'car'
+              : cafeDistance < 2.6 ? 'cafe' : wardrobeDistance < 2.4 ? 'wardrobe' : secretDistance < 2.8 ? 'secret'
+                : (streetSiteNear || venueNearInfo?.kind === 'door') ? 'destination' : carDistance < 3.2 ? 'car'
                 : seatNear ? 'seat' : null
       if (next !== interactionRef.current) {
         interactionRef.current = next
@@ -903,11 +1238,21 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       pipeline.dispose()
       npcLayer.dispose()
       remoteLayer.dispose()
+      trafficLayer.dispose()
+      waypointBeacon.dispose()
       environment.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
       delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane
       avatarRef.current = null
       inputRef.current = null
+      travelActionRef.current = null
+      venueActionRef.current = null
+      if (activeVenue) {
+        activeVenue.life.dispose(scene)
+        activeVenue.build.dispose()
+        scene.remove(activeVenue.build.group)
+        activeVenue = null
+      }
       seatActionRef.current = null
       photoActionRef.current = null
       emoteActionRef.current = null
@@ -927,31 +1272,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     avatarRef.current?.setAppearance(avatar, outfitPieces(look))
   }, [avatar, look])
 
-  // Pack 6 paint / floors / lighting presets applied to the live house.
+  // Pack 6 paint / floors / lighting presets applied to the live house
+  // (homeAppearance.ts; also paints a visited host's saved home).
   useEffect(() => {
     const layout = layoutRef.current
     if (!layout) return
-    const zones = layout.zoneMaterials
-    const paint = (key: string, color: string | undefined) => {
-      if (color && zones[key as keyof typeof zones]) zones[key as keyof typeof zones].color.set(color)
-    }
-    paint('living', wallPaint?.living)
-    paint('bedroom', wallPaint?.bedroom)
-    paint('kitchen', wallPaint?.kitchen)
-    paint('bath', wallPaint?.bath)
-    const floorColors: Record<string, number> = { wood: 0x54402f, tile: 0x8a939e, carpet: 0x6e3c34 }
-    if (floorStyle && floorColors[floorStyle] !== undefined) layout.floorMaterial.color.setHex(floorColors[floorStyle])
-    const presets: Record<string, { hemi: number; hemiColor: number; mirror: number; mirrorColor: number }> = {
-      warm: { hemi: 0.95, hemiColor: 0xcfe0f2, mirror: 10, mirrorColor: 0xffc98a },
-      bright: { hemi: 1.3, hemiColor: 0xffffff, mirror: 14, mirrorColor: 0xfff6e0 },
-      romantic: { hemi: 0.65, hemiColor: 0xffc98a, mirror: 7, mirrorColor: 0xff9db0 },
-      studio: { hemi: 1.15, hemiColor: 0xe8f0ff, mirror: 13, mirrorColor: 0xffffff },
-    }
-    const preset = presets[lightingPreset ?? 'warm'] ?? presets.warm
-    layout.houseLights.hemi.intensity = preset.hemi
-    layout.houseLights.hemi.color.setHex(preset.hemiColor)
-    layout.houseLights.mirror.intensity = preset.mirror
-    layout.houseLights.mirror.color.setHex(preset.mirrorColor)
+    applyHomeAppearance(layout, { wallPaint, floorStyle, lightingPreset })
   }, [wallPaint, floorStyle, lightingPreset])
 
   // Touch-held movement lives in a set merged with keyboard + gamepad
@@ -969,6 +1295,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       style={colourBlind !== 'none' ? { filter: `url(#ory-cb-${colourBlind})` } : undefined}
     >
       <span ref={fpsRef} className="ory-fps" aria-label="frames per second">— fps</span>
+      <div className={`ory-portal-fade${portalFade ? ' is-on' : ''}`} aria-hidden />
       {debugOn && (
         <div className="ory-debug-overlay" role="status">
           <span ref={debugRef}>measuring…</span>

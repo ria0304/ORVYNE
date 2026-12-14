@@ -4,31 +4,59 @@ import {
   listCareers, listCommissions, listCommunities,
   type CareerRow, type CommissionRow, type CommunityRow,
 } from '../net/socialApi'
+import {
+  CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, createCreation, creationSceneToFurniture,
+  getCreation, listCreations, listOwned, publishCreation, purchaseListing, searchListings,
+  type CreationRow, type ListingRow, type OwnedRow,
+} from '../net/creatorApi'
+import type { HomeFurnitureItem } from '../state/types'
 
 /**
- * Creator hub for the Studio drawer (Pack 9): career profiles earned from
- * real activity, Luna/NPC commissions (virtual credits only, claimed
- * once), and communities to join. The co-op 3D studio itself (real-time
- * shared editing over presence) stays in the Studio web app; this panel
- * is the game-shell window onto the same services.
+ * Creator hub for the Studio drawer (Pack 9 → Priority 6): career profiles
+ * earned from real activity, Luna/NPC commissions, communities — and now
+ * the actual creation loop inside the game: create a Studio creation,
+ * publish it to the marketplace (pending moderation, honestly labelled),
+ * discover and buy other residents' work with ORV, then place what you
+ * own into your game home (ownership is server-recorded; imports merge
+ * into the live home build). The co-op 3D gizmo editor with live cursors
+ * still lives in the Studio web workspace; everything else lands here.
  */
 
 const communityId = (row: CommunityRow) => String(row.community_id ?? row.id ?? '')
 const communityName = (row: CommunityRow) => String(row.name ?? row.title ?? 'Community')
 
-export function CreatorPanel({ onSay }: { onSay?: (line: string) => void }) {
+export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
+  onSay?: (line: string) => void
+  /** Merge creation furniture into the player's own home; resolves the
+   * number of pieces actually placed. */
+  onImportToHome?: (items: HomeFurnitureItem[], title: string) => Promise<number>
+  /** True while visiting someone else's home. */
+  importDisabled?: boolean
+}) {
   const [careers, setCareers] = useState<CareerRow[]>([])
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [communities, setCommunities] = useState<CommunityRow[]>([])
+  const [creations, setCreations] = useState<CreationRow[]>([])
+  const [listings, setListings] = useState<ListingRow[]>([])
+  const [owned, setOwned] = useState<OwnedRow[]>([])
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [newTitle, setNewTitle] = useState('')
+  const [newKind, setNewKind] = useState<string>(CREATION_KINDS[0])
+  const [publishCategory, setPublishCategory] = useState<string>(MARKETPLACE_CATEGORY_OPTIONS[0])
+  const [publishPrice, setPublishPrice] = useState(50)
+  const [query, setQuery] = useState('')
+  const [marketCategory, setMarketCategory] = useState('')
 
   const load = () => {
     listCareers().then(setCareers).catch(() => setCareers([]))
     listCommissions().then(setCommissions)
       .catch(err => setError(err instanceof Error ? err.message : 'Commissions could not be loaded.'))
     listCommunities().then(setCommunities).catch(() => setCommunities([]))
+    listCreations(true).then(setCreations).catch(() => setCreations([]))
+    searchListings().then(setListings).catch(() => setListings([]))
+    listOwned().then(setOwned).catch(() => setOwned([]))
   }
   useEffect(load, [])
 
@@ -58,11 +86,161 @@ export function CreatorPanel({ onSay }: { onSay?: (line: string) => void }) {
     }, '')
   }
 
+  const createMine = () => {
+    if (!newTitle.trim()) { setNote('Give your creation a title first.'); return }
+    void run(async () => {
+      await createCreation({ kind: newKind, title: newTitle.trim() })
+      setNewTitle('')
+    }, `“${newTitle.trim()}” created in the Studio — publish it below when you’re ready.`)
+  }
+
+  const publishMine = (creation: CreationRow) => {
+    void run(
+      () => publishCreation({ creationId: creation.creation_id, category: publishCategory, priceCredits: Math.max(1, Math.round(publishPrice) || 1) }),
+      `“${creation.title}” sent for moderation at ${Math.max(1, Math.round(publishPrice) || 1)} ORV. It appears in the marketplace once approved — no faking the queue.`,
+    )
+  }
+
+  const buyListing = (listing: ListingRow) => {
+    void run(
+      () => purchaseListing(listing.listing_id),
+      `Bought “${listing.title}” — it is in “I own these” below, ready to place in your home.`,
+    )
+  }
+
+  const refreshMarket = () => {
+    setBusy(true)
+    searchListings(query, marketCategory || undefined)
+      .then(setListings)
+      .catch(err => setError(err instanceof Error ? err.message : 'The marketplace could not be searched.'))
+      .finally(() => setBusy(false))
+  }
+
+  const placeInHome = (creationId: string, fallbackTitle: string) => {
+    if (!onImportToHome) return
+    void run(async () => {
+      const detail = await getCreation(creationId)
+      const items = creationSceneToFurniture(detail.data, creationId)
+      if (!items.length) {
+        setNote(`“${detail.title || fallbackTitle}” holds no furniture pieces the home can place yet — it stays in your collection, honestly unplaced.`)
+        return
+      }
+      const placed = await onImportToHome(items, detail.title || fallbackTitle)
+      setNote(`Placed ${placed} piece${placed === 1 ? '' : 's'} from “${detail.title || fallbackTitle}” into your home — open Home Build to admire them with the rest.`)
+      onSay?.('Luna: “New pieces in the house. The rooms approve.”')
+    }, '')
+  }
+
   return (
     <div className="ory-creator">
       <p className="ory-lead">Careers grow from what you actually do on the Lane — styling, photographing, building, designing. Commissions pay virtual ORV only, once each.</p>
       {error && <p className="ory-error" role="alert">{error}</p>}
       {note && <p className="ory-note" role="status">{note}</p>}
+
+      <h3 className="ory-mission-season">Studio creations</h3>
+      <p className="ory-note">Create here, publish to the marketplace, and place what you own into your home. Furniture you place counts toward Interior Designer progression.</p>
+      <div className="ory-row">
+        <input
+          value={newTitle} onChange={event => setNewTitle(event.target.value)}
+          placeholder="Creation title" aria-label="New creation title" maxLength={120}
+        />
+        <select value={newKind} onChange={event => setNewKind(event.target.value)} aria-label="Creation kind">
+          {CREATION_KINDS.map(kind => <option key={kind} value={kind}>{kind}</option>)}
+        </select>
+        <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !newTitle.trim()} onClick={createMine}>
+          Create
+        </button>
+      </div>
+      {creations.length ? creations.slice(0, 8).map(creation => (
+        <div key={creation.creation_id} className="ory-codex-item">
+          <div>
+            <strong>{creation.title}</strong>
+            <p>{creation.kind} · {creation.visibility ?? 'private'}{creation.role ? ` · ${creation.role}` : ''}</p>
+            <div className="ory-row">
+              {creation.role === 'owner' && (
+                <>
+                  <select value={publishCategory} onChange={event => setPublishCategory(event.target.value)} aria-label={`Marketplace category for ${creation.title}`}>
+                    {MARKETPLACE_CATEGORY_OPTIONS.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                  </select>
+                  <input
+                    type="number" min={1} max={100000} value={publishPrice}
+                    onChange={event => setPublishPrice(Number(event.target.value))}
+                    aria-label="Listing price in ORV" style={{ width: '5.5rem' }}
+                  />
+                  <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                    onClick={() => publishMine(creation)}>
+                    Publish
+                  </button>
+                </>
+              )}
+              {onImportToHome && (
+                <button type="button" className="ory-btn ory-btn--primary" disabled={busy || importDisabled}
+                  onClick={() => placeInHome(creation.creation_id, creation.title)}>
+                  Place in my home
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )) : <p className="ory-note">No creations yet — name one above and it will live here, publishable and placeable.</p>}
+      {importDisabled && <p className="ory-note">You are visiting — creations place into your own home, so end the visit first.</p>}
+
+      <h3 className="ory-mission-season">Marketplace</h3>
+      <div className="ory-row">
+        <input
+          value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Search creations…" aria-label="Search marketplace" maxLength={80}
+        />
+        <select value={marketCategory} onChange={event => setMarketCategory(event.target.value)} aria-label="Marketplace category filter">
+          <option value="">All categories</option>
+          {MARKETPLACE_CATEGORY_OPTIONS.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+        </select>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={refreshMarket}>
+          Search
+        </button>
+      </div>
+      {listings.length ? listings.map(listing => (
+        <div key={listing.listing_id} className="ory-event-card">
+          <strong>{listing.title}</strong>
+          <p className="ory-note">
+            {listing.category} · {listing.price_credits} ORV
+            {listing.rating ? ` · ★ ${listing.rating}` : ''}
+            {listing.purchased ? ' · owned ✓' : ''}
+          </p>
+          <div className="ory-row">
+            {!listing.purchased && (
+              <button type="button" className="ory-btn ory-btn--primary" disabled={busy}
+                onClick={() => buyListing(listing)}>
+                Buy for {listing.price_credits} ORV
+              </button>
+            )}
+            {onImportToHome && (
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || importDisabled}
+                onClick={() => placeInHome(listing.creation_id, listing.title)}>
+                Place in my home
+              </button>
+            )}
+          </div>
+        </div>
+      )) : <p className="ory-note">No active listings match — approved creations from residents will appear here.</p>}
+
+      {owned.length > 0 && (
+        <>
+          <h3 className="ory-mission-season">I own these</h3>
+          {owned.slice(0, 8).map(row => (
+            <div key={row.purchase_id} className="ory-friend-row">
+              <strong>{row.creation_id}</strong>
+              <small>bought for {row.price_credits} ORV</small>
+              {onImportToHome && (
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || importDisabled}
+                  onClick={() => placeInHome(row.creation_id, 'Purchased creation')}>
+                  Place in my home
+                </button>
+              )}
+            </div>
+          ))}
+        </>
+      )}
 
       <h3 className="ory-mission-season">Careers</h3>
       {careers.length ? careers.map(career => (
@@ -121,8 +299,9 @@ export function CreatorPanel({ onSay }: { onSay?: (line: string) => void }) {
       )) : <p className="ory-note">No communities listed right now — the Studio web app hosts creation and walls.</p>}
 
       <p className="ory-note">
-        Co-op Studio (shared 3D editing with live cursors) runs in the Studio web workspace;
-        this drawer is your game-shell window onto the same account, careers and commissions.
+        The full gizmo editor with live collaborative cursors runs in the Studio web workspace;
+        this drawer shares the same account — create, publish, buy and furnish here,
+        then sculpt scenes together there.
       </p>
     </div>
   )

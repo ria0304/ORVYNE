@@ -232,6 +232,13 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 .ory-world { position: absolute; inset: 0; cursor: grab; }
 .ory-world:active { cursor: grabbing; }
 .ory-world canvas { display: block; width: 100%; height: 100%; }
+/* Priority 1 doorway transitions: a short fade hides the cell swap so
+   walking through a destination door feels continuous, not like an app switch. */
+.ory-portal-fade {
+  position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  background: #0b0d16; opacity: 0; transition: opacity 0.17s ease;
+}
+.ory-portal-fade.is-on { opacity: 1; }
 .ory-fps {
   position: absolute;
   right: 12px;

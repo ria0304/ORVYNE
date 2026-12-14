@@ -7,14 +7,14 @@ on machine load (concurrent agents/services sharing the CPU).
 
 ## Budgets (targets, spawn view, Medium tier)
 
-| Metric | Budget | Measured (2026-12-14 01:01, load avg ~1.3) |
+| Metric | Budget | Measured (latest per row; load noted) |
 |---|---|---|
 | fps (idle load, spawn view) | ≥ 50 desktop | **60 fps** (HUD + rAF 5s counts 58–60 idle) |
 | fps (under heavy parallel load) | ≥ 25 playable | 8–31 observed in multi-worker sweeps; governor auto-steps effects down |
-| Draw calls / frame (all passes incl. shadow+composer) | ≤ 700 | **557** (2026-12-14 12:04, after window instancing; was 630 after the shadow cull, 828 before) |
-| Triangles / frame | ≤ 80k | **43,384** (window instancing trades a few hundred shadow-pass tris for 80 fewer calls) |
-| Geometries alive | ≤ 700 | 594 |
-| Textures alive | ≤ 40 | 22 |
+| Draw calls / frame (all passes incl. shadow+composer) | ≤ 700 | **1,210** (12:11, current world; window instancing saved ~80 calls, the concurrent city expansion added far more) |
+| Triangles / frame | ≤ 80k | **78,262** (12:11; within the 80k budget) |
+| Geometries alive | ≤ 700 | **799** (over budget after the city expansion) |
+| Textures alive | ≤ 40 | **50** (over budget after the city expansion) |
 
 ## How the numbers were taken
 
@@ -38,6 +38,13 @@ on machine load (concurrent agents/services sharing the CPU).
   scaled per mesh, one shared lit-window material, instanced skyline
   windows via a single InstancedMesh).
 - Tiny-prop shadow casting culled at build time (measured above).
+- **12:04 vs 12:11:** the window-instancing win was measured at 12:04
+  (557 calls / 43,384 tris / 594 geometries / 26 textures). At 12:05 the
+  concurrent writer expanded the city (East/West Avenues, museum facade,
+  district connectors), and the same overlay now reads 1,210 calls /
+  78,262 tris / 799 geometries / 50 textures at 54 fps. Geometry and
+  texture budgets are now exceeded; the expansion is the writer's work
+  and was not reverted.
 - Lane window frames and panes are emitted as six InstancedMeshes
   (trim, lit/dark grid panes, trim, lit/dark bay panes) instead of two
   meshes per window: draw calls 630 → 557 and geometries 660 → 594 at

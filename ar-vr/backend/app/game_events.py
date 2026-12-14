@@ -382,6 +382,28 @@ QUEST_TEMPLATES: List[Dict[str, Any]] = [
      "theme_tags": ["neutral", "dark"], "prompt": "Suki needs a monochrome stand-in for a lighting test."},
     {"kind": "mirror-fix", "title": "Mirror rescue", "venue_id": "home-mirror", "venue_label": "Your dressing mirror",
      "theme_tags": ["pale", "neutral"], "prompt": "A neighbour's look needs a pale, calm rescue at your mirror."},
+    # Priority 6: destination quests — venue ids are the Studio catalogue's
+    # 24 destinations (worldDestinations.ts), so daily errands now send the
+    # player's style out across the whole ORVYNE world, gifted by the
+    # Priority 5 cast who work those counters and stalls.
+    {"kind": "destination", "title": "Boutique brave, avenue polish", "venue_id": "luxury-shopping-avenue",
+     "venue_label": "Luxury Shopping Avenue", "giver_id": "petra",
+     "theme_tags": ["bright", "dark"], "prompt": "Petra is dressing the avenue window from the Lane Boutique rail. Brave silhouette, avenue polish."},
+    {"kind": "destination", "title": "A clasp worth keeping", "venue_id": "jewellery-district",
+     "venue_label": "Jewellery District", "giver_id": "bea",
+     "theme_tags": ["neutral", "warm"], "prompt": "Bea is testing a practice clasp at the district bench. Arrive with one perfect small accent."},
+    {"kind": "destination", "title": "Market morning, museum calm", "venue_id": "orvyne-museum",
+     "venue_label": "ORVYNE Museum", "giver_id": "omar",
+     "theme_tags": ["bright", "neutral"], "prompt": "Omar's market honey funds the museum's new vitrine. Bright arrival, calm finish."},
+    {"kind": "destination", "title": "Garden light at the botanicals", "venue_id": "botanical-gardens",
+     "venue_label": "Botanical Gardens", "giver_id": "rhea",
+     "theme_tags": ["warm", "bright"], "prompt": "Rhea teaches colour theory where Theo's planters learned it. Warm colour, garden light."},
+    {"kind": "destination", "title": "Furniture market at dusk", "venue_id": "furniture-market",
+     "venue_label": "Furniture Market", "giver_id": "otto",
+     "theme_tags": ["warm", "dark"], "prompt": "Otto walks the furniture market on his evening round. Deep warm tones after lantern light."},
+    {"kind": "destination", "title": "Wellness reset, gallery ready", "venue_id": "wellness-centre",
+     "venue_label": "Wellness Centre", "giver_id": "rhea",
+     "theme_tags": ["pale", "neutral"], "prompt": "Rhea books the wellness centre before gallery evenings. Pale, calm, considered."},
 ]
 
 

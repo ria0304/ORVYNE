@@ -52,12 +52,15 @@ describe('game settings (F11.2)', () => {
         vehicle: { driving: true, x: 3.4, z: -7, yaw: 0.5 },
         laneSeconds: 1234.5,
         cameraMode: 'first',
+        pitch: 0.4,
+        seat: { x: 2.2, z: 8.8 },
       })
       const save = readResumeSave()
       expect(save).toMatchObject({
         version: 2, x: 2, z: -4, yaw: 1.2, missionId: 'lane-welcome',
         vehicle: { driving: true, x: 3.4, z: -7, yaw: 0.5 },
         laneSeconds: 1234.5, cameraMode: 'first',
+        pitch: 0.4, seat: { x: 2.2, z: 8.8 },
       })
 
       // v1 payload (no vehicle) is accepted and normalised to v2.
@@ -72,9 +75,36 @@ describe('game settings (F11.2)', () => {
       store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0, cameraMode: 'orbital' }))
       expect(readResumeSave()?.cameraMode).toBeNull()
 
+      // Pitch is clamped and a malformed seat is dropped.
+      writeResumeSave({ x: 1, z: 9, yaw: 0, missionId: null, pitch: 9, seat: { x: 1 } as never })
+      expect(readResumeSave()).toMatchObject({ pitch: 1.2, seat: null })
+
       // Malformed vehicle is dropped rather than trusted.
       store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0, vehicle: { x: 'nope' } }))
       expect(readResumeSave()?.vehicle).toBeNull()
+
+      // Priority 1: a streamed-venue place round-trips exactly (venue spot,
+      // pitch and street return), and a malformed place is dropped.
+      writeResumeSave({
+        x: 446, z: 210, yaw: 1.1, missionId: null, pitch: 0.3,
+        vehicle: { driving: false, x: 24, z: -20, yaw: 0 },
+        place: {
+          destinationId: 'jewellery-district', x: 446, z: 210, yaw: 1.1, pitch: 0.3,
+          returnSpot: { x: 27.7, z: -10, yaw: Math.PI / 2 },
+        },
+      })
+      expect(readResumeSave()?.place).toMatchObject({
+        destinationId: 'jewellery-district', x: 446, z: 210, yaw: 1.1, pitch: 0.3,
+        returnSpot: { x: 27.7, z: -10 },
+      })
+      store.set('ory-save-v1', JSON.stringify({
+        version: 2, x: 1, z: 9, yaw: 0,
+        place: { destinationId: 'jewellery-district', x: 'nope' },
+      }))
+      expect(readResumeSave()?.place).toBeNull()
+      // Pre-place saves read as on the streets.
+      store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0 }))
+      expect(readResumeSave()?.place).toBeNull()
 
       // Signing out forgets the resume point entirely.
       clearResumeSave()

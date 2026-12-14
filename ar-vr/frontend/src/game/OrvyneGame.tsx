@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
 import { audioEngine, loadAudioSettings, moodForContext, playChime, saveAudioSettings, sanitiseAudioSettings, type AudioSettings } from '../lib/audioEngine'
 import type { AvatarProps } from './avatar/types'
-import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear } from './world/WorldCanvas'
+import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear, type PlaceInfo, type VenueNearInfo } from './world/WorldCanvas'
 import { SideBar } from './ui/SideBar'
 import { CoinArc, EdgeGlow, Hud, IntroCards, SeasonCard } from './ui/Hud'
 import { seasonForDay } from './world/trend'
@@ -12,7 +12,8 @@ import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './scr
 import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
-import { loadHomeBuild, loadVisitedHomeBuild } from './net/homeApi'
+import { DESTINATION_SITES } from './world/destinations'
+import { loadHomeBuild, loadVisitedHomeBuild, saveHomeBuild } from './net/homeApi'
 import { usePresence } from './state/usePresence'
 import { garmentKind } from '../lib/garment'
 import { clearResumeSave, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
@@ -194,6 +195,12 @@ function GameShell() {
   }
   const [player, setPlayer] = useState<{ x: number; z: number; yaw: number; pitch: number }>({ x: 0, z: 9, yaw: 0, pitch: 0 })
   const [seated, setSeated] = useState<{ x: number; z: number; label: string } | null>(null)
+  // Priority 1 persistent world: streamed destination the player is inside.
+  const [place, setPlace] = useState<PlaceInfo | null>(null)
+  const [venueNear, setVenueNear] = useState<VenueNearInfo | null>(null)
+  const [venueToggle, setVenueToggle] = useState(0)
+  const [travelRequest, setTravelRequest] = useState<{ destinationId: string; nonce: number } | null>(null)
+  const travelNonceRef = useRef(0)
   const [navigationTarget, setNavigationTarget] = useState<{ x: number; z: number; label: string } | null>(null)
   const [wardrobeVersion, setWardrobeVersion] = useState(0)
   const [briefing, setBriefing] = useState(false)
@@ -269,6 +276,9 @@ function GameShell() {
     cameraMode,
     pitch: player.pitch,
     seat: seated ? { x: seated.x, z: seated.z } : null,
+    place: place
+      ? { destinationId: place.destinationId, x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, returnSpot: place.returnSpot }
+      : null,
   })
   resumeSnapshotRef.current = {
     x: player.x, z: player.z, yaw: player.yaw,
@@ -278,6 +288,9 @@ function GameShell() {
     cameraMode,
     pitch: player.pitch,
     seat: seated ? { x: seated.x, z: seated.z } : null,
+    place: place
+      ? { destinationId: place.destinationId, x: player.x, z: player.z, yaw: player.yaw, pitch: player.pitch, returnSpot: place.returnSpot }
+      : null,
   }
   useEffect(() => {
     if (screen !== 'play') return
@@ -344,8 +357,8 @@ function GameShell() {
   useEffect(() => {
     if (screen !== 'play') return
     const insideHome = player.x >= -5 && player.x <= 5 && player.z >= 2 && player.z <= 20
-    setLunaWorldZone(insideHome ? 'home' : 'orvyne-lane')
-  }, [screen, player.x, player.z])
+    setLunaWorldZone(place ? `venue:${place.destinationId}` : insideHome ? 'home' : 'orvyne-lane')
+  }, [screen, player.x, player.z, place])
 
   // Delight: Luna hums after ~25s idle (polish rounds).
   const lastMoveRef = useRef({ x: player.x, z: player.z, at: Date.now() })
@@ -507,7 +520,8 @@ function GameShell() {
       if (globalThis.localStorage?.getItem('ory-intro-seen') !== '1') setIntroStep(1)
     } catch { /* intro is best-effort */ }
     const saved = readResumeSave()
-    if (saved && Math.hypot(saved.x - 0, saved.z - 9) > 2) {
+    // Inside a streamed venue the canvas has already resumed the exact spot.
+    if (saved && !saved.place && Math.hypot(saved.x - 0, saved.z - 9) > 2) {
       setTeleportRequest({ x: saved.x, z: saved.z, yaw: saved.yaw, nonce: Date.now() })
     }
     setScreen('play')
@@ -586,6 +600,7 @@ function GameShell() {
     }
     if (target === 'trial') {
       playChime('interact', !soundOn, 0.6)
+      setLuna('The fitting room — step onto the rug and I will walk the camera around you. Pick a garment, choose a size, watch it drape. Nothing saves until you wear or buy it.')
       open('fitting')
       return
     }
@@ -593,6 +608,11 @@ function GameShell() {
       playChime('interact', !soundOn, 0.6)
       if (mission?.status === 'accepted' && mission.location_id === 'lane-cafe') open('challenge')
       else open('friends')
+      return
+    }
+    if (target === 'destination') {
+      // The canvas owns the portal/venue-interactive action (same renderer).
+      setVenueToggle(v => v + 1)
       return
     }
     playChime('interact', !soundOn)
@@ -611,6 +631,21 @@ function GameShell() {
     if (target === 'wardrobe') open('wardrobe')
     else if (target === 'mirror') open('mirror')
     else if (target === 'studio') open('challenge')
+  }
+
+  // Venue interactives: service doors open their drawers over the still-live
+  // world (avatar/outfit untouched); the rest narrate through Luna.
+  const handleVenueInteract = (info: VenueNearInfo) => {
+    playChime('interact', !soundOn, 0.6)
+    if (info.service === 'wya') { open('wardrobe'); return }
+    if (info.service === 'tryon') { open('fitting'); return }
+    if (info.service === 'velaris') { open('jewellery'); return }
+    if (info.service === 'luna') { open('luna'); return }
+    if (info.kind === 'info_display') setLuna(`${info.label} — stopped for a look.`)
+    else if (info.kind === 'streetlight') setLuna(`${info.label} toggled.`)
+    else if (info.kind === 'environmental_control') setLuna(`${info.label} cycled — feel the room change.`)
+    else if (info.kind === 'door') setLuna(`${info.label} — done.`)
+    else if (info.kind === 'bench' || info.kind === 'furniture') setLuna(`${info.label} — comfy.`)
   }
 
   const sidebarOpen = (id: Exclude<DrawerId, null>) => {
@@ -682,7 +717,7 @@ function GameShell() {
       <WorldCanvas
             avatar={avatarHex}
             look={screen === 'avatar' ? (starterPreview ?? look) : (previewLook ?? look)}
-            mode={screen === 'play' ? (result && drawer === 'challenge' ? 'reveal' : 'play') : screen}
+            mode={screen === 'play' ? (drawer === 'fitting' ? 'fitting' : result && drawer === 'challenge' ? 'reveal' : 'play') : screen}
             paused={paused}
             onNear={setNear}
             onInteract={interact}
@@ -711,6 +746,21 @@ function GameShell() {
             resumeVehicle={initialResume?.vehicle ?? null}
             resumeClockSeconds={initialResume?.laneSeconds ?? null}
             resumeCameraMode={initialResume?.cameraMode ?? null}
+            resumePitch={initialResume?.pitch ?? null}
+            resumeSeat={initialResume?.seat ?? null}
+            resumePlace={initialResume?.place ?? null}
+            travelRequest={travelRequest}
+            venueToggle={venueToggle}
+            onPlace={info => {
+              setPlace(info)
+              if (info) {
+                playChime('interact', !soundOn, 0.5)
+                setLuna(`Welcome to ${info.name}. Luna is right beside you — the door behind you leads back to the street.`)
+              }
+            }}
+            onVenueNear={setVenueNear}
+            onVenueInteract={handleVenueInteract}
+            onSeatChange={setSeated}
             onVehicleChange={setVehicle}
             colourBlind={gameSettings.colourBlind}
             remotePlayers={presence.players}
@@ -736,8 +786,9 @@ function GameShell() {
             luna={luna}
             near={near}
             player={player}
-            distance={completed ? 0 : distance}
+            distance={completed || place ? 0 : distance}
             completed={completed}
+            nearLabel={venueNear ? venueNear.label : null}
             onInteract={() => interact(near)}
             laneTime={laneTime}
             npcPrompt={npcNear && !near ? npcNear.name : null}
@@ -836,6 +887,7 @@ function GameShell() {
         wardrobeVersion={wardrobeVersion}
         onWearWardrobe={next => void wearFromWardrobe(next)}
         previewLook={previewLook}
+        avatarBuild={previewScale.build}
         onTryPiece={tryOnPiece}
         onClearPreview={() => setPreviewLook(null)}
         onWearPreview={() => void wearPreview()}
@@ -894,8 +946,34 @@ function GameShell() {
             setError(err instanceof Error ? `That visit could not be loaded: ${err.message} Your own home is unchanged.` : 'That visit could not be loaded — your own home is unchanged.')
           }
         }}
+        onImportCreationToHome={async (items, title) => {
+          // Priority 6: marketplace ownership lands in the actual home.
+          // Always merges into our own build (never a visited host's).
+          if (visitingBuild) throw new Error('End your visit first — imports land in your own home.')
+          const current = await loadHomeBuild()
+          const known = new Set(current.furniture.map(item => item.id))
+          const fresh = items.filter(item => !known.has(item.id))
+          const merged = [...current.furniture, ...fresh].slice(0, 60)
+          const saved = await saveHomeBuild({ furniture: merged })
+          setHomeBuild(saved)
+          setLuna(`Placed ${fresh.length} piece${fresh.length === 1 ? '' : 's'} from “${title}” in your home. Interior Designer counts every one.`)
+          return fresh.length
+        }}
+        homeImportDisabled={Boolean(visitingBuild)}
         onLunaAppearance={appearance => setLunaAppearance(appearance)}
         onNavigate={navigateGuidance}
+        placeId={place?.destinationId ?? null}
+        onDestinationTravel={destinationId => {
+          travelNonceRef.current++
+          setTravelRequest({ destinationId, nonce: travelNonceRef.current })
+          playChime('interact', !soundOn, 0.5)
+        }}
+        onDestinationGuide={destinationId => {
+          const site = DESTINATION_SITES.find(candidate => candidate.destinationId === destinationId)
+          if (!site) return
+          setNavigationTarget({ x: site.returnSpot.x, z: site.returnSpot.z, label: site.name })
+          setLuna(`The door to ${site.name} is on the street — follow the gold beacon, then walk in.`)
+        }}
         presence={{
           connected: presence.connected,
           players: presence.players,

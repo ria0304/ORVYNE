@@ -19,6 +19,11 @@ export interface PlayerOptions {
   /** Half-extent of the walkable square. Defaults to WORLD_LIMIT; the city world raises it. */
   worldLimit?: number
   /**
+   * Explicit walkable rectangle (Priority 1 world zones: the city district
+   * and each streamed venue cell). Takes precedence over worldLimit.
+   */
+  bounds?: { minX: number; maxX: number; minZ: number; maxZ: number }
+  /**
    * Walkable surface height at (x, z) for a mover whose feet are at `currentY`. Used for multi-floor buildings and
    * ramps. Omitted means a flat world at y = 0.
    */
@@ -115,9 +120,15 @@ export function stepPlayer(
     p.position.add(scratchMove)
     resolveCollisions(p.position, colliders)
   }
-  const limit = options.worldLimit ?? WORLD_LIMIT
-  p.position.x = Math.max(-limit, Math.min(limit, p.position.x))
-  p.position.z = Math.max(-limit, Math.min(limit, p.position.z))
+  if (options.bounds) {
+    const b = options.bounds
+    p.position.x = Math.max(b.minX, Math.min(b.maxX, p.position.x))
+    p.position.z = Math.max(b.minZ, Math.min(b.maxZ, p.position.z))
+  } else {
+    const limit = options.worldLimit ?? WORLD_LIMIT
+    p.position.x = Math.max(-limit, Math.min(limit, p.position.x))
+    p.position.z = Math.max(-limit, Math.min(limit, p.position.z))
+  }
 
   if (options.canJump && input.jump && p.onGround) {
     p.velocityY = JUMP_SPEED

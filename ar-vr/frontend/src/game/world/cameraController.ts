@@ -13,7 +13,7 @@ import {
  */
 
 export type CameraMode = 'follow' | 'first' | 'photo'
-export type ScreenMode = 'play' | 'title' | 'avatar' | 'arrive' | 'reveal'
+export type ScreenMode = 'play' | 'title' | 'avatar' | 'arrive' | 'reveal' | 'fitting'
 
 export interface PlayerPoseLike {
   position: { x: number; y: number; z: number }
@@ -166,10 +166,20 @@ export class CameraController {
     }
   }
 
-  /** Cinematic poses for title/avatar/arrive/reveal (damped glides). */
+  /** Cinematic poses for title/avatar/arrive/reveal/fitting (damped glides). */
   updateCinematic(dt: number, mode: ScreenMode, elapsed: number): void {
     const { camera, player } = this.deps
-    if (mode === 'avatar' || mode === 'reveal') {
+    if (mode === 'fitting') {
+      // In-world fitting room: a slow close orbit of the avatar on the trial
+      // rug while the fitting drawer is open over the still-mounted world.
+      const angle = elapsed * 0.35
+      this.cinePos.set(
+        player.position.x + Math.sin(angle) * 2.2,
+        1.4,
+        player.position.z + Math.cos(angle) * 2.2,
+      )
+      this.cineLook.set(player.position.x, 1.15, player.position.z)
+    } else if (mode === 'avatar' || mode === 'reveal') {
       const reveal = mode === 'reveal'
       const angle = elapsed * (reveal ? 0.3 : 0.45)
       const radius = reveal ? 2.1 : 2.7

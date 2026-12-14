@@ -80,7 +80,7 @@ def complete(client: TestClient, user: str, mission_id: str, items, **context) -
 
 
 def test_ten_missions_four_seasons_data_only():
-    assert len(MISSIONS) == 10
+    assert len(MISSIONS) == 12  # Priority 5 cast: Petra + Omar missions joined the chain
     assert list(MISSIONS)[0] == "lane-welcome"
     assert {m["season"] for m in MISSIONS.values()} == {"Spring", "Summer", "Autumn", "Winter"}
     for mission_id, mission in MISSIONS.items():

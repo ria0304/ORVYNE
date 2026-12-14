@@ -1,7 +1,9 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createAvatar, type AvatarOutfitPiece } from './avatar'
-import { LAYER_THICKNESS, layerIndexFor, orderPieces, shapeFor, visiblePieces } from './garmentFit'
+import {
+  drapeSkirtGeometry, easeMetresFromCm, fabricPresetFor, LAYER_THICKNESS, layerIndexFor, orderPieces, shapeFor, visiblePieces,
+} from './garmentFit'
 import { avatarOutfitPieces, normalizeAvatarOutfit, upsertAvatarOutfitItem, type AvatarOutfitItem } from './avatarOutfit'
 
 const props = { type: 'human' as const, primary: 0x112233, secondary: 0x445566 }
@@ -58,6 +60,65 @@ describe('garment layering (2.2)', () => {
     const restored = normalizeAvatarOutfit({ items: JSON.parse(JSON.stringify(worn)) })
     expect(restored.map(i => i.slot).sort()).toEqual(['bottom', 'outer', 'top'])
     expect(avatarOutfitPieces(restored).map(p => p.kind)).toEqual(['bottom', 'top', 'outer'])
+  })
+})
+
+describe('Priority 3 fitting: fabric presets and ease', () => {
+  it('maps known fabrics to their cloth presets and defaults unknown ones to cotton', () => {
+    expect(fabricPresetFor('silk').bendingStiffness).toBe(0.08)
+    expect(fabricPresetFor('Washed Denim').fabric).toBe('denim')
+    expect(fabricPresetFor('linen').anisotropy).toBe(0.25)
+    expect(fabricPresetFor('mystery-fibre').fabric).toBe('cotton')
+    expect(fabricPresetFor(undefined).fabric).toBe('cotton')
+  })
+
+  it('grows the torso radius with wearing ease and clamps extremes', () => {
+    const regular = shapeFor('top', 0, 0).torsoRadius
+    const relaxed = shapeFor('top', 0, 0.04).torsoRadius
+    const huge = shapeFor('top', 0, 9).torsoRadius
+    expect(relaxed - regular).toBeCloseTo(0.04, 6)
+    expect(huge - regular).toBeLessThanOrEqual(0.06 + 1e-9)
+  })
+
+  it('converts ease cm to metres with the same clamp as the backend', () => {
+    expect(easeMetresFromCm(8)).toBeCloseTo(0.0128, 6)
+    expect(easeMetresFromCm(500)).toBe(0.06)
+    expect(easeMetresFromCm(-500)).toBe(-0.02)
+    expect(easeMetresFromCm(undefined)).toBe(0)
+  })
+
+  it('carries fabric and ease from outfit metadata into avatar pieces', () => {
+    const fitted = item('top', 't1')
+    fitted.metadata = { fabric: 'silk', ease_metres: 0.02 }
+    const [piece] = avatarOutfitPieces([fitted])
+    expect(piece.fabric).toBe('silk')
+    expect(piece.easeMetres).toBeCloseTo(0.02, 6)
+  })
+
+  it('drapes a skirt cone: waist anchored, hem moved, nothing collapses', () => {
+    const geometry = new THREE.CylinderGeometry(0.19, 0.32, 0.38, 14)
+    const before = Float32Array.from(geometry.getAttribute('position').array as ArrayLike<number>)
+    drapeSkirtGeometry(geometry, 0.19, 0.32, 'linen')
+    const after = geometry.getAttribute('position').array as ArrayLike<number>
+    let moved = 0
+    let finite = true
+    for (let i = 0; i < before.length; i++) {
+      if (!Number.isFinite(after[i])) finite = false
+      if (Math.abs(after[i] - before[i]) > 1e-6) moved++
+    }
+    expect(finite).toBe(true)
+    expect(moved).toBeGreaterThan(0)
+  })
+
+  it('builds a skirt and a dress hem with the cloth solver', () => {
+    const skirtAvatar = createAvatar(props, [{ kind: 'skirt', color: 'green', fabric: 'linen' }])
+    expect(garmentMeshes(skirtAvatar.mesh, 'skirt')).toHaveLength(1)
+    skirtAvatar.dispose()
+    const dressAvatar = createAvatar(props, [{ kind: 'dress', color: 'red', fabric: 'silk', easeMetres: 0.02 }])
+    const dressMeshes = garmentMeshes(dressAvatar.mesh, 'dress')
+    // Torso capsule + draped hem cone + sleeves.
+    expect(dressMeshes.length).toBeGreaterThanOrEqual(2)
+    dressAvatar.dispose()
   })
 })
 

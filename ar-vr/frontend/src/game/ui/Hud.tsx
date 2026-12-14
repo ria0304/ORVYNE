@@ -15,6 +15,8 @@ interface Props {
   npcPrompt?: string | null
   /** Seat prompt label ("Sit · Sofa" / "Stand up") when near is 'seat'. */
   seatPrompt?: string | null
+  /** Priority 1: destination-door / venue-interactive prompt, when near. */
+  nearLabel?: string | null
   /** Pack 4 radial emote wheel. */
   emoteOpen?: boolean
   onToggleEmotes?: () => void
@@ -98,8 +100,10 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker }: Props) {
-  const prompt = near === 'mirror'
+export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker }: Props) {
+  const prompt = nearLabel
+    ? 'E · ' + nearLabel
+    : near === 'mirror'
     ? 'E · Look in the mirror'
     : near === 'studio'
       ? (completed ? 'E · Studio 12' : 'E · Meet Ines')
@@ -115,6 +119,8 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
               ? 'E · Open your wardrobe'
             : near === 'secret'
               ? 'E · Open the hidden chest'
+            : near === 'destination'
+              ? 'E · Step through'
         : npcPrompt
           ? `E · Talk to ${npcPrompt}`
           : null

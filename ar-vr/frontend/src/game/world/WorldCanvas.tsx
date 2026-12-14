@@ -697,6 +697,22 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         category: site.category,
         returnSpot,
       })
+      // World continuity: the gateway is authoritative for each user's venue
+      // lights/climate/doors. Load them after the interior is standing, then
+      // apply without disturbing any state the player already changed in this
+      // session. Offline/in-flight failures leave the local state intact.
+      void listWorldObjects(site.destinationId)
+        .then(rows => {
+          if (loadSeq !== venueLoadSeq || !activeVenue || activeVenue.site.destinationId !== site.destinationId) return
+          for (const [key, state] of savedVenueStates(rows, site.destinationId)) {
+            if (interactiveState.has(key)) continue
+            const handle = activeVenue.build.interactives.find(candidate => candidate.key === key)
+            if (!handle) continue
+            interactiveState.set(key, state)
+            handle.applyState(state)
+          }
+        })
+        .catch(() => undefined)
     }
     const exitActiveVenue = () => {
       if (!activeVenue) return

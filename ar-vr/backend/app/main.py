@@ -3417,6 +3417,18 @@ async def velaris_classify_type(req: dict, auth_user_id: str = Depends(get_curre
         # that is not a classification and must fall through to the local path.
         if isinstance(result, dict) and "error" not in result and result.get("available") is not False and result.get("type"):
             _record_activity(auth_user_id, "velaris_classify_type", {"source": "velaris", "type": str(result.get("type", ""))[:40]})
+            # The standalone CNN temperature-scales confidences down (~0.3 is
+            # typical even when right), so never discard its top-1 — but when
+            # it is unsure, attach the local CV reading for transparency.
+            confidence = result.get("confidence")
+            if isinstance(confidence, (int, float)) and confidence < 0.45:
+                local_cv = velaris_image_classifier.classify_type_from_image(_velaris_image_from(req))
+                if local_cv is not None:
+                    return {
+                        **result,
+                        "local_cv": {"type": local_cv["type"], "confidence": local_cv["confidence"]},
+                        "note": "Trained CNN top-1 kept; low CNN confidence, so the local CV reading is attached for comparison.",
+                    }
             return result
     except Exception:
         pass  # fall through to local fallback

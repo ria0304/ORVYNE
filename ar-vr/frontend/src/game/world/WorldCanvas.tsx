@@ -33,6 +33,8 @@ import {
 } from './destinations'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../lib/venues3d'
 import { VenueLifeLayer } from './venueLife'
+import { savedVenueStates, venueInteractionRequest } from './venueObjects'
+import { interactWorldObject, listWorldObjects } from '../net/worldObjectsApi'
 import type { ResumePlace } from '../settings'
 
 export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'destination' | null
@@ -432,6 +434,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // `currentColliders`/`currentBounds` swap wholesale on portal transitions;
     // the player, avatar, Luna, pet and car objects never rebuild.
     let activeVenue: ActiveVenueState | null = null
+    // Bumped on every entry/exit so a slow `/api/world/objects` load can never
+    // apply one venue's saved lights to a different venue the player entered
+    // while it was in flight.
+    let venueLoadSeq = 0
     let currentColliders = layout.colliders
     let currentBounds: { minX: number; maxX: number; minZ: number; maxZ: number } = CITY_BOUNDS
     const interactiveState = new Map<string, Record<string, unknown>>()
@@ -612,6 +618,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       activeVenue = null
     }
     const backToStreet = (spot: { x: number; z: number; yaw: number }) => {
+      venueLoadSeq += 1
       disposeActiveVenue()
       currentColliders = layout.colliders
       currentBounds = CITY_BOUNDS
@@ -635,6 +642,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (activeVenue?.site.destinationId === site.destinationId) return
       const blueprint = getVenueBlueprint(site.destinationId)
       if (!blueprint) return
+      const loadSeq = ++venueLoadSeq
       const keepReturn = activeVenue?.returnSpot
       disposeActiveVenue()
       if (sittingSeat) { standUp(); reportSeat() }

@@ -1282,7 +1282,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       lodClock += dt
       if (lodClock > 0.3) {
         lodClock = 0
-        const signDetailDist = lodRanges(qualityRef.current.tier).full + 6
+        const signDetailDist = lodRanges(qualityRef.current.tier).full
         for (const site of layout.destinationSites) {
           const facadeGroup = layout.districtSiteGroups.get(site.destinationId)
           if (!facadeGroup) continue

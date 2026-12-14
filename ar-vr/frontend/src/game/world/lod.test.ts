@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lodFor, lodRanges, shouldAnimate, wantsDetail } from './lod'
+import { facadeVisible, lodFor, lodRanges, shouldAnimate, wantsDetail } from './lod'
 
 describe('world LOD budgets', () => {
   it('keeps nearer actors at higher detail and culls the far field', () => {
@@ -21,6 +21,19 @@ describe('world LOD budgets', () => {
     expect(lodFor(Number.NaN, 'high')).toBe('culled')
     expect(lodFor(-3, 'high')).toBe('culled')
     expect(shouldAnimate(Number.POSITIVE_INFINITY, 'high')).toBe(false)
+  })
+
+  it('streams facades only within reduced+8m (R2 A2 spawn budget)', () => {
+    expect(facadeVisible(48, 'medium')).toBe(true)
+    expect(facadeVisible(49, 'medium')).toBe(false)
+    expect(facadeVisible(34, 'low')).toBe(true)
+    expect(facadeVisible(35, 'low')).toBe(false)
+    expect(facadeVisible(63, 'high')).toBe(true)
+    expect(facadeVisible(64, 'high')).toBe(false)
+    expect(facadeVisible(Number.NaN, 'medium')).toBe(false)
+    // Spawn (0,9) to the far North-Avenue sites is ~66 m: culled on medium.
+    expect(facadeVisible(66, 'medium')).toBe(false)
+    expect(facadeVisible(21, 'medium')).toBe(true)
   })
 
   it('separates animation from cosmetic detail', () => {

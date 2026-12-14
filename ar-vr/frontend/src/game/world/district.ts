@@ -36,10 +36,19 @@ export interface DistrictResult {
   siteGroups: Map<string, THREE.Group>
   /** Portal plane per destination, hidden while that room is physically active. */
   portals: Map<string, THREE.Mesh>
+  /** Backdrop-building groups with their centre, for the facade LOD cull. */
+  backdropCulls: { group: THREE.Group; x: number; z: number }[]
   seats: DistrictSeat[]
 }
 
 const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
+/** Shared per-facade geometries (R2 A2): identical sizes for all 24 sites,
+ *  so one geometry each instead of 24 uploads. */
+const UNIT_SPHERE = new THREE.SphereGeometry(1, 12, 9)
+const SIGN_PLANE = new THREE.PlaneGeometry(6.6, 1.05)
+const PORTAL_PLANE = new THREE.PlaneGeometry(DOOR_GAP + 0.5, 3.0)
+const BULB_SPHERE = new THREE.SphereGeometry(0.17, 12, 10)
+const TREE_TRUNK = new THREE.CylinderGeometry(0.13, 0.26, 2.7, 7)
 
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness })
@@ -183,15 +192,18 @@ function buildFacade(
   const gap = DOOR_GAP / 2
 
   // Front wall: two segments flanking the door gap + lintel above it.
+  // The five structural walls are tagged `mainWall`: only they cast shadows
+  // (R2 A2 — trim/glass/signs rendered into the shadow pass doubled calls).
   const segW = (W / 2 - gap)
-  frameBox(group, frame, site.entrance, -(gap + segW / 2), 0, segW, H, 0.24, wallMat)
-  frameBox(group, frame, site.entrance, gap + segW / 2, 0, segW, H, 0.24, wallMat)
-  frameBox(group, frame, site.entrance, 0, 0, DOOR_GAP, H - 3.1, 0.24, wallMat, 3.1 + (H - 3.1) / 2)
+  const mainWall = (m: THREE.Mesh) => { m.userData.mainWall = true; return m }
+  mainWall(frameBox(group, frame, site.entrance, -(gap + segW / 2), 0, segW, H, 0.24, wallMat))
+  mainWall(frameBox(group, frame, site.entrance, gap + segW / 2, 0, segW, H, 0.24, wallMat))
+  mainWall(frameBox(group, frame, site.entrance, 0, 0, DOOR_GAP, H - 3.1, 0.24, wallMat, 3.1 + (H - 3.1) / 2))
   // Side walls, roof and lobby floor. The back wall is deliberately absent:
   // the streamed venue's own front wall (with its entrance gap) becomes the
   // back of the lobby, so walking through is physically continuous.
-  frameBox(group, frame, site.entrance, -W / 2, D / 2, 0.24, H, D, wallMat)
-  frameBox(group, frame, site.entrance, W / 2, D / 2, 0.24, H, D, wallMat)
+  mainWall(frameBox(group, frame, site.entrance, -W / 2, D / 2, 0.24, H, D, wallMat))
+  mainWall(frameBox(group, frame, site.entrance, W / 2, D / 2, 0.24, H, D, wallMat))
   const roof = frameBox(group, frame, site.entrance, 0, D / 2, W + 0.5, 0.28, D + 0.5, mat(0x2e2a38, 0.9), H + 0.14)
   roof.castShadow = false
   frameBox(group, frame, site.entrance, 0, D / 2, W, 0.08, D, mat(0x54402f, 1), 0.02)
@@ -211,7 +223,7 @@ function buildFacade(
   // Sign above the door, facing the street.
   const signCentre = at(frame, site.entrance, 0, -0.28)
   const sign = new THREE.Mesh(
-    new THREE.PlaneGeometry(6.6, 1.05),
+    SIGN_PLANE,
     new THREE.MeshStandardMaterial({
       map: signTexture(site.name, DESTINATION_CATEGORIES[site.category].label),
       emissive: 0xd8b98a, emissiveIntensity: 0.32, roughness: 0.5,
@@ -224,7 +236,7 @@ function buildFacade(
   // active, so the player walks straight through into the venue.
   const backCentre = at(frame, site.entrance, 0, D - 0.05)
   const portal = new THREE.Mesh(
-    new THREE.PlaneGeometry(DOOR_GAP + 0.5, 3.0),
+    PORTAL_PLANE,
     new THREE.MeshStandardMaterial({ color: 0x14111c, emissive: blueprint?.palette.light ?? 0xffe2b8, emissiveIntensity: 0.16, roughness: 0.9 }),
   )
   portal.position.set(backCentre.x, 1.5, backCentre.z)
@@ -234,12 +246,17 @@ function buildFacade(
   // Warm lobby bulb (emissive only — lights stay cheap).
   const bulbCentre = at(frame, site.entrance, 0, D / 2)
   const bulb = new THREE.Mesh(
-    new THREE.SphereGeometry(0.17, 12, 10),
+    BULB_SPHERE,
     new THREE.MeshStandardMaterial({ color: 0xffe2ae, emissive: 0xffc98a, emissiveIntensity: 1.8, roughness: 0.4 }),
   )
   bulb.position.set(bulbCentre.x, 3.0, bulbCentre.z)
   group.add(bulb)
 
+  // Shadow pass: structural walls only (see mainWall above).
+  group.traverse(obj => {
+    const mesh = obj as THREE.Mesh
+    if (mesh.isMesh && !mesh.userData.mainWall) mesh.castShadow = false
+  })
   perimeterColliders(colliders, frame, site.entrance, W / 2, D, gap, true)
   return group
 }
@@ -253,8 +270,11 @@ interface BackdropSpec {
   seed: number
 }
 
-/** A closed neighbouring building: solid box, windows, full perimeter colliders. */
-function buildBackdrop(group: THREE.Group, spec: BackdropSpec, colliders: WallCollider[], litWindowMaterial: THREE.Material) {
+/** A closed neighbouring building: solid box, windows, full perimeter colliders.
+ *  One group per building (R2 A2) so WorldCanvas can LOD-cull far backdrops. */
+function buildBackdrop(parent: THREE.Group, spec: BackdropSpec, colliders: WallCollider[], litWindowMaterial: THREE.Material): THREE.Group {
+  const group = new THREE.Group()
+  parent.add(group)
   const frame = frameFor(spec.outward)
   const entrance: Vec2 = {
     x: spec.centre.x - frame.v.x * (spec.depth / 2),
@@ -275,7 +295,13 @@ function buildBackdrop(group: THREE.Group, spec: BackdropSpec, colliders: WallCo
   }
   // A closed door (visual) so no backdrop reads as a missed entrance.
   frameBox(group, frame, entrance, spec.width / 4, -0.14, 1.0, 2.3, 0.1, mat(0x1d1a20, 0.7), 1.15)
+  // Only the solid mass + roof cap cast shadows (R2 A2 shadow-pass budget).
+  group.traverse(obj => {
+    const mesh = obj as THREE.Mesh
+    if (mesh.isMesh) mesh.castShadow = mesh.scale.y > 3
+  })
   perimeterColliders(colliders, frame, entrance, spec.width / 2, spec.depth, 0)
+  return group
 }
 
 function roadPlane(group: THREE.Group, material: THREE.Material, w: number, d: number, x: number, z: number) {
@@ -307,12 +333,20 @@ export function buildDistrict(
   roadPlane(group, opts.roadMaterial, 68, 8, 0, -52)
   roadPlane(group, opts.roadMaterial, 12, 8, 14.5, -24)
   roadPlane(group, opts.roadMaterial, 12, 8, -14.5, -24)
-  // Avenue centre dashes.
+  // Avenue centre dashes: one InstancedMesh (R2 A2; was ~34 meshes).
   const dashMat = mat(0xcbb27d, 0.8)
-  for (const x of [24, -24]) {
-    for (let z = 8; z > -46; z -= 5) group.add(box(0.18, 0.02, 1.5, dashMat, x, 0.03, z))
+  const dashMats: THREE.Matrix4[] = []
+  const dashAt = (x: number, z: number, w: number, d: number) => {
+    dashMats.push(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, 0.03, z), new THREE.Quaternion(), new THREE.Vector3(w, 0.02, d)))
   }
-  for (let x = -28; x <= 28; x += 5) group.add(box(1.5, 0.02, 0.18, dashMat, x, 0.03, -52))
+  for (const x of [24, -24]) for (let z = 8; z > -46; z -= 5) dashAt(x, z, 0.18, 1.5)
+  for (let x = -28; x <= 28; x += 5) dashAt(x, -52, 1.5, 0.18)
+  const dashes = new THREE.InstancedMesh(UNIT_BOX, dashMat, dashMats.length)
+  dashMats.forEach((m, i) => dashes.setMatrixAt(i, m))
+  dashes.instanceMatrix.needsUpdate = true
+  dashes.receiveShadow = true
+  group.add(dashes)
 
   // Avenue lamps: emissive heads everywhere, a few real lights (forward-renderer budget).
   const postMat = mat(0x2b2e37, 0.6, 0.4)
@@ -321,11 +355,12 @@ export function buildDistrict(
   const lampSpots: [number, number][] = []
   for (const x of [19.4, 28.6, -19.4, -28.6]) for (let z = 4; z >= -44; z -= 12) lampSpots.push([x, z])
   for (let x = -24; x <= 24; x += 12) lampSpots.push([x, -47.4], [x, -56.6])
+  // Lamp posts + heads instanced (R2 A2; was 2 meshes per lamp). The
+  // surviving doorway exclusion and every-9th real light are unchanged.
+  const lampSpotsKept: [number, number][] = []
   for (const [lx, lz] of lampSpots) {
-    // Never plant a lamp in a destination doorway.
     if (DESTINATION_SITES.some(site => Math.hypot(lx - site.entrance.x, lz - site.entrance.z) < 2.4)) continue
-    group.add(box(0.15, 5.0, 0.15, postMat, lx, 2.5, lz))
-    group.add(box(0.7, 0.18, 0.7, lampHeadMat, lx, 5.05, lz))
+    lampSpotsKept.push([lx, lz])
     seg(colliders, lx - 0.25, lz, lx + 0.25, lz)
     if (lampIndex++ % 9 === 0) {
       const light = new THREE.PointLight(0xffc078, 4, 10, 2)
@@ -333,6 +368,16 @@ export function buildDistrict(
       group.add(light)
     }
   }
+  const instancedBoxes = (spots: [number, number][], y: number, sx: number, sy: number, sz: number, material: THREE.Material) => {
+    const mesh = new THREE.InstancedMesh(UNIT_BOX, material, spots.length)
+    spots.forEach(([lx, lz], i) => mesh.setMatrixAt(i, new THREE.Matrix4().compose(
+      new THREE.Vector3(lx, y, lz), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz))))
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.receiveShadow = true
+    group.add(mesh)
+  }
+  instancedBoxes(lampSpotsKept, 2.5, 0.15, 5.0, 0.15, postMat)
+  instancedBoxes(lampSpotsKept, 5.05, 0.7, 0.18, 0.7, lampHeadMat)
 
   // Destination facades (one LOD group per site).
   DESTINATION_SITES.forEach((site, index) => {
@@ -355,7 +400,11 @@ export function buildDistrict(
   // Avenue south-end caps: turning buildings closing each avenue.
   backdrops.push({ centre: { x: 24, z: 10.6 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7, seed: seed++ })
   backdrops.push({ centre: { x: -24, z: 10.6 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7.5, seed: seed++ })
-  for (const spec of backdrops) buildBackdrop(backdropGroup, spec, colliders, opts.litWindowMaterial)
+  const backdropCulls: DistrictResult['backdropCulls'] = []
+  for (const spec of backdrops) {
+    const g = buildBackdrop(backdropGroup, spec, colliders, opts.litWindowMaterial)
+    backdropCulls.push({ group: g, x: spec.centre.x, z: spec.centre.z })
+  }
 
   // Connector hedges: close the block interiors either side of the connector roads.
   const hedgeMat = mat(0x2f4a38, 0.95)
@@ -379,12 +428,13 @@ export function buildDistrict(
   for (const [x, z] of [[-10, -36], [10, -36], [-6, -44], [7, -45]] as const) {
     const tree = new THREE.Group()
     tree.position.set(x, 0, z)
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.26, 2.7, 7), trunkMat)
+    const trunk = new THREE.Mesh(TREE_TRUNK, trunkMat)
     trunk.position.y = 1.35
     trunk.castShadow = true
     tree.add(trunk)
     for (const [bx, by, bz, r] of [[0, 3.3, 0, 1.1], [0.7, 2.7, 0.3, 0.75], [-0.6, 2.8, -0.3, 0.7]] as const) {
-      const blob = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), leafMats[(treeIndex + bx) % 2 === 0 ? 0 : 1])
+      const blob = new THREE.Mesh(UNIT_SPHERE, leafMats[(treeIndex + bx) % 2 === 0 ? 0 : 1])
+      blob.scale.setScalar(r)
       blob.position.set(bx, by, bz)
       blob.castShadow = true
       tree.add(blob)
@@ -404,5 +454,5 @@ export function buildDistrict(
     seats.push({ id: `studio-green-bench-${i}`, label: 'Studio Green bench', x: bx, z: bz, yaw: yaw + Math.PI / 2, surfaceY: 0.53 })
   })
 
-  return { group, siteGroups, portals, seats }
+  return { group, siteGroups, portals, backdropCulls, seats }
 }

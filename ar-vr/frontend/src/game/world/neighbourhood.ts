@@ -65,8 +65,20 @@ function signTexture(text: string, sub = ''): THREE.Texture {
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness })
 
-/** Striped awning canvas (runtime-generated; 1px fallback under node tests). */
+/** Striped awning canvas (runtime-generated; 1px fallback under node tests).
+ *  Cached by colour pair (R2 A2): lots reuse the same two palettes, and each
+ *  uncached call uploaded a duplicate GPU texture. */
+const stripeCache = new Map<string, THREE.Texture>()
 function stripeTexture(a: string, b: string): THREE.Texture {
+  const key = `${a}|${b}`
+  const hit = stripeCache.get(key)
+  if (hit) return hit
+  const tex = makeStripeTexture(a, b)
+  stripeCache.set(key, tex)
+  return tex
+}
+
+function makeStripeTexture(a: string, b: string): THREE.Texture {
   if (typeof document === 'undefined') {
     const tex = new THREE.DataTexture(new Uint8Array([141, 63, 58, 255]), 1, 1)
     tex.needsUpdate = true
@@ -86,8 +98,16 @@ function stripeTexture(a: string, b: string): THREE.Texture {
   return texture
 }
 
+/** One shared unit box scaled per mesh (R2 A2: a fresh BoxGeometry per
+ *  box() inflated renderer.info.memory.geometries by hundreds). */
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
+const UNIT_SPHERE = new THREE.SphereGeometry(1, 12, 9)
+const TRUNK_CYL = new THREE.CylinderGeometry(0.13, 0.26, 2.7, 7)
+const ROOF_CONE = new THREE.ConeGeometry(1, 1, 4, 1)
+
 function box(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material)
+  const mesh = new THREE.Mesh(UNIT_BOX, material)
+  mesh.scale.set(w, h, d)
   mesh.position.set(x, y, z)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -462,7 +482,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       if (flatRoof) {
         scene.add(box(WIDTH + 0.5, 0.35, lot.depth + 0.5, trim, cx, height + 0.17, lot.z))
       } else {
-        const roof = new THREE.Mesh(new THREE.ConeGeometry(1, 1, 4, 1), roofMats[lotIndex % roofMats.length])
+        const roof = new THREE.Mesh(ROOF_CONE, roofMats[lotIndex % roofMats.length])
         roof.rotation.y = Math.PI / 4
         roof.scale.set((WIDTH + 0.9) / (2 * 0.7071), roofH, (lot.depth + 0.9) / (2 * 0.7071))
         roof.position.set(cx, height + roofH / 2 - 0.06, lot.z)
@@ -586,7 +606,7 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
   const makeTree = (x: number, z: number, seed: number): THREE.Group => {
     const tree = new THREE.Group()
     tree.position.set(x, 0, z)
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.26, 2.7, 7), trunkMat)
+    const trunk = new THREE.Mesh(TRUNK_CYL, trunkMat)
     trunk.position.y = 1.35
     trunk.castShadow = true
     tree.add(trunk)
@@ -594,7 +614,8 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
       [0, 3.2, 0, 1.05], [0.62, 2.65, 0.25, 0.72], [-0.55, 2.8, -0.3, 0.68], [0.1, 3.75, -0.15, 0.6],
     ]
     blobs.forEach(([bx, by, bz, r], i) => {
-      const blob = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 9), leafMats[(seed + i) % leafMats.length])
+      const blob = new THREE.Mesh(UNIT_SPHERE, leafMats[(seed + i) % leafMats.length])
+      blob.scale.setScalar(r)
       blob.position.set(bx, by, bz)
       blob.castShadow = true
       tree.add(blob)
@@ -613,7 +634,8 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
     const z = -16.4 - i * 1.6
     colliders.push({ ax: -7.25, az: z, bx: -6.55, bz: z, r: 0.16 })
     scene.add(box(0.7, 0.55, 1.2, mat(0x5a4133, 0.95), -6.9, 0.28, z))
-    const bush = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 9), leaf)
+    const bush = new THREE.Mesh(UNIT_SPHERE, leaf)
+    bush.scale.setScalar(0.55)
     bush.position.set(-6.9, 0.85, z)
     bush.castShadow = true
     scene.add(bush)

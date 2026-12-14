@@ -26,7 +26,7 @@ import { lookAngles } from './characterLife'
 import { CameraController } from './cameraController'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
-import { lodRanges } from './lod'
+import { facadeVisible } from './lod'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
   venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
@@ -1278,12 +1278,15 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       lodClock += dt
       if (lodClock > 0.3) {
         lodClock = 0
-        const visibleDist = lodRanges(qualityRef.current.tier).reduced + 35
         for (const site of layout.destinationSites) {
           const facadeGroup = layout.districtSiteGroups.get(site.destinationId)
           if (!facadeGroup) continue
           const d = Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
-          facadeGroup.visible = d <= visibleDist
+          facadeGroup.visible = facadeVisible(d, qualityRef.current.tier)
+        }
+        for (const cull of layout.districtBackdropCulls) {
+          const d = Math.hypot(player.position.x - cull.x, player.position.z - cull.z)
+          cull.group.visible = facadeVisible(d, qualityRef.current.tier)
         }
       }
       if (!pausedRef.current && modeRef.current === 'play' && !transitioning && !cam.isPhoto) {

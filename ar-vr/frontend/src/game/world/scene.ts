@@ -60,6 +60,8 @@ export interface WorldLayout {
   districtSiteGroups: Map<string, THREE.Group>
   /** Lobby portal plane per destination, hidden while its room is active. */
   districtPortals: Map<string, THREE.Mesh>
+  /** Backdrop-building groups + centres, culled by the facade LOD radius. */
+  districtBackdropCulls: { group: THREE.Group; x: number; z: number }[]
   /** Everything exterior (Lane, roads, district, props) for venue isolation. */
   cityRoot: THREE.Group
 }
@@ -67,12 +69,17 @@ export interface WorldLayout {
 const mat = (color: number, roughness = 0.85, metalness = 0) =>
   new THREE.MeshStandardMaterial({ color, roughness, metalness })
 
+/** Shared unit box scaled per mesh (R2 A2 geometry-budget fix, as in
+ *  neighbourhood.ts/district.ts). */
+const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1)
+
 function box(
   width: number, height: number, depth: number,
   color: number, x: number, y: number, z: number,
   roughness = 0.85, metalness = 0,
 ) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), mat(color, roughness, metalness))
+  const mesh = new THREE.Mesh(UNIT_BOX, mat(color, roughness, metalness))
+  mesh.scale.set(width, height, depth)
   mesh.position.set(x, y, z)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -80,7 +87,8 @@ function box(
 }
 
 function boxMat(width: number, height: number, depth: number, material: THREE.Material, x: number, y: number, z: number) {
-  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material)
+  const mesh = new THREE.Mesh(UNIT_BOX, material)
+  mesh.scale.set(width, height, depth)
   mesh.position.set(x, y, z)
   mesh.castShadow = true
   mesh.receiveShadow = true
@@ -495,6 +503,7 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
     destinationSites: DESTINATION_SITES,
     districtSiteGroups: district.siteGroups,
     districtPortals: district.portals,
+    districtBackdropCulls: district.backdropCulls,
     cityRoot,
   }
 }

@@ -41,6 +41,18 @@ export function shouldAnimate(distance: number, tier: EffectiveTier): boolean {
   return lodFor(distance, tier) !== 'culled'
 }
 
+/**
+ * Facade/backdrop streaming radius (R2 A2): a destination facade is a whole
+ * Group of ~17 meshes plus a canvas sign texture, so it streams in only
+ * within the tier's `reduced` actor range + 8 m. The previous +35 m radius
+ * kept 23 of 24 facades resident at the spawn view (2,881 calls measured);
+ * popping is masked by the Lane's fog falloff and the short avenue sightlines.
+ */
+export function facadeVisible(distance: number, tier: EffectiveTier): boolean {
+  if (!Number.isFinite(distance) || distance < 0) return false
+  return distance <= lodRanges(tier).reduced + 8
+}
+
 /** Whether cheap-but-nice details (gaze, emotes, dust) are worth updating. */
 export function wantsDetail(distance: number, tier: EffectiveTier): boolean {
   return lodFor(distance, tier) === 'full'

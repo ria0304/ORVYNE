@@ -16,6 +16,7 @@ import { loadHomeBuild } from './net/homeApi'
 import { loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
+import { getForecast } from './net/styleApi'
 import type { LunaAppearanceState } from './ui/LunaPanel'
 import { listCaptures, saveCapture } from './net/eventsApi'
 import { claimGardenSecret, listPets, type PetRow } from './net/socialApi'
@@ -77,6 +78,7 @@ function GameShell() {
   const [laneTime, setLaneTime] = useState<LaneTimeInfo | null>(null)
   const [styleTab, setStyleTab] = useState<StyleTab>('passport')
   const [morningDay, setMorningDay] = useState<number | null>(null)
+  const [morningForecast, setMorningForecast] = useState<{ headline: string; palette: string[] } | null>(null)
   const morningSeenRef = useRef<Set<number>>(new Set())
   // Pack 4 audio buses (music/ambience/sfx); SFX on/off replaces the old toggle.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(() => loadAudioSettings())
@@ -353,6 +355,15 @@ function GameShell() {
     setMorningDay(day)
     const weatherLabel = laneTime.weather === 'rain' ? 'rain' : laneTime.weather === 'cloudy' ? 'cloud' : 'clear skies'
     setLuna(`Morning on the Lane — ${weatherLabel} today, Day ${day + 1}. Your wear forecast is ready in the Style drawer; dress for the sky and I'll rate it.`)
+    let active = true
+    getForecast(day, laneTime.weather)
+      .then(next => {
+        if (!active) return
+        setMorningForecast({ headline: next.headline, palette: next.palette_hint })
+        if (next.headline) setLuna(`Morning on the Lane — ${next.headline}`)
+      })
+      .catch(() => undefined)
+    return () => { active = false }
   }, [laneTime?.dayIndex, screen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -782,10 +793,20 @@ function GameShell() {
 
       {screen === 'play' && morningDay !== null && !drawerActive && !(briefing && introStep === 0) && (
         <div className="ory-morning-card" role="status">
-          <p>
-            <small>Luna · What to wear today</small>
-            Day {morningDay + 1} · {laneTime?.weather ?? 'clear'} on the Lane
-          </p>
+          <div className="ory-morning-copy">
+            <p>
+              <small>Luna · What to wear today</small>
+              Day {morningDay + 1} · {laneTime?.weather ?? 'clear'} on the Lane
+            </p>
+            {morningForecast?.headline && <p className="ory-morning-headline">{morningForecast.headline}</p>}
+            {morningForecast?.palette && morningForecast.palette.length > 0 && (
+              <span className="ory-style-swatches" aria-label="Today's palette hint">
+                {morningForecast.palette.map(color => (
+                  <i key={color} style={{ background: color, width: 18, height: 18 }} title={color} />
+                ))}
+              </span>
+            )}
+          </div>
           <button
             type="button" className="ory-btn ory-btn--primary"
             onClick={() => { setStyleTab('forecast'); setMorningDay(null); open('style') }}

@@ -14,6 +14,8 @@ import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
 import { DESTINATION_SITES } from './world/destinations'
+import { createLaneWorldRuntime } from './world/worldRuntimeBridge'
+import { createWorldGateway } from '../world/worldGateway'
 import { loadHomeBuild, loadVisitedHomeBuild, saveHomeBuild } from './net/homeApi'
 import { usePresence } from './state/usePresence'
 import { garmentKind } from '../lib/garment'
@@ -199,6 +201,9 @@ function GameShell() {
   const [seated, setSeated] = useState<{ x: number; z: number; label: string } | null>(null)
   // Priority 1 persistent world: streamed destination the player is inside.
   const [place, setPlace] = useState<PlaceInfo | null>(null)
+  // The headless world runtime mirrors the 3D destination session so world
+  // state (active place, events, activities) has one model behind both.
+  const [worldRuntime] = useState(() => createLaneWorldRuntime({ services: createWorldGateway() }))
   const [venueNear, setVenueNear] = useState<VenueNearInfo | null>(null)
   const [venueToggle, setVenueToggle] = useState(0)
   const [travelRequest, setTravelRequest] = useState<{ destinationId: string; nonce: number } | null>(null)
@@ -361,6 +366,22 @@ function GameShell() {
     const insideHome = player.x >= -5 && player.x <= 5 && player.z >= 2 && player.z <= 20
     setLunaWorldZone(place ? `venue:${place.destinationId}` : insideHome ? 'home' : 'orvyne-lane')
   }, [screen, player.x, player.z, place])
+
+  // Keep the headless world runtime in step with the 3D destination session:
+  // entering a venue enters it there too (and records the server session),
+  // leaving returns the runtime to idle. Failures stay silent because the 3D
+  // world already works offline.
+  useEffect(() => {
+    if (screen !== 'play') return
+    const destinationId = place?.destinationId ?? null
+    const active = worldRuntime.state.destinationId
+    if (!destinationId) {
+      if (active) void worldRuntime.exit().catch(() => undefined)
+      return
+    }
+    if (active === destinationId) return
+    void worldRuntime.enter(destinationId).catch(() => undefined)
+  }, [screen, place?.destinationId, worldRuntime])
 
   // Delight: Luna hums after ~25s idle (polish rounds).
   const lastMoveRef = useRef({ x: player.x, z: player.z, at: Date.now() })

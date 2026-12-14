@@ -3466,16 +3466,23 @@ async def velaris_classify_style(req: dict, auth_user_id: str = Depends(get_curr
 async def velaris_detect_gemstones(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     """Gemstone boxes: standalone detector (YOLO/OWL-ViT) first, then local
     colour-blob CV (saturated hue clusters + bright sparkle)."""
+    standalone_empty: Dict[str, Any] | None = None
     try:
         result = await get_velaris_service().detect_gemstones(req)
         if isinstance(result, dict) and "error" not in result and result.get("available") is not False:
-            _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "velaris", "count": len(result.get("detections") or [])})
-            return result
+            if result.get("detections"):
+                _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "velaris", "count": len(result.get("detections") or [])})
+                return result
+            standalone_empty = result  # detector ran but found nothing: let CV try
     except Exception:
         pass
     local = velaris_image_classifier.detect_gemstones_from_image(_velaris_image_from(req))
-    if local is not None:
+    if local is not None and local["detections"]:
         _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "local-cv", "count": len(local["detections"])})
+        return local
+    if standalone_empty is not None:
+        return standalone_empty
+    if local is not None:
         return local
     raise HTTPException(status_code=422, detail="A jewellery image is needed for gemstone detection. Nothing was detected.")
 
@@ -3492,7 +3499,9 @@ async def velaris_find_similar(req: dict, auth_user_id: str = Depends(get_curren
     """
     try:
         result = await get_velaris_service().find_similar(req)
-        if isinstance(result, dict) and "error" not in result:
+        # available=false (similarity index not built) is not a result — fall
+        # through to the user's own saved designs like the classify cascade.
+        if isinstance(result, dict) and "error" not in result and result.get("available") is not False and (result.get("matches") or result.get("similar")):
             _record_activity(auth_user_id, "velaris_find_similar", {"source": "velaris"})
             return result
     except Exception:

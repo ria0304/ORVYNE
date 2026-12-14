@@ -135,9 +135,25 @@ class GemstoneDetector:
                 self.available = True
                 self.backend = "owlvit"
                 print(f"[gemstone_detector] OWL-ViT backend loaded ({OWL_MODEL_NAME})")
+                return
             except Exception as exc:
                 print(f"[gemstone_detector] OWL-ViT load failed: {exc}")
                 self.model = None
+
+        # Backend 3 — classical CV colour blobs (no weights, no training data).
+        # Saturated hue clusters matched per-label, compactness-gated so gold
+        # metal does not read as citrine; bright sparkle reads as diamond.
+        # Weaker than YOLO/OWL-ViT on hard photos — labelled "cv-color" so
+        # callers can tell exactly which backend answered.
+        try:
+            import numpy  # noqa: F401
+            from PIL import Image  # noqa: F401
+
+            self.available = True
+            self.backend = "cv-color"
+            print("[gemstone_detector] CV colour backend active (no YOLO weights / OWL-ViT).")
+        except Exception as exc:
+            print(f"[gemstone_detector] CV colour backend unavailable: {exc}")
 
     @classmethod
     def get(cls) -> "GemstoneDetector":
@@ -164,7 +180,99 @@ class GemstoneDetector:
 
         if self.backend == "yolo":
             return self._predict_yolo(image)
+        if self.backend == "cv-color":
+            return self._predict_cv_color(image)
         return self._predict_owl(image)
+
+    def _predict_cv_color(self, image) -> List[Dict]:
+        """Saturated-hue blob detection with compactness gating (see __init__)."""
+        import numpy as np
+        from collections import deque
+
+        img = image.copy()
+        img.thumbnail((512, 512))
+        rgb = np.asarray(img).astype(np.float64) / 255.0
+        r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+        mx, mn = rgb.max(axis=-1), rgb.min(axis=-1)
+        diff = mx - mn
+        hue = np.zeros_like(mx)
+        mask_pos = diff > 1e-9
+        idx = mask_pos & (mx == r)
+        hue[idx] = (60.0 * ((g - b) / np.where(mask_pos, diff, 1))[idx]) % 360.0
+        idx = mask_pos & (mx == g)
+        hue[idx] = 60.0 * ((b - r) / np.where(mask_pos, diff, 1))[idx] + 120.0
+        idx = mask_pos & (mx == b)
+        hue[idx] = 60.0 * ((r - g) / np.where(mask_pos, diff, 1))[idx] + 240.0
+        saturation = np.where(mx > 1e-9, diff / np.where(mx > 1e-9, mx, 1), 0.0)
+
+        corners = np.array([rgb[0, 0], rgb[0, -1], rgb[-1, 0], rgb[-1, -1]])
+        background = np.median(corners, axis=0)
+        fg = np.sqrt(((rgb - background) ** 2).sum(axis=-1)) > 28.0 / 255.0
+
+        def components(small_mask):
+            h, w = small_mask.shape
+            seen = np.zeros_like(small_mask)
+            out = []
+            for y in range(h):
+                for x in range(w):
+                    if not small_mask[y, x] or seen[y, x]:
+                        continue
+                    queue = deque([(y, x)])
+                    seen[y, x] = True
+                    pixels = []
+                    min_x = max_x = x
+                    min_y = max_y = y
+                    while queue:
+                        cy, cx = queue.popleft()
+                        pixels.append((cy, cx))
+                        min_x, max_x = min(min_x, cx), max(max_x, cx)
+                        min_y, max_y = min(min_y, cy), max(max_y, cy)
+                        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                            ny, nx = cy + dy, cx + dx
+                            if 0 <= ny < h and 0 <= nx < w and small_mask[ny, nx] and not seen[ny, nx]:
+                                seen[ny, nx] = True
+                                queue.append((ny, nx))
+                    out.append((len(pixels), [min_x, min_y, max_x, max_y]))
+            return out
+
+        saturated = fg & (saturation > 0.45) & (mx > 0.18)
+        label_masks = {
+            "Ruby": saturated & ((hue >= 345.0) | (hue <= 15.0)),
+            "Sapphire": saturated & (hue >= 200.0) & (hue <= 250.0),
+            "Emerald": saturated & (hue >= 120.0) & (hue <= 175.0),
+            "Amethyst": saturated & (hue >= 260.0) & (hue <= 305.0),
+            "Citrine": saturated & (hue >= 35.0) & (hue <= 55.0),
+        }
+        detections: List[Dict] = []
+        for label, lmask in label_masks.items():
+            if int(lmask.sum()) < 25:
+                continue
+            small = lmask[::2, ::2]
+            for size_px, (x0, y0, x1, y1) in components(small):
+                if size_px < 6:
+                    continue
+                extent = size_px / max(1, (x1 - x0 + 1) * (y1 - y0 + 1))
+                if extent < 0.42:
+                    continue
+                detections.append({
+                    "label": label,
+                    "confidence": round(float(min(0.95, 0.5 + extent * 0.4)), 3),
+                    "box": [x0 * 2, y0 * 2, x1 * 2, y1 * 2],
+                    "backend": "cv-color",
+                })
+        bright = fg & (mx > 0.92) & (saturation < 0.18)
+        if int(bright.sum()) >= 25:
+            for size_px, (x0, y0, x1, y1) in components(bright[::2, ::2]):
+                if size_px < 8:
+                    continue
+                detections.append({
+                    "label": "Diamond",
+                    "confidence": 0.55,
+                    "box": [x0 * 2, y0 * 2, x1 * 2, y1 * 2],
+                    "backend": "cv-color",
+                })
+        detections.sort(key=lambda d: -d["confidence"])
+        return detections[:12]
 
     def _predict_yolo(self, image) -> List[Dict]:
         import torch

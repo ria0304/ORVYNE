@@ -42,21 +42,21 @@ export function shouldAnimate(distance: number, tier: EffectiveTier): boolean {
 }
 
 /**
- * Facade/backdrop streaming radius (R2 A2): a destination facade is a whole
- * Group of ~17 meshes plus a canvas sign texture, so it streams in only
- * within the tier's `reduced` actor range + 8 m. The previous +35 m radius
- * kept 23 of 24 facades resident at the spawn view (2,881 calls measured);
- * popping is masked by the Lane's fog falloff and the short avenue sightlines.
+ * Facade streaming radius (R2 A2): a destination facade is a whole Group
+ * of ~12 meshes plus a canvas sign texture, so it streams in only within
+ * the tier's `reduced` actor range. The previous +35 m radius kept 23 of
+ * 24 facades resident at the spawn view (2,881 calls measured); popping
+ * is masked by the Lane's fog falloff and the short avenue sightlines.
  */
 export function facadeVisible(distance: number, tier: EffectiveTier): boolean {
   if (!Number.isFinite(distance) || distance < 0) return false
-  return distance <= lodRanges(tier).reduced + 8
+  return distance <= lodRanges(tier).reduced
 }
 
 /**
  * Backdrop filler buildings stream in tighter than real facades (R2 A2):
  * they are background massing behind the destination row, so they appear
- * at `reduced - 5` m instead of `reduced + 8` m.
+ * at `reduced - 5` m instead of the facade range.
  */
 export function backdropVisible(distance: number, tier: EffectiveTier): boolean {
   if (!Number.isFinite(distance) || distance < 0) return false

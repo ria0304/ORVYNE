@@ -412,6 +412,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // Debug hooks (R2 A2 perf breakdowns; same pattern as __oryPlayer).
     ;(globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene = scene
     ;(globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera = camera
+    ;(globalThis as unknown as { __oryTHREE?: typeof THREE }).__oryTHREE = THREE
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
     avatarRef.current = avatarPresence
     scene.add(avatarPresence.mesh)
@@ -1439,6 +1440,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
       delete (globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene
       delete (globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera
+      delete (globalThis as unknown as { __oryTHREE?: typeof THREE }).__oryTHREE
       delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane
       avatarRef.current = null
       inputRef.current = null

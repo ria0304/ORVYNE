@@ -23,13 +23,13 @@ describe('world LOD budgets', () => {
     expect(shouldAnimate(Number.POSITIVE_INFINITY, 'high')).toBe(false)
   })
 
-  it('streams facades only within reduced+8m (R2 A2 spawn budget)', () => {
-    expect(facadeVisible(48, 'medium')).toBe(true)
-    expect(facadeVisible(49, 'medium')).toBe(false)
-    expect(facadeVisible(34, 'low')).toBe(true)
-    expect(facadeVisible(35, 'low')).toBe(false)
-    expect(facadeVisible(63, 'high')).toBe(true)
-    expect(facadeVisible(64, 'high')).toBe(false)
+  it('streams facades only within the reduced range (R2 A2 spawn budget)', () => {
+    expect(facadeVisible(40, 'medium')).toBe(true)
+    expect(facadeVisible(41, 'medium')).toBe(false)
+    expect(facadeVisible(26, 'low')).toBe(true)
+    expect(facadeVisible(27, 'low')).toBe(false)
+    expect(facadeVisible(55, 'high')).toBe(true)
+    expect(facadeVisible(56, 'high')).toBe(false)
     expect(facadeVisible(Number.NaN, 'medium')).toBe(false)
     // Spawn (0,9) to the far North-Avenue sites is ~66 m: culled on medium.
     expect(facadeVisible(66, 'medium')).toBe(false)

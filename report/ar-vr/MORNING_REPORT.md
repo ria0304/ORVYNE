@@ -54,7 +54,7 @@ degrades with honest in-game messages when they are down. Tests:
 | Bonus 9 Icon Mode NG+ | VERIFIED | Backend double-pay only after the chain completes (tested), settings toggle gated on the finale title |
 | Bonus 10 Dev tools | VERIFIED | F9 debug overlay: fps/calls/tris, time scrubber, teleports |
 
-Full suites at last full run: frontend **793 unit tests**, backend
+Full suites at last full run: frontend **799 unit tests**, backend
 **650 passed + 9 skipped** (full `tests/`), browser **19 game specs**
 (lane, limits, pack2–11, bonus) passing standalone; parallel sweeps
 occasionally flake when the concurrent writer saves files mid-run
@@ -111,9 +111,9 @@ polish-3's twilight/streak-rain/soft-particle rendering choices.
 
 In `../orvyne_snapshots/` (newest 12 kept): the environment cleaned the
 directory before the 10:12 resume, so this session recreated it and took
-`baseline-start-1012.tgz` then `polish3-1025.tgz`. **Last fully green:
-`polish3-1025.tgz`** (typecheck, 793 unit, build, backend 650/9, pack2 +
-pack4 browser specs).
+`baseline-start-1012.tgz`, `polish3-1025.tgz`, `polish3b-1053.tgz`. **Last fully green:
+`polish3b-1053.tgz`** (typecheck, 799 unit, build, backend 650/9, pack11 +
+pack2 + pack4 + bonus browser specs).
 
 ## Git / GitHub confirmation
 

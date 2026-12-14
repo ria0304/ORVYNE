@@ -1105,3 +1105,32 @@ night after `test_live_chat_keeps_real_wya_errors_and_never_falls_back_to_mock`
 asserted the opposite contract. Provider errors (502/503/424) propagate
 and the Luna panel shows the gateway detail honestly; navigation commands
 and all other Pack 8 features are unaffected. See DECISIONS D-OV-7.
+
+## Addendum 10:56 (context-reset session, owner asked to continue)
+
+- Baseline re-check at 10:12: typecheck clean, 792 unit tests, build ok,
+  backend 650 passed + 9 skipped. Pack 4 spec re-ran PASS (60ms input
+  latency headless, emote wheel, photo/first-person, 12 oscillators).
+- Polish round 3 (Pack 4-adjacent look/feel):
+  - `src/lib/environment.ts`: twilight curve now
+    `clamp((elevation + 0.12) * 1.9, 0, 1)`; dawn/dusk were midnight-dark.
+  - Rain is now `LineSegments` streaks (500 drops, 0.7 length) instead of
+    square points; object named `rain`.
+  - `src/game/world/ambientFx.ts`: procedural radial canvas sprite for
+    dust + seasonal petals; maps disposed with the materials.
+  - Tests updated/added in `environment.test.ts` (streak ends drift
+    together; dawn sky luminance > midnight + 0.15).
+- Pack 11 spec fixed (product bug, not test weakening): the morning
+  forecast card stacked over the intro cards, so a forecast click could
+  land on an intro button and unmount the card ("element detached").
+  The card now renders only when `introStep === 0 && !briefing`.
+  The spec also asserted a stale save `"version":1`; the product
+  intentionally writes v2 (vehicle block, v1 migration unit-tested), so
+  the assertion is v2 plus a `"z":-20` position check.
+- Docs were removed from `report/ar-vr/` at ~10:29 by the environment
+  while a concurrent writer touched settings files; restored at 10:54
+  from `polish3-1025.tgz` (see DECISIONS D-OV-11).
+- Green at 10:53: typecheck, 799 unit / 106 files, build, backend
+  651/9, pack11 + pack2 + pack4 + bonus specs, pack3/5/6/7/8/9/10 + lane
+  and limits specs re-passed. Snapshots: `baseline-start-1012.tgz`,
+  `polish3-1025.tgz`, `polish3b-1053.tgz` (last green).

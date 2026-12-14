@@ -63,3 +63,41 @@
 - Reason: Existing tested contract wins; Pack 8 spec now asserts either
   a live/local reply or the honest error, both being correct behaviour
   depending on WYA Luna provider health.
+
+## D-OV-8: Twilight daylight curve, rain streaks, soft particle sprite
+- Decision: daytime factor is now `clamp((elevation + 0.12) * 1.9, 0, 1)`
+  (was a steeper curve that treated dawn/dusk as night); rain uses
+  `THREE.LineSegments` streaks (500 drops, 0.7 length) instead of square
+  points; dust/seasonal particles use a procedural radial canvas sprite.
+- Alternatives: (a) keep square points and only raise opacity — rejected:
+  drops still read as dots in screenshots; (b) load a texture file for
+  particles — rejected: local-only rule, procedural canvas is free.
+- Reason: Screenshot review showed dawn at 06:30 as midnight-dark and
+  rain nearly invisible. After the change: dawn luminance test added
+  (dawn > midnight + 0.15), rain test asserts both streak ends drift
+  together. Scores Dawn 7 / Rain 8 (was ~4 / ~5).
+
+## D-OV-9: Snapshot directory recreated after environment wipe
+- Decision: `/home/user/Downloads/orvyne_snapshots` was empty at 10:12;
+  recreated it and took `baseline-start-1012.tgz` before any edits.
+- Reason: Snapshots replace git commits (D-OV-4); without a baseline the
+  night's work could not be rolled back.
+
+## D-OV-10: Morning forecast card gated behind intro + briefing
+- Decision: In `OrvyneGame.tsx` the morning outfit-forecast card now
+  renders only when `introStep === 0 && !briefing` (was
+  `!(briefing && introStep === 0)`).
+- Alternatives: (a) keep product code, make the e2e click race-safe with
+  retries — rejected: the stacking is a real UX bug (two cards overlap and
+  the lower one unmounts mid-click); (b) await a stable locator in the spec
+  only — same rejection; (c) gate the card (chosen).
+- Reason: Pack 11 spec failed with Playwright "element was detached from
+  the DOM". Also updated the spec's stale `"version":1` save assertion to
+  the documented v2 format and added a position check.
+
+## D-OV-11: Canonical docs restored from snapshot after disappearance
+- Decision: HANDOFF/DECISIONS/OVERNIGHT_LOG/IMPLEMENTATION_MATRIX/
+  OVERNIGHT_STATE vanished from report/ar-vr/ at ~10:29 while a
+  concurrent writer edited frontend settings files. Restored at 10:54
+  from `polish3-1025.tgz` and continued appending.
+- Reason: They are the run's memory; the environment cleaned them, not us.

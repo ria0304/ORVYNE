@@ -23,6 +23,28 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
+## 2026-12-14 - Priority 1 persistent world + Priority 2 shared avatar (game shell)
+
+| Check | Result |
+|---|---|
+| Frontend Vitest (full) | **847 passed, 2 failed** — the 2 failures are `laneNpcs.test.ts` timeouts from the concurrent Priority 3/5 per-frame skirt-cloth cost (passes at a 150 s timeout; not caused by this work — cloth is now LOD-gated for reduced/culled rigs) |
+| Targeted frontend (settings, destinations, district, avatar*, garmentFit) | **passed** |
+| TypeScript `tsc --noEmit` / production build | **passed** |
+| Backend avatar generation + outfit + presence | **41 passed** (incl. new canonical face tests) |
+| Playwright `game-destinations.spec.ts` | **1 passed** — Lane door prompt → E into the Museum cell → walk-out to the exact return spot → lobby walk-in re-entry, zero page errors |
+
+### What changed on 2026-12-14
+
+- **24 destinations in the game shell on continuous streets** (`game/world/destinations.ts` pure site/cell layout + `district.ts`): East/West Avenues + North Avenue + Lane connectors extend the walkable/drivable city (bounds rect, perimeter colliders everywhere, avenue lamps, Studio Green plaza). Every destination fronts a lot with a signed facade, collided door gap and lobby; the Museum re-fronts the west Lane lot.
+- **Streamed interiors**: crossing a lobby (or E at the door, or Map → Visit) builds only that venue (`lib/venues3d` blueprint) into its far cell (x≥400 grid), swaps colliders/bounds to the cell, and snaps Luna/pet along; facades distance-LOD by tier, NPC rigs by the existing LOD, cloth relaxation gated to full-detail rigs. Walking out of the shell entrance gap (or E on its door) returns to the exact street spot; the car stays parked where it was (portal entry on foot parks it first). Venue interactives work in place: benches/furniture are sittable, lights/climate/doors toggle session state, service doors open WYA/TryOn/VELARIS/Luna drawers over the live world, and two ambient venue NPCs stroll/greet inside. Resume saves now carry `place` (destination + exact cell spot/pitch + street return) alongside vehicle, seat, camera and clock.
+- **Shared avatar finished**: canonical `face` section (brows, nose scale, mouth, eye colour, blush) in the frontend normaliser and backend `canonical_manual_spec` (presence re-canonicalisation carries it automatically); the creator now edits the whole saved spec (skin really recolours skin, hair style/colour, height/build/shoulders/head/legs, face, optional photo-derived body) and persists it through `/api/identity/avatar` + `/api/avatar/model`, retiring the device-local preview scale for spec-carrying bodies. Headgear/face/hair scale with `head_scale`; garments attach to joints (head jewellery to the head pivot, trouser thighs to legs, top sleeves, hand-hung bag); GLB garments and generated VELARIS jewellery are bounding-box fitted; image/asset URLs flow wardrobe/shop/jewellery → Look → saved outfit → 3D world and presence.
+
+### Remaining gaps after this entry
+
+- Interior cells are streamed behind facades, not one physically merged city block (doorway fade hides the swap; the geometry merge is still future work).
+- Venue interactive state (lights/climate/doors) is session-resident, not yet gateway-persisted per venue.
+- `laneNpcs.test.ts` simulations are slow (120 s+) under the concurrent per-frame skirt cloth; cloth LOD gating helps runtime tiers but sim tests without a player still run full-detail cloth.
+
 ## 2026-12-12 - current verified state (supersedes the Phase 7 table below)
 
 | Check | Result |

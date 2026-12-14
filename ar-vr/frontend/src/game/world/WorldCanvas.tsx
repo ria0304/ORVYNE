@@ -712,6 +712,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (site) portalTo(() => enterDestination(site, {}))
     }
     const useVenueInteractive = (info: VenueNearInfo) => {
+      // Street destination door (E at the facade): stream the interior in.
+      if (info.kind === 'enter') {
+        const site = siteForDestination(info.destinationId)
+        if (site) portalTo(() => enterDestination(site, { approachYaw: player.yaw }))
+        return
+      }
       if (!activeVenue) return
       if (info.key === 'exit' || (info.kind === 'door' && info.key.includes('entrance'))) {
         portalTo(exitActiveVenue)

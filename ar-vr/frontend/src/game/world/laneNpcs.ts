@@ -122,6 +122,8 @@ export class LaneNpcLayer {
         lookPitch,
         emote: waving ? 'wave' : 'none',
         wind,
+        // Streaming LOD: cloth relaxation only pays at full detail range.
+        cloth: level === 'full',
       })
     }
   }

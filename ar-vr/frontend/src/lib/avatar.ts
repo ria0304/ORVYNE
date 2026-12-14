@@ -104,6 +104,8 @@ export interface AvatarMotion {
   emote?: AvatarEmote
   /** Pack 4: wind strength 0..1 — hair sway + cloth flutter. */
   wind?: number
+  /** LOD gate (Priority 1 streaming): false freezes cloth relaxation for far/reduced rigs. */
+  cloth?: boolean
 }
 
 export type AvatarEmote = 'wave' | 'twirl' | 'pose' | 'dance' | 'none'
@@ -689,6 +691,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       clothInertia.z += Math.cos(breathPhase * 2.3) * windStrength * 0.8
     }
     for (const mesh of clothParts) {
+      if (motion.cloth === false) break
       const position = mesh.geometry?.getAttribute?.('position')
       if (!position) continue
       const rest = mesh.userData.clothRest as Float32Array | undefined

@@ -642,7 +642,7 @@ function GameShell() {
             onFootstep={surface => audioEngine.playFootstep(surface)}
             lunaAppearance={lunaAppearance ?? undefined}
             pet={pet}
-            waypoint={missionLocation}
+            waypoint={navigationTarget ?? missionLocation}
             baseFov={gameSettings.baseFov}
             lookSensitivity={gameSettings.sensitivity}
             interactKey={gameSettings.interactKey}

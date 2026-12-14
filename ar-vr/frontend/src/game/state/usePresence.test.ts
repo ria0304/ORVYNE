@@ -68,6 +68,7 @@ describe('buildPresenceUpdate', () => {
     expect(new TextEncoder().encode(JSON.stringify(update)).length).toBeLessThanOrEqual(4096)
     const avatar = update.avatar as { modelSpec?: unknown; outfit: { image_url?: string; asset_url?: string }[] }
     expect(avatar.modelSpec).toBeTruthy()
+    expect(avatar.outfit).toHaveLength(10)
     expect(avatar.outfit.every(piece => !piece.image_url && !piece.asset_url)).toBe(true)
   })
 

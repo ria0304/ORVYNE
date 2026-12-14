@@ -114,3 +114,11 @@
   triangles 42,440 → 43,384 (all window instances draw in the shadow
   pass). Visual output is unchanged; `neighbourhood.test.ts` still
   passes its geometry/determinism checks.
+
+## D-R2-1: R2 sequencing & writer handling
+- Decision: Re-snapshot baseline, treat 13:01-13:12 concurrent edits as inherited state (audit in B4/A2, remove nothing), run e2e against production preview, never kill pre-existing servers.
+- Alternatives: revert expansion / kill servers — rejected: hard limits (remove nothing owner may want; never kill processes not started).
+- Reason: A1/A2/B4 ordering in prompt.
+## D-R2-2: STOP_AT interpretation
+- Decision: 07:00 local = 2026-12-15 07:00 IST (next occurrence); wrap-up from 06:15.
+- Reason: 13:14 is past today's 07:00.

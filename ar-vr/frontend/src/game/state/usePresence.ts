@@ -48,7 +48,9 @@ export interface PresencePosition {
 /** The gateway drops frames over this many UTF-8 bytes (presence.MAX_MESSAGE_BYTES). */
 const MAX_PRESENCE_FRAME_BYTES = 4096
 
-function presenceModelSpec(spec: AvatarModelSpec | null | undefined): AvatarModelSpec | undefined {
+type PresenceModelSpec = Omit<AvatarModelSpec, 'source' | 'limitations' | 'fallback_reason'>
+
+function presenceModelSpec(spec: AvatarModelSpec | null | undefined): PresenceModelSpec | undefined {
   const normalized = normalizeAvatarModel(spec)
   if (!normalized) return undefined
   const { source: _source, limitations: _limitations, fallback_reason: _fallbackReason, glb_url, ...publicSpec } = normalized
@@ -109,12 +111,18 @@ export function buildPresenceUpdate(
   // Never let a rich saved body/outfit make the gateway drop the whole frame:
   // shed the bulkiest optional references first and keep the parametric body.
   let guard = 0
+  let strippedOutfitUrls = false
   while (frameBytes(update) > MAX_PRESENCE_FRAME_BYTES && guard++ < 40) {
-    const avatar = update.avatar as { modelSpec?: AvatarModelSpec; outfit: AvatarOutfitPiece[] }
-    const withUrl = [...avatar.outfit].reverse().find(piece => piece.asset_url || piece.image_url)
-    if (withUrl) {
-      delete withUrl.asset_url
-      delete withUrl.image_url
+    const avatar = update.avatar as { modelSpec?: PresenceModelSpec; outfit: AvatarOutfitPiece[] }
+    if (!strippedOutfitUrls) {
+      // Outfit asset/photo URLs ride along for remote rendering, but they are
+      // the bulkiest optional references; shed them all before touching the
+      // parametric body the player actually needs peers to see.
+      for (const piece of avatar.outfit) {
+        delete piece.asset_url
+        delete piece.image_url
+      }
+      strippedOutfitUrls = true
       continue
     }
     if (avatar.modelSpec?.glb_url) {

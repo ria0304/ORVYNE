@@ -14,28 +14,6 @@ import { ellipseCollision, relaxCloth } from './clothSimulation'
  * plus a low-resolution position-based cloth relaxation for torso/skirt/dress
  * drape driven by fabric presets — not a production cloth engine.
  */
-/** Shared garment geometries across figures (R2 A2, same cache pattern as
- *  avatar.ts): identical capsules/cylinders per garment kind are built once
- *  per size variant instead of once per avatar. */
-const geoCache = new Map<string, THREE.BufferGeometry>()
-function cachedGeo<T extends THREE.BufferGeometry>(key: string, make: () => T): T {
-  const hit = geoCache.get(key) as T | undefined
-  if (hit) return hit
-  const geo = make()
-  geoCache.set(key, geo)
-  return geo
-}
-const geoSphere = (r: number, w: number, h: number) =>
-  cachedGeo(`s:${r},${w},${h}`, () => new THREE.SphereGeometry(r, w, h))
-const geoCapsule = (r: number, len: number, cap: number, rad: number) =>
-  cachedGeo(`c:${r},${len},${cap},${rad}`, () => new THREE.CapsuleGeometry(r, len, cap, rad))
-const geoBox = (w: number, h: number, d: number) =>
-  cachedGeo(`b:${w},${h},${d}`, () => new THREE.BoxGeometry(w, h, d))
-const geoCylinder = (rt: number, rb: number, h: number, seg: number, hseg?: number) =>
-  cachedGeo(`y:${rt},${rb},${h},${seg},${hseg ?? 1}`, () => new THREE.CylinderGeometry(rt, rb, h, seg, hseg ?? 1))
-const geoTorus = (r: number, t: number, rad: number, tub: number) =>
-  cachedGeo(`t:${r},${t},${rad},${tub}`, () => new THREE.TorusGeometry(r, t, rad, tub))
-
 export type AttachPoint = 'body' | 'arm-left' | 'arm-right' | 'leg-left' | 'leg-right' | 'head'
 
 export type LayerRole = 'base' | 'outer' | 'accessory'
@@ -242,12 +220,12 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   const mat = () => layerMaterial(material.clone(), layer)
   const name = `garment-${kind}`
   if (kind === 'shoes') {
-    return [-1, 1].map(side => place(geoBox(0.16, 0.1, 0.26), mat(), 0, 0.06 - 0.7, 0.05, name, order, side < 0 ? 'leg-left' : 'leg-right'))
+    return [-1, 1].map(side => place(new THREE.BoxGeometry(0.16, 0.1, 0.26), mat(), 0, 0.06 - 0.7, 0.05, name, order, side < 0 ? 'leg-left' : 'leg-right'))
   }
   if (kind === 'bottom' || kind === 'skirt') {
     const pad = shape.layerOffset + (fit?.easeMetres ?? 0)
     if (kind === 'skirt') {
-      const skirtGeometry = geoCylinder(0.19 + pad, 0.32 + pad, 0.38, 24, 6)
+      const skirtGeometry = new THREE.CylinderGeometry(0.19 + pad, 0.32 + pad, 0.38, 24, 6)
       drapeSkirtGeometry(skirtGeometry, 0.19 + pad, 0.32 + pad, fit?.fabric)
       const skirt = place(skirtGeometry, mat(), 0, 0.55, 0, name, order)
       skirt.userData.clothSkirt = true
@@ -257,31 +235,31 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     // Trousers: a hip block on the body plus one thigh capsule per leg,
     // attached to the leg pivots so the cloth follows the walk swing
     // instead of the legs swinging through a static box.
-    const hip = place(geoBox(0.38 + pad * 2, 0.3, 0.24 + pad * 2), mat(), 0, 0.62, 0, name, order)
+    const hip = place(new THREE.BoxGeometry(0.38 + pad * 2, 0.3, 0.24 + pad * 2), mat(), 0, 0.62, 0, name, order)
     const thighs = [-1, 1].map(side => place(
-      geoCapsule(0.098 + pad, 0.3, 4, 10), mat(), 0, -0.24, 0, name, order,
+      new THREE.CapsuleGeometry(0.098 + pad, 0.3, 4, 10), mat(), 0, -0.24, 0, name, order,
       side < 0 ? 'leg-left' : 'leg-right',
     ))
     return [hip, ...thighs]
   }
   // The bag hangs from the right hand: attached to the arm pivot so it
   // swings with the stride instead of floating at the hip.
-  if (kind === 'bag') return [place(geoBox(0.22, 0.22, 0.12), mat(), 0.06, -0.6, 0, name, order, 'arm-right')]
+  if (kind === 'bag') return [place(new THREE.BoxGeometry(0.22, 0.22, 0.12), mat(), 0.06, -0.6, 0, name, order, 'arm-right')]
   if (kind === 'accessory') {
     if (slot === 'bracelet' || slot === 'ring') {
       const ring = slot === 'ring'
-      const part = place(geoTorus(ring ? 0.032 : 0.062, ring ? 0.01 : 0.012, 8, 20), mat(), 0, ring ? -0.5 : -0.4, 0, `${name}-${slot}`, order, 'arm-right')
+      const part = place(new THREE.TorusGeometry(ring ? 0.032 : 0.062, ring ? 0.01 : 0.012, 8, 20), mat(), 0, ring ? -0.5 : -0.4, 0, `${name}-${slot}`, order, 'arm-right')
       part.rotation.x = Math.PI / 2
       return [part]
     }
     // Head jewellery rides the head pivot (pivot-relative Y: earlobes at
     // -0.03, necklace at -0.06), so it follows look-at turns AND head_scale.
     if (slot === 'earrings') {
-      return [-1, 1].map(side => place(geoSphere(0.014, 8, 8), mat(), side * 0.172, -0.03, 0, `${name}-earring`, order, 'head'))
+      return [-1, 1].map(side => place(new THREE.SphereGeometry(0.014, 8, 8), mat(), side * 0.172, -0.03, 0, `${name}-earring`, order, 'head'))
     }
-    return [place(geoTorus(0.08, 0.014, 8, 20), mat(), 0, -0.06, 0.12, name, order, 'head')]
+    return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, -0.06, 0.12, name, order, 'head')]
   }
-  const torsoGeometry = geoCapsule(shape.torsoRadius, shape.torsoLength, 8, 28)
+  const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 8, 28)
   drapeTorsoGeometry(torsoGeometry, shape.torsoRadius, fit?.fabric)
   const torso = place(torsoGeometry, mat(), 0, 0.96, 0, name, order)
   torso.userData.clothTorso = true
@@ -291,7 +269,7 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     // A dress continues below the waist as a draped hem cone.
     const hemTop = shape.torsoRadius * 0.92
     const hemBottom = 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0)
-    const hemGeometry = geoCylinder(hemTop, hemBottom, 0.42, 24, 6)
+    const hemGeometry = new THREE.CylinderGeometry(hemTop, hemBottom, 0.42, 24, 6)
     drapeSkirtGeometry(hemGeometry, hemTop, hemBottom, fit?.fabric, 0.21)
     const hem = place(hemGeometry, mat(), 0, 0.52, 0, name, order)
     hem.userData.clothSkirt = true
@@ -299,10 +277,10 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     meshes.push(hem)
   }
   if (kind === 'outer' || kind === 'dress') {
-    for (const side of [-1, 1]) meshes.push(place(geoCapsule(shape.sleeveRadius, 0.38, 6, 16), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 6, 16), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   } else if (kind === 'top') {
     // Short sleeves on a plain top, attached to the arms like the long ones.
-    for (const side of [-1, 1]) meshes.push(place(geoCapsule(shape.sleeveRadius, 0.16, 6, 16), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.16, 6, 16), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }
   return meshes
 }

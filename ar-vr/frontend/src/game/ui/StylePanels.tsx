@@ -4,7 +4,7 @@ import { danceJudgement, scoreDanceHits } from '../../lib/styleFeatures'
 import { loadWardrobe } from '../net/fashionApi'
 import {
   buyThrift, downloadStylePng, downloadStyleSvg, generateMagazine, getColourQuiz, getColourSeason, getCostumeBriefs,
-  getForecast, getMagazine, getPassport, getThriftMarket, itemsToLook, photoMatch, rateForecast,
+  getForecast, getMagazine, getPassport, getThriftMarket, itemsToLook, photoMatch, rateForecast, saveStyleLook,
   scoreDance, startDance, submitColourQuiz, submitCostume, upcycleThrift,
   type CostumeBrief, type CostumeRating, type DanceChart, type DanceGrade, type Forecast,
   type MagazineCoverData, type Passport, type PhotoMatchResult, type QuizQuestion,
@@ -669,11 +669,14 @@ function DancePanel({ dayIndex, hour, isNight, soundOn, onSay }: {
 
 // ----------------------------------------------------------------- costume
 
-function CostumePanel({ look, onSay }: { look: Look | null; onSay: (line: string) => void }) {
+function CostumePanel({ look, onSay, onFashionChanged }: {
+  look: Look | null; onSay: (line: string) => void; onFashionChanged?: () => void
+}) {
   const [briefs, setBriefs] = useState<CostumeBrief[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [source, setSource] = useState<string>('current')
   const [result, setResult] = useState<{ rating: CostumeRating; quote: string; coins: number } | null>(null)
+  const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -696,13 +699,26 @@ function CostumePanel({ look, onSay }: { look: Look | null; onSay: (line: string
 
   const submit = async () => {
     if (!brief || !submitItems.length) return
-    setBusy(true); setError('')
+    setBusy(true); setError(''); setSaved(false)
     try {
       const next = await submitCostume(brief.id, submitItems)
       setResult({ rating: next.rating, quote: next.client_quote, coins: next.rewards.coins })
       onSay(`Costume for ${brief.client}: ${next.rating.total}/100. ${next.client_quote}`)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Submission failed.')
+    } finally { setBusy(false) }
+  }
+
+  const save = async () => {
+    if (!brief || !result?.rating.items.length) return
+    setBusy(true); setError('')
+    try {
+      await saveStyleLook(`${brief.title} costume`, result.rating.items)
+      setSaved(true)
+      onSay('Costume saved to your lookbook — wear it again anytime.')
+      onFashionChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the costume.')
     } finally { setBusy(false) }
   }
 
@@ -757,6 +773,11 @@ function CostumePanel({ look, onSay }: { look: Look | null; onSay: (line: string
             </div>
           )}
           <div className="ory-drawer-actions">
+            {result && result.rating.items.length > 0 && (
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || saved} onClick={() => void save()}>
+                {saved ? 'Saved to lookbook ✓' : 'Save costume to lookbook'}
+              </button>
+            )}
             <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !submitItems.length} onClick={() => void submit()}>
               {busy ? 'Presenting to ' + brief.client + '…' : `Present to ${brief.client}`}
             </button>
@@ -803,15 +824,31 @@ async function fileToDataUrl(file: File): Promise<string> {
   return canvas.toDataURL('image/jpeg', 0.85)
 }
 
-function PhotoPanel({ onSay, onWearLook }: { onSay: (line: string) => void; onWearLook: (look: Look) => void }) {
+function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
+  onSay: (line: string) => void; onWearLook: (look: Look) => void; onFashionChanged?: () => void
+}) {
   const [result, setResult] = useState<PhotoMatchResult | null>(null)
+  const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  const save = async () => {
+    if (!result?.suggested_look.items.length) return
+    setBusy(true); setError('')
+    try {
+      await saveStyleLook('Photo Recreation', result.suggested_look.items)
+      setSaved(true)
+      onSay('Photo recreation saved to your lookbook.')
+      onFashionChanged?.()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the recreation.')
+    } finally { setBusy(false) }
+  }
+
   const onFile = async (file: File | undefined) => {
     if (!file) return
-    setBusy(true); setError(''); setResult(null)
+    setBusy(true); setError(''); setResult(null); setSaved(false)
     try {
       const dataUrl = await fileToDataUrl(file)
       let wardrobe: unknown[] = []
@@ -865,6 +902,12 @@ function PhotoPanel({ onSay, onWearLook }: { onSay: (line: string) => void; onWe
           )}
           <div className="ory-drawer-actions">
             <button
+              type="button" className="ory-btn ory-btn--ghost" disabled={busy || saved || !result.suggested_look.items.length}
+              onClick={() => void save()}
+            >
+              {saved ? 'Saved to lookbook ✓' : 'Save to lookbook'}
+            </button>
+            <button
               type="button" className="ory-btn ory-btn--primary" disabled={!result.suggested_look.items.length}
               onClick={() => onWearLook(result.suggested_look)}
             >
@@ -907,8 +950,10 @@ export function StyleHub(props: HubProps) {
         <DancePanel dayIndex={props.laneDayIndex} hour={props.laneHour} isNight={props.laneIsNight}
           soundOn={props.soundOn} onSay={props.onSay} />
       )}
-      {tab === 'costume' && <CostumePanel look={props.look} onSay={props.onSay} />}
-      {tab === 'photo' && <PhotoPanel onSay={props.onSay} onWearLook={props.onWearLook} />}
+      {tab === 'costume' && <CostumePanel look={props.look} onSay={props.onSay} onFashionChanged={props.onFashionChanged} />}
+      {tab === 'photo' && (
+        <PhotoPanel onSay={props.onSay} onWearLook={props.onWearLook} onFashionChanged={props.onFashionChanged} />
+      )}
     </div>
   )
 }

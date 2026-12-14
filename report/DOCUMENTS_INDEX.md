@@ -33,4 +33,5 @@ NPC Costume Design Challenges, and local Photo-to-Style Match (image is
 processed in memory and never stored). Purchased thrift pieces are projected
 into the one wardrobe (`/api/wardrobe`), style activity unlocks a **Style**
 family in the Codex, and Luna's daily briefing gains a read-only “Style today”
-section. Cards export as SVG or 2× PNG.
+section. Cards export as SVG or 2× PNG, and costume/photo recreations can be
+saved to the lookbook.

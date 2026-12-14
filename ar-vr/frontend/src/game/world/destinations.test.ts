@@ -3,9 +3,9 @@ import { DESTINATIONS } from '../../lib/worldDestinations'
 import { getVenueBlueprint } from '../../lib/venues3d'
 import {
   CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, FACADE_WIDTH, LOBBY_DEPTH,
-  cellOriginForIndex, insideLobby, localToWorld, siteForDestination,
-  siteNearEntrance, sitesCoverCatalogue, venueWorldBounds, worldToLocal,
-  yawFacing,
+  VENUE_LOT_FRONT_GAP, insideLobby, localToWorld, siteForDestination,
+  siteNearEntrance, sitesCoverCatalogue, venuePlacement, venueWorldBounds,
+  worldToLocal, yawFacing,
 } from './destinations'
 
 describe('destination sites (persistent world layout)', () => {
@@ -63,32 +63,44 @@ describe('destination sites (persistent world layout)', () => {
     }
   })
 
-  it('assigns non-overlapping interior cells on the far grid', () => {
-    const origins = DESTINATION_SITES.map(site => site.cellOrigin)
-    expect(new Set(origins.map(o => `${o.x},${o.z}`)).size).toBe(24)
+  it('places every interior physically behind its own street lot', () => {
     for (const site of DESTINATION_SITES) {
       const blueprint = getVenueBlueprint(site.destinationId)!
-      const bounds = venueWorldBounds(site, blueprint.size)
-      // Cells stay far from the city so nothing renders through fog/camera far.
-      expect(bounds.minX).toBeGreaterThan(300)
-      // No two cell bounds overlap.
-      for (const other of DESTINATION_SITES) {
-        if (other === site) continue
-        const otherBounds = venueWorldBounds(other, getVenueBlueprint(other.destinationId)!.size)
-        const overlap = bounds.minX < otherBounds.maxX && otherBounds.minX < bounds.maxX
-          && bounds.minZ < otherBounds.maxZ && otherBounds.minZ < bounds.maxZ
-        expect(overlap, `${site.destinationId} vs ${other.destinationId}`).toBe(false)
-      }
+      const size = blueprint.size
+      const placement = venuePlacement(site, size)
+      // Local +z is the entrance side; it must point at the street.
+      const forward = localToWorld(site, size, { x: 0, z: 1 })
+      expect(forward.x - placement.x).toBeCloseTo(site.outward.x)
+      expect(forward.z - placement.z).toBeCloseTo(site.outward.z)
+      // The room's front wall sits exactly at the back of the street lobby.
+      const front = localToWorld(site, size, { x: 0, z: size.depth / 2 })
+      expect(front.x - site.entrance.x).toBeCloseTo(-site.outward.x * VENUE_LOT_FRONT_GAP)
+      expect(front.z - site.entrance.z).toBeCloseTo(-site.outward.z * VENUE_LOT_FRONT_GAP)
+      // It is a real lot, not a disconnected far cell.
+      const bounds = venueWorldBounds(site, size)
+      const centreX = (bounds.minX + bounds.maxX) / 2
+      const centreZ = (bounds.minZ + bounds.maxZ) / 2
+      expect(Math.hypot(centreX - site.entrance.x, centreZ - site.entrance.z)).toBeLessThan(48)
+      // The spawn point is inside the room bounds.
+      const spawn = localToWorld(site, size, blueprint.spawn)
+      expect(spawn.x).toBeGreaterThanOrEqual(bounds.minX)
+      expect(spawn.x).toBeLessThanOrEqual(bounds.maxX)
+      expect(spawn.z).toBeGreaterThanOrEqual(bounds.minZ)
+      expect(spawn.z).toBeLessThanOrEqual(bounds.maxZ)
     }
-    expect(cellOriginForIndex(0)).toEqual({ x: 400, z: 240 })
-    expect(cellOriginForIndex(24)).toEqual({ x: 400 + 4 * 46, z: 240 - 4 * 46 })
+    expect(VENUE_LOT_FRONT_GAP).toBe(LOBBY_DEPTH)
   })
 
-  it('round-trips venue-local and world coordinates', () => {
+  it('round-trips rotated venue-local and world coordinates', () => {
     const site = siteForDestination('orvyne-museum')!
-    const world = localToWorld(site, { x: 3, z: -4 })
-    expect(world).toEqual({ x: site.cellOrigin.x + 3, z: site.cellOrigin.z - 4 })
-    expect(worldToLocal(site, world)).toEqual({ x: 3, z: -4 })
+    const size = getVenueBlueprint(site.destinationId)!.size
+    const local = { x: 3, z: -4 }
+    const world = localToWorld(site, size, local)
+    const back = worldToLocal(site, size, world)
+    expect(back.x).toBeCloseTo(local.x)
+    expect(back.z).toBeCloseTo(local.z)
+    expect(world.x).not.toBeCloseTo(local.x)
+    expect(world.z).not.toBeCloseTo(local.z)
   })
 
   it('finds the nearest entrance and lobby trigger', () => {

@@ -190,6 +190,30 @@ class VelarisService:
             response.raise_for_status()
             return response.json()
 
+    async def classify_style(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        """Classify jewellery style via VELARIS (standalone Module 2)."""
+        if self.client is None:
+            async with httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]}) as client:
+                response = await client.post(f"{self.base_url}/api/classify-style", json=req)
+                response.raise_for_status()
+                return response.json()
+        else:
+            response = await self.client.post(f"{self.base_url}/api/classify-style", json=req)
+            response.raise_for_status()
+            return response.json()
+
+    async def detect_gemstones(self, req: Dict[str, Any]) -> Dict[str, Any]:
+        """Detect/localise gemstones via VELARIS (standalone Module 3)."""
+        if self.client is None:
+            async with httpx.AsyncClient(timeout=60.0, event_hooks={"request": [forward_service_token]}) as client:
+                response = await client.post(f"{self.base_url}/api/detect-gemstones", json=req)
+                response.raise_for_status()
+                return response.json()
+        else:
+            response = await self.client.post(f"{self.base_url}/api/detect-gemstones", json=req)
+            response.raise_for_status()
+            return response.json()
+
     # ── Similar designs ───────────────────────────────────────────────────
 
     async def find_similar(self, req: Dict[str, Any]) -> Dict[str, Any]:

@@ -55,6 +55,7 @@ from . import luna_reminders
 from . import luna_briefing
 from . import mall
 from . import velaris_catalogue
+from . import velaris_image_classifier
 from . import fitting_service
 from . import memory_service
 from . import ml_adapters
@@ -3419,14 +3420,64 @@ async def velaris_classify_type(req: dict, auth_user_id: str = Depends(get_curre
             return result
     except Exception:
         pass  # fall through to local fallback
+    # Real image-feature classification when an image was supplied — this
+    # reads pixels (shape/hole/components), it does not guess from keywords.
+    local_cv = velaris_image_classifier.classify_type_from_image(_velaris_image_from(req))
+    if local_cv is not None:
+        _record_activity(auth_user_id, "velaris_classify_type", {"source": "local-cv", "type": local_cv["type"]})
+        return {**local_cv, "available": True}
     predicted = _classify_type_from_text(image_desc)
     _record_activity(auth_user_id, "velaris_classify_type", {"source": "local", "type": predicted})
     return {
         "type": predicted,
         "confidence": 0.5,
         "method": "keyword_fallback",
-        "note": "Trained type classifier unavailable; classified from text keywords.",
+        "note": "No image supplied and trained classifier unavailable; classified from text keywords.",
     }
+
+
+def _velaris_image_from(req: dict) -> Any:
+    for key in ("image", "image_data", "sketch", "photo", "image_url"):
+        value = req.get(key)
+        if isinstance(value, str) and value.strip():
+            return value
+    return None
+
+
+@app.post("/api/velaris/classify-style", tags=["velaris"], summary="Classify jewellery style (CNN, else local CV features)")
+async def velaris_classify_style(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Traditional vs Modern: standalone style CNN first, then local image
+    features (warm gold / ornateness vs cool minimal metal)."""
+    try:
+        result = await get_velaris_service().classify_style(req)
+        if isinstance(result, dict) and "error" not in result and result.get("available") is not False and result.get("style"):
+            _record_activity(auth_user_id, "velaris_classify_style", {"source": "velaris", "style": str(result.get("style", ""))[:40]})
+            return {**result, "source": "velaris-cnn", "method": "trained_cnn"}
+    except Exception:
+        pass
+    local = velaris_image_classifier.classify_style_from_image(_velaris_image_from(req))
+    if local is not None:
+        _record_activity(auth_user_id, "velaris_classify_style", {"source": "local-cv", "style": local["style"]})
+        return {**local, "available": True}
+    raise HTTPException(status_code=422, detail="A jewellery image is needed for style classification. Nothing was classified.")
+
+
+@app.post("/api/velaris/detect-gemstones", tags=["velaris"], summary="Detect gemstones in an image (detector, else local colour CV)")
+async def velaris_detect_gemstones(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """Gemstone boxes: standalone detector (YOLO/OWL-ViT) first, then local
+    colour-blob CV (saturated hue clusters + bright sparkle)."""
+    try:
+        result = await get_velaris_service().detect_gemstones(req)
+        if isinstance(result, dict) and "error" not in result and result.get("available") is not False:
+            _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "velaris", "count": len(result.get("detections") or [])})
+            return result
+    except Exception:
+        pass
+    local = velaris_image_classifier.detect_gemstones_from_image(_velaris_image_from(req))
+    if local is not None:
+        _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "local-cv", "count": len(local["detections"])})
+        return local
+    raise HTTPException(status_code=422, detail="A jewellery image is needed for gemstone detection. Nothing was detected.")
 
 
 # ── VELARIS — Similar design search (with local fallback) ───────────────────

@@ -241,6 +241,47 @@ def test_manual_avatar_model_preserves_generated_provenance(isolated_client):
     assert spec["fingerprint"] != original["fingerprint"]
 
 
+def test_manual_avatar_face_is_canonicalized_and_persisted(isolated_client):
+    headers = auth_headers("avatar-face-u1")
+    payload = _manual_avatar_spec()
+    payload["face"] = {
+        "brow": "arched", "nose_scale": 1.22, "mouth": "full",
+        "eye_color": "#2E4A6B", "blush": True,
+    }
+    res = isolated_client.put("/api/avatar/model", headers=headers, json={"model_spec": payload})
+    assert res.status_code == 200, res.text
+    face = res.json()["model_spec"]["face"]
+    assert face == {
+        "brow": "arched", "nose_scale": 1.22, "mouth": "full",
+        "eye_color": "#2e4a6b", "blush": True,
+    }
+    got = isolated_client.get("/api/identity/avatar", headers=headers).json()
+    assert got["model_spec"]["face"] == face
+
+    # Out-of-range / bogus face values are clamped to the canonical bands.
+    payload2 = _manual_avatar_spec()
+    payload2["face"] = {"brow": "worried", "nose_scale": 9, "mouth": "grin", "eye_color": "blue", "blush": "yes"}
+    res2 = isolated_client.put("/api/avatar/model", headers=headers, json={"model_spec": payload2})
+    assert res2.status_code == 200, res2.text
+    face2 = res2.json()["model_spec"]["face"]
+    assert face2["brow"] in {"soft", "strong", "arched"}
+    assert face2["nose_scale"] == 1.3
+    assert face2["mouth"] in {"soft", "full", "wide"}
+    assert face2["eye_color"].startswith("#") and len(face2["eye_color"]) == 7
+    assert face2["blush"] is False
+
+    # A spec saved without any face section gains the canonical defaults.
+    headers3 = auth_headers("avatar-face-u3")
+    res3 = isolated_client.put(
+        "/api/avatar/model", headers=headers3, json={"model_spec": _manual_avatar_spec()},
+    )
+    assert res3.status_code == 200, res3.text
+    assert res3.json()["model_spec"]["face"] == {
+        "brow": "soft", "nose_scale": 1.0, "mouth": "soft",
+        "eye_color": "#33241a", "blush": False,
+    }
+
+
 def test_manual_avatar_model_rejects_invalid_specs(isolated_client):
     headers = auth_headers("avatar-manual-u4")
     assert isolated_client.put(

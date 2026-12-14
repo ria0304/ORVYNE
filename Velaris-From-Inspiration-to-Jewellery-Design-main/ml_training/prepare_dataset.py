@@ -40,11 +40,13 @@ SPLIT_RATIOS = {"train": 0.8, "val": 0.1, "test": 0.1}
 SEED = 42
 
 # raw dataset folder name -> the class name we train on
+# (verified against the current HF revision: dataset.zip contains
+# dataset/{bracelet,earring_best,necklace,ring_best} + dataset_labels.csv)
 CLASS_FOLDERS = {
     "bracelet": "bracelet",
-    "earring": "earring",
+    "earring_best": "earring",
     "necklace": "necklace",
-    "ring": "ring",
+    "ring_best": "ring",
 }
 
 
@@ -56,6 +58,15 @@ def download() -> Path:
         local_dir=str(RAW_DIR),
     )
     print(f"Downloaded to {path}")
+    # Current HF revision ships a single dataset.zip; unpack it in place.
+    import zipfile
+
+    for archive in Path(path).rglob("*.zip"):
+        unpacked = archive.with_suffix("")
+        if not unpacked.exists():
+            print(f"Unpacking {archive} ...")
+            with zipfile.ZipFile(archive) as zf:
+                zf.extractall(archive.parent)
     return Path(path)
 
 

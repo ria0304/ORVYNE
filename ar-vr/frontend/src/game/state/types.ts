@@ -92,8 +92,6 @@ export interface LookItem {
   item_id: string
   name: string
   color: string
-  /** Garment photo (WYA image) textured onto the 3D garment mesh when present. */
-  image_url?: string
   /** Priority 3 fitting: fabric drives the cloth preset; size/ease drive garment radius. */
   fabric?: string
   size?: string

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createAvatar, type AvatarOutfitPiece } from './avatar'
+import { createAvatar, fitGarmentGlb, garmentGlbPlacement, type AvatarOutfitPiece } from './avatar'
 
 const props = { type: 'human' as const, primary: 0x112233, secondary: 0x445566 }
 const outfit: AvatarOutfitPiece[] = [{ kind: 'top', color: '#ff0000' }]
@@ -149,6 +149,34 @@ describe('createAvatar', () => {
     expect(plain.mesh.getObjectByName('avatar-blush-left')).toBeUndefined()
     expect(plain.mesh.getObjectByName('avatar-brow-left')).toBeInstanceOf(THREE.Mesh)
     plain.dispose()
+  })
+
+  it('fits GLB garments by bounding box to their parametric spot (Priority 2)', () => {
+    // A 100-unit-authored top must land at torso size/centre, body-attached.
+    const top = new THREE.Mesh(new THREE.BoxGeometry(100, 60, 40))
+    const topRoot = new THREE.Group()
+    topRoot.add(top)
+    const placed = fitGarmentGlb(topRoot, 'top')
+    expect(placed.attach).toBe('body')
+    expect(topRoot.userData.attach).toBe('body')
+    const topBox = new THREE.Box3().setFromObject(topRoot)
+    const topSize = topBox.getSize(new THREE.Vector3())
+    expect(Math.max(topSize.x, topSize.y, topSize.z)).toBeCloseTo(0.64, 5)
+    const topCentre = topBox.getCenter(new THREE.Vector3())
+    expect(topCentre.y).toBeCloseTo(0.96, 5)
+
+    // A VELARIS ring mesh fits the right hand at ring size, whatever its units.
+    const ringRoot = new THREE.Group()
+    ringRoot.add(new THREE.Mesh(new THREE.TorusGeometry(40, 6, 8, 20)))
+    const ringPlaced = fitGarmentGlb(ringRoot, 'accessory', 'ring')
+    expect(ringPlaced.attach).toBe('arm-right')
+    const ringBox = new THREE.Box3().setFromObject(ringRoot)
+    const ringSize = ringBox.getSize(new THREE.Vector3())
+    expect(Math.max(ringSize.x, ringSize.y, ringSize.z)).toBeCloseTo(garmentGlbPlacement('accessory', 'ring').targetSize, 5)
+
+    // Necklace GLBs ride the head pivot like the parametric torus.
+    expect(garmentGlbPlacement('accessory', 'necklace').attach).toBe('head')
+    expect(garmentGlbPlacement('bag').attach).toBe('arm-right')
   })
 
   it('feeds live avatar motion into the torso cloth solver', () => {

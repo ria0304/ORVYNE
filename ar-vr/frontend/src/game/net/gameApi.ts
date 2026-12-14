@@ -46,6 +46,10 @@ export async function saveOutfit(look: Look): Promise<OutfitResponse> {
         name: item.name,
         category: item.category,
         color: item.color,
+        // Photo texture persists only for http(s) references — the gateway
+        // rejects inline data: URLs in the outfit record by design.
+        preview_url: item.image_url?.startsWith('http') ? item.image_url : null,
+        asset_url: item.asset_url?.startsWith('http') ? item.asset_url : null,
         metadata: {
           starter_look: look.id,
           ...(item.fabric ? { fabric: item.fabric } : {}),

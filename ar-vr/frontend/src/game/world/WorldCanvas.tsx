@@ -109,6 +109,8 @@ interface Props {
   resumeVehicle?: { driving: boolean; x: number; z: number; yaw: number } | null
   /** Restore the Lane clock (world day/time) on world mount (resume). */
   resumeClockSeconds?: number | null
+  /** Restore the last camera mode on mount (photo falls back to follow). */
+  resumeCameraMode?: 'follow' | 'first' | 'photo' | null
   /** Reports the car's parked position and whether the player is driving. */
   onVehicleChange?: (state: { driving: boolean; x: number; z: number; yaw: number }) => void
   /** Colour-vision simulation mode for the canvas (accessibility). */
@@ -125,7 +127,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, onVehicleChange, colourBlind = 'none' }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, onVehicleChange, colourBlind = 'none' }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)

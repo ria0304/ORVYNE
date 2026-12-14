@@ -14,7 +14,7 @@ import re
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from . import database, progression_service
 from .auth import get_current_user
@@ -167,14 +167,20 @@ def housewarming_reactions(state: Dict[str, Any], harmony: int) -> List[Dict[str
 
 
 class BuildPutBody(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    # The game frontend speaks camelCase (wallColors/floorStyle/roomFunctions,
+    # matching the GET payload); older clients use snake_case. Accept both —
+    # accepting only snake_case silently dropped paint/floor/function saves.
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     rooms: list[dict[str, Any]] | None = None
     furniture: list[dict[str, Any]] | None = None
-    wall_colors: dict[str, str] | None = None
-    floor_style: str | None = None
+    wall_colors: dict[str, str] | None = Field(
+        default=None, validation_alias=AliasChoices("wall_colors", "wallColors"))
+    floor_style: str | None = Field(
+        default=None, validation_alias=AliasChoices("floor_style", "floorStyle"))
     lighting: str | None = None
-    room_functions: dict[str, str] | None = None
+    room_functions: dict[str, str] | None = Field(
+        default=None, validation_alias=AliasChoices("room_functions", "roomFunctions"))
     palette: list[str] | None = None
 
 
@@ -263,12 +269,71 @@ def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
     return cleaned[:60]
 
 
-@router.get("/build", summary="Load the player's home-build state")
-def get_build(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def _blocked_between(db: Any, a: str, b: str) -> bool:
+    return db.query(database.UserBlock).filter(
+        ((database.UserBlock.blocker_id == a) & (database.UserBlock.blocked_id == b))
+        | ((database.UserBlock.blocker_id == b) & (database.UserBlock.blocked_id == a))
+    ).first() is not None
+
+
+def _are_friends(db: Any, a: str, b: str) -> bool:
+    ua, ub = (a, b) if a < b else (b, a)
+    return db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first() is not None
+
+
+def _active_visit_session(db: Any, host_user_id: str, visitor_user_id: str):
+    return db.query(database.HomeVisitSession).filter(
+        database.HomeVisitSession.host_user_id == host_user_id,
+        database.HomeVisitSession.visitor_user_id == visitor_user_id,
+        database.HomeVisitSession.status == "active",
+    ).order_by(database.HomeVisitSession.id.desc()).first()
+
+
+def visit_allowed(db: Any, host_user_id: str, visitor_user_id: str) -> bool:
+    """May `visitor_user_id` read `host_user_id`'s home build?
+
+    Mirrors the gateway's home-visit rules (main.get_visit_context): an
+    active visit session always admits; otherwise the host's policy decides
+    (private: nobody, public: anybody, invite: session only, friends:
+    accepted friendship). Blocks override every policy.
+    """
+    if host_user_id == visitor_user_id:
+        return True
+    if _blocked_between(db, host_user_id, visitor_user_id):
+        return False
+    if _active_visit_session(db, host_user_id, visitor_user_id) is not None:
+        return True
+    prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
+    policy = (prof.home_visit_policy if prof else "friends") or "friends"
+    if policy == "public":
+        return True
+    if policy == "friends":
+        return _are_friends(db, host_user_id, visitor_user_id)
+    return False  # private, invite (session required above), or unknown
+
+
+@router.get("/build", summary="Load the player's home-build state (or a visited host's, read-only)")
+def get_build(
+    host_user_id: Optional[str] = None,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Own build by default. With ?host_user_id=<host>, returns that host's
+    saved home (rooms, furniture, paint, floor, lighting) for a visitor the
+    host's policy/session admits — furniture, paint and layout preserved
+    exactly as the host saved them. The payload is flagged read_only so
+    clients never offer edits against it; PUT always writes the caller's
+    own home, so a visitor cannot modify a host through this surface."""
+    target = (host_user_id or "").strip() or auth_user_id
+    visiting = target != auth_user_id
     db = database.get_db_session()
     try:
-        row = _state_row(db, auth_user_id)
+        if visiting and not visit_allowed(db, target, auth_user_id):
+            raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
+        row = _state_row(db, target)
         payload = _payload(row)
+        if visiting:
+            payload["host_user_id"] = target
+            payload["read_only"] = True
         db.commit()
         return payload
     finally:

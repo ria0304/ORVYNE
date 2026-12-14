@@ -103,6 +103,9 @@ export interface ResumeVehicle {
   yaw: number
 }
 
+export type ResumeCameraMode = 'follow' | 'first' | 'photo'
+const CAMERA_MODES: ResumeCameraMode[] = ['follow', 'first', 'photo']
+
 /** Local player-position save (Pack 11 resume): versioned, validated on read. */
 export interface ResumeSave {
   version: 2
@@ -115,6 +118,8 @@ export interface ResumeSave {
   vehicle: ResumeVehicle | null
   /** Raw Lane-clock seconds so world day, weather and season continue. */
   laneSeconds: number | null
+  /** Last camera mode; photo is restored as follow (photo is deliberate). */
+  cameraMode: ResumeCameraMode | null
 }
 
 export interface ResumeSaveInput {
@@ -124,10 +129,15 @@ export interface ResumeSaveInput {
   missionId: string | null
   vehicle?: ResumeVehicle | null
   laneSeconds?: number | null
+  cameraMode?: ResumeCameraMode | null
 }
 
 const SAVE_KEY = 'ory-save-v1'
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+
+function sanitiseCameraMode(value: unknown): ResumeCameraMode | null {
+  return CAMERA_MODES.includes(value as ResumeCameraMode) ? (value as ResumeCameraMode) : null
+}
 
 function sanitiseVehicle(value: unknown): ResumeVehicle | null {
   if (!value || typeof value !== 'object') return null
@@ -145,6 +155,7 @@ export function writeResumeSave(save: ResumeSaveInput): void {
       missionId: save.missionId ?? null,
       vehicle: sanitiseVehicle(save.vehicle),
       laneSeconds: finite(save.laneSeconds) && save.laneSeconds >= 0 ? save.laneSeconds : null,
+      cameraMode: sanitiseCameraMode(save.cameraMode),
       savedAt: Date.now(),
     }
     globalThis.localStorage?.setItem(SAVE_KEY, JSON.stringify(payload))
@@ -178,6 +189,7 @@ export function readResumeSave(): ResumeSave | null {
       savedAt: finite(parsed.savedAt) ? parsed.savedAt : 0,
       vehicle: sanitiseVehicle(parsed.vehicle),
       laneSeconds: finite(parsed.laneSeconds) && parsed.laneSeconds >= 0 ? parsed.laneSeconds : null,
+      cameraMode: sanitiseCameraMode(parsed.cameraMode),
     }
   } catch {
     return null

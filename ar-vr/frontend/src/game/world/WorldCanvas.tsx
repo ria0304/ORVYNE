@@ -36,6 +36,10 @@ import { VenueLifeLayer } from './venueLife'
 import { savedVenueStates, venueInteractionRequest } from './venueObjects'
 import { interactWorldObject, listWorldObjects } from '../net/worldObjectsApi'
 import type { ResumePlace } from '../settings'
+import {
+  captureWorldSnapshot, compareWorldSnapshots, totalTransitionMs, transitionTiming,
+  type WorldSnapshot,
+} from '../../lib/worldTransition'
 
 export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'destination' | null
 
@@ -582,6 +586,48 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       }
     }
     reportVehicle()
+    /**
+     * Capture the state that must survive a streamed-cell swap. The player's
+     * position/facing intentionally changes when walking through a door, but
+     * the car, companions, Lane clock, camera mode, look pitch and seat state
+     * belong to the player, not the cell.
+     */
+    const captureTransitionState = (destinationId: string | null): WorldSnapshot => captureWorldSnapshot({
+      destinationId,
+      player: { x: player.position.x, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
+      cameraMode: cam.mode,
+      vehicle: {
+        driving,
+        x: driving ? player.position.x : carParkX,
+        z: driving ? player.position.z : carParkZ,
+        yaw: driving ? player.yaw : carParkYaw,
+      },
+      companions: {
+        luna: { x: luna.group.position.x, z: luna.group.position.z },
+        pet: { x: petFollower.group.position.x, z: petFollower.group.position.z },
+      },
+      clockSeconds: elapsed,
+      seatedAt: sittingSeat ? { x: sittingSeat.x, z: sittingSeat.z } : null,
+    })
+    /**
+     * Verify continuity after the swap and publish it for the HUD and browser
+     * tests. A dropped field is a real bug: the car/companion/clock/camera
+     * should never reset just because the interior streamed in.
+     */
+    const recordTransition = (from: WorldSnapshot, to: WorldSnapshot): void => {
+      const check = compareWorldSnapshots(from, to)
+      const record = { from, to, ...check, at: performance.now() }
+      ;(globalThis as unknown as { __oryTransition?: typeof record }).__oryTransition = record
+      if (!check.continuous && import.meta.env.DEV) {
+        console.warn('[ORVYNE] transition dropped world state:', check.lost.join(', '))
+      }
+    }
+    const publishPlace = (destinationId: string | null): void => {
+      if (import.meta.env.DEV) {
+        ;(globalThis as unknown as { __oryPlace?: string | null }).__oryPlace = destinationId
+      }
+    }
+    publishPlace(resumePlaceRef.current?.destinationId ?? null)
     /** Park the car wherever it stands and step out (shared by E and portal entry). */
     const parkCar = () => {
       driving = false
@@ -629,6 +675,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       activeVenue = null
     }
     const backToStreet = (spot: { x: number; z: number; yaw: number }) => {
+      const before = activeVenue ? captureTransitionState(activeVenue.site.destinationId) : null
+      const previousPitch = player.pitch
       venueLoadSeq += 1
       disposeActiveVenue()
       currentColliders = layout.colliders
@@ -636,10 +684,14 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (sittingSeat) { sittingSeat = null; reportSeat() }
       player.position.set(spot.x, 0, spot.z)
       player.yaw = spot.yaw
-      player.pitch = 0
+      // Keep the look angle: stepping back onto the street should not snap the
+      // camera level any more than walking out of a real doorway would.
+      player.pitch = previousPitch
       snapFollowers()
       reportVenueNear(null)
+      publishPlace(null)
       onPlaceRef.current?.(null)
+      if (before) recordTransition(before, captureTransitionState(null))
     }
     const enterDestination = (
       site: DestinationSite,
@@ -649,8 +701,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         returnSpot?: { x: number; z: number; yaw: number }
       } = {},
     ) => {
-      if (driving) parkCar()
       if (activeVenue?.site.destinationId === site.destinationId) return
+      const before = captureTransitionState(activeVenue?.site.destinationId ?? null)
+      const previousPitch = player.pitch
+      if (driving) parkCar()
       const blueprint = getVenueBlueprint(site.destinationId)
       if (!blueprint) return
       const loadSeq = ++venueLoadSeq
@@ -699,16 +753,21 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         const spawn = localToWorld(site, blueprint.spawn)
         player.position.set(spawn.x, 0, spawn.z)
         player.yaw = venueEntryYaw(blueprint, opts.approachYaw ?? null)
+        // Carry the player's look angle through the door instead of snapping
+        // it to the horizon.
+        player.pitch = previousPitch
       }
       player.velocityY = 0
       snapFollowers()
       reportVenueNear(null)
+      publishPlace(site.destinationId)
       onPlaceRef.current?.({
         destinationId: site.destinationId,
         name: site.name,
         category: site.category,
         returnSpot,
       })
+      recordTransition(before, captureTransitionState(site.destinationId))
       // World continuity: the gateway is authoritative for each user's venue
       // lights/climate/doors. Load them after the interior is standing, then
       // apply without disturbing any state the player already changed in this
@@ -734,14 +793,20 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (transitioning) return
       const reduce = typeof globalThis.matchMedia === 'function'
         && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (reduce) { fn(); return }
+      const timing = transitionTiming(reduce)
+      if (totalTransitionMs(timing) === 0) { fn(); return }
       transitioning = true
       setPortalFade(true)
+      // Fade to the occluding colour, swap the cell while it is hidden, hold
+      // for a beat, then reveal the new interior. The world keeps rendering
+      // throughout; only the swap itself is concealed.
       globalThis.setTimeout(() => {
         fn()
-        setPortalFade(false)
-        transitioning = false
-      }, 170)
+        globalThis.setTimeout(() => {
+          setPortalFade(false)
+          transitioning = false
+        }, timing.holdMs)
+      }, timing.fadeOutMs)
     }
     travelActionRef.current = destinationId => {
       const site = siteForDestination(destinationId)

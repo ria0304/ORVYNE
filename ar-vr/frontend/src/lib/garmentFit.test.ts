@@ -38,7 +38,8 @@ describe('garment layering (2.2)', () => {
     const avatar = createAvatar(props, outfit)
     const top = garmentMeshes(avatar.mesh, 'top')[0]
     const outer = garmentMeshes(avatar.mesh, 'outer')[0]
-    expect(garmentMeshes(avatar.mesh, 'bottom')).toHaveLength(1)
+    // Hip block + two leg-attached thighs (Priority 2 attachment).
+    expect(garmentMeshes(avatar.mesh, 'bottom')).toHaveLength(3)
     const radius = (m: THREE.Mesh) => (m.geometry as THREE.CapsuleGeometry).parameters.radius
     expect(radius(outer)).toBeGreaterThan(radius(top))
     expect(outer.renderOrder).toBeGreaterThan(top.renderOrder)
@@ -119,6 +120,37 @@ describe('Priority 3 fitting: fabric presets and ease', () => {
     // Torso capsule + draped hem cone + sleeves.
     expect(dressMeshes.length).toBeGreaterThanOrEqual(2)
     dressAvatar.dispose()
+  })
+})
+
+describe('Priority 2 garment attachment', () => {
+  it('attaches earrings and necklaces to the head pivot, trousers to the legs, bag to the arm', () => {
+    const avatar = createAvatar(props, [
+      { kind: 'bottom', color: 'blue' },
+      { kind: 'bag', color: 'tan' },
+      { kind: 'accessory', slot: 'earrings', color: 'gold' },
+      { kind: 'accessory', slot: 'necklace', color: 'gold' },
+    ])
+    const byAttach = (attach: string) => {
+      const found: THREE.Mesh[] = []
+      avatar.mesh.traverse(o => {
+        if ((o as THREE.Mesh).isMesh && (o.userData.attach ?? 'body') === attach) found.push(o as THREE.Mesh)
+      })
+      return found
+    }
+    expect(byAttach('head').length).toBeGreaterThanOrEqual(3) // 2 earrings + necklace
+    expect(byAttach('leg-left').length).toBeGreaterThanOrEqual(1)
+    expect(byAttach('leg-right').length).toBeGreaterThanOrEqual(1)
+    expect(byAttach('arm-right').some(m => m.name === 'garment-bag')).toBe(true)
+    avatar.dispose()
+  })
+
+  it('gives a plain top short arm-attached sleeves', () => {
+    const avatar = createAvatar(props, [{ kind: 'top', color: 'white' }])
+    const sleeves = garmentMeshes(avatar.mesh, 'top').filter(m => m.name.endsWith('-sleeve'))
+    expect(sleeves).toHaveLength(2)
+    expect(sleeves.map(m => m.userData.attach).sort()).toEqual(['arm-left', 'arm-right'])
+    avatar.dispose()
   })
 })
 

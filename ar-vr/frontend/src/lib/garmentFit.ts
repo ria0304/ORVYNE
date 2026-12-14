@@ -14,7 +14,7 @@ import { ellipseCollision, relaxCloth } from './clothSimulation'
  * plus a low-resolution position-based cloth relaxation for torso/skirt/dress
  * drape driven by fabric presets — not a production cloth engine.
  */
-export type AttachPoint = 'body' | 'arm-left' | 'arm-right' | 'leg-left' | 'leg-right'
+export type AttachPoint = 'body' | 'arm-left' | 'arm-right' | 'leg-left' | 'leg-right' | 'head'
 
 export type LayerRole = 'base' | 'outer' | 'accessory'
 
@@ -227,9 +227,19 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
       skirt.userData.clothSkirt = true
       return [skirt]
     }
-    return [place(new THREE.BoxGeometry(0.38 + pad * 2, 0.4, 0.24 + pad * 2), mat(), 0, 0.55, 0, name, order)]
+    // Trousers: a hip block on the body plus one thigh capsule per leg,
+    // attached to the leg pivots so the cloth follows the walk swing
+    // instead of the legs swinging through a static box.
+    const hip = place(new THREE.BoxGeometry(0.38 + pad * 2, 0.3, 0.24 + pad * 2), mat(), 0, 0.62, 0, name, order)
+    const thighs = [-1, 1].map(side => place(
+      new THREE.CapsuleGeometry(0.098 + pad, 0.3, 4, 10), mat(), 0, -0.24, 0, name, order,
+      side < 0 ? 'leg-left' : 'leg-right',
+    ))
+    return [hip, ...thighs]
   }
-  if (kind === 'bag') return [place(new THREE.BoxGeometry(0.22, 0.22, 0.12), mat(), 0.32, 0.92, 0, name, order)]
+  // The bag hangs from the right hand: attached to the arm pivot so it
+  // swings with the stride instead of floating at the hip.
+  if (kind === 'bag') return [place(new THREE.BoxGeometry(0.22, 0.22, 0.12), mat(), 0.06, -0.6, 0, name, order, 'arm-right')]
   if (kind === 'accessory') {
     if (slot === 'bracelet' || slot === 'ring') {
       const ring = slot === 'ring'
@@ -237,10 +247,12 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
       part.rotation.x = Math.PI / 2
       return [part]
     }
+    // Head jewellery rides the head pivot (pivot-relative Y: earlobes at
+    // -0.03, necklace at -0.06), so it follows look-at turns AND head_scale.
     if (slot === 'earrings') {
-      return [-1, 1].map(side => place(new THREE.SphereGeometry(0.014, 8, 8), mat(), side * 0.172, 1.45, 0, `${name}-earring`, order))
+      return [-1, 1].map(side => place(new THREE.SphereGeometry(0.014, 8, 8), mat(), side * 0.172, -0.03, 0, `${name}-earring`, order, 'head'))
     }
-    return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, 1.42, 0.12, name, order)]
+    return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, -0.06, 0.12, name, order, 'head')]
   }
   const torsoGeometry = new THREE.CapsuleGeometry(shape.torsoRadius, shape.torsoLength, 6, 16)
   drapeTorsoGeometry(torsoGeometry, shape.torsoRadius, fit?.fabric)
@@ -257,6 +269,9 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   }
   if (kind === 'outer' || kind === 'dress') {
     for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 4, 8), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+  } else if (kind === 'top') {
+    // Short sleeves on a plain top, attached to the arms like the long ones.
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.16, 4, 8), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }
   return meshes
 }

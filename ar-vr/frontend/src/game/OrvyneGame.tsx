@@ -6,6 +6,7 @@ import { WorldCanvas, type LaneTimeInfo, type NearTarget, type NpcNear, type Pla
 import { SideBar } from './ui/SideBar'
 import { CoinArc, EdgeGlow, Hud, IntroCards, SeasonCard } from './ui/Hud'
 import { seasonForDay } from './world/trend'
+import { clockState } from './world/laneClock'
 import { rumbleGamepad } from '../lib/haptics'
 import { Drawers } from './ui/Drawers'
 import { ArrivalScreen, AvatarScreen, MissionBriefing, TitleScreen } from './screens/Screens'
@@ -697,6 +698,16 @@ function GameShell() {
 
   const drawerActive = drawer !== null
   const paused = screen !== 'play' || drawerActive
+  // Tell the player exactly where Continue will drop them (read fresh each
+  // time the title shows, so it reflects the latest save).
+  const titleResumeHint = useMemo(() => {
+    if (screen !== 'title') return ''
+    const saved = readResumeSave()
+    if (!saved) return ''
+    const clock = clockState(saved.laneSeconds ?? 0)
+    const place = locationIdNear(saved.x, saved.z)
+    return `Resumes Day ${clock.dayIndex + 1} · ${clock.label} · ${place.label}${saved.vehicle?.driving ? ' · driving' : ''}`
+  }, [screen])
 
   return (
     <div className={[
@@ -832,6 +843,7 @@ function GameShell() {
           onNew={() => setScreen('avatar')}
           onContinue={() => setScreen(savedAvatar ? 'arrive' : 'avatar')}
           onSettings={() => open('settings')}
+          resumeHint={titleResumeHint}
         />
       )}
       {screen === 'avatar' && (

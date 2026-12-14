@@ -232,15 +232,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const hairGroup = new THREE.Group()
   const outfitGroup = new THREE.Group()
   // Pack 2: the head pivots at the neck (0, 1.48, 0) for look-at turns.
-  // Face/hair/head-gear groups keep their original absolute-Y children and
-  // counter-offset by -1.48 so world positions are unchanged at rest.
+  // Priority 2: face/hair/head-gear children are pivot-relative (head centre
+  // at the pivot origin), so scaling the groups by head_scale scales the
+  // features WITH the head sphere instead of leaving them floating inside
+  // or outside a resized head.
   const headPivot = new THREE.Group()
   headPivot.name = 'avatar-head-pivot'
   headPivot.position.set(0, 1.48, 0)
   const headGear = new THREE.Group()
-  headGear.position.set(0, -1.48, 0)
-  faceGroup.position.set(0, -1.48, 0)
-  hairGroup.position.set(0, -1.48, 0)
   headPivot.add(faceGroup, hairGroup, headGear)
   outfitGroup.name = 'avatar-outfit'
   body.name = 'avatar-body'
@@ -307,7 +306,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
 
   // Garment parts ride on the joint named in userData.attach so they follow the animation.
   const attachParent = (point: AttachPoint): THREE.Object3D =>
-    point === 'arm-left' ? arms[0] : point === 'arm-right' ? arms[1] : point === 'leg-left' ? legs[0] : point === 'leg-right' ? legs[1] : outfitGroup
+    point === 'arm-left' ? arms[0] : point === 'arm-right' ? arms[1] : point === 'leg-left' ? legs[0] : point === 'leg-right' ? legs[1] : point === 'head' ? headGear : outfitGroup
   const attachedParts: THREE.Object3D[] = []
   const clothParts: THREE.Mesh[] = []
   const clearAttached = () => {
@@ -379,42 +378,71 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   let mouthMesh: THREE.Mesh | null = null
   let smile = 0
 
-  const buildFace = () => {
+  const buildFace = (faceSpec: AvatarModelSpec['face'] | undefined) => {
     disposeContents(faceGroup)
     eyeMeshes = []
     mouthMesh = null
+    const brow = faceSpec?.brow ?? 'soft'
+    const noseScale = Number.isFinite(faceSpec?.nose_scale) ? Math.max(0.8, Math.min(1.3, faceSpec!.nose_scale)) : 1
+    const mouthStyle = faceSpec?.mouth ?? 'soft'
+    const eyeHex = faceSpec?.eye_color ? hexToNumber(faceSpec.eye_color, 0x2b2119) : 0x2b2119
+    // Pivot-relative Y (head centre at pivot origin): eyes +0.025, nose -0.012, mouth -0.06.
     const eyeGeometry = new THREE.SphereGeometry(0.024, 8, 8)
     for (const side of [-1, 1]) {
-      const eye = mesh(eyeGeometry.clone(), eyeMat.clone(), side * 0.058, 1.505, 0.148)
+      const material = eyeMat.clone()
+      material.color.setHex(eyeHex)
+      const eye = mesh(eyeGeometry.clone(), material, side * 0.058, 0.025, 0.148)
       eye.name = side < 0 ? 'avatar-eye-left' : 'avatar-eye-right'
       faceGroup.add(eye)
       eyeMeshes.push(eye)
+      // Brows: thin boxes whose weight/angle follow the saved brow style.
+      const browGeometry = new THREE.BoxGeometry(brow === 'strong' ? 0.068 : 0.056, brow === 'strong' ? 0.02 : 0.012, 0.012)
+      const browMesh = mesh(browGeometry, material.clone(), side * 0.058, 0.062, 0.15)
+      browMesh.name = side < 0 ? 'avatar-brow-left' : 'avatar-brow-right'
+      browMesh.rotation.z = side * (brow === 'arched' ? -0.32 : brow === 'strong' ? 0.14 : 0.05)
+      faceGroup.add(browMesh)
     }
-    const nose = mesh(new THREE.ConeGeometry(0.026, 0.06, 6), skin.clone(), 0, 1.468, 0.172)
+    const nose = mesh(new THREE.ConeGeometry(0.026 * noseScale, 0.06 * (0.75 + noseScale * 0.35), 6), skin.clone(), 0, -0.012, 0.172)
     nose.rotation.x = Math.PI / 2
+    nose.name = 'avatar-nose'
     faceGroup.add(nose)
-    const mouth = mesh(new THREE.BoxGeometry(0.05, 0.012, 0.012), eyeMat.clone(), 0, 1.42, 0.158)
+    const mouthWidth = mouthStyle === 'wide' ? 0.072 : mouthStyle === 'full' ? 0.056 : 0.05
+    const mouthHeight = mouthStyle === 'full' ? 0.02 : 0.012
+    const mouthMat = eyeMat.clone()
+    if (mouthStyle === 'full') mouthMat.color.setHex(0xa8525a)
+    else mouthMat.color.setHex(eyeHex)
+    const mouth = mesh(new THREE.BoxGeometry(mouthWidth, mouthHeight, 0.012), mouthMat, 0, -0.06, 0.158)
     mouth.name = 'avatar-mouth'
     faceGroup.add(mouth)
     mouthMesh = mouth
+    if (faceSpec?.blush) {
+      const blushMat = new THREE.MeshStandardMaterial({ color: 0xe08a8a, roughness: 0.9, transparent: true, opacity: 0.5 })
+      for (const side of [-1, 1]) {
+        const blush = mesh(new THREE.SphereGeometry(0.032, 10, 8), blushMat.clone(), side * 0.098, -0.038, 0.122)
+        blush.scale.set(1, 0.7, 0.35)
+        blush.name = side < 0 ? 'avatar-blush-left' : 'avatar-blush-right'
+        faceGroup.add(blush)
+      }
+      blushMat.dispose()
+    }
   }
 
-  const buildHair = () => {
+  const buildHair = (hairSpec: AvatarModelSpec['hair'] | undefined) => {
     disposeContents(hairGroup)
-    const style = spec?.hair.style ?? 'short'
+    const style = hairSpec?.style ?? 'short'
     const capGeometry = new THREE.SphereGeometry(0.181, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62)
-    const cap = mesh(capGeometry, hairMat.clone(), 0, 1.492, -0.006)
+    const cap = mesh(capGeometry, hairMat.clone(), 0, 0.012, -0.006)
     cap.name = 'avatar-hair'
     hairGroup.add(cap)
     if (style === 'medium' || style === 'long') {
       for (const side of [-1, 1]) {
         const length = style === 'long' ? 0.42 : 0.24
-        const panel = mesh(new THREE.CapsuleGeometry(0.055, length, 4, 8), hairMat.clone(), side * 0.155, 1.33 - length / 2, -0.04)
+        const panel = mesh(new THREE.CapsuleGeometry(0.055, length, 4, 8), hairMat.clone(), side * 0.155, -0.15 - length / 2, -0.04)
         hairGroup.add(panel)
       }
     }
     if (style === 'long') {
-      const back = mesh(new THREE.CapsuleGeometry(0.11, 0.45, 4, 10), hairMat.clone(), 0, 1.24, -0.12)
+      const back = mesh(new THREE.CapsuleGeometry(0.11, 0.45, 4, 10), hairMat.clone(), 0, -0.24, -0.12)
       hairGroup.add(back)
     }
   }
@@ -437,6 +465,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const legScale = nextSpec ? nextSpec.body.leg_length : 1
     body.scale.set(shoulder, height, build)
     head.scale.setScalar(headScale)
+    // Face/hair/head-gear scale WITH the head sphere (pivot-relative children).
+    faceGroup.scale.setScalar(headScale)
+    hairGroup.scale.setScalar(headScale)
+    headGear.scale.setScalar(headScale)
     for (const [index, arm] of arms.entries()) {
       arm.position.x = (index === 0 ? -1 : 1) * 0.27 * shoulder
     }
@@ -450,14 +482,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const accessoryMaterial = new THREE.MeshStandardMaterial({ color: props.secondary, roughness: 0.65 })
     if (props.type === 'elf') {
       for (const side of [-1, 1]) {
-        const ear = mesh(new THREE.ConeGeometry(0.055, 0.19, 6), accessoryMaterial.clone(), side * 0.17, 1.55, 0)
+        const ear = mesh(new THREE.ConeGeometry(0.055, 0.19, 6), accessoryMaterial.clone(), side * 0.17, 0.07, 0)
         ear.rotation.z = -side * 0.55
         headGear.add(ear)
       }
     }
     if (props.type === 'cat' || props.type === 'dog') {
       for (const side of [-1, 1]) {
-        headGear.add(mesh(new THREE.ConeGeometry(0.06, 0.16, 5), accessoryMaterial.clone(), side * 0.11, 1.67, 0))
+        headGear.add(mesh(new THREE.ConeGeometry(0.06, 0.16, 5), accessoryMaterial.clone(), side * 0.11, 0.19, 0))
       }
       const tail = mesh(new THREE.CapsuleGeometry(0.035, 0.32, 4, 8), accessoryMaterial.clone(), 0, 0.9, -0.25)
       tail.rotation.x = 0.9
@@ -465,8 +497,8 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     }
     accessoryMaterial.dispose()
 
-    buildFace()
-    buildHair()
+    buildFace(nextSpec?.face)
+    buildHair(nextSpec?.hair)
 
     syncGlb(nextSpec)
     clearAttached()

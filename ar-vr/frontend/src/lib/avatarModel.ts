@@ -37,7 +37,8 @@ export interface AvatarModelSpec {
   }
   palette: { skin: string; hair: string; top: string; bottom: string; accent: string }
   hair: { style: 'short' | 'medium' | 'long'; color: string }
-  face: AvatarFaceSpec
+  /** Optional on legacy specs; normalizeAvatarModel always fills defaults. */
+  face?: AvatarFaceSpec
   outfit: { top: string; bottom: string }
   source?: { width?: number; height?: number; subject_box?: number[]; aspect?: number }
   limitations: string[]

@@ -125,6 +125,7 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 }
 .ory-title-copy { max-width: 520px; color: var(--ory-muted); line-height: 1.7; font-size: var(--ory-text-md); }
 .ory-title-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 38px; }
+.ory-title-resume { margin-top: 14px; color: var(--ory-gold); font-size: var(--ory-text-sm); letter-spacing: 0.04em; }
 .ory-title-foot { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 56px; color: var(--ory-dim); font-size: var(--ory-text-xs); letter-spacing: 0.12em; text-transform: uppercase; }
 
 /* ---------- Avatar creation ---------- */

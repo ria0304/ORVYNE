@@ -180,6 +180,8 @@ export function WardrobePanel({
     name: item.name || SLOT_LABEL[slot],
     color,
     fabric: item.fabric || undefined,
+    image_url: item.image_url ?? undefined,
+    asset_url: item.asset_url ?? item.representation?.model_url ?? undefined,
     source: item.metal || item.gemstone || item.slot ? 'velaris' : 'wya',
     metadata: {
       ...(item.mall_product_id ? { mall_product_id: item.mall_product_id } : {}),
@@ -523,6 +525,7 @@ export function TryOnPanel({
       item_id: product.id,
       name: product.name,
       color,
+      image_url: product.image || undefined,
       source: product.destination === 'velaris' ? 'velaris' : 'tryon',
       metadata: product.destination === 'velaris' ? { mall_product_id: product.id } : undefined,
     })

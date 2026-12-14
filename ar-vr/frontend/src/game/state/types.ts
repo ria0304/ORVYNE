@@ -96,6 +96,9 @@ export interface LookItem {
   fabric?: string
   size?: string
   ease?: number
+  /** Priority 2: garment photo texture + optional 3D asset, drawn on the avatar. */
+  image_url?: string
+  asset_url?: string
   /** Provenance for the shared-avatar outfit record (wya | tryon | velaris | crafted | custom). */
   source?: 'wya' | 'tryon' | 'velaris' | 'crafted' | 'custom'
   metadata?: Record<string, unknown>

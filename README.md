@@ -407,7 +407,7 @@ Latest verified local run (2026-12-13):
 | Check | Result |
 |---|---|
 | Gateway pytest | **651 passed, 9 skipped** |
-| Frontend Vitest | **827 passed in 111 files** |
+| Frontend Vitest | **844 passed in 114 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |

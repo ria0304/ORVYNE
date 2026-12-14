@@ -191,6 +191,8 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
     name: item.name,
     fabric: item.fabric,
     easeMetres: item.ease,
+    image_url: item.image_url,
+    asset_url: item.asset_url,
   }))
 }
 

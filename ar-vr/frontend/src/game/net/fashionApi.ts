@@ -9,6 +9,9 @@ export interface WardrobeItem {
   fabric?: string
   brand?: string
   image_url?: string | null
+  /** Priority 2: optional 3D garment asset, fitted onto the avatar. */
+  asset_url?: string | null
+  representation?: { model_url?: string | null; fidelity?: string | null }
   source?: string
   price?: number
   description?: string

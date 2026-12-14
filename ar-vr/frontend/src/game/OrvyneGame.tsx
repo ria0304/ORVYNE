@@ -28,6 +28,7 @@ import type { HomeBuildStateData } from './state/types'
 import {
   acceptMission, loadAvatar, loadGameState, loadOutfit, profileToAvatar, saveAvatar,
 } from './net/gameApi'
+import { saveAvatarModel, type AvatarModelSpec } from '../lib/avatarModel'
 import { activeMissionFor, locationForMission, locationIdNear, objectiveFor, metersBetween, outfitToLook, STARTER_LOOKS } from './state/mission'
 import type { DrawerId, GameState, Look, RewardResult, Screen, StyleTab } from './state/types'
 import {
@@ -531,14 +532,31 @@ function GameShell() {
     setLuna('Welcome to ORVYNE Lane. Start at the mirror, then head down the street to Studio 12.')
   }
 
-  const onSaveAvatar = async (input: { name: string; type: AvatarProps['type']; primary: string; secondary: string }) => {
+  const onSaveAvatar = async (input: {
+    name: string; type: AvatarProps['type']; primary: string; secondary: string
+    spec: AvatarModelSpec; photoDataUrl?: string | null
+  }) => {
     const profile = await saveAvatar({
       display_name: input.name,
       avatar_type: input.type,
       primary_color: input.primary,
       secondary_color: input.secondary,
+      full_body_image: input.photoDataUrl ?? undefined,
     })
-    setAvatar(profileToAvatar({ ...profile, saved: true }))
+    // The saved body spec is the identity every surface draws: persist the
+    // creator's skin/hair/body/face edits server-side (canonicalised there),
+    // then draw exactly what the server stored. A spec failure keeps the
+    // basic identity saved above and says so instead of failing the save.
+    let canonicalSpec = input.spec
+    try {
+      canonicalSpec = (await saveAvatarModel(input.spec)) ?? input.spec
+    } catch {
+      setLuna('Your name and colours saved, but the body details could not — check settings later.')
+    }
+    // Spec now carries height/build, so the legacy device-local preview
+    // scale must not double-apply on this device.
+    choosePreviewScale(1, 1)
+    setAvatar(profileToAvatar({ ...profile, model_spec: canonicalSpec, saved: true }))
     setAvatarName(input.name)
     setSavedAvatar(true)
     setLuna(`Welcome home, ${input.name}. The mirror is on your left; Luna has a first mission for you.`)
@@ -663,8 +681,10 @@ function GameShell() {
     secondary: avatar.secondary,
     modelSpec: avatar.modelSpec,
     fullBodyImage: avatar.fullBodyImage,
-    heightScale: previewScale.height,
-    buildScale: previewScale.build,
+    // Priority 2: a saved spec carries height/build; the device-local preview
+    // scale only applies to legacy spec-less bodies (never double-applied).
+    heightScale: avatar.modelSpec ? 1 : previewScale.height,
+    buildScale: avatar.modelSpec ? 1 : previewScale.build,
   }), [avatar, previewScale])
 
   // Priority 4: live presence — `city` scope on the Lane, `home:<host>`
@@ -682,6 +702,8 @@ function GameShell() {
         slot: item.slot,
         color: item.color,
         name: item.name,
+        image_url: item.image_url,
+        asset_url: item.asset_url,
       })),
     },
     positionRef: playerPosRef,
@@ -854,6 +876,7 @@ function GameShell() {
           initialSecondary={hex(avatar.secondary)}
           initialHeight={previewScale.height}
           initialBuild={previewScale.build}
+          initialSpec={avatar.modelSpec ?? null}
           onScaleChange={choosePreviewScale}
           onPreviewLook={setStarterPreview}
           onPreviewAvatar={patch => setAvatar(prev => ({ ...prev, ...patch }))}

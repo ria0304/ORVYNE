@@ -8,6 +8,10 @@ import { sanitiseAudioSettings, type AudioSettings } from '../../lib/audioEngine
 import { sanitiseGameSettings, type GameSettings } from '../settings'
 import { STARTER_LOOKS } from '../state/mission'
 import type { Look, Mission } from '../state/types'
+import {
+  DEFAULT_AVATAR_FACE, generateAvatar, withManualAvatarSpec,
+  type AvatarModelSpec, type ManualAvatarPatch,
+} from '../../lib/avatarModel'
 
 export function TitleScreen({
   savedName, onNew, onContinue, onSettings, resumeHint,
@@ -51,53 +55,113 @@ const TYPES: { id: AvatarType; label: string; icon: string }[] = [
 
 const SKINS = ['#F0C9A8', '#D9A57E', '#A9714B', '#6E432C', '#3D261B', '#C8B8D9']
 const ACCENTS = ['#6C5CE7', '#D8B98A', '#7FBFA8', '#E08AA8', '#B49AE0', '#E0A86A']
+const HAIR_COLORS = ['#2F2620', '#6B4A2F', '#A9714B', '#C9A24A', '#8A8F98', '#6E2B35']
+const EYE_COLORS = ['#33241A', '#12151D', '#3F5A4A', '#2E4A6B', '#6B6F76']
 
 const hex = (value: string) => Number.parseInt(value.replace('#', ''), 16) || 0
 
+export interface AvatarSaveInput {
+  name: string
+  type: AvatarType
+  primary: string
+  secondary: string
+  spec: AvatarModelSpec
+  photoDataUrl?: string | null
+}
+
 export function AvatarScreen({
   initialName, initialType, initialPrimary, initialSecondary, onSave, onBack,
-  initialHeight = 1, initialBuild = 1, onScaleChange, onPreviewLook, onPreviewAvatar,
+  initialHeight = 1, initialBuild = 1, initialSpec = null, onScaleChange, onPreviewLook, onPreviewAvatar,
 }: {
   initialName: string
   initialType: AvatarType
   initialPrimary: string
   initialSecondary: string
-  onSave: (input: { name: string; type: AvatarType; primary: string; secondary: string }) => Promise<void>
+  onSave: (input: AvatarSaveInput) => Promise<void>
   onBack: () => void
   initialHeight?: number
   initialBuild?: number
+  /** Saved body spec (Priority 2): every control below edits this one body. */
+  initialSpec?: AvatarModelSpec | null
   onScaleChange?: (height: number, build: number) => void
   onPreviewLook?: (look: Look | null) => void
-  onPreviewAvatar?: (patch: { type: AvatarType; primary: number; secondary: number }) => void
+  onPreviewAvatar?: (patch: { type: AvatarType; primary: number; secondary: number; modelSpec?: AvatarModelSpec | null }) => void
 }) {
   const [name, setName] = useState(initialName || 'Mira')
   const [type, setType] = useState<AvatarType>(initialType)
-  const [primary, setPrimary] = useState(initialPrimary)
-  const [secondary, setSecondary] = useState(initialSecondary)
+  // The one saved body. Legacy device-local height/build folds into the spec
+  // on first save (initialHeight/initialBuild only seed a spec-less start).
+  const [spec, setSpec] = useState<AvatarModelSpec>(() => withManualAvatarSpec(
+    initialSpec,
+    initialSpec ? {} : { height_m: 1.72 * initialHeight, build: initialBuild },
+  ))
+  const [primary, setPrimary] = useState(() => spec.palette.top)
+  const [secondary, setSecondary] = useState(() => spec.palette.accent)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const [heightScale, setHeightScale] = useState(initialHeight)
-  const [buildScale, setBuildScale] = useState(initialBuild)
   const [starterId, setStarterId] = useState<string | null>(null)
-  // Live 3D preview: every picker change also updates the world avatar.
-  const preview = (patch: { type: AvatarType; primary: number; secondary: number }) =>
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const face = spec.face ?? DEFAULT_AVATAR_FACE
+  // Live 3D preview: every edit also updates the world avatar turntable.
+  const preview = (patch: { type: AvatarType; primary: number; secondary: number; modelSpec?: AvatarModelSpec | null }) =>
     onPreviewAvatar?.(patch)
-  const pickType = (next: AvatarType) => { setType(next); preview({ type: next, primary: hex(primary), secondary: hex(secondary) }) }
-  const pickPrimary = (next: string) => { setPrimary(next); preview({ type, primary: hex(next), secondary: hex(secondary) }) }
-  const pickSecondary = (next: string) => { setSecondary(next); preview({ type, primary: hex(primary), secondary: hex(next) }) }
+  const applySpec = (next: AvatarModelSpec) => {
+    setSpec(next)
+    setPrimary(next.palette.top)
+    setSecondary(next.palette.accent)
+    preview({ type, primary: hex(next.palette.top), secondary: hex(next.palette.accent), modelSpec: next })
+  }
+  const patchSpec = (patch: ManualAvatarPatch) => applySpec(withManualAvatarSpec(spec, patch))
+  const pickType = (next: AvatarType) => {
+    setType(next)
+    preview({ type: next, primary: hex(primary), secondary: hex(secondary), modelSpec: spec })
+  }
+  const pickSkin = (next: string) => patchSpec({ skin: next })
+  const pickPrimary = (next: string) => { setPrimary(next); patchSpec({ top: next }) }
+  const pickSecondary = (next: string) => { setSecondary(next); patchSpec({ accent: next }) }
+
+  const onPhoto = (file: File | undefined) => {
+    if (!file) return
+    setPhotoBusy(true)
+    setError('')
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = String(reader.result ?? '')
+      setPhotoDataUrl(dataUrl)
+      generateAvatar(dataUrl)
+        .then(result => {
+          if (result.model_spec) applySpec(result.model_spec)
+          else setError('ORVYNE could not read that photo — your current body is unchanged.')
+        })
+        .catch(() => setError('Photo analysis is unavailable right now — your current body is unchanged.'))
+        .finally(() => setPhotoBusy(false))
+    }
+    reader.onerror = () => { setPhotoBusy(false); setError('That photo could not be read.') }
+    reader.readAsDataURL(file)
+  }
 
   const submit = async () => {
     if (!name.trim()) return setError('Give your avatar a name.')
     setSaving(true)
     setError('')
     try {
-      await onSave({ name: name.trim(), type, primary, secondary })
+      await onSave({ name: name.trim(), type, primary, secondary, spec, photoDataUrl })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the avatar.')
     } finally {
       setSaving(false)
     }
   }
+
+  const slider = (label: string, value: number, min: number, max: number, step: number, apply: (v: number) => void) => (
+    <fieldset>
+      <legend>{label} · {value.toFixed(2)}</legend>
+      <input type="range" min={min} max={max} step={step} value={value}
+        aria-label={label}
+        onChange={event => apply(Number(event.target.value))} />
+    </fieldset>
+  )
 
   return (
     <section className="ory-avatar-create">
@@ -122,33 +186,70 @@ export function AvatarScreen({
           </div>
         </fieldset>
         <fieldset>
-          <legend>Skin</legend>
-          <div className="ory-swatch-row">
+          <legend>Skin · Top · Accent</legend>
+          <div className="ory-swatch-row" role="group" aria-label="Skin">
             {SKINS.map(color => (
-              <button key={color} type="button" style={{ background: color }} className={primary === color ? 'active' : ''} onClick={() => pickPrimary(color)} aria-label={`Skin ${color}`} />
+              <button key={color} type="button" style={{ background: color }} className={spec.palette.skin.toLowerCase() === color.toLowerCase() ? 'active' : ''} onClick={() => pickSkin(color)} aria-label={`Skin ${color}`} />
             ))}
           </div>
-        </fieldset>
-        <fieldset>
-          <legend>Accent</legend>
-          <div className="ory-swatch-row">
+          <div className="ory-swatch-row" role="group" aria-label="Top colour">
             {ACCENTS.map(color => (
-              <button key={color} type="button" style={{ background: color }} className={secondary === color ? 'active' : ''} onClick={() => pickSecondary(color)} aria-label={`Accent ${color}`} />
+              <button key={color} type="button" style={{ background: color }} className={primary.toLowerCase() === color.toLowerCase() ? 'active' : ''} onClick={() => pickPrimary(color)} aria-label={`Top ${color}`} />
+            ))}
+          </div>
+          <div className="ory-swatch-row" role="group" aria-label="Accent">
+            {ACCENTS.map(color => (
+              <button key={color} type="button" style={{ background: color }} className={secondary.toLowerCase() === color.toLowerCase() ? 'active' : ''} onClick={() => pickSecondary(color)} aria-label={`Accent ${color}`} />
             ))}
           </div>
         </fieldset>
         <fieldset>
-          <legend>Height · {heightScale.toFixed(2)}</legend>
-          <input type="range" min={0.9} max={1.1} step={0.01} value={heightScale}
-            aria-label="Height preview"
-            onChange={event => { const v = Number(event.target.value); setHeightScale(v); onScaleChange?.(v, buildScale) }} />
+          <legend>Hair</legend>
+          <div className="ory-chip-row">
+            {(['short', 'medium', 'long'] as const).map(style => (
+              <button key={style} type="button" className={spec.hair.style === style ? 'active' : ''} onClick={() => patchSpec({ hairStyle: style })}>{style}</button>
+            ))}
+          </div>
+          <div className="ory-swatch-row" role="group" aria-label="Hair colour">
+            {HAIR_COLORS.map(color => (
+              <button key={color} type="button" style={{ background: color }} className={spec.hair.color.toLowerCase() === color.toLowerCase() ? 'active' : ''} onClick={() => patchSpec({ hairColor: color })} aria-label={`Hair ${color}`} />
+            ))}
+          </div>
         </fieldset>
         <fieldset>
-          <legend>Build · {buildScale.toFixed(2)}</legend>
-          <input type="range" min={0.85} max={1.25} step={0.01} value={buildScale}
-            aria-label="Build preview"
-            onChange={event => { const v = Number(event.target.value); setBuildScale(v); onScaleChange?.(heightScale, v) }} />
-          <p className="ory-note">Height/build preview is kept on this device with your saved look.</p>
+          <legend>Face</legend>
+          <div className="ory-chip-row" role="group" aria-label="Brows">
+            {(['soft', 'strong', 'arched'] as const).map(brow => (
+              <button key={brow} type="button" className={face.brow === brow ? 'active' : ''} onClick={() => patchSpec({ face: { brow } })}>{brow} brows</button>
+            ))}
+          </div>
+          <div className="ory-chip-row" role="group" aria-label="Mouth">
+            {(['soft', 'full', 'wide'] as const).map(mouth => (
+              <button key={mouth} type="button" className={face.mouth === mouth ? 'active' : ''} onClick={() => patchSpec({ face: { mouth } })}>{mouth} mouth</button>
+            ))}
+          </div>
+          <div className="ory-swatch-row" role="group" aria-label="Eye colour">
+            {EYE_COLORS.map(color => (
+              <button key={color} type="button" style={{ background: color }} className={face.eye_color.toLowerCase() === color.toLowerCase() ? 'active' : ''} onClick={() => patchSpec({ face: { eye_color: color } })} aria-label={`Eyes ${color}`} />
+            ))}
+          </div>
+          <label className="ory-settings-row">
+            <span>Blush</span>
+            <input type="checkbox" checked={face.blush} onChange={event => patchSpec({ face: { blush: event.target.checked } })} />
+          </label>
+        </fieldset>
+        {slider('Nose', face.nose_scale, 0.8, 1.3, 0.05, v => patchSpec({ face: { nose_scale: v } }))}
+        {slider('Height (m)', spec.body.height_m, 1.4, 2.1, 0.01, v => patchSpec({ height_m: v }))}
+        {slider('Build', spec.body.build, 0.8, 1.25, 0.01, v => patchSpec({ build: v }))}
+        {slider('Shoulders', spec.body.shoulder_width, 0.8, 1.25, 0.01, v => patchSpec({ shoulderWidth: v }))}
+        {slider('Head', spec.body.head_scale, 0.85, 1.2, 0.01, v => patchSpec({ headScale: v }))}
+        {slider('Legs', spec.body.leg_length, 0.85, 1.2, 0.01, v => patchSpec({ legLength: v }))}
+        <p className="ory-note">Body, skin, hair and face save to your ORVYNE identity — the same body in the Lane, wardrobe, fitting room, jewellery and visits.</p>
+        <fieldset>
+          <legend>From a photo (optional)</legend>
+          <input type="file" accept="image/*" aria-label="Full-body photo"
+            onChange={event => onPhoto(event.target.files?.[0])} />
+          <p className="ory-note">{photoBusy ? 'Reading your photo…' : photoDataUrl ? 'Photo body loaded — fine-tune above, then save.' : 'A full-body photo derives skin, hair and proportions; unseen sides stay a plausible parametric body.'}</p>
         </fieldset>
         <fieldset>
           <legend>Starter look</legend>

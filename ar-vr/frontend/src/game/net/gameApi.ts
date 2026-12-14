@@ -21,6 +21,7 @@ export async function saveAvatar(input: {
   avatar_type: string
   primary_color: string
   secondary_color: string
+  full_body_image?: string | null
 }): Promise<AvatarIdentityProfile> {
   return api<AvatarIdentityProfile>('/api/identity/avatar', {
     method: 'PUT',
@@ -90,10 +91,19 @@ export async function submitLook(id: string, look: Look, context?: SubmitContext
       ng_plus: context?.ngPlus ?? false,
       items: look.items.map(item => ({
         slot: item.slot,
-        category: item.category,
+        source: item.source ?? 'custom',
         item_id: item.item_id,
         name: item.name,
+        category: item.category,
         color: item.color,
+        preview_url: item.image_url ?? null,
+        asset_url: item.asset_url ?? null,
+        metadata: {
+          ...(item.metadata ?? {}),
+          starter_look: look.id,
+          ...(item.fabric ? { fabric: item.fabric } : {}),
+          ...(typeof item.ease === 'number' ? { ease_metres: item.ease } : {}),
+        },
       })),
     }),
   })

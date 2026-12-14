@@ -108,6 +108,7 @@ function cataloguePieceToLookItem(piece: VelarisPiece): LookItem {
     item_id: piece.id,
     name: piece.name,
     color: GEMS[piece.gemstone ?? ''] ?? piece.colors?.[0] ?? '#C9A24A',
+    image_url: piece.image || undefined,
     source: 'velaris',
     metadata: {
       mall_product_id: piece.id,
@@ -285,6 +286,10 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
     item_id: `velaris:${jewelryType}:${metal}:${gemstone}:${shape}`,
     name: `${gemstone} ${jewelryType}`,
     color: GEMS[gemstone] ?? '#e8eef2',
+    // The generated VELARIS mesh itself goes on the avatar (fitted by slot).
+    asset_url: meshUrl || undefined,
+    source: 'velaris',
+    metadata: { metal, gemstone, shape, carat },
   })
 
   return (

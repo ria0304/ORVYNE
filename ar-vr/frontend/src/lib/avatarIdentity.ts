@@ -32,6 +32,12 @@ export function avatarBodyKey(props: Pick<AvatarProps, 'type' | 'primary' | 'sec
     fixed(body?.shoulder_width, 1),
     fixed(body?.head_scale, 1),
     fixed(body?.leg_length, 1),
+    // Priority 2 face: same saved face everywhere, or the bodies differ.
+    spec?.face?.brow ?? 'soft',
+    fixed(spec?.face?.nose_scale, 1),
+    spec?.face?.mouth ?? 'soft',
+    spec?.face?.eye_color ?? '-',
+    spec?.face?.blush ? 'blush' : '-',
   ]
   return parts.join('|')
 }

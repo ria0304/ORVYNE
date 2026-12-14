@@ -38,8 +38,10 @@ gemstones. The standalone detector gained the same classical-CV as its
 third backend (yolo > owlvit > cv-color, with OWL-empty rescue).
 
 Similarity search: CLIP index built by `ml_training/build_similarity_index.py`
-when present; otherwise the gateway's labelled local fallback (own saved
-designs) applies.
+(1,086 embeddings over the training pool) and verified live — a synthetic
+ring drawing returns real ring matches at similarity ≈0.80 through the
+gateway. When the index is absent the gateway's labelled local fallback
+(own saved designs) applies instead.
 
 ## 2. TryOn / cloth — higher fidelity, still honest
 
@@ -75,7 +77,7 @@ designs) applies.
 | `POST /api/velaris/classify-type` | 200 CNN top-1 + local-CV attached (synthetic OOD drawing); verified on real test-split photos too |
 | `POST /api/velaris/classify-style` | 200 `source: velaris-cnn` |
 | `POST /api/velaris/detect-gemstones` | 200 Ruby box exact via CV rescue (OWL-ViT found none on the drawing) |
-| `POST /api/velaris/find-similar` | local fallback labelled (index absent at smoke time) |
+| `POST /api/velaris/find-similar` | 200 real CLIP matches (labelled local fallback when the index is absent) |
 | `POST /api/jewellery-advisor` | local fallback labelled (standalone advisor needs the same LLM key) |
 | BATISSE `/api/health` | ok, OCR unavailable (no tesseract) — geometry over OCR-less plans remains the known BATISSE limit |
 

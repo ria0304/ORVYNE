@@ -149,6 +149,15 @@ export function writeResumeSave(save: ResumeSaveInput): void {
   }
 }
 
+/** Forget the local resume point (sign-out, new game). */
+export function clearResumeSave(): void {
+  try {
+    globalThis.localStorage?.removeItem(SAVE_KEY)
+  } catch {
+    /* storage unavailable: nothing to clear */
+  }
+}
+
 export function readResumeSave(): ResumeSave | null {
   try {
     const raw = globalThis.localStorage?.getItem(SAVE_KEY)

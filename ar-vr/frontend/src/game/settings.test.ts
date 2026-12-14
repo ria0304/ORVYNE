@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_GAME_SETTINGS, loadGameSettings, readResumeSave, sanitiseGameSettings,
+  clearResumeSave, DEFAULT_GAME_SETTINGS, loadGameSettings, readResumeSave, sanitiseGameSettings,
   saveGameSettings, writeResumeSave,
 } from './settings'
 
@@ -64,6 +64,10 @@ describe('game settings (F11.2)', () => {
       // Malformed vehicle is dropped rather than trusted.
       store.set('ory-save-v1', JSON.stringify({ version: 2, x: 1, z: 9, yaw: 0, vehicle: { x: 'nope' } }))
       expect(readResumeSave()?.vehicle).toBeNull()
+
+      // Signing out forgets the resume point entirely.
+      clearResumeSave()
+      expect(readResumeSave()).toBeNull()
     } finally {
       Object.defineProperty(globalThis, 'localStorage', { value: original, configurable: true })
     }

@@ -13,7 +13,7 @@ import { useLookFlow } from './state/useLookFlow'
 import { Gate, LoadingPanel } from './screens/AuthScreens'
 import { clampPreviewScale } from './world/characterLife'
 import { loadHomeBuild } from './net/homeApi'
-import { loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings } from './settings'
+import { clearResumeSave, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
 import { getForecast } from './net/styleApi'
@@ -243,27 +243,36 @@ function GameShell() {
     return () => { document.documentElement.style.fontSize = '' }
   }, [gameSettings.textScale])
 
-  // Resume save: position, mission and vehicle, refreshed while playing and
-  // written immediately when the car state changes (parked / driving).
-  const saveResume = useCallback(() => {
-    writeResumeSave({
-      x: player.x, z: player.z, yaw: player.yaw,
-      missionId: state?.active_mission?.id ?? null,
-      vehicle,
-    })
-  }, [player.x, player.z, player.yaw, state?.active_mission?.id, vehicle])
+  // Resume save: position, mission and vehicle. The snapshot lives in a ref
+  // so the 8 s interval is not torn down on every step (which used to reset
+  // the timer forever while walking) and so page-hide can flush the exact
+  // last position. The car change also writes immediately.
+  const resumeSnapshotRef = useRef<ResumeSaveInput>({
+    x: player.x, z: player.z, yaw: player.yaw,
+    missionId: state?.active_mission?.id ?? null,
+    vehicle,
+  })
+  resumeSnapshotRef.current = {
+    x: player.x, z: player.z, yaw: player.yaw,
+    missionId: state?.active_mission?.id ?? null,
+    vehicle,
+  }
   useEffect(() => {
     if (screen !== 'play') return
-    const id = globalThis.setInterval(saveResume, 8000)
-    return () => globalThis.clearInterval(id)
-  }, [screen, saveResume])
+    const flush = () => writeResumeSave(resumeSnapshotRef.current)
+    const id = globalThis.setInterval(flush, 8000)
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
+    globalThis.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      globalThis.clearInterval(id)
+      globalThis.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [screen])
   useEffect(() => {
     if (screen !== 'play' || !vehicle) return
-    writeResumeSave({
-      x: player.x, z: player.z, yaw: player.yaw,
-      missionId: state?.active_mission?.id ?? null,
-      vehicle,
-    })
+    writeResumeSave(resumeSnapshotRef.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vehicle])
 
@@ -704,7 +713,7 @@ function GameShell() {
           <EdgeGlow glowKey={edgeGlowKey} />
           <div className="ory-game-top">
             <span className="ory-brand">ORVYNE</span>
-            <button type="button" className="ory-signout-mini" onClick={() => void logout()}>Sign out</button>
+            <button type="button" className="ory-signout-mini" onClick={() => { clearResumeSave(); void logout() }}>Sign out</button>
           </div>
         </>
       )}

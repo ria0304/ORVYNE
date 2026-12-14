@@ -134,3 +134,26 @@ def test_briefing_tool_is_scoped_to_the_owner(isolated_client):
 
     other = isolated_client.post("/api/luna/tools/get_daily_briefing/execute", headers=headers("briefing-other"), json={"args": {}})
     assert other.json()["data"]["headline"] == "Everything is quiet."
+
+
+def test_briefing_includes_style_daybook_snapshot(isolated_client):
+    user = "briefing-style"
+    h = headers(user)
+    empty = briefing(isolated_client, h)
+    assert "Colour Season Quiz" in section(empty, "style")["lines"][0]
+
+    db = database.get_db_session()
+    try:
+        db.add(database.StyleProfiles(
+            user_id=user, colour_season="autumn", green_score=42, thrift_buys=3,
+            upcycled=["thrift-w0-camel-coat"],
+        ))
+        db.commit()
+    finally:
+        db.close()
+
+    data = briefing(isolated_client, h)
+    lines = section(data, "style")["lines"]
+    assert any("Autumn palette" in line for line in lines)
+    assert any("Green Score 42" in line and "3 thrifted" in line for line in lines)
+    assert any("1 piece(s) upcycled" in line for line in lines)

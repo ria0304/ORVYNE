@@ -390,3 +390,57 @@ def test_photo_match_fallback_pool_and_validation(client):
     assert client.post(
         "/api/style/photo-match", headers=headers(user), json={}
     ).status_code == 422
+
+
+# ------------------------------------------------- style achievements
+
+def test_style_activity_unlocks_codex_achievements(client):
+    user = "style-codex-user"
+    market_day = 5  # day 6 of the Lane week — Thrift Market open
+
+    quiz = client.post("/api/style/colour-season/quiz", headers=headers(user), json={"answers": SPRING_ANSWERS})
+    assert quiz.status_code == 200
+
+    market = client.get(f"/api/style/thrift/market?day_index={market_day}", headers=headers(user)).json()
+    assert market["is_open"] is True
+    listings = [item for stall in market["stalls"] for item in stall["items"]]
+    assert len(listings) >= 5
+    for item in listings:
+        bought = client.post(
+            "/api/style/thrift/market/buy", headers=headers(user),
+            json={"listing_id": item["listing_id"], "day_index": market_day},
+        )
+        assert bought.status_code == 200
+    up = client.post("/api/style/thrift/upcycle", headers=headers(user), json={"listing_id": listings[0]["listing_id"]})
+    assert up.status_code == 200
+
+    cover = client.post("/api/style/magazine/generate", headers=headers(user), json={"force": False})
+    assert cover.status_code == 200
+
+    costume = client.post(
+        "/api/style/costume/briefs/ghost-story/submit", headers=headers(user),
+        json={"items": [
+            {"slot": "top", "category": "top", "name": "Ink lace top", "color": "#1C1B22"},
+            {"slot": "bottom", "category": "bottom", "name": "Velvet trousers", "color": "#2A2433"},
+            {"slot": "shoes", "category": "shoes", "name": "Black boots", "color": "#151419"},
+        ]},
+    )
+    assert costume.status_code == 200
+
+    session = client.post("/api/style/dance/session", headers=headers(user), json={"day_index": market_day, "hour": 22})
+    assert session.status_code == 200
+    session_id = session.json()["session_id"]
+    scored = client.post(
+        f"/api/style/dance/session/{session_id}/score", headers=headers(user),
+        json={"hits": []},
+    )
+    assert scored.status_code == 200
+
+    state = client.get("/api/game/state", headers=headers(user)).json()
+    unlocked = {a["id"] for a in state["achievements"] if a["unlocked"]}
+    for ach in (
+        "colour-seasoned", "thrift-debut", "thrift-five", "upcycler",
+        "dance-debut", "cover-star", "costume-debut",
+    ):
+        assert ach in unlocked, f"{ach} should unlock after style activity"
+    assert "green-heart" in unlocked, "buying out the stall + upcycling clears 50 Green Score"

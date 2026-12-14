@@ -84,6 +84,7 @@ export function WardrobePanel({
   const [paletteTags, setPaletteTags] = useState<string[]>([])
   const [paletteLabel, setPaletteLabel] = useState<string | null>(null)
   const [paletteSwatches, setPaletteSwatches] = useState<string[]>([])
+  const [paletteOnly, setPaletteOnly] = useState(false)
 
   // Colour Season tint: Luna marks wardrobe pieces inside your palette.
   useEffect(() => {
@@ -115,6 +116,7 @@ export function WardrobePanel({
       .map((item, index) => ({ item, slot: slotFor(item.category), color: colorOf(item.color, index) }))
       .filter((row): row is { item: WardrobeItem; slot: Slot; color: string } => Boolean(row.slot))
       .filter(row => filter === 'all' || row.slot === filter)
+      .filter(row => !paletteOnly || isInPalette(row.color, paletteTags))
     if (sortMode === 'colour') {
       rows.sort((a, b) => hueOf(a.color) - hueOf(b.color) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
     } else if (sortMode === 'name') {
@@ -123,7 +125,7 @@ export function WardrobePanel({
       rows.sort((a, b) => CATEGORY_ORDER.indexOf(a.slot) - CATEGORY_ORDER.indexOf(b.slot) || (a.item.name ?? '').localeCompare(b.item.name ?? ''))
     }
     return rows
-  }, [items, filter, sortMode])
+  }, [items, filter, sortMode, paletteOnly, paletteTags])
 
   const groups = useMemo(() => {
     const map = new Map<Slot, typeof grouped>()
@@ -246,7 +248,21 @@ export function WardrobePanel({
         {availableSlots.map(slot => (
           <button key={slot} type="button" className={filter === slot ? 'active' : ''} onClick={() => setFilter(slot)}>{SLOT_LABEL[slot]}</button>
         ))}
+        {paletteTags.length > 0 && (
+          <button
+            type="button"
+            className={paletteOnly ? 'active' : ''}
+            onClick={() => setPaletteOnly(value => !value)}
+            aria-pressed={paletteOnly}
+            title={`Show only pieces in your ${paletteLabel ?? 'colour season'} palette`}
+          >
+            ◐ In my palette
+          </button>
+        )}
       </div>
+      {paletteOnly && grouped.length === 0 && (
+        <p className="ory-note" role="status">No pieces match your {paletteLabel ?? 'season'} palette yet — clear the filter to see everything.</p>
+      )}
 
       <div className="ory-row">
         <label className="ory-settings-row">

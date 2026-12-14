@@ -68,6 +68,17 @@ ACHIEVEMENTS: List[Dict[str, str]] = [
     {"id": "saver", "category": "Moments", "label": "Careful Saver", "description": "Hold 11,000 ORV in your wallet."},
     {"id": "first-purchase", "category": "Moments", "label": "First Boutique Bag", "description": "Buy your first piece at the Lane Boutique."},
     {"id": "collector", "category": "Moments", "label": "Collector", "description": "Own 5 boutique pieces."},
+    # Style Daybook (passport, colour season, thrift, dance, magazine, costume)
+    {"id": "colour-seasoned", "category": "Style", "label": "Colour Seasoned", "description": "Finish the Colour Season Quiz and save your palette."},
+    {"id": "thrift-debut", "category": "Style", "label": "Second-Life Shopper", "description": "Buy your first piece at the Thrift Market."},
+    {"id": "thrift-five", "category": "Style", "label": "Thrift Devotee", "description": "Buy 5 thrifted pieces."},
+    {"id": "upcycler", "category": "Style", "label": "Upcycler", "description": "Upcycle a thrifted piece for extra Green Score."},
+    {"id": "green-heart", "category": "Style", "label": "Green Heart", "description": "Reach a Green Score of 50."},
+    {"id": "dance-debut", "category": "Style", "label": "First Dance", "description": "Complete a set on the Dance Floor."},
+    {"id": "dance-star", "category": "Style", "label": "Floor Star", "description": "Score 90% or more on the Dance Floor."},
+    {"id": "cover-star", "category": "Style", "label": "Cover Star", "description": "Print your Fashion Magazine cover."},
+    {"id": "costume-debut", "category": "Style", "label": "Costume Designer", "description": "Present a design for an NPC costume brief."},
+    {"id": "costume-star", "category": "Style", "label": "Commissioned Eye", "description": "Score 90+ on an NPC costume brief."},
 ]
 
 
@@ -119,6 +130,17 @@ def _metrics(db: Any, user_id: str, wallet: Dict[str, Any], rank_index: int) -> 
     talks_by_npc = {row.npc_id: int(row.talks or 0) for row in friendships}
     levels = [level_for_points(int(row.points or 0)) for row in friendships]
 
+    style_profile = db.query(database.StyleProfiles).filter_by(user_id=user_id).first()
+    thrift_buys = db.query(database.ThriftPurchases).filter_by(user_id=user_id).count()
+    dance_rows = db.query(database.DanceSessions).filter_by(user_id=user_id).all()
+    dance_best = max(
+        (int((row.score or {}).get("percent") or 0) for row in dance_rows if row.score),
+        default=0,
+    )
+    costume_rows = db.query(database.CostumeChallengeProgress).filter_by(user_id=user_id).all()
+    costume_best = max((int(row.best_total or 0) for row in costume_rows), default=0)
+    magazine_covers = db.query(database.MagazineCovers).filter_by(user_id=user_id).count()
+
     def _hour(ctx: Dict[str, Any]):
         hour = ctx.get("hour")
         return float(hour) if isinstance(hour, (int, float)) else None
@@ -147,6 +169,15 @@ def _metrics(db: Any, user_id: str, wallet: Dict[str, Any], rank_index: int) -> 
         "rank_index": int(rank_index or 0),
         "credits": int(wallet.get("credits") or 0),
         "owned_count": sum(int(v) for v in (wallet.get("owned") or {}).values() if isinstance(v, int)),
+        "colour_season": bool(style_profile and style_profile.colour_season),
+        "green_score": int(style_profile.green_score or 0) if style_profile else 0,
+        "upcycled_count": len(style_profile.upcycled or []) if style_profile else 0,
+        "thrift_buys": thrift_buys,
+        "dance_sessions": sum(1 for row in dance_rows if row.score),
+        "dance_best": dance_best,
+        "magazine_covers": magazine_covers,
+        "costume_attempts": sum(int(row.attempts or 0) for row in costume_rows),
+        "costume_best": costume_best,
     }
 
 
@@ -197,6 +228,16 @@ def _rules(m: Dict[str, Any]) -> Dict[str, bool]:
         "saver": m["credits"] >= 11000,
         "first-purchase": m["owned_count"] >= 1,
         "collector": m["owned_count"] >= 5,
+        "colour-seasoned": m["colour_season"],
+        "thrift-debut": m["thrift_buys"] >= 1,
+        "thrift-five": m["thrift_buys"] >= 5,
+        "upcycler": m["upcycled_count"] >= 1,
+        "green-heart": m["green_score"] >= 50,
+        "dance-debut": m["dance_sessions"] >= 1,
+        "dance-star": m["dance_best"] >= 90,
+        "cover-star": m["magazine_covers"] >= 1,
+        "costume-debut": m["costume_attempts"] >= 1,
+        "costume-star": m["costume_best"] >= 90,
     }
 
 

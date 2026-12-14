@@ -231,9 +231,7 @@ export const photoMatch = (imageDataUrl: string, wardrobeItems: unknown[]) =>
     body: JSON.stringify({ image_data_url: imageDataUrl, wardrobe_items: wardrobeItems }),
   })
 
-/** Download an authenticated SVG (passport / magazine) as a file. */
-export async function downloadStyleSvg(path: string, filename: string): Promise<void> {
-  const blob = await apiBlob(path)
+function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -242,6 +240,48 @@ export async function downloadStyleSvg(path: string, filename: string): Promise<
   link.click()
   link.remove()
   URL.revokeObjectURL(url)
+}
+
+/** Download an authenticated SVG (passport / magazine) as a file. */
+export async function downloadStyleSvg(path: string, filename: string): Promise<void> {
+  saveBlob(await apiBlob(path), filename)
+}
+
+/**
+ * Download an authenticated SVG rendered to a PNG. The SVG carries explicit
+ * width/height, so we rasterise it through an <img> + canvas with a 2× scale
+ * for crisp sharing on socials. Falls back to the SVG file if the browser
+ * cannot draw it.
+ */
+export async function downloadStylePng(path: string, filename: string, scale = 2): Promise<void> {
+  const svgBlob = await apiBlob(path)
+  const svgUrl = URL.createObjectURL(svgBlob)
+  try {
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => reject(new Error('Could not rasterise the card image.'))
+      img.src = svgUrl
+    })
+    const width = image.naturalWidth || image.width || 1200
+    const height = image.naturalHeight || image.height || 630
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) throw new Error('Canvas unavailable.')
+    ctx.fillStyle = '#14121c'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+    const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+    if (!png) throw new Error('Could not export the PNG.')
+    saveBlob(png, filename)
+  } catch (err) {
+    saveBlob(svgBlob, filename.replace(/\.png$/i, '.svg'))
+    throw err
+  } finally {
+    URL.revokeObjectURL(svgUrl)
+  }
 }
 
 export function itemsToLook(id: string, name: string, note: string, items: LookItem[]): Look {

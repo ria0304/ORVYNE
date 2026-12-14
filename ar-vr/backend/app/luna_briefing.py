@@ -17,6 +17,8 @@ from . import careers, database, memory_service, pet_service
 
 MAX_LINES = 5
 
+_SEASON_LABELS = {"spring": "Spring", "summer": "Summer", "autumn": "Autumn", "winter": "Winter"}
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
@@ -136,6 +138,24 @@ def build_briefing(db: Session, user_id: str, hour: Optional[int] = None) -> Dic
     sections.append({
         "key": "memories", "title": "Recently", "count": len(recent),
         "lines": [entry["title"] for entry in recent] or ["Your timeline is quiet."],
+    })
+
+    # Style today: read-only snapshot from the Style Daybook (colour season,
+    # Green Score and how many second-hand pieces are in circulation).
+    style = db.query(database.StyleProfiles).filter_by(user_id=user_id).first()
+    style_lines: List[str] = []
+    if style is not None:
+        label = _SEASON_LABELS.get(style.colour_season or "")
+        if label:
+            style_lines.append(f"{label} palette on file - Luna tints wardrobe tips to it.")
+        green = int(style.green_score or 0)
+        if green:
+            style_lines.append(f"Green Score {green} - {int(style.thrift_buys or 0)} thrifted piece(s) kept in circulation.")
+        if style.upcycled:
+            style_lines.append(f"{len(style.upcycled)} piece(s) upcycled into something new.")
+    sections.append({
+        "key": "style", "title": "Style today", "count": 0,
+        "lines": style_lines[:MAX_LINES] or ["Take the Colour Season Quiz in the Style Daybook (sidebar) to start your palette."],
     })
 
     attention = sum(section["count"] for section in sections[:4])

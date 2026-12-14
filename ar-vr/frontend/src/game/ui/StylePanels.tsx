@@ -3,7 +3,7 @@ import { playChime } from '../../lib/audioEngine'
 import { danceJudgement, scoreDanceHits } from '../../lib/styleFeatures'
 import { loadWardrobe } from '../net/fashionApi'
 import {
-  buyThrift, downloadStyleSvg, generateMagazine, getColourQuiz, getColourSeason, getCostumeBriefs,
+  buyThrift, downloadStylePng, downloadStyleSvg, generateMagazine, getColourQuiz, getColourSeason, getCostumeBriefs,
   getForecast, getMagazine, getPassport, getThriftMarket, itemsToLook, photoMatch, rateForecast,
   scoreDance, startDance, submitColourQuiz, submitCostume, upcycleThrift,
   type CostumeBrief, type CostumeRating, type DanceChart, type DanceGrade, type Forecast,
@@ -77,10 +77,14 @@ function PassportPanel({ onSay }: { onSay: (line: string) => void }) {
     return () => { active = false }
   }, [])
 
-  const download = async () => {
+  const download = async (format: 'svg' | 'png') => {
     setBusy(true)
     try {
-      await downloadStyleSvg('/api/style/passport/image.svg', 'orvyne-style-passport.svg')
+      if (format === 'png') {
+        await downloadStylePng('/api/style/passport/image.svg', 'orvyne-style-passport.png')
+      } else {
+        await downloadStyleSvg('/api/style/passport/image.svg', 'orvyne-style-passport.svg')
+      }
       onSay('Style Passport downloaded — portfolio-ready.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Download failed.')
@@ -129,8 +133,11 @@ function PassportPanel({ onSay }: { onSay: (line: string) => void }) {
       </section>
       <div className="ory-drawer-actions">
         <button type="button" className="ory-btn ory-btn--ghost" onClick={() => void copyShare()}>Copy share text</button>
-        <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => void download()}>
-          {busy ? 'Preparing…' : 'Download passport image'}
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={() => void download('svg')}>
+          {busy ? 'Preparing…' : 'Download SVG'}
+        </button>
+        <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => void download('png')}>
+          {busy ? 'Preparing…' : 'Download PNG'}
         </button>
       </div>
     </div>
@@ -433,11 +440,16 @@ function MagazinePanel({ onSay }: { onSay: (line: string) => void }) {
     } finally { setBusy(false) }
   }
 
-  const download = async () => {
+  const download = async (format: 'svg' | 'png') => {
     if (!cover) return
     setBusy(true)
     try {
-      await downloadStyleSvg(`/api/style/magazine/${encodeURIComponent(cover.cover_id)}/image.svg`, 'orvyne-magazine-cover.svg')
+      const path = `/api/style/magazine/${encodeURIComponent(cover.cover_id)}/image.svg`
+      if (format === 'png') {
+        await downloadStylePng(path, 'orvyne-magazine-cover.png')
+      } else {
+        await downloadStyleSvg(path, 'orvyne-magazine-cover.svg')
+      }
       onSay('Magazine cover downloaded — front page energy.')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Download failed.')
@@ -467,7 +479,8 @@ function MagazinePanel({ onSay }: { onSay: (line: string) => void }) {
           </div>
           <div className="ory-drawer-actions">
             <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={() => void generate(true)}>Rebuild cover</button>
-            <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => void download()}>Download cover image</button>
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={() => void download('svg')}>Download SVG</button>
+            <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => void download('png')}>Download PNG</button>
           </div>
         </>
       ) : (

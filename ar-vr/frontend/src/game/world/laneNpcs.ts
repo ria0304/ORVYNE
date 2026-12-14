@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
 import { bondLineAt, LANE_NPCS, placeAt, segmentAt, waypointFor, type LaneNpc } from './npcSchedule'
 import { lookAngles } from './characterLife'
-import { lodFor, wantsDetail } from './lod'
+import { lodFor, lodRanges, wantsDetail } from './lod'
 import type { EffectiveTier } from './quality'
 
 /**
@@ -110,8 +110,11 @@ export class LaneNpcLayer {
         ? Math.hypot(player.x - walker.position.x, player.z - walker.position.z)
         : 0
       const level = lodFor(playerDistance, tier)
-      walker.presence.mesh.visible = level !== 'culled'
-      if (level === 'culled') continue
+      // R2 A2: rigs hide 10 m before the animation-cull range (a full rig is
+      // ~35 draw calls; at 30-40 m on Medium the Lane fog masks the swap).
+      const withinRenderRange = playerDistance <= Math.max(18, lodRanges(tier).reduced - 10)
+      walker.presence.mesh.visible = level !== 'culled' && withinRenderRange
+      if (level === 'culled' || !withinRenderRange) continue
       // R2 A2: only neighbours near the player pay into the shadow pass
       // (each rig is ~35 casters; distant shadows are unreadable at Lane scale).
       const wantCast = playerDistance <= 16

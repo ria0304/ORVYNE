@@ -645,31 +645,39 @@ export function buildNeighbourhood(scene: THREE.Object3D, colliders: WallCollide
   const trunkMat = mat(0x4a3428, 0.95)
   const leafMats = [mat(0x3e6b55, 0.95), mat(0x4c7a5c, 0.95), mat(0x35604a, 0.95)]
   const planterMat = mat(0x3d3034, 0.9)
-  const makeTree = (x: number, z: number, seed: number): THREE.Group => {
-    const tree = new THREE.Group()
-    tree.position.set(x, 0, z)
-    const trunk = new THREE.Mesh(TRUNK_CYL, trunkMat)
-    trunk.position.y = 1.35
-    trunk.castShadow = true
-    tree.add(trunk)
+  // R2 A2: trees are instanced across the Lane (5 trees × 6 meshes → 5
+  // InstancedMeshes). Same positions/scales/materials as the grouped form;
+  // seasonal tinting still drives leafMats.
+  const treeMats4 = (x: number, y: number, z: number, sx: number, sy: number, sz: number) =>
+    new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz))
+  const trunkMats: THREE.Matrix4[] = []
+  const planterMats: THREE.Matrix4[] = []
+  const blobMats: THREE.Matrix4[][] = leafMats.map(() => [])
+  let treeIndex = 0
+  for (const [x, z] of [[-7.7, 3.2], [7.7, -7], [-7.7, -17], [7.7, -27], [-7.7, -27]] as const) {
+    colliders.push({ ax: x - 0.3, az: z, bx: x + 0.3, bz: z, r: 0.16 })
+    trunkMats.push(treeMats4(x, 1.35, z, 1, 1, 1))
+    planterMats.push(treeMats4(x, 0.25, z, 1.15, 0.5, 1.15))
     const blobs: [number, number, number, number][] = [
       [0, 3.2, 0, 1.05], [0.62, 2.65, 0.25, 0.72], [-0.55, 2.8, -0.3, 0.68], [0.1, 3.75, -0.15, 0.6],
     ]
     blobs.forEach(([bx, by, bz, r], i) => {
-      const blob = new THREE.Mesh(UNIT_SPHERE, leafMats[(seed + i) % leafMats.length])
-      blob.scale.setScalar(r)
-      blob.position.set(bx, by, bz)
-      blob.castShadow = true
-      tree.add(blob)
+      blobMats[(treeIndex + i) % leafMats.length].push(treeMats4(x + bx, by, z + bz, r, r, r))
     })
-    tree.add(box(1.15, 0.5, 1.15, planterMat, 0, 0.25, 0))
-    return tree
+    treeIndex++
   }
-  let treeIndex = 0
-  for (const [x, z] of [[-7.7, 3.2], [7.7, -7], [-7.7, -17], [7.7, -27], [-7.7, -27]] as const) {
-    colliders.push({ ax: x - 0.3, az: z, bx: x + 0.3, bz: z, r: 0.16 })
-    scene.add(makeTree(x, z, treeIndex++))
+  const addTreeInstanced = (geometry: THREE.BufferGeometry, material: THREE.Material, matrices: THREE.Matrix4[]) => {
+    if (matrices.length === 0) return
+    const mesh = new THREE.InstancedMesh(geometry, material, matrices.length)
+    matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
+    mesh.instanceMatrix.needsUpdate = true
+    mesh.castShadow = true
+    mesh.receiveShadow = true
+    scene.add(mesh)
   }
+  addTreeInstanced(TRUNK_CYL, trunkMat, trunkMats)
+  addTreeInstanced(UNIT_BOX, planterMat, planterMats)
+  blobMats.forEach((matrices, i) => addTreeInstanced(UNIT_SPHERE, leafMats[i], matrices))
   const leaf = leafMats[0]
   // Theo's planters at the north Lane.
   for (let i = 0; i < 3; i++) {

@@ -53,6 +53,16 @@ export function facadeVisible(distance: number, tier: EffectiveTier): boolean {
   return distance <= lodRanges(tier).reduced + 8
 }
 
+/**
+ * Backdrop filler buildings stream in tighter than real facades (R2 A2):
+ * they are background massing behind the destination row, so they appear
+ * at `reduced - 5` m instead of `reduced + 8` m.
+ */
+export function backdropVisible(distance: number, tier: EffectiveTier): boolean {
+  if (!Number.isFinite(distance) || distance < 0) return false
+  return distance <= lodRanges(tier).reduced - 5
+}
+
 /** Whether cheap-but-nice details (gaze, emotes, dust) are worth updating. */
 export function wantsDetail(distance: number, tier: EffectiveTier): boolean {
   return lodFor(distance, tier) === 'full'

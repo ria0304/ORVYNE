@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { facadeVisible, lodFor, lodRanges, shouldAnimate, wantsDetail } from './lod'
+import { backdropVisible, facadeVisible, lodFor, lodRanges, shouldAnimate, wantsDetail } from './lod'
 
 describe('world LOD budgets', () => {
   it('keeps nearer actors at higher detail and culls the far field', () => {
@@ -34,6 +34,13 @@ describe('world LOD budgets', () => {
     // Spawn (0,9) to the far North-Avenue sites is ~66 m: culled on medium.
     expect(facadeVisible(66, 'medium')).toBe(false)
     expect(facadeVisible(21, 'medium')).toBe(true)
+  })
+
+  it('streams backdrops tighter than facades (R2 A2)', () => {
+    expect(backdropVisible(35, 'medium')).toBe(true)
+    expect(backdropVisible(36, 'medium')).toBe(false)
+    expect(facadeVisible(36, 'medium')).toBe(true)
+    expect(backdropVisible(Number.NaN, 'low')).toBe(false)
   })
 
   it('separates animation from cosmetic detail', () => {

@@ -26,7 +26,7 @@ import { lookAngles } from './characterLife'
 import { CameraController } from './cameraController'
 import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
 import { RenderPipeline } from './rendererPipeline'
-import { facadeVisible } from './lod'
+import { backdropVisible, facadeVisible } from './lod'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
   venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
@@ -409,6 +409,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const player = createPlayer(layout.spawn)
     if (Number.isFinite(resumePitch)) player.pitch = Math.max(-1.2, Math.min(1.2, resumePitch as number))
     ;(globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer = player
+    // Debug hooks (R2 A2 perf breakdowns; same pattern as __oryPlayer).
+    ;(globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene = scene
+    ;(globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera = camera
     const avatarPresence = createAvatar(avatar, outfitPieces(look))
     avatarRef.current = avatarPresence
     scene.add(avatarPresence.mesh)
@@ -1286,7 +1289,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         }
         for (const cull of layout.districtBackdropCulls) {
           const d = Math.hypot(player.position.x - cull.x, player.position.z - cull.z)
-          cull.group.visible = facadeVisible(d, qualityRef.current.tier)
+          cull.group.visible = backdropVisible(d, qualityRef.current.tier)
         }
         // Mirror Reflector re-renders the scene: only pay for it at the mirror.
         layout.mirrorGlass.visible = Math.hypot(
@@ -1426,6 +1429,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       waypointBeacon.dispose()
       environment.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer
+      delete (globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene
+      delete (globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera
       delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane
       avatarRef.current = null
       inputRef.current = null

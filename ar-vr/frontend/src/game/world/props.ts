@@ -325,13 +325,13 @@ export function buildStreetProps(scene: THREE.Object3D, colliders: WallCollider[
   const puddleMaterial = new THREE.MeshStandardMaterial({
     color: 0x5a6f8a, roughness: 0.05, metalness: 0.35, transparent: true, opacity: 0,
   })
-  for (const [x, z, sx, sz] of [[-1.6, -6, 2.4, 1.2], [1.8, -14, 3.0, 1.5], [-1.2, -20, 2.2, 1.1], [2.2, -3, 1.8, 0.9], [0.4, -9.5, 2.6, 1.3], [-0.8, -17, 2.2, 1.1]] as const) {
-    const puddle = new THREE.Mesh(UNIT_CYLINDER, puddleMaterial)
-    puddle.scale.set(sx, 0.015, sz)
-    puddle.position.set(x, 0.025, z)
-    puddle.receiveShadow = true
-    group.add(puddle)
-  }
+  const puddleSpots: [number, number, number, number][] = [[-1.6, -6, 2.4, 1.2], [1.8, -14, 3.0, 1.5], [-1.2, -20, 2.2, 1.1], [2.2, -3, 1.8, 0.9], [0.4, -9.5, 2.6, 1.3], [-0.8, -17, 2.2, 1.1]]
+  const puddles = new THREE.InstancedMesh(UNIT_CYLINDER, puddleMaterial, puddleSpots.length)
+  puddleSpots.forEach(([x, z, sx, sz], i) => puddles.setMatrixAt(i, new THREE.Matrix4().compose(
+    new THREE.Vector3(x, 0.025, z), new THREE.Quaternion(), new THREE.Vector3(sx, 0.015, sz))))
+  puddles.instanceMatrix.needsUpdate = true
+  puddles.receiveShadow = true
+  group.add(puddles)
 
   scene.add(group)
   return { puddleMaterial, displayMaterials }

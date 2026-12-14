@@ -36,7 +36,8 @@ describe('street props (Pack 2, F2.3)', () => {
     expect(group).toBeTruthy()
     let instanced = 0
     group?.traverse(obj => { if (obj instanceof THREE.InstancedMesh) instanced++ })
-    expect(instanced).toBe(1)
+    // R2 A2: blocks instanced too (was 28 box meshes) — windows + blocks = 2.
+    expect(instanced).toBe(2)
   })
 
   it('is deterministic: a second props build adds the same colliders', () => {

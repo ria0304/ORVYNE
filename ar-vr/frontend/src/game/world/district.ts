@@ -489,23 +489,32 @@ export function buildDistrict(
   const trunkMat = mat(0x4a3428, 0.95)
   const leafMats = [mat(0x3e6b55, 0.95), mat(0x4c7a5c, 0.95)]
   let treeIndex = 0
-  for (const [x, z] of [[-10, -36], [10, -36], [-6, -44], [7, -45]] as const) {
-    const tree = new THREE.Group()
-    tree.position.set(x, 0, z)
-    const trunk = new THREE.Mesh(TREE_TRUNK, trunkMat)
-    trunk.position.y = 1.35
-    trunk.castShadow = true
-    tree.add(trunk)
-    for (const [bx, by, bz, r] of [[0, 3.3, 0, 1.1], [0.7, 2.7, 0.3, 0.75], [-0.6, 2.8, -0.3, 0.7]] as const) {
-      const blob = new THREE.Mesh(UNIT_SPHERE, leafMats[(treeIndex + bx) % 2 === 0 ? 0 : 1])
-      blob.scale.setScalar(r)
-      blob.position.set(bx, by, bz)
-      blob.castShadow = true
-      tree.add(blob)
+  // R2 A2: Studio Green trees instanced (4 trees × 4 meshes → 3 calls).
+  {
+    const trunkMats: THREE.Matrix4[] = []
+    const blobMatsByMat: THREE.Matrix4[][] = [[], []]
+    const treeSpots: [number, number][] = [[-10, -36], [10, -36], [-6, -44], [7, -45]]
+    treeSpots.forEach(([x, z], ti) => {
+      trunkMats.push(new THREE.Matrix4().compose(
+        new THREE.Vector3(x, 1.35, z), new THREE.Quaternion(), new THREE.Vector3(1, 1, 1)))
+      for (const [bx, by, bz, r] of [[0, 3.3, 0, 1.1], [0.7, 2.7, 0.3, 0.75], [-0.6, 2.8, -0.3, 0.7]] as const) {
+        const mi = (ti + bx) % 2 === 0 ? 0 : 1
+        blobMatsByMat[mi].push(new THREE.Matrix4().compose(
+          new THREE.Vector3(x + bx, by, z + bz), new THREE.Quaternion(), new THREE.Vector3(r, r, r)))
+      }
+      seg(colliders, x - 0.3, z, x + 0.3, z)
+    })
+    void treeIndex
+    const addInst = (geometry: THREE.BufferGeometry, material: THREE.Material, matrices: THREE.Matrix4[]) => {
+      const mesh = new THREE.InstancedMesh(geometry, material, matrices.length)
+      matrices.forEach((m, i) => mesh.setMatrixAt(i, m))
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.castShadow = true
+      mesh.receiveShadow = true
+      group.add(mesh)
     }
-    group.add(tree)
-    seg(colliders, x - 0.3, z, x + 0.3, z)
-    treeIndex++
+    addInst(TREE_TRUNK, trunkMat, trunkMats)
+    blobMatsByMat.forEach((matrices, i) => { if (matrices.length) addInst(UNIT_SPHERE, leafMats[i], matrices) })
   }
   const benchMat = mat(0x6b4a33, 0.85)
   const benchSpots: [number, number, number][] = [[0, -38, 0], [-4, -42, Math.PI / 2], [4.5, -42, -Math.PI / 2]]

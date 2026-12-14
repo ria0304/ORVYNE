@@ -69,7 +69,13 @@ export class PetFollower {
   rebuild(pet: PetLike | null): void {
     clearGroup(this.group)
     if (pet) {
-      this.group.add(buildPetMesh(pet.species, pet.coat_color ?? '#c9a96e', pet.accessory ?? 'none'))
+      const petMesh = buildPetMesh(pet.species, pet.coat_color ?? '#c9a96e', pet.accessory ?? 'none')
+      // R2 A2: the pet's shadow is not worth ~15 shadow-pass casters.
+      petMesh.traverse(obj => {
+        const mesh = obj as THREE.Mesh
+        if (mesh.isMesh) mesh.castShadow = false
+      })
+      this.group.add(petMesh)
     }
     this.group.visible = Boolean(pet)
   }

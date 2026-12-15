@@ -36,9 +36,11 @@ function fakeGateway() {
       submitLook: vi.fn(async () => ({ success: true, replayed: false, mission: null, rating: null, rewards: { coins: 0, xp: 0, unlock: null } })),
       talkToNpc: vi.fn(async () => ({ reply: 'hello' })),
     },
+    inventory: {
+      loadOwned: vi.fn(async () => []),
+    },
     wardrobe: {
-      load: vi.fn(async () => [{ item_id: 'w1', name: 'Knit' }]),
-      updateItem: vi.fn(async () => undefined),
+      load: vi.fn(async () => [{ item_id: 'w1', name: 'Knit' }]),      updateItem: vi.fn(async () => undefined),
       deleteItem: vi.fn(async () => undefined),
       recordWear: vi.fn(async () => undefined),
       scanAdd: vi.fn(async () => ({ success: true, source: 'wya', item: { item_id: 'w2', name: 'Scan' }, classification: {} })),
@@ -237,6 +239,16 @@ describe('fashion ownership loop (buy → one wardrobe → wear)', () => {
     const saved = (raw.identity.saveOutfit.mock.calls.at(-1) as unknown[])[0] as Look
     expect(saved.items.some(item => item.item_id === 'velaris-ring-1' && item.source === 'velaris')).toBe(true)
     expect(runtime.getState().outfit.look?.items.some(item => item.slot === 'ring')).toBe(true)
+    runtime.dispose()
+  })
+  it('loads the unified ownership record into the inventory slice', async () => {
+    const { runtime, raw } = makeRuntime()
+    raw.inventory.loadOwned.mockImplementationOnce(async () => [
+      { id: 1, item_id: 'mall:knit-1', kind: 'garment', source: 'mall', name: 'Knit', quantity: 1, appearance: {}, details: {}, transaction_id: 't1', acquired_at: null },
+    ])
+    await runtime.services.inventory.loadOwned()
+    expect(runtime.services.inventory.owns('mall:knit-1')).toBe(true)
+    expect(runtime.getState().inventory.ownedItems).toHaveLength(1)
     runtime.dispose()
   })
 })

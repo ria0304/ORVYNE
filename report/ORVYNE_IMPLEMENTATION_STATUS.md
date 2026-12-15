@@ -1,27 +1,47 @@
 # ORVYNE Implementation Status
 
-**Environment**: local workspace, Python 3.14.4, Node 22.22.1, Chrome + Playwright 1.65.1, gateway :8001, frontend :5173, BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-12 (in-world travel, requirements regression, wardrobe-hangers/venue Playwright)
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations.
+**Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
+**Last verification in this workspace**: 2026-12-15 afternoon — gateway pytest, frontend Vitest, `tsc --noEmit`, production build, and targeted Playwright (destinations doorway walk, venue presence, multiplayer) re-run on the current tree (see the 2026-12-15 afternoon entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. HEAD at verification: `c655b89` (2026-12-15 13:00) plus uncommitted working-tree changes to the unified-inventory read path (`main.py`, `inventory_service.py`, `models_inventory.py`) — the read-path switch described below was verified with those changes present.
 
-This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated report wins.
+This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
 | Report | Purpose |
 |---|---|
-| `ORVYNE_PHASE6_FEATURE_ROADMAP.md` | Phase 6 dependency-aware roadmap, acceptance criteria, Phase 7 recommendations |
-| `ORVYNE_PHASE6_IMPLEMENTATION.md` | What Phase 6 built, changed, secured and verified |
-| `ORVYNE_PHASE4_FEATURE_ROADMAP.md` | Phase 4 plan, dependency map, acceptance criteria |
-| `ORVYNE_PHASE4_IMPLEMENTATION.md` | What Phase 4 built, changed, secured and verified |
-| `ORVYNE_PHASE3_FEATURE_ROADMAP.md` / `ORVYNE_PHASE3_IMPLEMENTATION.md` | Phase 3 (living NPCs, memories timeline, agents) |
-| `ORVYNE_PHASE2_FEATURE_ROADMAP.md` / `ORVYNE_PHASE2_IMPLEMENTATION.md` | Phase 2 (pets, Luna reminders) |
-| `ORVYNE_NEW_FEATURE_ROADMAP.md` / `ORVYNE_NEW_FEATURE_IMPLEMENTATION.md` | Phase 1 (Luna identity, follow, summon, continuity) |
-| `ORVYNE_MASTER_ACCEPTANCE.md` | Weighted acceptance matrix (earlier full regression) |
-| `ORVYNE_AUTONOMOUS_PROGRESS.md` | Task progress of an earlier sprint |
-| `report/ar-vr/IMPLEMENTATION_MATRIX.md` | Subsystem audit updated with later evidence |
+| `ORVYNE_IMPLEMENTATION_STATUS.md` (this file) | dated status entries, newest first; latest verified regression |
+| `report/ar-vr/HANDOFF.md` | handoff notes for the game shell |
+| `report/ar-vr/IMPLEMENTATION_MATRIX.md` | subsystem audit |
+| `report/ar-vr/OVERNIGHT_LOG.md`, `MORNING_REPORT*.md` | overnight-session logs (2026-12-13 → 15) |
+| `report/ar-vr/DECISIONS.md`, `ASSETS.md`, `ACCESSIBILITY.md`, `PERFORMANCE.md`, `PAYMENTS_AUDIT.md`, `PRIORITY3_LIVE_VERIFICATION.md`, `ART_DIRECTION.md`, `ORVYNE_GAME_REDESIGN.md` | topic reports |
+| `ORVYNE_MASTER_ACCEPTANCE.md` / `.json` | weighted acceptance matrix (earlier full regression) |
+| `ORVYNE_CURRENT_ARCHITECTURE.md`, `ORVYNE_FINAL_VISION_GAP_REPORT.md`, `ORVYNE_VISION_CHECKLIST_AUDIT_2026-12-13.md`, `ORVYNE_STAGE_PROGRESS_2026-12-13.md`, `LEVEL0_BASELINE.md` | architecture / vision audits |
+| `neighbourhood-destination-status.md`, `multiplayer-distributed-sync-report.md`, `world-performance-report.md`, `avatar-and-tryon-readiness.md`, `remaining-vision-final-status.md` | topic status reports |
+| `report/batisse/`, `report/TryOn-main/`, `report/WYA-Whats-Your-Aesthetic-main/` | per-service documents (see `DOCUMENTS_INDEX.md`) |
 
-> No Phase 5 report exists in this workspace; the index previously stopped at Phase 4. Phase 6 builds on the Phase 4 verified baseline and the current code.
+> The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (afternoon) — Backend split, unified inventory, venue/home cast (post-doc commits)
+
+Verified in this workspace on the current tree (HEAD `c655b89` + the uncommitted inventory read-path changes noted in the header): gateway pytest **725 passed, 9 skipped**; frontend Vitest **977 passed in 129 files**; `tsc --noEmit` + production build **passed**; Playwright targeted specs **7 passed** (`game-destinations.spec.ts` 1, `game-venue-presence.spec.ts` 1, `multiplayer.spec.ts` 5) against a local gateway (:8001) + the config's dev server. The full Playwright suite and live downstream generation were not re-run in this pass. This entry records the six commits that landed after the previous entry was written (2026-12-15 11:40 → 13:00) plus the working-tree read-path switch; the root `README.md` was updated in the same pass.
+
+### What changed
+- **Backend split** (`50e4246`): `database.py` (2,123 lines removed → 302-line compatibility shim) split into `db_base.py` + 13 `models_*.py` modules (accounts, companion, core, creation, game, inventory, journey, luna_state, presence, social, style, world, world_objects); eight route groups extracted from `main.py` into `routes_*.py` (communities, creations, marketplace, memories, pets, photo_albums, stories, world_objects) plus `gateway_helpers.py`. `main.py` is now ~7.1k lines — the remaining routes still mount from there. Structural only; the full gateway suite is green.
+- **Unified inventory** (`4baf3b2`, `c655b89`, + working tree): new `inventory_service.py` (314 lines) + `OwnedItems` model (`models_inventory.py`). Mall/VELARIS purchases mirror into `owned_items` inside the purchase transaction (idempotent by `transaction_id` + `item_id`, replay-safe); the legacy wallet ownership stays written for compatibility. `backfill_unified_inventory()` runs at startup with deterministic `legacy-mall:{user}:{product}:v1` ids (re-run-safe, returns rows created). Working-tree step: `_mall_owned_wardrobe_items` now serves `mall_wardrobe_projection` (unified) first and falls back to the legacy wallet only until a wallet has been mirrored; the projection's `source` label is unified to `mall_purchase`. Covered by `tests/test_unified_inventory.py` (6 tests: idempotent grant, purchase mirroring, replay-safety, unified-first read with legacy fallback, backfill idempotence).
+- **Venue/home NPC cast** (`21a6849`): six personas added (lumi, orin, mia, sora, noor, juno) → 16 total in the one `PERSONAS`/friendship table; Theo's interests and relationships extended. `VenueLifeLayer.nearest()` plus `WorldCanvas`/interaction wiring make venue staff talkable through the same conversation path as Lane neighbours, so familiarity, outfit memory and relationship notes continue across the door. Covered by `test_npc_city.py` (venue cast talkable, one friendship across locations, full-cast payload).
+- **Game runtime/gateway sync** (`d66edae`, `21a6849`): `gameGateway`/`gameRuntime` gained the sync used by the co-edit/live surfaces; `InteractionSystem`/`WorldStreaming`/`systems.test.ts` updated accordingly; `venueLife.test.ts` extended.
+
+### Counts corrected in the root README (were stale)
+- Achievements/Codex: **54** in 6 families (Moments 14, People 10, Style 10, Missions 8, Wardrobe 8, Places 4) — README previously said 44. (`game_achievements.py`'s module docstring still says 44/four families; the code list is authoritative.)
+- Missions: **12** (`game_missions.MISSIONS`) — README previously said 10.
+- Lane neighbours: **10 scheduled** (`npcSchedule.ts`), **16 personas** in total — README previously said 5.
+
+### Remaining gaps after this entry (honest)
+- `main.py` remains ~7.1k lines with many routes not yet extracted; the split is structural, not a completed modularisation.
+- Unified inventory is authoritative for mall/VELARIS reads only; thrift/reward/craft/WYA paths still read legacy records until migrated and validated the same way. The legacy-wallet fallback in the wardrobe read path is intentional and removable once backfill coverage is proven.
+- The 6 venue/home personas are talkable with durable friendship but have no Lane schedule or street presence; only the 10 Lane neighbours walk the street.
+- Full Playwright suite, live WYA/TryOn/VELARIS generation, and physical-device checks were not re-run in this pass.
 
 ## 2026-12-15 - Continuous city, shared venues, live co-editing, fashion + product-loop completion (Priorities 2/4/5/6)
 
@@ -292,7 +312,7 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ## Known gaps and limitations
 
 1. **3D venue coverage** is complete: all 24 catalogue destinations have real explorable interiors with collision, interactives, ambient NPCs and in-venue travel.
-2. **Editor depth**: world-space gizmo only (no local-space toggle or transform reset); shared multiplayer editing is not implemented.
+2. **Editor depth**: world-space gizmo only (no local-space toggle or transform reset); real-time co-editing now exists (live cursors/selection/transforms, merge-on-conflict) but the in-game drawer path is nudge-stepped — the full gizmo editor remains the Studio surface. See the 2026-12-15 entry above.
 3. **Photorealistic avatars** are an optional upgrade over the operational parametric/photo-derived avatar; no trained reconstruction model is bundled.
 4. **Distributed presence**: automated cross-process tests pass (including a test that starts two real gateway processes), but manual verification is still outstanding and `PresenceHub` remains single-process without a broker for horizontal scale.
 5. **Remote Luna and pet companions** are verified in mall and venue presence (server-sanitised cosmetics only); cross-venue position continuity is not carried.
@@ -300,7 +320,7 @@ cd ar-vr/frontend && PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 8. **WebSocket pytest lifecycle**: the earlier deadlock in `test_presence.py` and `test_home_visit_access.py` was traced to a closed Session being reused in the presence handler (pooled-connection leak) and fixed. Both suites now pass repeatedly and run inside the full suite. A Starlette TestClient limitation remains for nested connections, but it no longer reproduces here.
 9. **Downstream live services** are required for WYA/TryOn/VELARIS generation; the gateway reports `degraded` rather than faking results.
 10. **TryOn** is image-based + parametric 3D fitting, not cloth simulation. **VELARIS** uses deterministic fallbacks when trained models are absent.
-11. **Multiplayer** is partial: mall/venue presence, venue chat/emotes/activities, friends/visits, shared activities, venue-scoped remote avatars/Luna/pets and conflict-safe shared editing exist; cursor-level co-editing, home movement sync and horizontal presence scaling do not.
+11. **Multiplayer** is partial: mall/venue presence, venue chat/emotes/activities, friends/visits, shared activities, venue-scoped remote avatars/Luna/pets and conflict-safe shared editing exist; in-game co-editing transforms are nudge-stepped (full gizmo co-editing is Studio-only), home movement sync is partial, and horizontal presence scaling still relies on the DB outbox (Redis optional/unverified). See the 2026-12-15 entry above.
 12. **Phase 6 remaining layers**: resolved in Phase 7. The catalogue is bound to 24 real 3D venues, the editor has a Three.js viewport, stories fire 3D triggers, and streaming/LOD policy is wired into the renderer. Marketplace previews remain metadata.
 13. **AI experience generation** live path is unverified; in mock mode it correctly returns an explicit 503 blocker.
 14. **Communities** have one wall (no threads) and no community-level report queue; the global moderation queue handles reports. Invitations from the UI are friend-only.

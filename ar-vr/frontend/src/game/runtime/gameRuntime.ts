@@ -875,6 +875,7 @@ export class GameRuntime {
       const response = await this.gateway.mall.buyClothing(product)
       this.dispatch({ type: 'inventory.itemOwned', id: product.id })
       this.dispatch({ type: 'wardrobe.invalidated' })
+      void this.loadOwnedInventoryOnce(true)
       return response
     },
     scanAddGarment: async (imageDataUrl: string) => {
@@ -909,6 +910,7 @@ export class GameRuntime {
       this.dispatch({ type: 'inventory.itemOwned', id })
       this.dispatch({ type: 'wardrobe.invalidated' })
       void this.loadVelarisOnce(this.getState().inventory.velarisSlot, true)
+      void this.loadOwnedInventoryOnce(true)
       return response
     },
     generateMesh: async (design: Parameters<GameGateway['velaris']['generateMesh']>[0]) => {

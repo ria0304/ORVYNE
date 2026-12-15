@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  createInitialCentralState, reduceGameEvent, selectActiveMission, selectWallet,
+  createInitialCentralState, reduceGameEvent, selectActiveMission, selectOwnedItemIds,
+  selectOwnedItemsOfKind, selectOwnedQuantity, selectOwnsItem, selectWallet,
 } from './gameState'
 import { gameEventToWorldEvent } from './gameEvents'
 import type { GameState, Look } from '../state/types'
@@ -53,6 +54,24 @@ describe('central game-state owner (reducer + slices)', () => {
     expect(s2.inventory.wardrobeLoaded).toBe(false)
     expect(s2.inventory.version).toBe(1)
     expect(s2.outfit.wardrobeVersion).toBe(1)
+  })
+
+  it('unified owned items drive derived ownership selectors', () => {
+    const s0 = createInitialCentralState()
+    const s1 = reduceGameEvent(s0, {
+      type: 'inventory.ownedLoaded',
+      items: [
+        { id: 1, item_id: 'mall:knit-1', kind: 'garment', source: 'mall', name: 'Knit', quantity: 1, appearance: {}, details: {}, transaction_id: 't1', acquired_at: null },
+        { id: 2, item_id: 'mall:ring-1', kind: 'jewellery', source: 'velaris', name: 'Ring', quantity: 2, appearance: {}, details: {}, transaction_id: 't2', acquired_at: null },
+      ],
+    })
+    expect(s1.inventory.ownedItemsLoaded).toBe(true)
+    expect(selectOwnedItemIds(s1)).toEqual(['mall:knit-1', 'mall:ring-1'])
+    expect(selectOwnedItemsOfKind(s1, 'jewellery')).toHaveLength(1)
+    expect(selectOwnedQuantity(s1, 'mall:ring-1')).toBe(2)
+    expect(selectOwnsItem(s1, 'mall:knit-1')).toBe(true)
+    expect(selectOwnsItem(s1, 'mall:absent')).toBe(false)
+    expect(reduceGameEvent(s1, { type: 'wardrobe.invalidated' }).inventory.ownedItemsLoaded).toBe(false)
   })
 
   it('drawer.opened clears prior error; player/clock slices stream through', () => {

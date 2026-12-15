@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from . import database
 
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
-VALID_SOURCES = ("mall", "velaris", "thrift", "reward", "creator", "craft", "gift", "legacy")
+VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gift", "legacy")
 
 _ITEM_KIND_BY_CATEGORY = {
     "clothing": "garment",
@@ -224,7 +224,6 @@ def record_mall_purchase(
 
 
 def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str, Any]]:
-    query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
     rows = query.order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc()).all()

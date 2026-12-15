@@ -198,6 +198,7 @@ export class VehicleController {
   }
 
   dispose(): void {
+    this.postSession('release')
     this.car.dispose()
   }
 }

@@ -1295,10 +1295,24 @@ class PresenceHub:
         return out
 
     def is_online(self, user_id: str) -> bool:
-        return user_id in self._sockets
+        if user_id in self._sockets or user_id in self._remote:
+            return True
+        store = self._store
+        if store is None:
+            return False
+        try:
+            from .presence_store import SESSION_TTL_SECONDS
+
+            row = store.recent_session(user_id)
+            if not row:
+                return False
+            heartbeat = row.get("heartbeat_epoch")
+            return heartbeat is None or (time.time() - float(heartbeat)) <= SESSION_TTL_SECONDS
+        except Exception:
+            return False
 
     def online_user_ids(self, user_ids: List[str]) -> set[str]:
-        return {uid for uid in user_ids if uid in self._sockets}
+        return {uid for uid in user_ids if self.is_online(uid)}
 
 
 class PresenceBridge:

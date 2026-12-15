@@ -469,7 +469,12 @@ def minigame_submit(body: Pack10Body, auth_user_id: str = Depends(get_current_us
 
 @router.post("/quests/roll", summary="Today's procedural side quest (deterministic)")
 def quest_roll(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
-    return {"success": True, "quest": _quest_for_day(auth_user_id, body.day_index)}
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+    finally:
+        db.close()
+    return {"success": True, "quest": _quest_for_day(auth_user_id, day)}
 
 
 @router.post("/quests/complete", summary="Complete today's side quest in a fitting look")

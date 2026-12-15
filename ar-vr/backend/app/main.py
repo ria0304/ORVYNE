@@ -1538,6 +1538,11 @@ class VisitContext:
         """Collaborators may modify the host's home (furniture); plain visitors may not."""
         return self.role == "collaborator"
 
+    @property
+    def can_moderate(self) -> bool:
+        """Moderators may end other visitors' sessions in the host's home."""
+        return self.role == "moderator"
+
 
 def _active_home_visit_session(db: Any, host_user_id: str, visitor_user_id: str):
     row = db.query(database.HomeVisitSession).filter(
@@ -2480,7 +2485,10 @@ async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str 
         if not sess or sess.status != "active":
             raise HTTPException(status_code=404, detail="Active session not found")
         if sess.host_user_id != auth_user_id and sess.visitor_user_id != auth_user_id:
-            raise HTTPException(status_code=403, detail="Not allowed")
+            # A moderator for this host may end another visitor's session.
+            mod = _active_home_visit_session(db, sess.host_user_id, auth_user_id)
+            if mod is None or str(getattr(mod, "role", "") or "") != "moderator":
+                raise HTTPException(status_code=403, detail="Not allowed")
         sess.status = "revoked"
         sess.ended_at = datetime.now(timezone.utc)
         visitor_id = sess.visitor_user_id
@@ -4894,6 +4902,11 @@ def furniture_save(
                 if validated_state.get(key):
                     refs.append({"product_id": str(validated_state[key]), "kind": furniture.furniture_type})
             inventory_service.assert_furniture_ownership(db, owner_id, refs)
+            # Crafted-only pieces need the crafted item owned, unless this
+            # placement binds already-validated owned content or a mall ref.
+            _bound = any(validated_state.get(k) for k in ("capture_id", "look_id", "design_params"))
+            if not refs and not _bound:
+                inventory_service.assert_crafted_furniture_ownership(db, owner_id, furniture.furniture_type)
             save = database.FurnitureSaves(user_id=owner_id, furniture_id=fid)
             db.add(save)
         save.furniture_type = furniture.furniture_type

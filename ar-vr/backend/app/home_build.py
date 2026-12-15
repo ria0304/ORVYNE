@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 from . import database, game_clock, inventory_service, mall, progression_service
@@ -294,11 +294,20 @@ def _are_friends(db: Any, a: str, b: str) -> bool:
 
 
 def _active_visit_session(db: Any, host_user_id: str, visitor_user_id: str):
-    return db.query(database.HomeVisitSession).filter(
+    row = db.query(database.HomeVisitSession).filter(
         database.HomeVisitSession.host_user_id == host_user_id,
         database.HomeVisitSession.visitor_user_id == visitor_user_id,
         database.HomeVisitSession.status == "active",
     ).order_by(database.HomeVisitSession.id.desc()).first()
+    if row is not None and getattr(row, "expires_at", None) is not None:
+        from datetime import datetime, timezone
+
+        expires_at = row.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at < datetime.now(timezone.utc):
+            return None
+    return row
 
 
 def visit_allowed(db: Any, host_user_id: str, visitor_user_id: str) -> bool:
@@ -353,10 +362,20 @@ def get_build(
 
 
 @router.put("/build", summary="Save home-build state (plan, furniture, paint, lighting)")
-def put_build(body: BuildPutBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        row = _state_row(db, auth_user_id)
+        # Collaborators may edit a host's build: target resolves via the
+        # ?host_user_id= param or X-Visit-Host-Id header, gated on an active
+        # collaborator session. Everyone else writes their own home.
+        target = (host_user_id or "").strip() or (request.headers.get("X-Visit-Host-Id") or "").strip()
+        owner_id = auth_user_id
+        if target and target != auth_user_id:
+            sess = _active_visit_session(db, target, auth_user_id)
+            if sess is None or str(getattr(sess, "role", "") or "") != "collaborator" or _blocked_between(db, target, auth_user_id):
+                raise HTTPException(status_code=403, detail="Only the host or an invited collaborator can edit this home")
+            owner_id = target
+        row = _state_row(db, owner_id)
         if body.rooms is not None:
             try:
                 row.rooms = validate_plan(body.rooms)
@@ -373,7 +392,7 @@ def put_build(body: BuildPutBody, auth_user_id: str = Depends(get_current_user))
             }
             try:
                 inventory_service.assert_furniture_ownership(
-                    db, auth_user_id,
+                    db, owner_id,
                     [item for item in cleaned if str(item.get("id") or "") not in existing_ids],
                 )
             except mall.MallError as error:

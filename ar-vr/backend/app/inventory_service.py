@@ -868,6 +868,27 @@ def assert_furniture_ownership(db: Any, user_id: str, refs: Any) -> None:
         assert_gateway_ownership(db, user_id, items)
 
 
+# Crafting placeables with no starter/mall equivalent: placing one requires
+# owning the crafted item (bare catalog id in unified inventory), unless the
+# placement binds already-validated owned content (capture/look/design).
+CRAFTED_ONLY_FURNITURE = frozenset({
+    "workbench", "display case", "outfit mannequin", "atelier pedestal",
+    "atrium planter", "framed memory", "luna dock",
+})
+
+
+def assert_crafted_furniture_ownership(db: Any, user_id: str, furniture_type: Any) -> None:
+    from . import mall  # local import avoids an import cycle
+
+    kind = _clean(furniture_type, 100)
+    if kind in CRAFTED_ONLY_FURNITURE and not owns(db, user_id, kind):
+        raise mall.MallError(
+            409,
+            f"That {kind} is not in your inventory yet. Craft it first to place it.",
+            "item-not-owned",
+        )
+
+
 def assert_gateway_ownership(db: Any, user_id: str, items: Any) -> None:
     """Refuse an outfit that wears a gateway-owned item the user does not own.
 

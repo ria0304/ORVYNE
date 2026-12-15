@@ -113,6 +113,17 @@ def test_room_harmony_scoring_and_tier_unlocks(isolated_client):
     )
     assert assign.status_code == 200
 
+    # The outfit mannequin is a crafted-only piece: seed its ownership.
+    from app import inventory_service
+
+    _db = database.get_db_session()
+    try:
+        inventory_service.record_craft_item(
+            _db, u1, "outfit mannequin", transaction_id="test-craft-mannequin", commit=True,
+        )
+    finally:
+        _db.close()
+
     # Place wardrobe + outfit mannequin + rug + lamp -> Dressing Suite (Tier 3)
     for idx, ftype in enumerate(["wardrobe", "outfit mannequin", "rug", "lamp"]):
         res = client.post(

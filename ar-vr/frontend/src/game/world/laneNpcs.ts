@@ -5,6 +5,75 @@ import { lookAngles } from './characterLife'
 import { seasonForDay } from './laneClock'
 import { lodFor, lodRanges, wantsDetail } from './lod'
 import type { EffectiveTier } from './quality'
+import type { WallCollider } from '../../lib/collision'
+
+function pointSegmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax, dz = bz - az
+  const lenSq = dx * dx + dz * dz
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq)) : 0
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t))
+}
+
+function segmentSegmentDistance(
+  ax: number, az: number, bx: number, bz: number,
+  cx: number, cz: number, dx: number, dz: number,
+): number {
+  const orient = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+    (qx - px) * (rz - pz) - (qz - pz) * (rx - px)
+  const d1 = orient(cx, cz, dx, dz, ax, az)
+  const d2 = orient(cx, cz, dx, dz, bx, bz)
+  const d3 = orient(ax, az, bx, bz, cx, cz)
+  const d4 = orient(ax, az, bx, bz, dx, dz)
+  if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0
+  return Math.min(
+    pointSegmentDistance(ax, az, cx, cz, dx, dz),
+    pointSegmentDistance(bx, bz, cx, cz, dx, dz),
+    pointSegmentDistance(cx, cz, ax, az, bx, bz),
+    pointSegmentDistance(dx, dz, ax, az, bx, bz),
+  )
+}
+
+function segmentBlocked(
+  ax: number, az: number, bx: number, bz: number,
+  colliders: readonly WallCollider[],
+): WallCollider | null {
+  for (const c of colliders) {
+    if (segmentSegmentDistance(ax, az, bx, bz, c.ax, c.az, c.bx, c.bz) <= c.r + 0.3) return c
+  }
+  return null
+}
+
+/** Ring-candidate detour around the blocking collider (shortest clear first leg). */
+function findDetour(
+  from: { x: number; z: number },
+  to: { x: number; z: number },
+  colliders: readonly WallCollider[],
+  blocker: WallCollider,
+): { x: number; z: number } | null {
+  const mx = (blocker.ax + blocker.bx) / 2
+  const mz = (blocker.az + blocker.bz) / 2
+  const dx = blocker.bx - blocker.ax, dz = blocker.bz - blocker.az
+  const len = Math.hypot(dx, dz) || 1
+  const ux = dx / len, uz = dz / len
+  const px = -uz, pz = ux
+  const reach = blocker.r + 0.9
+  const candidates = [
+    { x: mx + px * reach, z: mz + pz * reach },
+    { x: mx - px * reach, z: mz - pz * reach },
+    { x: blocker.ax + px * reach - ux * 0.4, z: blocker.az + pz * reach - uz * 0.4 },
+    { x: blocker.bx + px * reach + ux * 0.4, z: blocker.bz + pz * reach + uz * 0.4 },
+    { x: blocker.ax - px * reach - ux * 0.4, z: blocker.az - pz * reach - uz * 0.4 },
+    { x: blocker.bx - px * reach + ux * 0.4, z: blocker.bz - pz * reach + uz * 0.4 },
+  ]
+  let best: { x: number; z: number } | null = null
+  let bestCost = Infinity
+  for (const cand of candidates) {
+    if (segmentBlocked(from.x, from.z, cand.x, cand.z, colliders)) continue
+    const cost = Math.hypot(cand.x - from.x, cand.z - from.z) + Math.hypot(to.x - cand.x, to.z - cand.z)
+    if (cost < bestCost) { bestCost = cost; best = cand }
+  }
+  return best
+}
 
 /**
  * Animated neighbours on the Lane (Pack 1).
@@ -40,6 +109,8 @@ export interface NpcWalker {
   coat: THREE.Mesh
   /** Seconds until this neighbour may comment on the weather again. */
   weatherCd: number
+  /** Cached collider detour waypoint while walking around an obstacle. */
+  detour: { x: number; z: number } | null
 }
 
 export interface NearestNpc {
@@ -153,7 +224,7 @@ export class LaneNpcLayer {
       coat.castShadow = true
       coat.visible = false
       ;(presence.mesh.getObjectByName('avatar-body') ?? presence.mesh).add(coat)
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0 })
+      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0, detour: null })
     }
   }
 
@@ -168,7 +239,7 @@ export class LaneNpcLayer {
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false, colliders: readonly WallCollider[] = []): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     const raining = weather === 'rain'
     const cold = isColdHour(hour, dayIndex)

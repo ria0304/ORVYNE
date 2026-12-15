@@ -386,6 +386,17 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
             raise HTTPException(status_code=401, detail="Invalid email or password")
         acct.last_login_at = datetime.now(timezone.utc)
         db.commit()
+        # Anchor the server game clock on first credential login too, so
+        # legacy accounts cannot keep farming per-day rewards with invented
+        # day_index values. Idempotent: existing anchors are preserved.
+        try:
+            from . import game_clock
+
+            game_clock.anchor_clock(db, acct.id)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.warning("Game clock anchor failed during login for %s: %s", acct.id, e)
         # Re-generate avatar spec if a new photo was provided
         avatar_spec: Dict[str, Any] = {}
         if avatar_image:

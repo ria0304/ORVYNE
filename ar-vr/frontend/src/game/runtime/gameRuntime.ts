@@ -76,6 +76,18 @@ export class GameRuntime {
   private ownedItemsInflight: Promise<void> | null = null
   private mallInflight: Promise<void> | null = null
   private velarisInflight: { slot: string; promise: Promise<void> } | null = null
+  /** One idempotency key per purchase intent, reused across ambiguous retries. */
+  private readonly purchaseIntentKeys = new Map<string, string>()
+
+  private intentKey(intent: string): string {
+    const existing = this.purchaseIntentKeys.get(intent)
+    if (existing) return existing
+    const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+      ? crypto.randomUUID()
+      : `buy-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    this.purchaseIntentKeys.set(intent, key)
+    return key
+  }
 
   constructor(options: GameRuntimeOptions = {}) {
     this.gateway = options.gateway ?? createGameGateway()
@@ -900,7 +912,9 @@ export class GameRuntime {
     loadWardrobe: (force = false) => this.loadWardrobeOnce(force),
     loadMall: (force = false) => this.loadMallOnce(force),
     buyClothing: async (product: MallProduct) => {
-      const response = await this.gateway.mall.buyClothing(product)
+      const intent = `clothing:${product.id}`
+      const response = await this.gateway.mall.buyClothing(product, this.intentKey(intent))
+      this.purchaseIntentKeys.delete(intent)
       this.dispatch({ type: 'inventory.itemOwned', id: product.id })
       this.dispatch({ type: 'wardrobe.invalidated' })
       void this.loadOwnedInventoryOnce(true)
@@ -934,7 +948,9 @@ export class GameRuntime {
     loadCatalogue: (slot = 'all', force = false) => this.loadVelarisOnce(slot, force),
     buyPiece: async (piece: VelarisPiece | string) => {
       const id = typeof piece === 'string' ? piece : piece.id
-      const response = await this.gateway.velaris.buyPiece(id)
+      const intent = `velaris:${id}`
+      const response = await this.gateway.velaris.buyPiece(id, this.intentKey(intent))
+      this.purchaseIntentKeys.delete(intent)
       this.dispatch({ type: 'inventory.itemOwned', id })
       this.dispatch({ type: 'wardrobe.invalidated' })
       void this.loadVelarisOnce(this.getState().inventory.velarisSlot, true)

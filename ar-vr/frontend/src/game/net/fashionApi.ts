@@ -72,10 +72,10 @@ export async function loadVelarisCatalogue(slot?: string): Promise<VelarisCatalo
 }
 
 /** Buy one catalogue piece; idempotent replay via the wallet key. */
-export async function buyVelarisPiece(pieceId: string): Promise<{ replayed?: boolean }> {
-  const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+export async function buyVelarisPiece(pieceId: string, idempotencyKey?: string): Promise<{ replayed?: boolean }> {
+  const key = idempotencyKey || (typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
-    : `velaris-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    : `velaris-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   return api<{ replayed?: boolean }>(`/api/velaris/catalogue/${encodeURIComponent(pieceId)}/purchase`, {
     method: 'POST',
     headers: { 'Idempotency-Key': key },
@@ -101,15 +101,15 @@ export async function loadOwnedMall(): Promise<Record<string, number>> {
   return owned
 }
 
-export async function buyClothing(product: MallProduct): Promise<{ replayed?: boolean; item?: { item_id?: string } }> {
+export async function buyClothing(product: MallProduct, idempotencyKey?: string): Promise<{ replayed?: boolean; item?: { item_id?: string } }> {
   // VELARIS catalogue pieces buy through the jewellery checkout (wallet +
   // wardrobe projection); clothing buys through WYA-first clothing checkout.
   if (product.category === 'jewellery' || product.destination === 'velaris') {
-    return buyVelarisPiece(product.id)
+    return buyVelarisPiece(product.id, idempotencyKey)
   }
-  const key = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+  const key = idempotencyKey || (typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
-    : `buy-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    : `buy-${Date.now()}-${Math.random().toString(36).slice(2)}`)
   return api('/api/mall/clothing/purchase', {
     method: 'POST',
     headers: { 'Idempotency-Key': key },

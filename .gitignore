@@ -33,6 +33,13 @@ build/
 *.db-journal
 *.db-wal
 *.db-shm
+# Runtime integration DBs (already tracked copies need `git rm --cached` by owner)
+/ar-vr/*.db
+/ar-vr/*.db-wal
+/ar-vr/*.db-shm
+/ar-vr/backend/*.db
+/ar-vr/backend/*.db-wal
+/ar-vr/backend/*.db-shm
 
 # Python testing and linting
 .coverage

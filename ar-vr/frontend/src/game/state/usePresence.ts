@@ -234,8 +234,8 @@ export function usePresence(input: {
   const [remoteObjects, setRemoteObjects] = useState<Record<string, RemoteObjectEvent>>({})
 
   const socketRef = useRef<WebSocket | null>(null)
-  const selfRef = useRef({ displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null })
-  selfRef.current = { displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null }
+  const selfRef = useRef({ displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null, vehicle: input.vehicle ?? null })
+  selfRef.current = { displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null, vehicle: input.vehicle ?? null }
   const onRevokedRef = useRef(onRevoked)
   onRevokedRef.current = onRevoked
   const emoteNonceRef = useRef(0)

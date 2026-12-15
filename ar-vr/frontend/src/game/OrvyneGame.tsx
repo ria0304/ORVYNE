@@ -91,6 +91,7 @@ function GameShell() {
       : null,
     displayName: avatar.name || 'Neighbour',
     companion: companion.lunaAppearance,
+    vehicle: player.vehicle,
     avatar: {
       type: avatar.props.type === 'dog' ? 'dog' : avatar.props.type,
       primary: avatar.props.primary,

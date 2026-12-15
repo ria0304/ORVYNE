@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarEmote, type AvatarPresence } from '../../lib/avatar'
+import { createCarModel, type CarModel } from '../../lib/vehicleModel'
 import type { PresenceEmote, PresencePlayer } from '../../lib/presence'
 import { buildLuna, type LunaPresence } from './scene'
 import { buildPetMesh } from './props'
@@ -63,6 +64,11 @@ interface RemoteRig {
   /** First published pet, following at the rig's left shoulder. */
   pet: THREE.Group | null
   petKey: string
+  /** Owner's cruiser while driving (shared vehicle presence). */
+  car: CarModel | null
+  carTarget: THREE.Vector3
+  carYaw: number
+  carTargetYaw: number
 }
 
 const appearanceKeyOf = (player: PresencePlayer): string =>
@@ -132,9 +138,35 @@ export class RemotePlayerLayer {
     }
   }
 
+  /** Create/remove the owner's cruiser rig from its latest vehicle pose. */
+  private attachVehicle(rig: RemoteRig, player: PresencePlayer): void {
+    const vehicle = player.vehicle
+    if (vehicle?.driving) {
+      rig.carTarget.set(vehicle.x, 0, vehicle.z)
+      rig.carTargetYaw = vehicle.yaw
+      if (!rig.car) {
+        rig.car = createCarModel(player.avatar.primary)
+        rig.car.group.name = `remote-car:${player.userId}`
+        rig.car.group.position.copy(rig.carTarget)
+        rig.car.group.rotation.y = vehicle.yaw
+        rig.carYaw = vehicle.yaw
+        this.group.add(rig.car.group)
+      }
+    } else if (rig.car) {
+      this.group.remove(rig.car.group)
+      rig.car.dispose()
+      rig.car = null
+    }
+  }
+
   private disposeRig(rig: RemoteRig): void {
     this.group.remove(rig.presence.mesh)
     rig.presence.dispose()
+    if (rig.car) {
+      this.group.remove(rig.car.group)
+      rig.car.dispose()
+      rig.car = null
+    }
     if (rig.luna) {
       this.group.remove(rig.luna.group)
       clearGroup(rig.luna.group)
@@ -180,11 +212,17 @@ export class RemotePlayerLayer {
           lunaKey: 'unset',
           pet: null,
           petKey: 'unset',
+          car: null,
+          carTarget: target.clone(),
+          carYaw: player.yaw,
+          carTargetYaw: player.yaw,
         }
         this.rigs.set(player.userId, fresh)
         this.attachCompanions(fresh, player)
+        this.attachVehicle(fresh, player)
       } else {
         this.attachCompanions(rig, player)
+        this.attachVehicle(rig, player)
         rig.target.copy(target)
         rig.targetYaw = player.yaw
         // Re-draw only if their worn outfit actually changed.
@@ -258,13 +296,26 @@ export class RemotePlayerLayer {
       while (diff < -Math.PI) diff += Math.PI * 2
       rig.yaw += diff * Math.min(1, step * 10)
       rig.presence.mesh.rotation.y = rig.yaw + Math.PI
+      // Shared cruiser: ease the car to the owner's reported pose; the
+      // remote avatar rides inside (hidden) while driving.
+      if (rig.car) {
+        const carDistance = rig.car.group.position.distanceTo(rig.carTarget)
+        if (carDistance > TELEPORT_SNAP_M) rig.car.group.position.copy(rig.carTarget)
+        else rig.car.group.position.lerp(rig.carTarget, ease)
+        let carDiff = rig.carTargetYaw - rig.carYaw
+        while (carDiff > Math.PI) carDiff -= Math.PI * 2
+        while (carDiff < -Math.PI) carDiff += Math.PI * 2
+        rig.carYaw += carDiff * Math.min(1, step * 10)
+        rig.car.group.rotation.y = rig.carYaw
+      }
       // LOD: far visitors keep interpolating but stop paying the rig
       // animation cost (and hide entirely past the budget).
       const distance = viewer
         ? Math.hypot(viewer.x - rig.position.x, viewer.z - rig.position.z)
         : 0
       const level = lodFor(distance, tier)
-      rig.presence.mesh.visible = level !== 'culled'
+      rig.presence.mesh.visible = level !== 'culled' && !rig.car
+      if (rig.car) rig.car.group.visible = level !== 'culled'
       if (rig.luna) rig.luna.group.visible = level !== 'culled'
       if (rig.pet) rig.pet.visible = level !== 'culled'
       if (level === 'culled') continue

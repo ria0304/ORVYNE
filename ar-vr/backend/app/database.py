@@ -124,6 +124,9 @@ _ADDITIVE_COLUMNS = {
         "role": "VARCHAR(32) DEFAULT 'visitor' NOT NULL",
         "expires_at": "TIMESTAMP",
     },
+    "presence_activities": {
+        "version": "INTEGER DEFAULT 1 NOT NULL",
+    },
 }
 
 

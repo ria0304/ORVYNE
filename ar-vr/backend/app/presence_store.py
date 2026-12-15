@@ -94,7 +94,8 @@ class PresenceStore:
 
     # ── Shared activities (default: no-op for transports without support) ──
 
-    def upsert_activity(self, record: Dict[str, Any]) -> None:
+    def upsert_activity(self, record: Dict[str, Any], expected_version: Optional[int] = None) -> Optional[int]:
+        """Persist an activity; returns the new version, or None on CAS conflict."""
         return None
 
     def get_activity(self, activity_id: str) -> Optional[Dict[str, Any]]:
@@ -352,33 +353,44 @@ class DatabasePresenceStore(PresenceStore):
             "started_epoch": float(row.started_epoch) if row.started_epoch is not None else None,
             "completed_epoch": float(row.completed_epoch) if row.completed_epoch is not None else None,
             "updated_epoch": float(row.updated_epoch or 0),
+            "version": int(getattr(row, "version", 1) or 1),
         }
 
-    def upsert_activity(self, record: Dict[str, Any]) -> None:
+    def upsert_activity(self, record: Dict[str, Any], expected_version: Optional[int] = None) -> Optional[int]:
+        """CAS upsert: returns the new version, or None when expected_version
+        does not match the stored row (a concurrent writer won)."""
         db = self._session()
         try:
             row = db.query(database.PresenceActivities).filter_by(activity_id=record["activity_id"]).first()
             now = time.time()
             if row is None:
+                if expected_version:
+                    return None
                 row = database.PresenceActivities(
                     activity_id=record["activity_id"], kind=record.get("kind", ""),
                     scope=record.get("scope", ""), host_user_id=record.get("host_user_id", ""),
                     state=record.get("state", "lobby"), participants=dict(record.get("participants") or {}),
                     created_epoch=float(record.get("created_epoch") or now),
                     started_epoch=record.get("started_epoch"), completed_epoch=record.get("completed_epoch"),
-                    updated_epoch=now,
+                    updated_epoch=now, version=1,
                 )
                 db.add(row)
-            else:
-                row.kind = record.get("kind", row.kind)
-                row.scope = record.get("scope", row.scope)
-                row.host_user_id = record.get("host_user_id", row.host_user_id)
-                row.state = record.get("state", row.state)
-                row.participants = dict(record.get("participants") or {})
-                row.started_epoch = record.get("started_epoch")
-                row.completed_epoch = record.get("completed_epoch")
-                row.updated_epoch = now
+                db.commit()
+                return 1
+            current_version = int(getattr(row, "version", 1) or 1)
+            if expected_version is not None and expected_version != current_version:
+                return None
+            row.kind = record.get("kind", row.kind)
+            row.scope = record.get("scope", row.scope)
+            row.host_user_id = record.get("host_user_id", row.host_user_id)
+            row.state = record.get("state", row.state)
+            row.participants = dict(record.get("participants") or {})
+            row.started_epoch = record.get("started_epoch")
+            row.completed_epoch = record.get("completed_epoch")
+            row.updated_epoch = now
+            row.version = current_version + 1
             db.commit()
+            return row.version
         finally:
             db.close()
 
@@ -632,12 +644,36 @@ class RedisPresenceStore(PresenceStore):
     def _activity_key(self, activity_id: str) -> str:
         return f"{self.ACTIVITY_PREFIX}{activity_id}"
 
-    def upsert_activity(self, record: Dict[str, Any]) -> None:
+    def upsert_activity(self, record: Dict[str, Any], expected_version: Optional[int] = None) -> Optional[int]:
         client = self._require()
-        record = dict(record)
-        record["updated_epoch"] = time.time()
-        client.set(self._activity_key(record["activity_id"]), json.dumps(record), ex=3600)
-        client.sadd(f"{self.ACTIVITY_SCOPE_PREFIX}{record.get('scope', '')}", record["activity_id"])
+        from redis.exceptions import WatchError
+
+        key = self._activity_key(record["activity_id"])
+        for _attempt in range(3):
+            with client.pipeline() as pipe:
+                try:
+                    pipe.watch(key)
+                    raw = pipe.get(key)
+                    current_version = 0
+                    if raw:
+                        try:
+                            current_version = int(json.loads(raw).get("version") or 0)
+                        except ValueError:
+                            current_version = 0
+                    if expected_version is not None and expected_version != current_version:
+                        pipe.unwatch()
+                        return None
+                    new_record = dict(record)
+                    new_record["version"] = current_version + 1
+                    new_record["updated_epoch"] = time.time()
+                    pipe.multi()
+                    pipe.set(key, json.dumps(new_record), ex=3600)
+                    pipe.sadd(f"{self.ACTIVITY_SCOPE_PREFIX}{record.get('scope', '')}", record["activity_id"])
+                    pipe.execute()
+                    return new_record["version"]
+                except WatchError:
+                    continue
+        return None
 
     def get_activity(self, activity_id: str) -> Optional[Dict[str, Any]]:
         client = self._require()

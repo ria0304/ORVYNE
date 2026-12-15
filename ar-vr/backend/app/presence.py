@@ -524,6 +524,8 @@ class SharedActivity:
     # Last-mutation wall-clock stamp for cross-worker convergence: stale
     # events (older than the local copy) never overwrite newer state.
     updated_at: float = field(default_factory=time.time)
+    # Store optimistic-concurrency version (0 = never persisted).
+    version: int = 0
 
     @property
     def min_participants(self) -> int:
@@ -661,15 +663,27 @@ class PresenceHub:
             "started_epoch": activity.started_at,
             "completed_epoch": activity.completed_at,
             "updated_epoch": activity.updated_at,
+            "version": activity.version,
         }
 
     def _persist_activity(self, activity: SharedActivity) -> None:
         if self._store is None:
             return
         try:
-            self._store.upsert_activity(self._activity_record(activity))
+            new_version = self._store.upsert_activity(
+                self._activity_record(activity),
+                expected_version=activity.version or None,
+            )
         except Exception:
             logger.warning("Presence activity could not be persisted", exc_info=True)
+            return
+        if new_version is None:
+            # CAS conflict: a concurrent writer won — adopt the stored truth.
+            logger.info("Presence activity %s version conflict; reloading from store", activity.activity_id)
+            self._activities.pop(activity.activity_id, None)
+            self._load_activity(activity.activity_id)
+            return
+        activity.version = int(new_version)
 
     def _delete_stored_activity(self, activity_id: str) -> None:
         if self._store is None:
@@ -691,7 +705,8 @@ class PresenceHub:
         if not record or record.get("state") == "complete":
             return local
         record_updated = float(record.get("updated_epoch") or 0)
-        if local is not None and local.updated_at >= record_updated:
+        record_version = int(record.get("version") or 0)
+        if local is not None and local.updated_at >= record_updated and local.version >= record_version:
             return local
         activity = SharedActivity(
             activity_id=str(record.get("activity_id") or activity_id),
@@ -707,6 +722,7 @@ class PresenceHub:
             started_at=record.get("started_epoch"),
             completed_at=record.get("completed_epoch"),
             updated_at=record_updated or time.time(),
+            version=record_version,
         )
         self._activities[activity.activity_id] = activity
         return activity
@@ -744,6 +760,7 @@ class PresenceHub:
             "started_at": record.get("started_epoch"),
             "completed_at": record.get("completed_epoch"),
             "updated_at": float(record.get("updated_epoch") or 0),
+            "version": int(record.get("version") or 0),
         }
 
     def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:
@@ -767,6 +784,7 @@ class PresenceHub:
             "started_at": activity.started_at,
             "completed_at": activity.completed_at,
             "updated_at": activity.updated_at,
+            "version": activity.version,
         }
 
     def _join_remote_activity(
@@ -818,7 +836,7 @@ class PresenceHub:
         payload["updated_at"] = now
         if self._store is not None:
             try:
-                self._store.upsert_activity({
+                new_version = self._store.upsert_activity({
                     "activity_id": payload.get("activity_id"),
                     "kind": payload.get("kind"), "scope": mirror.get("scope"),
                     "host_user_id": payload.get("host_user_id"), "state": payload.get("state"),
@@ -826,7 +844,10 @@ class PresenceHub:
                     "created_epoch": float(payload.get("created_at") or now),
                     "started_epoch": payload.get("started_at"),
                     "completed_epoch": payload.get("completed_at"),
-                })
+                    "updated_epoch": payload.get("updated_at") or now,
+                }, expected_version=int(payload.get("version") or 0) or None)
+                if new_version is not None:
+                    payload["version"] = int(new_version)
             except Exception:
                 logger.warning("Mirrored presence activity could not be persisted", exc_info=True)
         return dict(payload), None
@@ -1362,9 +1383,12 @@ class PresenceHub:
         activity_id = payload["activity_id"]
         event_kind = str(message.get("event") or "")
         payload_updated = float(payload.get("updated_at") or 0)
+        payload_version = int(payload.get("version") or 0)
         async with self._lock:
             local = self._activities.get(activity_id)
             if local is not None:
+                if payload_version and local.version and payload_version < local.version:
+                    return False
                 if payload_updated and payload_updated < local.updated_at:
                     return False
                 if payload.get("state") == "complete" or event_kind in ("completed", "ended"):
@@ -1383,10 +1407,14 @@ class PresenceHub:
                     local.started_at = payload.get("started_at")
                 if payload_updated:
                     local.updated_at = payload_updated
+                if payload_version:
+                    local.version = payload_version
                 return True
             mirror = self._remote_activities.get(activity_id)
             if mirror is not None:
                 current = mirror.get("activity") or {}
+                if payload_version and int(current.get("version") or 0) and payload_version < int(current.get("version") or 0):
+                    return False
                 if payload_updated and payload_updated < float(current.get("updated_at") or 0):
                     return False
             if event_kind in ("completed", "ended") or payload.get("state") == "complete":

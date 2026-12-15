@@ -11,6 +11,8 @@ slowapi
 PyJWT
 python-multipart
 trimesh
+# Optional shared-presence transport (code guards on import; DB outbox is default)
+redis
 numpy
 scipy
 Pillow

@@ -54,6 +54,9 @@ class PresenceActivities(Base):
     started_epoch = Column(Float, nullable=True)
     completed_epoch = Column(Float, nullable=True)
     updated_epoch = Column(Float, nullable=False, default=0.0)
+    # Optimistic-concurrency version: incremented on every store upsert;
+    # writers may CAS against the version they loaded.
+    version = Column(Integer, nullable=False, default=1)
 
 
 class PresenceEvents(Base):

@@ -199,6 +199,22 @@ def test_hub_works_without_a_shared_store():
     asyncio.run(scenario())
 
 
+def test_activity_store_cas_version_conflict(db_session):
+    store = DatabasePresenceStore()
+    record = {
+        "activity_id": "cas-act-1", "kind": "dance_circle", "scope": "mall",
+        "host_user_id": "h1", "state": "lobby", "participants": {"h1": 1.0},
+        "created_epoch": 10.0, "started_epoch": None, "completed_epoch": None,
+    }
+    assert store.upsert_activity(record) == 1
+    # Stale writer (wrong expected version) loses; fresh writer wins.
+    assert store.upsert_activity({**record, "state": "active"}, expected_version=99) is None
+    assert store.get_activity("cas-act-1")["state"] == "lobby"
+    assert store.upsert_activity({**record, "state": "active"}, expected_version=1) == 2
+    loaded = store.get_activity("cas-act-1")
+    assert loaded["state"] == "active" and loaded["version"] == 2
+
+
 @pytest.mark.skipif(
     not RedisPresenceStore().available(),
     reason="redis package/broker not available; set REDIS_URL and install redis to run",
@@ -225,6 +241,11 @@ def test_redis_store_contract():
     assert loaded is not None and loaded["state"] == "active"
     assert loaded["participants"] == {"redis-user": 1.0, "other": 2.0}
     assert any(r["activity_id"] == "redis-act-1" for r in store.list_activities("mall"))
+    # CAS: stale expected version loses, matching version wins and bumps.
+    record = store.get_activity("redis-act-1")
+    assert store.upsert_activity(record, expected_version=99) is None
+    bumped = store.upsert_activity({**record, "state": "complete"}, expected_version=int(record["version"]))
+    assert bumped == int(record["version"]) + 1
     assert store.delete_activity("redis-act-1") is True
     assert store.get_activity("redis-act-1") is None
     assert store.verified() is True

@@ -30,12 +30,12 @@ describe('world gateway adapter', () => {
     const gateway = createWorldGateway()
     await gateway.enterDestination('orvyne-museum', 'interior')
     await gateway.exitDestination('orvyne-museum')
-    await gateway.sendProgression({ eventKind: 'furniture_placed', dedupeKey: 'furniture_placed:we_1', destinationId: 'personal-home', activityId: 'furniture-placed' })
+    await gateway.sendProgression({ eventKind: 'destination_visited', dedupeKey: 'destination_visited:we_1', destinationId: 'orvyne-museum', destinationKind: 'interior', activityId: 'destination-explored' })
     expect(api.mock.calls[0][0]).toBe('/api/world/sessions/enter')
     expect(JSON.parse((api.mock.calls[0][1] as { body: string }).body)).toEqual({ destination_id: 'orvyne-museum', destination_kind: 'interior', category: 'recreational' })
     expect(api.mock.calls[1][0]).toBe('/api/world/sessions/exit')
     expect(api.mock.calls[2][0]).toBe('/api/world/journey/advance')
-    expect(JSON.parse((api.mock.calls[2][1] as { body: string }).body)).toMatchObject({ event_kind: 'furniture_placed', source_event: 'furniture_placed:we_1' })
+    expect(JSON.parse((api.mock.calls[2][1] as { body: string }).body)).toMatchObject({ event_kind: 'destination_visited', source_event: 'destination_visited:we_1', destination_id: 'orvyne-museum', destination_kind: 'interior' })
   })
 
   it('loads journey and sessions', async () => {

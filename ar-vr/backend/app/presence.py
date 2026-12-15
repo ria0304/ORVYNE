@@ -666,9 +666,12 @@ class PresenceHub:
             "version": activity.version,
         }
 
-    def _persist_activity(self, activity: SharedActivity) -> None:
+    def _persist_activity(self, activity: SharedActivity) -> bool:
+        """Write-through with CAS. Returns False on conflict (stored truth
+        has been reloaded into ``_activities``; callers may retry their
+        idempotent mutation once against the reloaded copy)."""
         if self._store is None:
-            return
+            return True
         try:
             new_version = self._store.upsert_activity(
                 self._activity_record(activity),
@@ -676,14 +679,14 @@ class PresenceHub:
             )
         except Exception:
             logger.warning("Presence activity could not be persisted", exc_info=True)
-            return
+            return True
         if new_version is None:
-            # CAS conflict: a concurrent writer won — adopt the stored truth.
             logger.info("Presence activity %s version conflict; reloading from store", activity.activity_id)
             self._activities.pop(activity.activity_id, None)
             self._load_activity(activity.activity_id)
-            return
+            return False
         activity.version = int(new_version)
+        return True
 
     def _delete_stored_activity(self, activity_id: str) -> None:
         if self._store is None:

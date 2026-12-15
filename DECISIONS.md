@@ -1,0 +1,10 @@
+# DECISIONS — overnight autonomous run (this session, 2026-12-16)
+
+Location note: this file + `CHANGELOG_LOCAL.md` live at repo root per the literal instruction ("append to DECISIONS.md"); `report/OVERNIGHT_STATE.md`, `report/LOCAL_PROGRESS.md`, `report/MORNING_SUMMARY.md` live under `report/` as specified. Existing `report/ar-vr/DECISIONS.md` is a prior session's log and is left untouched.
+
+- 2026-12-16: No GitHub/git mutations at all (no commit/add/reset/checkout/stash/branch/gh). Read-only `git status/diff/log/ls-files` only. All changes stay uncommitted.
+- 2026-12-16: 3 concurrent `opencode` sessions are active in this repo (one committed `6168fad` at 00:04:58; root `README.md` has their uncommitted +111-line edit). Assumption: they own README.md and whatever they touch mid-run. I will re-check `git status` before every edit, avoid files that change under me, and never overwrite their work. If a target file is being edited concurrently, I pick a disjoint file or wait/retry once, then log under Blocked.
+- 2026-12-16: E2E isolation already exists (`tests/e2e/global-setup.ts` + `global-teardown.ts`, landed 23:34 in `0c5f1b3`, not by me): fresh temp SQLite per run, refuses a pre-existing :8001 gateway unless `ORVYNE_E2E_REUSE_GATEWAY=1`. Default: trust but verify — reproduce venue-presence with no reused gateway before changing anything.
+- 2026-12-16: `.gitignore` already covers `*.db`, `*.db-shm`, `*.db-wal` (verified). Tracked `ar-vr/backend/arvr_integration.db-shm/-wal` need owner `git rm --cached` — listed under Needs owner, never run by me.
+- 2026-12-16: Servers from prior sessions (e.g. vite preview :4173 started 23:31, PID 137607 `timeout` wrapper) are NOT mine — I will not kill them. If a port I need is taken by theirs, I either reuse deliberately (logged) or use an alternate port for my own instance and kill only mine.
+- 2026-12-16: Missing weights/datasets/credentials/network downstream (BATISSE/WYA/TryOn/VELARIS unreachable at baseline) → honest `unavailable` reporting already exists in gateway agents; extend that pattern (flagged fallback, documented), never fake results.

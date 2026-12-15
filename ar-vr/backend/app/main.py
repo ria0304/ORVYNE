@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import logging
 import math
@@ -2432,7 +2433,13 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
             raise HTTPException(status_code=403, detail="Cannot gift due to block")
         if not _are_friends(db, auth_user_id, body.receiver_user_id):
             raise HTTPException(status_code=403, detail="Gifts are limited to friends")
-        gift_id = uuid.uuid4().hex
+        # A client-supplied idempotency key makes the whole gift replay-safe:
+        # the gift id derives from it, so a retry returns the same receipt
+        # instead of a second transfer/notification.
+        if body.idempotency_key:
+            gift_id = hashlib.sha256(f"{auth_user_id}:{body.idempotency_key}".encode()).hexdigest()
+        else:
+            gift_id = uuid.uuid4().hex
         idem = body.idempotency_key or f"gift:{gift_id}"
         if body.kind == "credits":
             if body.amount < 1:
@@ -2440,21 +2447,23 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
             transfer = mall.transfer_credits(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, amount=body.amount, kind="gift_sent", description=f"Gift to {body.receiver_user_id}", idempotency_key=idem, details={"gift_kind":"credits"})
             db2 = database.get_db_session()
             try:
-                db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="credits", amount=body.amount, note=(body.note or "")[:240], status="completed"))
-                _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"{body.amount} ORV credits", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "credits", "amount": body.amount})
-                db2.commit()
+                if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
+                    db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="credits", amount=body.amount, note=(body.note or "")[:240], status="completed"))
+                    _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"{body.amount} ORV credits", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "credits", "amount": body.amount})
+                    db2.commit()
             finally:
                 db2.close()
             return {"success": True, "gift_id": gift_id, "kind": "credits", "amount": body.amount, **transfer}
         # item
         if not body.product_id:
             raise HTTPException(status_code=422, detail="product_id is required for item gifts")
-        transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1, inventory_transaction_id=f"gift:{gift_id}")
+        transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1, inventory_transaction_id=idem)
         db2 = database.get_db_session()
         try:
-            db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))
-            _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"Item: {body.product_id}", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "item", "product_id": body.product_id})
-            db2.commit()
+            if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
+                db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))
+                _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"Item: {body.product_id}", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "item", "product_id": body.product_id})
+                db2.commit()
         finally:
             db2.close()
         return {"success": True, "gift_id": gift_id, "kind": "item", "product_id": body.product_id, **transfer}
@@ -5161,6 +5170,25 @@ async def mall_clothing_purchase(
             db.rollback()
             raise
 
+        # Mirror the WYA garment id into the unified inventory in the same
+        # commit as the wardrobe link. The wallet purchase already wrote the
+        # authoritative mall:{product} row, so a mirror failure here must not
+        # fail the paid purchase — it is logged for reconciliation instead.
+        try:
+            inventory_service.record_wya_garment(
+                db, auth_user_id,
+                {"item_id": wardrobe_item_id, "name": product["name"], "image_url": product.get("image")},
+                category=str(fields["category"]), name=product["name"],
+                color=first_color, fabric="Mall purchase",
+            )
+        except Exception:
+            # grant() rolls back only its savepoint, so the session is usable.
+            # The purchase/link below still commit: the link row is the replay
+            # receipt that prevents a duplicate WYA garment on retry.
+            logger.warning(
+                "Failed to mirror mall-clothing WYA garment %s into unified inventory",
+                wardrobe_item_id, exc_info=True,
+            )
         link = database.MallWardrobePurchase(
             user_id=auth_user_id,
             idempotency_key=key,
@@ -7082,6 +7110,20 @@ def save_complete_look(
 
     db = database.get_db_session()
     try:
+        # A saved look may only reference gateway items the user owns (same
+        # gate as wearing them). Bare WYA/custom ids and generated VELARIS
+        # designs are not gateway references and stay permissive.
+        _look_refs = [
+            {
+                "item_id": entry.get("item_id") or entry.get("product_id"),
+                "name": entry.get("name"),
+                "metadata": entry.get("metadata"),
+            }
+            for entry in items
+            if isinstance(entry, dict)
+        ]
+        velaris_catalogue.assert_catalogue_ownership(db, auth_user_id, _look_refs)
+        inventory_service.assert_gateway_ownership(db, auth_user_id, _look_refs)
         save = database.OutfitSaves(
             user_id=auth_user_id,
             outfit_name=look_data.name or f"Saved Look - {look_id}",
@@ -7105,6 +7147,9 @@ def save_complete_look(
             "user_id": auth_user_id,
             "note": "Complete look saved to database.",
         }
+    except mall.MallError as error:
+        db.rollback()
+        _raise_mall_error(error)
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=f"Failed to save look: {str(e)[:100]}")

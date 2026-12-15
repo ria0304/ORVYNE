@@ -390,13 +390,33 @@ async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_c
         ) from exc
     db = database.get_db_session()
     try:
-        inventory_service.record_wya_garment(
+        mirrored = inventory_service.record_wya_garment(
             db, auth_user_id, item if isinstance(item, dict) else {},
             category=category, name=name, color=color, fabric=fabric, commit=True,
         )
-    except Exception:
+        if mirrored is None:
+            raise ValueError("WYA garment has no item_id to mirror")
+    except Exception as exc:
         db.rollback()
         logger.warning("Failed to mirror a WYA garment into the unified inventory", exc_info=True)
+        # Compensate: the garment must not exist in WYA without an ownership
+        # record. Remove it and report failure honestly instead of success.
+        item_id = str(item.get("item_id") or "") if isinstance(item, dict) else ""
+        removed = False
+        if item_id:
+            try:
+                await service.delete_wardrobe_item(token, item_id)
+                removed = True
+            except Exception:
+                logger.error("WYA rollback failed after inventory mirror failure", exc_info=True)
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "The garment was removed again because it could not be recorded in your inventory."
+                if removed
+                else "The garment could not be recorded in your inventory and could not be removed automatically — please check your wardrobe before scanning again."
+            ),
+        ) from exc
     finally:
         db.close()
     return {

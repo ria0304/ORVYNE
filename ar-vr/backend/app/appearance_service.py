@@ -31,14 +31,17 @@ _SLOT_ORDER = ("outer", "dress", "top", "bottom", "shoes", "bag",
                "necklace", "ring", "earrings", "bracelet")
 
 
+_PREFIXED_OWNERSHIP = ("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:")
+
+
 def _gateway_item_id(item_id: Any, metadata: Any) -> str | None:
     meta = metadata if isinstance(metadata, dict) else {}
-    product_id = str(meta.get("mall_product_id") or "").strip()
-    if product_id:
-        return f"mall:{product_id}"
     raw = str(item_id or "").strip()
-    if raw.startswith("mall:"):
+    if raw.startswith(_PREFIXED_OWNERSHIP):
         return raw
+    product_id = str(meta.get("mall_product_id") or meta.get("product_id") or "").strip()
+    if product_id:
+        return product_id if product_id.startswith(_PREFIXED_OWNERSHIP) else f"mall:{product_id}"
     return None
 
 
@@ -48,6 +51,11 @@ def _resolve_item(db: Any, user_id: str, row: database.AvatarEquippedItems) -> d
     if gateway_id:
         ownership = "gateway"
         owned = inventory_service.owns(db, user_id, gateway_id)
+    elif str(row.item_id or "").strip() and inventory_service.owns(db, user_id, str(row.item_id).strip()):
+        # Bare ids the adapters mirrored (e.g. WYA scans) still resolve
+        # against the unified record instead of staying "external".
+        ownership = "gateway"
+        owned = True
     else:
         ownership = "external"
         owned = None

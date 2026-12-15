@@ -528,6 +528,32 @@ async def _tool_outfit_upload(
                 error=f"WYA wardrobe save failed: {str(e)[:120]}",
             )
 
+    # Mirror the WYA save into the unified inventory (best-effort compensation:
+    # if the mirror fails, remove the WYA garment so the two stores cannot
+    # silently disagree about ownership).
+    if saved_garment:
+        try:
+            from . import inventory_service
+            inventory_service.record_wya_garment(
+                db, user_id, saved_garment,
+                category=final_category or "", name=str(saved_garment.get("name") or final_category or "Wardrobe piece"),
+                color=final_colour or "", fabric=final_fabric or "", commit=True,
+            )
+        except Exception as exc:
+            db.rollback()
+            try:
+                from .services.wya_service import get_wya_service
+                wya_item_id = str(saved_garment.get("item_id") or "")
+                if wya_token and wya_item_id:
+                    await get_wya_service().delete_wardrobe_item(wya_token, wya_item_id)
+            except Exception:
+                pass  # surfaced below via the error result
+            return ToolResult(
+                ok=False,
+                tool="outfit_upload",
+                error=f"Garment was saved but could not be recorded in your inventory and was removed: {str(exc)[:120]}",
+            )
+
     # Create a garment representation in the local database
     from .luna_memory import create_memory, MemoryCreateRequest
     memo_category = final_category or "top"
@@ -686,6 +712,10 @@ async def _tool_wear_outfit(user_id: str, db, args: dict[str, Any], wya_token: O
         velaris_catalogue.assert_catalogue_ownership(
             db, user_id, [{**row, "metadata": row["metadata"]} for row in rows]
         )
+        # Same unified-inventory gate as PUT /api/identity/outfit: Luna must
+        # not dress the avatar in gateway items the user does not own.
+        from . import inventory_service
+        inventory_service.assert_gateway_ownership(db, user_id, rows)
     except Exception:
         db.rollback()
         return ToolResult(ok=False, tool="wear_outfit", error="That jewellery is not owned by this user")

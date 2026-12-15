@@ -680,6 +680,14 @@ def transfer_owned_item(
         _begin_write_transaction(db)
         sender = _locked_wallet(db, sender_id)
         receiver = _locked_wallet(db, receiver_id)
+        # Replay guard: a retried gift (same inventory transaction) must not
+        # move a second copy — the unified receiver row is the receipt.
+        txn = str(inventory_transaction_id or "").strip()
+        if txn and inventory_service.find_by_transaction(db, receiver_id, txn, f"mall:{product_id}") is not None:
+            db.rollback()
+            fresh_s = db.query(database.MallWallets).filter_by(user_id=sender_id).one()
+            fresh_r = db.query(database.MallWallets).filter_by(user_id=receiver_id).one()
+            return {"success": True, "replayed": True, "sender_wallet": _row_payload(fresh_s), "receiver_wallet": _row_payload(fresh_r)}
         sstate = sanitise_wallet(sender.credits, sender.stock, sender.owned)
         rstate = sanitise_wallet(receiver.credits, receiver.stock, receiver.owned)
         have = int(sstate["owned"].get(product_id, 0))

@@ -93,6 +93,51 @@ def test_new_neighbours_talk_and_remember(client: TestClient):
     assert npcs["petra"]["talks"] >= 2
 
 
+VENUE_CAST = ("lumi", "orin", "mia", "sora", "noor", "juno")
+
+
+def test_venue_and_home_cast_is_talkable_and_relationships_resolve():
+    for npc_id in VENUE_CAST:
+        persona = PERSONAS[npc_id]
+        assert persona["name"] and persona["role"] and persona["interests"]
+        for other_id in persona["relationships"]:
+            assert other_id in PERSONAS, f"{npc_id} -> unknown {other_id}"
+
+
+def test_venue_talk_keeps_one_friendship_across_locations(client: TestClient):
+    user = "npc-venue-talker"
+    first = client.post(
+        "/api/game/npcs/lumi/talk",
+        headers=headers(user),
+        json={
+            "items": [{"slot": "top", "category": "top", "name": "Sage linen shirt", "color": "#7C8C63"}],
+            "hour": 10, "weather": "clear", "day_index": 3,
+            "location_id": "orvyne-museum", "location_label": "ORVYNE Museum",
+        },
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["points"] >= 1
+
+    # The same identity on the Lane continues the same relationship, so the
+    # venue and street never fork into two separate friendships.
+    second = client.post(
+        "/api/game/npcs/lumi/talk",
+        headers=headers(user),
+        json={
+            "items": [{"slot": "top", "category": "top", "name": "Sage linen shirt", "color": "#7C8C63"}],
+            "hour": 11, "weather": "clear", "day_index": 4,
+            "location_id": "lane-garden", "location_label": "Lane Garden",
+        },
+    )
+    assert second.status_code == 200, second.text
+    assert "again" in second.json()["reply"] or "Consistency" in second.json()["reply"]
+
+    state = client.get("/api/game/state", headers=headers(user))
+    row = next(item for item in state.json()["npcs"] if item["npc_id"] == "lumi")
+    assert row["talks"] == 2
+    assert row["points"] == second.json()["points"]
+
+
 def test_friendships_payload_covers_the_whole_cast(client: TestClient):
     db = database.get_db_session()
     try:

@@ -171,6 +171,8 @@ export interface InteractionFrameContext {
     atExitGap: boolean
   } | null
   npcNear: NearestNpc | null
+  /** Venue interior inhabitant (staff/guide/visitor), already formatted. */
+  venueNpcNear?: NpcNear | null
   clock: LaneClockState
   lunaAccessory: string | null | undefined
   heardBond: ((npcId: string) => string | null) | null
@@ -246,14 +248,20 @@ export class InteractionSystem {
     }
 
     // No ground-level talks from ledges/roof (nearest is XZ-only).
-    const npcId = ctx.player.y < 1.5 ? (ctx.npcNear?.npc.id ?? null) : null
+    const laneNpcId = ctx.player.y < 1.5 ? (ctx.npcNear?.npc.id ?? null) : null
+    const venueNpc = ctx.playerInsideVenue && ctx.player.y < 1.5 ? (ctx.venueNpcNear ?? null) : null
+    const npcId = venueNpc?.id ?? laneNpcId
     if (npcId !== this.npcNearId) {
       this.npcNearId = npcId
-      this.callbacks.onNpcNear(
-        npcId && ctx.npcNear?.npc
-          ? npcNearInfo(ctx.npcNear, ctx.clock, ctx.lunaAccessory, ctx.heardBond?.(ctx.npcNear.npc.id) ?? null)
-          : null,
-      )
+      if (npcId && venueNpc) {
+        this.callbacks.onNpcNear(venueNpc)
+      } else {
+        this.callbacks.onNpcNear(
+          npcId && ctx.npcNear?.npc
+            ? npcNearInfo(ctx.npcNear, ctx.clock, ctx.lunaAccessory, ctx.heardBond?.(ctx.npcNear.npc.id) ?? null)
+            : null,
+        )
+      }
     }
   }
 

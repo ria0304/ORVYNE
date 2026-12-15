@@ -96,12 +96,13 @@ export const WORLD_INHABITANTS: readonly WorldInhabitant[] = [
   {
     npcId: 'theo', name: 'Theo', role: 'visitor', color: 0x8bd3c7,
     traits: ['curious', 'easygoing', 'camera-happy'],
-    interests: ['photography', 'street food', 'hidden corners', 'architecture'],
+    interests: ['planters', 'seasonal colour', 'photography', 'street food', 'hidden corners'],
     relationships: {
       noor: { name: 'Noor', relation: 'I am a regular at the café counter' },
+      suki: { name: 'Suki', relation: 'she photographs my planters every spring' },
     },
     schedule: [
-      { hour: 10, activity: 'sightseeing' },
+      { hour: 10, activity: 'checking the planters' },
       { hour: 15, activity: 'taking photos' },
       { hour: 20, activity: 'heading out' },
     ],

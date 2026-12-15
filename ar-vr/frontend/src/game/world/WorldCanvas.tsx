@@ -634,6 +634,18 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         },
         insideVenue,
         npcNear: npcSim.nearest(player.position.x, player.position.z, 2.6),
+        venueNpcNear: (() => {
+          const venueNpc = streaming.nearestVenueNpc(player.position.x, player.position.z, 2.6)
+          if (!venueNpc) return null
+          return {
+            id: venueNpc.npcId,
+            name: venueNpc.name,
+            line: venueNpc.line,
+            activity: venueNpc.activity,
+            x: venueNpc.x,
+            z: venueNpc.z,
+          }
+        })(),
         clock,
         lunaAccessory: lunaAppearanceRef.current?.accessory,
         heardBond: npcId => npcSim.heardBond(npcId, player.position.x, player.position.z),

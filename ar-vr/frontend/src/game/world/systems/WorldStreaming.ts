@@ -17,7 +17,7 @@ import {
   type DestinationSite,
 } from '../destinations'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../../lib/venues3d'
-import { VenueLifeLayer } from '../venueLife'
+import { VenueLifeLayer, type VenueNpcNear } from '../venueLife'
 import { savedVenueStates, venueInteractionRequest, type VenueObjectRequest, type VenueObjectRow } from '../venueObjects'
 import { clockState } from '../laneClock'
 import { backdropVisible, facadeVisible, lodRanges } from '../lod'
@@ -517,6 +517,12 @@ export class WorldStreaming {
 
   updateLife(dt: number, elapsed: number, playerPosition: THREE.Vector3): void {
     if (this.activeVenue) this.activeVenue.life.update(dt, elapsed, playerPosition)
+  }
+
+  /** Nearest talkable venue inhabitant (staff, guide or visitor). */
+  nearestVenueNpc(x: number, z: number, maxDistance: number): VenueNpcNear | null {
+    if (!this.activeVenue || !this.playerInsideVenue) return null
+    return this.activeVenue.life.nearest(x, z, maxDistance)
   }
 
   /** Facade/sign/backdrop LOD + mirror-glass gating, on a 0.3 s clock. */

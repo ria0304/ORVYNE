@@ -57,6 +57,20 @@ describe('venue life inhabitants (Priority 4)', () => {
     layer.dispose(scene)
   })
 
+  it('exposes the nearest talkable inhabitant with role, activity and memory', () => {
+    const scene = new THREE.Scene()
+    const layer = new VenueLifeLayer(scene, site, blueprint, 12)
+    layer.remember('juno', 'saw the player straighten the window display')
+    const post = layer.group.children[0].position
+    const near = layer.nearest(post.x, post.z, 3)
+    expect(near?.npcId).toBe('juno')
+    expect(near?.role).toBe('shopkeeper')
+    expect(near?.activity).toBeTruthy()
+    expect(near?.line).toContain('window display')
+    expect(layer.nearest(9999, 9999, 3)).toBeNull()
+    layer.dispose(scene)
+  })
+
   it('carries position and memories across stream-out/stream-in', () => {
     const scene = new THREE.Scene()
     const first = new VenueLifeLayer(scene, site, blueprint, 12)

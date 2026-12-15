@@ -64,6 +64,17 @@ function hashString(value: string): number {
   return hash
 }
 
+export interface VenueNpcNear {
+  npcId: string
+  name: string
+  role: string
+  activity: string
+  line: string
+  x: number
+  z: number
+  distance: number
+}
+
 export class VenueLifeLayer {
   readonly group = new THREE.Group()
   /** The inhabitant plan this layer is performing (staff posts included). */
@@ -152,6 +163,36 @@ export class VenueLifeLayer {
       outside: Math.abs(walker.local.x) > this.size.width / 2
         || Math.abs(walker.local.z) > this.size.depth / 2,
     }))
+  }
+
+  /**
+   * Nearest talkable inhabitant in world space, or null. Venue staff and
+   * visitors share the Lane's conversation path, so familiarity, outfits and
+   * world-event memories continue across the door.
+   */
+  nearest(x: number, z: number, maxDistance: number): VenueNpcNear | null {
+    let best: VenueNpcNear | null = null
+    for (const walker of this.walkers) {
+      if (!walker.presence.mesh.visible) continue
+      const world = localToWorld(this.site, this.size, walker.local)
+      const distance = Math.hypot(world.x - x, world.z - z)
+      if (distance > maxDistance) continue
+      if (best && distance >= best.distance) continue
+      const memory = this.memoryFor(walker.plan.npcId)[0]
+      best = {
+        npcId: walker.plan.npcId,
+        name: walker.plan.name,
+        role: walker.plan.role,
+        activity: walker.plan.activity,
+        line: memory
+          ? `${memory} — and I remember it. ${walker.plan.lines[0] ?? ''}`.trim()
+          : (walker.plan.lines[0] ?? `I am ${walker.plan.activity}.`),
+        x: world.x,
+        z: world.z,
+        distance,
+      }
+    }
+    return best
   }
 
   /** What this inhabitant remembers about the player in this venue. */

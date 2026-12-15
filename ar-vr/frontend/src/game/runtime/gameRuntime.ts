@@ -359,13 +359,14 @@ export class GameRuntime {
     if (!npc) return
     playChime('interact', !selectSoundOn(state), 0.6)
     const nearLocation = locationIdNear(state.player.x, state.player.z)
+    const place = state.destination.place
     this.gateway.progression.talkToNpc(npc.id, {
       items: state.outfit.look?.items ?? [],
       hour: state.clock?.hour ?? 12,
       weather: state.clock?.weather ?? 'clear',
       day_index: state.clock?.dayIndex ?? 0,
-      location_id: nearLocation.id,
-      location_label: nearLocation.label,
+      location_id: place?.destinationId ?? nearLocation.id,
+      location_label: place?.name ?? nearLocation.label,
       scheduled_line: npc.line,
       activity: npc.activity ?? '',
       world_events: recentNpcWorldEvents(),

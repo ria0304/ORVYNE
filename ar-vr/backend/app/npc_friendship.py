@@ -66,12 +66,13 @@ PERSONAS: Dict[str, Dict[str, Any]] = {
         "birthday_day": 18,
         "name": "Theo",
         "role": "gardener",
-        "interests": ["planters", "seasonal colour", "morning markets"],
+        "interests": ["planters", "seasonal colour", "morning markets", "photography", "hidden corners"],
         "fav_tags": ["warm", "bright"],
         "fav_label": "sun-warmed colour",
         "relationships": {
             "ines": "Ines|the keeper of Studio 12",
             "suki": "Suki|the photographer who shoots his planters every spring",
+            "noor": "Noor|who saves him the corner table after a morning in the planters",
         },
     },
     "jun": {
@@ -165,6 +166,90 @@ PERSONAS: Dict[str, Dict[str, Any]] = {
         },
     },
 }
+
+
+# Venue and home identities share the same durable friendship table as the
+# Lane neighbours. A conversation started in a shop, gallery or the player's
+# home therefore continues on the street (and vice versa) instead of creating
+# a second relationship under a venue-only id.
+PERSONAS.update({
+    "lumi": {
+        "birthday_day": 5,
+        "name": "Lumi",
+        "role": "gardener",
+        "interests": ["the garden", "the weather", "quiet mornings", "herb cuttings"],
+        "fav_tags": ["warm"],
+        "fav_label": "soft green and sun-warmed tones",
+        "relationships": {
+            "orin": "Orin|an old friend from the reading circle",
+            "mia": "Mia|she supplies the flowers for the studio",
+            "noor": "Noor|she brings me tea on long afternoons",
+        },
+    },
+    "orin": {
+        "birthday_day": 13,
+        "name": "Orin",
+        "role": "reader",
+        "interests": ["books", "tea", "rainy days", "vinyl records"],
+        "fav_tags": ["neutral"],
+        "fav_label": "quiet, considered neutrals",
+        "relationships": {
+            "lumi": "Lumi|an old friend from the reading circle",
+            "mia": "Mia|she borrows my art books",
+            "juno": "Juno|who saves me the art-section arrivals",
+        },
+    },
+    "mia": {
+        "birthday_day": 19,
+        "name": "Mia",
+        "role": "maker",
+        "interests": ["fabric", "colour", "design sketches", "handmade gifts"],
+        "fav_tags": ["bright"],
+        "fav_label": "a confident colour story",
+        "relationships": {
+            "juno": "Juno|we trade materials more often than stories",
+            "sora": "Sora|she models my new pieces when I finish them",
+        },
+    },
+    "sora": {
+        "birthday_day": 2,
+        "name": "Sora",
+        "role": "shop_assistant",
+        "interests": ["new arrivals", "shoes", "accessories", "mall events"],
+        "fav_tags": ["bright"],
+        "fav_label": "a fresh, bright accent",
+        "relationships": {
+            "juno": "Juno|she runs the shop and keeps us all in order",
+            "noor": "Noor|we share lunch breaks when the shops are quiet",
+        },
+    },
+    "noor": {
+        "birthday_day": 24,
+        "name": "Noor",
+        "role": "barista",
+        "interests": ["coffee", "rainy afternoons", "pastries", "quiet corners"],
+        "fav_tags": ["warm"],
+        "fav_label": "warm, coffee-house tones",
+        "relationships": {
+            "lumi": "Lumi|she grows the herbs I use behind the counter",
+            "theo": "Theo|he orders the same thing every visit",
+            "sora": "Sora|who knows the exact hour the lunch rush ends",
+        },
+    },
+    "juno": {
+        "birthday_day": 16,
+        "name": "Juno",
+        "role": "shop_keeper",
+        "interests": ["displays", "pricing", "collectors", "window design"],
+        "fav_tags": ["warm"],
+        "fav_label": "a sharp, warm statement",
+        "relationships": {
+            "mia": "Mia|my favourite local maker",
+            "sora": "Sora|my best shop assistant",
+            "orin": "Orin|who notices every window change first",
+        },
+    },
+})
 
 
 def _row(db: Any, user_id: str, npc_id: str):

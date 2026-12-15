@@ -96,6 +96,28 @@ describe('GameRuntime coordinator', () => {
     runtime.dispose()
   })
 
+  it('talks to venue inhabitants at the venue location, not the street fallback', async () => {
+    const { runtime, raw } = makeRuntime()
+    const site = DESTINATION_SITES[0]
+    runtime.dispatch({
+      type: 'destination.entered',
+      place: { destinationId: site.destinationId, name: site.name, category: site.category, returnSpot: site.returnSpot },
+    })
+    runtime.dispatch({
+      type: 'interaction.npcNearChanged',
+      npc: { id: 'lumi', name: 'Lumi', line: 'The garden is quiet today.', activity: 'watering the herbs', x: 1, z: 2 },
+    })
+    runtime.talkToNpc()
+    await vi.waitFor(() => expect(raw.progression.talkToNpc).toHaveBeenCalled())
+    expect(raw.progression.talkToNpc).toHaveBeenCalledWith('lumi', expect.objectContaining({
+      location_id: site.destinationId,
+      location_label: site.name,
+      scheduled_line: 'The garden is quiet today.',
+      activity: 'watering the herbs',
+    }))
+    runtime.dispose()
+  })
+
   it('wearFromWardrobe saves via gateway, updates outfit slice, bridges outfit.saved activity', async () => {
     const { runtime, raw } = makeRuntime()
     await runtime.wearFromWardrobe(look)

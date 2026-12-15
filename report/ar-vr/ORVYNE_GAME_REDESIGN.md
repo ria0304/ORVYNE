@@ -619,6 +619,15 @@ Privacy rule for all of them: never sell, lend or publish a user's real uploaded
 
 ## 11b. Implemented addendum — house, points economy, UPI packs, embodied interactions (2026-12-13)
 
+> **Correction (2026-12-15, owner decision D-R3-PAY): the Razorpay/UPI
+> point-pack flow described below was REMOVED wholesale on 2026-12-13
+> (local commit `af12b49`) and must not be re-enabled without a new
+> explicit owner decision amending the no-real-money rule. The text
+> below is kept as history only. Current state: virtual ORV wallet only;
+> no real-money code, routes (404), env vars, or UI remain — see
+> `PAYMENTS_AUDIT.md`. The orphaned `point_purchase_orders` table in the
+> dev DB is inert and left untouched.**
+
 **Full house, not one room.** The home is now a walkable ground floor (x −5..5, z 2..20): entrance hall and living room with the dressing mirror (front), bedroom with bed/nightstand/wardrobe (back west), kitchen/dining with counters, fridge, table and pendant lights (back east), and a bathroom with tub, vanity and toilet (far back east). Porch, facade/side windows, roof slab and chimney complete the exterior. Doorway gaps and partition colliders keep every room reachable on foot; nothing tall blocks a doorway.
 
 **Points economy.** Every new wallet opens with **10,000 ORV** (`INITIAL_CREDITS` in `backend/app/mall.py`; existing users keep their balances). Tasks keep paying on top — Studio 12 pays 120 coins + 55 XP — and the shop spends from the same wallet.

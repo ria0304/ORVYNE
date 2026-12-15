@@ -25,8 +25,9 @@ import type { HomeFurnitureItem } from '../state/types'
  * publish it to the marketplace (pending moderation, honestly labelled),
  * discover and buy other residents' work with ORV, then place what you
  * own into your game home (ownership is server-recorded; imports merge
- * into the live home build). The co-op 3D gizmo editor with live cursors
- * still lives in the Studio web workspace; everything else lands here.
+ * into the live home build). Live co-editing (cursors, selection and
+ * transforms over the studio presence socket, versioned merge on save)
+ * runs right here via LiveCoEdit below.
  */
 
 const communityId = (row: CommunityRow) => String(row.community_id ?? row.id ?? '')
@@ -321,6 +322,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     setPublishDrafts(prev => ({ ...prev, [creationId]: { ...draftFor(creationId), ...patch } }))
   const [query, setQuery] = useState('')
   const [marketCategory, setMarketCategory] = useState('')
+  const [coEditId, setCoEditId] = useState<string | null>(null)
 
   const load = () => {
     listCareers().then(setCareers).catch(() => setCareers([]))
@@ -432,6 +434,12 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
             <strong>{creation.title}</strong>
             <p>{creation.kind} · {creation.visibility ?? 'private'}{creation.role ? ` · ${creation.role}` : ''}</p>
             <div className="ory-row">
+              {(creation.role === 'owner' || creation.role === 'editor') && (
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => setCoEditId(current => (current === creation.creation_id ? null : creation.creation_id))}>
+                  {coEditId === creation.creation_id ? 'Close co-editing' : 'Co-edit live'}
+                </button>
+              )}
               {creation.role === 'owner' && (
                 <>
                   <select value={draftFor(creation.creation_id).category} onChange={event => patchDraft(creation.creation_id, { category: event.target.value })} aria-label={`Marketplace category for ${creation.title}`}>
@@ -458,6 +466,10 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
           </div>
         </div>
       )) : <p className="ory-note">No creations yet — name one above and it will live here, publishable and placeable.</p>}
+      {coEditId && (() => {
+        const target = creations.find(creation => creation.creation_id === coEditId)
+        return target ? <LiveCoEdit key={target.creation_id} creation={target} onSay={onSay} /> : null
+      })()}
       {importDisabled && <p className="ory-note">You are visiting — creations place into your own home, so end the visit first.</p>}
 
       <h3 className="ory-mission-season">Marketplace</h3>
@@ -578,9 +590,9 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
       )) : <p className="ory-note">No communities listed right now — the Studio web app hosts creation and walls.</p>}
 
       <p className="ory-note">
-        The full gizmo editor with live collaborative cursors runs in the Studio web workspace;
-        this drawer shares the same account — create, publish, buy and furnish here,
-        then sculpt scenes together there.
+        Open “Co-edit live” on any creation you own or edit with: partners&rsquo; cursors,
+        selections and object transforms stream in as you work, and saving merges
+        with any newer shared version instead of overwriting it.
       </p>
     </div>
   )

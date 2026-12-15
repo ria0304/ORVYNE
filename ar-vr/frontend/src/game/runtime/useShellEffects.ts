@@ -244,6 +244,14 @@ export function useShellEffects(): void {
     return () => { active = false }
   }, [clock?.dayIndex, screen, runtime]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // City-network guidance: keep the beacon (and autopilot) on the next street waypoint.
+  const guidanceDestinationId = state.destination.guidanceDestinationId
+  useEffect(() => {
+    if (screen !== 'play' || !guidanceDestinationId) return
+    const id = globalThis.setInterval(() => runtime.refreshGuidance(), 1500)
+    return () => globalThis.clearInterval(id)
+  }, [screen, guidanceDestinationId, runtime])
+
   // Auto-accept the available mission once play starts.
   useEffect(() => {
     runtime.maybeAutoAcceptMission()

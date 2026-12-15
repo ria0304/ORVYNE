@@ -14,7 +14,8 @@ import { defineConfig } from '@playwright/test'
  */
 export default defineConfig({
   testDir: './tests/e2e',
-  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts'],
+  // Legacy /studio specs retired (route removed); see tests/e2e/legacy-studio/README.md.
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/legacy-studio/**'],
   timeout: 90000,
   expect: {
     timeout: 15000,

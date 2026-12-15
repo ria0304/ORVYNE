@@ -3,7 +3,9 @@ import { defineConfig } from '@playwright/test'
 export default defineConfig({
   testDir: './tests/e2e',
   // Temporary diagnostics live beside the suite but are not part of it.
-  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts'],
+  // Legacy /studio specs are retired (route removed in the game-shell
+  // redesign); see tests/e2e/legacy-studio/README.md.
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/legacy-studio/**'],
   timeout: 90000,
   expect: {
     timeout: 15000,

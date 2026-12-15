@@ -24,6 +24,7 @@ import type { AvatarModelSpec } from '../../lib/avatarModel'
 import type { HomeFurnitureItem, Look, LookItem } from '../state/types'
 import type { LunaAppearanceState } from '../ui/LunaPanel'
 import { DESTINATION_SITES } from '../world/destinations'
+import { cityRouteTo } from '../world/cityNetworkBridge'
 import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
 import { clampPreviewScale } from '../world/characterLife'
 import {
@@ -522,8 +523,43 @@ export class GameRuntime {
   guideToDestination(destinationId: string): void {
     const site = DESTINATION_SITES.find(candidate => candidate.destinationId === destinationId)
     if (!site) return
-    this.dispatch({ type: 'navigation.targetChanged', target: { x: site.returnSpot.x, z: site.returnSpot.z, label: site.name } })
+    const state = this.getState()
+    const route = cityRouteTo({ x: state.player.x, z: state.player.z }, destinationId)
+    const target = route
+      ? { x: route.guide.next.x, z: route.guide.next.z, label: site.name, destinationId }
+      : { x: site.returnSpot.x, z: site.returnSpot.z, label: site.name, destinationId }
+    this.dispatch({ type: 'navigation.targetChanged', target })
     this.luna(`The door to ${site.name} is on the street — follow the gold beacon, then walk in.`)
+  }
+
+  /**
+   * Re-route active guidance over the city street network: moves the beacon
+   * (and any driving autopilot) to the next street waypoint. Called on a
+   * slow interval by the shell while guidance is active; clears guidance on
+   * arrival at the door.
+   */
+  refreshGuidance(): void {
+    const state = this.getState()
+    const destinationId = state.destination.guidanceDestinationId
+    if (!destinationId || state.ui.screen !== 'play') return
+    const site = DESTINATION_SITES.find(candidate => candidate.destinationId === destinationId)
+    if (!site) {
+      this.dispatch({ type: 'navigation.targetChanged', target: null })
+      return
+    }
+    if (state.destination.place?.destinationId === destinationId) {
+      this.dispatch({ type: 'navigation.targetChanged', target: null })
+      return
+    }
+    const route = cityRouteTo({ x: state.player.x, z: state.player.z }, destinationId)
+    if (!route || route.guide.remaining < 2.5) {
+      this.dispatch({ type: 'navigation.targetChanged', target: null })
+      return
+    }
+    this.dispatch({
+      type: 'navigation.targetChanged',
+      target: { x: route.guide.next.x, z: route.guide.next.z, label: site.name, destinationId },
+    })
   }
 
   travelToPlace(place: { x: number; z: number; label: string }): void {
@@ -541,16 +577,35 @@ export class GameRuntime {
     const state = this.getState()
     const site = DESTINATION_SITES.find(candidate => candidate.destinationId === locationId)
     const mission = selectActiveMission(state)
+    const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+    const dirFor = (tx: number, tz: number) => {
+      const bearing = Math.atan2(-(tx - state.player.x), -(tz - state.player.z))
+      return dirs[Math.round((((bearing % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]
+    }
+    if (site) {
+      // City-network route: street distance + next-waypoint beacon, so Luna
+      // guidance follows the actual streets to the physical door.
+      const route = cityRouteTo({ x: state.player.x, z: state.player.z }, site.destinationId)
+      if (route) {
+        const metres = Math.round(route.guide.remaining)
+        const line = metres < 4
+          ? `We are basically there — ${site.name} is right here.`
+          : `${site.name} is about ${metres} metres ${dirFor(route.guide.next.x, route.guide.next.z)} of us along the streets. Follow the gold beacon and I will keep you company.`
+        this.dispatch({
+          type: 'navigation.targetChanged',
+          target: { x: route.guide.next.x, z: route.guide.next.z, label: site.name, destinationId: site.destinationId },
+        })
+        this.luna(line)
+        return line
+      }
+    }
     const target = site
       ? { x: site.returnSpot.x, z: site.returnSpot.z, label: site.name }
       : locationForMission({ ...(mission ?? {}), location_id: locationId } as never)
     const metres = metersBetween(state.player.x, state.player.z, target.x, target.z)
-    const bearing = Math.atan2(-(target.x - state.player.x), -(target.z - state.player.z))
-    const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
-    const dir = dirs[Math.round((((bearing % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]
     const line = metres < 4
       ? `We are basically there — ${target.label} is right here.`
-      : `${target.label} is about ${metres} metres ${dir} of us. Follow the Lane and I will keep you company.`
+      : `${target.label} is about ${metres} metres ${dirFor(target.x, target.z)} of us. Follow the Lane and I will keep you company.`
     this.dispatch({ type: 'navigation.targetChanged', target: { x: target.x, z: target.z, label: target.label } })
     this.luna(line)
     return line

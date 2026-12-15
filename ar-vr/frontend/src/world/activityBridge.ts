@@ -105,7 +105,7 @@ export class ActivityBridge {
       produced.push(record)
       this.records.push(record)
       this.options.onActivity?.(record)
-      const dedupeKey = `${definition.progressionEvent}:${event.id}`
+      const dedupeKey = `${definition.progressionEvent}:${event.idempotencyKey ?? event.id}`
       if (!this.seen.has(dedupeKey)) {
         this.seen.add(dedupeKey)
         this.options.onProgression?.({

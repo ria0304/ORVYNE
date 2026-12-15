@@ -5,6 +5,7 @@ import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
 import { DESTINATION_SITES } from '../world/destinations'
 import type { Look } from '../state/types'
 import type { OwnedItem } from '../net/inventoryApi'
+import type { AppearanceSpec } from '../net/appearanceApi'
 
 const look: Look = {
   id: 'worn', name: 'Worn', note: '',
@@ -21,7 +22,7 @@ function fakeGateway() {
   const gateway = {
     identity: {
       loadAvatar: vi.fn(async () => ({ display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null })),
-      loadAppearance: vi.fn(async () => ({
+      loadAppearance: vi.fn(async (): Promise<AppearanceSpec> => ({
         user_id: 'u1',
         avatar: { display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null },
         items: [], slots: {}, saved: false,
@@ -96,7 +97,7 @@ function makeRuntime() {
 describe('GameRuntime coordinator', () => {
   it('hydrates from the canonical appearance spec and loads owned inventory', async () => {
     const { runtime, raw } = makeRuntime()
-    raw.identity.loadAppearance.mockImplementationOnce(async () => ({
+    raw.identity.loadAppearance.mockImplementationOnce(async (): Promise<AppearanceSpec> => ({
       user_id: 'u1',
       avatar: {
         display_name: 'Mira', saved: true, avatar_type: 'human',

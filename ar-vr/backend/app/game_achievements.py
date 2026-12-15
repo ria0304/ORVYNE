@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from . import database
+from . import database, inventory_service
 from .game_missions import MISSIONS
 from .npc_friendship import level_for_points
 
@@ -168,7 +168,10 @@ def _metrics(db: Any, user_id: str, wallet: Dict[str, Any], rank_index: int) -> 
         "best_originality": best_originality,
         "rank_index": int(rank_index or 0),
         "credits": int(wallet.get("credits") or 0),
-        "owned_count": sum(int(v) for v in (wallet.get("owned") or {}).values() if isinstance(v, int)),
+        "owned_count": max(
+            sum(int(v) for v in (wallet.get("owned") or {}).values() if isinstance(v, int)),
+            inventory_service.total_quantity(db, user_id),
+        ),
         "colour_season": bool(style_profile and style_profile.colour_season),
         "green_score": int(style_profile.green_score or 0) if style_profile else 0,
         "upcycled_count": len(style_profile.upcycled or []) if style_profile else 0,

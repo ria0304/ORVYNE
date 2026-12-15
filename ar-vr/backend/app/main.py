@@ -2643,15 +2643,13 @@ async def _wya_call(user_id: str, fn):
 
 
 def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
-    # Migrated read path: the unified inventory is authoritative. The legacy
-    # wallet projection below remains as a fallback for any wallet that has not
-    # been mirrored yet (e.g. created after startup by an older process).
-    unified = inventory_service.mall_wardrobe_projection(db, user_id)
-    if unified:
-        return unified
+    # The unified inventory is authoritative; the legacy wallet projection is
+    # unioned in for any purchase made by an older process after startup (so a
+    # mirror that has not caught up yet never hides real ownership).
+    merged = inventory_service.mall_wardrobe_projection(db, user_id)
+    seen = {str(row.get("item_id")) for row in merged}
     wallet = mall.get_wallet(db, user_id)
     owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
-    items: list[Dict[str, Any]] = []
     for product_id, qty in owned.items():
         product = mall.PRODUCTS.get(product_id)
         if not product or not isinstance(qty, int) or qty < 1:
@@ -2660,8 +2658,12 @@ def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
         cat = str(product.get("category") or "")
         if dest not in ("tryon", "avatar", "velaris") and cat not in ("clothing", "footwear", "accessories", "jewellery"):
             continue
-        items.append({
-            "item_id": f"mall:{product_id}",
+        item_id = f"mall:{product_id}"
+        if item_id in seen:
+            continue
+        seen.add(item_id)
+        merged.append({
+            "item_id": item_id,
             "name": product.get("name"),
             "category": product.get("subcategory") or product.get("category") or "clothing",
             "color": (product.get("colors") or [None])[0],
@@ -2684,7 +2686,7 @@ def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
             "shape": product.get("shape"),
             "collection": product.get("collection"),
         })
-    return items
+    return merged
 
 
 def _thrift_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
@@ -2738,13 +2740,23 @@ def inventory_list(
 @app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 @app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
 async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    items = await _wya_call(auth_user_id, lambda t: get_wya_service().get_wardrobe(t))
     db = database.get_db_session()
     try:
         owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
         thrift_items = _thrift_wardrobe_items(db, auth_user_id)
     finally:
         db.close()
+    wya_available = True
+    try:
+        items = await _wya_call(auth_user_id, lambda t: get_wya_service().get_wardrobe(t))
+    except HTTPException as exc:
+        # A not-linked account still gets the honest 424 so the client can
+        # prompt linking. A downstream outage must not hide ownership the
+        # gateway already holds durably.
+        if exc.status_code == 424 or not (owned_items or thrift_items):
+            raise
+        items = []
+        wya_available = False
     # A clothing purchase is written into WYA first, then also appears in the
     # mall-owned projection. Keep one wardrobe card per real garment.
     seen_ids = {str(existing.get('item_id')) for existing in items}
@@ -2761,7 +2773,9 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
         seen_ids.add(cid)
         seen_pairs.add(pair)
         merged.append(candidate)
-    return {"source": "wya+mall+thrift", "count": len(merged), "items": merged,
+    return {"source": "wya+mall+thrift" if wya_available else "mall+thrift",
+            "wya_available": wya_available,
+            "count": len(merged), "items": merged,
             "owned_mall_count": len(owned_items), "owned_thrift_count": len(thrift_items)}
 
 

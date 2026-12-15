@@ -153,6 +153,8 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
     )
     achievements = evaluate_achievements(db, user_id, wallet, rank_index)
     friendships = npc_friendship.friendships_payload(db, user_id)
+    wallet_owned = sum(int(v) for v in (wallet.get("owned") or {}).values() if isinstance(v, int))
+    owned_count = max(wallet_owned, inventory_service.total_quantity(db, user_id))
     db.commit()
     return {
         "success": True,
@@ -172,7 +174,7 @@ def _state_payload(db: Any, user_id: str) -> Dict[str, Any]:
         "wallet": {
             "credits": int(wallet.get("credits") or 0),
             "currency": wallet.get("currency") or "ORV",
-            "owned_count": sum(int(v) for v in (wallet.get("owned") or {}).values() if isinstance(v, int)),
+            "owned_count": owned_count,
         },
         "missions": missions,
         "active_mission": active,

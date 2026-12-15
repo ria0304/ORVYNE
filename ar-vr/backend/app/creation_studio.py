@@ -23,7 +23,7 @@ from typing import Any, Dict, Iterable, Optional
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from . import database, mall
+from . import database, inventory_service, mall
 
 CREATION_KINDS = (
     "environment",
@@ -782,6 +782,7 @@ def purchase_listing(db: Session, user_id: str, listing_id: str) -> Dict[str, An
         transaction_id=transfer.get("transaction_id"),
     )
     db.add(purchase)
+    inventory_service.record_marketplace_purchase(db, user_id, purchase, row)
     row.purchase_count = int(row.purchase_count or 0) + 1
     db.commit()
     db.refresh(purchase)

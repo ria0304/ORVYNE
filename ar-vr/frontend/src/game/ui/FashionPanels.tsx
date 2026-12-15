@@ -735,7 +735,9 @@ export function ShopPanel({
       {message && <p className="ory-shop-message" role="status">{message}</p>}
       <div className="ory-shop-grid">
         {rows.map((product, index) => {
-          const isOwned = Boolean(owned[product.id])
+          const isOwned = inventory.ownedItemsLoaded
+            ? inventory.ownedItems.some(row => row.item_id === `mall:${product.id}` && (row.quantity || 0) > 0)
+            : Boolean(owned[product.id])
           const color = colorOf(product.colors?.[0], index)
           const affordable = (wallet?.credits ?? 0) >= product.price
           return (

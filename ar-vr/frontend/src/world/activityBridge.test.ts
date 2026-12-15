@@ -34,6 +34,16 @@ describe('activity bridge', () => {
     expect(progression).toHaveBeenCalledTimes(1)
   })
 
+  it('dedupes progression by idempotency key across replayed event ids', () => {
+    const progression = vi.fn()
+    const bridge = new ActivityBridge(ActivityBridge.defaultDefinitions(), { onProgression: progression })
+    const event = new WorldEventBus().emit({ kind: 'outfit.saved', idempotencyKey: 'look-1' })
+    bridge.handle(event)
+    bridge.handle({ ...event, id: 'we_replayed' })
+    expect(progression).toHaveBeenCalledTimes(1)
+    expect(progression).toHaveBeenCalledWith(expect.objectContaining({ dedupeKey: 'look_saved:look-1' }))
+  })
+
   it('honours destination-kind restrictions', () => {
     const definitions: ActivityDefinition[] = [
       { id: 'indoor-only', label: 'Indoor', category: 'exploration', trigger: 'destination.entered', destinationKinds: ['interior'], progressionEvent: 'room_discovered', xp: 1 },

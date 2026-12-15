@@ -208,3 +208,52 @@ def test_thrift_purchase_mirror_uses_listing_identity(db_session):
     assert rows[0]["item_id"] == "thrift:listing-7"
     assert rows[0]["source"] == "thrift"
     assert rows[0]["details"]["listing_id"] == "listing-7"
+
+
+def test_marketplace_purchase_mirror_is_per_creation(db_session):
+    from types import SimpleNamespace
+
+    listing = SimpleNamespace(
+        listing_id="listing-1", creation_id="creation-1", seller_id="maker",
+        category="furniture", title="Sculpted Chair", price_credits=12,
+        version=2, preview={"kind": "chair"},
+    )
+    inventory_service.record_marketplace_purchase(
+        db_session, "buyer-1", SimpleNamespace(creation_id="creation-1"), listing,
+    )
+    inventory_service.record_marketplace_purchase(
+        db_session, "buyer-1", SimpleNamespace(creation_id="creation-1"), listing,
+    )
+    db_session.commit()
+    rows = inventory_service.list_owned(db_session, "buyer-1")
+    assert len(rows) == 1
+    assert rows[0]["item_id"] == "creation:creation-1"
+    assert rows[0]["source"] == "creator"
+    assert rows[0]["kind"] == "decoration"
+    assert rows[0]["details"]["listing_id"] == "listing-1"
+
+
+def test_backfill_mirrors_thrift_and_marketplace(db_session):
+    db_session.add(database.ThriftPurchases(
+        user_id="legacy-buyer", listing_id="old-listing",
+        item={"name": "Coat", "slot": "outer", "color": "camel"}, price=10,
+    ))
+    db_session.add(database.MarketplaceListings(
+        listing_id="old-list", creation_id="old-creation", seller_id="maker",
+        category="home-designs", title="Lamp", price_credits=5, status="active",
+    ))
+    db_session.add(database.MarketplacePurchases(
+        purchase_id="buy_old", listing_id="old-list", buyer_id="legacy-buyer",
+        seller_id="maker", creation_id="old-creation", price_credits=5,
+    ))
+    db_session.commit()
+
+    inventory_service.backfill_unified_inventory()
+    db_session.expire_all()
+    rows = {row["item_id"]: row for row in inventory_service.list_owned(db_session, "legacy-buyer")}
+    assert rows["thrift:old-listing"]["source"] == "thrift"
+    assert rows["creation:old-creation"]["source"] == "creator"
+    assert rows["creation:old-creation"]["kind"] == "decoration"
+    # Re-running the backfill creates no duplicates.
+    inventory_service.backfill_unified_inventory()
+    assert len(inventory_service.list_owned(db_session, "legacy-buyer")) == 2

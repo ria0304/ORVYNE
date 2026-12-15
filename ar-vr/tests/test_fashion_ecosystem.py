@@ -327,3 +327,37 @@ def test_gateway_owned_item_requires_purchase_and_appearance_reports_it(client: 
     assert bag["attachment"] == "hand"
     assert bag["ownership"] == "gateway"
     assert bag["owned"] is True
+
+
+def test_wardrobe_serves_durable_ownership_when_wya_is_down(client: TestClient, monkeypatch):
+    user = "mall-offline-1"
+    buy = client.post(
+        "/api/mall/purchase", headers=hdrs(user),
+        json={"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]},
+    )
+    assert buy.status_code == 200, buy.text
+
+    class DownWya:
+        async def get_wardrobe(self, token):
+            raise RuntimeError("wya offline")
+
+    monkeypatch.setattr("app.main.get_wya_service", lambda: DownWya())
+    monkeypatch.setattr("app.main.get_wya_token", lambda uid: "tok", raising=True)
+    res = client.get("/api/wardrobe", headers=hdrs(user))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert body["wya_available"] is False
+    assert any(item["item_id"] == "mall:mall-bags-0" for item in body["items"])
+
+
+def test_wardrobe_still_requires_linking_when_wya_is_not_connected(client: TestClient, monkeypatch):
+    from fastapi import HTTPException
+
+    user = "mall-no-wya-1"
+
+    async def unlinked(user_id, fn):
+        raise HTTPException(status_code=424, detail="WYA account is not linked")
+
+    monkeypatch.setattr("app.main._wya_call", unlinked)
+    res = client.get("/api/wardrobe", headers=hdrs(user))
+    assert res.status_code == 424, res.text

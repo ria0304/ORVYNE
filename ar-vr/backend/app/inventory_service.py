@@ -331,6 +331,47 @@ def revoke_wya_item(db: Any, user_id: str, item_id: str) -> int:
     return int(deleted or 0)
 
 
+def record_marketplace_purchase(
+    db: Any,
+    user_id: str,
+    purchase: Any,
+    listing: Any,
+) -> database.OwnedItems | None:
+    """Compatibility adapter: mirror a marketplace purchase into owned items.
+
+    Called before the marketplace purchase commits; does not commit. Ownership
+    is per creation, so buying a second listing of the same creation does not
+    create a duplicate row.
+    """
+    creation_id = _clean(getattr(purchase, "creation_id", "") or getattr(listing, "creation_id", ""))
+    if not creation_id:
+        return None
+    category = _clean(getattr(listing, "category", ""), 32).lower()
+    kind = (
+        "garment" if category == "fashion"
+        else "jewellery" if category == "jewellery"
+        else "decoration"
+    )
+    return grant(
+        db,
+        user_id,
+        item_id=f"creation:{creation_id}",
+        source="creator",
+        kind=kind,
+        name=_clean(getattr(listing, "title", "") or "Marketplace creation"),
+        appearance={"preview": _coerce_dict(getattr(listing, "preview", None))},
+        details={
+            "creation_id": creation_id,
+            "listing_id": _clean(getattr(listing, "listing_id", ""), 64),
+            "seller_id": _clean(getattr(listing, "seller_id", ""), 64),
+            "category": category,
+            "price_credits": int(getattr(listing, "price_credits", 0) or 0),
+            "version": getattr(listing, "version", None),
+        },
+        transaction_id=f"marketplace:{creation_id}",
+    )
+
+
 def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str, Any]]:
     query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
@@ -344,6 +385,12 @@ def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[data
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
     return query.order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc()).all()
+
+
+def total_quantity(db: Any, user_id: str) -> int:
+    """How many items the user owns across every source (unified record)."""
+    rows = db.query(database.OwnedItems.quantity).filter_by(user_id=user_id).all()
+    return sum(int(row[0] or 0) for row in rows)
 
 
 def owns(db: Any, user_id: str, item_id: str) -> bool:
@@ -442,10 +489,12 @@ def mall_wardrobe_projection(db: Any, user_id: str) -> list[dict[str, Any]]:
 
 
 def backfill_unified_inventory() -> int:
-    """Idempotently copy legacy mall ownership into ``owned_items``.
+    """Idempotently copy legacy ownership into ``owned_items``.
 
     Safe to run on every startup: each legacy row maps to a deterministic
-    ``legacy-mall`` transaction id, so re-runs do not duplicate anything.
+    transaction id, so re-runs do not duplicate anything. Covers mall wallets,
+    thrift purchases and marketplace purchases (the three durable ownership
+    records that predate the unified inventory).
     Returns the number of rows created.
     """
     from . import mall  # local import avoids an import cycle
@@ -468,6 +517,28 @@ def backfill_unified_inventory() -> int:
                 payload["transaction_id"] = transaction
                 grant(session, wallet.user_id, commit=False, **payload)
                 created += 1
+        for thrift in session.query(database.ThriftPurchases).all():
+            item = thrift.item if isinstance(thrift.item, dict) else {}
+            before = owns(session, thrift.user_id, _clean(item.get("item_id") or f"thrift:{thrift.listing_id}"))
+            record_thrift_purchase(session, thrift.user_id, thrift.listing_id, item)
+            if not before:
+                created += 1
+        for purchase in session.query(database.MarketplacePurchases).all():
+            existing = find_by_transaction(
+                session, purchase.buyer_id,
+                f"marketplace:{purchase.creation_id}", f"creation:{purchase.creation_id}",
+            )
+            if existing is not None:
+                continue
+            listing = (
+                session.query(database.MarketplaceListings)
+                .filter_by(listing_id=purchase.listing_id)
+                .first()
+            )
+            if listing is None:
+                continue
+            record_marketplace_purchase(session, purchase.buyer_id, purchase, listing)
+            created += 1
         session.commit()
     except Exception:
         session.rollback()

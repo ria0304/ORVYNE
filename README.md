@@ -405,18 +405,17 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-13):
+Latest verified local run (2026-12-15, production preview + gateway):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **651 passed, 9 skipped** |
-| Frontend Vitest | **855 passed in 115 files** |
+| Gateway pytest | **717 passed, 9 skipped** |
+| Frontend Vitest | **972 passed in 129 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
-| Targeted Playwright (wardrobe hangers, venue coverage, venue studio) | **9 passed, 5 skipped** |
-| Playwright looks sync | **1 passed** |
-| Playwright venue presence + collaborative studio sync | **2 passed** |
-| Playwright three-visitor venue render baseline | **1 passed** (~54-60 fps (three clients)) |
+| Playwright continuous doorway walk (E in, walk out, walk in) | **1 passed** (`game-destinations.spec.ts`) |
+| Playwright two-client venue presence | **1 passed** (`game-venue-presence.spec.ts`) |
+| Playwright multiplayer (friends/visit/activity/revocation) | **5 passed** |
 
 Current verified test results, gaps and known limitations are recorded in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
@@ -486,7 +485,7 @@ Planned CD work:
 - **Live downstream dependencies.** WYA/TryOn/VELARIS features require those services to be running and configured; health may report `degraded` when optional services are down.
 - **Stubbed vs live verification.** Browser/gateway tests cover integration behavior with stubs/mocks in many cases; live generation quality is not guaranteed by those tests.
 - **Luna behavior.** Luna chat is explicitly mock or live depending on config/provider availability; live model quality is unverified.
-- **World scope.** All 24 catalogue destinations are now in the playable game shell on one continuous street network: the Lane plus East/West Avenues and North Avenue (`game/world/district.ts`, `destinations.ts`), every destination fronted by a signed street facade with a real collided doorway and lobby. Walking through the lobby (or E at the door) streams that destination's full interior — collision, lighting, its blueprint interactives (benches you can sit on, lights/climate toggles, WYA/TryOn/VELARIS/Luna service doors opening their drawers over the live world) and ambient venue NPCs — physically behind that facade — rotated to face the street, its front wall meeting the back of the lobby — so only the active interior is loaded (facades LOD-cull by distance, NPC rigs by the existing tier LOD, and the street exterior is hidden while you are inside so neighbouring buildings never clip through the room). Player position/yaw/pitch, avatar, outfit, Luna, pet, parked/driving car and Lane clock are preserved across every transition and across reloads (resume place + exact street return spot), and the car can be driven the whole street network between doors.
+- **World scope.** All 24 catalogue destinations are now in the playable game shell on one continuous street network: the Lane plus East/West Avenues (centres x=±48) and North Avenue (z=-84) (`game/world/district.ts`, `destinations.ts`), spaced so every interior lot fits behind its facade without crossing permanent city geometry (unit-tested against all district/Lane colliders). Walking through a door is the transition: the nearest interior builds in place on approach, its colliders/bounds union with the street's, and the player crosses the aligned facade→lobby→venue gaps with position/yaw/pitch/camera untouched — the street stays rendered throughout, Luna and the pet follow through the same gaps, venue NPCs physically walk out to the pavement and back, and E at a door glides the same centre line. Only the nearest interior is built at a time (facades/NPC rigs LOD-cull by distance); Map "Visit" and resume remain explicit teleports. The car drives the whole street network between doors (vehicle-only blockers keep it out of doorways) and parking/driving state survives transitions and reloads.
 - **Avatar realism.** Avatar generation is parametric/photo-derived, not photogrammetry; trained reconstruction is an optional upgrade over the operational avatar.
 - **Partial multiplayer.** Presence, friends, visits, chat/emotes, shared activities, role-aware shared layouts, venue-scoped chat/activities, remote avatars/companions/pets inside venues, and conflict-safe real-time shared editing (live cursors, selection and transforms over the presence socket, versioned merge on save) work. Full movement sync between every scene and horizontal presence scaling remain incomplete (database outbox is the verified transport; Redis is optional).
 - **External model features.** VELARIS trained classifiers, photoreal avatar reconstruction, live providers and Redis are optional upgrades over operational local paths.
@@ -495,7 +494,7 @@ Planned CD work:
 
 ## Roadmap
 
-1. Unify city and interior scene graphs (one shared scene/camera strategy with interiors attached to street buildings), keeping the current single-renderer, session-restore behaviour.
+1. Deepen city life in the merged lots: shopper/staff routines that cross multiple venues, yard/alley dressing behind facades, and skyline-scale LOD for the expanded avenues.
 2. Deepen NPC daily routines: schedules, shop staff/shopper behaviour, richer conversations and reactions to events and visitors.
 3. Deepen Luna: object/NPC-specific actions in every location, multi-step command execution, and continued conversational memory (local replies remain the offline fallback).
 4. Improve photo-derived avatar reconstruction/facial identity and garment fit (trained reconstruction stays an optional upgrade).

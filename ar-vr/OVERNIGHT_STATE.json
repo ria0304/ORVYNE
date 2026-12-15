@@ -1,14 +1,14 @@
 {
   "currentPack": "R2 continuation wrap",
-  "currentItem": "Deferred items completed: A3 splits, full key remap, SFX captions, B3 offline verified, C3 character selection (files still owner-supplied)",
+  "currentItem": "Deferred items completed: A3 splits (mine+R3 writers, verified), full key remap, SFX captions, B3 offline verified, C3 selection helper; C3 visuals await owner files",
   "lastGreenSnapshot": "final2-green-1022.tgz",
   "blocked": [
-    "C3 real-asset visuals awaiting owner files in assets_incoming/",
-    "OrvyneGame/WorldCanvas loop deep split remains as follow-up"
+    "C3 real-asset visuals awaiting owner files",
+    "WorldCanvas loop/OrvyneGame deep extraction follow-up"
   ],
   "backlog": [],
   "startedAt": "2026-12-13T23:18:00+05:30",
-  "lastUpdated": "2026-12-15T10:20:00+05:30",
+  "lastUpdated": "2026-12-15T11:45:00+05:30",
   "stopAt": "07:00 local next day; wrap-up from 06:15",
   "notes": "R2 start. R1 last green polish4b-1245.tgz (827 unit, backend 651/9). R2 baseline snapshot r2-baseline-1314.tgz. Perf at R1 end 1210 calls/799 geo/50 tex (concurrent expansion) vs targets <=600/<=400/<=40/>=45fps."
 }

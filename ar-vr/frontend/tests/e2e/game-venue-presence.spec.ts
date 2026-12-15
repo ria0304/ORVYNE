@@ -60,11 +60,14 @@ const playerPos = (page: Page) => page.evaluate(() => {
 const remoteRigPositions = (page: Page) => page.evaluate(() => {
   const scene = (globalThis as unknown as PlayerHook).__oryScene
   const group = scene?.getObjectByName('remote-players')
-  return (group?.children ?? []).map(child => ({ x: child.position.x, z: child.position.z }))
+  return (group?.children ?? [])
+    .filter(child => !child.name.startsWith('remote-luna:') && !child.name.startsWith('remote-pet:'))
+    .map(child => ({ x: child.position.x, z: child.position.z }))
 })
 
 async function enterMuseum(page: Page): Promise<{ x: number; z: number }> {
-  await setPlayer(page, -7.4, -12)
+  // Museum door centre on the relaunched west Lane lot (z=-16.5).
+  await setPlayer(page, -7.4, -16.5)
   await expect(page.locator('.ory-interact')).toContainText('Enter ORVYNE Museum', { timeout: 15000 })
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Welcome to ORVYNE Museum', { timeout: 15000 })

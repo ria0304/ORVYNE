@@ -42,8 +42,16 @@ async function enterWorld(page: Page): Promise<string[]> {
 }
 
 interface PlayerHook {
-  __oryPlayer: { position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void } }
+  __oryPlayer: {
+    yaw: number
+    position: { x: number; y: number; z: number; set: (x: number, y: number, z: number) => void }
+  }
 }
+
+const setPlayerYaw = (page: Page, yaw: number) => page.evaluate(
+  value => { (globalThis as unknown as PlayerHook).__oryPlayer.yaw = value },
+  yaw,
+)
 
 const setPlayer = (page: Page, x: number, z: number) => page.evaluate(
   ([px, pz]) => {
@@ -76,20 +84,27 @@ test('destinations: enter the Museum through its street door and return to the s
   expect(Math.abs(inside.z - -16.5)).toBeLessThan(6)
   await page.screenshot({ path: '/tmp/opencode/orvyne-destination-inside.png' })
 
-  // Walk out through the venue entrance gap: far toward the street (the
-  // Museum's local +z is world +x) clamps past the gap, the same trigger as
-  // walking out on foot.
-  await setPlayer(page, inside.x + 100, inside.z)
+  // Walk out through the venue entrance gap on foot (continuous city: no
+  // teleport — face east (+x ⇒ yaw -π/2) and hold W through both door gaps).
+  await setPlayerYaw(page, -Math.PI / 2)
+  await page.keyboard.down('KeyW')
   await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeGreaterThan(-9)
+  await page.keyboard.up('KeyW')
   const back = await playerPos(page)
-  // Exact street return spot for the Museum door: just east of the facade.
+  // Street return spot for the Museum door: just east of the facade.
   expect(Math.abs(back.x - -7.0)).toBeLessThan(2.5)
   expect(Math.abs(back.z - -16.5)).toBeLessThan(2.5)
   await page.screenshot({ path: '/tmp/opencode/orvyne-destination-return.png' })
 
-  // Walk-through entry: stand in the lobby trigger and the interior streams in.
+  // Walk-through entry: stand in the lobby already built behind the facade,
+  // face west into the room (yaw +π/2 ⇒ forward -x) and walk through the
+  // venue's own entrance gap — streaming happens on approach, walking is
+  // the transition.
   await setPlayer(page, -11.4, -16.5)
+  await setPlayerYaw(page, Math.PI / 2)
+  await page.keyboard.down('KeyW')
   await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(-13)
+  await page.keyboard.up('KeyW')
 
   expect(pageErrors, pageErrors.join('\n')).toEqual([])
 })

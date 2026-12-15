@@ -210,3 +210,19 @@ owner sessions ended during this continuation (not killed by this run —
 only my own 4173 preview + 8002 gateway were started and stopped);
 start them per "How to run it" above. **Last fully green snapshot:
 `final2-green` in `../orvyne_snapshots/`.**
+
+### Continuation verification notes (2026-12-15)
+
+- R3 concurrent sessions split `OrvyneGame.tsx` (→523 lines) and
+  `WorldCanvas.tsx` (→731 + systems/runtime modules) while this continuation
+  ran, and relocated the Museum door to z=-16.5. I aligned the destinations
+  spec to the new door and verified entry, guided walk-out exit and return
+  spot on the production preview. One mid-refactor build break (their
+  JewelleryPanel rename) was completed by them minutes later; final
+  typecheck is clean.
+- Tree health after all splits: unit **965+ passed**, backend **715 passed**,
+  preview specs pack11/bonus/destinations/pack2/pack5 PASS. A dusk re-shoot
+  on the R3 tree was inconclusive (1 fps under six parallel sessions) —
+  composition verified, no new visual defect attributed.
+- Remaining known follow-ups: WorldCanvas render-loop effect (~700 lines)
+  and OrvyneGame shell extraction; C3 real-asset visuals await owner files.

@@ -86,6 +86,59 @@ function minimalDoc(withRig: boolean) {
   }
 }
 
+describe('real GLTFLoader parse of a generated GLB (C3)', () => {
+  it('parses a minimal skinned GLB with the production loader', async () => {
+    const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
+    const doc = {
+      asset: { version: '2.0' },
+      scene: 0,
+      scenes: [{ nodes: [0] }],
+      nodes: [
+        { name: 'Armature', children: [1] },
+        { name: 'Hips', mesh: 0, skin: 0, translation: [0, 1, 0] },
+      ],
+      skins: [{ joints: [1], inverseBindMatrices: 0 }],
+      meshes: [{ primitives: [{ attributes: { POSITION: 1 }, indices: 2 }] }],
+      accessors: [
+        { count: 16, type: 'MAT4', componentType: 5126 },
+        { count: 3, type: 'VEC3', componentType: 5126, min: [0, 0, 0], max: [1, 1, 0] },
+        { count: 3, type: 'SCALAR', componentType: 5123 },
+      ],
+      bufferViews: [
+        { buffer: 0, byteOffset: 0, byteLength: 64 },
+        { buffer: 0, byteOffset: 64, byteLength: 36 },
+        { buffer: 0, byteOffset: 100, byteLength: 6 },
+      ],
+      buffers: [{ byteLength: 128 }],
+    }
+    // One triangle (identity-ish positions), 16-float inverse bind matrix.
+    const bin = new ArrayBuffer(128)
+    const f32 = new Float32Array(bin, 0, 16)
+    f32.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    new Float32Array(bin, 64, 9).set([0, 0, 0, 1, 0, 0, 0, 1, 0])
+    new Uint16Array(bin, 100, 3).set([0, 1, 2])
+    const json = new TextEncoder().encode(JSON.stringify(doc))
+    const padded = Math.ceil(json.length / 4) * 4
+    const total = 20 + padded + 8 + 128
+    const buf = new ArrayBuffer(total)
+    const view = new DataView(buf)
+    view.setUint32(0, 0x46546c67, true)
+    view.setUint32(4, 2, true)
+    view.setUint32(8, total, true)
+    view.setUint32(12, padded, true)
+    view.setUint32(16, 0x4e4f534a, true)
+    new Uint8Array(buf, 20).set(json)
+    new Uint8Array(buf, 20 + json.length, padded - json.length).fill(0x20) // JSON chunk pads with spaces
+    const binView = new DataView(buf)
+    binView.setUint32(20 + padded, 128, true)
+    binView.setUint32(20 + padded + 4, 0x004e4942, true) // 'BIN\0'
+    new Uint8Array(buf, 20 + padded + 8).set(new Uint8Array(bin))
+    const gltf = await new GLTFLoader().parseAsync(buf, '')
+    expect(gltf.scene).toBeTruthy()
+    expect(gltf.scene.getObjectByName('Hips')).toBeTruthy()
+  })
+})
+
 describe('glTF validator (shared with assets:check CLI)', () => {
   it('accepts a skinned model with the full shared rig', () => {
     const report = validateGltf(minimalDoc(true))

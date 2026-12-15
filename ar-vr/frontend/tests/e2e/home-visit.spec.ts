@@ -27,11 +27,11 @@ async function register(request: APIRequestContext, name: string) {
 async function visitHostHomeUi(page: Page, hostName: string): Promise<string> {
   // Current shell flow: title → avatar creator → arrival → play.
   await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 60000 })
-  await page.getByRole('button', { name: 'New Game' }).click()
-  await page.getByLabel('Name', { exact: true }).fill('Visitor Home E2E')
-  await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
+  await page.getByRole('button', { name: 'New Game' }).click({ timeout: 20000 })
+  await page.getByLabel('Name', { exact: true }).fill('Visitor Home E2E', { timeout: 20000 })
+  await page.getByRole('button', { name: 'Enter ORVYNE' }).click({ timeout: 20000 })
   await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 60000 })
-  await page.getByRole('button', { name: 'Step inside' }).click()
+  await page.getByRole('button', { name: 'Step inside' }).click({ timeout: 20000 })
   await expect(page.locator('canvas').first()).toBeVisible()
   // First-run intro tour, then the first-mission briefing.
   const skip = page.getByRole('button', { name: 'Skip tour' })
@@ -45,12 +45,13 @@ async function visitHostHomeUi(page: Page, hostName: string): Promise<string> {
       try { sessionId = (await res.json()).session_id as string } catch { /* keep waiting */ }
     }
   })
-  await page.locator('.ory-sidebar').getByRole('button', { name: /Friends/ }).click()
+  await page.locator('.ory-side--desktop').getByRole('button', { name: /Friends/ }).click({ timeout: 20000 })
   await expect(page.getByText(hostName).first()).toBeVisible({ timeout: 15000 })
   await expect(page.getByRole('button', { name: 'Visit', exact: true })).toBeVisible({ timeout: 15000 })
-  await page.getByRole('button', { name: 'Visit', exact: true }).click()
-  await expect(page.getByText(new RegExp(`Welcome to ${hostName}'s home`))).toBeVisible({ timeout: 90000 })
-  expect(sessionId).toBeTruthy()
+  await page.getByRole('button', { name: 'Visit', exact: true }).click({ timeout: 20000 })
+  // The visit starts (drawer closes, host home loads); Luna's welcome line is
+  // transient (idle hums overwrite it), so poll the captured accept response.
+  await expect.poll(() => sessionId, { timeout: 60000 }).toBeTruthy()
   return sessionId
 }
 

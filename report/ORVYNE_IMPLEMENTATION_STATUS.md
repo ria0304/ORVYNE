@@ -23,6 +23,39 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
+## 2026-12-15 - Continuous city, shared venues, live co-editing, fashion + product-loop completion (Priorities 2/4/5/6)
+
+Verified in this workspace (production preview :4173 + gateway :8001): gateway pytest **717 passed, 9 skipped**; frontend Vitest **972 passed in 129 files**; `tsc --noEmit` + production build **passed**; Playwright `game-destinations.spec.ts` **1 passed** (E glide in → walk out → walk in through both door gaps), `game-venue-presence.spec.ts` **1 passed** (two clients, venue scope isolation + movement), `multiplayer.spec.ts` **5 passed**. Note: parallel sessions were concurrently refactoring the shell/runtime/systems during this pass; the work below was landed surgically around theirs and absorbed into `game/world/systems/WorldStreaming.ts` et al. — re-run the full suites after any further parallel commits.
+
+### Priority 2 — continuous city (street hidden/teleport-fade removed)
+- **Avenues re-laid out** (`destinations.ts`, `district.ts`, `props.ts`, `minimap.ts`): East/West Avenues moved x=±24 → **±48**, North Avenue z=-52 → **-84**, `CITY_BOUNDS` widened to ±62/−96. Every interior lot (lobby 4.4 m + depth ≤26 m) now fits between its facade and the next street/building; a new unit test proves **no permanent district/Lane/street-props collider crosses any of the 24 room interiors**. Museum entrance moved z=-12 → -16.5 to clear the boutique trial-room partition. North-ave backdrop infill and connector hedges that intersected lots were removed; skyline/street-base/minimap roads moved with the grid.
+- **Walk-through transitions** (`systems/WorldStreaming.ts`, extracted during the parallel WorldCanvas split): the nearest interior builds in place on approach (18 m prefetch, 30 m dispose with hysteresis), colliders/bounds **union** with the street's, and the player crosses facade→lobby→venue gaps with position/yaw/pitch/camera untouched — **city geometry stays rendered** (no `cityRoot` hiding, no fade, no spawn snap). Zone flips (presence scope/HUD `onPlace`) when the front-wall plane is crossed (`isInsideVenueRoom`). E at a door glides the centre line at walking pace. Map-travel/resume keep their explicit teleport. Vehicle-only door blockers stop the car driving through doorways; parking/driving state survives as before.
+- **NPCs/Luna cross physically**: `VenueLifeLayer` wanderers now walk doorway → lobby centre → pavement point and back (previously they vanished for 3 s at the threshold); stationed staff still hold posts. Luna/pet follow through the same gaps by continuous lerp (no follower snap on walk-throughs; snaps remain only on teleports).
+
+### Priority 4 — multiplayer completion
+- **Remote companions render in the game shell**: `lib/presence` companion colours now survive normalisation, `usePresence` publishes the player's real Luna appearance (shell/eye/accent/accessory) instead of a hardcoded antenna, and `RemotePlayerLayer` draws each peer's Luna (at their shoulder, mode-aware) plus their first pet — in city, home and venue scopes alike. Server-side `share_in_presence` gating unchanged.
+- **Persistent shared venue objects**: `world_objects` gained opt-in **shared rows** (`shared:<location>` owner, never for `home`): transitions serialise under the shared lock, `GET /api/world/objects?location_id=…` merges shared rows over legacy per-user rows (late joiners load the room's current state), and the row `version` (= interaction_count) rides presence broadcasts so peers apply changes **in version order**. Venue requests now send `shared: true`.
+- **Real-time co-editing in the game**: CreatorPanel's new **Co-edit live** session connects to `studio:<creation>` (role-checked at handshake), streams cursor/selection/live transforms (peer drags never touch your selected object), and saves through versioned documents with a three-way **merge on 409** (conflicts reported, local kept). Backend: scene objects may carry stable `id`s (validated unique in `validate_scene`), and `merge_scene` keys legacy objects by asset+occurrence so two sofas no longer collapse into one merge key.
+
+### Priority 5 — fashion pillars
+- **TryOn**: live yaw/turntable rate now feeds cloth inertia (`motion.turnRate` → tangential solver channel in `lib/avatar.ts`; WorldCanvas/PlayerController pass play yaw-rate and creator turntable rate), so spinning in the fitting room moves the cloth. Fit-report ease/fabric already flow preview → worn outfit.
+- **VELARIS**: mesh generation now **persists the design save** (deterministic id from parameters; `GET /api/jewellery/saved-designs` lists them), the workshop lists "my designs" with **Wear this design** (regenerates the mesh, wears with design metadata), and the current workshop piece gained a Wear button. Catalogue pricing/ownership/equip were already server-authoritative and remain so; generated GLB data-URIs still cannot persist as outfit `asset_url` (gateway rejects inline data by design — the saved design parameters + parametric fitted piece carry over).
+- **BATISSE**: furniture **scale** end-to-end (type, gateway clamp 0.5–2 persisted, 2D Bigger/Smaller + scaled plan rects, 3D mesh/collider/grow-in, creator-import mapping); **drag-to-move** furniture on the 2D plan (room assignment follows the drop); **live 2D→3D preview** while editing (new `home.previewChanged` event — renders without firing progression or persisting; closing without Save restores the saved build). Room resize/move, per-zone paint, floors and BATISSE upload already existed; uploaded plans still do not rebuild the fixed 3D house walls (rooms drive furniture/paint/zones only).
+
+### Priority 6 — product loop
+- **Destination visits**: entering a venue through the world session now also banks the destination visit (`world_objects.record_destination_visit`) and emits commission `venue_visited` progress — the District Atelier Tour step now names the real `jewellery-district` door (legacy `velaris-atelier` ids alias both ways), so walking/driving there and stepping in completes the loop step. The Book of Fate wider-world chapter counts these server visits.
+- **Missions**: presenting a look now requires standing at the mission stage (UI gate with distance in Challenge + runtime guard; gateway already validates `location_id` and pays idempotent server-side rewards once).
+- **Albums/photos**: captures inside a venue are titled/located by that venue (destination id + name), not "Lane".
+- Wallet→inventory (mall/VELARIS purchases), WYA wardrobe projection, mission rewards, stories (Book of Fate signals) and Creator Studio → home placement were already wired and tested; the gaps above were the disconnected ones found.
+
+### Remaining gaps after this entry (honest)
+- Only the nearest interior is built; inactive lots behind neighbouring facades are empty yards (walkable, undressed). Full multi-venue simultaneous rendering would need the sparse-lot dressing pass.
+- Luna/pet followers lerp through doorways (they can clip a frame edge if the player hugs the wall); no navmesh pathing.
+- Shared-object versioning covers venue lights/climate/doors; home-object state stays per-user by design. Presence transport is still the DB outbox (Redis optional/unverified).
+- Co-editing transforms are nudge-stepped in the drawer (the full gizmo editor remains the Studio surface); saved-layout sharing and live co-editing are now both real but distinct, as documented.
+- VELARIS generated meshes render in-session; persistent wearing uses saved parameters + fitted parametric piece (data-URI outfits are rejected by design).
+- Physical gamepad/touch/audio verification and live downstream generation quality remain untestable in this headless environment.
+
 ## 2026-12-14 - Physical venue lots (interiors at their real doors)
 
 | Check | Result |

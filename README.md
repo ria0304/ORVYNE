@@ -24,6 +24,18 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 It is not one app. It is **six independent projects coordinated by one gateway** (`ar-vr/`), so a single account spans planning, dressing, designing, socialising and creating.
 
+### Why ORVYNE exists
+
+Home planners, wardrobe apps, virtual fitting rooms, jewellery designers and AI companions were each built to solve one slice of a person's life — and none of them talk to each other. You still plan a room in one tool, pick an outfit in another, preview it in a third, and share the result in a fourth, with your identity, your purchases and your taste scattered across all of them.
+
+ORVYNE stitches those slices together around the two things they all ultimately refer to: **your home** and **your avatar**. Your own floor plan becomes the stage. Your wardrobe hangs in that home. Your outfit is worn by that avatar — at home, on your street, in a fitting room, and in front of other players. Every purchase, scan, gift and creation lands in one ownership record, so "what you own" means the same thing in every room of the world. And Luna — who knows your morning briefing, your colour season and your neighbours' birthdays — lives alongside you in all of it, not in a chat window off to the side.
+
+The six projects stay deliberately independent underneath: each keeps its own API, database and logic, and the gateway coordinates them behind your single ORVYNE identity. If a downstream service is unavailable, ORVYNE says so plainly instead of faking a preview or a mesh.
+
+### A day in ORVYNE
+
+You arrive to find the Lane at dusk, your avatar as you left her — outfit, parked cruiser and all. Luna's morning card already knows today's weather and suggests a palette; your neighbours are out on their schedules, one of them commenting on the coat you wore yesterday. A boutique mission asks for a look with a particular brief: you pull pieces from your wardrobe rail, step into the fitting room to see them move, and present the look at the boutique stage for its rating. Your cruiser takes you across town to the Jewellery District, where you design a necklace in the workshop, buy the piece, and wear it — the same necklace your friend sees when she visits your home later, where (as a trusted collaborator) she rearranges the sofa you keep meaning to move. Evening brings a dance-floor night with the neighbourhood, and as you log off the Book of Fate turns another page — not because a timer fired, but because you actually lived that chapter.
+
 ### The idea in one journey
 
 | Step | You do | ORVYNE uses |
@@ -37,6 +49,21 @@ It is not one app. It is **six independent projects coordinated by one gateway**
 | 7 | Explore the city, craft, meet friends | World simulation, NPCs, social layer |
 | 8 | Read — and live — your life story | **Book of Fate**: your journey narrated as an open book whose chapters turn only when you actually live them |
 
+```mermaid
+flowchart LR
+    A["Create account"] --> B["Upload floor plan<br/>BATISSE geometry"]
+    B --> C["Walk your 3D home<br/>furnish & decorate"]
+    C --> D["Shape your avatar<br/>photo or manually"]
+    D --> E["Build wardrobe & looks<br/>WYA · TryOn"]
+    E --> F["Design jewellery<br/>VELARIS"]
+    F --> G["Live on the Lane<br/>missions · neighbours · Luna"]
+    G --> H["City, friends & creations<br/>visit · build · publish"]
+    H --> I["Your story accrues<br/>Book of Fate · Codex · mastery"]
+    I --> G
+```
+
+Every step feeds the next: the home you furnish is dressed from the wardrobe you filled, worn by the avatar you shaped, seen by the friends you invite home.
+
 ### The world you live in
 
 - **Your home** — generated from your floor plan, furnished by you, with paint, floors and lighting you control. It persists, down to where you parked and what time of day it is.
@@ -47,6 +74,19 @@ It is not one app. It is **six independent projects coordinated by one gateway**
 - **Luna** — a companion who follows you through doors, remembers, speaks (text always, voice where supported), navigates you across the city, dresses with you in mind, and briefs you each morning.
 - **Social & creative life** — friends, home visits (visitors or trusted collaborators), communities, careers, shared activities, gifts and trades, a marketplace for resident creations, and a real-time collaborative world editor (ORVYNE Studio) — all inside one continuous presence.
 - **A life being lived** — seasonal missions with cinematic reveals, a Lane clock anchored on the server, weather, festivals, pets, your own cruiser to drive (parked where you left it, shared with passengers when others ride along), and the Book of Fate writing your story from what you actually do.
+
+```mermaid
+flowchart TB
+    HOME["Your home<br/>from your floor plan"] --> LANE["The Lane<br/>your street"]
+    LANE --> AV["Avenues & venues<br/>shops · studio · museum"]
+    AV --> IN["Venue interiors<br/>walk in through the door"]
+    LANE --> LIFE["City life<br/>neighbours · traffic · your cruiser"]
+    HOME --> PRES["Presence scopes<br/>city · your visited home<br/>the venue you are in · a studio you co-edit"]
+    LANE --> PRES
+    IN --> PRES
+```
+
+**How the world fits together.** There is no lobby-and-loading-screen structure: your home opens onto the Lane, the Lane runs into avenues, and every venue stands physically behind its own street facade — you walk through its door and the interior is already there, rendered in the same scene, with your exact position, heading, outfit, Luna and parked car preserved across the threshold (and across reloads). Presence is scoped to where you actually are — the city, someone's home, a specific venue, or a studio being co-edited — so you only ever see, hear and chat with the people who share your space. Everyone in that space moves through one shared propulsion system: a server clock for the day, a shared navigation grid for neighbours, venue staff, Luna and pets alike, and persistent venue inhabitants who remember you between visits. Your creations, once published, take their place on the same streets as permanent facades other residents can walk into.
 
 ### Who it is for
 
@@ -70,6 +110,15 @@ It is not one app. It is **six independent projects coordinated by one gateway**
 - **Luna Stylist** (`luna-stylist-main/`) — standalone Luna project (optional; gateway Luna chat uses WYA's Luna router).
 - **ar-vr** (`ar-vr/`) — FastAPI gateway, coordination DB, React/Three.js frontend, tests, and local dev scripts.
 
+### The six projects, in detail
+
+- **BATISSE** turns a floor-plan image into validated room geometry the game can build walls, openings and furniture placement from. It also powers room add/remove/resize and doorway editing on your linked plan: edits go back through BATISSE's own validation, so the plan you edit is always a plan BATISSE accepts. If BATISSE is down, home generation is the one flow that cannot proceed — everything else in ORVYNE keeps working and says so.
+- **WYA (What's Your Aesthetic)** is the wardrobe brain: it stores your garments (including photo-scanned pieces), knows what you own and what you wear, scores outfits, and provides the Luna chat backend the gateway uses. Your 3D wardrobe — hangers, shelves, assigned rooms — is a projection of WYA's records, mirrored into the gateway's ownership record on every save, scan and browse so the two never disagree about what you have.
+- **TryOn** is the fitting room: image-based garment previews on a mannequin or your avatar, with motion-aware cloth-feel (turning and walking move the fabric), afterwards feedable straight into a saved look you can wear anywhere.
+- **VELARIS** is the jewellery atelier: trend- and inspiration-led design, a catalogue with real pricing and ownership, and mesh generation you can wear in-session or persist as a saved design and regenerate later. Generated pieces are fitted onto your avatar like any other garment.
+- **Luna Stylist** is the original standalone Luna project. The product's Luna runs through WYA's Luna router behind the gateway (mock or live, labelled either way); the standalone project remains available as an optional reference deployment.
+- **ar-vr** is the product itself: the gateway that authenticates you once and coordinates the rest, the coordination database holding everything cross-project (identity, inventory, looks, world, presence, vehicles, social state), and the React/Three.js frontend where the world actually renders — one scene graph from your hallway to the far side of the city.
+
 ---
 
 ## Architecture
@@ -91,6 +140,68 @@ Design principles:
 - **Honest integration.** Downstream failures are surfaced as errors; missing previews/meshes are not faked.
 - **One ownership record.** The gateway's unified inventory decides who owns what — purchases, scans, thrift, marketplace, gifts/trades, rewards and crafted items all mirror into it transactionally, with a read-only reconciliation audit against the legacy records it replaced.
 - **Server-resolved identity.** Avatars, presence, vehicles and activity rewards are decided on the gateway from durable records — clients render them, they don't assert them.
+
+### System layers
+
+The same system, viewed as layers: what the user touches, what coordinates, what does the work, and where data lives.
+
+```mermaid
+flowchart TB
+    subgraph L1["1 · Experience — ar-vr/frontend (React + Three.js)"]
+        direction LR
+        H["Game client<br/>home · street · venues"]
+        WS["Station workspaces<br/>Wardrobe · Try-on · Jewellery"]
+        LH["Luna HUD<br/>companion & chat"]
+        SO["Social & Studio<br/>visits · editor · marketplace"]
+    end
+    subgraph L2["2 · Coordination — ar-vr/backend (FastAPI gateway)"]
+        direction LR
+        AU["Auth<br/>ORVYNE identity"]
+        AD["Service adapters<br/>BATISSE · WYA · TryOn · VELARIS"]
+        GS["Gateway state<br/>world · inventory · presence<br/>vehicles · social · progression"]
+    end
+    subgraph L3["3 · Domain services — independent projects"]
+        direction LR
+        B["BATISSE<br/>floor plan to geometry"]
+        W["WYA<br/>wardrobe & Luna provider"]
+        T["TryOn<br/>virtual fitting"]
+        V["VELARIS<br/>jewellery & meshes"]
+    end
+    subgraph L4["4 · Data"]
+        direction LR
+        CDB[("Coordination DB<br/>SQLite dev · Postgres deploy")]
+        PS[("Presence store<br/>sessions · activities · outbox")]
+        DDB[("Per-service<br/>databases & storage")]
+    end
+    L1 -->|"HTTPS + Bearer token"| L2
+    AD -->|"HTTP, errors passed through"| L3
+    GS --> CDB
+    GS --> PS
+    B --> DDB
+    W --> DDB
+    T --> DDB
+    V --> DDB
+```
+
+- **Experience → Coordination:** the browser only ever talks to the gateway, never directly to a downstream service.
+- **Coordination → Domain:** adapters translate ORVYNE requests into each service's own API and report timeouts or failures honestly.
+- **Coordination → Data:** the gateway owns coordination state only — users, links, inventory, looks, world, presence, vehicles. Domain services keep their own storage; ORVYNE never merges them.
+
+### How ownership and appearance flow
+
+```mermaid
+flowchart LR
+    SRC["Ways to acquire<br/>buy · scan · thrift · marketplace<br/>gift / trade · reward · craft"] --> OWN["Unified inventory<br/>one ownership record"]
+    OWN --> GATE{"Wear it?"}
+    GATE -->|owned| LOOK["Saved looks & outfits"]
+    GATE -->|not owned| REFUSE["Refused honestly<br/>nothing is faked"]
+    LOOK --> SPEC["Canonical appearance<br/>one render spec + content version"]
+    SPEC --> LOCAL["You, locally"]
+    SPEC --> REMOTE["Other players<br/>server-resolved presence"]
+    OWN -.-> AUDIT["Reconciliation audit<br/>drift reported read-only"]
+```
+
+In plain terms: every way of acquiring something — buying in the mall, scanning a garment, thrifting, winning a marketplace listing, receiving a gift or trade, earning a reward unlock, crafting — writes the same canonical record inside the same transaction as the purchase itself, idempotently, so retries never mint duplicates. Wearing anything the gateway sold is checked against that record (unowned items are refused, never silently worn), and your rendered appearance — locally and to everyone else — is assembled from that one spec, versioned by content so it changes exactly when what you wear changes. Legacy records are reconciled against this one at startup and auditable on demand, so the migration converges instead of drifting.
 
 ---
 

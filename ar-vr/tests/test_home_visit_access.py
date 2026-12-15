@@ -249,6 +249,61 @@ def test_collaborator_can_edit_host_furniture_visitor_cannot(client):
     assert removed.status_code == 200 and removed.json()['deleted'] is True
 
 
+def test_moderator_kick_all_ends_other_visitors(client):
+    host, mod, guest = "host-kickall", "mod-kickall", "guest-kickall"
+    _invite_session(client, host, mod, role="moderator")
+    _invite_session(client, host, guest, role="visitor")
+    result = client.post('/api/social/home-visits/revoke-all', headers=_headers(mod),
+                         json={'host_user_id': host})
+    assert result.status_code == 200, result.text
+    assert result.json()["revoked"] == 1  # guest only; moderator keeps own session
+    db = database.get_db_session()
+    try:
+        guest_sess = db.query(database.HomeVisitSession).filter_by(visitor_user_id=guest, host_user_id=host).one()
+        assert guest_sess.status == "revoked"
+        mod_sess = db.query(database.HomeVisitSession).filter_by(visitor_user_id=mod, host_user_id=host).one()
+        assert mod_sess.status == "active"
+    finally:
+        db.close()
+
+
+def test_collaborator_home_build_put_writes_host_build(client):
+    host, collab, plain = "host-buildcollab", "collab-build", "plain-build"
+    _invite_session(client, host, collab, role="collaborator")
+    _invite_session(client, host, plain, role="visitor")
+    body = {"furniture": [{"id": "sofa-1", "kind": "sofa", "room_id": "living", "x": 1, "z": 1, "rotation": 0}]}
+    blocked = client.put(f'/api/game/home/build?host_user_id={host}', headers=_headers(plain), json=body)
+    assert blocked.status_code == 403
+    saved = client.put(f'/api/game/home/build?host_user_id={host}', headers=_headers(collab), json=body)
+    assert saved.status_code == 200, saved.text
+    host_view = client.get('/api/game/home/build', headers=_headers(host))
+    assert any(f.get("id") == "sofa-1" for f in host_view.json().get("furniture") or [])
+
+
+def test_crafted_only_furniture_requires_ownership(client):
+    from app import inventory_service
+
+    user = "crafted-gate-user"
+    assert client.get('/api/social/me/profile', headers=_headers(user)).status_code == 200
+    body = {
+        'furniture_type': 'outfit mannequin', 'room_id': 'living', 'position_x': 0,
+        'position_y': 0, 'position_z': 0, 'rotation_y': 0,
+    }
+    blocked = client.post('/api/furniture/save', headers=_headers(user), json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert 'item-not-owned' in blocked.text
+
+    db = database.get_db_session()
+    try:
+        inventory_service.record_craft_item(
+            db, user, "outfit mannequin", transaction_id="test-craft-gate", commit=True,
+        )
+    finally:
+        db.close()
+    allowed = client.post('/api/furniture/save', headers=_headers(user), json=body)
+    assert allowed.status_code == 200, allowed.text
+
+
 def test_expired_home_session_blocks_access(client):
     from datetime import datetime, timedelta, timezone
 

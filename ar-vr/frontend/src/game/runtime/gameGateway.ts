@@ -46,7 +46,7 @@ export interface GameGateway {
     talkToNpc: typeof gameApi.talkToNpc
     scorePreview: typeof fashionApi.scorePreview
     /** Idempotent server-clock anchor (optional for legacy test doubles). */
-    anchorClock?: () => Promise<unknown>
+    anchorClock?: () => Promise<{ day_index?: number | null }>
   }
   /** Unified, server-owned ownership record (authoritative projections). */
   inventory: {

@@ -901,11 +901,17 @@ class PresenceHub:
                 return None, "completed"
             if user_id in activity.participants:
                 return self._activity_payload(activity), "already_joined"
-            others = [
-                self._players[uid] for uid in activity.participants
-                if uid in self._players
-            ]
-            if not any(_distance(player.position, other.position) <= ACTIVITY_JOIN_RADIUS for other in others):
+            other_positions: List[Dict[str, float]] = []
+            for uid in activity.participants:
+                local = self._players.get(uid)
+                if local is not None:
+                    other_positions.append(local.position)
+                    continue
+                remote = (self._remote.get(uid) or {}).get("player") or {}
+                pos = remote.get("position")
+                if isinstance(pos, dict):
+                    other_positions.append(pos)
+            if not any(_distance(player.position, pos) <= ACTIVITY_JOIN_RADIUS for pos in other_positions):
                 return None, "too_far"
             if len(activity.participants) >= MAX_PLAYERS:
                 return None, "activity_full"

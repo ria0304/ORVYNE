@@ -115,11 +115,13 @@ export interface WorldCanvasProps {
     load(): Promise<Record<string, unknown> | null>
     save(snapshot: Record<string, unknown>): Promise<void>
   } | null
+  /** Server game-clock anchor port (display day sync on mount). */
+  clockPort?: { anchor(): Promise<{ day_index?: number | null }> } | null
 }
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -352,6 +354,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
     const resumeClock = resumeClockRef.current
     let elapsed = typeof resumeClock === 'number' && Number.isFinite(resumeClock) && resumeClock > 0 ? resumeClock : 0
+    // Display-clock sync: jump the local clock forward to the server-anchored
+    // day (preserving the within-day fraction) so HUD/season match rewards.
+    if (clockPort) {
+      void clockPort.anchor()
+        .then(result => {
+          const serverDay = result?.day_index
+          if (typeof serverDay !== 'number' || !Number.isFinite(serverDay)) return
+          const total = elapsed + 84
+          const targetElapsed = serverDay * 240 + (total % 240) - 84
+          if (targetElapsed > elapsed) elapsed = targetElapsed
+        })
+        .catch(() => undefined)
+    }
     let last = performance.now()
     let frame = 0
     let fpsFrames = 0

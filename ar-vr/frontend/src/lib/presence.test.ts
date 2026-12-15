@@ -43,7 +43,26 @@ describe('normalizePresencePlayer', () => {
       avatar: { type: 'elf', primary: 10, secondary: 20 },
       companion: null,
       pets: [],
+      vehicle: null,
     })
+  })
+
+  it('normalises shared cruiser state and drops non-driving payloads', () => {
+    const driving = normalizePresencePlayer({
+      user_id: 'driver-1',
+      position: { x: 4, y: 0, z: 2 },
+      yaw: 1.2,
+      avatar: { type: 'human', primary: 10, secondary: 20 },
+      vehicle: { x: 4, z: 2, yaw: 999, speed: 120, driving: true },
+    })
+    expect(driving?.vehicle).toEqual({ x: 4, z: 2, yaw: Math.PI * 4, speed: 60, driving: true })
+    const parked = normalizePresencePlayer({
+      user_id: 'driver-2',
+      position: { x: 0, y: 0, z: 0 },
+      avatar: { type: 'human', primary: 10, secondary: 20 },
+      vehicle: { x: 0, z: 0, yaw: 0, speed: 0, driving: false },
+    })
+    expect(parked?.vehicle).toBeNull()
   })
 
   it('normalises remote Luna and pet state without trusting raw shapes', () => {

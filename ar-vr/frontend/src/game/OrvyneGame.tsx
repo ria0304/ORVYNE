@@ -194,6 +194,11 @@ function GameShell() {
     [runtime],
   )
 
+  const clockPort = useMemo(
+    () => ({ anchor: () => runtime.gateway.progression.anchorClock?.() ?? Promise.resolve({}) }),
+    [runtime],
+  )
+
   const venueNpcPort = useMemo(
     () => ({
       load: async () => {
@@ -265,6 +270,7 @@ function GameShell() {
         worldObjectPort={worldObjectPort}
         vehiclePort={vehiclePort}
         venueNpcPort={venueNpcPort}
+        clockPort={clockPort}
         onPlace={info => runtime.dispatch(info ? { type: 'destination.entered', place: info } : { type: 'destination.exited' })}
         onNotice={message => runtime.dispatch({ type: 'luna.spoke', text: message })}
         onVenueNear={info => runtime.dispatch({ type: 'interaction.venueNearChanged', info })}

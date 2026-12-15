@@ -30,6 +30,28 @@ describe('RemotePlayerLayer', () => {
     expect(layer.size).toBe(0)
   })
 
+  it('renders a shared cruiser while the owner drives and hides the avatar inside', () => {
+    const layer = new RemotePlayerLayer()
+    const driving = player({
+      position: { x: 4, y: 0, z: 2 },
+      vehicle: { x: 4, z: 2, yaw: 1.2, speed: 8, driving: true },
+    })
+    layer.sync([driving])
+    const rig = (layer as unknown as {
+      rigs: Map<string, { car: unknown; presence: { mesh: { visible: boolean } } }>
+    }).rigs.get('user-1')!
+    expect(rig.car).toBeTruthy()
+    expect(layer.group.children.some(child => child.name === 'remote-car:user-1')).toBe(true)
+    layer.update(0.1, 0, {}, { x: 4, z: 2 }, 'high')
+    expect(rig.presence.mesh.visible).toBe(false)
+    // Parking removes the car and shows the avatar again.
+    layer.sync([player({ position: { x: 6, y: 0, z: 2 }, vehicle: null })])
+    expect(rig.car).toBeNull()
+    layer.update(0.1, 0.1, {}, { x: 6, z: 2 }, 'high')
+    expect(rig.presence.mesh.visible).toBe(true)
+    layer.dispose()
+  })
+
   it('removes rigs for players who left', () => {
     const layer = new RemotePlayerLayer()
     layer.sync([player(), player({ userId: 'user-2', displayName: 'Bo' })])

@@ -2693,7 +2693,7 @@ async def social_revoke_all_home_visits(body: HomeVisitRevokeAllBody | None = No
         sessions = db.query(database.HomeVisitSession).filter_by(host_user_id=target_host, status="active").all()
         now = datetime.now(timezone.utc)
         for sess in sessions:
-            if sess.visitor_user_id == auth_user_id and target_host == auth_user_id:
+            if sess.visitor_user_id == auth_user_id:
                 continue
             sess.status = "revoked"
             sess.ended_at = now

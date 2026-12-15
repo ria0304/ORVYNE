@@ -701,6 +701,11 @@ export class WorldStreaming {
     for (const entry of [...this.builtVenues.values()]) {
       this.destroyBuiltVenue(entry)
     }
+    for (const facade of this.dynamicFacades.values()) {
+      this.deps.scene.remove(facade.group)
+      facade.dispose()
+    }
+    this.dynamicFacades.clear()
     this.activeVenue = null
     this.playerInsideVenue = false
     this.refreshWorldCollision()

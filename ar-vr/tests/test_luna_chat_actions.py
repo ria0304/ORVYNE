@@ -121,7 +121,7 @@ def test_luna_chat_returns_executed_tool_and_current_activity(monkeypatch, tmp_p
         assert response.status_code == 200, response.text
         body = response.json()
         assert body["tool_action"]["tool"] == "get_world"
-        assert body["tool_action"]["ok"] is True
+        assert body["tool_action"]["data"]["status"] == "empty"
         assert body["context"]["world"]["value"]["player_activity"] == "shopping"
         assert body["context"]["activity"]["value"]["current_activity"] == "shopping"
     finally:

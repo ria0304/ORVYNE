@@ -151,6 +151,10 @@ export interface GameGateway {
     listOwned: typeof creatorApi.listOwned
     updateCreation: typeof creatorApi.updateCreation
     mergeCreationScene: typeof creatorApi.mergeCreationScene
+    discoverCreations: typeof creatorApi.discoverCreations
+    submitCreationForPublication: typeof creatorApi.submitCreationForPublication
+    reportCreation: typeof creatorApi.reportCreation
+    moderateCreation: typeof creatorApi.moderateCreation
   }
   captures: {
     list: typeof eventsApi.listCaptures
@@ -326,6 +330,10 @@ export function createGameGateway(): GameGateway {
       listOwned: creatorApi.listOwned,
       updateCreation: creatorApi.updateCreation,
       mergeCreationScene: creatorApi.mergeCreationScene,
+      discoverCreations: creatorApi.discoverCreations,
+      submitCreationForPublication: creatorApi.submitCreationForPublication,
+      reportCreation: creatorApi.reportCreation,
+      moderateCreation: creatorApi.moderateCreation,
     },
     captures: {
       list: eventsApi.listCaptures,

@@ -16,6 +16,7 @@ export interface CreationRow {
   title: string
   description?: string
   visibility?: string
+  moderation_status?: string
   role?: string | null
   current_version?: number
   listing_ids?: string[]
@@ -24,6 +25,17 @@ export interface CreationRow {
 
 export interface CreationDetail extends CreationRow {
   data?: CreationSceneData
+}
+
+/** A publicly discoverable destination plus its creator and social stats. */
+export interface DiscoveryRow extends CreationRow {
+  creator_name?: string
+  moderation_status?: string
+  listing_count?: number
+  active_listing_count?: number
+  purchase_count?: number
+  rating?: number | null
+  review_count?: number
 }
 
 export interface CreationSceneObject {
@@ -232,4 +244,50 @@ export function creationSceneToFurniture(
     })
   })
   return items.slice(0, 40)
+}
+
+/** Explore catalogue: approved public destinations with search and sorting. */
+export async function discoverCreations(
+  query = '',
+  kind?: string,
+  sort: 'recent' | 'featured' | 'popular' = 'recent',
+  limit = 12,
+): Promise<{ creations: DiscoveryRow[]; total: number }> {
+  const params = new URLSearchParams({ sort, limit: String(limit) })
+  if (query.trim()) params.set('q', query.trim())
+  if (kind) params.set('kind', kind)
+  const response = await api<{ creations: DiscoveryRow[]; total: number }>(
+    `/api/creations/discover?${params.toString()}`,
+  )
+  return { creations: response.creations ?? [], total: response.total ?? 0 }
+}
+
+/** Validate a creation and submit it to moderation for public discovery. */
+export async function submitCreationForPublication(creationId: string): Promise<CreationRow> {
+  return api<CreationRow>(`/api/creations/${encodeURIComponent(creationId)}/publish`, {
+    method: 'POST',
+  })
+}
+
+export async function reportCreation(
+  creationId: string,
+  category = 'inappropriate',
+  reason = '',
+): Promise<{ success: boolean; report_id: string; status: string }> {
+  return api(`/api/creations/${encodeURIComponent(creationId)}/report`, {
+    method: 'POST',
+    body: JSON.stringify({ category, reason }),
+  })
+}
+
+/** Admin-only moderation decision for a submitted creation. */
+export async function moderateCreation(
+  creationId: string,
+  decision: 'approve' | 'reject',
+  reason = '',
+): Promise<CreationRow> {
+  return api<CreationRow>(`/api/creations/${encodeURIComponent(creationId)}/moderate`, {
+    method: 'POST',
+    body: JSON.stringify({ decision, reason }),
+  })
 }

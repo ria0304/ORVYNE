@@ -47,6 +47,24 @@ async def creation_create(body: CreationCreateBody, auth_user_id: str = Depends(
         db.close()
 
 
+@router.get("/api/creations/discover", tags=["creations"], summary="Discover approved public creations")
+async def creations_discover(
+    q: str = Query(default="", max_length=80),
+    kind: str | None = Query(default=None, max_length=24),
+    sort: str = Query(default="recent", pattern="^(recent|featured|popular)$"),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.discover_creations(
+            db, auth_user_id, query=q, kind=kind, sort=sort, limit=limit, offset=offset,
+        )
+    finally:
+        db.close()
+
+
 @router.get("/api/creations/{creation_id}", tags=["creations"], summary="Read one creation with its scene data")
 async def creation_get(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
@@ -190,3 +208,50 @@ async def creator_profile_update(body: CreatorProfileBody, auth_user_id: str = D
         db.close()
 
 
+
+
+@router.post("/api/creations/{creation_id}/publish", tags=["creations"], summary="Validate and submit a creation for publication")
+async def creation_publish(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        result = creation_studio.publish_creation(db, auth_user_id, creation_id)
+        _record_activity(auth_user_id, "creation_published", {"creation_id": creation_id}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@router.post("/api/creations/{creation_id}/report", tags=["creations", "moderation"], summary="Report a creation to the moderation queue")
+async def creation_report(creation_id: str, body: CreationReportBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        row = creation_studio._creation_row(db, creation_id)
+        if row.creator_id == auth_user_id:
+            raise HTTPException(status_code=422, detail="Cannot report your own creation")
+        report = database.UserReport(
+            report_id=uuid.uuid4().hex,
+            reporter_id=auth_user_id,
+            target_user_id=row.creator_id,
+            category=f"content:{body.category}"[:64],
+            reason=(body.reason or "").strip()[:1000],
+            context={"target_type": "creation", "target_id": creation_id, "title": row.title},
+            status="open",
+        )
+        db.add(report)
+        db.commit()
+        return {"success": True, "report_id": report.report_id, "status": report.status}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@router.post("/api/creations/{creation_id}/moderate", tags=["creations", "moderation"], summary="Approve or reject a creation (admin)")
+async def creation_moderate(creation_id: str, body: CreationModerateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    _require_admin(auth_user_id)
+    db = database.get_db_session()
+    try:
+        return creation_studio.moderate_creation(db, auth_user_id, creation_id, body.decision, body.reason)
+    finally:
+        db.close()

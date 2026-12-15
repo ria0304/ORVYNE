@@ -8,7 +8,7 @@ import {
 import type { CareerRow, CommissionRow, CommunityRow } from '../net/socialApi'
 import {
   CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, creationSceneToFurniture,
-  type CreationRow, type CreationSceneData, type ListingRow, type OwnedRow,
+  type CreationRow, type CreationSceneData, type DiscoveryRow, type ListingRow, type OwnedRow,
 } from '../net/creatorApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeFurnitureItem } from '../state/types'
@@ -309,6 +309,9 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [creations, setCreations] = useState<CreationRow[]>([])
   const [listings, setListings] = useState<ListingRow[]>([])
   const [owned, setOwned] = useState<OwnedRow[]>([])
+  const [discover, setDiscover] = useState<DiscoveryRow[]>([])
+  const [discoverQuery, setDiscoverQuery] = useState('')
+  const [discoverSort, setDiscoverSort] = useState<'recent' | 'featured' | 'popular'>('featured')
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -333,6 +336,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     gw.creator.listCreations(true).then(setCreations).catch(() => setCreations([]))
     gw.creator.searchListings().then(setListings).catch(() => setListings([]))
     gw.creator.listOwned().then(setOwned).catch(() => setOwned([]))
+    gw.creator.discoverCreations('', undefined, 'featured').then(result => setDiscover(result.creations)).catch(() => setDiscover([]))
   }
   useEffect(load, [])
 
@@ -394,6 +398,28 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
       .finally(() => setBusy(false))
   }
 
+  const refreshDiscover = () => {
+    setBusy(true)
+    gw.creator.discoverCreations(discoverQuery, undefined, discoverSort)
+      .then(result => setDiscover(result.creations))
+      .catch(err => setError(err instanceof Error ? err.message : 'Explore could not be searched.'))
+      .finally(() => setBusy(false))
+  }
+
+  const launchPublic = (creation: CreationRow) => {
+    void run(
+      () => gw.creator.submitCreationForPublication(creation.creation_id),
+      `“${creation.title}” submitted for moderation — it appears in Explore once approved, never before.`,
+    )
+  }
+
+  const reportDestination = (creation: DiscoveryRow) => {
+    void run(
+      () => gw.creator.reportCreation(creation.creation_id, 'inappropriate', 'Reported from Explore'),
+      `“${creation.title}” reported to moderation. The queue is checked by admins — nothing is auto-removed.`,
+    )
+  }
+
   const visitCreation = (creationId: string, fallbackTitle: string, category?: string) => {
     void run(async () => {
       const detail = await gw.creator.getCreation(creationId)
@@ -451,7 +477,11 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
         <div key={creation.creation_id} className="ory-codex-item">
           <div>
             <strong>{creation.title}</strong>
-            <p>{creation.kind} · {creation.visibility ?? 'private'}{creation.role ? ` · ${creation.role}` : ''}</p>
+            <p>
+              {creation.kind} · {creation.visibility ?? 'private'}
+              {creation.role ? ` · ${creation.role}` : ''}
+              {creation.moderation_status ? ` · ${creation.moderation_status}` : ''}
+            </p>
             <div className="ory-row">
               {(creation.role === 'owner' || creation.role === 'editor') && (
                 <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
@@ -471,7 +501,11 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
                   />
                   <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
                     onClick={() => publishMine(creation)}>
-                    Publish
+                    List for sale
+                  </button>
+                  <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                    onClick={() => launchPublic(creation)}>
+                    Launch in Explore
                   </button>
                 </>
               )}
@@ -496,6 +530,47 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
         return target ? <LiveCoEdit key={target.creation_id} creation={target} onSay={onSay} /> : null
       })()}
       {importDisabled && <p className="ory-note">You are visiting — creations place into your own home, so end the visit first.</p>}
+
+      <h3 className="ory-mission-season">Explore destinations</h3>
+      <p className="ory-note">Approved resident-built places from across ORVYNE. Search, sort, visit in the world, or report content that breaks the rules.</p>
+      <div className="ory-row">
+        <input
+          value={discoverQuery} onChange={event => setDiscoverQuery(event.target.value)}
+          placeholder="Search destinations…" aria-label="Search destinations" maxLength={80}
+        />
+        <select value={discoverSort} onChange={event => setDiscoverSort(event.target.value as 'recent' | 'featured' | 'popular')} aria-label="Destination sort">
+          <option value="featured">Featured</option>
+          <option value="popular">Popular</option>
+          <option value="recent">Recent</option>
+        </select>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={refreshDiscover}>
+          Search
+        </button>
+      </div>
+      {discover.length ? discover.map(place => (
+        <div key={place.creation_id} className="ory-event-card">
+          <strong>{place.title}</strong>
+          <p className="ory-note">
+            {place.kind}
+            {place.creator_name ? ` · by ${place.creator_name}` : ''}
+            {place.rating ? ` · ★ ${place.rating}` : ''}
+            {place.purchase_count ? ` · ${place.purchase_count} bought` : ''}
+          </p>
+          {place.description ? <p className="ory-note">{place.description}</p> : null}
+          <div className="ory-row">
+            {!importDisabled && (
+              <button type="button" className="ory-btn ory-btn--primary" disabled={busy}
+                onClick={() => visitCreation(place.creation_id, place.title)}>
+                Visit
+              </button>
+            )}
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+              onClick={() => reportDestination(place)}>
+              Report
+            </button>
+          </div>
+        </div>
+      )) : <p className="ory-note">No approved destinations match yet — creators publish, then admins approve before anything appears here.</p>}
 
       <h3 className="ory-mission-season">Marketplace</h3>
       <div className="ory-row">

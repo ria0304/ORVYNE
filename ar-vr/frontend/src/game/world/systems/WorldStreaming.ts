@@ -16,7 +16,7 @@ import {
   unionBounds, venuePlacement, venueWorldBounds, yawFacing,
   type DestinationSite,
 } from '../destinations'
-import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../../lib/venues3d'
+import { buildVenueScene, buildVenueShellPreview, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../../lib/venues3d'
 import {
   VenueLifeLayer, hydrateVenueAgents, snapshotVenueAgents, type VenueAgentSnapshot, type VenueNpcNear,
 } from '../venueLife'
@@ -101,6 +101,12 @@ export class WorldStreaming {
   private lodClock = 0
   /** LRU of built venues (insertion order); `activeVenue` points into it. */
   private readonly builtVenues = new Map<string, ActiveVenueState>()
+  /** Shell-preview facades for dynamic (creator) lots, keyed by destination id. */
+  private readonly dynamicFacades = new Map<string, {
+    group: THREE.Group
+    colliders: ActiveVenueState['colliders']
+    dispose(): void
+  }>()
   private venueNpcSaveClock = 0
 
   constructor(private readonly deps: StreamingDeps) {
@@ -123,7 +129,12 @@ export class WorldStreaming {
 
   private refreshWorldCollision(): void {
     const { layout } = this.deps
-    this.colliders = this.activeVenue ? [...layout.colliders, ...this.activeVenue.colliders] : layout.colliders
+    const facadeColliders = [...this.dynamicFacades.entries()]
+      .filter(([id]) => this.activeVenue?.site.destinationId !== id)
+      .flatMap(([, facade]) => facade.colliders)
+    this.colliders = this.activeVenue
+      ? [...layout.colliders, ...this.activeVenue.colliders, ...facadeColliders]
+      : [...layout.colliders, ...facadeColliders]
     this.bounds = this.activeVenue
       ? unionBounds(CITY_BOUNDS, venueWorldBounds(this.activeVenue.site, this.activeVenue.size))
       : CITY_BOUNDS
@@ -191,6 +202,8 @@ export class WorldStreaming {
     if (portal) portal.visible = true
     this.activeVenue.build.group.visible = false
     this.activeVenue.life.group.visible = false
+    const facade = this.dynamicFacades.get(this.activeVenue.site.destinationId)
+    if (facade) facade.group.visible = true
     this.activeVenue = null
     this.playerInsideVenue = false
     this.refreshWorldCollision()
@@ -250,6 +263,8 @@ export class WorldStreaming {
       if (opts.returnSpot) cached.returnSpot = opts.returnSpot
       cached.build.group.visible = true
       cached.life.group.visible = true
+      const facade = this.dynamicFacades.get(site.destinationId)
+      if (facade) facade.group.visible = false
       this.activeVenue = cached
       this.refreshWorldCollision()
       const portalPanel = layout.districtPortals.get(site.destinationId)
@@ -309,6 +324,8 @@ export class WorldStreaming {
     // The dark lobby panel only stands in while no room is built behind it.
     const portalPanel = layout.districtPortals.get(site.destinationId)
     if (portalPanel) portalPanel.visible = false
+    const facade = this.dynamicFacades.get(site.destinationId)
+    if (facade) facade.group.visible = false
     this.fetchSavedVenueStates(entry, loadSeq)
     return true
   }
@@ -331,8 +348,45 @@ export class WorldStreaming {
       .catch(() => undefined)
   }
 
+  /** Create/destroy shell-preview facades for creator lots near the player. */
+  private ensureDynamicFacades(): void {
+    const { scene, player } = this.deps
+    for (const site of dynamicSites()) {
+      const dist = Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
+      const existing = this.dynamicFacades.get(site.destinationId)
+      if (dist > 160) {
+        if (existing) {
+          scene.remove(existing.group)
+          existing.dispose()
+          this.dynamicFacades.delete(site.destinationId)
+          this.refreshWorldCollision()
+        }
+        continue
+      }
+      if (existing || dist > 90) continue
+      const blueprint = getVenueBlueprint(site.destinationId)
+      if (!blueprint) continue
+      const preview = buildVenueShellPreview(blueprint)
+      const placement = venuePlacement(site, blueprint.size)
+      preview.group.position.set(placement.x, placement.y, placement.z)
+      preview.group.rotation.y = placement.yaw
+      preview.group.name = `dynamic-facade:${site.destinationId}`
+      preview.group.visible = this.activeVenue?.site.destinationId !== site.destinationId
+      scene.add(preview.group)
+      const toWorld = (x: number, z: number) => localToWorld(site, blueprint.size, { x, z })
+      const colliders = preview.colliders.map(c => {
+        const a = toWorld(c.ax, c.az)
+        const b = toWorld(c.bx, c.bz)
+        return { ax: a.x, az: a.z, bx: b.x, bz: b.z, r: c.r }
+      })
+      this.dynamicFacades.set(site.destinationId, { group: preview.group, colliders, dispose: preview.dispose })
+      this.refreshWorldCollision()
+    }
+  }
+
   /** Stream the nearest venue in / far one out, with entrance-distance hysteresis. */
   manageVenueStreaming(): void {
+    this.ensureDynamicFacades()
     if (this.deps.isDriving() || this.guidedMove) return
     const { player, layout } = this.deps
     const distTo = (site: DestinationSite) => Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)

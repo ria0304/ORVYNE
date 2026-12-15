@@ -851,6 +851,36 @@ class PresenceHub:
                 }, expected_version=int(payload.get("version") or 0) or None)
                 if new_version is not None:
                     payload["version"] = int(new_version)
+                else:
+                    # CAS conflict: reload stored truth and re-apply the join.
+                    fresh = self._store.get_activity(str(payload.get("activity_id") or ""))
+                    if fresh is not None and fresh.get("state") != "complete":
+                        payload = self._payload_from_record(fresh)
+                        current = payload.get("participants") or []
+                        if not any(p.get("user_id") == user_id for p in current):
+                            current.append({
+                                "user_id": user_id,
+                                "display_name": player.display_name or "Neighbour",
+                                "joined_at": now,
+                            })
+                            payload["participants"] = current
+                            if payload.get("state") == "lobby" and len(current) >= int(payload.get("min_participants") or 2):
+                                payload["state"] = "active"
+                                payload["started_at"] = now
+                            payload["updated_at"] = now
+                            retry_version = self._store.upsert_activity({
+                                "activity_id": payload.get("activity_id"),
+                                "kind": payload.get("kind"), "scope": mirror.get("scope"),
+                                "host_user_id": payload.get("host_user_id"), "state": payload.get("state"),
+                                "participants": {str(p.get("user_id")): float(p.get("joined_at") or now) for p in current},
+                                "created_epoch": float(payload.get("created_at") or now),
+                                "started_epoch": payload.get("started_at"),
+                                "completed_epoch": payload.get("completed_at"),
+                                "updated_epoch": now,
+                            }, expected_version=int(fresh.get("version") or 0) or None)
+                            if retry_version is not None:
+                                payload["version"] = int(retry_version)
+                        mirror["activity"] = dict(payload)
             except Exception:
                 logger.warning("Mirrored presence activity could not be persisted", exc_info=True)
         return dict(payload), None

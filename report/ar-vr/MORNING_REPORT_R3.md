@@ -192,3 +192,31 @@ Snapshot: `r3-venue-presence-1054.tgz`. Processes started for this pass
 itself. Parallel redesign sessions' continuation wrap (10:20 log line:
 A3/E1/C3 done, 940 unit, backend 705+9) is the current tree state —
 re-verify before release.
+
+## Addendum 3 (2026-12-15 11:15–11:20): owner-directed implementations
+
+1. **`.gitignore`:** added `*.db-wal` and `*.db-shm` (previously only
+   `*.db`/`*.db-journal` were covered). Editorial change only; no git
+   operations performed.
+2. **Legacy `/studio` specs retired (not deleted):** the nine specs
+   driving the removed `/studio` route moved intact to
+   `tests/e2e/legacy-studio/` with a README mapping each to its in-shell
+   replacement; both Playwright configs now ignore
+   `**/legacy-studio/**`. Verified: `--list` shows 197 tests in 61
+   files with zero legacy-studio entries. Flagged for the owner: ~30
+   further specs navigate to other unrouted legacy paths (`/batisse`,
+   `/tryon`, `/avatar`) — left in place pending scoping, not silently
+   swept.
+3. **Payments decision implemented (removed):** the Razorpay/UPI
+   point-pack flow had already been deleted wholesale on 2026-12-13
+   (commit `af12b49`); this pass verified zero remnants in the tree and
+   live-probed all four former routes → 404 (virtual ORV wallet route
+   → 401 unauthenticated, as expected). Decision recorded in
+   `DECISIONS.md` (D-R3-PAY); `ORVYNE_GAME_REDESIGN.md` §11b carries a
+   correction banner (history kept). Old code + tests remain recoverable
+   from git history (`eb4d9c2`) if the stance ever changes. The inert
+   orphaned `point_purchase_orders` dev-DB table was left untouched.
+
+Verification: backend mall-wallet suite 21 passed; frontend typecheck
+clean (one transient error from a parallel session's mid-save edit
+cleared on re-run). Snapshot: `r3-retire-payments-1120.tgz`.

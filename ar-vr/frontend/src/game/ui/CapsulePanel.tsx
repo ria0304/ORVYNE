@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { loadWardrobe, type WardrobeItem } from '../net/fashionApi'
-import { scoreCapsule, type CapsuleScore } from '../net/styleApi'
+import type { WardrobeItem } from '../net/fashionApi'
+import type { CapsuleScore } from '../net/styleApi'
+import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { STARTER_LOOKS } from '../state/mission'
 
 /** Starter-capsule pieces every player owns (same pool photo-match uses). */
@@ -17,6 +18,8 @@ const STARTER_PIECES: WardrobeItem[] = STARTER_LOOKS.flatMap(look =>
  */
 
 export function CapsulePanel({ onSay }: { onSay: (line: string) => void }) {
+  const runtime = useGameRuntime()
+  const wardrobe = useGameState().inventory.wardrobe
   const [items, setItems] = useState<WardrobeItem[]>([])
   const [picked, setPicked] = useState<Set<number>>(new Set())
   const [result, setResult] = useState<CapsuleScore | null>(null)
@@ -24,8 +27,12 @@ export function CapsulePanel({ onSay }: { onSay: (line: string) => void }) {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    void runtime.services.wya.loadWardrobe()
+  }, [runtime])
+
+  useEffect(() => {
     let active = true
-    loadWardrobe()
+    Promise.resolve(wardrobe)
       .then(next => {
         if (!active) return
         // Pool = owned wardrobe + starter capsule (always available, and
@@ -35,7 +42,7 @@ export function CapsulePanel({ onSay }: { onSay: (line: string) => void }) {
       })
       .catch(() => { if (active) setItems(STARTER_PIECES) })
     return () => { active = false }
-  }, [])
+  }, [wardrobe])
 
   const toggle = (index: number) => {
     setResult(null)
@@ -53,7 +60,7 @@ export function CapsulePanel({ onSay }: { onSay: (line: string) => void }) {
     setError('')
     try {
       const chosen = items.filter((_, i) => picked.has(i))
-      const next = await scoreCapsule(chosen)
+      const next = await runtime.gateway.style.scoreCapsule(chosen)
       setResult(next)
       onSay(`Luna: “${next.luna_line}”`)
     } catch (err) {

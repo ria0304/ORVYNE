@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
-import { downloadStylePng, downloadStyleSvg, generateMagazine, getMagazine, type MagazineCoverData } from '../../net/styleApi'
+import type { MagazineCoverData } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 
 export function MagazinePanel({ onSay }: { onSay: (line: string) => void }) {
+  const gw = useGameRuntime().gateway
   const [cover, setCover] = useState<MagazineCoverData | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let active = true
-    getMagazine()
+    gw.style.getMagazine()
       .then(next => { if (active) setCover(next.cover) })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Magazine unavailable.') })
     return () => { active = false }
@@ -17,7 +19,7 @@ export function MagazinePanel({ onSay }: { onSay: (line: string) => void }) {
   const generate = async (force: boolean) => {
     setBusy(true); setError('')
     try {
-      const next = await generateMagazine(force)
+      const next = await gw.style.generateMagazine(force)
       setCover(next.cover)
       onSay(next.cover.luna_line)
     } catch (err) {
@@ -31,9 +33,9 @@ export function MagazinePanel({ onSay }: { onSay: (line: string) => void }) {
     try {
       const path = `/api/style/magazine/${encodeURIComponent(cover.cover_id)}/image.svg`
       if (format === 'png') {
-        await downloadStylePng(path, 'orvyne-magazine-cover.png')
+        await gw.style.downloadStylePng(path, 'orvyne-magazine-cover.png')
       } else {
-        await downloadStyleSvg(path, 'orvyne-magazine-cover.svg')
+        await gw.style.downloadStyleSvg(path, 'orvyne-magazine-cover.svg')
       }
       onSay('Magazine cover downloaded — front page energy.')
     } catch (err) {

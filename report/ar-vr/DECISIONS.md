@@ -143,3 +143,13 @@
 ## D-R2-7: Capsule/Dance/Costume placement
 - Decision: Capsule challenge lives in new backend module capsule.py + new frontend CapsulePanel.tsx (registered as a Style Daybook tab); Dance/Costume/Magazine/Photo existed from the concurrent writer and were completed in place (once-per-night dance pay, sustainability axis, local-only photo tags, magazine auto-compose on season turn).
 - Reason: hard limit on adding to over-budget files; existing surfaces already wired to real endpoints/tests.
+
+## D-R3-PAY: Real-money point packs REMOVED (owner decision, implemented 2026-12-15)
+- Decision: The Razorpay/UPI point-pack flow stays removed. It was deleted wholesale on 2026-12-13 (local commit af12b49, before Round 2's audit); Round 3 confirms zero remnants in tree (grep sweeps empty) and live-probes all four routes -> 404 while the virtual ORV wallet route exists (401 unauthenticated). ORVYNE_GAME_REDESIGN.md §11b now carries a correction banner; text kept as history.
+- Alternatives: (a) restore from git history — rejected: would reintroduce real-money charging against the no-real-money rule without merchant account/secrets; (b) disable-behind-flag — moot, code no longer exists.
+- Reason: owner instruction 2026-12-15 ("implement the payments decision"); removal is the reversible-safe end state (old code + 6 tests recoverable from git history eb4d9c2 if stance ever changes). Orphaned point_purchase_orders table in dev DB left untouched (inert; dropping user data out of scope).
+
+## D-R3-LEGACY: Legacy /studio e2e specs retired (not deleted)
+- Decision: Nine specs driving the removed /studio route moved intact to tests/e2e/legacy-studio/ with a README mapping replacements; both Playwright configs add '**/legacy-studio/**' to testIgnore.
+- Alternatives: (a) delete — rejected by owner ("retiring, not deletion") and hard-limit spirit; (b) leave failing in suite — rejected, hides real regressions in noise.
+- Reason: frontend entry is game-shell only (src/main.tsx); in-shell replacements exist (game-venue-presence, game-destinations, pack journeys; collab protocol still covered by backend/unit tests). ~30 specs using other legacy routes (/batisse, /tryon, /avatar) deliberately left in place pending owner scoping — flagged in the folder README.

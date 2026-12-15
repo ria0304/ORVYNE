@@ -858,6 +858,7 @@ export class GameRuntime {
       return result
     },
     listDesigns: () => this.gateway.velaris.listDesigns(),
+    listSavedDesigns: () => this.gateway.velaris.listSavedDesigns(),
   }
 
   readonly batisseService = {

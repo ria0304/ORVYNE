@@ -1,9 +1,12 @@
 import { BreakdownBars, Swatches } from './shared'
 import { useEffect, useState } from 'react'
-import { getColourQuiz, getColourSeason, itemsToLook, submitColourQuiz, type QuizQuestion, type SeasonResult } from '../../net/styleApi'
+import { itemsToLook } from '../../net/styleApi'
+import type { QuizQuestion, SeasonResult } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 import type { Look } from '../../state/types'
 
 export function SeasonPanel({ onSay, onWearLook }: { onSay: (line: string) => void; onWearLook: (look: Look) => void }) {
+  const gw = useGameRuntime().gateway
   const [saved, setSaved] = useState<SeasonResult | null>(null)
   const [questions, setQuestions] = useState<QuizQuestion[] | null>(null)
   const [answers, setAnswers] = useState<Record<string, string>>({})
@@ -13,7 +16,7 @@ export function SeasonPanel({ onSay, onWearLook }: { onSay: (line: string) => vo
 
   useEffect(() => {
     let active = true
-    getColourSeason()
+    gw.style.getColourSeason()
       .then(next => { if (active && next.season) setSaved(next) })
       .catch(() => undefined)
     return () => { active = false }
@@ -22,7 +25,7 @@ export function SeasonPanel({ onSay, onWearLook }: { onSay: (line: string) => vo
   const start = async () => {
     setBusy(true); setError('')
     try {
-      const quiz = await getColourQuiz()
+      const quiz = await gw.style.getColourQuiz()
       setQuestions(quiz.questions)
       setAnswers({})
     } catch (err) {
@@ -33,7 +36,7 @@ export function SeasonPanel({ onSay, onWearLook }: { onSay: (line: string) => vo
   const submit = async () => {
     setBusy(true); setError('')
     try {
-      const next = await submitColourQuiz(answers)
+      const next = await gw.style.submitColourQuiz(answers)
       setResult(next)
       setSaved(next)
       onSay(next.luna_line ?? `Your season is ${next.label ?? next.season}.`)

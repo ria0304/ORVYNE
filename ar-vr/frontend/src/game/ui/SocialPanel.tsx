@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react'
 import {
-  acceptFriendRequest, acceptHomeInvite, blockUser, createSwap, inviteHomeVisit,
-  listFriendRequests, listFriends, listHomeInvites, listSuggestions, listSwaps,
-  loadDiary, muteUser, personId, personName, reportUser, returnSwap, revokeHomeVisit, sendFriendRequest,
-  adoptPet, carePet, listPets, updatePet, type PetRow,
-  type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeInviteRow, type PublicPerson,
+  personId, personName,
+  type PetRow, type ClosetSwap, type DiaryGarment, type FriendRequestRow, type HomeInviteRow, type PublicPerson,
 } from '../net/socialApi'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { Look } from '../state/types'
 import type {
   PresenceActivity, PresenceActivityKind, PresenceEmote, PresencePlayer, PresenceSocialMessage,
@@ -149,6 +147,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
   onEndVisit?: () => void
   presence?: PresenceSectionProps
 }) {
+  const gw = useGameRuntime().gateway
   const [friends, setFriends] = useState<PublicPerson[]>([])
   const [requests, setRequests] = useState<FriendRequestRow[]>([])
   const [suggestions, setSuggestions] = useState<PublicPerson[]>([])
@@ -160,11 +159,11 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
   const [busy, setBusy] = useState(false)
 
   const load = () => {
-    listFriends().then(setFriends).catch(err => setError(err instanceof Error ? err.message : 'Friends could not be loaded.'))
-    listFriendRequests().then(r => setRequests(r.incoming ?? [])).catch(() => undefined)
-    listSuggestions().then(setSuggestions).catch(() => undefined)
-    listHomeInvites().then(r => setInvites(r.incoming ?? [])).catch(() => undefined)
-    listSwaps(dayIndex).then(setSwaps).catch(() => undefined)
+    gw.social.listFriends().then(setFriends).catch(err => setError(err instanceof Error ? err.message : 'Friends could not be loaded.'))
+    gw.social.listFriendRequests().then(r => setRequests(r.incoming ?? [])).catch(() => undefined)
+    gw.social.listSuggestions().then(setSuggestions).catch(() => undefined)
+    gw.social.listHomeInvites().then(r => setInvites(r.incoming ?? [])).catch(() => undefined)
+    gw.social.listSwaps(dayIndex).then(setSwaps).catch(() => undefined)
   }
   useEffect(load, [dayIndex])
 
@@ -187,7 +186,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
     if (!friend) { setNote('Add a friend first — swaps travel between friends only.'); return }
     if (!look) { setNote('Wear a look at the mirror first, then lend its copy.'); return }
     void run(
-      () => createSwap(personId(friend), swapLabel || `${personName(friend)}'s borrowed look`, look.items, dayIndex),
+      () => gw.social.createSwap(personId(friend), swapLabel || `${personName(friend)}'s borrowed look`, look.items, dayIndex),
       `Copy lent to ${personName(friend)} for today — your original stays in your wardrobe.`,
     )
   }
@@ -207,7 +206,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
               <strong>{request.user ? personName(request.user) : 'Resident'}</strong>
               {request.message && <small>{request.message}</small>}
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => acceptFriendRequest(request.id), 'Friend added. Welcome to the Lane.')}>
+                onClick={() => void run(() => gw.social.acceptFriendRequest(request.id), 'Friend added. Welcome to the Lane.')}>
                 Accept
               </button>
             </div>
@@ -222,19 +221,19 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
             <strong>{personName(friend)}</strong>
             <span className="ory-row">
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => inviteHomeVisit(id), `Home invite sent to ${personName(friend)}.`)}>
+                onClick={() => void run(() => gw.social.inviteHomeVisit(id), `Home invite sent to ${personName(friend)}.`)}>
                 Invite home
               </button>
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => muteUser(id), `${personName(friend)} muted in chat.`)}>
+                onClick={() => void run(() => gw.social.muteUser(id), `${personName(friend)} muted in chat.`)}>
                 Mute
               </button>
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => reportUser(id, 'Reported from the game Friends drawer.'), 'Report sent for review — thank you.')}>
+                onClick={() => void run(() => gw.social.reportUser(id, 'Reported from the game Friends drawer.'), 'Report sent for review — thank you.')}>
                 Report
               </button>
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => blockUser(id), `${personName(friend)} blocked and unfriended.`)}>
+                onClick={() => void run(() => gw.social.blockUser(id), `${personName(friend)} blocked and unfriended.`)}>
                 Block
               </button>
             </span>
@@ -250,7 +249,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
             <div key={personId(person)} className="ory-friend-row">
               <strong>{personName(person)}</strong>
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => sendFriendRequest(personId(person)), `Request sent to ${personName(person)}.`)}>
+                onClick={() => void run(() => gw.social.sendFriendRequest(personId(person)), `Request sent to ${personName(person)}.`)}>
                 Say hello
               </button>
             </div>
@@ -269,7 +268,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
                 type="button" className="ory-btn ory-btn--primary" disabled={busy}
                 onClick={() => {
                   void run(async () => {
-                    const session = await acceptHomeInvite(invite.invite_id)
+                    const session = await gw.social.acceptHomeInvite(invite.invite_id)
                     onVisit?.(session.host_user_id, session.session_id, invite.host ? personName(invite.host) : 'your friend')
                   }, 'Visit started — welcome in.')
                 }}>
@@ -284,7 +283,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
         <p className="ory-note" role="status">
           You are visiting.{' '}
           <button type="button" className="ory-btn ory-btn--ghost"
-            onClick={() => void run(async () => { await revokeHomeVisit(visitingSessionId); onEndVisit?.() }, 'Visit ended — thanks for stopping by.')}
+            onClick={() => void run(async () => { await gw.social.revokeHomeVisit(visitingSessionId); onEndVisit?.() }, 'Visit ended — thanks for stopping by.')}
             disabled={busy}>
             End visit
           </button>
@@ -324,7 +323,7 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
             )}
             {swap.status === 'active' && (
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => returnSwap(swap.swap_id, dayIndex), 'Swap returned.')}>
+                onClick={() => void run(() => gw.social.returnSwap(swap.swap_id, dayIndex), 'Swap returned.')}>
                 Return
               </button>
             )}
@@ -336,11 +335,12 @@ export function SocialPanel({ look, dayIndex, onWearLook, onVisit, visitingSessi
 }
 
 export function DiaryList() {
+  const gw = useGameRuntime().gateway
   const [garments, setGarments] = useState<DiaryGarment[]>([])
   const [captures, setCaptures] = useState(0)
   const [error, setError] = useState('')
   useEffect(() => {
-    loadDiary()
+    gw.social.loadDiary()
       .then(data => { setGarments(data.garments); setCaptures(data.captures_total) })
       .catch(err => setError(err instanceof Error ? err.message : 'The garment diary could not be loaded.'))
   }, [])
@@ -382,6 +382,7 @@ export function PetSection({ onSay, onPetChanged }: {
   onPetChanged?: (pet: PetRow | null) => void
 }) {
   const [pets, setPets] = useState<PetRow[]>([])
+  const gw = useGameRuntime().gateway
   const [species, setSpecies] = useState<string>('dog')
   const [petName, setPetName] = useState('Biscuit')
   const [coat, setCoat] = useState(PET_COATS[0])
@@ -390,7 +391,7 @@ export function PetSection({ onSay, onPetChanged }: {
   const [busy, setBusy] = useState(false)
 
   const load = () => {
-    listPets()
+    gw.social.listPets()
       .then(list => {
         setPets(list)
         onPetChanged?.(list[0] ?? null)
@@ -433,7 +434,7 @@ export function PetSection({ onSay, onPetChanged }: {
               {PET_ACTIONS.map(action => (
                 <button
                   key={action} type="button" className="ory-btn ory-btn--ghost" disabled={busy || (pet.cooldowns?.[action] ?? 0) > 0}
-                  onClick={() => void act(() => carePet(pet.pet_id, action), `${pet.name} loved that.`)}
+                  onClick={() => void act(() => gw.social.carePet(pet.pet_id, action), `${pet.name} loved that.`)}
                 >
                   {action}{(pet.cooldowns?.[action] ?? 0) > 0 ? ` (${pet.cooldowns?.[action]}s)` : ''}
                 </button>
@@ -443,7 +444,7 @@ export function PetSection({ onSay, onPetChanged }: {
               <span>Outfit</span>
               <select
                 value={pet.accessory} aria-label="Pet accessory"
-                onChange={event => void act(() => updatePet(pet.pet_id, { accessory: event.target.value }), `${pet.name} is dressed for the Lane.`)}
+                onChange={event => void act(() => gw.social.updatePet(pet.pet_id, { accessory: event.target.value }), `${pet.name} is dressed for the Lane.`)}
               >
                 {PET_ACCESSORIES.map(a => <option key={a} value={a}>{a}</option>)}
               </select>
@@ -472,7 +473,7 @@ export function PetSection({ onSay, onPetChanged }: {
           <button
             type="button" className="ory-btn ory-btn--primary" disabled={busy || !petName.trim()}
             onClick={() => void act(async () => {
-              const adopted = await adoptPet(species, petName.trim(), coat)
+              const adopted = await gw.social.adoptPet(species, petName.trim(), coat)
               onPetChanged?.(adopted)
               onSay?.(`Luna: “${adopted.name} joined the household. Everyone says hello.”`)
             }, `${petName} adopted — they will follow you everywhere now.`)}

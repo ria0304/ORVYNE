@@ -273,6 +273,7 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
     case 'jewellery.created': return state
     case 'home.loaded': return { ...state, home: { ...state.home, build: event.build } }
     case 'home.changed': return { ...state, home: { ...state.home, build: event.build } }
+    case 'home.previewChanged': return { ...state, home: { ...state.home, build: event.build } }
     case 'home.furniturePlaced': return state
     case 'visit.started':
       return { ...state, home: { build: state.home.build, visiting: { hostId: event.hostId, sessionId: event.sessionId, hostName: event.hostName }, visitingBuild: event.build } }

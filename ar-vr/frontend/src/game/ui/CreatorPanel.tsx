@@ -5,17 +5,12 @@ import {
   applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
   studioPeerList, type StudioCollabState,
 } from '../../lib/studioCollab'
+import type { CareerRow, CommissionRow, CommunityRow } from '../net/socialApi'
 import {
-  acceptCommission, claimCommission, dismissCommission, joinCommunity,
-  listCareers, listCommissions, listCommunities,
-  type CareerRow, type CommissionRow, type CommunityRow,
-} from '../net/socialApi'
-import {
-  CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, createCreation, creationSceneToFurniture,
-  getCreation, listCreations, listOwned, mergeCreationScene, publishCreation, purchaseListing,
-  searchListings, updateCreation,
+  CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, creationSceneToFurniture,
   type CreationRow, type CreationSceneData, type ListingRow, type OwnedRow,
 } from '../net/creatorApi'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeFurnitureItem } from '../state/types'
 
 /**
@@ -90,6 +85,7 @@ function toSceneData(objects: CoEditObject[]): CreationSceneData {
  * collaborator's newer save is merged — never silently overwritten.
  */
 function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line: string) => void }) {
+  const gw = useGameRuntime().gateway
   const [objects, setObjects] = useState<CoEditObject[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [baseData, setBaseData] = useState<CreationSceneData>({ objects: [] })
@@ -104,7 +100,7 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
 
   useEffect(() => {
     let active = true
-    getCreation(creation.creation_id)
+    gw.creator.getCreation(creation.creation_id)
       .then(detail => {
         if (!active) return
         const loaded = toCoEditObjects(detail.data)
@@ -202,7 +198,7 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
     setNote('')
     const data = toSceneData(objects)
     try {
-      const saved = await updateCreation(creation.creation_id, data, baseVersion)
+      const saved = await gw.creator.updateCreation(creation.creation_id, data, baseVersion)
       setBaseData(data)
       if (typeof saved.current_version === 'number') setBaseVersion(saved.current_version)
       setNote(`Saved version ${saved.current_version ?? '—'} — everyone co-editing now shares exactly this scene.`)
@@ -210,7 +206,7 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
         try {
-          const remote = await getCreation(creation.creation_id)
+          const remote = await gw.creator.getCreation(creation.creation_id)
           const remoteData = (() => {
             const raw = remote.data ?? { objects: [] }
             const objectsIn = Array.isArray(raw.objects) ? raw.objects : []
@@ -222,8 +218,8 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
               })),
             } as CreationSceneData
           })()
-          const merged = await mergeCreationScene(creation.creation_id, baseData, data, remoteData)
-          const saved2 = await updateCreation(creation.creation_id, merged.data, remote.current_version ?? null)
+          const merged = await gw.creator.mergeCreationScene(creation.creation_id, baseData, data, remoteData)
+          const saved2 = await gw.creator.updateCreation(creation.creation_id, merged.data, remote.current_version ?? null)
           adoptRemote(merged.data)
           setBaseData(merged.data)
           if (typeof saved2.current_version === 'number') setBaseVersion(saved2.current_version)
@@ -302,6 +298,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   /** True while visiting someone else's home. */
   importDisabled?: boolean
 }) {
+  const gw = useGameRuntime().gateway
   const [careers, setCareers] = useState<CareerRow[]>([])
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [communities, setCommunities] = useState<CommunityRow[]>([])
@@ -325,13 +322,13 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [coEditId, setCoEditId] = useState<string | null>(null)
 
   const load = () => {
-    listCareers().then(setCareers).catch(() => setCareers([]))
-    listCommissions().then(setCommissions)
+    gw.social.listCareers().then(setCareers).catch(() => setCareers([]))
+    gw.social.listCommissions().then(setCommissions)
       .catch(err => setError(err instanceof Error ? err.message : 'Commissions could not be loaded.'))
-    listCommunities().then(setCommunities).catch(() => setCommunities([]))
-    listCreations(true).then(setCreations).catch(() => setCreations([]))
-    searchListings().then(setListings).catch(() => setListings([]))
-    listOwned().then(setOwned).catch(() => setOwned([]))
+    gw.social.listCommunities().then(setCommunities).catch(() => setCommunities([]))
+    gw.creator.listCreations(true).then(setCreations).catch(() => setCreations([]))
+    gw.creator.searchListings().then(setListings).catch(() => setListings([]))
+    gw.creator.listOwned().then(setOwned).catch(() => setOwned([]))
   }
   useEffect(load, [])
 
@@ -352,7 +349,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const claim = (commission: CommissionRow) => {
     const requestId = `claim-${commission.commission_id}-${Date.now()}`
     void run(async () => {
-      const result = await claimCommission(commission.commission_id, requestId) as Record<string, unknown>
+      const result = await gw.social.claimCommission(commission.commission_id, requestId) as Record<string, unknown>
       const already = String(result.status ?? result.state ?? '') === 'already_claimed'
       setNote(already
         ? 'Already claimed once — commissions never double-pay.'
@@ -364,7 +361,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const createMine = () => {
     if (!newTitle.trim()) { setNote('Give your creation a title first.'); return }
     void run(async () => {
-      await createCreation({ kind: newKind, title: newTitle.trim() })
+      await gw.creator.createCreation({ kind: newKind, title: newTitle.trim() })
       setNewTitle('')
     }, `“${newTitle.trim()}” created in the Studio — publish it below when you’re ready.`)
   }
@@ -373,21 +370,21 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     const draft = draftFor(creation.creation_id)
     const price = Math.max(1, Math.round(draft.price) || 1)
     void run(
-      () => publishCreation({ creationId: creation.creation_id, category: draft.category, priceCredits: price }),
+      () => gw.creator.publishCreation({ creationId: creation.creation_id, category: draft.category, priceCredits: price }),
       `“${creation.title}” sent for moderation at ${price} ORV. It appears in the marketplace once approved — no faking the queue.`,
     )
   }
 
   const buyListing = (listing: ListingRow) => {
     void run(
-      () => purchaseListing(listing.listing_id),
+      () => gw.creator.purchaseListing(listing.listing_id),
       `Bought “${listing.title}” — it is in “I own these” below, ready to place in your home.`,
     )
   }
 
   const refreshMarket = () => {
     setBusy(true)
-    searchListings(query, marketCategory || undefined)
+    gw.creator.searchListings(query, marketCategory || undefined)
       .then(setListings)
       .catch(err => setError(err instanceof Error ? err.message : 'The marketplace could not be searched.'))
       .finally(() => setBusy(false))
@@ -396,7 +393,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const placeInHome = (creationId: string, fallbackTitle: string) => {
     if (!onImportToHome) return
     void run(async () => {
-      const detail = await getCreation(creationId)
+      const detail = await gw.creator.getCreation(creationId)
       const items = creationSceneToFurniture(detail.data, creationId)
       if (!items.length) {
         setNote(`“${detail.title || fallbackTitle}” holds no furniture pieces the home can place yet — it stays in your collection, honestly unplaced.`)
@@ -555,13 +552,13 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
           <div className="ory-row">
             {commission.status === 'offered' && (
               <button type="button" className="ory-btn ory-btn--primary" disabled={busy}
-                onClick={() => void run(() => acceptCommission(commission.commission_id), 'Commission accepted — steps are in the commission card.')}>
+                onClick={() => void run(() => gw.social.acceptCommission(commission.commission_id), 'Commission accepted — steps are in the commission card.')}>
                 Accept
               </button>
             )}
             {commission.status === 'offered' && (
               <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
-                onClick={() => void run(() => dismissCommission(commission.commission_id), 'Commission dismissed — no penalty, ever.')}>
+                onClick={() => void run(() => gw.social.dismissCommission(commission.commission_id), 'Commission dismissed — no penalty, ever.')}>
                 Dismiss
               </button>
             )}
@@ -583,7 +580,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
             {community.description ? <p>{String(community.description)}</p> : null}
           </div>
           <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || !communityId(community)}
-            onClick={() => void run(() => joinCommunity(communityId(community)), `Joined ${communityName(community)} — its wall is in the Studio web app.`)}>
+            onClick={() => void run(() => gw.social.joinCommunity(communityId(community)), `Joined ${communityName(community)} — its wall is in the Studio web app.`)}>
             Join
           </button>
         </div>

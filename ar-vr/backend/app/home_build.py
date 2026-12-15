@@ -253,6 +253,8 @@ def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
         try:
             x, z = float(raw.get("x")), float(raw.get("z"))
             rot = float(raw.get("rotation") or 0)
+            scale_raw = raw.get("scale")
+            scale = float(scale_raw) if scale_raw is not None else 1.0
         except (TypeError, ValueError):
             continue
         if not (0 <= x <= PLAN_W and 0 <= z <= PLAN_D):
@@ -265,6 +267,7 @@ def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
             "x": round(x, 2), "z": round(z, 2),
             "rotation": round(rot, 2),
             "color": str(raw.get("color") or "#8f6448")[:16],
+            "scale": round(max(0.5, min(2.0, scale)), 2),
         })
     return cleaned[:60]
 

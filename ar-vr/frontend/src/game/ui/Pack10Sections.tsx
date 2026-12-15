@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  completeQuest, packTravel, rollQuest, submitMinigame, type SideQuest,
-} from '../net/socialApi'
+import type { SideQuest } from '../net/socialApi'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 import { danceJudgement } from '../../lib/styleFeatures'
 import { trendForDay, trendMatchPercent } from '../world/trend'
 import type { Look } from '../state/types'
@@ -17,19 +16,20 @@ export function QuestSection({ look, dayIndex, onSay }: {
   dayIndex: number
   onSay?: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const [quest, setQuest] = useState<SideQuest | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    rollQuest(dayIndex).then(setQuest).catch(() => undefined)
+    gw.social.rollQuest(dayIndex).then(setQuest).catch(() => undefined)
   }, [dayIndex])
 
   const complete = async () => {
     if (!look) { setNote('Wear a look first — complete it in the outfit the errand deserves.'); return }
     setBusy(true)
     try {
-      const result = await completeQuest(look.items, dayIndex)
+      const result = await gw.social.completeQuest(look.items, dayIndex)
       setNote(result.replayed
         ? 'Today\'s errand is already counted once — same time tomorrow.'
         : `Errand done (${result.rating.total}/100): +${result.rewards.coins} coins, +${result.rewards.xp} XP. Mara sends thanks.`)
@@ -60,6 +60,7 @@ export function TravelSection({ look, dayIndex, onSay }: {
   dayIndex: number
   onSay?: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const [climate, setClimate] = useState('rainy')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
@@ -68,7 +69,7 @@ export function TravelSection({ look, dayIndex, onSay }: {
     if (!look) { setNote('Wear (or pick) a look first — that is what goes in the case.'); return }
     setBusy(true)
     try {
-      const result = await packTravel(climate, look.items, dayIndex)
+      const result = await gw.social.packTravel(climate, look.items, dayIndex)
       setNote(result.replayed
         ? 'Already packed and counted today — airports respect a prepared outfit.'
         : `Packed for ${climate}: practicality ${result.practicality}/100, style ${result.style_total}/100, total ${result.total}. +${result.rewards.coins} coins, +${result.rewards.xp} XP.`)
@@ -115,6 +116,7 @@ export function MiniGamesSection({ dayIndex, onSay }: {
   dayIndex: number
   onSay?: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [colourSeed, setColourSeed] = useState(0)
@@ -128,7 +130,7 @@ export function MiniGamesSection({ dayIndex, onSay }: {
   const report = async (game: string, score: number, label: string) => {
     setBusy(true)
     try {
-      const result = await submitMinigame(game, score, dayIndex)
+      const result = await gw.social.submitMinigame(game, score, dayIndex)
       setNote(result.scored
         ? `${label}: ${score}/100${result.replayed ? ' (already counted today — practice still counts as practice)' : ` · +${result.xp_awarded ?? 0} XP`}`
         : `${label}: ${score}/100 — 60+ earns the bonus for today. No penalty, ever.`)
@@ -214,6 +216,7 @@ function SparkleGame({ busy, report }: {
   busy: boolean
   report: (game: string, score: number, label: string) => Promise<void>
 }) {
+  const gw = useGameRuntime().gateway
   const [stage, setStage] = useState<'idle' | 'ready' | 'go' | 'done'>('idle')
   const [pos, setPos] = useState({ x: 50, y: 50 })
   const startedAt = useRef(0)
@@ -268,6 +271,7 @@ export function DailyMuseSection({ look, dayIndex, onSay }: {
   dayIndex: number
   onSay?: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const trend = trendForDay(dayIndex)
@@ -277,7 +281,7 @@ export function DailyMuseSection({ look, dayIndex, onSay }: {
     const match = trendMatchPercent(look.items.map(item => item.color), trend)
     setBusy(true)
     try {
-      const result = await submitMinigame('daily-muse', match, dayIndex)
+      const result = await gw.social.submitMinigame('daily-muse', match, dayIndex)
       setNote(result.scored
         ? `Daily Muse match ${match}% — banked (+${result.xp_awarded ?? 0} XP${result.replayed ? ', already counted today' : ''}).`
         : `Daily Muse match ${match}% — 60%+ earns today's bonus. Tomorrow is a fresh muse; missing today changes nothing.`)

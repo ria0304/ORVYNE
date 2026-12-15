@@ -239,3 +239,21 @@ export async function generateJewelleryMesh(design: {
 export async function listJewelleryDesigns(): Promise<unknown> {
   return api<unknown>('/api/jewellery/designs')
 }
+
+/** One of the signed-in user's saved workshop designs (parameters, newest first). */
+export interface SavedJewelleryDesign {
+  design_id: string
+  jewelry_type: string | null
+  gemstone: string | null
+  metal: string | null
+  carat: number | null
+  shape: string | null
+  generated_at: string | null
+  times_generated: number
+}
+
+/** The user's saved workshop designs — regenerating the mesh for one is how it is worn. */
+export async function listSavedJewelleryDesigns(): Promise<SavedJewelleryDesign[]> {
+  const response = await api<{ designs?: SavedJewelleryDesign[] }>('/api/jewellery/saved-designs')
+  return Array.isArray(response?.designs) ? response.designs : []
+}

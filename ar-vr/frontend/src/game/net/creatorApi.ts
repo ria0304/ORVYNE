@@ -217,12 +217,14 @@ export function creationSceneToFurniture(
     const x = Number.isFinite(px) ? Math.min(9.7, Math.max(0.3, px)) : 1 + (index % 5)
     const z = Number.isFinite(pz) ? Math.min(7.7, Math.max(0.3, pz)) : 1 + (index % 4)
     const yaw = Number(object.rotation?.y)
+    const sceneScale = (Number(object.scale?.x) || 1) + (Number(object.scale?.z) || 1)
     items.push({
       id: `creation-${creationId.slice(-6)}-${kind}-${index}`,
       kind,
       room_id: 'living',
       x: Math.round(x * 100) / 100,
       z: Math.round(z * 100) / 100,
+      scale: Math.max(0.5, Math.min(2, Math.round((sceneScale / 2) * 100) / 100)),
       rotation: Number.isFinite(yaw) ? Math.round(((yaw * 180) / Math.PI) % 360) : 0,
       color: typeof object.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(object.color)
         ? object.color

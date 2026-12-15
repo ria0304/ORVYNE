@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import type { VelarisPiece } from '../net/fashionApi'
+import type { SavedJewelleryDesign, VelarisPiece } from '../net/fashionApi'
 import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import type { LookItem } from '../state/types'
 
@@ -234,8 +234,13 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [trends, setTrends] = useState<string[]>([])
+  const [savedDesigns, setSavedDesigns] = useState<SavedJewelleryDesign[]>([])
 
   const runtime = useGameRuntime()
+  const loadSavedDesigns = () => runtime.services.velaris.listSavedDesigns()
+    .then(setSavedDesigns)
+    .catch(() => undefined)
+  useEffect(() => { void loadSavedDesigns() }, [runtime])
   useEffect(() => {
     let active = true
     runtime.services.velaris.listDesigns()
@@ -264,6 +269,9 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
         return
       }
       setMeshUrl(result.mesh_url)
+      // The gateway persisted this design (design_id in the result) — refresh
+      // "my designs" so it can be worn/regenerated later.
+      void loadSavedDesigns()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'VELARIS mesh generation is unavailable right now.')
     } finally {
@@ -272,7 +280,7 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
   }
 
   const slot: LookItem['slot'] = jewelryType === 'pendant' ? 'necklace' : jewelryType
-  const tryOn = () => onTryPiece?.({
+  const designItem = (overrides: Partial<LookItem> = {}): LookItem => ({
     slot,
     category: jewelryType,
     item_id: `velaris:${jewelryType}:${metal}:${gemstone}:${shape}`,
@@ -282,7 +290,47 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
     asset_url: meshUrl || undefined,
     source: 'velaris',
     metadata: { metal, gemstone, shape, carat },
+    ...overrides,
   })
+  const tryOn = () => onTryPiece?.(designItem())
+  // Wearing a workshop design saves it to the shared outfit (the gateway
+  // keeps the parameters; the data-URI mesh renders in-session and the
+  // fitted parametric piece carries the saved design afterwards).
+  const wearCurrent = () => onWearPiece?.(designItem())
+  const wearSaved = async (design: SavedJewelleryDesign) => {
+    const type = (TYPES as readonly string[]).includes(design.jewelry_type ?? '')
+      ? design.jewelry_type as JewelleryType
+      : 'ring'
+    const gem = design.gemstone ?? 'diamond'
+    const met = design.metal ?? METALS[0]
+    const shp = design.shape ?? SHAPES[0]
+    const crt = typeof design.carat === 'number' && design.carat > 0 ? design.carat : 1
+    setJewelryType(type)
+    setGemstone(gem)
+    setMetal(met)
+    setShape(shp)
+    setCarat(crt)
+    setBusy(true)
+    setError('')
+    try {
+      const result = await runtime.services.velaris.generateMesh({ jewelry_type: type, gemstone: gem, metal: met, carat: crt, shape: shp })
+      if (result.mesh_url) setMeshUrl(result.mesh_url)
+      onWearPiece?.({
+        slot: type === 'pendant' ? 'necklace' : type,
+        category: type,
+        item_id: `velaris:${type}:${met}:${gem}:${shp}`,
+        name: `${gem} ${type} (your design)`,
+        color: GEMS[gem] ?? '#e8eef2',
+        asset_url: result.mesh_url || undefined,
+        source: 'velaris',
+        metadata: { metal: met, gemstone: gem, shape: shp, carat: crt, design_id: design.design_id, design_source: 'saved-workshop' },
+      })
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'That saved design could not be regenerated right now.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="ory-jewellery">
@@ -293,7 +341,7 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
         onBought={onBought}
       />
       <h3 className="ory-mission-season">Design workshop</h3>
-      <p className="ory-lead">Design a piece of your own, turn it in 3D light, then try it on your avatar. Workshop designs are yours to preview — to own a piece, buy it from the catalogue above.</p>
+      <p className="ory-lead">Design a piece of your own, turn it in 3D light, then try it on your avatar or wear it. Every generated design saves to “my designs” below — catalogue pieces above are the priced shop stock.</p>
       <fieldset>
         <legend>Piece</legend>
         <div className="ory-chip-row">
@@ -332,13 +380,34 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
           {busy ? 'Casting…' : 'Generate 3D piece'}
         </button>
         {meshUrl && (
-          <button type="button" className="ory-btn ory-btn--ghost" onClick={tryOn}>Try on avatar</button>
+          <>
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={tryOn}>Try on avatar</button>
+            <button type="button" className="ory-btn ory-btn--ghost" onClick={wearCurrent}>Wear this design</button>
+          </>
         )}
       </div>
       {error && <p className="ory-error" role="alert">{error}</p>}
       {meshUrl
         ? <MeshViewer meshUrl={meshUrl} />
         : <p className="ory-note">Your piece will turn here in the light once generated.</p>}
+      {savedDesigns.length > 0 && (
+        <div>
+          <h3 className="ory-mission-season">My saved designs</h3>
+          {savedDesigns.slice(0, 8).map(design => (
+            <div key={design.design_id} className="ory-event-card">
+              <strong>{design.gemstone ?? 'stone'} {design.jewelry_type ?? 'piece'}</strong>
+              <p className="ory-note">
+                {design.metal ?? ''} · {design.shape ?? ''} · {design.carat ?? '1.00'}ct
+                {design.times_generated > 1 ? ` · generated ×${design.times_generated}` : ''}
+              </p>
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                onClick={() => void wearSaved(design)} aria-label={`Wear your saved ${design.gemstone ?? ''} ${design.jewelry_type ?? 'design'}`}>
+                Wear this design
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {trends.length > 0 && (
         <div>
           <h3 className="ory-mission-season">Trending at VELARIS</h3>

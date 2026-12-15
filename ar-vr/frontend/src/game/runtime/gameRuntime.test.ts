@@ -153,3 +153,62 @@ describe('consolidated service facades (WYA / VELARIS)', () => {
     runtime.dispose()
   })
 })
+
+describe('fashion ownership loop (buy → one wardrobe → wear)', () => {
+  it('mall purchase lands in the central wardrobe and wears onto the avatar identity', async () => {
+    const { runtime, raw } = makeRuntime()
+    const owned = new Set<string>()
+    const piece = { item_id: 'mall:knit-1', name: 'Camel knit', category: 'top', color: '#C68B59' }
+    const product = {
+      id: 'mall:knit-1', storeId: 'mall-boutique', name: 'Camel knit', price: 10, stock: 2,
+      description: '', category: 'clothing', subcategory: 'top', image: '', destination: 'tryon',
+      previewType: '', colors: ['#C68B59'], sizes: ['M'],
+    }
+    raw.mall.buyClothing.mockImplementation(async () => { owned.add('mall:knit-1'); return { replayed: false } })
+    raw.wardrobe.load.mockImplementation(async () => (owned.has('mall:knit-1') ? [piece] : []))
+
+    await runtime.services.wya.loadWardrobe()
+    expect(runtime.getState().inventory.wardrobe).toHaveLength(0)
+
+    await runtime.services.wya.buyClothing(product as never)
+    expect(runtime.getState().inventory.ownedMall['mall:knit-1']).toBe(1)
+    expect(runtime.getState().inventory.wardrobeLoaded).toBe(false)
+
+    await runtime.services.wya.loadWardrobe()
+    expect(runtime.getState().inventory.wardrobe.map(i => i.item_id)).toEqual(['mall:knit-1'])
+
+    await runtime.wearFromWardrobe({
+      id: 'worn', name: 'Worn look', note: '',
+      items: [{ slot: 'top', category: 'top', item_id: 'mall:knit-1', name: 'Camel knit', color: '#C68B59', source: 'wya' }],
+    })
+    expect(runtime.getState().outfit.look?.items[0]?.item_id).toBe('mall:knit-1')
+    expect(raw.identity.saveOutfit).toHaveBeenCalled()
+    runtime.dispose()
+  })
+
+  it('VELARIS purchase → wardrobe → try-on preview → wear keeps jewellery provenance', async () => {
+    const { runtime, raw } = makeRuntime()
+    const owned = new Set<string>()
+    raw.velaris.buyPiece.mockImplementation(async () => { owned.add('velaris-ring-1'); return { replayed: false } })
+    raw.wardrobe.load.mockImplementation(async () =>
+      owned.has('velaris-ring-1')
+        ? [{ item_id: 'velaris-ring-1', name: 'Ruby ring', category: 'ring', color: '#9e1b32', slot: 'ring', metal: 'silver' }]
+        : [])
+
+    await runtime.services.velaris.buyPiece('velaris-ring-1')
+    expect(runtime.getState().inventory.ownedMall['velaris-ring-1']).toBe(1)
+
+    await runtime.services.wya.loadWardrobe()
+    expect(runtime.getState().inventory.wardrobe[0]?.item_id).toBe('velaris-ring-1')
+
+    runtime.tryOnPiece({
+      slot: 'ring', category: 'ring', item_id: 'velaris-ring-1', name: 'Ruby ring',
+      color: '#9e1b32', source: 'velaris', metadata: { mall_product_id: 'velaris-ring-1' },
+    })
+    await runtime.wearPreview()
+    const saved = (raw.identity.saveOutfit.mock.calls.at(-1) as unknown[])[0] as Look
+    expect(saved.items.some(item => item.item_id === 'velaris-ring-1' && item.source === 'velaris')).toBe(true)
+    expect(runtime.getState().outfit.look?.items.some(item => item.slot === 'ring')).toBe(true)
+    runtime.dispose()
+  })
+})

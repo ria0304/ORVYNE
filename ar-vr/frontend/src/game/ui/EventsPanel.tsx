@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  attendInvitation, captureObjectUrl, getBattle, listCaptures, listInvitations,
-  respondInvitation, submitBattle, submitRunway, voteBattle,
-  type BattleState, type CaptureSummary, type InvitationState,
-} from '../net/eventsApi'
+import type { BattleState, CaptureSummary, InvitationState } from '../net/eventsApi'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 import { danceJudgement } from '../../lib/styleFeatures'
 import { seasonForDay, trendForDay, trendMatchPercent } from '../world/trend'
 import { breakdownHints } from '../state/mission'
@@ -29,6 +26,7 @@ export function EventsPanel({ look, dayIndex, rankIndex, onSay, onEmote, onOpenP
   onEmote?: (emote: 'wave' | 'twirl' | 'pose' | 'dance') => void
   onOpenPhoto?: () => void
 }) {
+  const gw = useGameRuntime().gateway
   const trend = trendForDay(dayIndex)
   const season = seasonForDay(dayIndex)
   const match = look ? trendMatchPercent(look.items.map(item => item.color), trend) : 0
@@ -54,6 +52,7 @@ function InvitationsSection({ look, dayIndex, onSay }: {
   dayIndex: number
   onSay?: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const [invites, setInvites] = useState<InvitationState[]>([])
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
@@ -61,7 +60,7 @@ function InvitationsSection({ look, dayIndex, onSay }: {
 
   useEffect(() => {
     let active = true
-    listInvitations(dayIndex)
+    gw.events.listInvitations(dayIndex)
       .then(next => { if (active) setInvites(next) })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Invitations are unavailable right now.') })
     return () => { active = false }
@@ -72,11 +71,11 @@ function InvitationsSection({ look, dayIndex, onSay }: {
     setError('')
     try {
       if (action === 'respond') {
-        await respondInvitation(invite.id)
+        await gw.events.respondInvitation(invite.id)
         setInvites(prev => prev.map(i => i.id === invite.id ? { ...i, status: 'accepted' } : i))
       } else {
         if (!look) { setError('Pick a look at the mirror first, then arrive in it.'); return }
-        const result = await attendInvitation(invite.id, look.items, dayIndex)
+        const result = await gw.events.attendInvitation(invite.id, look.items, dayIndex)
         setResults(prev => ({
           ...prev,
           [invite.id]: result.replayed
@@ -137,6 +136,7 @@ function RunwaySection({ look, dayIndex, onSay, onEmote }: {
   onSay?: (line: string) => void
   onEmote?: (emote: 'wave' | 'twirl' | 'pose' | 'dance') => void
 }) {
+  const gw = useGameRuntime().gateway
   const [running, setRunning] = useState(false)
   const [cueIndex, setCueIndex] = useState(-1)
   const [rhythm, setRhythm] = useState<number | null>(null)
@@ -189,7 +189,7 @@ function RunwaySection({ look, dayIndex, onSay, onEmote }: {
   const submit = async () => {
     if (!look || rhythm === null) return
     try {
-      const response = await submitRunway(look.items, rhythm, dayIndex)
+      const response = await gw.events.submitRunway(look.items, rhythm, dayIndex)
       setResult(response.replayed
         ? 'Walked today already — today\'s runway reward is already counted once.'
         : `Runway total ${response.rating.total}/100 (${response.rating.stars}★) · rhythm ${rhythm} · +${response.rewards.coins} coins, +${response.rewards.xp} XP. Walk it again tomorrow for a fresh score.`)
@@ -236,19 +236,20 @@ function BattlesSection({ look, dayIndex, onSay }: {
   dayIndex: number
   onSay?: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const week = Math.floor(Math.max(0, dayIndex) / 7)
   const [battle, setBattle] = useState<BattleState | null>(null)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const load = () => getBattle(week).then(setBattle).catch(() => undefined)
+  const load = () => gw.events.getBattle(week).then(setBattle).catch(() => undefined)
   useEffect(() => { load() }, [week])
 
   const submit = async () => {
     if (!look) { setNote('Pick a look at the mirror first, then submit it.'); return }
     setBusy(true)
     try {
-      await submitBattle(look.items, week)
+      await gw.events.submitBattle(look.items, week)
       await load()
       setNote('Look entered. Vote when you are ready — friendly only, nothing wagered.')
     } catch (err) {
@@ -259,7 +260,7 @@ function BattlesSection({ look, dayIndex, onSay }: {
   const vote = async (choice: 'you' | 'rival') => {
     setBusy(true)
     try {
-      await voteBattle(week, choice)
+      await gw.events.voteBattle(week, choice)
       await load()
       onSay?.('Luna: “Vote counted. May the best look win — no hard feelings either way.”')
     } catch (err) {
@@ -302,16 +303,17 @@ function PhotoshootSection({ onSay, onEmote, onOpenPhoto }: {
   onEmote?: (emote: 'wave' | 'twirl' | 'pose' | 'dance') => void
   onOpenPhoto?: () => void
 }) {
+  const gw = useGameRuntime().gateway
   const [captures, setCaptures] = useState<CaptureSummary[]>([])
   const [thumbs, setThumbs] = useState<Record<string, string>>({})
   const [note, setNote] = useState('')
 
   const loadAlbum = () => {
-    listCaptures()
+    gw.captures.list()
       .then(list => {
         setCaptures(list.slice(0, 6))
         list.slice(0, 6).forEach(capture => {
-          captureObjectUrl(capture.capture_id)
+          gw.events.captureObjectUrl(capture.capture_id)
             .then(url => setThumbs(prev => ({ ...prev, [capture.capture_id]: url })))
             .catch(() => undefined)
         })

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { playChime } from '../../../lib/audioEngine'
 import { danceJudgement, scoreDanceHits } from '../../../lib/styleFeatures'
 import { harmonyPercent } from '../smartMirrorMath'
-import { scoreDance, startDance, type DanceChart, type DanceGrade } from '../../net/styleApi'
+import type { DanceChart, DanceGrade } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 import type { Look } from '../../state/types'
 
 const DANCE_LANE_KEYS = ['a', 's', 'd', 'f']
@@ -12,6 +13,7 @@ const DANCE_APPROACH_MS = 1600
 export function DancePanel({ dayIndex, hour, isNight, soundOn, onSay, look }: {
   dayIndex: number; hour: number; isNight: boolean; soundOn: boolean; onSay: (line: string) => void; look?: Look | null
 }) {
+  const gw = useGameRuntime().gateway
   const [chart, setChart] = useState<DanceChart | null>(null)
   const [sessionId, setSessionId] = useState<string | null>(null)
   const [phase, setPhase] = useState<'idle' | 'playing' | 'done'>('idle')
@@ -39,7 +41,7 @@ export function DancePanel({ dayIndex, hour, isNight, soundOn, onSay, look }: {
     finishedRef.current = true
     setPhase('done')
     try {
-      const next = await scoreDance(sid, hits)
+      const next = await gw.style.scoreDance(sid, hits)
       setGrade(next.grade_result)
       onSay(next.grade_result.luna_line ?? `Dance Floor grade ${next.grade_result.grade}.`)
     } catch (err) {
@@ -101,7 +103,7 @@ export function DancePanel({ dayIndex, hour, isNight, soundOn, onSay, look }: {
   const start = async () => {
     setBusy(true); setError(''); setGrade(null)
     try {
-      const next = await startDance(dayIndex, hour)
+      const next = await gw.style.startDance(dayIndex, hour)
       setSessionId(next.session_id)
       setChart(next.chart)
       hitsRef.current = new Map()

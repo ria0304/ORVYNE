@@ -116,6 +116,9 @@ export type GameEvent =
   // home (BATISSE) + visits
   | { type: 'home.loaded'; build: HomeBuildStateData }
   | { type: 'home.changed'; build: HomeBuildStateData }
+  /** Live 2D→3D draft preview (BuildPanel): renders like home.changed but
+   *  emits no world/progression event and is not persisted until Save. */
+  | { type: 'home.previewChanged'; build: HomeBuildStateData }
   | { type: 'home.furniturePlaced'; count: number }
   | { type: 'visit.started'; hostId: string; sessionId: string; hostName: string; build: HomeBuildStateData }
   | { type: 'visit.ended' }

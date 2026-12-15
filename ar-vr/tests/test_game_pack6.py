@@ -64,7 +64,8 @@ def test_put_build_persists_furniture_and_paint(client: TestClient):
         "floor_style": "tile",
         "lighting": "romantic",
         "furniture": [
-            {"id": "f1", "kind": "sofa", "room_id": "living", "x": 2, "z": 1, "rotation": 90, "color": "#8d3f3a"},
+            {"id": "f1", "kind": "sofa", "room_id": "living", "x": 2, "z": 1, "rotation": 90, "color": "#8d3f3a", "scale": 9},
+            {"id": "f2", "kind": "lamp", "room_id": "living", "x": 3, "z": 1, "rotation": 0, "color": "#d8b98a", "scale": 0.1},
             {"id": "bad", "kind": "castle", "x": 1, "z": 1},
         ],
     }, headers=headers(user))
@@ -72,9 +73,13 @@ def test_put_build_persists_furniture_and_paint(client: TestClient):
     body = res.json()
     assert body["floorStyle"] == "tile"
     assert body["lighting"] == "romantic"
-    assert len(body["furniture"]) == 1  # unknown kind filtered out
+    assert len(body["furniture"]) == 2  # unknown kind filtered out
+    # Furniture scale persists, clamped to the sane 0.5–2 band.
+    assert body["furniture"][0]["scale"] == 2
+    assert body["furniture"][1]["scale"] == 0.5
     again = client.get("/api/game/home/build", headers=headers(user)).json()
     assert again["furniture"][0]["kind"] == "sofa"
+    assert again["furniture"][0]["scale"] == 2
 
 
 def test_harmony_is_deterministic_and_suggests():

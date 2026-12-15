@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Swatches } from './shared'
-import { getForecast, rateForecast, type Forecast } from '../../net/styleApi'
+import type { Forecast } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 import type { Look } from '../../state/types'
 
 export function ForecastPanel({ look, dayIndex, weather, onSay }: {
   look: Look | null; dayIndex: number; weather: string; onSay: (line: string) => void
 }) {
+  const gw = useGameRuntime().gateway
   const [forecast, setForecast] = useState<Forecast | null>(null)
   const [rating, setRating] = useState<{ total: number; stars: number; follows: boolean; line: string; coins: number } | null>(null)
   const [error, setError] = useState('')
@@ -14,7 +16,7 @@ export function ForecastPanel({ look, dayIndex, weather, onSay }: {
   useEffect(() => {
     let active = true
     setRating(null)
-    getForecast(dayIndex, weather)
+    gw.style.getForecast(dayIndex, weather)
       .then(next => { if (active) setForecast(next) })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Forecast unavailable.') })
     return () => { active = false }
@@ -24,7 +26,7 @@ export function ForecastPanel({ look, dayIndex, weather, onSay }: {
     if (!look) return
     setBusy(true); setError('')
     try {
-      const next = await rateForecast(dayIndex, weather, look.items)
+      const next = await gw.style.rateForecast(dayIndex, weather, look.items)
       setRating({
         total: next.rating.total, stars: next.rating.stars,
         follows: next.rating.follows_forecast, line: next.rating.luna_line, coins: next.rewards.coins,

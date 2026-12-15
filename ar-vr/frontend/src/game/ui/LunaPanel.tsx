@@ -1,11 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api } from '../../lib/api'
-import {
-  askLuna, deleteLunaMemory, dismissLunaProactive, executeLunaTool, getLunaCapabilities, getLunaHistory,
-  getLunaMemoryOptOut, getLunaProactive, listLunaMemory, setLunaMemoryOptOut,
-  type LunaHistoryMessage, type LunaMemory, type LunaProactiveSuggestion, type LunaToolResult,
+import type {
+  LunaHistoryMessage, LunaMemory, LunaProactiveSuggestion, LunaToolResult,
 } from '../../lib/lunaChat'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 import { LUNA_THEME_PRESETS, type LunaAccessory, type LunaTheme } from '../../lib/luna'
+import type { LunaCompanionRow } from '../runtime/gameGateway'
 import { parseLunaCommand, parseLunaPlan, type LunaCommandIntent } from '../../lib/lunaCommands'
 import {
   colourForPaint, matchByName, parseLunaGameAction, slotForCategory, type LunaGameAction,
@@ -74,15 +73,6 @@ export function parseNavigateCommand(text: string): string | null {
   return null
 }
 
-interface CompanionRow {
-  name: string
-  shell_color: string
-  eye_color: string
-  accent_color: string
-  theme: LunaTheme
-  accessory: LunaAccessory
-}
-
 export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceChange, onWorldChanged, look }: {
   lunaVoice?: LunaVoiceSettings
   onSay?: (line: string) => void
@@ -93,6 +83,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
   onWorldChanged?: () => void | Promise<void>
   look?: Look | null
 }) {
+  const gw = useGameRuntime().gateway
   const [messages, setMessages] = useState<LunaHistoryMessage[]>([])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
@@ -101,7 +92,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
   const [memories, setMemories] = useState<LunaMemory[]>([])
   const [memoryEnabled, setMemoryEnabled] = useState(true)
   const [suggestions, setSuggestions] = useState<LunaProactiveSuggestion[]>([])
-  const [companion, setCompanion] = useState<CompanionRow | null>(null)
+  const [companion, setCompanion] = useState<LunaCompanionRow | null>(null)
   const [briefing, setBriefing] = useState('')
   const [listening, setListening] = useState(false)
   const [pendingAction, setPendingAction] = useState<{
@@ -118,43 +109,40 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
   const drone = bond >= 4
 
   const loadMemory = useCallback(() => {
-    listLunaMemory({ limit: 20 })
+    gw.luna.listMemory({ limit: 20 })
       .then(list => setMemories(list.memories ?? []))
       .catch(() => undefined)
-    getLunaMemoryOptOut()
+    gw.luna.memoryOptOut()
       .then(state => setMemoryEnabled(state.memory_enabled))
       .catch(() => undefined)
   }, [])
 
   useEffect(() => {
-    getLunaCapabilities()
+    gw.luna.capabilities()
       .then(caps => setModeLabel(caps.mode === 'live' ? `Live · ${caps.provider}` : 'Mock mode — local replies, nothing leaves the gateway'))
       .catch(() => setModeLabel('Conversation service unavailable — messages will fail honestly below'))
-    getLunaHistory()
+    gw.luna.history()
       .then(history => setMessages(history.messages ?? []))
       .catch(() => undefined)
-    api<CompanionRow>('/api/luna/companion')
-      .then(setCompanion)
+    gw.luna.companion()
+      .then(row => setCompanion(row))
       .catch(() => undefined)
-    getLunaProactive()
+    gw.luna.proactive()
       .then(response => setSuggestions(response.suggestions ?? []))
       .catch(() => undefined)
     loadMemory()
   }, [loadMemory])
 
-  const applyAppearance = async (patch: Partial<CompanionRow>) => {
+  const applyAppearance = async (patch: Partial<LunaCompanionRow>) => {
     try {
-      const saved = await api<CompanionRow>('/api/luna/companion', {
-        method: 'PUT',
-        body: JSON.stringify(patch),
-      })
+      const saved = await gw.luna.saveCompanion(patch)
       setCompanion(saved)
       onAppearanceChange?.({
         shellColor: saved.shell_color,
         eyeColor: saved.eye_color,
         accentColor: saved.accent_color,
-        accessory: saved.accessory,
-        theme: saved.theme,
+        accessory: saved.accessory as LunaAccessory,
+        theme: saved.theme as LunaTheme,
         drone,
       })
     } catch (err) {
@@ -198,7 +186,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
     setError('')
     try {
       if (action.kind === 'wear') {
-        const wardrobe = await executeLunaTool('get_wardrobe', {})
+        const wardrobe = await gw.luna.executeTool('get_wardrobe', {})
         const garments = Array.isArray((wardrobe.data as { garments?: unknown })?.garments)
           ? ((wardrobe.data as { garments: Record<string, unknown>[] }).garments)
           : []
@@ -214,12 +202,12 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
         }
         const current = (look?.items ?? []).filter(item => item.slot !== slot)
         const items = [...current, { ...match, slot, category: String(match.category ?? slot), source: String(match.source ?? 'wya') }]
-        const result = await executeLunaTool('wear_outfit', { items })
+        const result = await gw.luna.executeTool('wear_outfit', { items })
         stageResult('wear_outfit', { items }, result, `Wearing ${String(match.name ?? action.query)}. Your shared avatar is updated.`)
         return
       }
       if (action.kind === 'buy') {
-        const shop = await executeLunaTool('get_shop', {})
+        const shop = await gw.luna.executeTool('get_shop', {})
         const products = Array.isArray((shop.data as { products?: unknown })?.products)
           ? ((shop.data as { products: Record<string, unknown>[] }).products)
           : []
@@ -229,12 +217,12 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
           return
         }
         const args = { product_id: String(match.product_id), qty: action.qty }
-        const result = await executeLunaTool('buy_item', args)
+        const result = await gw.luna.executeTool('buy_item', args)
         stageResult('buy_item', args, result, `Bought ${action.qty} × ${String(match.name)} with ORVYNE credits. It's in your inventory.`)
         return
       }
       if (action.kind === 'place') {
-        const home = await executeLunaTool('get_home', {})
+        const home = await gw.luna.executeTool('get_home', {})
         const rooms = Array.isArray((home.data as { furniture?: unknown; room_functions?: unknown })?.furniture)
           ? ((home.data as { furniture: Record<string, unknown>[] }).furniture)
           : []
@@ -256,7 +244,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
             color: '#8f6448',
           }],
         }
-        const result = await executeLunaTool('place_furniture', args)
+        const result = await gw.luna.executeTool('place_furniture', args)
         stageResult('place_furniture', args, result, `Placed a ${action.furnitureKind} in ${roomId.replace(/-/g, ' ')}.`)
         return
       }
@@ -266,17 +254,17 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
           respond(`I don't have “${action.query}” as a home colour. Name a colour like sage, burgundy or cream.`)
           return
         }
-        const home = await executeLunaTool('get_home', {})
+        const home = await gw.luna.executeTool('get_home', {})
         const rooms = ((home.data as { room_functions?: Record<string, string> })?.room_functions ?? {})
         const wall_colors = Object.fromEntries(Object.keys(rooms).map(id => [id, colour]))
         const args = { wall_colors }
-        const result = await executeLunaTool('style_home', args)
+        const result = await gw.luna.executeTool('style_home', args)
         stageResult('style_home', args, result, `Painted the rooms ${action.query}. The harmony preview will update with the build.`)
         return
       }
       if (action.kind === 'lighting') {
         const args = { lighting: action.query }
-        const result = await executeLunaTool('style_home', args)
+        const result = await gw.luna.executeTool('style_home', args)
         stageResult('style_home', args, result, `Set the home lighting to ${action.query}.`)
       }
     } catch (err) {
@@ -291,7 +279,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
     setError('')
     try {
       if (intent === 'wardrobe') {
-        const result = await executeLunaTool('get_wardrobe', {})
+        const result = await gw.luna.executeTool('get_wardrobe', {})
         if (!result.ok) {
           setError(result.error || 'Your wardrobe is unavailable right now.')
           return
@@ -304,7 +292,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
       }
       if (intent === 'find_match') {
         const [looks, wardrobe] = await Promise.all([
-          executeLunaTool('get_looks', {}), executeLunaTool('get_wardrobe', {}),
+          gw.luna.executeTool('get_looks', {}), gw.luna.executeTool('get_wardrobe', {}),
         ])
         const saved = ((looks.data as { looks?: unknown[] })?.looks ?? []) as { name?: string }[]
         const garments = ((wardrobe.data as { garments?: unknown[] })?.garments ?? []) as { name?: string }[]
@@ -319,7 +307,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
         return
       }
       if (intent === 'go_shopping') {
-        const result = await executeLunaTool('get_shop', {})
+        const result = await gw.luna.executeTool('get_shop', {})
         const products = ((result.data as { products?: unknown[] })?.products ?? []) as { name?: string; price?: number }[]
         const wallet = (result.data as { wallet?: { credits?: number; currency?: string } })?.wallet
         const picks = products.slice(0, 3).map(product => `${product.name} (${product.price} ORV)`)
@@ -328,7 +316,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
         return
       }
       if (intent === 'briefing') {
-        const result = await executeLunaTool('get_daily_briefing', {})
+        const result = await gw.luna.executeTool('get_daily_briefing', {})
         const data = result.data as { greeting?: string; headline?: string; sections?: { title: string; count: number }[] } | undefined
         if (result.ok && data) {
           const active = (data.sections ?? []).filter(section => section.count > 0)
@@ -389,7 +377,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
 
     setBusy(true)
     try {
-      const response = await askLuna(text)
+      const response = await gw.luna.chat(text)
       if ((response as { source?: string }).source === 'local-deterministic') {
         setModeLabel('Local replies — live Luna is unavailable right now')
       }
@@ -454,7 +442,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
 
   const loadBriefing = async () => {
     try {
-      const data = await api<Record<string, unknown>>('/api/luna/briefing')
+      const data = await gw.luna.briefing()
       const text = String(data.body ?? data.text ?? data.summary ?? data.briefing ?? '')
       setBriefing(text || 'Luna has gathered your day: check Missions for the next chapter and the Lane for weather.')
     } catch {
@@ -495,7 +483,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
               setPendingAction(null)
               setBusy(true)
               setError('')
-              executeLunaTool(action.tool, action.args, action.token)
+              gw.luna.executeTool(action.tool, action.args, action.token)
                 .then(result => {
                   if (!result.ok) setError(result.error || 'That action could not be completed.')
                   else {
@@ -556,7 +544,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
               <button
                 type="button" className="ory-btn ory-btn--ghost"
                 onClick={() => {
-                  dismissLunaProactive(suggestion.category).catch(() => undefined)
+                  gw.luna.dismissProactive(suggestion.category).catch(() => undefined)
                   setSuggestions(prev => prev.filter(s => s.category !== suggestion.category))
                 }}
               >
@@ -607,7 +595,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
           onChange={event => {
             const next = event.target.checked
             setMemoryEnabled(next)
-            setLunaMemoryOptOut(next).catch(() => setMemoryEnabled(!next))
+            gw.luna.setMemoryOptOut(next).catch(() => setMemoryEnabled(!next))
             if (!next) setMemories([])
           }}
         />
@@ -623,7 +611,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
           <button
             type="button" className="ory-btn ory-btn--ghost"
             onClick={() => {
-              deleteLunaMemory(memory.memory_id)
+              gw.luna.deleteMemory(memory.memory_id)
                 .then(() => setMemories(prev => prev.filter(m => m.memory_id !== memory.memory_id)))
                 .catch(() => setError('That memory could not be deleted right now.'))
             }}

@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
-import { loadWardrobe } from '../../net/fashionApi'
 import { extractPhotoTags } from '../photoMatchMath'
-import { photoMatchTags, saveStyleLook, type PhotoMatchResult } from '../../net/styleApi'
+import type { PhotoMatchResult } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 import type { Look } from '../../state/types'
 
 export function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
   onSay: (line: string) => void; onWearLook: (look: Look) => void; onFashionChanged?: () => void
 }) {
+  const gw = useGameRuntime().gateway
+  const runtime = useGameRuntime()
   const [result, setResult] = useState<PhotoMatchResult | null>(null)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
@@ -17,7 +19,7 @@ export function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
     if (!result?.suggested_look.items.length) return
     setBusy(true); setError('')
     try {
-      await saveStyleLook('Photo Recreation', result.suggested_look.items)
+      await gw.style.saveStyleLook('Photo Recreation', result.suggested_look.items)
       setSaved(true)
       onSay('Photo recreation saved to your lookbook.')
       onFashionChanged?.()
@@ -58,9 +60,10 @@ export function PhotoPanel({ onSay, onWearLook, onFashionChanged }: {
       const tags = extractPhotoTags(ctx.getImageData(0, 0, 96, 96))
       let wardrobe: unknown[] = []
       try {
-        wardrobe = await loadWardrobe()
+        await runtime.services.wya.loadWardrobe(true)
+        wardrobe = runtime.getState().inventory.wardrobe
       } catch { wardrobe = [] }
-      const next = await photoMatchTags(tags, wardrobe)
+      const next = await gw.style.photoMatchTags(tags, wardrobe)
       setResult(next)
       onSay(next.luna_line)
     } catch (err) {

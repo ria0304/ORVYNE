@@ -138,6 +138,8 @@ export interface HomeFurnitureItem {
   z: number
   rotation: number
   color: string
+  /** Uniform furniture scale (default 1, clamped 0.5–2 by the gateway). */
+  scale?: number
 }
 
 export interface HomeBuildStateData {

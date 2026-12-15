@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database, presence, progression_service
+from . import database, presence, progression_service, world_objects
 from .auth import get_current_user
 from .rate_limiter import limiter
 

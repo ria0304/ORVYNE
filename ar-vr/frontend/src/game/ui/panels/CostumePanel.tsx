@@ -1,12 +1,14 @@
 import { BreakdownBars, Swatches } from './shared'
 import { useEffect, useState } from 'react'
 import { STARTER_LOOKS } from '../../state/mission'
-import { getCostumeBriefs, saveStyleLook, submitCostume, type CostumeBrief, type CostumeRating } from '../../net/styleApi'
+import type { CostumeBrief, CostumeRating } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 import type { Look, LookItem } from '../../state/types'
 
 export function CostumePanel({ look, onSay, onFashionChanged }: {
   look: Look | null; onSay: (line: string) => void; onFashionChanged?: () => void
 }) {
+  const gw = useGameRuntime().gateway
   const [briefs, setBriefs] = useState<CostumeBrief[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [source, setSource] = useState<string>('current')
@@ -17,7 +19,7 @@ export function CostumePanel({ look, onSay, onFashionChanged }: {
 
   useEffect(() => {
     let active = true
-    getCostumeBriefs()
+    gw.style.getCostumeBriefs()
       .then(next => {
         if (!active) return
         setBriefs(next.briefs)
@@ -36,7 +38,7 @@ export function CostumePanel({ look, onSay, onFashionChanged }: {
     if (!brief || !submitItems.length) return
     setBusy(true); setError(''); setSaved(false)
     try {
-      const next = await submitCostume(brief.id, submitItems)
+      const next = await gw.style.submitCostume(brief.id, submitItems)
       setResult({ rating: next.rating, quote: next.client_quote, coins: next.rewards.coins })
       onSay(`Costume for ${brief.client}: ${next.rating.total}/100. ${next.client_quote}`)
     } catch (err) {
@@ -48,7 +50,7 @@ export function CostumePanel({ look, onSay, onFashionChanged }: {
     if (!brief || !result?.rating.items.length) return
     setBusy(true); setError('')
     try {
-      await saveStyleLook(`${brief.title} costume`, result.rating.items)
+      await gw.style.saveStyleLook(`${brief.title} costume`, result.rating.items)
       setSaved(true)
       onSay('Costume saved to your lookbook — wear it again anytime.')
       onFashionChanged?.()

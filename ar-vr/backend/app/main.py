@@ -3382,6 +3382,39 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
         # Never report a failed generation as HTTP 200.
         raise HTTPException(status_code=result.get("status_code", 502), detail=result["error"])
     _record_activity(auth_user_id, "velaris_mesh_generated", {"jewelry_type": str(req.get("jewelry_type") or "")[:40]})
+    # Workshop designs persist (deterministic id from the parameters), so the
+    # atelier can list "my designs" and regenerate/wear them later. Inferred
+    # designs without explicit parameters are not saved — they cannot be
+    # reproduced faithfully.
+    jewelry_type = str(req.get("jewelry_type") or "").strip().lower()
+    if jewelry_type:
+        import hashlib
+        gemstone = str(req.get("gemstone") or "diamond").strip().lower()
+        metal = str(req.get("metal") or "yellow gold").strip().lower()
+        shape = str(req.get("shape") or "round").strip().lower()
+        try:
+            carat = float(req.get("carat") or 1.0)
+        except (TypeError, ValueError):
+            carat = 1.0
+        design_id = "velaris-" + hashlib.sha1(
+            f"{jewelry_type}|{metal}|{gemstone}|{shape}|{carat:.2f}".encode("utf-8")
+        ).hexdigest()[:16]
+        db = database.get_db_session()
+        try:
+            _persist_design_save(db, auth_user_id, {
+                "id": design_id,
+                "spec": {
+                    "type": jewelry_type, "stone": gemstone, "metal": metal,
+                    "shape": shape, "carat": carat,
+                },
+            }, req)
+            result["design_id"] = design_id
+            result["saved"] = True
+        except Exception as exc:  # best-effort mirror; the mesh itself succeeded
+            db.rollback()
+            logger.warning("Failed to persist velaris mesh design save: %s", exc)
+        finally:
+            db.close()
     return result
 
 
@@ -3710,6 +3743,15 @@ async def _run_luna_chat_tool(
         payload["requested_tool"] = plan.get("tool")
         if resolved.get("note"):
             payload["note"] = str(resolved["note"])[:240]
+        if payload.get("confirmation_required"):
+            prompts = {
+                "wear_outfit": "Put this on your shared avatar?",
+                "buy_item": "Buy it with ORVYNE credits? No real money is used.",
+                "place_furniture": "Place it in your home?",
+                "style_home": "Apply this to your home?",
+                "set_memory": "Save this to Luna's memory?",
+            }
+            payload["confirmation_prompt"] = prompts.get(payload.get("tool"), payload.get("confirmation_prompt"))
         return payload
     except Exception as exc:
         return {

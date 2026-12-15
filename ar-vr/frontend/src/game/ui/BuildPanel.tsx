@@ -64,10 +64,53 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const [guests, setGuests] = useState<{ name: string; line: string; kind: string }[]>([])
   const [partyBusy, setPartyBusy] = useState(false)
   const svgRef = useRef<SVGSVGElement>(null)
+  const dragRef = useRef<{ id: string; startX: number; startY: number; itemX: number; itemZ: number; moved: boolean } | null>(null)
+  const suppressClickRef = useRef(false)
+  // Live 2D→3D preview: draft edits render in the house immediately via
+  // home.previewChanged (no progression event, nothing persists until Save).
+  // Signature guards keep the build→draft sync from fighting the preview.
+  const previewSigOf = (value: Draft) => JSON.stringify([
+    value.rooms, value.furniture, value.wallColors, value.floorStyle, value.lighting, value.roomFunctions, value.palette,
+  ])
+  const lastPreviewSigRef = useRef('')
+  const savedBuildRef = useRef<HomeBuildStateData | null>(build)
 
   useEffect(() => {
-    if (build) setDraft(toDraft(build))
+    if (!build) return
+    const next = toDraft(build)
+    const sig = previewSigOf(next)
+    if (sig !== lastPreviewSigRef.current) {
+      lastPreviewSigRef.current = sig
+      setDraft(next)
+    }
   }, [build])
+
+  useEffect(() => {
+    if (readOnly || !draft || !build) return
+    const sig = previewSigOf(draft)
+    if (sig === lastPreviewSigRef.current) return
+    lastPreviewSigRef.current = sig
+    runtime.dispatch({
+      type: 'home.previewChanged',
+      build: {
+        ...build,
+        rooms: draft.rooms,
+        furniture: draft.furniture,
+        wallColors: draft.wallColors,
+        floorStyle: draft.floorStyle,
+        lighting: draft.lighting,
+        roomFunctions: draft.roomFunctions,
+        palette: draft.palette,
+      },
+    })
+  }, [draft, build, readOnly, runtime])
+
+  // Closing the drawer without saving restores the last saved build in the world.
+  useEffect(() => () => {
+    const restore = savedBuildRef.current
+    if (!readOnly && restore) runtime.dispatch({ type: 'home.previewChanged', build: restore })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const harmony = build?.harmony
   const selectedItem = draft?.furniture.find(item => item.id === selectedItemId) ?? null
@@ -92,6 +135,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         roomFunctions: draft.roomFunctions,
         palette: draft.palette,
       })
+      savedBuildRef.current = saved
       onChanged?.(saved)
       setNote('Home saved — look around the room, it is already decorated.')
       onSay?.('Luna: “Home, organised. The light in here is doing half the work.”')
@@ -103,6 +147,10 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   }
 
   const placeAt = (event: React.MouseEvent<SVGSVGElement>) => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false
+      return
+    }
     if (!draft || !svgRef.current) return
     const rect = svgRef.current.getBoundingClientRect()
     const x = Math.round(Math.min(9.7, Math.max(0.3, ((event.clientX - rect.left) / rect.width) * 10)) * 100) / 100
@@ -117,11 +165,57 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     setSelectedItemId(item.id)
   }
 
+  /** Drag a placed piece on the plan; its room assignment follows the drop point. */
+  const onFurniturePointerDown = (event: React.PointerEvent, item: HomeFurnitureItem) => {
+    if (readOnly || event.button !== 0 || !svgRef.current) return
+    setSelectedItemId(item.id)
+    dragRef.current = {
+      id: item.id, startX: event.clientX, startY: event.clientY,
+      itemX: item.x, itemZ: item.z, moved: false,
+    }
+    const svg = svgRef.current
+    const move = (ev: PointerEvent) => {
+      const drag = dragRef.current
+      if (!drag || drag.id !== item.id) return
+      if (Math.hypot(ev.clientX - drag.startX, ev.clientY - drag.startY) > 3) drag.moved = true
+      if (!drag.moved) return
+      const rect = svg.getBoundingClientRect()
+      const x = Math.round(Math.min(9.7, Math.max(0.3, drag.itemX + ((ev.clientX - drag.startX) / rect.width) * 10)) * 100) / 100
+      const z = Math.round(Math.min(7.7, Math.max(0.3, drag.itemZ + ((ev.clientY - drag.startY) / rect.height) * 8)) * 100) / 100
+      setDraft(prev => (prev ? {
+        ...prev,
+        furniture: prev.furniture.map(entry => (entry.id === drag.id
+          ? { ...entry, x, z, room_id: roomAtPoint(prev.rooms, x, z) ?? entry.room_id }
+          : entry)),
+      } : prev))
+    }
+    const up = () => {
+      globalThis.removeEventListener('pointermove', move)
+      globalThis.removeEventListener('pointerup', up)
+      globalThis.removeEventListener('pointercancel', up)
+      suppressClickRef.current = dragRef.current?.moved ?? false
+      dragRef.current = null
+    }
+    globalThis.addEventListener('pointermove', move)
+    globalThis.addEventListener('pointerup', up)
+    globalThis.addEventListener('pointercancel', up)
+  }
+
   const rotateSelected = () => {
     if (!draft || !selectedItem) return
     patch({
       furniture: draft.furniture.map(item =>
         item.id === selectedItem.id ? { ...item, rotation: (item.rotation + 45) % 360 } : item),
+    })
+  }
+
+  const scaleSelected = (delta: number) => {
+    if (!draft || !selectedItem) return
+    const current = selectedItem.scale ?? 1
+    const next = Math.max(0.5, Math.min(2, Math.round((current + delta) * 100) / 100))
+    patch({
+      furniture: draft.furniture.map(item =>
+        item.id === selectedItem.id ? { ...item, scale: next } : item),
     })
   }
 
@@ -276,8 +370,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         </p>
       )}
       <p className="ory-lead">
-        Your home, planned. Place furniture on the plan and watch it appear in the rooms;
-        paint, floors and lighting follow. Esc closes drawers without moving you.
+        Your home, planned. Place or drag furniture on the plan and watch it appear in the rooms
+        live; paint, floors and lighting preview the same way. Nothing persists until you press Save home.
       </p>
       {harmony && (
         <p className="ory-note" role="status">
@@ -309,18 +403,23 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
             <text x={room.x + 0.15} y={room.z + 0.35} fontSize={0.32} fill="#f4efe7">{room.label}</text>
           </g>
         ))}
-        {draft.furniture.map(item => (
-          <g key={item.id} transform={`rotate(${item.rotation} ${item.x} ${item.z})`}
-            onClick={event => { event.stopPropagation(); setSelectedItemId(item.id) }}>
-            <rect
-              x={item.x - 0.3} y={item.z - 0.22} width={0.6} height={0.44}
-              fill={item.color}
-              stroke={item.id === selectedItemId ? '#f0d9b5' : 'rgba(0,0,0,0.4)'}
-              strokeWidth={item.id === selectedItemId ? 0.06 : 0.03}
-            />
-            <text x={item.x} y={item.z + 0.08} fontSize={0.24} textAnchor="middle" fill="#fff">{item.kind.slice(0, 3)}</text>
-          </g>
-        ))}
+        {draft.furniture.map(item => {
+          const scale = Math.max(0.5, Math.min(2, item.scale ?? 1))
+          return (
+            <g key={item.id} transform={`rotate(${item.rotation} ${item.x} ${item.z})`}
+              style={{ touchAction: 'none', cursor: readOnly ? undefined : 'grab' }}
+              onPointerDown={event => onFurniturePointerDown(event, item)}
+              onClick={event => { event.stopPropagation(); setSelectedItemId(item.id) }}>
+              <rect
+                x={item.x - 0.3 * scale} y={item.z - 0.22 * scale} width={0.6 * scale} height={0.44 * scale}
+                fill={item.color}
+                stroke={item.id === selectedItemId ? '#f0d9b5' : 'rgba(0,0,0,0.4)'}
+                strokeWidth={item.id === selectedItemId ? 0.06 : 0.03}
+              />
+              <text x={item.x} y={item.z + 0.08} fontSize={0.24} textAnchor="middle" fill="#fff">{item.kind.slice(0, 3)}</text>
+            </g>
+          )
+        })}
       </svg>
 
       <div className="ory-chip-row" aria-label="Furniture palette">
@@ -337,7 +436,9 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       </div>
       {selectedItem && (
         <div className="ory-row">
-          <span className="ory-note">Selected: {selectedItem.kind} in {selectedItem.room_id}</span>
+          <span className="ory-note">Selected: {selectedItem.kind} in {selectedItem.room_id} · ×{(selectedItem.scale ?? 1).toFixed(2)} — drag it on the plan to move it</span>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly || (selectedItem.scale ?? 1) <= 0.5} onClick={() => scaleSelected(-0.25)} aria-label="Make smaller">Smaller</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly || (selectedItem.scale ?? 1) >= 2} onClick={() => scaleSelected(0.25)} aria-label="Make bigger">Bigger</button>
           <button type="button" className="ory-btn ory-btn--ghost" onClick={rotateSelected}>Rotate 45°</button>
           <button type="button" className="ory-btn ory-btn--ghost" onClick={deleteSelected}>Remove</button>
         </div>

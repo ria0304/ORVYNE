@@ -27,7 +27,6 @@ import { TouchControls } from './TouchControls'
 import { cullTinyPropShadows } from './renderSetup'
 import { applyHomeAppearance } from './homeAppearance'
 import { worldToLocal } from './destinations'
-import { interactWorldObject, listWorldObjects } from '../net/worldObjectsApi'
 import type { KeyBindings } from '../settings'
 import { WorldRenderer } from './systems/WorldRenderer'
 import { LaneEnvironment } from './systems/LaneEnvironment'
@@ -105,7 +104,7 @@ export interface WorldCanvasProps {
   remotePlayers?: PresencePlayer[]
   remoteEmotes?: Record<string, { emote: string; nonce: number }>
   /** Gateway venue-object persistence port (runtime-owned when provided). */
-  worldObjectPort?: WorldObjectPort
+  worldObjectPort: WorldObjectPort
 }
 
 type Props = WorldCanvasProps
@@ -374,7 +373,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       scene,
       layout,
       player,
-      worldObjects: worldObjectPort ?? { list: listWorldObjects, interact: interactWorldObject },
+      worldObjects: worldObjectPort,
       onPlace: info => onPlaceRef.current?.(info),
       onNotice: message => onNoticeRef.current?.(message),
       onVenueInteract: info => onVenueInteractRef.current?.(info),

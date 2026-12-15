@@ -37,6 +37,34 @@ def test_mesh_is_valid_reloadable_glb(jewelry_type):
     assert body["watertight"] is True
 
 
+def test_mesh_generation_persists_a_saved_design():
+    client = _client("mesh-saver")
+    payload = {"jewelry_type": "ring", "gemstone": "emerald",
+               "metal": "white gold", "carat": 2.5, "shape": "oval"}
+    first = client.post("/api/velaris/mesh", json=payload)
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["saved"] is True
+    assert body["design_id"].startswith("velaris-")
+
+    listing = client.get("/api/jewellery/saved-designs")
+    assert listing.status_code == 200, listing.text
+    rows = {row["design_id"]: row for row in listing.json()["designs"]}
+    assert body["design_id"] in rows
+    saved = rows[body["design_id"]]
+    assert saved["jewelry_type"] == "ring"
+    assert saved["gemstone"] == "emerald"
+    assert saved["metal"] == "white gold"
+    assert saved["carat"] == 2.5
+    assert saved["times_generated"] == 1
+
+    # Regenerating the same parameters reuses the design (deterministic id).
+    second = client.post("/api/velaris/mesh", json=payload)
+    assert second.json()["design_id"] == body["design_id"]
+    rows = {row["design_id"]: row for row in client.get("/api/jewellery/saved-designs").json()["designs"]}
+    assert rows[body["design_id"]]["times_generated"] == 2
+
+
 def test_invalid_type_is_not_http_200():
     r = _client().post("/api/velaris/mesh", json={"jewelry_type": "tiara"})
     assert r.status_code == 422

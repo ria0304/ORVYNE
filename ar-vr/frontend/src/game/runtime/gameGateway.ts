@@ -8,7 +8,11 @@
  * or keeping their own copies of the same catalogue/wardrobe/home state.
  */
 import { api } from '../../lib/api'
-import { getLunaProactive, setLunaWorldZone } from '../../lib/lunaChat'
+import {
+  askLuna, deleteLunaMemory, dismissLunaProactive, executeLunaTool, getLunaCapabilities,
+  getLunaHistory, getLunaMemoryOptOut, getLunaProactive, getLunaProactiveConfig,
+  listLunaMemory, listLunaTools, setLunaMemoryOptOut, setLunaProactiveConfig, setLunaWorldZone,
+} from '../../lib/lunaChat'
 import * as gameApi from '../net/gameApi'
 import * as fashionApi from '../net/fashionApi'
 import * as homeApi from '../net/homeApi'
@@ -16,6 +20,7 @@ import * as socialApi from '../net/socialApi'
 import * as eventsApi from '../net/eventsApi'
 import * as styleApi from '../net/styleApi'
 import * as worldObjectsApi from '../net/worldObjectsApi'
+import * as creatorApi from '../net/creatorApi'
 import { saveAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
 import { createWorldGateway, type WorldGateway } from '../../world/worldGateway'
 
@@ -57,6 +62,7 @@ export interface GameGateway {
     buyPiece: typeof fashionApi.buyVelarisPiece
     generateMesh: typeof fashionApi.generateJewelleryMesh
     listDesigns: typeof fashionApi.listJewelleryDesigns
+    listSavedDesigns: typeof fashionApi.listSavedJewelleryDesigns
   }
   /** TryOn fitting (preview/fit only — owns no wardrobe state). */
   tryon: {
@@ -78,23 +84,104 @@ export interface GameGateway {
     interact: typeof worldObjectsApi.interactWorldObject
   }
   social: {
+    listFriends: typeof socialApi.listFriends
+    listFriendRequests: typeof socialApi.listFriendRequests
+    sendFriendRequest: typeof socialApi.sendFriendRequest
+    acceptFriendRequest: typeof socialApi.acceptFriendRequest
+    listSuggestions: typeof socialApi.listSuggestions
+    blockUser: typeof socialApi.blockUser
+    muteUser: typeof socialApi.muteUser
+    reportUser: typeof socialApi.reportUser
+    listHomeInvites: typeof socialApi.listHomeInvites
+    inviteHomeVisit: typeof socialApi.inviteHomeVisit
+    acceptHomeInvite: typeof socialApi.acceptHomeInvite
+    revokeHomeVisit: typeof socialApi.revokeHomeVisit
+    createSwap: typeof socialApi.createSwap
+    listSwaps: typeof socialApi.listSwaps
+    returnSwap: typeof socialApi.returnSwap
+    loadDiary: typeof socialApi.loadDiary
+    listCareers: typeof socialApi.listCareers
+    listCommissions: typeof socialApi.listCommissions
+    acceptCommission: typeof socialApi.acceptCommission
+    dismissCommission: typeof socialApi.dismissCommission
+    claimCommission: typeof socialApi.claimCommission
+    listCommunities: typeof socialApi.listCommunities
+    joinCommunity: typeof socialApi.joinCommunity
     listPets: typeof socialApi.listPets
+    adoptPet: typeof socialApi.adoptPet
+    carePet: typeof socialApi.carePet
+    updatePet: typeof socialApi.updatePet
+    submitMinigame: typeof socialApi.submitMinigame
+    rollQuest: typeof socialApi.rollQuest
+    completeQuest: typeof socialApi.completeQuest
+    packTravel: typeof socialApi.packTravel
     claimGardenSecret: typeof socialApi.claimGardenSecret
     claimRooftopSecret: typeof socialApi.claimRooftopSecret
+  }
+  events: {
+    listInvitations: typeof eventsApi.listInvitations
+    respondInvitation: typeof eventsApi.respondInvitation
+    attendInvitation: typeof eventsApi.attendInvitation
+    submitRunway: typeof eventsApi.submitRunway
+    getBattle: typeof eventsApi.getBattle
+    submitBattle: typeof eventsApi.submitBattle
+    voteBattle: typeof eventsApi.voteBattle
+    captureObjectUrl: typeof eventsApi.captureObjectUrl
+  }
+  creator: {
+    listCreations: typeof creatorApi.listCreations
+    createCreation: typeof creatorApi.createCreation
+    getCreation: typeof creatorApi.getCreation
+    publishCreation: typeof creatorApi.publishCreation
+    searchListings: typeof creatorApi.searchListings
+    purchaseListing: typeof creatorApi.purchaseListing
+    listOwned: typeof creatorApi.listOwned
+    updateCreation: typeof creatorApi.updateCreation
+    mergeCreationScene: typeof creatorApi.mergeCreationScene
   }
   captures: {
     list: typeof eventsApi.listCaptures
     save: typeof eventsApi.saveCapture
   }
   style: {
-    getForecast: typeof styleApi.getForecast
-    generateMagazine: typeof styleApi.generateMagazine
+    getPassport: typeof styleApi.getPassport
+    getColourQuiz: typeof styleApi.getColourQuiz
+    submitColourQuiz: typeof styleApi.submitColourQuiz
     getColourSeason: typeof styleApi.getColourSeason
+    getForecast: typeof styleApi.getForecast
+    rateForecast: typeof styleApi.rateForecast
+    getThriftMarket: typeof styleApi.getThriftMarket
+    buyThrift: typeof styleApi.buyThrift
+    upcycleThrift: typeof styleApi.upcycleThrift
+    getMagazine: typeof styleApi.getMagazine
+    generateMagazine: typeof styleApi.generateMagazine
+    startDance: typeof styleApi.startDance
+    scoreDance: typeof styleApi.scoreDance
+    getCostumeBriefs: typeof styleApi.getCostumeBriefs
+    submitCostume: typeof styleApi.submitCostume
+    scoreCapsule: typeof styleApi.scoreCapsule
+    photoMatchTags: typeof styleApi.photoMatchTags
+    saveStyleLook: typeof styleApi.saveStyleLook
+    downloadStyleSvg: typeof styleApi.downloadStyleSvg
+    downloadStylePng: typeof styleApi.downloadStylePng
   }
   luna: {
     companion: () => Promise<LunaCompanionRow>
+    saveCompanion: (patch: Record<string, unknown>) => Promise<LunaCompanionRow>
     briefing: () => Promise<Record<string, unknown>>
     proactive: typeof getLunaProactive
+    dismissProactive: typeof dismissLunaProactive
+    proactiveConfig: typeof getLunaProactiveConfig
+    setProactiveConfig: typeof setLunaProactiveConfig
+    chat: typeof askLuna
+    history: typeof getLunaHistory
+    capabilities: typeof getLunaCapabilities
+    listMemory: typeof listLunaMemory
+    deleteMemory: typeof deleteLunaMemory
+    memoryOptOut: typeof getLunaMemoryOptOut
+    setMemoryOptOut: typeof setLunaMemoryOptOut
+    listTools: typeof listLunaTools
+    executeTool: typeof executeLunaTool
     setZone: typeof setLunaWorldZone
   }
 }
@@ -132,6 +219,7 @@ export function createGameGateway(): GameGateway {
       buyPiece: fashionApi.buyVelarisPiece,
       generateMesh: fashionApi.generateJewelleryMesh,
       listDesigns: fashionApi.listJewelleryDesigns,
+      listSavedDesigns: fashionApi.listSavedJewelleryDesigns,
     },
     tryon: { loadFitReport: fashionApi.loadFitReport },
     home: {
@@ -148,23 +236,107 @@ export function createGameGateway(): GameGateway {
       interact: worldObjectsApi.interactWorldObject,
     },
     social: {
+      listFriends: socialApi.listFriends,
+      listFriendRequests: socialApi.listFriendRequests,
+      sendFriendRequest: socialApi.sendFriendRequest,
+      acceptFriendRequest: socialApi.acceptFriendRequest,
+      listSuggestions: socialApi.listSuggestions,
+      blockUser: socialApi.blockUser,
+      muteUser: socialApi.muteUser,
+      reportUser: socialApi.reportUser,
+      listHomeInvites: socialApi.listHomeInvites,
+      inviteHomeVisit: socialApi.inviteHomeVisit,
+      acceptHomeInvite: socialApi.acceptHomeInvite,
+      revokeHomeVisit: socialApi.revokeHomeVisit,
+      createSwap: socialApi.createSwap,
+      listSwaps: socialApi.listSwaps,
+      returnSwap: socialApi.returnSwap,
+      loadDiary: socialApi.loadDiary,
+      listCareers: socialApi.listCareers,
+      listCommissions: socialApi.listCommissions,
+      acceptCommission: socialApi.acceptCommission,
+      dismissCommission: socialApi.dismissCommission,
+      claimCommission: socialApi.claimCommission,
+      listCommunities: socialApi.listCommunities,
+      joinCommunity: socialApi.joinCommunity,
       listPets: socialApi.listPets,
+      adoptPet: socialApi.adoptPet,
+      carePet: socialApi.carePet,
+      updatePet: socialApi.updatePet,
+      submitMinigame: socialApi.submitMinigame,
+      rollQuest: socialApi.rollQuest,
+      completeQuest: socialApi.completeQuest,
+      packTravel: socialApi.packTravel,
       claimGardenSecret: socialApi.claimGardenSecret,
       claimRooftopSecret: socialApi.claimRooftopSecret,
+    },
+    events: {
+      listInvitations: eventsApi.listInvitations,
+      respondInvitation: eventsApi.respondInvitation,
+      attendInvitation: eventsApi.attendInvitation,
+      submitRunway: eventsApi.submitRunway,
+      getBattle: eventsApi.getBattle,
+      submitBattle: eventsApi.submitBattle,
+      voteBattle: eventsApi.voteBattle,
+      captureObjectUrl: eventsApi.captureObjectUrl,
+    },
+    creator: {
+      listCreations: creatorApi.listCreations,
+      createCreation: creatorApi.createCreation,
+      getCreation: creatorApi.getCreation,
+      publishCreation: creatorApi.publishCreation,
+      searchListings: creatorApi.searchListings,
+      purchaseListing: creatorApi.purchaseListing,
+      listOwned: creatorApi.listOwned,
+      updateCreation: creatorApi.updateCreation,
+      mergeCreationScene: creatorApi.mergeCreationScene,
     },
     captures: {
       list: eventsApi.listCaptures,
       save: eventsApi.saveCapture,
     },
     style: {
-      getForecast: styleApi.getForecast,
-      generateMagazine: styleApi.generateMagazine,
+      getPassport: styleApi.getPassport,
+      getColourQuiz: styleApi.getColourQuiz,
+      submitColourQuiz: styleApi.submitColourQuiz,
       getColourSeason: styleApi.getColourSeason,
+      getForecast: styleApi.getForecast,
+      rateForecast: styleApi.rateForecast,
+      getThriftMarket: styleApi.getThriftMarket,
+      buyThrift: styleApi.buyThrift,
+      upcycleThrift: styleApi.upcycleThrift,
+      getMagazine: styleApi.getMagazine,
+      generateMagazine: styleApi.generateMagazine,
+      startDance: styleApi.startDance,
+      scoreDance: styleApi.scoreDance,
+      getCostumeBriefs: styleApi.getCostumeBriefs,
+      submitCostume: styleApi.submitCostume,
+      scoreCapsule: styleApi.scoreCapsule,
+      photoMatchTags: styleApi.photoMatchTags,
+      saveStyleLook: styleApi.saveStyleLook,
+      downloadStyleSvg: styleApi.downloadStyleSvg,
+      downloadStylePng: styleApi.downloadStylePng,
     },
     luna: {
       companion: () => api<LunaCompanionRow>('/api/luna/companion'),
+      saveCompanion: (patch: Record<string, unknown>) => api<LunaCompanionRow>('/api/luna/companion', {
+        method: 'PUT',
+        body: JSON.stringify(patch),
+      }),
       briefing: () => api<Record<string, unknown>>('/api/luna/briefing'),
       proactive: getLunaProactive,
+      dismissProactive: dismissLunaProactive,
+      proactiveConfig: getLunaProactiveConfig,
+      setProactiveConfig: setLunaProactiveConfig,
+      chat: askLuna,
+      history: getLunaHistory,
+      capabilities: getLunaCapabilities,
+      listMemory: listLunaMemory,
+      deleteMemory: deleteLunaMemory,
+      memoryOptOut: getLunaMemoryOptOut,
+      setMemoryOptOut: setLunaMemoryOptOut,
+      listTools: listLunaTools,
+      executeTool: executeLunaTool,
       setZone: setLunaWorldZone,
     },
   }

@@ -39,12 +39,16 @@ export function rebuildPlacedFurniture(
   for (const item of items) {
     const mesh = buildFurnitureMesh(item.kind, item.color)
     const world = planToWorld(item.x, item.z)
+    const scale = Math.max(0.5, Math.min(2, Number(item.scale ?? 1) || 1))
     mesh.position.set(world.x, 0.03, world.z)
     mesh.rotation.y = (item.rotation * Math.PI) / 180
+    // The grow-in animation in WorldCanvas multiplies this base scale.
+    mesh.userData.furnitureScale = scale
+    mesh.scale.setScalar(scale)
     mesh.userData.furnitureId = item.id
     if (!born.has(item.id)) born.set(item.id, clock)
     group.add(mesh)
-    colliders.push({ ax: world.x - 0.45, az: world.z, bx: world.x + 0.45, bz: world.z, r: 0.31 })
+    colliders.push({ ax: world.x - 0.45 * scale, az: world.z, bx: world.x + 0.45 * scale, bz: world.z, r: 0.31 })
   }
 }
 

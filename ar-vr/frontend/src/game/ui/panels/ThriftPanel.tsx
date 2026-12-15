@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
-import { buyThrift, getThriftMarket, upcycleThrift, type ThriftMarket } from '../../net/styleApi'
+import type { ThriftMarket } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 
 export function ThriftPanel({ dayIndex, onSay, onFashionChanged }: {
   dayIndex: number; onSay: (line: string) => void; onFashionChanged?: () => void
 }) {
+  const gw = useGameRuntime().gateway
   const [market, setMarket] = useState<ThriftMarket | null>(null)
   const [error, setError] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -12,7 +14,7 @@ export function ThriftPanel({ dayIndex, onSay, onFashionChanged }: {
 
   const load = useCallback(async () => {
     try {
-      setMarket(await getThriftMarket(dayIndex))
+      setMarket(await gw.style.getThriftMarket(dayIndex))
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Thrift Market unavailable.')
     }
@@ -23,7 +25,7 @@ export function ThriftPanel({ dayIndex, onSay, onFashionChanged }: {
   const buy = async (listingId: string) => {
     setBusyId(listingId); setError('')
     try {
-      const next = await buyThrift(listingId, dayIndex)
+      const next = await gw.style.buyThrift(listingId, dayIndex)
       if (next.upcycle_hint) setHint(next.upcycle_hint)
       if (next.luna_line) onSay(next.luna_line)
       onFashionChanged?.()
@@ -36,7 +38,7 @@ export function ThriftPanel({ dayIndex, onSay, onFashionChanged }: {
   const upcycle = async (listingId: string) => {
     setBusyId(listingId); setError('')
     try {
-      const next = await upcycleThrift(listingId)
+      const next = await gw.style.upcycleThrift(listingId)
       setUpcycled(prev => [...prev, listingId])
       if (next.luna_line) onSay(next.luna_line)
       await load()

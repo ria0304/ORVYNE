@@ -1,15 +1,17 @@
 import { BreakdownBars, Swatches } from './shared'
 import { useEffect, useState } from 'react'
-import { downloadStylePng, downloadStyleSvg, getPassport, type Passport } from '../../net/styleApi'
+import type { Passport } from '../../net/styleApi'
+import { useGameRuntime } from '../../runtime/useGameRuntime'
 
 export function PassportPanel({ onSay }: { onSay: (line: string) => void }) {
+  const gw = useGameRuntime().gateway
   const [card, setCard] = useState<Passport | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let active = true
-    getPassport()
+    gw.style.getPassport()
       .then(next => { if (active) setCard(next) })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Passport unavailable.') })
     return () => { active = false }
@@ -19,9 +21,9 @@ export function PassportPanel({ onSay }: { onSay: (line: string) => void }) {
     setBusy(true)
     try {
       if (format === 'png') {
-        await downloadStylePng('/api/style/passport/image.svg', 'orvyne-style-passport.png')
+        await gw.style.downloadStylePng('/api/style/passport/image.svg', 'orvyne-style-passport.png')
       } else {
-        await downloadStyleSvg('/api/style/passport/image.svg', 'orvyne-style-passport.svg')
+        await gw.style.downloadStyleSvg('/api/style/passport/image.svg', 'orvyne-style-passport.svg')
       }
       onSay('Style Passport downloaded — portfolio-ready.')
     } catch (err) {

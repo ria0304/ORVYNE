@@ -54,17 +54,17 @@ describe('city district builder', () => {
   it('adds plaza seats and closes the avenue ends with colliders', () => {
     const { colliders, result } = build()
     expect(result.seats.length).toBeGreaterThanOrEqual(3)
-    // South-end cap front lines at z≈8.1 spanning each avenue width
-    // (two perimeter segments meeting at the avenue centre).
+    // South-end cap front lines at z=13.5 spanning each avenue width
+    // (avenue centres x=±48; two perimeter segments meeting at the centre).
     const covered = (x: number, z: number) => colliders.some(seg => {
       if (Math.abs(seg.az - z) > 0.6 || Math.abs(seg.bz - z) > 0.6) return false
       return x >= Math.min(seg.ax, seg.bx) - 0.01 && x <= Math.max(seg.ax, seg.bx) + 0.01
     })
-    expect(covered(17, 8.1)).toBe(true)
-    expect(covered(24, 8.1)).toBe(true)
-    expect(covered(31, 8.1)).toBe(true)
-    expect(covered(-17, 8.1)).toBe(true)
-    expect(covered(-24, 8.1)).toBe(true)
-    expect(covered(-31, 8.1)).toBe(true)
+    expect(covered(41, 13.5)).toBe(true)
+    expect(covered(48, 13.5)).toBe(true)
+    expect(covered(55, 13.5)).toBe(true)
+    expect(covered(-41, 13.5)).toBe(true)
+    expect(covered(-48, 13.5)).toBe(true)
+    expect(covered(-55, 13.5)).toBe(true)
   })
 })

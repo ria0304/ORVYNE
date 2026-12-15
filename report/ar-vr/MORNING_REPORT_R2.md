@@ -171,3 +171,42 @@ behaviour, not initiated here.)
    LICENCE.txt per pack) and run `npm run assets:check`.
 3. **File-size debt (A3)** and **full key remapping (E1)**: scheduled
    daylight work; both are scoped in DECISIONS/ACCESSIBILITY notes.
+
+---
+
+## Continuation addendum (owner asked to continue the deferred items, 2026-12-15)
+
+All four deferred items from the table above are now done except real-asset
+visuals, which still await owner-supplied files:
+
+- **A3 file splits — DONE.** `StylePanels.tsx` 987→80 lines (panels in
+  `ui/panels/`); `style_features.py` was split by the concurrent writer the
+  same morning into `style_core/colour/thrift/showcase/dance/costume/photo`
+  behind a 22-line aggregator preserving every import (verified: style +
+  capsule + briefing tests 30 pass). WorldCanvas shed its types, debug
+  overlay and touch pad into `worldTypes.ts`/`DebugOverlay.tsx`/
+  `TouchControls.tsx` (1,575→1,499; the render-loop effect itself remains
+  the documented remainder). OrvyneGame (~1,130, one component) was left
+  intact deliberately — its split needs hook extraction, noted as follow-up.
+- **Full key remap — DONE.** Every action rebindable in Settings → Keyboard
+  (capture-next-key, conflict refusal, persisted+sanitised; arrows remain
+  as movement aliases). Browser-verified: Jump Space→J (J jumps, Space doesn't).
+- **SFX captions — DONE for key sounds.** Caption bar for chimes per kind
+  plus rain start/ease; browser-verified "[soft chime]" on interact.
+  Footsteps deliberately uncaptioned (continuous, visual peers) — see
+  ACCESSIBILITY.md.
+- **B3 offline banner — VERIFIED** in browser with the presence websocket
+  blocked (banner + reconnecting roster, no errors).
+- **C3 characters — helper done, visuals still blocked on files.**
+  `selectCharacterPack()` requires a licensed model whose checker-recorded
+  rig covers all seven shared joints; manifest now records rigs. No real
+  pack exists yet, so the procedural avatar remains the only tested path.
+
+Suites at continuation wrap: frontend **940 unit tests / 125 files**,
+backend **705 passed + 9 skipped**, preview specs pack11+bonus+limits+
+pack5 (10 tests) all PASS on the final build. Services note: the
+pre-existing dev server (5173) and gateway (8001) stopped when their
+owner sessions ended during this continuation (not killed by this run —
+only my own 4173 preview + 8002 gateway were started and stopped);
+start them per "How to run it" above. **Last fully green snapshot:
+`final2-green` in `../orvyne_snapshots/`.**

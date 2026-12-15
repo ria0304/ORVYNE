@@ -32,8 +32,9 @@ import { DebugOverlay } from './DebugOverlay'
 import { TouchControls } from './TouchControls'
 import { cullTinyPropShadows, loadHdriEnvironment } from './renderSetup'
 import {
-  CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
-  venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
+  CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, VENUE_DISPOSE_RADIUS, VENUE_PREFETCH_RADIUS,
+  isInsideVenueRoom, localToWorld, siteForDestination, siteNearEntrance,
+  unionBounds, venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
 } from './destinations'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../lib/venues3d'
 import { VenueLifeLayer } from './venueLife'
@@ -54,10 +55,20 @@ import {
 interface ActiveVenueState {
   site: DestinationSite
   build: VenueBuild
+  /** Blueprint footprint, for zone tests without a lookup per frame. */
+  size: { width: number; depth: number; height: number }
   colliders: ReturnType<typeof buildVenueScene>['colliders']
   seats: SeatSpot[]
   life: VenueLifeLayer
   returnSpot: { x: number; z: number; yaw: number }
+}
+
+/** A short guided walk through a doorway (E at a door): centre-line points
+ *  the player glides along at walking pace while input is suspended. */
+interface GuidedMove {
+  points: { x: number; z: number }[]
+  segment: number
+  t: number
 }
 
 
@@ -370,7 +381,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const trafficLayer = new AmbientTrafficLayer()
     scene.add(trafficLayer.group)
     let lastRemoteSync: PresencePlayer[] | null = null
-    const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 120)
+    const camera = new THREE.PerspectiveCamera(58, 1, 0.1, 320)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true })
     renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2))
     renderer.shadowMap.enabled = true
@@ -430,16 +441,39 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     petRebuildRef.current = () => petFollower.rebuild(petRef.current)
     petFollower.rebuild(petRef.current)
 
-    // Priority 1 world zones: the city streets, or one streamed venue cell.
-    // `currentColliders`/`currentBounds` swap wholesale on portal transitions;
-    // the player, avatar, Luna, pet and car objects never rebuild.
+    // Continuous world zones: the city streets always stand; the nearest
+    // venue interior is built in place at its real lot on approach and its
+    // colliders/bounds UNION with the street's, so the player walks through
+    // the real door gap with position/yaw/pitch/camera untouched (no
+    // teleport, no fade, no hidden city). `activeVenue` = the built room;
+    // `playerInsideVenue` = the player's zone (presence scope follows it).
+    // The player, avatar, Luna, pet and car objects never rebuild.
     let activeVenue: ActiveVenueState | null = null
-    // Bumped on every entry/exit so a slow `/api/world/objects` load can never
-    // apply one venue's saved lights to a different venue the player entered
-    // while it was in flight.
+    let playerInsideVenue = false
+    let guidedMove: GuidedMove | null = null
+    // Bumped on every build/dispose so a slow `/api/world/objects` load can
+    // never apply one venue's saved lights to a different venue.
     let venueLoadSeq = 0
-    let currentColliders = layout.colliders
+    let currentColliders: typeof layout.colliders = layout.colliders
     let currentBounds: { minX: number; maxX: number; minZ: number; maxZ: number } = CITY_BOUNDS
+    // Vehicles may not drive through destination doorways: invisible
+    // blockers span each facade gap for the car only (walking is unaffected).
+    const doorVehicleBlockers = DESTINATION_SITES.map(site => {
+      const along = Math.abs(site.outward.x) > 0.5 ? { x: 0, z: 1 } : { x: 1, z: 0 }
+      const half = DOOR_GAP / 2
+      return {
+        ax: site.entrance.x - along.x * half, az: site.entrance.z - along.z * half,
+        bx: site.entrance.x + along.x * half, bz: site.entrance.z + along.z * half, r: 0.16,
+      }
+    })
+    let vehicleColliders: typeof layout.colliders = layout.colliders
+    const refreshWorldCollision = () => {
+      currentColliders = activeVenue ? [...layout.colliders, ...activeVenue.colliders] : layout.colliders
+      currentBounds = activeVenue
+        ? unionBounds(CITY_BOUNDS, venueWorldBounds(activeVenue.site, activeVenue.size))
+        : CITY_BOUNDS
+      vehicleColliders = [...currentColliders, ...doorVehicleBlockers]
+    }
     const interactiveState = new Map<string, Record<string, unknown>>()
     // Highest peer nonce already applied per object key, so a peer's change is
     // applied exactly once and never re-fires on later frames.
@@ -653,42 +687,207 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     }
     carActionRef.current = toggleCar
 
-    // Priority 1 portal transitions: stream a destination interior into its
-    // far cell, swap colliders/bounds wholesale, and put the player (with
-    // avatar, Luna and pet snapped along) just inside. The car stays parked
-    // on the street exactly where it was; exiting restores the exact return
-    // spot recorded on entry. One renderer/scene throughout.
-    const setStreetVisibility = (visible: boolean) => {
-      layout.cityRoot.visible = visible
-      npcLayer.group.visible = visible
-      trafficLayer.group.visible = visible
+    // Continuous city transitions: the nearest venue interior is built in
+    // place at its real lot on approach (the street never hides), its
+    // colliders/bounds union with the street's, and the player simply walks
+    // through the aligned door gaps — facade gap → lobby → venue entrance
+    // gap — with position/yaw/pitch/camera and companions untouched. Zone
+    // (presence scope, HUD place) flips when the player crosses the venue
+    // front-wall plane. Portal travel (Map "Visit") and resume still
+    // teleport, because those are explicit fast-travel, not walking.
+    const setPlayerInside = (inside: boolean) => {
+      if (!activeVenue || playerInsideVenue === inside) return
+      playerInsideVenue = inside
+      if (inside) {
+        publishPlace(activeVenue.site.destinationId)
+        onPlaceRef.current?.({
+          destinationId: activeVenue.site.destinationId,
+          name: activeVenue.site.name,
+          category: activeVenue.site.category,
+          returnSpot: activeVenue.returnSpot,
+        })
+      } else {
+        publishPlace(null)
+        onPlaceRef.current?.(null)
+      }
     }
-    const disposeActiveVenue = () => {
+    const evaluateVenueZone = () => {
       if (!activeVenue) return
+      setPlayerInside(isInsideVenueRoom(activeVenue.site, activeVenue.size, player.position))
+    }
+    const disposeBuiltVenue = () => {
+      if (!activeVenue) return
+      venueLoadSeq += 1
+      const portal = layout.districtPortals.get(activeVenue.site.destinationId)
+      if (portal) portal.visible = true
       activeVenue.life.dispose(scene)
       activeVenue.build.dispose()
       scene.remove(activeVenue.build.group)
       activeVenue = null
-      setStreetVisibility(true)
-      for (const portal of layout.districtPortals.values()) portal.visible = true
+      playerInsideVenue = false
+      refreshWorldCollision()
     }
+    /** Build one venue at its lot (no player move, no place publish). */
+    const buildVenueAtSite = (
+      site: DestinationSite,
+      opts: { returnSpot?: { x: number; z: number; yaw: number } } = {},
+    ): boolean => {
+      const blueprint = getVenueBlueprint(site.destinationId)
+      if (!blueprint) {
+        // R2 B2 honesty: never silently swallow a door with no interior.
+        onNoticeRef.current?.(`${site.name} isn't open just yet — that interior hasn't reached this build of the Lane.`)
+        return false
+      }
+      const loadSeq = ++venueLoadSeq
+      remoteObjectNonce.clear()
+      const size = blueprint.size
+      const placement = venuePlacement(site, size)
+      const build = buildVenueScene(blueprint)
+      build.group.position.set(placement.x, placement.y, placement.z)
+      build.group.rotation.y = placement.yaw
+      scene.add(build.group)
+      const toWorld = (x: number, z: number) => localToWorld(site, size, { x, z })
+      const collidersWorld = build.colliders.map(c => {
+        const a = toWorld(c.ax, c.az)
+        const b = toWorld(c.bx, c.bz)
+        return { ax: a.x, az: a.z, bx: b.x, bz: b.z, r: c.r }
+      })
+      const venueSeats: SeatSpot[] = build.interactives
+        .filter(handle => handle.kind === 'bench' || handle.kind === 'furniture')
+        .map(handle => {
+          const world = toWorld(handle.object.position.x, handle.object.position.z)
+          return {
+            id: handle.key,
+            label: handle.label,
+            x: world.x,
+            z: world.z,
+            yaw: placement.yaw + yawFacing({ x: -handle.object.position.x, z: -handle.object.position.z }),
+            surfaceY: 0.5,
+          }
+        })
+      for (const handle of build.interactives) {
+        const saved = interactiveState.get(handle.key)
+        if (saved) handle.applyState(saved)
+      }
+      activeVenue = {
+        site,
+        size,
+        build,
+        colliders: collidersWorld,
+        seats: venueSeats,
+        life: new VenueLifeLayer(scene, site, blueprint, clockState(elapsed).hour),
+        returnSpot: opts.returnSpot ?? site.returnSpot,
+      }
+      refreshWorldCollision()
+      // The dark lobby panel only stands in while no room is built behind it.
+      const portalPanel = layout.districtPortals.get(site.destinationId)
+      if (portalPanel) portalPanel.visible = false
+      // World continuity: the gateway is authoritative for each user's (now
+      // shared, see world_objects) venue lights/climate/doors. Load them after
+      // the interior is standing, then apply without disturbing any state the
+      // player already changed in this session. Offline/in-flight failures
+      // leave the local state intact.
+      void listWorldObjects(site.destinationId)
+        .then(rows => {
+          if (loadSeq !== venueLoadSeq || !activeVenue || activeVenue.site.destinationId !== site.destinationId) return
+          for (const [key, state] of savedVenueStates(rows, site.destinationId)) {
+            if (interactiveState.has(key)) continue
+            const handle = activeVenue.build.interactives.find(candidate => candidate.key === key)
+            if (!handle) continue
+            interactiveState.set(key, state)
+            handle.applyState(state)
+          }
+        })
+        .catch(() => undefined)
+      return true
+    }
+    /** Stream the nearest venue in / far one out, with entrance-distance hysteresis. */
+    const manageVenueStreaming = () => {
+      if (driving || guidedMove) return
+      const distTo = (site: DestinationSite) => Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
+      if (!activeVenue) {
+        const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, layout.destinationSites)
+        if (nearest) buildVenueAtSite(nearest)
+        return
+      }
+      if (playerInsideVenue) return
+      const builtDist = distTo(activeVenue.site)
+      if (builtDist > VENUE_DISPOSE_RADIUS) {
+        disposeBuiltVenue()
+        return
+      }
+      const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, layout.destinationSites)
+      if (nearest && nearest.destinationId !== activeVenue.site.destinationId && distTo(nearest) < builtDist - 5) {
+        disposeBuiltVenue()
+        buildVenueAtSite(nearest)
+      }
+    }
+    /** E at a door: glide through the centre line at walking pace (no teleport). */
+    const guidedThroughDoor = (site: DestinationSite, outbound: boolean) => {
+      if (transitioning || guidedMove || driving) return
+      if (!activeVenue || activeVenue.site.destinationId !== site.destinationId) {
+        disposeBuiltVenue()
+        if (!buildVenueAtSite(site)) return
+      }
+      const size = activeVenue.size
+      const doorCentre = { x: site.entrance.x, z: site.entrance.z }
+      const insidePoint = localToWorld(site, size, { x: 0, z: size.depth / 2 - 2.4 })
+      const points = outbound
+        ? [doorCentre, { x: site.returnSpot.x, z: site.returnSpot.z }]
+        : [doorCentre, insidePoint]
+      if (sittingSeat) { standUp(); reportSeat() }
+      guidedMove = {
+        points: [{ x: player.position.x, z: player.position.z }, ...points],
+        segment: 0,
+        t: 0,
+      }
+      transitioning = true
+    }
+    const stepGuidedMove = (dt: number) => {
+      if (!guidedMove) return
+      const from = guidedMove.points[guidedMove.segment]
+      const to = guidedMove.points[guidedMove.segment + 1]
+      if (!from || !to) {
+        guidedMove = null
+        transitioning = false
+        evaluateVenueZone()
+        return
+      }
+      const segLen = Math.max(0.2, Math.hypot(to.x - from.x, to.z - from.z))
+      guidedMove.t += dt / Math.max(0.22, segLen / 4.5)
+      const t = Math.min(1, guidedMove.t)
+      const eased = t * t * (3 - 2 * t)
+      player.position.x = from.x + (to.x - from.x) * eased
+      player.position.z = from.z + (to.z - from.z) * eased
+      player.position.y = 0
+      player.velocityY = 0
+      player.onGround = true
+      if (t >= 1) {
+        guidedMove.segment += 1
+        guidedMove.t = 0
+        if (guidedMove.segment >= guidedMove.points.length - 1) {
+          guidedMove = null
+          transitioning = false
+          evaluateVenueZone()
+        }
+      }
+    }
+    /** Fast-travel/teleport back to the street: drop the built room, publish street. */
     const backToStreet = (spot: { x: number; z: number; yaw: number }) => {
       const before = activeVenue ? captureTransitionState(activeVenue.site.destinationId) : null
       const previousPitch = player.pitch
-      venueLoadSeq += 1
-      disposeActiveVenue()
-      currentColliders = layout.colliders
-      currentBounds = CITY_BOUNDS
+      const wasInside = playerInsideVenue
+      disposeBuiltVenue()
       if (sittingSeat) { sittingSeat = null; reportSeat() }
       player.position.set(spot.x, 0, spot.z)
       player.yaw = spot.yaw
-      // Keep the look angle: stepping back onto the street should not snap the
-      // camera level any more than walking out of a real doorway would.
       player.pitch = previousPitch
       snapFollowers()
       reportVenueNear(null)
-      publishPlace(null)
-      onPlaceRef.current?.(null)
+      if (wasInside) {
+        publishPlace(null)
+        onPlaceRef.current?.(null)
+      }
       if (before) recordTransition(before, captureTransitionState(null))
     }
     const enterDestination = (

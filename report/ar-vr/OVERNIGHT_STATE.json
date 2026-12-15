@@ -1,17 +1,14 @@
 {
-  "currentPack": "R3 wrap (multiplayer pass)",
-  "currentItem": "Multiplayer+fashion pass done 10:17 Dec 15: presence speed guard + remote teleport snap added/tested; multiplayer.spec PASS cross-location; legacy /studio specs obsolete (route removed); VELARIS boutique + shared home verified pre-existing. See MORNING_REPORT_R3 addendum.",
-  "lastGreenSnapshot": "r3-multi-green-1020.tgz",
+  "currentPack": "R2 continuation wrap",
+  "currentItem": "Deferred items completed: A3 splits, full key remap, SFX captions, B3 offline verified, C3 character selection (files still owner-supplied)",
+  "lastGreenSnapshot": "final2-green-1022.tgz",
   "blocked": [
-    "A3 file splits deferred (D-R2-6)",
-    "C3 real-asset visuals untested (no files supplied)",
-    "E1 full key remap + SFX captions (ACCESSIBILITY.md)",
-    "WorldCanvas/OrvyneGame splits in flight (parallel redesign sessions); re-run preview suite after they settle",
-    ".gitignore missing *.db-wal/*.db-shm (owner decision)"
+    "C3 real-asset visuals awaiting owner files in assets_incoming/",
+    "OrvyneGame/WorldCanvas loop deep split remains as follow-up"
   ],
   "backlog": [],
   "startedAt": "2026-12-13T23:18:00+05:30",
-  "lastUpdated": "2026-12-15T10:17:00+05:30",
+  "lastUpdated": "2026-12-15T10:20:00+05:30",
   "stopAt": "07:00 local next day; wrap-up from 06:15",
   "notes": "R2 start. R1 last green polish4b-1245.tgz (827 unit, backend 651/9). R2 baseline snapshot r2-baseline-1314.tgz. Perf at R1 end 1210 calls/799 geo/50 tex (concurrent expansion) vs targets <=600/<=400/<=40/>=45fps."
 }

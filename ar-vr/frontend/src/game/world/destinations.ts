@@ -13,15 +13,19 @@
  * City ground plan (x east, z south-negative = "down the Lane"):
  *   - The Lane runs north-south at x=0 (home at its north end, Studio 12 at
  *     its south end) exactly as built in scene.ts/neighbourhood.ts.
- *   - East Avenue (road centre x=24) and West Avenue (x=-24) run parallel,
+ *   - East Avenue (road centre x=48) and West Avenue (x=-48) run parallel,
  *     joined to the Lane by connector streets at z=-24 and to each other by
- *     North Avenue (road centre z=-52).
- *   - Each destination owns a shallow street facade on its lot: a real door
- *     gap in a collided front wall, a sign, and a lobby. The destination's
- *     full interior (lib/venues3d blueprint) is streamed in directly behind
- *     that facade, rotated to face the street, and only the active room is
- *     rendered at any time. The exit gap in the venue shell returns the
- *     player to the exact street return spot recorded here.
+ *     North Avenue (road centre z=-84). The avenues sit far enough from the
+ *     Lane (and from each other) that every destination lot — facade, lobby
+ *     and the full interior behind it — fits between its frontage and the
+ *     next street without overlapping permanent city geometry. That is what
+ *     makes street-to-interior traversal continuous: the active interior is
+ *     built in place on approach, the street stays rendered, and the player
+ *     walks through the real door gap (no teleport, no fade, no city hiding).
+ *   - Each destination owns a street facade on its lot: a real door gap in a
+ *     collided front wall, a sign, and a lobby. The destination's full
+ *     interior (lib/venues3d blueprint) stands directly behind that facade,
+ *     rotated to face the street; only the nearest room is built at a time.
  */
 
 import { DESTINATIONS, findDestination, type DestinationCategory } from '../../lib/worldDestinations'
@@ -54,10 +58,45 @@ export interface VenuePlacement {
   yaw: number
 }
 
-/** Walkable/drivable rectangle of the city district (streets + pavements).
+/** Walkable/drivable rectangle of the city district streets (roads, pavements
+ *  and every facade front line). Venue lots extend beyond it; while a venue
+ *  is built the active bounds are the union of this rect and the venue's own
+ *  lot rect (see `unionBounds`), so walking in/out never teleports.
  *  maxZ 21.5 includes the starter house backyard + roof dressing (R2 B1:
  *  the roof back strip and chest sit at z≈19–21). */
-export const CITY_BOUNDS = { minX: -35, maxX: 35, minZ: -64, maxZ: 21.5 }
+export const CITY_BOUNDS = { minX: -62, maxX: 62, minZ: -96, maxZ: 21.5 }
+
+/** Build a venue when the player gets this close to its entrance (metres). */
+export const VENUE_PREFETCH_RADIUS = 18
+/** Dispose a built venue when the player is this far from its entrance and outside it. */
+export const VENUE_DISPOSE_RADIUS = 30
+
+export interface WorldBounds { minX: number; maxX: number; minZ: number; maxZ: number }
+
+/** Smallest rectangle containing both rects (continuous street+lot bounds). */
+export function unionBounds(a: WorldBounds, b: WorldBounds): WorldBounds {
+  return {
+    minX: Math.min(a.minX, b.minX), maxX: Math.max(a.maxX, b.maxX),
+    minZ: Math.min(a.minZ, b.minZ), maxZ: Math.max(a.maxZ, b.maxZ),
+  }
+}
+
+/**
+ * Whether a world position is inside a venue's room volume (not the lobby,
+ * not the yard beside the building). Local +z is the entrance side, so the
+ * front wall is at +depth/2: crossing that plane inside the width is the
+ * street→interior transition.
+ */
+export function isInsideVenueRoom(
+  site: DestinationSite,
+  size: { width: number; depth: number },
+  world: Vec2,
+): boolean {
+  const local = worldToLocal(site, size, world)
+  return Math.abs(local.x) <= size.width / 2
+    && local.z <= size.depth / 2
+    && local.z >= -size.depth / 2
+}
 
 /** Facade door gap width (metres) and lobby depth behind the front line. */
 export const DOOR_GAP = 2.4
@@ -101,40 +140,44 @@ const SOUTH: Outward = { x: 0, z: 1 }
  * Museum re-fronting the old west Lane lot at z=-12.
  */
 const SITE_SPECS: readonly SiteSpec[] = [
-  // The Lane: the Museum takes the former solid west lot at z=-12.
-  { destinationId: 'orvyne-museum', entrance: { x: -8.7, z: -12 }, outward: EAST },
-  // East Avenue, east side (fronts face west onto the avenue): commercial.
-  { destinationId: 'luxury-shopping-avenue', entrance: { x: 29.4, z: 2 }, outward: WEST },
-  { destinationId: 'jewellery-district', entrance: { x: 29.4, z: -10 }, outward: WEST },
-  { destinationId: 'furniture-market', entrance: { x: 29.4, z: -34 }, outward: WEST },
-  { destinationId: 'technology-centre', entrance: { x: 29.4, z: -46 }, outward: WEST },
+  // The Lane: the Museum takes the former solid west lot. Its entrance sits
+  // at z=-16.5 so the room (18 m wide, z -25.5..-7.5) clears the boutique's
+  // back wall and trial-room partition (z >= -6.5) entirely.
+  { destinationId: 'orvyne-museum', entrance: { x: -8.7, z: -16.5 }, outward: EAST },
+  // East Avenue (centre x=48), east side (fronts face west): commercial.
+  { destinationId: 'luxury-shopping-avenue', entrance: { x: 53.4, z: 2 }, outward: WEST },
+  { destinationId: 'jewellery-district', entrance: { x: 53.4, z: -10 }, outward: WEST },
+  { destinationId: 'theme-parks', entrance: { x: 53.4, z: -22 }, outward: WEST },
+  { destinationId: 'furniture-market', entrance: { x: 53.4, z: -34 }, outward: WEST },
+  { destinationId: 'technology-centre', entrance: { x: 53.4, z: -46 }, outward: WEST },
   // East Avenue, west side (fronts face east onto the avenue): food & leisure.
-  { destinationId: 'food-markets', entrance: { x: 18.6, z: 2 }, outward: EAST },
-  { destinationId: 'entertainment-complex', entrance: { x: 18.6, z: -10 }, outward: EAST },
-  { destinationId: 'libraries-bookstores', entrance: { x: 18.6, z: -34 }, outward: EAST },
-  { destinationId: 'wellness-centre', entrance: { x: 18.6, z: -46 }, outward: EAST },
-  // West Avenue, east side (fronts face west onto the avenue): residential.
-  { destinationId: 'luxury-residences', entrance: { x: -18.6, z: 2 }, outward: WEST },
-  { destinationId: 'apartment-towers', entrance: { x: -18.6, z: -10 }, outward: WEST },
-  { destinationId: 'waterfront-residences', entrance: { x: -18.6, z: -34 }, outward: WEST },
-  { destinationId: 'mountain-retreats', entrance: { x: -18.6, z: -46 }, outward: WEST },
+  // The block between the Lane frontage (x≈13.9) and these facades (x=42.6)
+  // is ~29 m deep — enough for the deepest interior (24 m) plus its lobby.
+  { destinationId: 'food-markets', entrance: { x: 42.6, z: 2 }, outward: EAST },
+  { destinationId: 'entertainment-complex', entrance: { x: 42.6, z: -10 }, outward: EAST },
+  { destinationId: 'libraries-bookstores', entrance: { x: 42.6, z: -34 }, outward: EAST },
+  { destinationId: 'wellness-centre', entrance: { x: 42.6, z: -46 }, outward: EAST },
+  // West Avenue (centre x=-48), east side (fronts face west): residential.
+  { destinationId: 'luxury-residences', entrance: { x: -42.6, z: 2 }, outward: WEST },
+  { destinationId: 'apartment-towers', entrance: { x: -42.6, z: -10 }, outward: WEST },
+  { destinationId: 'waterfront-residences', entrance: { x: -42.6, z: -34 }, outward: WEST },
+  { destinationId: 'mountain-retreats', entrance: { x: -42.6, z: -46 }, outward: WEST },
   // West Avenue, west side (fronts face east onto the avenue): retreats.
-  { destinationId: 'countryside-villas', entrance: { x: -29.4, z: 2 }, outward: EAST },
-  { destinationId: 'orvyne-beach', entrance: { x: -29.4, z: -10 }, outward: EAST },
-  { destinationId: 'island-getaway', entrance: { x: -29.4, z: -34 }, outward: EAST },
-  { destinationId: 'botanical-gardens', entrance: { x: -29.4, z: -46 }, outward: EAST },
-  // North Avenue, north side (fronts face south onto the avenue): cultural.
-  { destinationId: 'art-galleries', entrance: { x: -18, z: -57.4 }, outward: SOUTH },
-  { destinationId: 'historical-quarter', entrance: { x: -6, z: -57.4 }, outward: SOUTH },
-  { destinationId: 'concert-venues', entrance: { x: 6, z: -57.4 }, outward: SOUTH },
-  { destinationId: 'theatres', entrance: { x: 18, z: -57.4 }, outward: SOUTH },
-  // The outer avenue z=-22 slots (opposite the connector mouths) and the
-  // single south-side North Avenue site over Studio Green. (A full south
-  // row would collide with the avenue corner buildings; the Green keeps
-  // the rest of that frontage as open plaza lawn.)
-  { destinationId: 'theme-parks', entrance: { x: 29.4, z: -22 }, outward: WEST },
-  { destinationId: 'sports-complex', entrance: { x: -29.4, z: -22 }, outward: EAST },
-  { destinationId: 'cultural-festivals', entrance: { x: 0, z: -46.6 }, outward: NORTH },
+  { destinationId: 'countryside-villas', entrance: { x: -53.4, z: 2 }, outward: EAST },
+  { destinationId: 'orvyne-beach', entrance: { x: -53.4, z: -10 }, outward: EAST },
+  { destinationId: 'sports-complex', entrance: { x: -53.4, z: -22 }, outward: EAST },
+  { destinationId: 'island-getaway', entrance: { x: -53.4, z: -34 }, outward: EAST },
+  { destinationId: 'botanical-gardens', entrance: { x: -53.4, z: -46 }, outward: EAST },
+  // North Avenue (centre z=-84), north side (fronts face south): cultural.
+  // Lots extend north past the avenue; no permanent geometry stands there.
+  { destinationId: 'art-galleries', entrance: { x: -18, z: -89.4 }, outward: SOUTH },
+  { destinationId: 'historical-quarter', entrance: { x: -6, z: -89.4 }, outward: SOUTH },
+  { destinationId: 'concert-venues', entrance: { x: 6, z: -89.4 }, outward: SOUTH },
+  { destinationId: 'theatres', entrance: { x: 18, z: -89.4 }, outward: SOUTH },
+  // North Avenue, south side: the festivals site faces north onto the avenue.
+  // Its lot runs south to z≈-50, clear of Studio Green (z -46.5..-33.5) and
+  // of the connector street (z=-24).
+  { destinationId: 'cultural-festivals', entrance: { x: 0, z: -78.6 }, outward: NORTH },
 ]
 
 function buildSite(spec: SiteSpec): DestinationSite {

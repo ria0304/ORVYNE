@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { DESTINATIONS } from '../../lib/worldDestinations'
 import { getVenueBlueprint } from '../../lib/venues3d'
+import * as THREE from 'three'
+import type { WallCollider } from '../../lib/collision'
+import { buildDistrict } from './district'
+import { buildNeighbourhood } from './neighbourhood'
+import { buildStreetProps } from './props'
 import {
   CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, FACADE_WIDTH, LOBBY_DEPTH,
-  VENUE_LOT_FRONT_GAP, insideLobby, localToWorld, siteForDestination,
-  siteNearEntrance, sitesCoverCatalogue, venuePlacement, venueWorldBounds,
+  VENUE_LOT_FRONT_GAP, insideLobby, isInsideVenueRoom, localToWorld, siteForDestination,
+  siteNearEntrance, sitesCoverCatalogue, unionBounds, venuePlacement, venueWorldBounds,
   worldToLocal, yawFacing,
 } from './destinations'
 
@@ -109,6 +114,75 @@ describe('destination sites (persistent world layout)', () => {
     expect(siteNearEntrance(site.entrance.x + 10, site.entrance.z)).toBeNull()
     expect(insideLobby(site, site.lobbyPoint.x, site.lobbyPoint.z)).toBe(true)
     expect(insideLobby(site, site.returnSpot.x, site.returnSpot.z)).toBe(false)
+  })
+
+  it('detects the room volume for continuous street→interior crossing', () => {
+    for (const site of DESTINATION_SITES) {
+      const size = getVenueBlueprint(site.destinationId)!.size
+      const spawn = localToWorld(site, size, getVenueBlueprint(site.destinationId)!.spawn)
+      expect(isInsideVenueRoom(site, size, spawn), site.destinationId).toBe(true)
+      // The facade door and street return spot are outside the room volume.
+      expect(isInsideVenueRoom(site, size, site.entrance), site.destinationId).toBe(false)
+      expect(isInsideVenueRoom(site, size, site.returnSpot), site.destinationId).toBe(false)
+      // Beside the building (same depth, beyond the side wall) is outside too.
+      const beside = localToWorld(site, size, { x: size.width / 2 + 3, z: 0 })
+      expect(isInsideVenueRoom(site, size, beside), site.destinationId).toBe(false)
+    }
+    expect(unionBounds({ minX: 1, maxX: 2, minZ: 3, maxZ: 4 }, { minX: -5, maxX: 9, minZ: 0, maxZ: 8 }))
+      .toEqual({ minX: -5, maxX: 9, minZ: 0, maxZ: 8 })
+  })
+
+  it('keeps every interior lot clear of permanent city colliders', () => {
+    // Continuous traversal unions street colliders with the active venue's.
+    // That only works if no permanent segment (Lane buildings, other
+    // facades, lamps, caps, plaza furniture) crosses a room's interior —
+    // otherwise the player would bump into invisible walls indoors.
+    const colliders: WallCollider[] = []
+    const scene = new THREE.Scene()
+    buildNeighbourhood(scene, colliders)
+    buildDistrict(scene, colliders, {
+      roadMaterial: new THREE.MeshStandardMaterial(),
+      litWindowMaterial: new THREE.MeshStandardMaterial(),
+    })
+    buildStreetProps(scene, colliders)
+    const segHitsRect = (seg: WallCollider, rect: { minX: number; maxX: number; minZ: number; maxZ: number }) => {
+      // Sampled segment/rect test (0.25 m steps are far below collider scale).
+      const len = Math.hypot(seg.bx - seg.ax, seg.bz - seg.az)
+      const steps = Math.max(1, Math.ceil(len / 0.25))
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps
+        const x = seg.ax + (seg.bx - seg.ax) * t
+        const z = seg.az + (seg.bz - seg.az) * t
+        if (x > rect.minX && x < rect.maxX && z > rect.minZ && z < rect.maxZ) return true
+      }
+      return false
+    }
+    for (const site of DESTINATION_SITES) {
+      const size = getVenueBlueprint(site.destinationId)!.size
+      const corners = [
+        localToWorld(site, size, { x: -size.width / 2, z: -size.depth / 2 }),
+        localToWorld(site, size, { x: size.width / 2, z: size.depth / 2 }),
+        localToWorld(site, size, { x: -size.width / 2, z: size.depth / 2 }),
+        localToWorld(site, size, { x: size.width / 2, z: -size.depth / 2 }),
+      ]
+      const rect = {
+        minX: Math.min(...corners.map(c => c.x)) + 0.05, maxX: Math.max(...corners.map(c => c.x)) - 0.05,
+        minZ: Math.min(...corners.map(c => c.z)) + 0.05, maxZ: Math.max(...corners.map(c => c.z)) - 0.05,
+      }
+      // The site's own facade/lobby colliders stop at the room's front wall
+      // plane; exclude segments whose midpoint sits in that facade frame.
+      const v = { x: -site.outward.x, z: -site.outward.z }
+      const u = { x: v.z, z: -v.x }
+      const ownFacade = (seg: WallCollider) => {
+        const mx = (seg.ax + seg.bx) / 2 - site.entrance.x
+        const mz = (seg.az + seg.bz) / 2 - site.entrance.z
+        const along = mx * u.x + mz * u.z
+        const depth = mx * v.x + mz * v.z
+        return Math.abs(along) <= FACADE_WIDTH / 2 + 0.3 && depth >= -0.3 && depth <= LOBBY_DEPTH + 0.3
+      }
+      const offenders = colliders.filter(seg => !ownFacade(seg) && segHitsRect(seg, rect))
+      expect(offenders, `${site.destinationId} crossed by ${JSON.stringify(offenders[0] ?? null)}`).toHaveLength(0)
+    }
   })
 
   it('faces return spots out to the street', () => {

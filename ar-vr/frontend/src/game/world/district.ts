@@ -404,12 +404,15 @@ export function buildDistrict(
   backdropGroup.name = 'district-backdrop'
   group.add(backdropGroup)
 
-  // Roads: East/West Avenues, North Avenue, and the two Lane connectors.
-  roadPlane(group, opts.roadMaterial, 8, 64, 24, -20)
-  roadPlane(group, opts.roadMaterial, 8, 64, -24, -20)
-  roadPlane(group, opts.roadMaterial, 68, 8, 0, -52)
-  roadPlane(group, opts.roadMaterial, 12, 8, 14.5, -24)
-  roadPlane(group, opts.roadMaterial, 12, 8, -14.5, -24)
+  // Roads: East/West Avenues (centres x=±48, z from the south caps to North
+  // Avenue), North Avenue (centre z=-84), and the two Lane connectors. The
+  // avenue spacing gives every destination lot (lobby + full interior) room
+  // to stand behind its facade without intersecting city geometry.
+  roadPlane(group, opts.roadMaterial, 8, 104, 48, -35)
+  roadPlane(group, opts.roadMaterial, 8, 104, -48, -35)
+  roadPlane(group, opts.roadMaterial, 112, 8, 0, -84)
+  roadPlane(group, opts.roadMaterial, 54, 8, 25, -24)
+  roadPlane(group, opts.roadMaterial, 54, 8, -25, -24)
   // Avenue centre dashes: one InstancedMesh (R2 A2; was ~34 meshes).
   const dashMat = mat(0xcbb27d, 0.8)
   const dashMats: THREE.Matrix4[] = []
@@ -417,8 +420,8 @@ export function buildDistrict(
     dashMats.push(new THREE.Matrix4().compose(
       new THREE.Vector3(x, 0.03, z), new THREE.Quaternion(), new THREE.Vector3(w, 0.02, d)))
   }
-  for (const x of [24, -24]) for (let z = 8; z > -46; z -= 5) dashAt(x, z, 0.18, 1.5)
-  for (let x = -28; x <= 28; x += 5) dashAt(x, -52, 1.5, 0.18)
+  for (const x of [48, -48]) for (let z = 12; z > -80; z -= 5) dashAt(x, z, 0.18, 1.5)
+  for (let x = -52; x <= 52; x += 5) dashAt(x, -84, 1.5, 0.18)
   const dashes = new THREE.InstancedMesh(UNIT_BOX, dashMat, dashMats.length)
   dashMats.forEach((m, i) => dashes.setMatrixAt(i, m))
   dashes.instanceMatrix.needsUpdate = true
@@ -430,8 +433,8 @@ export function buildDistrict(
   const lampHeadMat = new THREE.MeshStandardMaterial({ color: 0xffd79b, emissive: 0xffbe78, emissiveIntensity: 1.6, roughness: 0.5 })
   let lampIndex = 0
   const lampSpots: [number, number][] = []
-  for (const x of [19.4, 28.6, -19.4, -28.6]) for (let z = 4; z >= -44; z -= 12) lampSpots.push([x, z])
-  for (let x = -24; x <= 24; x += 12) lampSpots.push([x, -47.4], [x, -56.6])
+  for (const x of [43.4, 52.6, -43.4, -52.6]) for (let z = 10; z >= -76; z -= 12) lampSpots.push([x, z])
+  for (let x = -48; x <= 48; x += 12) lampSpots.push([x, -79.4], [x, -88.6])
   // Lamp posts + heads instanced (R2 A2; was 2 meshes per lamp). The
   // surviving doorway exclusion and every-9th real light are unchanged.
   const lampSpotsKept: [number, number][] = []
@@ -471,29 +474,23 @@ export function buildDistrict(
   // Backdrop buildings fill the remaining frontage.
   const backdrops: BackdropSpec[] = []
   let seed = 100
-  // North Avenue north side backdrops between the cultural sites. (The
-  // outer avenue z=-22 slots and the single south-side slot are destination
-  // sites now; the rest of the Studio Green frontage stays open plaza.)
-  for (const x of [-24, -12, 0, 12, 24]) {
-    backdrops.push({ centre: { x, z: -59.8 }, outward: { x: 0, z: 1 }, width: 10, depth: 4.8, height: 6 + hash(seed) * 3, seed: seed++ })
-  }
-  // Avenue south-end caps: turning buildings closing each avenue.
-  backdrops.push({ centre: { x: 24, z: 10.6 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7, seed: seed++ })
-  backdrops.push({ centre: { x: -24, z: 10.6 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7.5, seed: seed++ })
+  // North Avenue's frontages are fully taken by the five cultural/venue
+  // facades (10.4 m wide every 12 m), so no backdrop infill stands there —
+  // a solid backdrop between facades would poke through the active venue's
+  // front wall. The rest of the Studio Green frontage stays open plaza.
+  // Avenue south-end caps: turning buildings closing each avenue, set back
+  // (front line z=13.5) so they clear the z=2 venues' lots (width to z=12).
+  backdrops.push({ centre: { x: 48, z: 16 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7, seed: seed++ })
+  backdrops.push({ centre: { x: -48, z: 16 }, outward: { x: 0, z: -1 }, width: 20, depth: 5, height: 7.5, seed: seed++ })
   const backdropCulls: DistrictResult['backdropCulls'] = []
   for (const spec of backdrops) {
     const g = buildBackdrop(backdropGroup, spec, colliders, opts.litWindowMaterial)
     backdropCulls.push({ group: g, x: spec.centre.x, z: spec.centre.z })
   }
 
-  // Connector hedges: close the block interiors either side of the connector roads.
-  const hedgeMat = mat(0x2f4a38, 0.95)
-  for (const sideSign of [1, -1] as const) {
-    for (const z of [-20.1, -27.9]) {
-      group.add(box(5.4, 1.0, 0.5, hedgeMat, sideSign * 17, 0.5, z))
-      seg(colliders, sideSign * 14.3, z, sideSign * 19.7, z)
-    }
-  }
+  // No connector hedges: the blocks either side of the connector roads are
+  // now venue lots (the z=-10/-34 interiors stand exactly where the hedges
+  // were), and their own walls + facade colliders close the frontage.
 
   // Studio Green: lawn plaza between the connectors and North Avenue.
   const lawn = new THREE.Mesh(new THREE.PlaneGeometry(27, 13), mat(0x33523c, 1))

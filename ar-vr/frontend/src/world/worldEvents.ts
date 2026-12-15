@@ -13,11 +13,60 @@
 
 export type WorldEventSource = 'player' | 'npc' | 'world' | 'service' | 'system'
 
+/**
+ * Every kind the runtime itself publishes or the activity bridge reacts to.
+ * The `(string & {})` tail keeps the bus open to subsystem-specific kinds
+ * while giving known kinds autocomplete + a typed payload (below).
+ */
+export type KnownWorldEventKind =
+  | 'destination.entered'
+  | 'destination.exited'
+  | 'object.interaction_requested'
+  | 'object.interacted'
+  | 'object.interaction_failed'
+  | 'home.built'
+  | 'room.discovered'
+  | 'furniture.placed'
+  | 'station.opened'
+  | 'outfit.saved'
+  | 'garment.tried'
+  | 'jewellery.created'
+  | 'creation.saved'
+  | 'presence.player_met'
+  | 'presence.activity_completed'
+  | 'story.advanced'
+  | 'luna.chatted'
+
+export type WorldEventKind = KnownWorldEventKind | (string & {})
+
+/** Payload shapes for the known kinds; unknown kinds stay `Record<string, unknown>`. */
+export interface WorldEventPayloadMap {
+  'destination.entered': { destinationKind?: string }
+  'destination.exited': Record<string, never>
+  'object.interaction_requested': { objectKey?: string; kind?: string; action?: string }
+  'object.interacted': { objectKey?: string; kind?: string; action?: string; changed?: boolean }
+  'object.interaction_failed': { objectKey?: string; kind?: string; action?: string; message?: string }
+  'home.built': { rooms?: number }
+  'room.discovered': { roomId?: string }
+  'furniture.placed': { count?: number }
+  'station.opened': { station?: string }
+  'outfit.saved': { lookId?: string; items?: number }
+  'garment.tried': { itemId?: string; name?: string }
+  'jewellery.created': { jewelryType?: string }
+  'creation.saved': { creationId?: string }
+  'presence.player_met': { userId?: string }
+  'presence.activity_completed': { activityId?: string }
+  'story.advanced': { missionId?: string; giver?: string }
+  'luna.chatted': Record<string, never>
+}
+
+export type TypedWorldEvent<K extends KnownWorldEventKind> = WorldEvent<WorldEventPayloadMap[K]> & { kind: K }
+
 export interface WorldEvent<P extends Record<string, unknown> = Record<string, unknown>> {
   /** Unique per emitted event. */
   id: string
   /** Dot-separated kind, e.g. 'destination.entered', 'object.interacted'. */
-  kind: string
+  kind: WorldEventKind
   source: WorldEventSource
   /** Destination the event happened in, when applicable. */
   destinationId: string | null
@@ -29,7 +78,7 @@ export interface WorldEvent<P extends Record<string, unknown> = Record<string, u
 }
 
 export interface WorldEventInput<P extends Record<string, unknown> = Record<string, unknown>> {
-  kind: string
+  kind: WorldEventKind
   source?: WorldEventSource
   destinationId?: string | null
   actorId?: string | null

@@ -51,11 +51,12 @@ function hash(n: number): number {
  * Returns the road material so rain can wet it (F2.4).
  */
 export function buildStreetBase(scene: THREE.Object3D): { roadMaterial: THREE.MeshStandardMaterial } {
-  const street = new THREE.Mesh(new THREE.PlaneGeometry(100, 118), mat(0x232836, 1))
+  const street = new THREE.Mesh(new THREE.PlaneGeometry(230, 262), mat(0x232836, 1))
   street.rotation.x = -Math.PI / 2
   // Just above the environment ground plane (-0.02) to avoid z-fighting.
-  // Sized for the whole district (Lane + avenues + North Avenue).
-  street.position.set(0, -0.005, -24)
+  // Sized for the whole district (Lane + avenues at x=±48 + North Avenue
+  // at z=-84 and the venue lots beyond them).
+  street.position.set(0, -0.005, -50)
   street.receiveShadow = true
   scene.add(street)
 
@@ -134,14 +135,16 @@ export function buildSkyline(
   for (let i = 0; i < 16; i++) {
     const x = -62 + i * 8 + hash(i * 3) * 3
     const h = 9 + hash(i * 7 + 1) * 13
-    // North Avenue now occupies z≈-52..-62; the skyline stands beyond it.
-    addBlock(x, -78 - hash(i * 5) * 8, 6 + hash(i * 11) * 4, 6, h, i, 0)
+    // North Avenue now occupies z≈-84..-94 and its venue lots run to z≈-120;
+    // the skyline stands beyond them.
+    addBlock(x, -138 - hash(i * 5) * 8, 6 + hash(i * 11) * 4, 6, h, i, 0)
   }
   for (let i = 0; i < 6; i++) {
-    const z = 14 - i * 11
+    const z = 18 - i * 22
     const h = 8 + hash(i * 17 + 2) * 11
-    addBlock(-52 - hash(i * 19) * 6, z, 6, 6 + hash(i * 23) * 4, h, 100 + i, Math.PI / 2)
-    addBlock(52 + hash(i * 29 + 4) * 6, z - 4, 6, 6 + hash(i * 31) * 4, h * 0.9, 200 + i, -Math.PI / 2)
+    // Beyond the outer venue lots (which reach x≈±84).
+    addBlock(-98 - hash(i * 19) * 6, z, 6, 6 + hash(i * 23) * 4, h, 100 + i, Math.PI / 2)
+    addBlock(98 + hash(i * 29 + 4) * 6, z - 4, 6, 6 + hash(i * 31) * 4, h * 0.9, 200 + i, -Math.PI / 2)
   }
 
   if (blockMats.length) {

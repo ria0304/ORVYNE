@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { scorePreview } from '../net/fashionApi'
-import { getColourSeason, type SeasonResult } from '../net/styleApi'
+import type { SeasonResult } from '../net/styleApi'
+import { useGameRuntimeOptional } from '../runtime/useGameRuntime'
 import { breakdownHints } from '../state/mission'
 import type { Look, Rating } from '../state/types'
 import { harmonyPercent, itemMatchesPalette, paletteMatchPercent, wheelPoints } from './smartMirrorMath'
@@ -77,6 +77,7 @@ export function SmartMirror({ look, busy, onConfirm, onClose, onSay, theme, chil
   theme?: string
   children: ReactNode
 }) {
+  const runtime = useGameRuntimeOptional()
   const [rating, setRating] = useState<Rating | null>(null)
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState('')
@@ -86,16 +87,19 @@ export function SmartMirror({ look, busy, onConfirm, onClose, onSay, theme, chil
   // silence on failure (the wheel still works untinted).
   useEffect(() => {
     let active = true
-    getColourSeason().then(next => { if (active && next.season) setSeason(next) }).catch(() => undefined)
+    runtime?.gateway.style.getColourSeason()
+      .then(next => { if (active && next.season) setSeason(next) })
+      .catch(() => undefined)
     return () => { active = false }
-  }, [])
+  }, [runtime])
 
   const checkLook = async () => {
     if (!look) return
     setChecking(true)
     setCheckError('')
     try {
-      const response = await scorePreview(look.items, theme || 'signature')
+      if (!runtime) throw new Error('The mirror check is unavailable right now — nothing was scored.')
+      const response = await runtime.gateway.progression.scorePreview(look.items, theme || 'signature')
       setRating(response.rating)
       onSay?.(`Luna: “${lunaComment(response.rating)}”`)
     } catch (err) {

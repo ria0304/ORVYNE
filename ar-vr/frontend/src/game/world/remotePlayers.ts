@@ -1,6 +1,9 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarEmote, type AvatarPresence } from '../../lib/avatar'
 import type { PresenceEmote, PresencePlayer } from '../../lib/presence'
+import { buildLuna, type LunaPresence } from './scene'
+import { buildPetMesh } from './props'
+import { clearGroup } from './entities'
 import { lodFor } from './lod'
 import type { EffectiveTier } from './quality'
 
@@ -54,11 +57,28 @@ interface RemoteRig {
   emoteNonce: number
   /** Avatar/outfit signature last drawn, to avoid rebuilds on every tick. */
   appearanceKey: string
+  /** The owner's Luna as this peer publishes it (colours/accessory/mode). */
+  luna: LunaPresence | null
+  lunaKey: string
+  /** First published pet, following at the rig's left shoulder. */
+  pet: THREE.Group | null
+  petKey: string
 }
 
 const appearanceKeyOf = (player: PresencePlayer): string =>
   JSON.stringify([player.avatar.type, player.avatar.primary, player.avatar.secondary,
     player.avatar.modelSpec ?? null, player.avatar.outfit ?? []])
+
+const companionKeyOf = (player: PresencePlayer): string =>
+  player.companion
+    ? JSON.stringify([player.companion.mode, player.companion.accessory,
+      player.companion.shellColor ?? null, player.companion.eyeColor ?? null, player.companion.accentColor ?? null])
+    : 'none'
+
+const petKeyOf = (player: PresencePlayer): string => {
+  const pet = player.pets?.[0]
+  return pet ? JSON.stringify([pet.species, pet.name, pet.coatColor, pet.accessory]) : 'none'
+}
 
 export class RemotePlayerLayer {
   readonly group = new THREE.Group()
@@ -66,6 +86,65 @@ export class RemotePlayerLayer {
 
   constructor() {
     this.group.name = 'remote-players'
+  }
+
+  /** (Re)build a rig's Luna + first pet from its latest presence payload. */
+  private attachCompanions(rig: RemoteRig, player: PresencePlayer): void {
+    const lunaKey = companionKeyOf(player)
+    if (lunaKey !== rig.lunaKey) {
+      rig.lunaKey = lunaKey
+      if (rig.luna) {
+        this.group.remove(rig.luna.group)
+        clearGroup(rig.luna.group)
+        rig.luna = null
+      }
+      const companion = player.companion
+      if (companion && companion.mode !== 'docked') {
+        rig.luna = buildLuna({
+          shellColor: companion.shellColor,
+          eyeColor: companion.eyeColor,
+          accentColor: companion.accentColor,
+          accessory: companion.accessory,
+        })
+        rig.luna.group.scale.setScalar(0.62)
+        rig.luna.group.name = `remote-luna:${player.userId}`
+        this.group.add(rig.luna.group)
+      }
+    }
+    const petKey = petKeyOf(player)
+    if (petKey !== rig.petKey) {
+      rig.petKey = petKey
+      if (rig.pet) {
+        this.group.remove(rig.pet)
+        clearGroup(rig.pet)
+        rig.pet = null
+      }
+      const pet = player.pets?.[0]
+      if (pet) {
+        rig.pet = buildPetMesh(pet.species, pet.coatColor, pet.accessory)
+        rig.pet.traverse(obj => {
+          const mesh = obj as THREE.Mesh
+          if (mesh.isMesh) mesh.castShadow = false
+        })
+        rig.pet.name = `remote-pet:${player.userId}`
+        this.group.add(rig.pet)
+      }
+    }
+  }
+
+  private disposeRig(rig: RemoteRig): void {
+    this.group.remove(rig.presence.mesh)
+    rig.presence.dispose()
+    if (rig.luna) {
+      this.group.remove(rig.luna.group)
+      clearGroup(rig.luna.group)
+      rig.luna = null
+    }
+    if (rig.pet) {
+      this.group.remove(rig.pet)
+      clearGroup(rig.pet)
+      rig.pet = null
+    }
   }
 
   /** Create/remove rigs to match the latest presence snapshot list. */
@@ -87,7 +166,7 @@ export class RemotePlayerLayer {
         )
         presence.mesh.position.copy(target)
         this.group.add(presence.mesh)
-        this.rigs.set(player.userId, {
+        const fresh: RemoteRig = {
           presence,
           position: target.clone(),
           target,
@@ -97,8 +176,15 @@ export class RemotePlayerLayer {
           emoteUntil: -1,
           emoteNonce: 0,
           appearanceKey: appearanceKeyOf(player),
-        })
+          luna: null,
+          lunaKey: 'unset',
+          pet: null,
+          petKey: 'unset',
+        }
+        this.rigs.set(player.userId, fresh)
+        this.attachCompanions(fresh, player)
       } else {
+        this.attachCompanions(rig, player)
         rig.target.copy(target)
         rig.targetYaw = player.yaw
         // Re-draw only if their worn outfit actually changed.
@@ -119,8 +205,7 @@ export class RemotePlayerLayer {
     }
     for (const [userId, rig] of this.rigs) {
       if (seen.has(userId)) continue
-      this.group.remove(rig.presence.mesh)
-      rig.presence.dispose()
+      this.disposeRig(rig)
       this.rigs.delete(userId)
     }
   }
@@ -180,7 +265,18 @@ export class RemotePlayerLayer {
         : 0
       const level = lodFor(distance, tier)
       rig.presence.mesh.visible = level !== 'culled'
+      if (rig.luna) rig.luna.group.visible = level !== 'culled'
+      if (rig.pet) rig.pet.visible = level !== 'culled'
       if (level === 'culled') continue
+      // Their Luna follows the same shoulder offset as the local player's,
+      // so a peer's companion crosses doors with them in every scope.
+      if (rig.luna) rig.luna.animate(step, rig.position, elapsed, rig.yaw)
+      if (rig.pet) {
+        const offset = new THREE.Vector3(-0.85, 0, 0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rig.yaw)
+        const bob = moved > 0.002 ? Math.abs(Math.sin(elapsed * 9)) * 0.05 : Math.sin(elapsed * 2) * 0.012
+        rig.pet.position.set(rig.position.x + offset.x, bob, rig.position.z + offset.z)
+        rig.pet.rotation.y = Math.atan2(rig.position.x - rig.pet.position.x, rig.position.z - rig.pet.position.z)
+      }
       rig.presence.animate(step, {
         moving: moved > 0.002,
         speed: 4,
@@ -204,10 +300,7 @@ export class RemotePlayerLayer {
   }
 
   dispose(): void {
-    for (const rig of this.rigs.values()) {
-      this.group.remove(rig.presence.mesh)
-      rig.presence.dispose()
-    }
+    for (const rig of this.rigs.values()) this.disposeRig(rig)
     this.rigs.clear()
   }
 }

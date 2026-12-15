@@ -357,7 +357,13 @@ def sanitize_object_update(raw: Any) -> Optional[Dict[str, Any]]:
     state = sanitize_object_state(raw.get("state"))
     if state is None:
         return None
-    return {"object_key": object_key, "kind": _clean_text(raw.get("kind"), 32), "state": state}
+    cleaned: Dict[str, Any] = {"object_key": object_key, "kind": _clean_text(raw.get("kind"), 32), "state": state}
+    # Optional monotonic version (the shared row's interaction_count): peers
+    # apply broadcasts in version order so a delayed older change cannot win.
+    version = raw.get("version")
+    if isinstance(version, int) and not isinstance(version, bool) and 0 <= version <= 1_000_000_000:
+        cleaned["version"] = version
+    return cleaned
 
 
 MAX_STUDIO_TRANSFORMS = 50

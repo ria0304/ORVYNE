@@ -168,6 +168,15 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
     onSay?.(`Luna: “${text}”`)
   }
 
+  const confirmationSuccess = (tool: string): string => {
+    if (tool === 'wear_outfit') return 'Wearing the look you chose. Your shared avatar is updated.'
+    if (tool === 'place_furniture') return 'Placed the furniture in your home.'
+    if (tool === 'style_home') return 'Updated your home’s paint, floor or lighting.'
+    if (tool === 'buy_item') return 'Bought with ORVYNE credits — it is in your inventory.'
+    if (tool === 'set_memory') return 'I will remember that.'
+    return 'Done.'
+  }
+
   const stageResult = (tool: string, args: Record<string, unknown>, result: LunaToolResult, success: string) => {
     if (result.confirmation_required && result.confirmation_token) {
       const prompt = result.confirmation_prompt || 'Confirm this action?'
@@ -387,6 +396,19 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
       setMessages(prev => [...prev, { role: 'assistant', text: response.reply }])
       if (lunaVoice) speakLuna(response.reply, lunaVoice)
       onSay?.(`Luna: “${response.reply}”`)
+      const action = response.tool_action
+      if (action?.confirmation_required && action.confirmation_token) {
+        const staged = (action.data as { staged?: Record<string, unknown> } | undefined)?.staged ?? {}
+        setPendingAction({
+          tool: action.tool,
+          args: staged,
+          token: action.confirmation_token,
+          prompt: action.confirmation_prompt || 'Confirm this action?',
+          success: confirmationSuccess(action.tool),
+        })
+      } else if (action && action.ok === false) {
+        setError(action.note || action.error || 'Luna could not complete that action.')
+      }
       loadMemory()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Luna could not be reached — try again in a moment.')

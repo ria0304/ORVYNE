@@ -4,12 +4,19 @@ The ORVYNE world contains doors, elevators, vending machines, benches and
 streetlights. Instead of writing one handler per object, every object declares
 a *kind*; a kind owns a small, validated state machine and a list of actions.
 This module is the single server-authoritative implementation of that
-behaviour, and it persists only the per-user state bag in
+behaviour, and it persists only the state bag in
 ``interactive_object_states``.
 
-Interaction is always scoped to the authenticated user. Object keys are stable
-identifiers chosen by the scene (for example ``home:kitchen:door``), so state
-survives reloads and can be shared by every scene that renders the object.
+Interaction is scoped to the authenticated user by default (your home door is
+yours alone). Public venue objects may opt into *shared* state
+(``shared=True``, never for the ``home`` location): they persist once under a
+deterministic ``shared:<location>`` owner, every visitor's transitions apply
+to that one row under its lock, and listing a venue merges the shared rows
+over any legacy per-user rows — so two people in the same room, and anyone
+who joins later, see the same lights/climate/doors. ``interaction_count`` is
+the row's monotonic version: clients apply peer broadcasts in version order.
+Object keys are stable identifiers chosen by the scene (for example
+``home:kitchen:door``), so state survives reloads.
 """
 
 from __future__ import annotations
@@ -143,24 +150,40 @@ def kinds() -> list[Dict[str, Any]]:
 
 
 def _row_payload(row: database.InteractiveObjectStates) -> Dict[str, Any]:
+    version = int(row.interaction_count or 0)
     return {
         "object_key": row.object_key,
         "location_id": row.location_id,
         "kind": row.kind,
         "state": dict(row.state or {}),
-        "interaction_count": int(row.interaction_count or 0),
+        "interaction_count": version,
+        "version": version,
+        "shared": str(row.user_id or "").startswith("shared:"),
         "last_interacted_at": row.last_interacted_at.isoformat() if row.last_interacted_at else None,
     }
 
 
-def get_or_create(db: Session, user_id: str, object_key: str, kind: str, location_id: str = "home") -> database.InteractiveObjectStates:
+def _owner_id(user_id: str, location_id: str, shared: bool) -> str:
+    """Row owner for one object: the user, or the venue-wide shared owner.
+
+    Sharing never applies to the ``home`` location — a home door stays
+    per-user no matter what a client asks for.
+    """
+    location = (location_id or "home").strip()[:MAX_LOCATION] or "home"
+    if shared and location != "home":
+        return f"shared:{location}"
+    return user_id
+
+
+def get_or_create(db: Session, user_id: str, object_key: str, kind: str, location_id: str = "home", *, shared: bool = False) -> database.InteractiveObjectStates:
     key = _clean_key(object_key)
     definition = _definition(kind)
     location = (location_id or "home").strip()[:MAX_LOCATION] or "home"
-    row = db.query(database.InteractiveObjectStates).filter_by(user_id=user_id, object_key=key).first()
+    owner = _owner_id(user_id, location, shared)
+    row = db.query(database.InteractiveObjectStates).filter_by(user_id=owner, object_key=key).first()
     if row is None:
         row = database.InteractiveObjectStates(
-            user_id=user_id,
+            user_id=owner,
             object_key=key,
             location_id=location,
             kind=kind.strip().lower(),
@@ -175,8 +198,8 @@ def get_or_create(db: Session, user_id: str, object_key: str, kind: str, locatio
     return row
 
 
-def inspect(db: Session, user_id: str, object_key: str, kind: str, location_id: str = "home") -> Dict[str, Any]:
-    row = get_or_create(db, user_id, object_key, kind, location_id)
+def inspect(db: Session, user_id: str, object_key: str, kind: str, location_id: str = "home", *, shared: bool = False) -> Dict[str, Any]:
+    row = get_or_create(db, user_id, object_key, kind, location_id, shared=shared)
     definition = _definition(row.kind)
     return {
         **_row_payload(row),
@@ -194,20 +217,23 @@ def interact(
     *,
     location_id: str = "home",
     payload: Optional[Dict[str, Any]] = None,
+    shared: bool = False,
 ) -> Dict[str, Any]:
     """Apply one action to an object and persist the resulting state.
 
     Unknown actions are rejected. State transitions are deterministic, so two
     clients observing the same object converge on the same state after an
-    interaction.
+    interaction. With ``shared=True`` (public venues only) the transition
+    applies to the venue-wide row under that owner's lock, so concurrent
+    toggles by different visitors serialise instead of diverging.
     """
     action = (action or "").strip().lower()
     definition = _definition(kind)
     if action not in definition["actions"]:
         raise WorldObjectError(422, f"Unsupported action '{action}' for {kind}; use one of {', '.join(definition['actions'])}")
 
-    with _user_lock(user_id):
-        row = get_or_create(db, user_id, object_key, kind, location_id)
+    with _user_lock(_owner_id(user_id, location_id, shared)):
+        row = get_or_create(db, user_id, object_key, kind, location_id, shared=shared)
         state = {**definition["default_state"], **(row.state or {})}
         extra: Dict[str, Any] = {}
 
@@ -280,10 +306,29 @@ def interact(
 
 
 def list_objects(db: Session, user_id: str, location_id: Optional[str] = None) -> list[Dict[str, Any]]:
+    """The user's rows, with shared venue rows merged in for that location.
+
+    A late joiner of a public venue therefore loads the room's current shared
+    lights/climate/doors even if they never touched them (shared rows win
+    over any legacy per-user row for the same object).
+    """
     query = db.query(database.InteractiveObjectStates).filter_by(user_id=user_id)
     if location_id:
         query = query.filter_by(location_id=location_id)
-    return [_row_payload(row) for row in query.order_by(database.InteractiveObjectStates.id.asc()).all()]
+    rows = query.order_by(database.InteractiveObjectStates.id.asc()).all()
+    if location_id and location_id != "home":
+        shared_rows = (
+            db.query(database.InteractiveObjectStates)
+            .filter_by(user_id=_owner_id(user_id, location_id, True), location_id=location_id)
+            .order_by(database.InteractiveObjectStates.id.asc())
+            .all()
+        )
+        if shared_rows:
+            by_key = {row.object_key: row for row in rows}
+            for row in shared_rows:
+                by_key[row.object_key] = row
+            rows = sorted(by_key.values(), key=lambda r: r.id)
+    return [_row_payload(row) for row in rows]
 
 
 def record_destination_visit(db: Session, user_id: str, destination_id: str, category: str = "recreational") -> Dict[str, Any]:

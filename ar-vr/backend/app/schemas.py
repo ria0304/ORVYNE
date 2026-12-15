@@ -327,6 +327,22 @@ class LunaChatBody(BaseModel):
     # Where the user currently is in the world. Optional and restricted to known
     # places or a catalogue venue id, so a client cannot inject free text.
     zone: str | None = None
+    # What the player is doing right now (for example "shopping", "trying on
+    # an outfit", "dancing at the venue"). Free text is rejected so the
+    # provider only receives bounded, player-safe labels.
+    activity: str | None = Field(default=None, max_length=80)
+
+    @field_validator("activity")
+    @classmethod
+    def _validate_activity(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        clean = " ".join(str(value).strip().split())
+        if not clean:
+            return None
+        if any(not (ch.isalnum() or ch in " -_:") for ch in clean):
+            return None
+        return clean[:80]
 
     @field_validator("zone")
     @classmethod
@@ -1039,6 +1055,9 @@ class WorldObjectInteractBody(BaseModel):
     action: str = Field(min_length=1, max_length=32)
     location_id: str = Field(default="home", max_length=80)
     payload: dict[str, Any] = Field(default_factory=dict)
+    # Public-venue objects persist once for everyone in the room (never at
+    # the "home" location); default keeps every legacy caller per-user.
+    shared: bool = False
 
 
 class DestinationVisitBody(BaseModel):

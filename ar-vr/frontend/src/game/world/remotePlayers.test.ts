@@ -75,6 +75,29 @@ describe('RemotePlayerLayer', () => {
     layer.dispose()
   })
 
+  it('renders the peer Luna companion and first pet beside their avatar', () => {
+    const layer = new RemotePlayerLayer()
+    layer.sync([player({
+      companion: {
+        name: 'Luna', mode: 'following', accessory: 'visor',
+        shellColor: '#223344', eyeColor: '#aabbcc', accentColor: '#ddeeff',
+      },
+      pets: [{ species: 'cat', name: 'Miso', coatColor: '#c9a96e', accessory: 'collar' }],
+    })])
+    const names = layer.group.children.map(child => child.name)
+    expect(names).toContain('remote-luna:user-1')
+    expect(names).toContain('remote-pet:user-1')
+    layer.update(0.1, 1, {}, { x: 0, z: 0 }, 'high')
+    const luna = layer.group.children.find(child => child.name === 'remote-luna:user-1')!
+    expect(luna.visible).toBe(true)
+    // Docked Luna disappears; removing the player cleans companions up too.
+    layer.sync([player({ companion: { name: 'Luna', mode: 'docked', accessory: 'none' } })])
+    expect(layer.group.children.map(child => child.name)).not.toContain('remote-luna:user-1')
+    layer.sync([])
+    expect(layer.group.children).toHaveLength(0)
+    layer.dispose()
+  })
+
   it('applies a remote emote exactly once per nonce', () => {
     const layer = new RemotePlayerLayer()
     layer.sync([player()])

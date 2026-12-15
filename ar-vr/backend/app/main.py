@@ -48,7 +48,7 @@ from . import luna_service
 from . import luna_companion
 from . import luna_context
 from . import luna_memory
-from . import luna_intent
+from . import luna_chat_actions, luna_intent
 from . import luna_tools
 from . import luna_proactive as luna_proactive_mod
 from . import luna_reminders
@@ -3664,7 +3664,70 @@ def _luna_world_context(user_id: str) -> Dict[str, Any]:
         db.close()
 
 
-async def _build_chat_payload(auth_user_id: str, message: str, requested_intent: Optional[str]) -> Dict[str, Any]:
+async def _run_luna_chat_tool(
+    auth_user_id: str,
+    message: str,
+    context: Dict[str, Any],
+    wya_token: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Route a clear chat request through the shared Luna tool registry.
+
+    Read-only requests run immediately. Consequential requests are staged and
+    return the usual confirmation token; nothing changes until the player
+    confirms. Unknown targets redirect to the honest read-only catalogue so
+    Luna never invents an item.
+    """
+    plan = luna_chat_actions.detect_chat_tool(message, context)
+    if plan is None:
+        return None
+    tool = plan.get("tool")
+    db = database.get_db_session()
+    try:
+        resolved = plan
+        if tool == "wear_outfit":
+            wardrobe = (context.get("wardrobe") or {}).get("value") if isinstance(context.get("wardrobe"), dict) else {}
+            garments = wardrobe.get("garments") if isinstance(wardrobe, dict) else None
+            if not garments:
+                lookup = await luna_tools.execute_tool("get_wardrobe", auth_user_id, db, {}, wya_token=wya_token)
+                if lookup.ok and isinstance(lookup.data, dict):
+                    context = {
+                        **context,
+                        "wardrobe": {"status": "available", "value": lookup.data},
+                    }
+        if tool == "buy_item":
+            shop = await luna_tools.execute_tool("get_shop", auth_user_id, db, {}, wya_token=wya_token)
+            products = shop.data.get("products") if shop.ok and isinstance(shop.data, dict) else []
+            resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context, products if isinstance(products, list) else [])
+        else:
+            resolved = luna_chat_actions.resolve_chat_tool_plan(plan, context)
+        if not isinstance(resolved, dict) or not resolved.get("tool"):
+            return None
+        args = resolved.get("args") if isinstance(resolved.get("args"), dict) else {}
+        result = await luna_tools.execute_tool(
+            str(resolved["tool"]), auth_user_id, db, args, wya_token=wya_token
+        )
+        payload = result.model_dump()
+        payload["requested_tool"] = plan.get("tool")
+        if resolved.get("note"):
+            payload["note"] = str(resolved["note"])[:240]
+        return payload
+    except Exception as exc:
+        return {
+            "ok": False,
+            "tool": str(tool or "luna_action"),
+            "error": str(exc)[:160],
+            "confirmation_required": False,
+        }
+    finally:
+        db.close()
+
+
+async def _build_chat_payload(
+    auth_user_id: str,
+    message: str,
+    requested_intent: Optional[str],
+    activity: Optional[str] = None,
+) -> Dict[str, Any]:
     db = database.get_db_session()
     wya_token = None
     try:
@@ -3689,6 +3752,11 @@ async def _build_chat_payload(auth_user_id: str, message: str, requested_intent:
         db.close()
 
     # ── Intent detection (message + context + memories + capabilities) ──
+    if activity:
+        world_value = ctx.world.value if isinstance(ctx.world.value, dict) else {}
+        ctx.world.value = {**world_value, "player_activity": activity}
+        activity_value = ctx.activity.value if isinstance(ctx.activity.value, dict) else {}
+        ctx.activity.value = {**activity_value, "current_activity": activity}
     ctx_dict = ctx.to_dict()
     world_value = (ctx_dict.get("world") or {}).get("value") if (ctx_dict.get("world") or {}).get("status") == "available" else {}
     activity_value = (ctx_dict.get("activity") or {}).get("value") if (ctx_dict.get("activity") or {}).get("status") == "available" else {}
@@ -3863,8 +3931,23 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     and relevant personal memory. Provider failures are reported honestly; no
     silent fallback to fixtures.
     """
-    payload = await _build_chat_payload(auth_user_id, body.message, body.intent)
+    payload = await _build_chat_payload(auth_user_id, body.message, body.intent, body.activity)
     resolved_intent = payload["intent"]["resolved"]
+    try:
+        wya_token = get_wya_token(auth_user_id)
+    except Exception:
+        wya_token = None
+    tool_action = await _run_luna_chat_tool(auth_user_id, body.message, payload["context"], wya_token)
+
+    def with_tool(reply: Dict[str, Any]) -> Dict[str, Any]:
+        if not tool_action:
+            return reply
+        text = str(reply.get("reply") or "")
+        if tool_action.get("confirmation_required") and tool_action.get("confirmation_prompt"):
+            prompt = str(tool_action["confirmation_prompt"])
+            if prompt.lower() not in text.lower():
+                text = f"{text} {prompt}".strip()
+        return {**reply, "reply": text, "tool_action": tool_action}
 
     if config.LUNA_CHAT_MODE == "mock":
         reply = luna_service.mock_chat(
@@ -3874,6 +3957,7 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
             context=payload["context"],
             memory=payload["memory"],
         )
+        reply = with_tool(reply)
         _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), resolved_intent, "mock-fixture")
         _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent})
         return {
@@ -3904,6 +3988,8 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     }
     if body.zone:
         wya_payload["context"] = {**wya_payload["context"], "zone": body.zone}
+    if body.activity:
+        wya_payload["context"] = {**wya_payload["context"], "player_activity": body.activity}
 
     async def run(token: str):
         return await _post_wya_luna_chat(token, wya_payload, client_ip_var.get())
@@ -3911,7 +3997,7 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
     data = await _wya_call(auth_user_id, run)
     if not isinstance(data, dict):
         raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
-    result = luna_service.live_chat_response(data, resolved_intent)
+    result = with_tool(luna_service.live_chat_response(data, resolved_intent))
     _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), resolved_intent, str(result.get("source") or "wya-luna-router"))
     _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent})
     return {
@@ -7400,7 +7486,7 @@ async def world_objects_list(
 async def world_object_inspect(body: WorldObjectInteractBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return world_objects.inspect(db, auth_user_id, body.object_key, body.kind, body.location_id)
+        return world_objects.inspect(db, auth_user_id, body.object_key, body.kind, body.location_id, shared=body.shared)
     finally:
         db.close()
 
@@ -7411,7 +7497,7 @@ async def world_object_interact(body: WorldObjectInteractBody, auth_user_id: str
     try:
         result = world_objects.interact(
             db, auth_user_id, body.object_key, body.kind, body.action,
-            location_id=body.location_id, payload=body.payload,
+            location_id=body.location_id, payload=body.payload, shared=body.shared,
         )
         if body.kind == "atm" and body.action == "balance":
             result["wallet"] = mall.get_wallet(db, auth_user_id)

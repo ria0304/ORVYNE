@@ -1,0 +1,121 @@
+import { describe, expect, it } from 'vitest'
+import * as THREE from 'three'
+import {
+  computeNearTarget, nearestVenueInteractiveInfo, resolveInteract, seatPromptFor,
+} from './InteractionSystem'
+import { DESTINATION_SITES, localToWorld } from '../destinations'
+import { vehicleCrashed, VehicleController } from './VehicleController'
+import { PlayerController } from './PlayerController'
+import { createPlayer } from '../../../lib/player'
+import type { SeatSpot } from '../scene'
+
+const nearBase = {
+  sitting: false, driving: false,
+  mirrorDistance: 99, studioDistance: 99, trialDistance: 99, boutiqueDistance: 99,
+  cafeDistance: 99, wardrobeDistance: 99, rooftopSecretDistance: 99, secretDistance: 99,
+  streetSiteNear: false, venueNearKind: null, carDistance: 99, seatNear: null,
+}
+
+describe('interaction system (pure proximity)', () => {
+  it('keeps the original NearTarget priority order', () => {
+    expect(computeNearTarget({ ...nearBase, sitting: true })).toBe('seat')
+    expect(computeNearTarget({ ...nearBase, driving: true })).toBe('car')
+    expect(computeNearTarget({ ...nearBase, mirrorDistance: 1 })).toBe('mirror')
+    expect(computeNearTarget({ ...nearBase, studioDistance: 3 })).toBe('studio')
+    expect(computeNearTarget({ ...nearBase, wardrobeDistance: 1, secretDistance: 1 })).toBe('wardrobe')
+    expect(computeNearTarget({ ...nearBase, rooftopSecretDistance: 1, secretDistance: 1 })).toBe('rooftop-secret')
+    expect(computeNearTarget({ ...nearBase, streetSiteNear: true })).toBe('destination')
+    expect(computeNearTarget({ ...nearBase, venueNearKind: 'door' })).toBe('destination')
+    expect(computeNearTarget({ ...nearBase, carDistance: 2 })).toBe('car')
+    const seat = { id: 's', label: 'Sofa', x: 0, z: 0, yaw: 0, surfaceY: 0.5 }
+    expect(computeNearTarget({ ...nearBase, seatNear: seat })).toBe('seat')
+    expect(computeNearTarget(nearBase)).toBeNull()
+  })
+
+  it('seat prompts follow driving/sitting/car/seat state', () => {
+    const seat = { id: 's', label: 'Sofa', x: 0, z: 0, yaw: 0, surfaceY: 0.5 }
+    expect(seatPromptFor({ driving: true, sitting: false, next: 'car', seatNear: seat })).toBe('Park the car')
+    expect(seatPromptFor({ driving: false, sitting: true, next: 'seat', seatNear: null })).toBe('Stand up')
+    expect(seatPromptFor({ driving: false, sitting: false, next: 'seat', seatNear: seat })).toBe('Sit · Sofa')
+    expect(seatPromptFor({ driving: false, sitting: false, next: null, seatNear: null })).toBeNull()
+  })
+
+  it('resolveInteract follows venue → door → target → npc priority', () => {
+    const site = DESTINATION_SITES[0]
+    const base = {
+      isPhoto: false, venueNear: null, streetSiteNear: null,
+      playerInsideVenue: false, driving: false, near: null, npcNearId: null,
+    } as const
+    expect(resolveInteract({ ...base, isPhoto: true, near: 'mirror' }).type).toBe('none')
+    expect(resolveInteract({ ...base, venueNear: { destinationId: 'x', key: 'k', kind: 'door', label: 'Door' } }).type).toBe('venue')
+    expect(resolveInteract({ ...base, streetSiteNear: site }).type).toBe('enter-site')
+    expect(resolveInteract({ ...base, near: 'mirror' })).toEqual({ type: 'target', target: 'mirror' })
+    expect(resolveInteract({ ...base, npcNearId: 'ines' })).toEqual({ type: 'npc', npcId: 'ines' })
+    expect(resolveInteract(base).type).toBe('none')
+  })
+
+  it('nearestVenueInteractiveInfo picks the closest handle in world space', () => {
+    const site = DESTINATION_SITES[0]
+    const size = { width: 12, depth: 10 }
+    // Handles carry blueprint-local coords; the player stands at the near one's world spot.
+    const nearWorld = localToWorld(site, size, { x: 1, z: 2 })
+    const found = nearestVenueInteractiveInfo(site, size, [
+      { key: 'far', kind: 'door', label: 'Far', object: { position: { x: -4, z: -3 } } },
+      { key: 'near', kind: 'streetlight', label: 'Near', object: { position: { x: 1, z: 2 } } },
+    ], nearWorld)
+    expect(found?.key).toBe('near')
+    expect(nearestVenueInteractiveInfo(site, size, [], nearWorld)).toBeNull()
+  })
+})
+
+describe('vehicle + player controllers', () => {
+  it('vehicleCrashed only fires from fast to stopped', () => {
+    expect(vehicleCrashed(10, 0)).toBe(true)
+    expect(vehicleCrashed(3, 0)).toBe(false)
+    expect(vehicleCrashed(10, 2)).toBe(false)
+  })
+
+  it('VehicleController toggles driving and parks at the player spot', () => {
+    const scene = new THREE.Scene()
+    const player = createPlayer(new THREE.Vector3(0, 0, 8))
+    const visibility: boolean[] = []
+    const changes: { driving: boolean }[] = []
+    const vehicle = new VehicleController(scene, new THREE.Vector3(2, 0, 8), player, {
+      setAvatarVisible: v => visibility.push(v),
+      onDrivingChange: d => changes.push({ driving: d }),
+    })
+    player.position.set(2.5, 0, 8)
+    vehicle.updateCarNear()
+    expect(vehicle.carNear).toBe(true)
+    vehicle.toggle(() => undefined)
+    expect(vehicle.driving).toBe(true)
+    expect(visibility).toContain(false)
+    vehicle.toggle(() => undefined)
+    expect(vehicle.driving).toBe(false)
+    expect(vehicle.snapshot().driving).toBe(false)
+    expect(changes.map(c => c.driving)).toEqual([true, false])
+    vehicle.dispose()
+  })
+
+  it('PlayerController sits, reports, and stands back up offset from the seat', () => {
+    const scene = new THREE.Scene()
+    const reported: ({ x: number; z: number; label: string } | null)[] = []
+    const seat: SeatSpot = { id: 'sofa', label: 'Sofa', x: 5, z: 5, yaw: 0, surfaceY: 0.5 }
+    const controller = new PlayerController(scene, {
+      spawn: new THREE.Vector3(0, 0, 8),
+      avatar: { type: 'human', primary: 0x111111, secondary: 0x222222 },
+      look: null,
+      seats: [seat],
+      onSeatChange: s => reported.push(s),
+    })
+    controller.sitDown(seat)
+    expect(controller.sittingSeat?.label).toBe('Sofa')
+    expect(controller.player.position.x).toBe(5)
+    controller.reportSeat()
+    expect(reported.at(-1)).toMatchObject({ label: 'Sofa' })
+    controller.standUp()
+    expect(controller.sittingSeat).toBeNull()
+    expect(controller.player.position.z).toBeCloseTo(4.35, 5)
+    controller.dispose()
+  })
+})

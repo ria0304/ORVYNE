@@ -68,7 +68,7 @@ _ALLOWED_TOP_LEVEL = {
     "theme", "terrain", "lighting", "objects", "materials", "vegetation",
     "decorations", "rooms", "floors", "description", "tags", "preview",
 }
-_ALLOWED_OBJECT_KEYS = {"asset_id", "position", "rotation", "scale", "group", "material", "color", "label", "snap"}
+_ALLOWED_OBJECT_KEYS = {"id", "asset_id", "position", "rotation", "scale", "group", "material", "color", "label", "snap"}
 
 
 class StudioError(Exception):

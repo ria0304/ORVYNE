@@ -166,3 +166,29 @@ Backend presence suites after the guard: 30 passed, 1 skipped
 939 unit, build green. Snapshot: `r3-multi-start-1007.tgz` (start);
 final snapshot taken at wrap (see OVERNIGHT_STATE). Still NOT TESTED
 headless: physical gamepad/touch, audio audibility, speech.
+
+## Addendum 2 (2026-12-15 10:46–10:54): in-shell venue presence for two real clients
+
+New spec `tests/e2e/game-venue-presence.spec.ts` covers the legacy
+`/studio` venue-presence intent inside the current game shell: two real
+accounts/clients enter the ORVYNE Museum through its street door; the
+first client sees no remote rig at a distinctive deep-venue spot while
+the second is still in the street scope; the second client entering
+renders a rig at that spot in the first client's scene (and vice
+versa); moving the first client deeper moves the rig the second client
+renders. Screenshots inspected — both clients inside the Museum with
+remote rigs and Luna visible.
+
+Results: PASS, then a second-run failure exposed ghost presence
+sessions from the prior run lingering at the venue spawn (recent-session
+resume window). The spec was strengthened to discriminate on the deep
+spot rather than spawn, then passed twice consecutively (35 s each).
+`game-destinations.spec.ts` regression passed alongside. TryOn stack
+(garmentFit, tryOnFitting, tryOnCompare, clothSimulation) re-verified
+green within the 942-test unit suite; no change needed there.
+
+Snapshot: `r3-venue-presence-1054.tgz`. Processes started for this pass
+(gateway :8001) were killed at wrap; playwright's preview server stopped
+itself. Parallel redesign sessions' continuation wrap (10:20 log line:
+A3/E1/C3 done, 940 unit, backend 705+9) is the current tree state —
+re-verify before release.

@@ -50,14 +50,20 @@ describe('normalizePresencePlayer', () => {
     const result = normalizePresencePlayer({
       user_id: 'abc',
       position: { x: 0, y: 0, z: 0 },
-      companion: { name: 'Nova', mode: 'following', accessory: 'halo' },
+      companion: {
+        name: 'Nova', mode: 'following', accessory: 'halo',
+        shell_color: '#223344', eye_color: '#AABBCC', accent_color: 'red',
+      },
       pets: [
         { species: 'dog', name: 'Biscuit', coat_color: '#aabbcc', accessory: 'collar' },
         { species: 'dragon', name: 'Nope' },
         { species: 'cat', name: 'Miso' },
       ],
     })
-    expect(result?.companion).toEqual({ name: 'Nova', mode: 'following', accessory: 'halo' })
+    expect(result?.companion).toEqual({
+      name: 'Nova', mode: 'following', accessory: 'halo',
+      shellColor: '#223344', eyeColor: '#aabbcc',
+    })
     expect(result?.pets).toHaveLength(2)
     expect(result?.pets[0]).toEqual({ species: 'dog', name: 'Biscuit', coatColor: '#aabbcc', accessory: 'collar' })
     expect(result?.pets[1].species).toBe('cat')

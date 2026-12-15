@@ -1,0 +1,829 @@
+/**
+ * GameRuntime — the coordinator.
+ *
+ * Owns the central store (`gameState.ts`), the unified gateway port
+ * (`gameGateway.ts`) and the headless world runtime (`src/world`). Every
+ * gameplay interaction (destination changes, venue objects, outfit/mission
+ * flow, inventory purchases, home edits, visits) goes through here:
+ *
+ *   UI / 3D loop ──dispatch(GameEvent)──▶ store ──▶ React (useSyncExternalStore)
+ *        │                                    │
+ *        └─ runtime methods (async) ─ gateway ┘ side-effects: world runtime
+ *                                                             + activity bridge
+ *
+ * Panels no longer fetch service state independently: WYA wardrobe/mall,
+ * TryOn fit, VELARIS catalogue and BATISSE home build are loaded, cached and
+ * mutated through the `services` facades below, which dispatch typed events
+ * into the one inventory/home slices.
+ */
+import { audioEngine, playChime, saveAudioSettings, sanitiseAudioSettings, type AudioSettings } from '../../lib/audioEngine'
+import { rumbleGamepad } from '../../lib/haptics'
+import { recordNpcWorldEvent, recentNpcWorldEvents } from '../../lib/npcWorldEvents'
+import type { AvatarProps } from '../avatar/types'
+import type { AvatarModelSpec } from '../../lib/avatarModel'
+import type { HomeFurnitureItem, Look, LookItem } from '../state/types'
+import type { LunaAppearanceState } from '../ui/LunaPanel'
+import { DESTINATION_SITES } from '../world/destinations'
+import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
+import { clampPreviewScale } from '../world/characterLife'
+import {
+  locationForMission, locationIdNear, metersBetween, outfitToLook, STARTER_LOOKS,
+} from '../state/mission'
+import {
+  readResumeSave, saveGameSettings, sanitiseGameSettings,
+  type GameSettings, type ResumeSave, type ResumeSaveInput,
+} from '../settings'
+import { saveQualityTier, type QualityTier } from '../world/quality'
+import { saveLunaVoiceSettings, stopLunaVoice, type LunaVoiceSettings } from '../luna/lunaVoice'
+import { GameStore, selectActiveMission, selectSoundOn, WELCOME_LINE, type CentralGameState } from './gameState'
+import { gameEventToWorldEvent, type GameEvent, type EmoteKind } from './gameEvents'
+import { createGameGateway, type GameGateway } from './gameGateway'
+import type { FitReport, MallProduct, VelarisPiece } from '../net/fashionApi'
+import { profileToAvatar } from '../net/gameApi'
+import type { NearTarget, VenueNearInfo } from '../world/worldTypes'
+import type { WorldRuntime } from '../../world/worldRuntime'
+import type { InteractionRequest, InteractionResult } from '../../world/worldRuntime'
+
+const errText = (err: unknown, fallback: string): string =>
+  err instanceof Error ? err.message : fallback
+
+export interface GameRuntimeOptions {
+  gateway?: GameGateway
+  world?: WorldRuntime
+  store?: GameStore
+}
+
+export class GameRuntime {
+  readonly store: GameStore
+  readonly gateway: GameGateway
+  readonly world: WorldRuntime
+  /** Service facades — the only panel-facing path to WYA/TryOn/VELARIS/BATISSE. */
+  readonly services: {
+    wya: GameRuntime['wyaService']
+    tryon: GameRuntime['tryonService']
+    velaris: GameRuntime['velarisService']
+    batisse: GameRuntime['batisseService']
+  }
+  /** Resume snapshot captured once at construction (world mount restores it). */
+  readonly initialResume: ResumeSave | null = readResumeSave()
+  private emoteNonce = 0
+  private travelNonce = 0
+  private teleportNonce = 0
+  private acceptedMissionRef = false
+  private inventoryInflight: Promise<void> | null = null
+  private mallInflight: Promise<void> | null = null
+  private velarisInflight: { slot: string; promise: Promise<void> } | null = null
+
+  constructor(options: GameRuntimeOptions = {}) {
+    this.gateway = options.gateway ?? createGameGateway()
+    this.store = options.store ?? new GameStore()
+    this.world = options.world ?? createLaneWorldRuntime({ services: this.gateway.world })
+    this.services = {
+      wya: this.wyaService,
+      tryon: this.tryonService,
+      velaris: this.velarisService,
+      batisse: this.batisseService,
+    }
+  }
+
+  getState(): CentralGameState { return this.store.getState() }
+  subscribe(listener: () => void): () => void { return this.store.subscribe(listener) }
+
+  /** Single write path. Side-effects (world runtime, NPC memory) run after the reduce. */
+  dispatch(event: GameEvent): CentralGameState {
+    const next = this.store.dispatch(event)
+    this.afterEvent(event)
+    return next
+  }
+
+  private afterEvent(event: GameEvent): void {
+    const state = this.store.getState()
+    switch (event.type) {
+      case 'destination.entered': {
+        void this.world.enter(event.place.destinationId).catch(() => undefined)
+        recordNpcWorldEvent({
+          kind: 'venue_visit',
+          label: `visited ${event.place.name}`,
+          day: state.clock?.dayIndex ?? null,
+          location: event.place.name,
+        })
+        playChime('interact', !selectSoundOn(state), 0.5)
+        this.dispatch({ type: 'luna.spoke', text: `Welcome to ${event.place.name}. Luna is right beside you — the door behind you leads back to the street.` })
+        break
+      }
+      case 'destination.exited':
+        void this.world.exit().catch(() => undefined)
+        break
+      default:
+        break
+    }
+    const worldEvent = gameEventToWorldEvent(event)
+    if (worldEvent) {
+      this.world.dispatch({
+        ...worldEvent,
+        destinationId: worldEvent.destinationId ?? state.destination.place?.destinationId ?? null,
+      })
+    }
+  }
+
+  dispose(): void {
+    this.world.dispose()
+  }
+
+  // --- hydration -----------------------------------------------------------
+
+  async hydrate(): Promise<void> {
+    this.dispatch({ type: 'ui.hydratingChanged', hydrating: true })
+    try {
+      const [profile, outfit, game] = await Promise.all([
+        this.gateway.identity.loadAvatar(),
+        this.gateway.identity.loadOutfit(),
+        this.gateway.progression.loadState(),
+      ])
+      const props = profileToAvatar(profile)
+      this.dispatch({
+        type: 'avatar.saved',
+        name: profile.display_name || '',
+        avatar: props,
+        saved: Boolean(profile.saved && profile.display_name),
+      })
+      this.dispatch({ type: 'progression.loaded', state: game })
+      const worn = outfitToLook(outfit.items)
+      if (worn) {
+        this.dispatch({ type: 'outfit.worn', look: worn })
+        this.dispatch({ type: 'outfit.draftChanged', look: worn })
+      }
+      this.dispatch({ type: 'luna.spoke', text: WELCOME_LINE })
+    } catch (err) {
+      this.dispatch({ type: 'ui.errorRaised', message: errText(err, 'Could not load your ORVYNE state.') })
+    } finally {
+      this.dispatch({ type: 'ui.hydratingChanged', hydrating: false })
+    }
+  }
+
+  async refreshProgression(): Promise<CentralGameState['progression']['server']> {
+    const next = await this.gateway.progression.loadState()
+    this.dispatch({ type: 'progression.loaded', state: next })
+    return next
+  }
+
+  /** Reload outfit + progression + own home (after Luna executes a world tool). */
+  async refreshAfterLunaAction(): Promise<void> {
+    try {
+      const [outfit, game] = await Promise.all([
+        this.gateway.identity.loadOutfit(),
+        this.gateway.progression.loadState(),
+      ])
+      const worn = outfitToLook(outfit.items)
+      if (worn) {
+        this.dispatch({ type: 'outfit.worn', look: worn })
+        this.dispatch({ type: 'outfit.draftChanged', look: worn })
+        this.dispatch({ type: 'wardrobe.invalidated' })
+      }
+      this.dispatch({ type: 'progression.loaded', state: game })
+      if (!this.getState().home.visitingBuild) {
+        this.dispatch({ type: 'home.loaded', build: await this.gateway.home.loadBuild() })
+      }
+    } catch {
+      // The tool already reported its own honest failure; keep local state.
+    }
+  }
+
+  /** Companion/home/social bootstrap data (pets, captures, Luna look, home). */
+  async loadCompanionData(): Promise<void> {
+    const settle = <T,>(p: Promise<T>, apply: (v: T) => void) =>
+      p.then(apply).catch(() => undefined)
+    await Promise.all([
+      settle(this.gateway.home.loadBuild(), build => this.dispatch({ type: 'home.loaded', build })),
+      settle(this.gateway.social.listPets(), list => {
+        this.dispatch({ type: 'companion.petRowChanged', pet: list[0] ?? null })
+        this.dispatch({ type: 'companion.countsChanged', petsCount: list.length })
+      }),
+      settle(this.gateway.captures.list(), list =>
+        this.dispatch({ type: 'companion.countsChanged', capturesCount: list.length })),
+      settle(this.gateway.luna.companion(), row =>
+        this.dispatch({
+          type: 'companion.lunaAppearanceChanged',
+          appearance: {
+            shellColor: row.shell_color, eyeColor: row.eye_color, accentColor: row.accent_color,
+            accessory: (row.accessory as LunaAppearanceState['accessory']) ?? 'none',
+            theme: (row.theme as LunaAppearanceState['theme']) ?? 'companion',
+            drone: false,
+          },
+        })),
+    ])
+  }
+
+  // --- avatar --------------------------------------------------------------
+
+  choosePreviewScale(height: number, build: number): void {
+    const next = clampPreviewScale(height, build)
+    this.dispatch({ type: 'avatar.previewScaleChanged', height: next.height, build: next.build })
+    try { globalThis.localStorage?.setItem('ory-avatar-scale', JSON.stringify(next)) } catch { /* session-only */ }
+  }
+
+  async saveAvatar(input: {
+    name: string; type: AvatarProps['type']; primary: string; secondary: string
+    spec: AvatarModelSpec; photoDataUrl?: string | null
+  }): Promise<void> {
+    const profile = await this.gateway.identity.saveAvatar({
+      display_name: input.name,
+      avatar_type: input.type,
+      primary_color: input.primary,
+      secondary_color: input.secondary,
+      full_body_image: input.photoDataUrl ?? undefined,
+    })
+    let canonicalSpec = input.spec
+    try {
+      canonicalSpec = (await this.gateway.identity.saveAvatarModel(input.spec)) ?? input.spec
+    } catch {
+      this.dispatch({ type: 'luna.spoke', text: 'Your name and colours saved, but the body details could not — check settings later.' })
+    }
+    this.choosePreviewScale(1, 1)
+    this.dispatch({ type: 'avatar.saved', name: input.name, avatar: profileToAvatar({ ...profile, model_spec: canonicalSpec, saved: true }) })
+    this.dispatch({ type: 'luna.spoke', text: `Welcome home, ${input.name}. The mirror is on your left; Luna has a first mission for you.` })
+    this.dispatch({ type: 'screen.changed', screen: 'arrive' })
+    void this.refreshProgression().catch(() => undefined)
+  }
+
+  // --- outfit / missions / NPC talk (absorbed from useLookFlow) ------------
+
+  private setBusy(busy: boolean): void { this.dispatch({ type: 'ui.busyChanged', busy }) }
+  private fail(err: unknown, fallback: string): void {
+    this.dispatch({ type: 'ui.errorRaised', message: errText(err, fallback) })
+  }
+  private luna(text: string): void { this.dispatch({ type: 'luna.spoke', text }) }
+
+  async confirmLook(): Promise<void> {
+    const { draftLook } = this.getState().outfit
+    const soundOn = selectSoundOn(this.getState())
+    if (!draftLook) return
+    this.setBusy(true)
+    this.dispatch({ type: 'ui.errorRaised', message: '' })
+    try {
+      await this.gateway.identity.saveOutfit(draftLook)
+      this.dispatch({ type: 'outfit.worn', look: draftLook })
+      this.dispatch({ type: 'drawer.closed' })
+      playChime('interact', !soundOn)
+      this.luna('Good. Studio 12 is straight down the Lane. Ines is waiting by the amber ring.')
+    } catch (err) {
+      this.fail(err, 'The look could not be saved.')
+    } finally {
+      this.setBusy(false)
+    }
+  }
+
+  async wearFromWardrobe(next: Look): Promise<void> {
+    const soundOn = selectSoundOn(this.getState())
+    this.setBusy(true)
+    this.dispatch({ type: 'ui.errorRaised', message: '' })
+    try {
+      await this.gateway.identity.saveOutfit(next)
+      this.dispatch({ type: 'outfit.worn', look: next })
+      playChime('interact', !soundOn)
+      this.luna(`Wearing ${next.items.map(item => item.name).slice(0, 3).join(', ')}. The mirror agrees.`)
+    } catch (err) {
+      this.fail(err, 'That piece could not be worn.')
+    } finally {
+      this.setBusy(false)
+    }
+  }
+
+  /** A purchase landed in the one wardrobe: invalidate + refresh progression. */
+  fashionChanged(): void {
+    const state = this.getState()
+    this.dispatch({ type: 'wardrobe.invalidated' })
+    recordNpcWorldEvent({
+      kind: 'purchase',
+      label: 'found something new at the shops',
+      day: state.clock?.dayIndex ?? null,
+      location: 'the Lane',
+    })
+    void this.refreshProgression().catch(() => undefined)
+    playChime('mission', !selectSoundOn(state))
+    this.luna('Bought and delivered to your WYA wardrobe. Try it on at the mirror.')
+  }
+
+  async submitMission(): Promise<void> {
+    const state = this.getState()
+    const mission = selectActiveMission(state)
+    const look = state.outfit.look
+    if (!mission || !look) return
+    const soundOn = selectSoundOn(state)
+    const ngPlus = state.settings.game.iconMode
+      && (state.progression.server?.unlocks ?? []).some(u => u.key === 'title:lane-icon')
+    this.setBusy(true)
+    this.dispatch({ type: 'ui.errorRaised', message: '' })
+    try {
+      const response = await this.gateway.progression.submitLook(mission.id, look, {
+        location_id: mission.location_id,
+        weather: state.clock?.weather ?? '',
+        hour: state.clock?.hour,
+        day_index: state.clock?.dayIndex,
+        ngPlus,
+      })
+      this.dispatch({
+        type: 'progression.result',
+        result: { rating: response.rating, rewards: response.rewards, giver: mission.giver },
+      })
+      await this.refreshProgression()
+      playChime((response as { replayed?: boolean }).replayed ? 'interact' : 'mission', !soundOn)
+      if (!(response as { replayed?: boolean }).replayed) {
+        this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
+        rumbleGamepad('reward')
+      }
+      this.luna((response as { replayed?: boolean }).replayed
+        ? `${mission.giver} already rated this look. The reward stays paid once.`
+        : `${mission.giver} loved it. The stars, coins, XP and unlock are saved.`)
+    } catch (err) {
+      this.fail(err, `${mission.giver} could not rate the look.`)
+    } finally {
+      this.setBusy(false)
+    }
+  }
+
+  talkToNpc(): void {
+    const state = this.getState()
+    const npc = state.interaction.npcNear
+    if (!npc) return
+    playChime('interact', !selectSoundOn(state), 0.6)
+    const nearLocation = locationIdNear(state.player.x, state.player.z)
+    this.gateway.progression.talkToNpc(npc.id, {
+      items: state.outfit.look?.items ?? [],
+      hour: state.clock?.hour ?? 12,
+      weather: state.clock?.weather ?? 'clear',
+      day_index: state.clock?.dayIndex ?? 0,
+      location_id: nearLocation.id,
+      location_label: nearLocation.label,
+      scheduled_line: npc.line,
+      activity: npc.activity ?? '',
+      world_events: recentNpcWorldEvents(),
+    }).then(response => {
+      audioEngine.playSpatialChime(
+        'interact',
+        { position: { x: state.player.x, y: 0, z: state.player.z }, yaw: state.player.yaw },
+        { x: npc.x, y: 1.4, z: npc.z },
+      )
+      this.luna(`${npc.name}: “${response.reply}”`)
+      void this.refreshProgression().catch(() => undefined)
+    }).catch(() => {
+      this.luna(`${npc.name}: “${npc.line}”`)
+      this.dispatch({ type: 'ui.errorRaised', message: 'The Lane servers could not be reached — showing the scheduled line instead.' })
+    })
+  }
+
+  acceptMissionById(id: string): void {
+    this.setBusy(true)
+    this.dispatch({ type: 'ui.errorRaised', message: '' })
+    void this.gateway.progression.acceptMission(id)
+      .then(() => this.refreshProgression())
+      .catch(err => this.fail(err, 'That mission could not be accepted yet.'))
+      .finally(() => this.setBusy(false))
+  }
+
+  /** Auto-accept the current available mission once play starts (idempotent). */
+  maybeAutoAcceptMission(): void {
+    const state = this.getState()
+    const mission = selectActiveMission(state)
+    if (this.acceptedMissionRef || state.ui.screen !== 'play' || !mission || mission.status !== 'available') return
+    this.acceptedMissionRef = true
+    this.setBusy(true)
+    void this.gateway.progression.acceptMission(mission.id)
+      .then(() => this.refreshProgression())
+      .catch(err => this.fail(err, 'Luna could not start the mission.'))
+      .finally(() => this.setBusy(false))
+  }
+
+  resetAutoAccept(): void { this.acceptedMissionRef = false }
+
+  tryOnPiece(piece: LookItem): void {
+    const state = this.getState()
+    const base = state.outfit.previewLook ?? state.outfit.look ?? { id: 'preview', name: 'Try-on preview', note: 'Virtual fitting (TryOn).', items: [] }
+    let items = base.items.filter(item => item.slot !== piece.slot)
+    if (piece.slot === 'dress') items = items.filter(item => item.slot !== 'top' && item.slot !== 'bottom')
+    else if (piece.slot === 'top' || piece.slot === 'bottom') items = items.filter(item => item.slot !== 'dress')
+    this.dispatch({ type: 'outfit.previewChanged', look: { ...base, id: 'preview', name: 'Try-on preview', items: [...items, piece] } })
+    this.dispatch({ type: 'outfit.garmentTried', piece })
+    playChime('interact', !selectSoundOn(this.getState()), 0.6)
+    this.luna(`Trying on the ${piece.name}. Check the fit in the mirror — nothing saves from a preview.`)
+  }
+
+  async wearPreview(): Promise<void> {
+    const preview = this.getState().outfit.previewLook
+    if (!preview) return
+    this.dispatch({ type: 'outfit.previewChanged', look: null })
+    await this.wearFromWardrobe(preview)
+  }
+
+  // --- interactions / destinations (the coordinator proper) ----------------
+
+  openDrawer(id: Exclude<import('../state/types').DrawerId, null>): void {
+    if (id === 'mirror') {
+      this.dispatch({ type: 'outfit.draftChanged', look: this.getState().outfit.look ?? STARTER_LOOKS[0] })
+    }
+    this.dispatch({ type: 'drawer.opened', drawer: id })
+  }
+
+  pickLook(picked: Look): void {
+    this.dispatch({ type: 'outfit.draftChanged', look: picked })
+    if (this.getState().ui.drawer === 'wardrobe') this.dispatch({ type: 'drawer.opened', drawer: 'mirror' })
+  }
+
+  interact(target: NearTarget): void {
+    const state = this.getState()
+    const mission = selectActiveMission(state)
+    const soundOn = selectSoundOn(state)
+    if (!target) {
+      this.talkToNpc()
+      return
+    }
+    if (target === 'seat') {
+      playChime('interact', !soundOn, 0.6)
+      this.dispatch({ type: 'ui.seatToggled' })
+      return
+    }
+    if (target === 'boutique') {
+      playChime('interact', !soundOn, 0.6)
+      if (mission?.status === 'accepted' && mission.location_id === 'lane-boutique') this.openDrawer('challenge')
+      else this.openDrawer('shop')
+      return
+    }
+    if (target === 'trial') {
+      playChime('interact', !soundOn, 0.6)
+      this.luna('The fitting room — step onto the rug and I will walk the camera around you. Pick a garment, choose a size, watch it drape. Nothing saves until you wear or buy it.')
+      this.openDrawer('fitting')
+      return
+    }
+    if (target === 'cafe') {
+      playChime('interact', !soundOn, 0.6)
+      if (mission?.status === 'accepted' && mission.location_id === 'lane-cafe') this.openDrawer('challenge')
+      else this.openDrawer('friends')
+      return
+    }
+    if (target === 'destination') {
+      this.dispatch({ type: 'ui.venueToggled' })
+      return
+    }
+    playChime('interact', !soundOn)
+    if (target === 'rooftop-secret') {
+      void this.gateway.social.claimRooftopSecret(state.clock?.dayIndex ?? 0)
+        .then(result => {
+          this.luna(result.replayed
+            ? "Theo's rooftop shawl is already yours — he waves from the planters below."
+            : "Theo's rooftop cache! He climbs up here to sketch the Lane — the rooftop shawl is yours.")
+          this.dispatch({ type: 'ui.rewardFx', glow: true })
+          void this.refreshProgression().catch(() => undefined)
+        })
+        .catch(err => this.fail(err, 'The rooftop chest would not open just now.'))
+      return
+    }
+    if (target === 'secret') {
+      void this.gateway.social.claimGardenSecret(state.clock?.dayIndex ?? 0)
+        .then(result => {
+          this.luna(result.replayed
+            ? 'The garden chest is already yours — the scarf is in your unlocks.'
+            : 'You found the garden chest! Garden scarf unlocked — some secrets are worth the detour.')
+          this.dispatch({ type: 'ui.rewardFx', glow: true })
+          void this.refreshProgression().catch(() => undefined)
+        })
+        .catch(err => this.fail(err, 'The chest would not open just now.'))
+      return
+    }
+    if (target === 'wardrobe') this.openDrawer('wardrobe')
+    else if (target === 'mirror') this.openDrawer('mirror')
+    else if (target === 'studio') this.openDrawer('challenge')
+  }
+
+  handleVenueInteract(info: VenueNearInfo): void {
+    const soundOn = selectSoundOn(this.getState())
+    playChime('interact', !soundOn, 0.6)
+    if (info.service === 'wya') { this.openDrawer('wardrobe'); return }
+    if (info.service === 'tryon') { this.openDrawer('fitting'); return }
+    if (info.service === 'velaris') { this.openDrawer('jewellery'); return }
+    if (info.service === 'luna') { this.openDrawer('luna'); return }
+    if (info.kind === 'info_display') this.luna(`${info.label} — stopped for a look.`)
+    else if (info.kind === 'streetlight') this.luna(`${info.label} toggled.`)
+    else if (info.kind === 'environmental_control') this.luna(`${info.label} cycled — feel the room change.`)
+    else if (info.kind === 'door') this.luna(`${info.label} — done.`)
+    else if (info.kind === 'bench' || info.kind === 'furniture') this.luna(`${info.label} — comfy.`)
+  }
+
+  /** Route a world-object interaction through the headless runtime + gateway. */
+  async interactWorldObject(request: InteractionRequest): Promise<InteractionResult> {
+    return this.world.interact(request)
+  }
+
+  travelToDestination(destinationId: string): void {
+    this.travelNonce++
+    this.dispatch({ type: 'destination.travelRequested', destinationId, nonce: this.travelNonce })
+    playChime('interact', !selectSoundOn(this.getState()), 0.5)
+  }
+
+  guideToDestination(destinationId: string): void {
+    const site = DESTINATION_SITES.find(candidate => candidate.destinationId === destinationId)
+    if (!site) return
+    this.dispatch({ type: 'navigation.targetChanged', target: { x: site.returnSpot.x, z: site.returnSpot.z, label: site.name } })
+    this.luna(`The door to ${site.name} is on the street — follow the gold beacon, then walk in.`)
+  }
+
+  travelToPlace(place: { x: number; z: number; label: string }): void {
+    this.teleport(place.x, place.z, 0)
+    this.luna(`Travelling to ${place.label} — fast feet today.`)
+    playChime('interact', !selectSoundOn(this.getState()), 0.5)
+  }
+
+  teleport(x: number, z: number, yaw: number): void {
+    this.teleportNonce++
+    this.dispatch({ type: 'teleport.requested', x, z, yaw, nonce: this.teleportNonce })
+  }
+
+  navigateGuidance(locationId: string): string {
+    const state = this.getState()
+    const site = DESTINATION_SITES.find(candidate => candidate.destinationId === locationId)
+    const mission = selectActiveMission(state)
+    const target = site
+      ? { x: site.returnSpot.x, z: site.returnSpot.z, label: site.name }
+      : locationForMission({ ...(mission ?? {}), location_id: locationId } as never)
+    const metres = metersBetween(state.player.x, state.player.z, target.x, target.z)
+    const bearing = Math.atan2(-(target.x - state.player.x), -(target.z - state.player.z))
+    const dirs = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west']
+    const dir = dirs[Math.round((((bearing % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / (Math.PI / 4)) % 8]
+    const line = metres < 4
+      ? `We are basically there — ${target.label} is right here.`
+      : `${target.label} is about ${metres} metres ${dir} of us. Follow the Lane and I will keep you company.`
+    this.dispatch({ type: 'navigation.targetChanged', target: { x: target.x, z: target.z, label: target.label } })
+    this.luna(line)
+    return line
+  }
+
+  // --- home / visits (BATISSE facade targets) ------------------------------
+
+  applyHomeChanged(build: import('../state/types').HomeBuildStateData): void {
+    if (this.getState().home.visitingBuild) return
+    this.dispatch({ type: 'home.changed', build })
+    recordNpcWorldEvent({
+      kind: 'home',
+      label: 'rearranged the furniture at home',
+      day: this.getState().clock?.dayIndex ?? null,
+      location: 'home',
+    })
+  }
+
+  async visitHome(hostId: string, sessionId: string, hostName: string): Promise<void> {
+    try {
+      const hostBuild = await this.gateway.home.loadVisitedBuild(hostId)
+      this.dispatch({ type: 'visit.started', hostId, sessionId, hostName, build: hostBuild })
+      this.dispatch({ type: 'drawer.closed' })
+      this.teleport(0, 6.5, 0)
+      const pieces = hostBuild.furniture?.length ?? 0
+      this.luna(`Welcome to ${hostName}'s home — ${pieces} piece${pieces === 1 ? '' : 's'} of furniture, ${hostBuild.floorStyle} floors, ${hostBuild.lighting} light, exactly as they saved it. Read-only while you visit; end it from Friends.`)
+      this.dispatch({ type: 'ui.rewardFx', glow: true })
+    } catch (err) {
+      this.dispatch({ type: 'ui.errorRaised', message: `That visit could not be loaded: ${errText(err, 'That visit could not be loaded — your own home is unchanged.')}` })
+    }
+  }
+
+  endVisit(preVisitPos: { x: number; z: number; yaw: number } | null): void {
+    this.dispatch({ type: 'visit.ended' })
+    if (preVisitPos) this.teleport(preVisitPos.x, preVisitPos.z, preVisitPos.yaw)
+    this.luna('Back at your own front door — your home kept exactly as you left it.')
+  }
+
+  async importCreationToHome(items: HomeFurnitureItem[], title: string): Promise<number> {
+    if (this.getState().home.visitingBuild) throw new Error('End your visit first — imports land in your own home.')
+    const current = await this.gateway.home.loadBuild()
+    const known = new Set(current.furniture.map(item => item.id))
+    const fresh = items.filter(item => !known.has(item.id))
+    const merged = [...current.furniture, ...fresh].slice(0, 60)
+    const saved = await this.gateway.home.saveBuild({ furniture: merged })
+    this.dispatch({ type: 'home.loaded', build: saved })
+    this.dispatch({ type: 'home.furniturePlaced', count: fresh.length })
+    recordNpcWorldEvent({
+      kind: 'home',
+      label: `placed ${fresh.length} piece${fresh.length === 1 ? '' : 's'} from “${title}”`,
+      day: this.getState().clock?.dayIndex ?? null,
+      location: 'home',
+    })
+    this.luna(`Placed ${fresh.length} piece${fresh.length === 1 ? '' : 's'} from “${title}” in your home. Interior Designer counts every one.`)
+    return fresh.length
+  }
+
+  // --- emotes / photo --------------------------------------------------------
+
+  handleEmote(emote: EmoteKind | 'sit'): void {
+    if (emote === 'sit') {
+      this.dispatch({ type: 'ui.seatToggled' })
+    } else {
+      this.emoteNonce++
+      this.dispatch({ type: 'ui.emoteRequested', emote, nonce: this.emoteNonce })
+    }
+    this.dispatch({ type: 'ui.emoteOpenChanged', open: false })
+    playChime('interact', !selectSoundOn(this.getState()), 0.5)
+  }
+
+  /** Photo capture: composite filter/frame/sticker locally, persist via gateway. */
+  async capturePhoto(): Promise<void> {
+    const state = this.getState()
+    const canvas = typeof document !== 'undefined'
+      ? document.querySelector('.ory-world canvas') as HTMLCanvasElement | null
+      : null
+    if (!canvas) return
+    try {
+      const out = document.createElement('canvas')
+      out.width = canvas.width
+      out.height = canvas.height
+      const ctx2d = out.getContext('2d')
+      if (ctx2d) {
+        const filter = state.ui.photo.filter
+        ctx2d.filter = filter === 'warm' ? 'sepia(0.35) saturate(1.25)' : filter === 'mono' ? 'grayscale(1) contrast(1.1)' : 'none'
+        ctx2d.drawImage(canvas, 0, 0)
+        ctx2d.filter = 'none'
+        const lw = Math.max(8, Math.round(out.width * 0.012))
+        ctx2d.strokeStyle = 'rgba(216,185,138,0.95)'
+        ctx2d.lineWidth = lw
+        ctx2d.strokeRect(lw / 2, lw / 2, out.width - lw, out.height - lw)
+        if (state.ui.photo.sticker !== 'none') {
+          ctx2d.font = `${Math.round(out.width * 0.055)}px serif`
+          ctx2d.fillText(state.ui.photo.sticker, out.width - lw - Math.round(out.width * 0.09), lw + Math.round(out.height * 0.07))
+        }
+      }
+      const dataUrl = out.toDataURL('image/png')
+      await this.gateway.captures.save(
+        dataUrl,
+        `Lane ${state.clock?.label ?? ''} · Day ${(state.clock?.dayIndex ?? 0) + 1}`,
+        locationIdNear(state.player.x, state.player.z).id,
+        { fov: state.ui.photo.fov, mode: 'photo' },
+      )
+      this.dispatch({ type: 'companion.countsChanged', capturesCount: state.companion.capturesCount + 1 })
+      this.luna('Captured. It is in your album — the Codex counts photo moments.')
+      this.dispatch({ type: 'ui.rewardFx', glow: true })
+      playChime('interact', !selectSoundOn(this.getState()), 0.6)
+      void this.refreshProgression().catch(() => undefined)
+    } catch (err) {
+      this.dispatch({ type: 'ui.errorRaised', message: errText(err, 'That capture could not be saved.') })
+    }
+  }
+
+  // --- settings (persist + apply, owned centrally) --------------------------
+
+  chooseAudioSettings(next: AudioSettings): void {
+    const clean = sanitiseAudioSettings(next)
+    this.dispatch({ type: 'settings.audioChanged', settings: clean })
+    saveAudioSettings(clean)
+    audioEngine.applySettings(clean)
+  }
+
+  toggleSound(on: boolean): void {
+    const audio = this.getState().settings.audio
+    this.chooseAudioSettings({ ...audio, sfx: { ...audio.sfx, on } })
+    if (on) { audioEngine.unlock(); playChime('interact', false) }
+  }
+
+  chooseGameSettings(next: GameSettings): void {
+    const clean = sanitiseGameSettings(next)
+    this.dispatch({ type: 'settings.gameChanged', settings: clean })
+    saveGameSettings(clean)
+  }
+
+  chooseQualityTier(tier: QualityTier): void {
+    this.dispatch({ type: 'settings.qualityTierChanged', tier })
+    saveQualityTier(tier)
+  }
+
+  chooseLunaVoice(settings: LunaVoiceSettings): void {
+    this.dispatch({ type: 'settings.lunaVoiceChanged', settings })
+    saveLunaVoiceSettings(settings)
+    if (!settings.enabled) stopLunaVoice()
+  }
+
+  /** Snapshot for the versioned resume save (read by useShellEffects). */
+  resumeSnapshot(): ResumeSaveInput {
+    const s = this.getState()
+    return {
+      x: s.player.x, z: s.player.z, yaw: s.player.yaw,
+      missionId: selectActiveMission(s)?.id ?? null,
+      vehicle: s.player.vehicle,
+      laneSeconds: s.clock?.elapsed ?? null,
+      cameraMode: s.player.cameraMode,
+      pitch: s.player.pitch,
+      seat: s.player.seated ? { x: s.player.seated.x, z: s.player.seated.z } : null,
+      place: s.destination.place
+        ? { destinationId: s.destination.place.destinationId, x: s.player.x, z: s.player.z, yaw: s.player.yaw, pitch: s.player.pitch, returnSpot: s.destination.place.returnSpot }
+        : null,
+    }
+  }
+
+  // --- service facades (single owners for WYA / TryOn / VELARIS / BATISSE) ---
+
+  private async loadWardrobeOnce(force: boolean): Promise<void> {
+    const inv = this.getState().inventory
+    if (inv.wardrobeLoaded && !force && !this.inventoryInflight) return
+    if (this.inventoryInflight && !force) return this.inventoryInflight
+    this.dispatch({ type: 'inventory.wardrobeLoadingChanged', loading: true })
+    const run = this.gateway.wardrobe.load()
+      .then(items => { this.dispatch({ type: 'inventory.wardrobeLoaded', items }) })
+      .catch(err => { this.dispatch({ type: 'inventory.wardrobeFailed', error: errText(err, 'Wardrobe unavailable.') }) })
+      .finally(() => { this.inventoryInflight = null })
+    this.inventoryInflight = run
+    return run
+  }
+
+  private async loadMallOnce(force: boolean): Promise<void> {
+    const inv = this.getState().inventory
+    if (inv.mallLoaded && !force && !this.mallInflight) return
+    if (this.mallInflight && !force) return this.mallInflight
+    this.dispatch({ type: 'inventory.mallLoadingChanged', loading: true })
+    const run = Promise.all([this.gateway.mall.loadCatalog(), this.gateway.mall.loadOwned()])
+      .then(([catalog, owned]) => { this.dispatch({ type: 'inventory.mallLoaded', catalog, owned }) })
+      .catch(err => { this.dispatch({ type: 'inventory.mallFailed', error: errText(err, 'The shops are closed right now.') }) })
+      .finally(() => { this.mallInflight = null })
+    this.mallInflight = run
+    return run
+  }
+
+  private async loadVelarisOnce(slot: string, force: boolean): Promise<void> {
+    const inv = this.getState().inventory
+    if (!force && inv.velaris && inv.velarisSlot === slot && !this.velarisInflight) return
+    if (this.velarisInflight && this.velarisInflight.slot === slot && !force) return this.velarisInflight.promise
+    this.dispatch({ type: 'inventory.velarisLoadingChanged', loading: true })
+    const promise = this.gateway.velaris.loadCatalogue(slot)
+      .then(catalogue => { this.dispatch({ type: 'inventory.velarisLoaded', slot, catalogue }) })
+      .catch(err => { this.dispatch({ type: 'inventory.velarisFailed', slot, error: errText(err, 'The catalogue could not be opened.') }) })
+      .finally(() => { if (this.velarisInflight?.slot === slot) this.velarisInflight = null })
+    this.velarisInflight = { slot, promise }
+    return promise
+  }
+
+  readonly wyaService = {
+    loadWardrobe: (force = false) => this.loadWardrobeOnce(force),
+    loadMall: (force = false) => this.loadMallOnce(force),
+    buyClothing: async (product: MallProduct) => {
+      const response = await this.gateway.mall.buyClothing(product)
+      this.dispatch({ type: 'inventory.itemOwned', id: product.id })
+      this.dispatch({ type: 'wardrobe.invalidated' })
+      return response
+    },
+    scanAddGarment: async (imageDataUrl: string) => {
+      const result = await this.gateway.wardrobe.scanAdd(imageDataUrl)
+      this.dispatch({ type: 'wardrobe.invalidated' })
+      return result
+    },
+    updateWardrobeItem: async (itemId: string, fields: Parameters<GameGateway['wardrobe']['updateItem']>[1]) => {
+      await this.gateway.wardrobe.updateItem(itemId, fields)
+      this.dispatch({ type: 'wardrobe.invalidated' })
+    },
+    deleteWardrobeItem: async (itemId: string) => {
+      await this.gateway.wardrobe.deleteItem(itemId)
+      this.dispatch({ type: 'wardrobe.invalidated' })
+    },
+    recordWardrobeWear: (itemId: string) =>
+      this.gateway.wardrobe.recordWear(itemId).catch(() => undefined),
+  }
+
+  readonly tryonService = {
+    loadFitReport: async (input: Parameters<GameGateway['tryon']['loadFitReport']>[0]): Promise<FitReport> => {
+      const report = await this.gateway.tryon.loadFitReport(input)
+      return report
+    },
+  }
+
+  readonly velarisService = {
+    loadCatalogue: (slot = 'all', force = false) => this.loadVelarisOnce(slot, force),
+    buyPiece: async (piece: VelarisPiece | string) => {
+      const id = typeof piece === 'string' ? piece : piece.id
+      const response = await this.gateway.velaris.buyPiece(id)
+      this.dispatch({ type: 'inventory.itemOwned', id })
+      this.dispatch({ type: 'wardrobe.invalidated' })
+      void this.loadVelarisOnce(this.getState().inventory.velarisSlot, true)
+      return response
+    },
+    generateMesh: async (design: Parameters<GameGateway['velaris']['generateMesh']>[0]) => {
+      const result = await this.gateway.velaris.generateMesh(design)
+      if (result.mesh_url) this.dispatch({ type: 'jewellery.created', jewelryType: design.jewelry_type })
+      return result
+    },
+    listDesigns: () => this.gateway.velaris.listDesigns(),
+  }
+
+  readonly batisseService = {
+    loadBuild: () => this.gateway.home.loadBuild(),
+    saveBuild: async (patch: Parameters<GameGateway['home']['saveBuild']>[0]) => {
+      if (this.getState().home.visitingBuild) throw new Error('You are visiting — your own home is read-only.')
+      const saved = await this.gateway.home.saveBuild(patch)
+      this.dispatch({ type: 'home.changed', build: saved })
+      return saved
+    },
+    proposeMoodboard: (colours: string[]) => this.gateway.home.proposeMoodboard(colours),
+    hostHousewarming: (dayIndex: number) => this.gateway.home.hostHousewarming(dayIndex),
+    uploadFloorPlan: async (file: File) => {
+      const rooms = await this.gateway.home.uploadFloorPlan(file)
+      void this.loadCompanionData()
+      return rooms
+    },
+  }
+
+  /** Invalidate every service-owned list (call after any purchase/mutation). */
+  invalidateInventory(): void {
+    this.dispatch({ type: 'wardrobe.invalidated' })
+  }
+}

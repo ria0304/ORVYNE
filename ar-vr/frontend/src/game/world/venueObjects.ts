@@ -24,6 +24,9 @@ export interface VenueObjectRow {
   kind: string
   state: Record<string, unknown>
   interaction_count?: number
+  /** Monotonic shared-row version (same value as interaction_count). */
+  version?: number
+  shared?: boolean
   last_interacted_at?: string | null
 }
 
@@ -33,6 +36,8 @@ export interface VenueObjectRequest {
   kind: string
   action: string
   location_id: string
+  /** Public-venue state persists once for everyone in the room. */
+  shared?: boolean
 }
 
 /**
@@ -61,7 +66,7 @@ export function venueInteractionRequest(
   else if (kind === 'environmental_control') action = 'cycle'
   else if (kind === 'door') action = previousState.open === true ? 'close' : 'open'
   if (!action) return null
-  return { object_key: key, kind, action, location_id: location }
+  return { object_key: key, kind, action, location_id: location, shared: true }
 }
 
 /**

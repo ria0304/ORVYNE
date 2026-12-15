@@ -41,6 +41,22 @@ describe('venue life inhabitants (Priority 4)', () => {
     expect(Math.abs(door.z)).toBeLessThanOrEqual(blueprint.size.depth / 2)
   })
 
+  it('walks wanderers physically out of the door onto the pavement (no vanishing)', () => {
+    const scene = new THREE.Scene()
+    const layer = new VenueLifeLayer(scene, site, blueprint, 12)
+    let sawOutside = false
+    let sawHidden = false
+    for (let step = 0; step < 1200 && !sawOutside; step++) {
+      layer.update(0.1, step * 0.1, { x: 9999, z: 9999 })
+      const positions = layer.inhabitantPositions()
+      if (positions.some(entry => entry.outside)) sawOutside = true
+      if (layer.group.children.some(child => !child.visible)) sawHidden = true
+    }
+    expect(sawOutside).toBe(true)
+    expect(sawHidden).toBe(false)
+    layer.dispose(scene)
+  })
+
   it('carries position and memories across stream-out/stream-in', () => {
     const scene = new THREE.Scene()
     const first = new VenueLifeLayer(scene, site, blueprint, 12)

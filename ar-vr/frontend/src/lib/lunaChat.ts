@@ -34,6 +34,11 @@ export interface LunaChatResponse {
     status: string
     memories: unknown[]
   }
+  /** A world action Luna staged or ran from the conversation itself. */
+  tool_action?: LunaToolResult & {
+    requested_tool?: string
+    note?: string
+  }
 }
 
 export interface LunaHistoryMessage {
@@ -144,8 +149,15 @@ export async function getLunaHistory(): Promise<LunaHistoryResponse> {
 export type LunaWorldZone = 'orvyne-lane' | 'home' | 'galleria-ground' | 'galleria-level-1' | 'galleria-level-2' | `venue:${string}`
 
 let currentZone: LunaWorldZone | null = null
+let currentActivity: string | null = null
 /** Set by the world view so Luna's answers can refer to where the player actually is. */
 export function setLunaWorldZone(zone: LunaWorldZone | null): void { currentZone = zone }
+
+/** Tell Luna what the player is doing right now (shopping, dancing, editing). */
+export function setLunaWorldActivity(activity: string | null): void {
+  const clean = activity?.trim().replace(/\s+/g, ' ').slice(0, 80)
+  currentActivity = clean || null
+}
 export function mallZone(level: number): LunaWorldZone {
   return level >= 2 ? 'galleria-level-2' : level === 1 ? 'galleria-level-1' : 'galleria-ground'
 }
@@ -153,7 +165,12 @@ export function mallZone(level: number): LunaWorldZone {
 export async function askLuna(message: string, intent?: string): Promise<LunaChatResponse> {
   return api<LunaChatResponse>('/api/luna/chat', {
     method: 'POST',
-    body: JSON.stringify({ message, ...(intent ? { intent } : {}), ...(currentZone ? { zone: currentZone } : {}) }),
+    body: JSON.stringify({
+      message,
+      ...(intent ? { intent } : {}),
+      ...(currentZone ? { zone: currentZone } : {}),
+      ...(currentActivity ? { activity: currentActivity } : {}),
+    }),
   })
 }
 

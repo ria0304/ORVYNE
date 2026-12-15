@@ -84,6 +84,24 @@ describe('buildPresenceUpdate', () => {
     expect(update.room).toBe('orvyne-museum')
   })
 
+  it('publishes the player Luna cosmetics (colours + accessory), sanitised', () => {
+    const update = buildPresenceUpdate(
+      { x: 0, z: 0, yaw: 0 },
+      {
+        displayName: 'Ada',
+        avatar: { type: 'human', primary: 1, secondary: 2, outfit: [] },
+        companion: {
+          shellColor: '#223344', eyeColor: '#AABBCC', accentColor: 'not-a-colour',
+          accessory: 'halo', drone: true,
+        },
+      },
+    )
+    expect(update.companion).toEqual({
+      name: 'Luna', mode: 'following', accessory: 'halo',
+      shell_color: '#223344', eye_color: '#aabbcc',
+    })
+  })
+
   it('never carries private fields (no token, photo or memory)', () => {
     const update = buildPresenceUpdate(
       { x: 0, z: 0, yaw: 0 },

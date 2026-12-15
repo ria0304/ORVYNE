@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import {
-  buyVelarisPiece, generateJewelleryMesh, listJewelleryDesigns, loadVelarisCatalogue,
-  type VelarisPiece,
-} from '../net/fashionApi'
+import type { VelarisPiece } from '../net/fashionApi'
+import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import type { LookItem } from '../state/types'
 
 /**
@@ -127,37 +125,30 @@ function CatalogueSection({ onTryPiece, onWearPiece, walletCredits, onBought }: 
   walletCredits?: number
   onBought?: () => void
 }) {
+  const runtime = useGameRuntime()
+  const inventory = useGameState().inventory
   const [slot, setSlot] = useState<string>('all')
-  const [pieces, setPieces] = useState<VelarisPiece[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const pieces: VelarisPiece[] = inventory.velaris && inventory.velarisSlot === slot ? (inventory.velaris.pieces ?? []) : []
+  const loading = inventory.velarisLoading
+  const error = inventory.velarisError
   const [message, setMessage] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
-  const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
-    let active = true
-    setLoading(true)
-    loadVelarisCatalogue(slot)
-      .then(data => { if (active) setPieces(data.pieces ?? []) })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'The catalogue could not be opened.') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [slot, reloadKey])
+    void runtime.services.velaris.loadCatalogue(slot)
+  }, [slot, runtime])
 
   const buy = async (piece: VelarisPiece) => {
     setBusyId(piece.id)
-    setError('')
     setMessage('')
     try {
-      const result = await buyVelarisPiece(piece.id)
+      const result = await runtime.services.velaris.buyPiece(piece.id)
       setMessage(result.replayed
         ? `${piece.name} was already yours — nothing was charged twice.`
         : `${piece.name} bought. It is in your wardrobe inventory — wear it from here or the wardrobe.`)
-      setReloadKey(k => k + 1)
       onBought?.()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That purchase could not be completed. Nothing was charged.')
+      setMessage(err instanceof Error ? err.message : 'That purchase could not be completed. Nothing was charged.')
     } finally {
       setBusyId(null)
     }
@@ -244,9 +235,10 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
   const [error, setError] = useState('')
   const [trends, setTrends] = useState<string[]>([])
 
+  const runtime = useGameRuntime()
   useEffect(() => {
     let active = true
-    listJewelleryDesigns()
+    runtime.services.velaris.listDesigns()
       .then(data => {
         if (!active) return
         const record = (data ?? {}) as Record<string, unknown>
@@ -260,13 +252,13 @@ export function JewelleryPanel({ onTryPiece, onWearPiece, walletCredits, onBough
       })
       .catch(() => undefined)
     return () => { active = false }
-  }, [])
+  }, [runtime])
 
   const generate = async () => {
     setBusy(true)
     setError('')
     try {
-      const result = await generateJewelleryMesh({ jewelry_type: jewelryType, gemstone, metal, carat, shape })
+      const result = await runtime.services.velaris.generateMesh({ jewelry_type: jewelryType, gemstone, metal, carat, shape })
       if (!result.mesh_url) {
         setError('VELARIS returned no mesh for this design — nothing generated, nothing charged.')
         return

@@ -405,6 +405,12 @@ def test_sanitize_object_update_bounds_shared_world_state():
     assert presence.sanitize_object_update({"object_key": "bad key!", "state": {}}) is None
     assert presence.sanitize_object_update({"object_key": "ok", "state": "nope"}) is None
     assert presence.sanitize_object_update({"object_key": "x" * 200, "state": {}}) is None
+    # Monotonic shared-row versions ride along; junk versions are dropped.
+    versioned = presence.sanitize_object_update({"object_key": "ok", "state": {"on": True}, "version": 7})
+    assert versioned["version"] == 7
+    assert "version" not in presence.sanitize_object_update({"object_key": "ok", "state": {}, "version": True})
+    assert "version" not in presence.sanitize_object_update({"object_key": "ok", "state": {}, "version": -1})
+    assert "version" not in presence.sanitize_object_update({"object_key": "ok", "state": {}, "version": "7"})
 
 
 def test_sanitize_studio_message_bounds_cursor_selection_and_transforms():

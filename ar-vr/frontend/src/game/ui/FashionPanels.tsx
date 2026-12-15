@@ -1,12 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import {
-  buyClothing, deleteWardrobeItem, loadFitReport, loadMallCatalog, loadOwnedMall, loadWardrobe,
-  recordWardrobeWear, scanAddGarment, updateWardrobeItem,
-  type FitReport, type MallProduct, type WardrobeItem,
-} from '../net/fashionApi'
+import type { FitReport, MallProduct, WardrobeItem } from '../net/fashionApi'
+import { useGameRuntime, useGameState } from '../runtime/useGameRuntime'
 import { hueOf } from './smartMirrorMath'
 import { addFittedLook, rankFittedLooks, removeFittedLook, type FittedCompareLook } from '../../lib/tryOnCompare'
-import { getColourSeason } from '../net/styleApi'
 import { isInPalette } from '../../lib/styleFeatures'
 import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
@@ -78,14 +74,15 @@ export function WardrobePanel({
   onOpenMirror: () => void
   onOpenShop: () => void
 }) {
-  const [items, setItems] = useState<WardrobeItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const runtime = useGameRuntime()
+  const inventory = useGameState().inventory
+  const items = inventory.wardrobe
+  const loading = inventory.wardrobeLoading
+  const error = inventory.wardrobeError
   const [filter, setFilter] = useState<Slot | 'all'>('all')
   const [sortMode, setSortMode] = useState<'category' | 'colour' | 'name'>('category')
   const [scanNote, setScanNote] = useState('')
   const [scanBusy, setScanBusy] = useState(false)
-  const [scanNonce, setScanNonce] = useState(0)
   const [paletteTags, setPaletteTags] = useState<string[]>([])
   const [paletteLabel, setPaletteLabel] = useState<string | null>(null)
   const [paletteSwatches, setPaletteSwatches] = useState<string[]>([])
@@ -94,12 +91,11 @@ export function WardrobePanel({
   const [editDraft, setEditDraft] = useState({ name: '', category: '', color: '', fabric: '' })
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [manageBusyId, setManageBusyId] = useState<string | null>(null)
-  const [manageNonce, setManageNonce] = useState(0)
 
   // Colour Season tint: Luna marks wardrobe pieces inside your palette.
   useEffect(() => {
     let active = true
-    getColourSeason()
+    runtime.gateway.style.getColourSeason()
       .then(next => {
         if (!active || !next.season) return
         setPaletteTags(next.tags ?? [])
@@ -111,15 +107,8 @@ export function WardrobePanel({
   }, [])
 
   useEffect(() => {
-    let active = true
-    setLoading(true)
-    setError('')
-    loadWardrobe()
-      .then(next => { if (active) setItems(next) })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Wardrobe unavailable.') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [reloadKey, scanNonce, manageNonce])
+    void runtime.services.wya.loadWardrobe(true)
+  }, [reloadKey, runtime])
 
   const grouped = useMemo(() => {
     const rows = items
@@ -162,10 +151,10 @@ export function WardrobePanel({
     setScanNote('')
     const reader = new FileReader()
     reader.onload = () => {
-      scanAddGarment(String(reader.result ?? ''))
+      runtime.services.wya.scanAddGarment(String(reader.result ?? ''))
         .then(result => {
           setScanNote(`Added “${result.item.name ?? 'garment'}” to your WYA wardrobe.${result.needs_review ? ' The scan was unsure of its category — tap Edit on the piece to fix it in one go.' : ''}`)
-          setScanNonce(n => n + 1)
+          void runtime.services.wya.loadWardrobe(true)
         })
         .catch(err => setScanNote(err instanceof Error ? err.message : 'WYA wardrobe unavailable — garment not added.'))
         .finally(() => setScanBusy(false))
@@ -207,7 +196,7 @@ export function WardrobePanel({
     onWear({ ...base, name: 'Worn look', note: 'Dressed from your wardrobe.', items: [...normalised, piece] }, slot)
     if (isWyaItem(item)) {
       // Best-effort wear record in WYA itself; the outfit is already worn.
-      void recordWardrobeWear(item.item_id).catch(() => undefined)
+      void runtime.services.wya.recordWardrobeWear(item.item_id)
     }
   }
 
@@ -225,7 +214,7 @@ export function WardrobePanel({
   const saveEdit = async (item: WardrobeItem) => {
     setManageBusyId(item.item_id)
     try {
-      await updateWardrobeItem(item.item_id, {
+      await runtime.services.wya.updateWardrobeItem(item.item_id, {
         name: editDraft.name.trim() || undefined,
         category: editDraft.category.trim() || undefined,
         color: editDraft.color.trim() || undefined,
@@ -233,7 +222,7 @@ export function WardrobePanel({
       })
       setEditingId(null)
       setScanNote(`“${editDraft.name || item.name || 'Piece'}” updated in your WYA wardrobe.`)
-      setManageNonce(n => n + 1)
+      void runtime.services.wya.loadWardrobe(true)
     } catch (err) {
       setScanNote(err instanceof Error ? err.message : 'That edit could not be saved.')
     } finally {
@@ -244,10 +233,10 @@ export function WardrobePanel({
   const removeItem = async (item: WardrobeItem) => {
     setManageBusyId(item.item_id)
     try {
-      await deleteWardrobeItem(item.item_id)
+      await runtime.services.wya.deleteWardrobeItem(item.item_id)
       setConfirmDeleteId(null)
       setScanNote(`“${item.name || 'Piece'}” removed from your WYA wardrobe.`)
-      setManageNonce(n => n + 1)
+      void runtime.services.wya.loadWardrobe(true)
     } catch (err) {
       setScanNote(err instanceof Error ? err.message : 'That piece could not be removed.')
     } finally {
@@ -461,9 +450,11 @@ export function TryOnPanel({
   onOpenWardrobe: () => void
   avatarBuild?: number
 }) {
-  const [catalog, setCatalog] = useState<MallProduct[]>([])
-  const [owned, setOwned] = useState<Record<string, number>>({})
-  const [loading, setLoading] = useState(true)
+  const runtime = useGameRuntime()
+  const inventory = useGameState().inventory
+  const catalog = inventory.mallCatalog
+  const owned = inventory.ownedMall
+  const loading = inventory.mallLoading
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -474,18 +465,8 @@ export function TryOnPanel({
   const [compareLooks, setCompareLooks] = useState<FittedCompareLook[]>([])
 
   useEffect(() => {
-    let active = true
-    setLoading(true)
-    Promise.all([loadMallCatalog(), loadOwnedMall()])
-      .then(([catalogue, ownedRows]) => {
-        if (!active) return
-        setCatalog(catalogue)
-        setOwned(ownedRows)
-      })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'The fitting room is busy right now.') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [])
+    void runtime.services.wya.loadMall().catch(() => undefined)
+  }, [runtime])
 
   const rows = useMemo(() => catalog
     .map((product, index) => ({
@@ -502,7 +483,7 @@ export function TryOnPanel({
 
   const requestFit = (piece: LookItem, size: string, ease: string) => {
     setFitError('')
-    loadFitReport({
+    runtime.services.tryon.loadFitReport({
       garment: { category: piece.category, fabric: piece.fabric, size, name: piece.name },
       avatar: { build: avatarBuild },
       size,
@@ -545,8 +526,7 @@ export function TryOnPanel({
     setError('')
     setMessage('')
     try {
-      const response = await buyClothing(product)
-      setOwned(prev => ({ ...prev, [product.id]: 1 }))
+      const response = await runtime.services.wya.buyClothing(product)
       setMessage(response.replayed ? `${product.name} was already yours. Nothing was charged twice.` : `${product.name} bought — it is in your WYA wardrobe.`)
       onBought()
     } catch (err) {
@@ -692,28 +672,24 @@ export function ShopPanel({
   onBought: () => void
   onOpenWardrobe: () => void
 }) {
-  const [catalog, setCatalog] = useState<MallProduct[]>([])
-  const [owned, setOwned] = useState<Record<string, number>>({})
-  const [loading, setLoading] = useState(true)
+  const runtime = useGameRuntime()
+  const inventory = useGameState().inventory
+  const catalog = inventory.mallCatalog
+  const owned = inventory.ownedMall
+  const loading = inventory.mallLoading
   const [error, setError] = useState('')
   const [message, setMessage] = useState('')
   const [busyId, setBusyId] = useState<string | null>(null)
   const [category, setCategory] = useState<string>('all')
 
   useEffect(() => {
-    let active = true
-    setLoading(true)
     setError('')
-    Promise.all([loadMallCatalog(), loadOwnedMall()])
-      .then(([catalogue, ownedRows]) => {
-        if (!active) return
-        setCatalog(catalogue)
-        setOwned(ownedRows)
+    void runtime.services.wya.loadMall(true)
+      .then(() => {
+        const err = runtime.getState().inventory.mallError
+        if (err) setError(err)
       })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'The shops are closed right now.') })
-      .finally(() => { if (active) setLoading(false) })
-    return () => { active = false }
-  }, [reloadKey])
+  }, [reloadKey, runtime])
 
   const categories = useMemo(() => {
     const set = new Set<string>()
@@ -733,8 +709,7 @@ export function ShopPanel({
     setError('')
     setMessage('')
     try {
-      const response = await buyClothing(product)
-      setOwned(prev => ({ ...prev, [product.id]: 1 }))
+      const response = await runtime.services.wya.buyClothing(product)
       setMessage(response.replayed ? `${product.name} was already yours. Nothing was charged twice.` : `${product.name} is in your WYA wardrobe.`)
       onBought()
     } catch (err) {

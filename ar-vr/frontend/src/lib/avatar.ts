@@ -713,6 +713,15 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       clothInertia.x += Math.sin(breathPhase * 3.1) * windStrength * 1.6
       clothInertia.z += Math.cos(breathPhase * 2.3) * windStrength * 0.8
     }
+    // Turning (live yaw rate, or the creator/fitting turntable) swings the
+    // hem/lining tangentially — the same channel locomotion uses, so a spin
+    // in the fitting room visibly moves the cloth instead of freezing it.
+    const turnRate = Number.isFinite(motion.turnRate) ? Math.max(-3, Math.min(3, motion.turnRate as number)) : 0
+    if (turnRate !== 0) {
+      const turnInertia = Math.max(-8, Math.min(8, turnRate * 1.6))
+      clothInertia.x += turnInertia
+      clothInertia.z += turnInertia * 0.35
+    }
     for (const mesh of clothParts) {
       if (motion.cloth === false) break
       const position = mesh.geometry?.getAttribute?.('position')
@@ -761,7 +770,6 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       ;(position.array as Float32Array).set(draped)
       position.needsUpdate = true
     }
-    const turnRate = Number.isFinite(motion.turnRate) ? (motion.turnRate as number) : 0
     const targetLean = Math.max(-0.22, Math.min(0.22, turnRate * 0.055)) * (onGround ? 1 : 0.4)
     turnLean += (targetLean - turnLean) * (1 - Math.exp(-Math.max(0, safeDt) * 10))
     // Breathing: a slow idle bob (full at rest, damped while moving/sitting).

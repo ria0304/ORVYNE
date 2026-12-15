@@ -69,7 +69,7 @@ export type GameEvent =
   | { type: 'luna.spoke'; text: string; source?: 'chat' | 'system' }
   // avatar identity (creator + saved profile)
   | { type: 'avatar.changed'; avatar: AvatarProps }
-  | { type: 'avatar.saved'; name: string; avatar: AvatarProps }
+  | { type: 'avatar.saved'; name: string; avatar: AvatarProps; saved?: boolean }
   | { type: 'avatar.previewScaleChanged'; height: number; build: number }
   | { type: 'avatar.starterPreviewChanged'; look: Look | null }
   // outfit / look flow

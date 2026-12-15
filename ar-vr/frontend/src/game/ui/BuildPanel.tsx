@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  hostHousewarming, proposeMoodboard, saveHomeBuild, uploadFloorPlan,
-  type HomeBuildResponse, type MoodboardProposal,
-} from '../net/homeApi'
+import type { MoodboardProposal } from '../net/homeApi'
+import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 import {
   FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint,
@@ -52,6 +50,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   readOnly?: boolean
   hostName?: string
 }) {
+  const runtime = useGameRuntime()
   const [draft, setDraft] = useState<Draft | null>(build ? toDraft(build) : null)
   const [starterRooms] = useState(() => build?.rooms ?? [])
   const [selectedKind, setSelectedKind] = useState(FURNITURE_CATALOGUE[0])
@@ -84,7 +83,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     setSaving(true)
     setNote('')
     try {
-      const saved = await saveHomeBuild({
+      const saved = await runtime.services.batisse.saveBuild({
         rooms: draft.rooms,
         furniture: draft.furniture,
         wallColors: draft.wallColors,
@@ -182,7 +181,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     setPlanBusy(true)
     setNote('')
     try {
-      const rooms = await uploadFloorPlan(file)
+      const rooms = await runtime.services.batisse.uploadFloorPlan(file)
       patch({ rooms })
       setNote(`Plan applied — ${rooms.length} rooms. Press Save to keep it.`)
       onSay?.('Luna: “New walls! I will learn the shortcuts by lunchtime.”')
@@ -207,7 +206,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         setNote('No colours could be read from those images — try brighter photos.')
         return
       }
-      const response = await proposeMoodboard(unique)
+      const response = await runtime.services.batisse.proposeMoodboard(unique)
       setProposal(response.proposal)
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'The mood-board proposal is unavailable right now.')
@@ -249,7 +248,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     setPartyBusy(true)
     setNote('')
     try {
-      const result = await hostHousewarming(dayIndex)
+      const result = await runtime.services.batisse.hostHousewarming(dayIndex)
       setGuests(result.guests)
       setNote(result.replayed
         ? 'The neighbours still loved it — the welcome bonus for today is already counted once.'

@@ -6,7 +6,7 @@ import {
 describe('venueInteractionRequest', () => {
   it('maps a closed door to open and an open door to close', () => {
     expect(venueInteractionRequest('museum', 'museum:entrance-door', 'door', {})).toEqual({
-      object_key: 'museum:entrance-door', kind: 'door', action: 'open', location_id: 'museum',
+      object_key: 'museum:entrance-door', kind: 'door', action: 'open', location_id: 'museum', shared: true,
     })
     expect(venueInteractionRequest('museum', 'museum:entrance-door', 'door', { open: true })).toMatchObject({
       action: 'close',

@@ -27,6 +27,7 @@ export async function interactWorldObject(request: VenueObjectRequest): Promise<
       action: request.action,
       location_id: request.location_id,
       payload: {},
+      shared: request.shared ?? false,
     }),
   })
 }

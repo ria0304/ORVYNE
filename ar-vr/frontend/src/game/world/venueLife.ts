@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
-import { localToWorld, venuePlacement, worldToLocal, type DestinationSite } from './destinations'
+import { LOBBY_DEPTH, localToWorld, venuePlacement, worldToLocal, type DestinationSite } from './destinations'
 import type { VenueBlueprint } from '../../lib/venues3d'
 import { venueNpcPlan, type VenueNpcPlanEntry } from '../../lib/venueNpcs'
 
@@ -23,10 +23,8 @@ interface Walker {
   pauseUntil: number
   greeted: boolean
   waveUntil: number
-  /** Local doorway index, or -1 when this inhabitant never leaves. */
-  doorIndex: number
-  /** While > elapsed the inhabitant is outside the building. */
-  outsideUntil: number
+  /** Local street-waypoint index, or -1 when this inhabitant never leaves. */
+  streetIndex: number
 }
 
 interface PersistedAgentState {
@@ -97,8 +95,18 @@ export class VenueLifeLayer {
       { x: rx, z: rz * 0.4 },
       { x: 0, z: -rz },
     ]
-    const doorway = venueDoorway(blueprint)
-    const walkingLoop = [...loop.slice(0, 3), doorway, ...loop.slice(3)]
+    const doorwayRaw = venueDoorway(blueprint)
+    // Keep the approach inside the door-gap corridor (facade gap ±1.2 m).
+    const doorway = { x: Math.max(-1, Math.min(1, doorwayRaw.x)), z: doorwayRaw.z }
+    // Physical street crossing: doorway → lobby centre → pavement point, all
+    // on the entrance centre line (x=0 local), so the walker passes through
+    // both real door gaps instead of vanishing at the threshold.
+    const lobbyMid = { x: 0, z: depth / 2 + LOBBY_DEPTH / 2 }
+    const streetPoint = worldToLocal(site, blueprint.size, {
+      x: site.entrance.x + site.outward.x * 3.4,
+      z: site.entrance.z + site.outward.z * 3.4,
+    })
+    const walkingLoop = [...loop.slice(0, 3), doorway, lobbyMid, streetPoint, ...loop.slice(3)]
     const seed = hashString(site.destinationId)
     this.plan.forEach((entry, i) => {
       const colour = `#${entry.color.toString(16).padStart(6, '0')}`
@@ -113,7 +121,7 @@ export class VenueLifeLayer {
       const startIndex = entry.stationed ? 0 : (seed + i * 2) % waypoints.length
       const persisted = PERSISTED_AGENTS.get(`${site.destinationId}:${entry.npcId}`)
       const start = persisted ? { x: persisted.x, z: persisted.z } : waypoints[startIndex]
-      const doorIndex = entry.stationed ? -1 : waypoints.indexOf(doorway)
+      const streetIndex = entry.stationed ? -1 : waypoints.indexOf(streetPoint)
       const world = localToWorld(site, this.size, start)
       presence.mesh.position.set(world.x, 0, world.z)
       presence.mesh.rotation.y = this.placement.yaw
@@ -127,8 +135,7 @@ export class VenueLifeLayer {
         pauseUntil: 0,
         greeted: persisted?.greeted ?? false,
         waveUntil: -1,
-        doorIndex,
-        outsideUntil: -1,
+        streetIndex,
       })
     })
     scene.add(this.group)
@@ -142,7 +149,8 @@ export class VenueLifeLayer {
       x: walker.local.x,
       z: walker.local.z,
       stationed: walker.plan.stationed,
-      outside: walker.outsideUntil >= 0 && !walker.presence.mesh.visible,
+      outside: Math.abs(walker.local.x) > this.size.width / 2
+        || Math.abs(walker.local.z) > this.size.depth / 2,
     }))
   }
 
@@ -176,18 +184,6 @@ export class VenueLifeLayer {
       const distance = Math.hypot(dx, dz)
       let moving = false
       const playerDistance = Math.hypot(playerLocal.x - walker.local.x, playerLocal.z - walker.local.z)
-      // A shopper stepping outside the open doorway actually leaves the cell
-      // for a few seconds instead of turning around inside the threshold.
-      if (walker.outsideUntil >= 0 && elapsed < walker.outsideUntil) {
-        walker.presence.mesh.visible = false
-        continue
-      }
-      if (walker.outsideUntil >= 0 && elapsed >= walker.outsideUntil) {
-        walker.outsideUntil = -1
-        walker.presence.mesh.visible = true
-        walker.target = (walker.target + 1) % walker.waypoints.length
-        walker.pauseUntil = elapsed + 0.8
-      }
       if (playerDistance < 2.2 && !walker.greeted) walker.greeted = true
       if (playerDistance < 2.2) {
         // Greet: face the player and wave once per approach.
@@ -204,19 +200,11 @@ export class VenueLifeLayer {
           walker.presence.mesh.rotation.y = this.placement.yaw + Math.atan2(dx, dz)
           moving = true
         } else {
-          if (walker.target === walker.doorIndex && walker.doorIndex >= 0) {
-            // Cross the threshold: be outside briefly, then come back in.
-            walker.outsideUntil = elapsed + 3
-            walker.pauseUntil = elapsed + 3.8
-            walker.presence.mesh.visible = false
-            PERSISTED_AGENTS.set(`${this.site.destinationId}:${walker.plan.npcId}`, {
-              x: walker.local.x, z: walker.local.z, target: walker.target,
-              greeted: walker.greeted, memories: this.memoryFor(walker.plan.npcId),
-            })
-            continue
-          }
+          // Arrived: on the pavement the shopper lingers a little longer,
+          // looking up and down the street, then walks back in.
+          const isStreetPoint = walker.target === walker.streetIndex && walker.streetIndex >= 0
           walker.target = (walker.target + 1) % walker.waypoints.length
-          walker.pauseUntil = elapsed + 1.6
+          walker.pauseUntil = elapsed + (isStreetPoint ? 3.2 : 1.6)
         }
       }
       const world = localToWorld(this.site, this.size, walker.local)
@@ -230,6 +218,9 @@ export class VenueLifeLayer {
         speed: 0.95,
         onGround: true,
         emote: elapsed < walker.waveUntil ? 'wave' : 'none',
+        // Background inhabitants skip the per-vertex cloth solver (as Lane
+        // neighbours and remote visitors do); only the player rig pays it.
+        cloth: false,
       })
     }
   }

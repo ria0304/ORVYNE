@@ -1,14 +1,14 @@
 {
   "currentPack": "R2 continuation wrap",
-  "currentItem": "Deferred items completed: A3 splits, full key remap, SFX captions, B3 offline verified, C3 character selection (files still owner-supplied)",
-  "lastGreenSnapshot": "final2-green-1022.tgz",
+  "currentItem": "R3 multiplayer pass + venue-presence spec done 10:54 Dec 15: speed guard, teleport snap, cross-location multiplayer.spec PASS, new game-venue-presence.spec PASS x2 (ghost-session discrimination strengthened). Parallel sessions wrapped A3/E1/C3 at 10:20 (940 unit, backend 705+9). See MORNING_REPORT_R3.",
+  "lastGreenSnapshot": "r3-venue-presence-1054.tgz",
   "blocked": [
     "C3 real-asset visuals awaiting owner files in assets_incoming/",
     "OrvyneGame/WorldCanvas loop deep split remains as follow-up"
   ],
   "backlog": [],
   "startedAt": "2026-12-13T23:18:00+05:30",
-  "lastUpdated": "2026-12-15T10:20:00+05:30",
+  "lastUpdated": "2026-12-15T10:54:00+05:30",
   "stopAt": "07:00 local next day; wrap-up from 06:15",
   "notes": "R2 start. R1 last green polish4b-1245.tgz (827 unit, backend 651/9). R2 baseline snapshot r2-baseline-1314.tgz. Perf at R1 end 1210 calls/799 geo/50 tex (concurrent expansion) vs targets <=600/<=400/<=40/>=45fps."
 }

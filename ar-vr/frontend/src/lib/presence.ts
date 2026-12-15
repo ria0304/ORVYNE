@@ -18,6 +18,10 @@ export interface PresenceCompanion {
   name: string
   mode: 'following' | 'waiting' | 'docked'
   accessory: 'none' | 'antenna' | 'visor' | 'halo'
+  /** Cosmetic shell/eye/accent colours, sanitised server-side (#rrggbb). */
+  shellColor?: string
+  eyeColor?: string
+  accentColor?: string
 }
 
 export interface PresencePet {
@@ -172,12 +176,28 @@ const COMPANION_ACCESSORIES = ['none', 'antenna', 'visor', 'halo'] as const
 const PET_SPECIES = ['dog', 'cat', 'bird'] as const
 const PET_ACCESSORIES = ['none', 'collar', 'bandana', 'hat'] as const
 
+const hexColour = (value: unknown): string | undefined => {
+  if (typeof value !== 'string') return undefined
+  const clean = value.trim().toLowerCase()
+  return /^#[0-9a-f]{6}$/.test(clean) ? clean : undefined
+}
+
 export function normalizePresenceCompanion(raw: unknown): PresenceCompanion | null {
   if (!raw || typeof raw !== 'object') return null
   const record = raw as Record<string, unknown>
   const mode = COMPANION_MODES.includes(record.mode as typeof COMPANION_MODES[number]) ? record.mode as PresenceCompanion['mode'] : 'following'
   const accessory = COMPANION_ACCESSORIES.includes(record.accessory as typeof COMPANION_ACCESSORIES[number]) ? record.accessory as PresenceCompanion['accessory'] : 'none'
-  return { name: text(record.name, 24) || 'Luna', mode, accessory }
+  const shellColor = hexColour(record.shell_color ?? record.shellColor)
+  const eyeColor = hexColour(record.eye_color ?? record.eyeColor)
+  const accentColor = hexColour(record.accent_color ?? record.accentColor)
+  return {
+    name: text(record.name, 24) || 'Luna',
+    mode,
+    accessory,
+    ...(shellColor ? { shellColor } : {}),
+    ...(eyeColor ? { eyeColor } : {}),
+    ...(accentColor ? { accentColor } : {}),
+  }
 }
 
 export function normalizePresencePets(raw: unknown): PresencePet[] {
@@ -291,6 +311,8 @@ export interface PresenceObjectUpdate {
   state: Record<string, string | number | boolean | null>
   userId: string
   at: number
+  /** Monotonic shared-row version, when the sender carried one. */
+  version?: number
 }
 
 const MAX_OBJECT_STATE_KEYS = 24
@@ -310,12 +332,14 @@ export function normalizePresenceObject(raw: unknown): PresenceObjectUpdate | nu
     else if (typeof value === 'string') state[key] = value.slice(0, 120)
     else if (value === null) state[key] = null
   }
+  const rawVersion = finite(record.version)
   return {
     objectKey,
     kind: text(record.kind, 32),
     state,
     userId: text(record.user_id, 128),
     at: finite(record.at) ?? Date.now() / 1000,
+    ...(rawVersion !== null && rawVersion >= 0 ? { version: Math.floor(Math.min(rawVersion, 1_000_000_000)) } : {}),
   }
 }
 

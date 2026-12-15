@@ -35,11 +35,11 @@ def auth_headers(user_id: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
 
 
-def interact(client, headers, *, key="home:kitchen:door", kind="door", action="open", location="home"):
+def interact(client, headers, *, key="home:kitchen:door", kind="door", action="open", location="home", shared=False):
     return client.post(
         "/api/world/objects/interact",
         headers=headers,
-        json={"object_key": key, "kind": kind, "action": action, "location_id": location, "payload": {}},
+        json={"object_key": key, "kind": kind, "action": action, "location_id": location, "payload": {}, "shared": shared},
     )
 
 
@@ -110,6 +110,50 @@ def test_object_state_is_isolated_per_user(isolated_client):
     )
     assert inspected.status_code == 200
     assert inspected.json()["state"]["open"] is False
+
+
+def test_shared_venue_object_converges_across_users_with_versions(isolated_client):
+    ada = auth_headers("venue-ada")
+    bo = auth_headers("venue-bo")
+    key = "museum:gallery-light"
+    first = interact(isolated_client, ada, key=key, kind="streetlight", action="toggle",
+                     location="orvyne-museum", shared=True)
+    assert first.status_code == 200, first.text
+    assert first.json()["state"]["on"] is False
+    assert first.json()["version"] == 1
+    assert first.json()["shared"] is True
+
+    # A late joiner loads the room's current shared state without touching it.
+    listing = isolated_client.get("/api/world/objects?location_id=orvyne-museum", headers=bo)
+    assert listing.status_code == 200, listing.text
+    rows = {row["object_key"]: row for row in listing.json()["objects"]}
+    assert rows[key]["state"]["on"] is False
+    assert rows[key]["version"] == 1
+
+    # The second visitor's toggle continues the same shared row (version 2),
+    # and the first visitor now lists the converged state.
+    second = interact(isolated_client, bo, key=key, kind="streetlight", action="toggle",
+                      location="orvyne-museum", shared=True)
+    assert second.json()["state"]["on"] is True
+    assert second.json()["version"] == 2
+    relisting = isolated_client.get("/api/world/objects?location_id=orvyne-museum", headers=ada)
+    rows = {row["object_key"]: row for row in relisting.json()["objects"]}
+    assert rows[key]["state"]["on"] is True
+    assert rows[key]["version"] == 2
+
+
+def test_shared_flag_never_shares_the_home_location(isolated_client):
+    owner = auth_headers("home-owner")
+    other = auth_headers("home-other")
+    interact(isolated_client, owner, action="open", shared=True)
+    inspected = isolated_client.post(
+        "/api/world/objects/inspect",
+        headers=other,
+        json={"object_key": "home:kitchen:door", "kind": "door", "action": "inspect", "location_id": "home", "payload": {}},
+    )
+    assert inspected.status_code == 200
+    assert inspected.json()["state"]["open"] is False
+    assert inspected.json()["shared"] is False
 
 
 def test_destination_visits_increment_and_list(isolated_client):

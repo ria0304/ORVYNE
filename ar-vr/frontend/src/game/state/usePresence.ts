@@ -87,10 +87,44 @@ function frameBytes(payload: Record<string, unknown>): number {
   return typeof Encoder === 'function' ? new Encoder().encode(json).length : json.length
 }
 
+/** The player's own Luna cosmetics as shown to peers (gateway sanitises again). */
+export interface PresenceCompanionInput {
+  shellColor?: string | null
+  eyeColor?: string | null
+  accentColor?: string | null
+  accessory?: string | null
+  drone?: boolean | null
+}
+
+const COMPANION_ACCESSORIES = ['none', 'antenna', 'visor', 'halo'] as const
+
+function presenceCompanion(input: PresenceCompanionInput | null | undefined): Record<string, unknown> {
+  const hex = (value: string | null | undefined): string | undefined => {
+    if (typeof value !== 'string') return undefined
+    const clean = value.trim().toLowerCase()
+    return /^#[0-9a-f]{6}$/.test(clean) ? clean : undefined
+  }
+  const accessory = typeof input?.accessory === 'string'
+    && (COMPANION_ACCESSORIES as readonly string[]).includes(input.accessory)
+    ? input.accessory
+    : 'antenna'
+  const shell = hex(input?.shellColor)
+  const eye = hex(input?.eyeColor)
+  const accent = hex(input?.accentColor)
+  return {
+    name: 'Luna',
+    mode: 'following',
+    accessory,
+    ...(shell ? { shell_color: shell } : {}),
+    ...(eye ? { eye_color: eye } : {}),
+    ...(accent ? { accent_color: accent } : {}),
+  }
+}
+
 /** Build the wire update for one position report (pure, unit-tested). */
 export function buildPresenceUpdate(
   position: PresencePosition,
-  self: { displayName: string; avatar: PresenceSelfAvatar; room?: string },
+  self: { displayName: string; avatar: PresenceSelfAvatar; room?: string; companion?: PresenceCompanionInput | null },
 ): Record<string, unknown> {
   const modelSpec = presenceModelSpec(self.avatar.modelSpec)
   const update: Record<string, unknown> = {
@@ -106,7 +140,7 @@ export function buildPresenceUpdate(
       ...(modelSpec ? { modelSpec } : {}),
       outfit: presenceOutfit(self.avatar.outfit ?? []),
     },
-    companion: { name: 'Luna', mode: 'following', accessory: 'antenna' },
+    companion: presenceCompanion(self.companion),
   }
   // Never let a rich saved body/outfit make the gateway drop the whole frame:
   // shed the bulkiest optional references first and keep the parametric body.
@@ -148,6 +182,8 @@ export interface RemoteObjectEvent {
   state: Record<string, string | number | boolean | null>
   userId: string
   nonce: number
+  /** Shared-row monotonic version carried by the sender, if any. */
+  version?: number
 }
 
 export interface GamePresence {
@@ -162,7 +198,7 @@ export interface GamePresence {
   remoteObjects: Record<string, RemoteObjectEvent>
   sendChat: (text: string) => void
   sendEmote: (emote: 'wave' | 'twirl' | 'pose' | 'dance') => void
-  sendObjectState: (objectKey: string, kind: string, state: Record<string, string | number | boolean | null>) => void
+  sendObjectState: (objectKey: string, kind: string, state: Record<string, string | number | boolean | null>, version?: number) => void
   startActivity: (kind: PresenceActivityKind) => void
   joinActivity: (activityId: string) => void
   finishActivity: (activityId: string) => void
@@ -177,6 +213,8 @@ export function usePresence(input: {
   scope: string | null
   displayName: string
   avatar: PresenceSelfAvatar
+  /** Own Luna cosmetics to publish to peers (colours, accessory). */
+  companion?: PresenceCompanionInput | null
   positionRef: RefObject<PresencePosition>
   /** Fired once when the server closes a home socket for revoked access. */
   onRevoked?: () => void
@@ -191,8 +229,8 @@ export function usePresence(input: {
   const [remoteObjects, setRemoteObjects] = useState<Record<string, RemoteObjectEvent>>({})
 
   const socketRef = useRef<WebSocket | null>(null)
-  const selfRef = useRef({ displayName: input.displayName, avatar: input.avatar })
-  selfRef.current = { displayName: input.displayName, avatar: input.avatar }
+  const selfRef = useRef({ displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null })
+  selfRef.current = { displayName: input.displayName, avatar: input.avatar, companion: input.companion ?? null }
   const onRevokedRef = useRef(onRevoked)
   onRevokedRef.current = onRevoked
   const emoteNonceRef = useRef(0)
@@ -274,7 +312,7 @@ export function usePresence(input: {
             const nonce = objectNonceRef.current
             setRemoteObjects(prev => ({
               ...prev,
-              [update.objectKey]: { state: update.state, userId: update.userId, nonce },
+              [update.objectKey]: { state: update.state, userId: update.userId, nonce, version: update.version },
             }))
           }
           return
@@ -358,8 +396,12 @@ export function usePresence(input: {
     objectKey: string,
     kind: string,
     state: Record<string, string | number | boolean | null>,
+    version?: number,
   ) => {
-    send({ type: 'object', object_key: objectKey, kind, state })
+    send({
+      type: 'object', object_key: objectKey, kind, state,
+      ...(typeof version === 'number' && Number.isFinite(version) ? { version: Math.floor(version) } : {}),
+    })
   }, [send])
 
   const startActivity = useCallback((kind: PresenceActivityKind) => {

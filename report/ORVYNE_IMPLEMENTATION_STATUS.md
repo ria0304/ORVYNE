@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 evening (newest pass) — full re-run on the current tree at HEAD `21bf4de`: gateway pytest **774 passed, 9 skipped**; frontend Vitest **989 passed in 129 files** (previous pass's `laneNpcs` failure fixed by the parallel session); `tsc --noEmit` + production build **passed**; targeted Playwright **7/7** against a local gateway + dev server (see the newest entry below). A presence-store commit (`a434ba6`) and further uncommitted presence edits landed right after the verified runs.
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `845f222` (15:49) → eleven further commits `918b44c`…`21bf4de` (18:47–21:08) → `a434ba6` (21:14) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 evening (newest pass) — full re-run on the current tree at HEAD `a8069c5` plus uncommitted presence edits: gateway pytest **777 passed, 9 skipped**; frontend Vitest **991 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7/7** against a local gateway + dev server (see the newest entry below). A further commit (`6abd6e3`) and an untracked `navGrid.ts` landed right after the verified runs.
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `21bf4de` (21:08) → `a434ba6`…`a8069c5` (21:14–22:06) → `6abd6e3` (22:11) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,23 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (night) — DB-authoritative presence store, shared cruiser presence, A* detours
+
+Full re-verification this pass at HEAD `a8069c5` plus uncommitted presence edits (`6abd6e3` + untracked `navGrid.ts` landed right after): gateway pytest **777 passed, 9 skipped**; frontend Vitest **991 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** against a local gateway + dev server. Six commits (`a434ba6`…`a8069c5`, 21:14–22:06) since the previous entry.
+
+### What changed
+- **DB-authoritative presence store** (`a434ba6`, `61eb569`): new `presence_store.py` (`PresenceStore` interface + `DatabasePresenceStore`) and `models_presence.py` tables (`presence_sessions`, `presence_activities`, `presence_events`). Sessions carry instance id, heartbeat (45 s TTL) and a 120 s reconnect grace so a network blip does not reset position/room; activities write through on every transition (`_persist_activity`) and can be reloaded (`_load_activity`) by a restarted worker; events fan out via the append-only outbox with pruning. The **Redis adapter is implemented behind the same interface but unverified** — the module itself warns no broker/package exists in this workspace and the referenced `test_presence_distributed.py` is **absent from the tree** (checked), so Redis must not be reported as working; the database store is the verified transport.
+- **Shared cruiser presence** (`03b5764`, `a8069c5`): while driving, clients publish their cruiser pose (`usePresence` vehicle input, `presence.ts`/`sanitize_vehicle` server-side; an uncommitted `_clamp_vehicle` was in the tree at verification) and remote players render a synced car rig (`remotePlayers.attachVehicle`). New `remotePlayers.test.ts` + `presence.test.ts` coverage.
+- **Grid A\* NPC detours** (`4c4241f`): Lane neighbours try a grid A\* path around colliders first, ring waypoint as fallback (an untracked `navGrid.ts` extraction was in flight at verification).
+- **Revoke-all home visits** (`4c4241f`): `POST /api/social/home-visits/revoke-all` ends every active visit to a home (host or moderator), closing sockets cross-worker.
+- **Visit build capability** (uncommitted at verification): `home_build.get_build` exposes `can_edit` for collaborator sessions (`read_only = not can_edit`) instead of blanket read-only.
+
+### Remaining gaps after this entry (honest)
+- Redis presence transport unverified and its named integration test missing from the tree; multi-process behaviour is verified only via the database store + `test_presence_multiprocess.py` from the previous batch.
+- Server-side vehicle clamping (`_clamp_vehicle`) and the `navGrid.ts` extraction were uncommitted at verification — counts above predate their landing.
+- Full Playwright suite and live multi-process/broker checks not run this pass (targeted specs only); physical-device checks remain open.
+- Counts are a dated snapshot at `a8069c5` (+uncommitted edits); the parallel session may still commit — re-run once settled.
 
 ## 2026-12-15 (evening) — Server game clock, BATISSE room editing, dynamic creation sites, venue persistence (11-commit batch)
 

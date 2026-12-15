@@ -380,6 +380,8 @@ export class VenueLifeLayer {
         if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue
         const nIdx = nj * cols + ni
         if (blocked[nIdx]) continue
+        // Centre-to-centre legs must be clear too (walls between centres).
+        if (this.segmentBlocked(centre(ci, cj).x, centre(ci, cj).z, centre(ni, nj).x, centre(ni, nj).z)) continue
         const tentative = (gScore.get(current) ?? Infinity) + 1
         if (tentative < (gScore.get(nIdx) ?? Infinity)) {
           came.set(nIdx, current)

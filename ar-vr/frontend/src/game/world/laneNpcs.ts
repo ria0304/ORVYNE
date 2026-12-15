@@ -6,6 +6,7 @@ import { seasonForDay } from './laneClock'
 import { lodFor, lodRanges, wantsDetail } from './lod'
 import type { EffectiveTier } from './quality'
 import type { WallCollider } from '../../lib/collision'
+import { planGridPath } from '../../lib/navGrid'
 
 function pointSegmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax, dz = bz - az
@@ -53,82 +54,7 @@ export function findGridDetour(
   to: { x: number; z: number },
   colliders: readonly WallCollider[],
 ): { x: number; z: number }[] | null {
-  const cell = 2
-  const pad = 6
-  const minX = Math.min(from.x, to.x) - pad
-  const maxX = Math.max(from.x, to.x) + pad
-  const minZ = Math.min(from.z, to.z) - pad
-  const maxZ = Math.max(from.z, to.z) + pad
-  const cols = Math.ceil((maxX - minX) / cell)
-  const rows = Math.ceil((maxZ - minZ) / cell)
-  if (cols > 80 || rows > 80 || cols < 1 || rows < 1) return null
-  const blocked = new Uint8Array(cols * rows)
-  const centre = (i: number, j: number) => ({ x: minX + (i + 0.5) * cell, z: minZ + (j + 0.5) * cell })
-  for (let j = 0; j < rows; j++) {
-    for (let i = 0; i < cols; i++) {
-      const c = centre(i, j)
-      for (const col of colliders) {
-        if (segmentSegmentDistance(c.x, c.z, c.x, c.z, col.ax, col.az, col.bx, col.bz) <= col.r + 0.4) {
-          blocked[j * cols + i] = 1
-          break
-        }
-      }
-    }
-  }
-  const cellOf = (p: { x: number; z: number }) => ({
-    i: Math.max(0, Math.min(cols - 1, Math.floor((p.x - minX) / cell))),
-    j: Math.max(0, Math.min(rows - 1, Math.floor((p.z - minZ) / cell))),
-  })
-  const start = cellOf(from)
-  const goal = cellOf(to)
-  const startIdx = start.j * cols + start.i
-  const goalIdx = goal.j * cols + goal.i
-  blocked[startIdx] = 0
-  if (blocked[goalIdx]) return null
-  const came = new Map<number, number>()
-  const gScore = new Map<number, number>([[startIdx, 0]])
-  const open = new Map<number, number>([[startIdx, 0]])
-  const heuristic = (idx: number) => Math.abs((idx % cols) - goal.i) + Math.abs(Math.floor(idx / cols) - goal.j)
-  let found = false
-  while (open.size > 0) {
-    let current = -1, bestF = Infinity
-    for (const [idx, f] of open) if (f < bestF) { bestF = f; current = idx }
-    open.delete(current)
-    if (current === goalIdx) { found = true; break }
-    const ci = current % cols, cj = Math.floor(current / cols)
-    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-      const ni = ci + di, nj = cj + dj
-      if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue
-      const nIdx = nj * cols + ni
-      if (blocked[nIdx]) continue
-      const tentative = (gScore.get(current) ?? Infinity) + 1
-      if (tentative < (gScore.get(nIdx) ?? Infinity)) {
-        came.set(nIdx, current)
-        gScore.set(nIdx, tentative)
-        open.set(nIdx, tentative + heuristic(nIdx))
-      }
-    }
-  }
-  if (!found) return null
-  const cells: number[] = []
-  let cursor: number | undefined = goalIdx
-  while (cursor !== undefined) {
-    cells.push(cursor)
-    if (cursor === startIdx) break
-    cursor = came.get(cursor)
-  }
-  cells.reverse()
-  const points = cells.map(idx => centre(idx % cols, Math.floor(idx / cols)))
-  points.push({ x: to.x, z: to.z })
-  const smoothed: { x: number; z: number }[] = []
-  let anchor = { x: from.x, z: from.z }
-  for (let k = 1; k < points.length; k++) {
-    if (k === points.length - 1 || segmentBlocked(anchor.x, anchor.z, points[k + 1].x, points[k + 1].z, colliders)) {
-      smoothed.push(points[k])
-      anchor = points[k]
-    }
-  }
-  return smoothed.length ? smoothed : null
+  return planGridPath(from, to, colliders, { cell: 2, pad: 6, clearance: 0.4, maxCells: 80 * 80 })
 }
 
 /** Ring-candidate detour around the blocking collider (shortest clear first leg). */

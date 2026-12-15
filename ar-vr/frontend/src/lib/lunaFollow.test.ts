@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { WallCollider } from './collision'
 import {
   LUNA_FOLLOW_DISTANCE, LUNA_FOLLOW_SPEED, LUNA_RADIUS, LUNA_RECOVERY_DISTANCE,
-  followTarget, recoverySpot, stepLunaFollow,
+  followTarget, planLunaPath, recoverySpot, stepLunaFollow,
 } from './lunaFollow'
 
 const wall = (ax: number, az: number, bx: number, bz: number, r = 0.12): WallCollider => ({ ax, az, bx, bz, r })
@@ -105,6 +105,43 @@ describe('stepLunaFollow', () => {
     expect(result.recovered).toBe(true)
     const normal = stepLunaFollow({ position: { x: 0, z: 0 }, target: { x: 5, z: 0 }, colliders: [], dt: 30 })
     expect(normal.moved).toBeLessThanOrEqual(LUNA_FOLLOW_SPEED * 0.1 + 1e-6)
+  })
+})
+
+describe('planLunaPath', () => {
+  const blocked = [wall(0, -3, 0, 3)]
+
+  it('returns null when the owner is already in a straight line', () => {
+    expect(planLunaPath({ x: -5, z: 5 }, { x: 5, z: 5 }, blocked)).toBeNull()
+    expect(planLunaPath({ x: 0, z: 0 }, { x: 2, z: 0 }, [])).toBeNull()
+  })
+
+  it('routes around a wall that blocks the direct line', () => {
+    const path = planLunaPath({ x: -5, z: 0 }, { x: 5, z: 0 }, blocked)
+    expect(path).toBeTruthy()
+    expect(Math.max(...(path ?? []).map(p => Math.abs(p.z)))).toBeGreaterThan(3.2)
+  })
+
+  it('follows a planned path around a wall to reach the owner', () => {
+    let position = { x: -5, z: 0 }
+    let path = planLunaPath(position, { x: 5, z: 0 }, blocked)
+    let stuckSeconds = 0
+    for (let frame = 0; frame < 600; frame++) {
+      const result = stepLunaFollow({
+        position,
+        target: { x: 5, z: 0 },
+        colliders: blocked,
+        dt: 1 / 60,
+        stuckSeconds,
+        path: path ?? undefined,
+        maxSpeed: 4,
+      })
+      position = result.position
+      stuckSeconds = result.stuckSeconds
+      if (path && result.pathConsumed > 0) path = path.slice(result.pathConsumed)
+      if (result.recovered) path = planLunaPath(position, { x: 5, z: 0 }, blocked)
+    }
+    expect(Math.hypot(position.x - 5, position.z)).toBeLessThan(LUNA_FOLLOW_DISTANCE + 0.6)
   })
 })
 

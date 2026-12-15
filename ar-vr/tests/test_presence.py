@@ -144,6 +144,38 @@ def test_two_users_share_position_without_private_data(client):
     assert left == {"type": "leave", "user_id": welcome_b["self"]["user_id"]}
 
 
+def test_shared_cruiser_pose_is_sanitized_and_speed_clamped(client):
+    token_a = _register(client, "Car Alice")
+    token_b = _register(client, "Car Bob")
+    ws_a = _connect(client, token_a, scope="mall")
+    ws_b = _connect(client, token_b, scope="mall")
+    try:
+        assert ws_a.receive_json()["type"] == "welcome"
+        assert ws_b.receive_json()["type"] == "welcome"
+        assert ws_a.receive_json()["type"] == "join"
+
+        def send_vehicle(x):
+            ws_b.send_text(json.dumps({
+                "type": "update",
+                "position": {"x": x, "y": 0, "z": 0},
+                "yaw": 0,
+                "room": "mall",
+                "display_name": "Bob",
+                "avatar": {"type": "human", "primary": 1, "secondary": 2},
+                "vehicle": {"x": x, "z": 0, "yaw": 0.5, "speed": 30, "driving": True},
+            }))
+            return _receive_until(ws_a, lambda m: m.get("type") == "update")
+
+        first = send_vehicle(0)
+        assert first["player"]["vehicle"] == {"x": 0, "z": 0, "yaw": 0.5, "speed": 30, "driving": True}
+        # An impossible teleport is clamped toward the last reported pose.
+        teleported = send_vehicle(500)
+        assert teleported["player"]["vehicle"]["x"] < 100
+    finally:
+        _close(ws_a)
+        _close(ws_b)
+
+
 def test_presence_rejects_a_token_that_is_not_valid(client):
     with pytest.raises(SocketRefused):
         _connect(client, "not-a-real-token")

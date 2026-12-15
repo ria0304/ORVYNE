@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { resolveCollisions, type WallCollider } from './collision'
+import { isPlanSegmentClear, planGridPath } from './navGrid'
 
 /**
  * Steering for Luna, the personal robot companion.
@@ -41,6 +42,12 @@ export interface LunaFollowInput {
   maxSpeed?: number
   /** Override the comfortable stop distance (pets settle closer than Luna). */
   stopDistance?: number
+  /**
+   * Optional navigation waypoints (excluding the current position, ending at
+   * the owner). When present Luna follows them instead of steering straight,
+   * which carries her around walls that local sliding alone cannot pass.
+   */
+  path?: readonly LunaPlanarPoint[]
 }
 
 export interface LunaFollowResult {
@@ -52,7 +59,12 @@ export interface LunaFollowResult {
   /** True when Luna was repositioned because she was lost or blocked. */
   recovered: boolean
   arrived: boolean
+  /** How many leading waypoints were consumed this step (path following only). */
+  pathConsumed: number
 }
+
+/** A waypoint counts as reached within this radius while path-following. */
+export const LUNA_WAYPOINT_ARRIVE = 0.35
 
 const scratch = new THREE.Vector3()
 
@@ -116,7 +128,27 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
   const stopDistance = input.stopDistance ?? (input.summoned ? LUNA_SUMMON_DISTANCE : LUNA_FOLLOW_DISTANCE)
   const stuckLimit = input.summoned ? LUNA_SUMMON_STUCK_SECONDS : LUNA_STUCK_SECONDS
 
-  if (distance > LUNA_RECOVERY_DISTANCE || stuckSeconds > stuckLimit) {
+  // Follow a planned route when one is supplied, skipping waypoints already
+  // reached this frame (a fast stride can clear more than one).
+  const path = input.path
+  let pathIndex = 0
+  if (path) {
+    while (pathIndex < path.length
+      && Math.hypot(path[pathIndex].x - position.x, path[pathIndex].z - position.z) <= LUNA_WAYPOINT_ARRIVE) {
+      pathIndex++
+    }
+  }
+  const havePath = path !== undefined && pathIndex < path.length
+  const steerTarget = havePath ? path![pathIndex] : target
+  const steerDx = steerTarget.x - position.x
+  const steerDz = steerTarget.z - position.z
+  const steerDistance = Math.hypot(steerDx, steerDz)
+  const pathConsumed = havePath || path ? Math.min(pathIndex, path?.length ?? 0) : 0
+
+  // A live route keeps Luna walking toward a distant owner instead of
+  // teleport-recovering on her; only a lost/no-route state recovers on range.
+  const lost = distance > LUNA_RECOVERY_DISTANCE && !havePath
+  if (lost || stuckSeconds > stuckLimit) {
     const spot = recoverySpot(target, colliders, radius, y)
     return {
       position: spot,
@@ -125,24 +157,33 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
       stuckSeconds: 0,
       recovered: true,
       arrived: false,
+      pathConsumed: path?.length ?? 0,
     }
   }
 
-  if (distance <= stopDistance || dt === 0) {
-    return { position: { x: position.x, z: position.z }, moved: 0, distance, stuckSeconds: 0, recovered: false, arrived: distance <= stopDistance }
+  if ((!havePath && distance <= stopDistance) || dt === 0 || (havePath && steerDistance < 1e-6)) {
+    return {
+      position: { x: position.x, z: position.z },
+      moved: 0,
+      distance,
+      stuckSeconds: 0,
+      recovered: false,
+      arrived: distance <= stopDistance,
+      pathConsumed,
+    }
   }
 
-  const speed = Math.min(input.maxSpeed ?? LUNA_FOLLOW_SPEED, Math.max(1.2, distance * 2.4))
+  const speed = Math.min(input.maxSpeed ?? LUNA_FOLLOW_SPEED, Math.max(1.2, steerDistance * 2.4))
   const stride = speed * dt
-  const baseAngle = Math.atan2(dx, dz)
+  const baseAngle = Math.atan2(steerDx, steerDz)
   const angleOffsets = [0, 0.45, -0.45, 0.9, -0.9, 1.35, -1.35, Math.PI]
   let best: { x: number; z: number; distance: number } | null = null
   for (const offset of angleOffsets) {
     const angle = baseAngle + offset
     scratch.set(position.x + Math.sin(angle) * stride, y, position.z + Math.cos(angle) * stride)
     resolveCollisions(scratch, colliders, radius)
-    const candidateDistance = Math.hypot(target.x - scratch.x, target.z - scratch.z)
-    if (candidateDistance >= distance - 1e-3) continue
+    const candidateDistance = Math.hypot(steerTarget.x - scratch.x, steerTarget.z - scratch.z)
+    if (candidateDistance >= steerDistance - 1e-3) continue
     // Prefer real progress; the tiny angle penalty keeps the straight path when equal.
     const score = candidateDistance + Math.abs(offset) * 0.02
     if (!best || score < best.distance) best = { x: scratch.x, z: scratch.z, distance: candidateDistance }
@@ -156,17 +197,41 @@ export function stepLunaFollow(input: LunaFollowInput): LunaFollowResult {
       stuckSeconds: stuckSeconds + dt,
       recovered: false,
       arrived: false,
+      pathConsumed,
     }
   }
 
   return {
     position: { x: best.x, z: best.z },
     moved: Math.hypot(best.x - position.x, best.z - position.z),
-    distance: best.distance,
+    distance: Math.hypot(target.x - best.x, target.z - best.z),
     stuckSeconds: 0,
     recovered: false,
-    arrived: best.distance <= stopDistance,
+    arrived: Math.hypot(target.x - best.x, target.z - best.z) <= stopDistance,
+    pathConsumed,
   }
+}
+
+/**
+ * Plan a route for Luna when the straight line to her goal is blocked, or
+ * return null when she can already walk straight there. The returned list ends
+ * at `target` and excludes the current position, matching `stepLunaFollow`'s
+ * `path` input.
+ */
+export function planLunaPath(
+  position: LunaPlanarPoint,
+  target: LunaPlanarPoint,
+  colliders: readonly WallCollider[],
+  radius = LUNA_RADIUS,
+): LunaPlanarPoint[] | null {
+  if (!colliders.length) return null
+  if (isPlanSegmentClear(position, target, colliders, radius + 0.05)) return null
+  return planGridPath(position, target, colliders, {
+    cell: 1,
+    pad: 5,
+    clearance: radius + 0.12,
+    maxCells: 120 * 120,
+  })
 }
 
 /**

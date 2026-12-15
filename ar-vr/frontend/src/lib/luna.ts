@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import type { LunaExpression } from './environment'
 import type { PlayerState } from './player'
 import type { WallCollider } from './collision'
-import { followTarget, stepLunaFollow, type LunaFollowResult } from './lunaFollow'
+import { followTarget, planLunaPath, stepLunaFollow, LUNA_RADIUS, type LunaFollowResult } from './lunaFollow'
+import { isPlanSegmentClear } from './navGrid'
 
 export interface LunaState {
   isFollowing: boolean
@@ -258,6 +259,9 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
   let stuckSeconds = 0
   let summoned = false
   const followTargetPoint = { x: 0, z: 0 }
+  /** Cached route around walls while the direct line is blocked. */
+  let navPath: { x: number; z: number }[] | null = null
+  let navCooldown = 0
 
   function applyAccessory() {
     antenna.visible = appearance.accessory === 'antenna'
@@ -394,6 +398,22 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
     followTarget({ x: player.position.x, z: player.position.z, yaw: player.yaw }, followTargetPoint)
     const previousX = mesh.position.x
     const previousZ = mesh.position.z
+    // Route around walls: when the direct line is blocked, plan a grid path
+    // and refresh it on a short cooldown as the owner moves. Clear it as soon
+    // as the straight line opens so Luna stops obeying stale waypoints.
+    navCooldown = Math.max(0, navCooldown - dt)
+    if (!colliders.length) {
+      navPath = null
+    } else {
+      const straightClear = isPlanSegmentClear(
+        { x: previousX, z: previousZ }, followTargetPoint, colliders, LUNA_RADIUS + 0.05,
+      )
+      if (straightClear) navPath = null
+      else if (!navPath || navCooldown <= 0) {
+        navPath = planLunaPath({ x: previousX, z: previousZ }, followTargetPoint, colliders)
+        navCooldown = 0.5
+      }
+    }
     const result = stepLunaFollow({
       position: { x: previousX, z: previousZ },
       target: followTargetPoint,
@@ -402,8 +422,11 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
       y: player.position.y,
       stuckSeconds,
       summoned,
+      path: navPath ?? undefined,
     })
     stuckSeconds = result.stuckSeconds
+    if (result.recovered) navPath = null
+    else if (navPath && result.pathConsumed > 0) navPath = navPath.slice(result.pathConsumed)
     mesh.position.x = result.position.x
     mesh.position.z = result.position.z
     hoverBaseY = player.position.y + LUNA_HOVER

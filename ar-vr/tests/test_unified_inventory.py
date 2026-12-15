@@ -1,6 +1,6 @@
 """Unified inventory: canonical ownership + legacy compatibility adapter."""
 
-from app import database, inventory_service, mall
+from app import appearance_service, database, inventory_service, mall
 
 
 def _product():
@@ -142,3 +142,35 @@ def test_backfill_copies_legacy_wallet_ownership(db_session):
 
     # Running again is safe.
     assert inventory_service.backfill_unified_inventory() == 0
+
+
+def test_appearance_resolver_uses_canonical_records(db_session):
+    db_session.add(database.AvatarProfiles(
+        user_id="look-user", display_name="Rae", avatar_type="human",
+        primary_color="#111111", secondary_color="#222222", model_spec=None,
+    ))
+    db_session.add(database.AvatarEquippedItems(
+        user_id="look-user", slot="necklace", source="custom",
+        item_id="custom-pendant", name="Pendant", category="necklace", detail={},
+    ))
+    db_session.add(database.AvatarEquippedItems(
+        user_id="look-user", slot="top", source="mall",
+        item_id="mall:knit-1", name="Knit", category="top", detail={},
+    ))
+    inventory_service.grant(
+        db_session, "look-user",
+        item_id="mall:knit-1", source="mall", kind="garment",
+        name="Knit", quantity=1, transaction_id="look-owned-1",
+    )
+    db_session.commit()
+
+    result = appearance_service.resolve_appearance(db_session, "look-user")
+    assert result["avatar"]["display_name"] == "Rae"
+    assert result["saved"] is True
+    slots = result["slots"]
+    assert slots["top"]["attachment"] == "torso"
+    assert slots["top"]["ownership"] == "gateway"
+    assert slots["top"]["owned"] is True
+    assert slots["necklace"]["attachment"] == "neck"
+    assert slots["necklace"]["ownership"] == "external"
+    assert slots["necklace"]["owned"] is None

@@ -74,6 +74,11 @@ export interface WorldEvent<P extends Record<string, unknown> = Record<string, u
   actorId: string | null
   /** Milliseconds since epoch, from the injected clock. */
   timestamp: number
+  /**
+   * Stable key for an event that may be replayed (reconnect, retry, duplicate
+   * input). The bus delivers a given key at most once.
+   */
+  idempotencyKey?: string
   payload: P
 }
 
@@ -82,6 +87,7 @@ export interface WorldEventInput<P extends Record<string, unknown> = Record<stri
   source?: WorldEventSource
   destinationId?: string | null
   actorId?: string | null
+  idempotencyKey?: string
   payload?: P
 }
 
@@ -100,6 +106,8 @@ export class WorldEventBus {
   private readonly onError: (error: unknown, event: WorldEvent) => void
   private readonly now: () => number
   private lastEventId: string | null = null
+  private readonly seenKeys = new Set<string>()
+  private readonly maxSeenKeys = 2048
 
   constructor(options: { now?: () => number; onError?: (error: unknown, event: WorldEvent) => void } = {}) {
     this.now = options.now ?? (() => Date.now())
@@ -109,6 +117,15 @@ export class WorldEventBus {
   get last(): string | null { return this.lastEventId }
 
   emit<P extends Record<string, unknown> = Record<string, unknown>>(input: WorldEventInput<P>): WorldEvent<P> {
+    const key = input.idempotencyKey
+    const duplicate = Boolean(key && this.seenKeys.has(key))
+    if (key && !duplicate) {
+      this.seenKeys.add(key)
+      if (this.seenKeys.size > this.maxSeenKeys) {
+        const oldest = this.seenKeys.values().next().value
+        if (oldest !== undefined) this.seenKeys.delete(oldest)
+      }
+    }
     const event: WorldEvent<P> = {
       id: nextEventId(this.now()),
       kind: input.kind,
@@ -116,8 +133,10 @@ export class WorldEventBus {
       destinationId: input.destinationId ?? null,
       actorId: input.actorId ?? null,
       timestamp: this.now(),
+      idempotencyKey: key,
       payload: input.payload ?? ({} as P),
     }
+    if (duplicate) return event
     this.lastEventId = event.id
     for (const listener of [...this.listeners]) {
       this.deliver(listener, event)

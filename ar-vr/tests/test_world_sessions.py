@@ -59,6 +59,12 @@ def test_entering_and_exiting_a_destination(isolated_client):
     assert listing.json()["active"] == "orvyne-museum"
     assert listing.json()["sessions"][0]["destination_id"] == "orvyne-museum"
 
+    # Product loop: the same entries bank destination visits (2 entries = 2 visits).
+    visits = isolated_client.get("/api/world/destinations/visits", headers=headers)
+    assert visits.status_code == 200, visits.text
+    rows = {row["destination_id"]: row for row in visits.json()["visits"]}
+    assert rows["orvyne-museum"]["visit_count"] == 2
+
     exited = isolated_client.post("/api/world/sessions/exit", headers=headers, json={"destination_id": "orvyne-museum"})
     assert exited.status_code == 200
     assert exited.json()["phase"] == "idle"

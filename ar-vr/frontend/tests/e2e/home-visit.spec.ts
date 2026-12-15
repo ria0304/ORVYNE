@@ -24,21 +24,34 @@ async function register(request: APIRequestContext, name: string) {
   return { token: body.access_token as string, id, headers: { Authorization: `Bearer ${body.access_token}` } }
 }
 
-async function visitHostHomeUi(page: Page, hostName: string) {
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await expect(page.getByRole('button', { name: 'Walk inside' })).toBeVisible({ timeout: 60000 })
-  await page.getByRole('button', { name: 'Walk inside' }).click()
+async function visitHostHomeUi(page: Page, hostName: string): Promise<string> {
+  // Current shell flow: title → avatar creator → arrival → play.
+  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: 'New Game' }).click()
+  await page.getByLabel('Name', { exact: true }).fill('Visitor Home E2E')
+  await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
+  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Step inside' }).click()
   await expect(page.locator('canvas').first()).toBeVisible()
-  await page.keyboard.press('KeyQ')
-  await expect(page.getByRole('dialog', { name: 'Lifestyle Action Wheel' })).toBeVisible({ timeout: 15000 })
-  await page.getByRole('button', { name: '👥 Social' }).click()
-  await expect(page.getByRole('dialog', { name: 'Social hub' })).toBeVisible({ timeout: 15000 })
-  await page.getByRole('button', { name: 'Friends', exact: true }).click()
+  // First-run intro tour, then the first-mission briefing.
+  const skip = page.getByRole('button', { name: 'Skip tour' })
+  if (await skip.isVisible().catch(() => false)) await skip.click()
+  const explore = page.getByRole('button', { name: 'Explore first' })
+  if (await explore.isVisible().catch(() => false)) await explore.click()
+  // Capture the visit session the UI creates when it accepts the invite.
+  let sessionId = ''
+  page.on('response', async res => {
+    if (res.url().includes('/api/social/home-invites/accept') && res.ok()) {
+      try { sessionId = (await res.json()).session_id as string } catch { /* keep waiting */ }
+    }
+  })
+  await page.locator('.ory-sidebar').getByRole('button', { name: /Friends/ }).click()
   await expect(page.getByText(hostName).first()).toBeVisible({ timeout: 15000 })
-  await expect(page.getByRole('button', { name: 'Visit home' })).toBeVisible({ timeout: 15000 })
-  await page.getByRole('button', { name: 'Visit home' }).click()
-  await expect(page.getByText("Visitor mode: viewing another user's home.")).toBeVisible({ timeout: 90000 })
+  await expect(page.getByRole('button', { name: 'Visit', exact: true })).toBeVisible({ timeout: 15000 })
+  await page.getByRole('button', { name: 'Visit', exact: true }).click()
+  await expect(page.getByText(new RegExp(`Welcome to ${hostName}'s home`))).toBeVisible({ timeout: 90000 })
+  expect(sessionId).toBeTruthy()
+  return sessionId
 }
 
 test('invited visitor loads the host home and loses access on revocation', async ({ browser, request }) => {
@@ -87,28 +100,22 @@ test('invited visitor loads the host home and loses access on revocation', async
     data: { invitee_user_id: visitor.id },
   })
   expect(invite.ok()).toBe(true)
-  const inviteId = (await invite.json()).invite_id
-  const inviteAccepted = await request.post(`${GATEWAY}/api/social/home-invites/accept`, {
-    headers: visitor.headers,
-    data: { invite_id: inviteId },
-  })
-  expect(inviteAccepted.ok()).toBe(true)
-  const sessionId = (await inviteAccepted.json()).session_id as string
 
-  const guestRestore = await request.get(`${GATEWAY}/api/furniture/restore`, {
+
+  const context = await browser.newContext()
+  const page = await context.newPage()
+  await page.addInitScript(value => localStorage.setItem('orvyne_token', value), visitor.token)
+  await page.goto('/')
+  const sessionId = await visitHostHomeUi(page, 'Host Home E2E')
+  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30000 })
+
+const guestRestore = await request.get(`${GATEWAY}/api/furniture/restore`, {
     headers: { ...visitor.headers, 'X-Visit-Host-Id': host.id },
   })
   expect(guestRestore.ok()).toBe(true)
   const restored = await guestRestore.json()
   expect(restored.visiting_host_id).toBe(host.id)
   expect(restored.furniture.some((item: any) => item.furniture_id === furnitureId)).toBe(true)
-
-  const context = await browser.newContext()
-  const page = await context.newPage()
-  await page.addInitScript(value => localStorage.setItem('orvyne_token', value), visitor.token)
-  await page.goto('/')
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({ timeout: 30000 })
-  await visitHostHomeUi(page, 'Host Home E2E')
 
   const mutation = await page.request.post(`${GATEWAY}/api/furniture/save`, {
     headers: { ...visitor.headers, 'X-Visit-Host-Id': host.id },

@@ -446,13 +446,14 @@ def test_multi_step_district_mission_lifecycle(isolated_client, monkeypatch):
     story = next(c for c in listed if c["template_id"] == "story-district-tour")
     assert story["total_steps"] == 2
     assert story["current_step"] == 0
-    assert story["waypoint"]["label"] == "VELARIS Atelier"
+    assert story["waypoint"]["label"] == "Jewellery District (VELARIS Atelier door)"
 
     assert client.post(f"/api/commissions/{story['commission_id']}/accept", headers=headers(u1)).status_code == 200
 
-    # Step 1: visit VELARIS Atelier -> advances current_step to 1 (still active, not ready yet)
-    visit = client.post("/api/commissions/venue-visit", headers=headers(u1), json={"venue_id": "velaris-atelier"})
-    assert visit.status_code == 200
+    # Step 1: entering the Jewellery District through the world session
+    # (the real game path) advances current_step to 1.
+    visit = client.post("/api/world/sessions/enter", headers=headers(u1), json={"destination_id": "jewellery-district", "destination_kind": "interior"})
+    assert visit.status_code == 200, visit.text
     mid = next(c for c in client.get("/api/commissions", headers=headers(u1)).json()["commissions"] if c["commission_id"] == story["commission_id"])
     assert mid["status"] == "active"
     assert mid["current_step"] == 1

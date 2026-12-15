@@ -119,7 +119,7 @@ def _templates_for_context(
         "prompt": "Step outside to visit the VELARIS Atelier in the district, then place decor in your home.",
         "requirements": {"event": "furniture_placed"},
         "steps": [
-            {"id": "visit-velaris", "label": "Visit VELARIS Atelier in the district", "event": "venue_visited", "venue_id": "velaris-atelier", "waypoint": {"x": 0, "z": -22, "label": "VELARIS Atelier"}},
+            {"id": "visit-velaris", "label": "Visit VELARIS Atelier in the district", "event": "venue_visited", "venue_id": "jewellery-district", "waypoint": {"x": 53.4, "z": -10, "label": "Jewellery District (VELARIS Atelier door)"}},
             {"id": "decorate-home", "label": "Place a piece of furniture in your home", "event": "furniture_placed", "waypoint": {"x": 0, "z": 0, "label": "Home"}},
         ],
         "rewards": {"pillar": "architect", "xp": 40, "cosmetics": ["lamp-warm-amber"]},
@@ -256,8 +256,15 @@ def _matches_requirements(
 
     if req.get("furniture_type") and detail.get("furniture_type") != req["furniture_type"]:
         return False
-    if req.get("venue_id") and detail.get("venue_id") != req["venue_id"]:
-        return False
+    if req.get("venue_id"):
+        # Legacy commissions were issued against the pre-catalogue district
+        # id; the real VELARIS atelier door lives in the Jewellery District.
+        # Canonicalise both sides so old and new ids match each other.
+        venue_aliases = {"velaris-atelier": "jewellery-district"}
+        wanted = venue_aliases.get(str(req["venue_id"]), req["venue_id"])
+        actual = venue_aliases.get(str(detail.get("venue_id") or ""), detail.get("venue_id"))
+        if actual != wanted:
+            return False
     if req.get("room_id") and detail.get("room_id") != req["room_id"]:
         return False
 

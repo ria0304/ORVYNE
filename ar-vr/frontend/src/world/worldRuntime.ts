@@ -28,7 +28,7 @@ export interface InteractionResult {
 /** How the runtime reaches world services. Implemented over the gateway API. */
 export interface WorldServicePort {
   interact(request: InteractionRequest, destinationId: string | null): Promise<InteractionResult>
-  enterDestination(destinationId: string, destinationKind: string): Promise<void>
+  enterDestination(destinationId: string, destinationKind: string, category?: string): Promise<void>
   exitDestination(destinationId: string): Promise<void>
   sendProgression(intent: ProgressionIntent): Promise<void>
 }
@@ -78,7 +78,7 @@ export class WorldRuntime {
       initialize: async destination => {
         this.publish({ kind: 'destination.entered', source: 'world', destinationId: destination.id, payload: { destinationKind: destination.kind } })
         try {
-          await this.services?.enterDestination(destination.id, destination.kind)
+          await this.services?.enterDestination(destination.id, destination.kind, destination.category)
         } catch {
           // Offline or downstream unavailable: the local world still works.
         }

@@ -333,6 +333,7 @@ def list_activity_completions(db: Session, user_id: str, destination_id: Optiona
 class SessionEnterBody(BaseModel):
     destination_id: str = Field(min_length=1, max_length=MAX_ID)
     destination_kind: str = Field(default="interior", max_length=24)
+    category: str = Field(default="recreational", max_length=24)
 
 
 class SessionExitBody(BaseModel):
@@ -363,6 +364,20 @@ def session_enter(request: Request, response: Response, body: SessionEnterBody, 
                 db, user_id, "destination.entered", source_event="session_enter",
                 context={"destinationKind": body.destination_kind, "destinationId": body.destination_id},
             )
+        # Product loop: a real entry also banks the destination visit (the
+        # discovered-destinations list the world reads back) and advances any
+        # commission step waiting on this venue. Best-effort: the session
+        # record above must never fail because of these mirrors.
+        try:
+            world_objects.record_destination_visit(db, user_id, body.destination_id, body.category or "recreational")
+            progression_service.emit_world_event(
+                db, user_id, "venue_visited",
+                detail={"venue_id": body.destination_id},
+                dedupe_key=f"venue_visited:{body.destination_id}",
+            )
+            db.commit()
+        except Exception:
+            db.rollback()
         return result
     finally:
         db.close()

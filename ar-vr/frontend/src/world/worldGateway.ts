@@ -82,10 +82,14 @@ export function createWorldGateway(): WorldGateway {
       }
     },
 
-    async enterDestination(destinationId: string, destinationKind: string): Promise<void> {
+    async enterDestination(destinationId: string, destinationKind: string, category?: string): Promise<void> {
       await api('/api/world/sessions/enter', {
         method: 'POST',
-        body: JSON.stringify({ destination_id: destinationId, destination_kind: destinationKind }),
+        body: JSON.stringify({
+          destination_id: destinationId,
+          destination_kind: destinationKind,
+          category: category ?? 'recreational',
+        }),
       })
     },
 

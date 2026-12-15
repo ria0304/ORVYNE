@@ -279,16 +279,85 @@ def test_batisse_home_is_per_user_and_uploads_reuse_the_project():
             assert client.get("/api/batisse/projects/1001/geometry", headers=ha).status_code == 200
 
 
-def test_batisse_empty_upload_rejected_and_unimplemented_routes_stay_501():
+def test_batisse_empty_upload_rejected_and_room_edits_require_a_home():
     with Downstream():
         _, _, r = _register()
         h = _auth(r.json()["access_token"])
         assert client.post("/api/batisse/upload", headers=h, files={"file": ("p.png", b"", "image/png")}).status_code == 422
         # GLB export is implemented now: no linked home means 404, not 501.
         assert client.post("/api/batisse/export-glb", headers=h).status_code == 404
-        for method, path in [("post", "/api/batisse/rooms"), ("post", "/api/batisse/rooms/connect")]:
-            assert getattr(client, method)(path, headers=h).status_code == 501, path
+        # Room edits are implemented against the linked project geometry;
+        # without a linked home they are an honest 404, never a fake 501.
+        assert client.post("/api/batisse/rooms", headers=h, json={"polygon": [[0, 0], [2, 0], [2, 2]]}).status_code == 404
+        assert client.post("/api/batisse/rooms/connect", headers=h, json={"room_a_id": "a", "room_b_id": "b"}).status_code == 404
         assert client.post("/api/room/interact/r1/open", headers=h).status_code == 200
+
+
+def test_batisse_room_edits_mutate_project_geometry():
+    import copy as _copy
+
+    with Downstream():
+        _, _, r = _register()
+        h = _auth(r.json()["access_token"])
+        user_id = r.json()["user"]["id"]
+    db = database.get_db_session()
+    try:
+        meta = db.query(database.IntegrationMetadata).filter_by(user_id=user_id).first()
+        if meta is None:
+            meta = database.IntegrationMetadata(user_id=user_id, room_assignments={})
+            db.add(meta)
+        meta.batisse_project_id = 1001
+        db.commit()
+    finally:
+        db.close()
+
+    geometry = {
+        "floors": [{
+            "id": "floor-0", "rooms": [{
+                "id": "room-1", "name": "Lounge", "room_type": "living",
+                "polygon": [[0, 0], [4, 0], [4, 3], [0, 3]],
+            }], "walls": [], "openings": [],
+        }],
+    }
+    saved: dict = {}
+
+    class _FakeBatisse:
+        async def get_geometry(self, project_id):
+            return {"geometry": _copy.deepcopy(saved or geometry)}
+
+        async def put_geometry(self, project_id, new_geometry):
+            saved.update(_copy.deepcopy(new_geometry))
+            return {"geometry": _copy.deepcopy(new_geometry)}
+
+    with patch("app.main.get_batisse_service", lambda: _FakeBatisse()):
+        created = client.post("/api/batisse/rooms", headers=h, json={
+            "name": "Study", "room_type": "bedroom",
+            "polygon": [[5, 0], [9, 0], [9, 3], [5, 3]],
+        })
+        assert created.status_code == 200, created.text
+        new_room_id = created.json()["room_id"]
+        assert len(saved["floors"][0]["rooms"]) == 2
+
+        resized = client.put(f"/api/batisse/rooms/{new_room_id}/dimensions", headers=h, json={"width": 8.0})
+        assert resized.status_code == 200, resized.text
+        poly = resized.json()["room"]["polygon"]
+        assert abs((max(p[0] for p in poly) - min(p[0] for p in poly)) - 8.0) < 0.01
+
+        fn = client.post(f"/api/batisse/rooms/{new_room_id}/function", headers=h,
+                         json={"function": "kitchen", "name": "Cooking"})
+        assert fn.status_code == 200, fn.text
+        assert fn.json()["function"] == "kitchen"
+        assert fn.json()["name"] == "Cooking"
+
+        connected = client.post("/api/batisse/rooms/connect", headers=h,
+                                json={"room_a_id": "room-1", "room_b_id": new_room_id})
+        assert connected.status_code == 200, connected.text
+        assert connected.json()["opening"]["type"] == "door"
+        assert saved["floors"][0]["openings"]
+
+        deleted = client.delete(f"/api/batisse/rooms/{new_room_id}", headers=h)
+        assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+        assert [r["id"] for r in saved["floors"][0]["rooms"]] == ["room-1"]
 
 
 # ── Persistence ───────────────────────────────────────────────────────────────

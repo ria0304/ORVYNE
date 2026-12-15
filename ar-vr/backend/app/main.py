@@ -2852,6 +2852,15 @@ async def wardrobe_item_update(item_id: str, body: WardrobeItemUpdateBody, auth_
 async def wardrobe_item_delete(item_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     target = _wya_owned_item_id(item_id)
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().delete_wardrobe_item(t, target))
+    db = database.get_db_session()
+    try:
+        inventory_service.revoke_wya_item(db, auth_user_id, target)
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.warning("Failed to revoke a deleted WYA garment from the unified inventory", exc_info=True)
+    finally:
+        db.close()
     _record_activity(auth_user_id, "wardrobe_item_deleted", {"item_id": target})
     return {"success": True, "item_id": target, "wya": result}
 

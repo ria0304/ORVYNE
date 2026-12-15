@@ -8,13 +8,14 @@ coins, XP and unlocks are granted exactly once and survive reloads.
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import logging
 from typing import Any, Dict, Iterable, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 
-from . import database, mall, npc_friendship, progression_service
+from . import database, inventory_service, mall, npc_friendship, progression_service
 from .game_achievements import evaluate_achievements
 from . import home_build as _home_build_module
 from .game_missions import MISSIONS
@@ -22,6 +23,8 @@ from .game_scoring import item_key, look_signature, score_outfit
 from .auth import get_current_user, get_wya_token
 
 router = APIRouter(prefix="/api/game", tags=["game"])
+
+logger = logging.getLogger(__name__)
 
 RANK_THRESHOLDS: tuple[tuple[int, str], ...] = (
     (0, "Newcomer"),
@@ -376,6 +379,17 @@ async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_c
             status_code=503,
             detail=f"WYA wardrobe is unavailable right now — the garment was not added. ({str(exc)[:80]})",
         ) from exc
+    db = database.get_db_session()
+    try:
+        inventory_service.record_wya_garment(
+            db, auth_user_id, item if isinstance(item, dict) else {},
+            category=category, name=name, color=color, fabric=fabric, commit=True,
+        )
+    except Exception:
+        db.rollback()
+        logger.warning("Failed to mirror a WYA garment into the unified inventory", exc_info=True)
+    finally:
+        db.close()
     return {
         "success": True,
         "source": "wya",

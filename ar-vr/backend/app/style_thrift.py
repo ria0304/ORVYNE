@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
-from . import database, image_inputs, mall, progression_service
+from . import database, image_inputs, inventory_service, mall, progression_service
 from .auth import get_current_user
 from .game_scoring import classify_colour, colour_key, item_key, look_signature
 from .style_core import (_rank_for_xp, day_hash, weather_for_day, season_for_day, _slug, _profile, _grant_coins_once, _spend_coins, _award_xp, _completed_rows, _display_name, _avatar_colours, _favourite_colours, _top_looks, _esc, _stars_for, _slot_of, _palette_match_ratio, _season_suggested_looks, RANK_THRESHOLDS, SEASON_ORDER, SEASON_LABELS, STARTER_LOOKS, STARTER_PIECES, SLOT_FOR_CATEGORY, SEASON_PALETTES, QUIZ_QUESTIONS)
@@ -164,6 +164,9 @@ def buy_thrift(body: ThriftBuyBody, auth_user_id: str = Depends(get_current_user
             price=int(item["price"]), green_gain=int(item["green_gain"]), week_index=week,
         )
         db.add(purchase)
+        inventory_service.record_thrift_purchase(
+            db, auth_user_id, body.listing_id, item,
+        )
         xp = _award_xp(db, auth_user_id, "artisan", 8, "thrift_purchase",
                        f"thrift-buy:{auth_user_id}:{body.listing_id}",
                        {"listing_id": body.listing_id, "green_gain": item["green_gain"]})

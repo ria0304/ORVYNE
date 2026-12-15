@@ -174,3 +174,37 @@ def test_appearance_resolver_uses_canonical_records(db_session):
     assert slots["necklace"]["attachment"] == "neck"
     assert slots["necklace"]["ownership"] == "external"
     assert slots["necklace"]["owned"] is None
+
+
+def test_wya_garment_mirror_is_idempotent_and_revocable(db_session):
+    garment = {"item_id": "wya-garment-9", "name": "Linen Shirt", "image_url": "https://img/9"}
+    first = inventory_service.record_wya_garment(
+        db_session, "scan-user", garment,
+        category="top", name="Linen Shirt", color="ivory", fabric="linen", commit=True,
+    )
+    second = inventory_service.record_wya_garment(
+        db_session, "scan-user", garment,
+        category="top", name="Linen Shirt", color="ivory", fabric="linen", commit=True,
+    )
+    assert first is not None and second is not None
+    assert first.id == second.id
+    rows = inventory_service.list_owned(db_session, "scan-user", kind="garment")
+    assert [row["item_id"] for row in rows] == ["wya-garment-9"]
+    assert rows[0]["source"] == "wya"
+
+    removed = inventory_service.revoke_wya_item(db_session, "scan-user", "wya-garment-9")
+    db_session.commit()
+    assert removed == 1
+    assert inventory_service.list_owned(db_session, "scan-user") == []
+
+
+def test_thrift_purchase_mirror_uses_listing_identity(db_session):
+    item = {"name": "Denim Jacket", "slot": "outer", "color": "indigo",
+            "seller": "Nia", "condition": "good", "sustainability_score": 7}
+    inventory_service.record_thrift_purchase(db_session, "thrift-user", "listing-7", item, commit=True)
+    inventory_service.record_thrift_purchase(db_session, "thrift-user", "listing-7", item, commit=True)
+    rows = inventory_service.list_owned(db_session, "thrift-user")
+    assert len(rows) == 1
+    assert rows[0]["item_id"] == "thrift:listing-7"
+    assert rows[0]["source"] == "thrift"
+    assert rows[0]["details"]["listing_id"] == "listing-7"

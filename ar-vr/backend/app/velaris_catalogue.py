@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import mall
+from . import inventory_service, mall
 
 JEWELLERY_SLOTS = ("necklace", "ring", "earrings", "bracelet")
 
@@ -104,6 +104,15 @@ def purchase_piece(db: Any, user_id: str, product_id: str, idempotency_key: str 
 
 
 def owned_product_ids(db: Any, user_id: str) -> set[str]:
+    # Migrated read path: unified inventory is authoritative. The wallet stays
+    # as a fallback for a purchase made by an older process before mirroring.
+    unified = set()
+    for row in inventory_service.list_owned_rows(db, user_id):
+        item_id = str(row.item_id or "")
+        if item_id.startswith("mall:") and int(row.quantity or 0) > 0:
+            unified.add(item_id[len("mall:"):])
+    if unified:
+        return unified
     wallet = mall.get_wallet(db, user_id)
     owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
     return {pid for pid, qty in owned.items() if isinstance(qty, int) and qty > 0}

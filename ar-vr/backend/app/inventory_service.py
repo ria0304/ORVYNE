@@ -223,7 +223,116 @@ def record_mall_purchase(
     return rows
 
 
+_JEWELLERY_CATEGORIES = {"necklace", "ring", "earrings", "earring", "bracelet", "jewellery", "jewelry"}
+_ACCESSORY_CATEGORIES = {"bag", "handbag", "tote", "hat", "cap", "scarf", "belt", "glasses", "sunglasses"}
+
+
+def kind_for_wya_category(category: Any) -> str:
+    lowered = _clean(category, 32).lower()
+    if lowered in _JEWELLERY_CATEGORIES:
+        return "jewellery"
+    if lowered in _ACCESSORY_CATEGORIES:
+        return "accessory"
+    return "garment"
+
+
+def record_wya_garment(
+    db: Any,
+    user_id: str,
+    item: dict[str, Any],
+    *,
+    category: str = "",
+    name: str = "",
+    color: str = "",
+    fabric: str = "",
+    commit: bool = False,
+) -> database.OwnedItems | None:
+    """Compatibility adapter: mirror a garment saved through WYA into owned items.
+
+    WYA stays the wardrobe store for photo-scanned pieces; this row makes the
+    gateway's unified inventory truthful about ownership too. The deterministic
+    transaction key makes a retried save idempotent.
+    """
+    payload = item if isinstance(item, dict) else {}
+    item_id = _clean(payload.get("item_id") or payload.get("garment_id"))
+    if not item_id:
+        return None
+    resolved_category = _clean(category or payload.get("category"), 60)
+    return grant(
+        db,
+        user_id,
+        item_id=item_id,
+        source="wya",
+        kind=kind_for_wya_category(resolved_category),
+        name=_clean(name or payload.get("name") or "Wardrobe piece"),
+        appearance={
+            "image_url": payload.get("image_url") or payload.get("image"),
+            "color": _clean(color or payload.get("color"), 80),
+            "fabric": _clean(fabric or payload.get("fabric"), 80),
+        },
+        details={
+            "category": resolved_category,
+            "wya": True,
+        },
+        transaction_id=f"wya-add:{item_id}",
+        commit=commit,
+    )
+
+
+def record_thrift_purchase(
+    db: Any,
+    user_id: str,
+    listing_id: str,
+    item: dict[str, Any],
+    *,
+    commit: bool = False,
+) -> database.OwnedItems | None:
+    """Compatibility adapter: mirror a thrift purchase into owned items.
+
+    Called inside the thrift purchase transaction; does not commit.
+    """
+    payload = item if isinstance(item, dict) else {}
+    item_id = _clean(payload.get("item_id") or f"thrift:{listing_id}")
+    if not item_id:
+        return None
+    return grant(
+        db,
+        user_id,
+        item_id=item_id,
+        source="thrift",
+        kind=kind_for_wya_category(payload.get("slot") or payload.get("category")),
+        name=_clean(payload.get("name") or "Thrifted piece"),
+        appearance={
+            "color": _clean(payload.get("color"), 80),
+            "image_url": payload.get("image_url") or payload.get("image"),
+        },
+        details={
+            "listing_id": _clean(listing_id, 160),
+            "seller": _clean(payload.get("seller"), 120),
+            "condition": _clean(payload.get("condition"), 60),
+            "sustainability_score": payload.get("sustainability_score"),
+            "category": _clean(payload.get("slot") or payload.get("category"), 60),
+        },
+        transaction_id=f"thrift:{_clean(listing_id, 160)}",
+        commit=commit,
+    )
+
+
+def revoke_wya_item(db: Any, user_id: str, item_id: str) -> int:
+    """Drop the gateway mirror for a deleted WYA garment (WYA owns the delete)."""
+    cleaned = _clean(item_id)
+    if not cleaned:
+        return 0
+    deleted = (
+        db.query(database.OwnedItems)
+        .filter_by(user_id=user_id, item_id=cleaned, source="wya")
+        .delete(synchronize_session=False)
+    )
+    return int(deleted or 0)
+
+
 def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str, Any]]:
+    query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
     rows = query.order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc()).all()

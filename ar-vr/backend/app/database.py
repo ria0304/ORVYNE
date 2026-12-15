@@ -107,6 +107,9 @@ _ADDITIVE_COLUMNS = {
     "world_activity_completions": {
         "shared_with": "INTEGER DEFAULT 0 NOT NULL",
     },
+    "trade_offers": {
+        "expires_at": "TIMESTAMP",
+    },
 }
 
 
@@ -272,8 +275,9 @@ def _backfill_unified_inventory() -> None:
     try:
         inventory_service.backfill_unified_inventory()
     except Exception:
-        # A backfill failure must not stop the gateway from starting; the
-        # legacy ownership paths remain authoritative until it succeeds.
+        # A backfill failure must not stop the gateway from starting; it is
+        # retried on the next startup and surfaced by the reconciliation
+        # report until it succeeds.
         logger.warning("unified inventory backfill skipped", exc_info=True)
 
 

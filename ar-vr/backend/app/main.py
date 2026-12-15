@@ -2555,6 +2555,7 @@ def economy_create_trade(body: TradeOfferBody, auth_user_id: str = Depends(get_c
             request_items=[i.model_dump() for i in body.request_items],
             note=(body.note or "")[:240],
             status="pending",
+            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
         )
         db.add(trade)
         db.flush()
@@ -2579,6 +2580,7 @@ def economy_list_trades(auth_user_id: str = Depends(get_current_user)) -> Dict[s
                 "trade_id": r.trade_id, "sender_id": r.sender_id, "receiver_id": r.receiver_id,
                 "offer_credits": r.offer_credits, "offer_items": r.offer_items or [], "request_credits": r.request_credits, "request_items": r.request_items or [],
                 "note": r.note, "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
+                "expires_at": r.expires_at.isoformat() if getattr(r, "expires_at", None) else None,
                 "sender": _account_public(db, r.sender_id), "receiver": _account_public(db, r.receiver_id),
             }
         return {"trades": [pack(r) for r in rows]}
@@ -2786,6 +2788,17 @@ def inventory_list(
     try:
         items = inventory_service.list_owned(db, auth_user_id, kind=kind)
         return {"items": items, "count": len(items)}
+    finally:
+        db.close()
+
+
+@app.get("/api/inventory/reconciliation", tags=["inventory"], summary="Audit unified inventory against legacy ownership records (read-only)")
+def inventory_reconciliation(
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return inventory_service.reconciliation_report(db, auth_user_id)
     finally:
         db.close()
 

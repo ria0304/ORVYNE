@@ -4,12 +4,17 @@ One function turns the durable avatar + equipped outfit records into the
 single render spec used by the local avatar, remote players and presence.
 Consumers must not rebuild appearance from separate wardrobe/catalogue copies.
 
-The resolver is read-only and never invents ownership: gateway-owned items
-report their real ownership flag; WYA/custom items are marked ``external``
-until the WYA path migrates.
+The resolver is read-only and never invents ownership: inventory-backed
+items report their real ownership flag (``owned`` False after a transfer
+away, so the item stops rendering as equipped in presence); bare
+WYA/custom ids with no inventory row are marked ``external`` with
+``owned=None``. Every spec carries a content ``version`` hash that changes
+iff the rendered appearance changes.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from . import avatar_generation, database, inventory_service
@@ -175,6 +180,7 @@ def presence_avatar(db: Any, user_id: str) -> dict[str, Any]:
         "primary": _color_int(avatar.get("primary_color"), 0x6C5CE7),
         "secondary": _color_int(avatar.get("secondary_color"), 0xA29BFE),
         "modelSpec": avatar.get("model_spec"),
+        "appearanceVersion": spec.get("version"),
         "outfit": outfit,
     }
 
@@ -189,10 +195,30 @@ def resolve_appearance(db: Any, user_id: str) -> dict[str, Any]:
     rows = db.query(database.AvatarEquippedItems).filter_by(user_id=user_id).all()
     rows.sort(key=lambda row: (_SLOT_ORDER.index(row.slot) if row.slot in _SLOT_ORDER else len(_SLOT_ORDER), row.id or 0))
     items = [_resolve_item(db, user_id, row) for row in rows]
+    avatar = _avatar_payload(profile)
+    # Content version: changes iff the rendered appearance changes, so
+    # clients/presence can cache and invalidate by comparing versions
+    # instead of trusting wall-clock timestamps.
+    version_material = {
+        "avatar": {key: avatar.get(key) for key in (
+            "avatar_type", "primary_color", "secondary_color", "model_spec",
+        )},
+        "items": [
+            {key: item.get(key) for key in (
+                "slot", "item_id", "source", "category", "color",
+                "preview_url", "asset_url", "owned",
+            )}
+            for item in items
+        ],
+    }
+    digest = hashlib.sha256(
+        json.dumps(version_material, sort_keys=True, default=str).encode("utf-8", "ignore")
+    ).hexdigest()[:16]
     return {
         "user_id": user_id,
-        "avatar": _avatar_payload(profile),
+        "avatar": avatar,
         "items": items,
         "slots": {item["slot"]: item for item in items},
         "saved": bool(items),
+        "version": digest,
     }

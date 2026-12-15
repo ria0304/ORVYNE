@@ -196,6 +196,9 @@ def sanitize_avatar(raw: Any) -> Dict[str, Any]:
     spec = _sanitize_presence_model_spec(avatar.get("modelSpec") or avatar.get("model_spec"))
     if spec is not None:
         result["model_spec"] = spec
+    version = _clean_text(avatar.get("appearanceVersion") or avatar.get("appearance_version"), 32)
+    if version:
+        result["appearance_version"] = version
     outfit = _sanitize_presence_outfit(avatar.get("outfit"))
     if outfit:
         result["outfit"] = outfit

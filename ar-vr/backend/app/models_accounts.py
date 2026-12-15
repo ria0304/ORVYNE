@@ -215,7 +215,8 @@ class TradeOffer(Base):
     request_credits = Column(Integer, nullable=False, default=0)
     request_items = Column(JSON, nullable=False, default=list)
     note = Column(String(240), nullable=False, default="")
-    status = Column(String(32), nullable=False, default="pending")  # pending|accepted|declined|cancelled
+    status = Column(String(32), nullable=False, default="pending")  # pending|accepted|declined|cancelled|expired
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

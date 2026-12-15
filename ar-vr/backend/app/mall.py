@@ -739,6 +739,15 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
         )
         if peek is None:
             raise MallError(404, "Trade not found", "trade-not-found")
+        expires_at = getattr(peek, "expires_at", None)
+        if expires_at is not None:
+            now = datetime.now(timezone.utc)
+            if expires_at.tzinfo is None:
+                expires_at = expires_at.replace(tzinfo=timezone.utc)
+            if expires_at < now:
+                peek.status = "expired"
+                db.commit()
+                raise MallError(409, "This trade offer has expired.", "trade-expired")
         sender_id = peek.sender_id
         # Create any missing wallets before the write transaction starts; wallet
         # creation commits on its own and would otherwise end the shared transaction.

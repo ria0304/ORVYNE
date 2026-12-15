@@ -443,7 +443,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           onInteractRef.current(action.target)
           break
         case 'npc':
-          npcSim.requestWave(action.npcId)
+          if (interaction.npcNearSource === 'venue') {
+            streaming.rememberVenueNpc(action.npcId, interaction.npcNearInfo?.line ?? '')
+          } else {
+            npcSim.requestWave(action.npcId)
+          }
           onTalkNpcRef.current?.()
           break
         default:
@@ -546,7 +550,11 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         moving,
         sprint: input.sprint,
         wind: windNow,
-        glance: vehicleController.driving ? null : npcSim.nearest(player.position.x, player.position.z, 3),
+        glance: vehicleController.driving
+          ? null
+          : (streaming.playerInsideVenue
+            ? streaming.nearestVenueNpc(player.position.x, player.position.z, 3)
+            : npcSim.nearest(player.position.x, player.position.z, 3)),
       })
       playerController.updateFootsteps(moving, vehicleController.driving, ambientFx, surface => onFootstepRef.current?.(surface))
 
@@ -644,6 +652,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
             activity: venueNpc.activity,
             x: venueNpc.x,
             z: venueNpc.z,
+            source: 'venue',
           }
         })(),
         clock,

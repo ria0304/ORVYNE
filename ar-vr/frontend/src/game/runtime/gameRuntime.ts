@@ -358,6 +358,27 @@ export class GameRuntime {
     const npc = state.interaction.npcNear
     if (!npc) return
     playChime('interact', !selectSoundOn(state), 0.6)
+    // Unified conversation path: venue inhabitants are gateway-catalogue NPCs
+    // (/api/npcs/{id}/interact owns familiarity/history); scheduled Lane
+    // neighbours use the game talk endpoint below. Same prompt, same E key.
+    if (npc.source === 'venue') {
+      this.gateway.npcs.interact(npc.id, {
+        hour: state.clock?.hour ?? 12,
+        lunaPresent: true,
+      }).then(response => {
+        audioEngine.playSpatialChime(
+          'interact',
+          { position: { x: state.player.x, y: 0, z: state.player.z }, yaw: state.player.yaw },
+          { x: npc.x, y: 1.4, z: npc.z },
+        )
+        this.luna(`${response.name ?? npc.name}: \u201c${response.reply}\u201d`)
+        void this.refreshProgression().catch(() => undefined)
+      }).catch(() => {
+        this.luna(`${npc.name}: \u201c${npc.line}\u201d`)
+        this.dispatch({ type: 'ui.errorRaised', message: 'The Lane servers could not be reached — showing their scheduled line instead.' })
+      })
+      return
+    }
     const nearLocation = locationIdNear(state.player.x, state.player.z)
     const place = state.destination.place
     this.gateway.progression.talkToNpc(npc.id, {

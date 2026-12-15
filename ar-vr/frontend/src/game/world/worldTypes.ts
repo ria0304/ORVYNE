@@ -32,6 +32,8 @@ export interface NpcNear {
   activity?: string
   x: number
   z: number
+  /** Which simulation produced this prompt: scheduled Lane neighbour or venue inhabitant. */
+  source?: 'lane' | 'venue'
 }
 
 

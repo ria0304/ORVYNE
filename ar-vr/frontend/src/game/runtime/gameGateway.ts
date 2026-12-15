@@ -143,6 +143,13 @@ export interface GameGateway {
     list: typeof eventsApi.listCaptures
     save: typeof eventsApi.saveCapture
   }
+  /** World-inhabitant catalogue conversations (venue staff/visitors). */
+  npcs: {
+    list: () => Promise<unknown>
+    setEnabled: (npcId: string, enabled: boolean) => Promise<unknown>
+    interact: (npcId: string, opts?: { hour?: number; lunaPresent?: boolean }) => Promise<{ reply: string; name?: string }>
+    forget: (npcId: string) => Promise<unknown>
+  }
   style: {
     getPassport: typeof styleApi.getPassport
     getColourQuiz: typeof styleApi.getColourQuiz
@@ -294,6 +301,21 @@ export function createGameGateway(): GameGateway {
     captures: {
       list: eventsApi.listCaptures,
       save: eventsApi.saveCapture,
+    },
+    npcs: {
+      list: () => api('/api/npcs'),
+      setEnabled: (npcId: string, enabled: boolean) => api(`/api/npcs/${encodeURIComponent(npcId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ enabled }),
+      }),
+      interact: (npcId: string, opts?: { hour?: number; lunaPresent?: boolean }) => {
+        const params = new URLSearchParams()
+        if (typeof opts?.hour === 'number') params.set('hour', String(opts.hour))
+        if (opts?.lunaPresent) params.set('luna_present', 'true')
+        const qs = params.toString()
+        return api<{ reply: string; name?: string }>(`/api/npcs/${encodeURIComponent(npcId)}/interact${qs ? `?${qs}` : ''}`, { method: 'POST' })
+      },
+      forget: (npcId: string) => api(`/api/npcs/${encodeURIComponent(npcId)}/relationship`, { method: 'DELETE' }),
     },
     style: {
       getPassport: styleApi.getPassport,

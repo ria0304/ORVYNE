@@ -137,6 +137,7 @@ export function npcNearInfo(
     activity: segmentAt(near.npc, clock.hour, clock.dayIndex).activity,
     x: near.x,
     z: near.z,
+    source: 'lane',
   }
 }
 
@@ -183,6 +184,8 @@ export class InteractionSystem {
   streetSiteNear: DestinationSite | null = null
   near: NearTarget = null
   npcNearId: string | null = null
+  npcNearSource: 'lane' | 'venue' | null = null
+  npcNearInfo: NpcNear | null = null
   private lastVenueNearKey: string | null = null
   private lastSeatPrompt: string | null = null
 
@@ -251,17 +254,17 @@ export class InteractionSystem {
     const laneNpcId = ctx.player.y < 1.5 ? (ctx.npcNear?.npc.id ?? null) : null
     const venueNpc = ctx.playerInsideVenue && ctx.player.y < 1.5 ? (ctx.venueNpcNear ?? null) : null
     const npcId = venueNpc?.id ?? laneNpcId
-    if (npcId !== this.npcNearId) {
+    const npcSource: 'lane' | 'venue' | null = venueNpc ? 'venue' : npcId ? 'lane' : null
+    if (npcId !== this.npcNearId || npcSource !== this.npcNearSource) {
       this.npcNearId = npcId
-      if (npcId && venueNpc) {
-        this.callbacks.onNpcNear(venueNpc)
-      } else {
-        this.callbacks.onNpcNear(
-          npcId && ctx.npcNear?.npc
-            ? npcNearInfo(ctx.npcNear, ctx.clock, ctx.lunaAccessory, ctx.heardBond?.(ctx.npcNear.npc.id) ?? null)
-            : null,
-        )
-      }
+      this.npcNearSource = npcSource
+      const info: NpcNear | null = npcId && venueNpc
+        ? venueNpc
+        : npcId && ctx.npcNear?.npc
+          ? npcNearInfo(ctx.npcNear, ctx.clock, ctx.lunaAccessory, ctx.heardBond?.(ctx.npcNear.npc.id) ?? null)
+          : null
+      this.npcNearInfo = info
+      this.callbacks.onNpcNear(info)
     }
   }
 

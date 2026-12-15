@@ -64,6 +64,12 @@ function fakeGateway() {
       uploadFloorPlan: vi.fn(async () => []),
     },
     world: { ...worldPort, loadJourney: vi.fn(), loadSessions: vi.fn(), loadActivityCompletions: vi.fn(), completeActivity: vi.fn() },
+    npcs: {
+      list: vi.fn(async () => []),
+      setEnabled: vi.fn(async () => ({})),
+      interact: vi.fn(async () => ({ reply: 'Welcome in — mind the step.', name: 'Juno' })),
+      forget: vi.fn(async () => ({})),
+    },
     worldObjects: { list: vi.fn(async () => []), interact: vi.fn(async () => ({ state: {} })) },
     social: { listPets: vi.fn(async () => []), claimGardenSecret: vi.fn(), claimRooftopSecret: vi.fn() },
     captures: { list: vi.fn(async () => []), save: vi.fn(async () => undefined) },
@@ -231,6 +237,23 @@ describe('fashion ownership loop (buy → one wardrobe → wear)', () => {
     const saved = (raw.identity.saveOutfit.mock.calls.at(-1) as unknown[])[0] as Look
     expect(saved.items.some(item => item.item_id === 'velaris-ring-1' && item.source === 'velaris')).toBe(true)
     expect(runtime.getState().outfit.look?.items.some(item => item.slot === 'ring')).toBe(true)
+    runtime.dispose()
+  })
+})
+
+describe('unified NPC conversation (lane + venue)', () => {
+  it('venue inhabitants talk via the catalogue endpoint, lane neighbours via game talk', async () => {
+    const { runtime, raw } = makeRuntime()
+    const npcs = (raw as unknown as { npcs: { interact: ReturnType<typeof vi.fn> } }).npcs
+    runtime.dispatch({
+      type: 'interaction.npcNearChanged',
+      npc: { id: 'juno', name: 'Juno', line: 'scheduled line', activity: 'shopkeeping', x: 1, z: 2, source: 'venue' },
+    })
+    runtime.talkToNpc()
+    await vi.waitFor(() => expect(npcs.interact).toHaveBeenCalledWith('juno', expect.objectContaining({ lunaPresent: true })))
+    await vi.waitFor(() => expect(runtime.getState().companion.lunaLine).toContain('mind the step'))
+    expect(raw.progression.talkToNpc).not.toHaveBeenCalled()
+    runtime.dispatch({ type: 'interaction.npcNearChanged', npc: null })
     runtime.dispose()
   })
 })

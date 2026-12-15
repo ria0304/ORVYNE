@@ -519,6 +519,11 @@ export class WorldStreaming {
     if (this.activeVenue) this.activeVenue.life.update(dt, elapsed, playerPosition)
   }
 
+  /** Record a bounded venue memory for an inhabitant (survives stream-out/in). */
+  rememberVenueNpc(npcId: string, text: string): void {
+    this.activeVenue?.life.remember(npcId, text)
+  }
+
   /** Nearest talkable venue inhabitant (staff, guide or visitor). */
   nearestVenueNpc(x: number, z: number, maxDistance: number): VenueNpcNear | null {
     if (!this.activeVenue || !this.playerInsideVenue) return null

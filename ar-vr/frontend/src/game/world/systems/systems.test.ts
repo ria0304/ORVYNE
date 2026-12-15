@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import {
-  computeNearTarget, nearestVenueInteractiveInfo, resolveInteract, seatPromptFor,
+  computeNearTarget, InteractionSystem, nearestVenueInteractiveInfo, npcNearInfo, resolveInteract, seatPromptFor,
 } from './InteractionSystem'
 import { DESTINATION_SITES, localToWorld } from '../destinations'
 import { vehicleCrashed, VehicleController } from './VehicleController'
@@ -117,5 +117,31 @@ describe('vehicle + player controllers', () => {
     expect(controller.sittingSeat).toBeNull()
     expect(controller.player.position.z).toBeCloseTo(4.35, 5)
     controller.dispose()
+  })
+})
+
+describe('unified npc proximity (lane + venue sources)', () => {
+  it('lane info is tagged source=lane; venue info passes through with source=venue', () => {
+    const seen: unknown[] = []
+    const system = new InteractionSystem({
+      onNear: () => undefined,
+      onVenueNear: () => undefined,
+      onSeatPrompt: () => undefined,
+      onNpcNear: info => seen.push(info),
+    })
+    const baseCtx = {
+      paused: false, isPlayMode: true, transitioning: false, isPhoto: false, driving: false,
+      playerInsideVenue: true, player: { x: 0, y: 0, z: 0 }, destinationSites: [],
+      carDistance: 99, sitting: null, seatNear: null,
+      distances: { mirror: 99, studio: 99, trial: 99, boutique: 99, cafe: 99, wardrobe: 99, secret: 99, rooftopSecret: 99 },
+      insideVenue: null, npcNear: null,
+      venueNpcNear: { id: 'juno', name: 'Juno', line: 'Welcome in.', activity: 'shopkeeping', x: 1, z: 1, source: 'venue' as const },
+      clock: { hour: 12, label: '12:00', weather: 'clear', isNight: false, dayIndex: 0, elapsed: 0, season: 'spring', timeOfDay: 0.5, wind: 0 },
+      lunaAccessory: null, heardBond: null,
+    }
+    system.update(baseCtx as never)
+    expect(system.npcNearSource).toBe('venue')
+    expect(seen.at(-1)).toMatchObject({ id: 'juno', source: 'venue' })
+    expect(system.npcNearInfo?.name).toBe('Juno')
   })
 })

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
+import uuid
 from fastapi import APIRouter, Depends, HTTPException, Query
 from . import creation_studio, database
 from .auth import get_current_user

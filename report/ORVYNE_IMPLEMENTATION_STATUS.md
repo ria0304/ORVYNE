@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon — gateway pytest, frontend Vitest, `tsc --noEmit`, production build, and targeted Playwright (destinations doorway walk, venue presence, multiplayer) re-run on the current tree (see the 2026-12-15 afternoon entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation is continuing in parallel during this docs pass: HEAD moved from `c655b89` (13:00) to `16e5250` (13:09) while these entries were written (the unified-inventory read-path switch landed as `43f5d55`; further `gameGateway`/`gameRuntime`/`gameState` work is in flight). Test counts below were re-checked after those commits (gateway 725 passed / 9 skipped; frontend 980 passed in 129 files); re-run the suites again once the parallel implementation settles.
+**Last verification in this workspace**: 2026-12-15 afternoon (later pass) — gateway pytest fully re-run (729 passed, 9 skipped); frontend Vitest re-run (981 passed, 1 failed in 129 files) and `tsc --noEmit` re-run (1 error) on the current tree with parallel implementation in flight; production build and targeted Playwright (destinations doorway walk, venue presence, multiplayer, 7/7) verified earlier the same afternoon and not re-run in the latest pass (see the newest entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) across the two passes (inventory read-path switch `43f5d55`; ownership/appearance/WYA-thrift work below). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,23 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (afternoon, later) — Ownership enforcement, canonical appearance, WYA/thrift mirroring, event idempotency
+
+Implementation still landing in parallel during this docs pass (HEAD `5e025d5` 13:46 → `5a192f7` 13:49, plus an uncommitted `test_fashion_ecosystem.py` edit). Verified on the current tree: gateway pytest **729 passed, 9 skipped**; frontend Vitest **981 passed, 1 failed in 129 files**; `tsc --noEmit` **1 error** — both frontend issues are in the parallel session's newest appearance wiring (`gameRuntime.test.ts` mock typing, TS2322 `never[]`); production build + targeted Playwright (7/7) from the previous pass this afternoon were **not** re-run. This entry supersedes the previous entry's "thrift/WYA still legacy" gap for writes (reads still legacy where noted).
+
+### What changed (`2851a31` → `5a192f7`)
+- **Outfit ownership enforcement** (`bbbe963`): `inventory_service.owns()` + `assert_gateway_ownership()` refuse an outfit save referencing an unowned `mall:` item (`409 item-not-owned`), wired into the identity outfit PUT alongside the existing VELARIS catalogue check. Only unambiguous gateway ids are gated; WYA-owned and custom/starter ids stay permissive.
+- **Canonical appearance resolver** (`48e13b7`, frontend wiring `5a192f7`): new `appearance_service.resolve_appearance()` + `GET /api/identity/appearance` — one read-only render spec (avatar profile + equipped rows, slot→attachment map incl. head/joint-aware jewellery slots, per-item `ownership`/`owned` flags: gateway true/false, external `None`). New `appearanceApi.ts` client wired through `gameGateway`/`gameRuntime`. Resolver never invents ownership.
+- **WYA + thrift mirroring** (`5e025d5`): `record_wya_garment()` (source `wya`, txn `wya-add:{item_id}`, kind via `kind_for_wya_category`) hooked best-effort into the WYA scan-add path (failures logged, save still succeeds); `revoke_wya_item()` on wardrobe delete; `record_thrift_purchase()` (txn/item `thrift:{listing_id}`) inside the thrift buy transaction. `VALID_SOURCES` gained `wya`. VELARIS `owned_product_ids()` went unified-first (`mall:` rows) with wallet fallback.
+- **Frontend inventory slice** (`2851a31`): `loadOwnedInventoryOnce()` after mall/VELARIS buys, `inventory.loadOwned/owns` service, and `gameState` selectors (`selectOwnedItemIds`, `selectOwnsItem`, `selectOwnedQuantity`, `selectOwnedItemsOfKind`) driven by the unified record.
+- **World event idempotency** (`451e40c`, tests `16d4430`): `WorldEventBus` accepts `idempotencyKey`, delivers each key at most once (bounded 2048-key seen-set), duplicate emits return the event undelivered — safe for reconnect/retry replays.
+
+### Remaining gaps after this entry (honest)
+- Frontend is mid-flight: 1 Vitest failure + 1 TS error in the parallel session's appearance test mock; gateway suite is fully green. Re-run once it settles — do not treat the frontend counts as final.
+- Reward/craft/creator/gift ownership sources are defined (`VALID_SOURCES`) but have no mirror adapters yet; WYA wardrobe reads still come from WYA itself (only writes/deletes mirror), and WYA/custom outfit items remain ownership-permissive by design.
+- Appearance resolver is read-only server-side; frontend consumption landed the same afternoon (`5a192f7`) and is exactly where the in-flight typing error sits.
+- Full Playwright suite, production build, live downstream generation and physical-device checks were not re-run in this pass.
 
 ## 2026-12-15 (afternoon) — Backend split, unified inventory, venue/home cast (post-doc commits)
 

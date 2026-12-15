@@ -82,6 +82,8 @@ interface Props {
   visitingSessionId?: string | null
   onLunaAppearance?: (appearance: LunaAppearanceState & { drone: boolean }) => void
   onNavigate?: (locationId: string) => string
+  /** Reload outfit/home/wallet after Luna executes a game-state tool. */
+  onLunaWorldChanged?: () => void | Promise<void>
   previewLook?: Look | null
   avatarBuild?: number
   onTryPiece?: (piece: LookItem) => void
@@ -513,7 +515,17 @@ export function Drawers(props: Props) {
             iconModeUnlocked={props.iconModeUnlocked}
           />
         )}
-        {drawer === 'luna' && <LunaPanel lunaVoice={props.lunaVoice} onSay={onSay} onNavigate={props.onNavigate} onAppearanceChange={props.onLunaAppearance} />}
+        {drawer === 'luna' && (
+          <LunaPanel
+            lunaVoice={props.lunaVoice}
+            onSay={onSay}
+            onNavigate={props.onNavigate}
+            onOpen={onOpen}
+            onAppearanceChange={props.onLunaAppearance}
+            onWorldChanged={props.onLunaWorldChanged}
+            look={look}
+          />
+        )}
         {drawer === 'fitting' && (
           <TryOnPanel
             look={look}

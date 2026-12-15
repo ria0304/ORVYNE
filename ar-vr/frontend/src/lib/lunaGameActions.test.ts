@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { colourForPaint, matchByName, parseLunaGameAction } from './lunaGameActions'
+import { colourForPaint, matchByName, parseLunaGameAction, slotForCategory } from './lunaGameActions'
 
 describe('Luna game actions', () => {
   it('parses explicit wear, buy, place and paint commands', () => {
@@ -26,5 +26,7 @@ describe('Luna game actions', () => {
       { name: 'Gold signet ring', category: 'ring', color: 'gold' },
       { name: 'Silver chain', category: 'necklace', color: 'silver' },
     ], 'gold ring')?.name).toBe('Gold signet ring')
+    expect(slotForCategory('outerwear')).toBe('outer')
+    expect(slotForCategory('jewellery')).toBeNull()
   })
 })

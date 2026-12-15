@@ -6,6 +6,7 @@ import {
   talkToNpc as talkToNpcApi,
 } from '../net/gameApi'
 import { locationIdNear } from './mission'
+import { recentNpcWorldEvents, recordNpcWorldEvent } from '../../lib/npcWorldEvents'
 import type { DrawerId, GameState, Look, LookItem, Mission, RewardResult } from './types'
 import type { LaneTimeInfo, NpcNear } from '../world/WorldCanvas'
 
@@ -83,6 +84,12 @@ export function useLookFlow(deps: LookFlowDeps) {
 
   const fashionChanged = () => {
     setWardrobeVersion(v => v + 1)
+    recordNpcWorldEvent({
+      kind: 'purchase',
+      label: 'found something new at the shops',
+      day: laneTime?.dayIndex ?? null,
+      location: 'the Lane',
+    })
     void refresh().catch(() => undefined)
     playChime('mission', !soundOn)
     setLuna('Bought and delivered to your WYA wardrobe. Try it on at the mirror.')
@@ -126,6 +133,7 @@ export function useLookFlow(deps: LookFlowDeps) {
       location_label: nearLocation.label,
       scheduled_line: npc.line,
       activity: npc.activity ?? '',
+      world_events: recentNpcWorldEvents(),
     }).then(response => {
       audioEngine.playSpatialChime(
         'interact',

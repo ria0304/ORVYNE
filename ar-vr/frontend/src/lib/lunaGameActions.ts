@@ -67,6 +67,19 @@ export function parseLunaGameAction(text: string): LunaGameAction | null {
   return null
 }
 
+/** Map a wardrobe category to the shared avatar's equipment slot. */
+export function slotForCategory(category: string | undefined): string | null {
+  const value = (category ?? '').toLowerCase().trim()
+  const map: Record<string, string> = {
+    top: 'top', shirt: 'top', blouse: 'top', knitwear: 'top',
+    outer: 'outer', outerwear: 'outer', jacket: 'outer', coat: 'outer',
+    dress: 'dress', bottom: 'bottom', trousers: 'bottom', skirt: 'bottom',
+    shoes: 'shoes', bag: 'bag', necklace: 'necklace', ring: 'ring',
+    earrings: 'earrings', bracelet: 'bracelet',
+  }
+  return map[value] ?? null
+}
+
 const COLOUR_HEX: Record<string, string> = {
   cream: '#e9dcc6', ivory: '#f1e6d4', white: '#f4f1ea', beige: '#d8c7a8',
   camel: '#c49a6c', sand: '#d8b98a', gold: '#c9a24a', amber: '#d99a3d',

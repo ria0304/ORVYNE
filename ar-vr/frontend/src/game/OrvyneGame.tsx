@@ -17,6 +17,7 @@ import { DESTINATION_SITES } from './world/destinations'
 import { createLaneWorldRuntime } from './world/worldRuntimeBridge'
 import { createWorldGateway } from '../world/worldGateway'
 import { loadHomeBuild, loadVisitedHomeBuild, saveHomeBuild } from './net/homeApi'
+import { recordNpcWorldEvent } from '../lib/npcWorldEvents'
 import { usePresence } from './state/usePresence'
 import { garmentKind } from '../lib/garment'
 import { captionForChime, clearResumeSave, keyBindingsOf, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
@@ -532,6 +533,25 @@ function GameShell() {
     return next
   }, [])
 
+  const refreshAfterLunaAction = useCallback(async () => {
+    try {
+      const [outfit, game] = await Promise.all([loadOutfit(), loadGameState()])
+      const worn = outfitToLook(outfit.items)
+      if (worn) {
+        setLook(worn)
+        setDraftLook(worn)
+        setWardrobeVersion(v => v + 1)
+      }
+      setState(game)
+      if (!visitingBuild) {
+        const build = await loadHomeBuild()
+        setHomeBuild(build)
+      }
+    } catch {
+      // The tool already reported its own honest failure; keep local state.
+    }
+  }, [visitingBuild])
+
   useEffect(() => {
     if (loaded.current) return
     loaded.current = true
@@ -1036,7 +1056,16 @@ function GameShell() {
         onEmote={emote => handleEmote(emote)}
         onOpenPhoto={() => { setDrawer(null); setPhotoToggle(v => v + 1) }}
         homeBuild={visitingBuild ?? homeBuild}
-        onHomeChanged={next => { if (!visitingBuild) setHomeBuild(next) }}
+        onHomeChanged={next => {
+          if (visitingBuild) return
+          setHomeBuild(next)
+          recordNpcWorldEvent({
+            kind: 'home',
+            label: 'rearranged the furniture at home',
+            day: laneTime?.dayIndex ?? null,
+            location: 'home',
+          })
+        }}
         homeReadOnly={Boolean(visitingBuild)}
         homeHostName={visiting?.hostName}
         iconModeUnlocked={(state?.unlocks ?? []).some(u => u.key === 'title:lane-icon')}
@@ -1082,10 +1111,17 @@ function GameShell() {
           const merged = [...current.furniture, ...fresh].slice(0, 60)
           const saved = await saveHomeBuild({ furniture: merged })
           setHomeBuild(saved)
+          recordNpcWorldEvent({
+            kind: 'home',
+            label: `placed ${fresh.length} piece${fresh.length === 1 ? '' : 's'} from “${title}”`,
+            day: laneTime?.dayIndex ?? null,
+            location: 'home',
+          })
           setLuna(`Placed ${fresh.length} piece${fresh.length === 1 ? '' : 's'} from “${title}” in your home. Interior Designer counts every one.`)
           return fresh.length
         }}
         homeImportDisabled={Boolean(visitingBuild)}
+        onLunaWorldChanged={refreshAfterLunaAction}
         onLunaAppearance={appearance => setLunaAppearance(appearance)}
         onNavigate={navigateGuidance}
         placeId={place?.destinationId ?? null}

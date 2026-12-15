@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import {
-  askLuna, deleteLunaMemory, dismissLunaProactive, getLunaCapabilities, getLunaHistory,
+  askLuna, deleteLunaMemory, dismissLunaProactive, executeLunaTool, getLunaCapabilities, getLunaHistory,
   getLunaMemoryOptOut, getLunaProactive, listLunaMemory, setLunaMemoryOptOut,
-  type LunaHistoryMessage, type LunaMemory, type LunaProactiveSuggestion,
+  type LunaHistoryMessage, type LunaMemory, type LunaProactiveSuggestion, type LunaToolResult,
 } from '../../lib/lunaChat'
 import { LUNA_THEME_PRESETS, type LunaAccessory, type LunaTheme } from '../../lib/luna'
-import { parseLunaPlan, type LunaCommandIntent } from '../../lib/lunaCommands'
+import { parseLunaCommand, parseLunaPlan, type LunaCommandIntent } from '../../lib/lunaCommands'
+import {
+  colourForPaint, matchByName, parseLunaGameAction, slotForCategory, type LunaGameAction,
+} from '../../lib/lunaGameActions'
+import type { DrawerId, Look } from '../state/types'
 import { DESTINATIONS } from '../../lib/worldDestinations'
 import { speakLuna, type LunaVoiceSettings } from '../luna/lunaVoice'
 
@@ -79,11 +83,15 @@ interface CompanionRow {
   accessory: LunaAccessory
 }
 
-export function LunaPanel({ lunaVoice, onSay, onNavigate, onAppearanceChange }: {
+export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceChange, onWorldChanged, look }: {
   lunaVoice?: LunaVoiceSettings
   onSay?: (line: string) => void
   onNavigate?: (locationId: string) => string
+  onOpen?: (drawer: Exclude<DrawerId, null>) => void
   onAppearanceChange?: (appearance: LunaAppearanceState & { drone: boolean }) => void
+  /** Reload the outfit/home/wallet after a confirmed world action. */
+  onWorldChanged?: () => void | Promise<void>
+  look?: Look | null
 }) {
   const [messages, setMessages] = useState<LunaHistoryMessage[]>([])
   const [input, setInput] = useState('')
@@ -96,6 +104,13 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onAppearanceChange }: 
   const [companion, setCompanion] = useState<CompanionRow | null>(null)
   const [briefing, setBriefing] = useState('')
   const [listening, setListening] = useState(false)
+  const [pendingAction, setPendingAction] = useState<{
+    tool: string
+    args: Record<string, unknown>
+    token: string
+    prompt: string
+    success: string
+  } | null>(null)
   const recognitionRef = useRef<{ stop: () => void } | null>(null)
 
   const userTurns = messages.filter(m => m.role === 'user').length
@@ -147,12 +162,197 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onAppearanceChange }: 
     }
   }
 
+  const respond = (text: string) => {
+    setMessages(prev => [...prev, { role: 'assistant', text }])
+    if (lunaVoice) speakLuna(text, lunaVoice)
+    onSay?.(`Luna: “${text}”`)
+  }
+
+  const stageResult = (tool: string, args: Record<string, unknown>, result: LunaToolResult, success: string) => {
+    if (result.confirmation_required && result.confirmation_token) {
+      const prompt = result.confirmation_prompt || 'Confirm this action?'
+      setPendingAction({ tool, args, token: result.confirmation_token, prompt, success })
+      respond(prompt)
+      return true
+    }
+    if (!result.ok) {
+      setError(result.error || `${tool} could not be completed.`)
+      return true
+    }
+    respond(success)
+    void onWorldChanged?.()
+    return true
+  }
+
+  const runAction = async (action: LunaGameAction) => {
+    setBusy(true)
+    setError('')
+    try {
+      if (action.kind === 'wear') {
+        const wardrobe = await executeLunaTool('get_wardrobe', {})
+        const garments = Array.isArray((wardrobe.data as { garments?: unknown })?.garments)
+          ? ((wardrobe.data as { garments: Record<string, unknown>[] }).garments)
+          : []
+        const match = matchByName(garments, action.query)
+        if (!match) {
+          respond(`I couldn't find “${action.query}” in your wardrobe. Try “open my wardrobe” so we can pick together.`)
+          return
+        }
+        const slot = String(match.slot || slotForCategory(String(match.category ?? '')) || '')
+        if (!slotForCategory(String(match.category ?? '')) && !slot) {
+          respond(`I found ${String(match.name ?? 'that piece')}, but it isn't a wearable avatar slot yet.`)
+          return
+        }
+        const current = (look?.items ?? []).filter(item => item.slot !== slot)
+        const items = [...current, { ...match, slot, category: String(match.category ?? slot), source: String(match.source ?? 'wya') }]
+        const result = await executeLunaTool('wear_outfit', { items })
+        stageResult('wear_outfit', { items }, result, `Wearing ${String(match.name ?? action.query)}. Your shared avatar is updated.`)
+        return
+      }
+      if (action.kind === 'buy') {
+        const shop = await executeLunaTool('get_shop', {})
+        const products = Array.isArray((shop.data as { products?: unknown })?.products)
+          ? ((shop.data as { products: Record<string, unknown>[] }).products)
+          : []
+        const match = matchByName(products, action.query)
+        if (!match) {
+          respond(`I couldn't find “${action.query}” in the mall catalogue. I won't invent a purchase.`)
+          return
+        }
+        const args = { product_id: String(match.product_id), qty: action.qty }
+        const result = await executeLunaTool('buy_item', args)
+        stageResult('buy_item', args, result, `Bought ${action.qty} × ${String(match.name)} with ORVYNE credits. It's in your inventory.`)
+        return
+      }
+      if (action.kind === 'place') {
+        const home = await executeLunaTool('get_home', {})
+        const rooms = Array.isArray((home.data as { furniture?: unknown; room_functions?: unknown })?.furniture)
+          ? ((home.data as { furniture: Record<string, unknown>[] }).furniture)
+          : []
+        void rooms
+        const functions = ((home.data as { room_functions?: Record<string, string> })?.room_functions ?? {})
+        const roomId = Object.keys(functions).find(id => action.room?.includes(id) || id.includes((action.room ?? '').split(' ')[0]))
+          ?? Object.keys(functions)[0]
+        if (!roomId) {
+          respond('I could not read your room plan, so I did not place anything.')
+          return
+        }
+        const args = {
+          items: [{
+            kind: action.furnitureKind,
+            room_id: roomId,
+            x: 5,
+            z: 4,
+            rotation: 0,
+            color: '#8f6448',
+          }],
+        }
+        const result = await executeLunaTool('place_furniture', args)
+        stageResult('place_furniture', args, result, `Placed a ${action.furnitureKind} in ${roomId.replace(/-/g, ' ')}.`)
+        return
+      }
+      if (action.kind === 'paint') {
+        const colour = colourForPaint(action.query)
+        if (!colour) {
+          respond(`I don't have “${action.query}” as a home colour. Name a colour like sage, burgundy or cream.`)
+          return
+        }
+        const home = await executeLunaTool('get_home', {})
+        const rooms = ((home.data as { room_functions?: Record<string, string> })?.room_functions ?? {})
+        const wall_colors = Object.fromEntries(Object.keys(rooms).map(id => [id, colour]))
+        const args = { wall_colors }
+        const result = await executeLunaTool('style_home', args)
+        stageResult('style_home', args, result, `Painted the rooms ${action.query}. The harmony preview will update with the build.`)
+        return
+      }
+      if (action.kind === 'lighting') {
+        const args = { lighting: action.query }
+        const result = await executeLunaTool('style_home', args)
+        stageResult('style_home', args, result, `Set the home lighting to ${action.query}.`)
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Luna could not complete that action.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const runCommandTool = async (intent: LunaCommandIntent) => {
+    setBusy(true)
+    setError('')
+    try {
+      if (intent === 'wardrobe') {
+        const result = await executeLunaTool('get_wardrobe', {})
+        if (!result.ok) {
+          setError(result.error || 'Your wardrobe is unavailable right now.')
+          return
+        }
+        const garments = ((result.data as { garments?: unknown[] })?.garments ?? []) as unknown[]
+        const outfits = ((result.data as { saved_outfits?: unknown[] })?.saved_outfits ?? []) as unknown[]
+        respond(`Your wardrobe has ${garments.length} garment${garments.length === 1 ? '' : 's'} and ${outfits.length} saved outfit${outfits.length === 1 ? '' : 's'}. I've opened it so we can choose.`)
+        onOpen?.('wardrobe')
+        return
+      }
+      if (intent === 'find_match') {
+        const [looks, wardrobe] = await Promise.all([
+          executeLunaTool('get_looks', {}), executeLunaTool('get_wardrobe', {}),
+        ])
+        const saved = ((looks.data as { looks?: unknown[] })?.looks ?? []) as { name?: string }[]
+        const garments = ((wardrobe.data as { garments?: unknown[] })?.garments ?? []) as { name?: string }[]
+        const named = saved.map(entry => entry.name).filter(Boolean).slice(0, 3)
+        const piece = garments.map(entry => entry.name).filter(Boolean).slice(0, 2)
+        respond(named.length
+          ? `Your saved looks (${named.join(', ')}) are the safest match. I've opened the mirror.`
+          : piece.length
+            ? `Try ${piece.join(' with ')} — I've opened the mirror to test it.`
+            : 'No saved wardrobe pieces are available yet. I can open the wardrobe so we can build a look.')
+        onOpen?.('mirror')
+        return
+      }
+      if (intent === 'go_shopping') {
+        const result = await executeLunaTool('get_shop', {})
+        const products = ((result.data as { products?: unknown[] })?.products ?? []) as { name?: string; price?: number }[]
+        const wallet = (result.data as { wallet?: { credits?: number; currency?: string } })?.wallet
+        const picks = products.slice(0, 3).map(product => `${product.name} (${product.price} ORV)`)
+        respond(`You have ${wallet?.credits ?? 'some'} ${wallet?.currency ?? 'ORV'}. ${picks.length ? `Today's picks: ${picks.join(', ')}.` : 'The catalogue is empty right now.'} I've opened the shop.`)
+        onOpen?.('shop')
+        return
+      }
+      if (intent === 'briefing') {
+        const result = await executeLunaTool('get_daily_briefing', {})
+        const data = result.data as { greeting?: string; headline?: string; sections?: { title: string; count: number }[] } | undefined
+        if (result.ok && data) {
+          const active = (data.sections ?? []).filter(section => section.count > 0)
+          const extra = active.length ? ` ${active.map(section => `${section.title}: ${section.count}`).join(' · ')}.` : ''
+          respond(`${data.greeting ?? 'Here is your day.'} ${data.headline ?? ''}${extra}`.trim())
+          return
+        }
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Luna could not reach that service.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const send = async (raw: string) => {
     const text = raw.trim()
     if (!text || busy) return
     setError('')
     setMessages(prev => [...prev, { role: 'user', text }])
     setInput('')
+
+    const gameAction = parseLunaGameAction(text)
+    if (gameAction) {
+      await runAction(gameAction)
+      return
+    }
+
+    const commandIntent = parseLunaCommand(text)
+    if (['wardrobe', 'find_match', 'go_shopping', 'briefing'].includes(commandIntent)) {
+      await runCommandTool(commandIntent)
+      return
+    }
 
     // Multi-step errands first: execute the (resolved) navigation step for
     // real and narrate the remaining steps in order, instead of losing the

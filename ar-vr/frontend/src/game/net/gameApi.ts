@@ -125,6 +125,8 @@ export interface NpcTalkPayload {
   location_label: string
   scheduled_line: string
   activity: string
+  /** Meaningful world moments the neighbour should remember. */
+  world_events?: { kind: string; label: string; day?: number | null; location?: string }[]
 }
 
 export interface NpcTalkResult {
@@ -137,6 +139,8 @@ export interface NpcTalkResult {
   points: number
   level: number
   talks: number
+  memories?: { kind: string; label: string; day: number | null; location: string }[]
+  remembered?: { kind: string; label: string; day: number | null; location: string }[]
 }
 
 /** Talk with a Lane neighbour; the gateway owns friendship + outfit memory. */

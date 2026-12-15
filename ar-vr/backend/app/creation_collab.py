@@ -174,10 +174,25 @@ def active_editors(db: Session, user_id: str, creation_id: str) -> Dict[str, Any
     return {"creation_id": creation_id, "active_editors": _SESSIONS.active_editors(creation_id)}
 
 
-def _object_key(item: Any) -> str:
-    if isinstance(item, dict) and (item.get("id") or item.get("asset_id")):
-        return str(item.get("id") or item.get("asset_id"))
+def _object_key(item: Any, occurrence: int = 0) -> str:
+    if isinstance(item, dict) and item.get("id"):
+        return str(item["id"])
+    if isinstance(item, dict) and item.get("asset_id"):
+        # Legacy scenes have no ids: match by asset + occurrence order so two
+        # sofas in one room never collapse into a single merge key.
+        return f"{item['asset_id']}#{occurrence}"
     return json.dumps(item, sort_keys=True, separators=(",", ":"))
+
+
+def _index_objects(items: Any) -> Dict[str, Any]:
+    indexed: Dict[str, Any] = {}
+    counts: Dict[str, int] = {}
+    for item in items or []:
+        asset = str(item.get("asset_id") or "") if isinstance(item, dict) else ""
+        occurrence = counts.get(asset, 0)
+        counts[asset] = occurrence + 1
+        indexed[_object_key(item, occurrence)] = item
+    return indexed
 
 
 def merge_scene(
@@ -187,14 +202,15 @@ def merge_scene(
 ) -> Dict[str, Any]:
     """Three-way merge of scene documents, object by object.
 
-    Objects are matched by their stable id. A local edit wins over the base for
-    objects the local document changed; a remote edit wins for objects only the
-    remote document changed; the same object changed differently on both sides
-    is reported as a conflict so the caller can reload rather than lose work.
+    Objects are matched by their stable id (legacy scenes: asset id plus
+    occurrence order). A local edit wins over the base for objects the local
+    document changed; a remote edit wins for objects only the remote document
+    changed; the same object changed differently on both sides is reported as
+    a conflict so the caller can reload rather than lose work.
     """
-    base_objects = {_object_key(item): item for item in base.get("objects", [])}
-    local_objects = {_object_key(item): item for item in local.get("objects", [])}
-    remote_objects = {_object_key(item): item for item in remote.get("objects", [])}
+    base_objects = _index_objects(base.get("objects", []))
+    local_objects = _index_objects(local.get("objects", []))
+    remote_objects = _index_objects(remote.get("objects", []))
     keys = set(base_objects) | set(local_objects) | set(remote_objects)
     merged: List[Any] = []
     conflicts: List[str] = []

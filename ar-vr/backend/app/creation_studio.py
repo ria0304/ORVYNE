@@ -160,6 +160,7 @@ def validate_scene(data: Any) -> Dict[str, Any]:
     if not isinstance(objects, list) or len(objects) > MAX_OBJECTS:
         raise StudioError(422, f"objects must be a list of at most {MAX_OBJECTS} entries")
     cleaned_objects = []
+    seen_object_ids: set[str] = set()
     for index, item in enumerate(objects):
         if not isinstance(item, dict):
             raise StudioError(422, f"objects[{index}] must be an object")
@@ -169,7 +170,17 @@ def validate_scene(data: Any) -> Dict[str, Any]:
         asset_id = str(item.get("asset_id") or "")
         if not _ASSET_RE.match(asset_id):
             raise StudioError(422, f"objects[{index}].asset_id must be an ORVYNE asset id")
+        # Stable ids anchor live co-editing transforms and three-way merges
+        # (asset_id alone is not unique — a room can hold two sofas).
+        object_id = item.get("id")
+        if object_id is not None:
+            if not isinstance(object_id, str) or not _ID_RE.match(object_id):
+                raise StudioError(422, f"objects[{index}].id must be a valid stable id")
+            if object_id in seen_object_ids:
+                raise StudioError(422, f"objects[{index}].id duplicates an earlier object id")
+            seen_object_ids.add(object_id)
         entry: Dict[str, Any] = {
+            **({"id": object_id} if object_id is not None else {}),
             "asset_id": asset_id,
             "position": _vec3(item.get("position", {}), f"objects[{index}].position"),
             "rotation": _vec3(item.get("rotation", {}), f"objects[{index}].rotation"),

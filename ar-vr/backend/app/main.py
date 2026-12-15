@@ -144,7 +144,7 @@ from .schemas import (
     BlockUserBody,
     InviteCreateBody,
     InviteActionBody,
-    HomeVisitRevokeBody,
+    HomeVisitRevokeAllBody, HomeVisitRevokeBody,
     reject_glb_data_uri,
     WorldObjectInteractBody,
     DestinationVisitBody,
@@ -2672,6 +2672,48 @@ async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str 
     except Exception:
         pass
     return {"success": True}
+
+
+@app.post("/api/social/home-visits/revoke-all", tags=["social"], summary="End every active visit to a home (host or moderator)")
+async def social_revoke_all_home_visits(body: HomeVisitRevokeAllBody | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    visitor_ids: list[str] = []
+    revoked = 0
+    try:
+        # Host defaults to the caller; body.host_user_id names the home for a
+        # moderator caller (validated against their moderator session below).
+        requested_host = (body.host_user_id or "").strip() if body else ""
+        if requested_host and requested_host != auth_user_id:
+            mod = _active_home_visit_session(db, requested_host, auth_user_id)
+            if mod is None or str(getattr(mod, "role", "") or "") != "moderator":
+                raise HTTPException(status_code=403, detail="Only the host or a home moderator can end visits")
+            target_host = requested_host
+        else:
+            target_host = auth_user_id
+        sessions = db.query(database.HomeVisitSession).filter_by(host_user_id=target_host, status="active").all()
+        now = datetime.now(timezone.utc)
+        for sess in sessions:
+            if sess.visitor_user_id == auth_user_id and target_host == auth_user_id:
+                continue
+            sess.status = "revoked"
+            sess.ended_at = now
+            visitor_ids.append(sess.visitor_user_id)
+            _create_notification(db, sess.visitor_user_id, "home_visit_revoked", "Home visit ended", "The host ended the visit.", {"session_id": sess.session_id})
+            revoked += 1
+        db.commit()
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+    try:
+        hub = presence.get_presence_hub()
+        for visitor_id in visitor_ids:
+            await hub.close_user(visitor_id, code=1008, scope=f'home:{target_host}')
+            await hub.publish_event("force_close", f"home:{target_host}", {"type": "force_close", "user_id": visitor_id})
+    except Exception:
+        pass
+    return {"success": True, "revoked": revoked, "host_user_id": target_host}
 
 
 @app.get("/api/social/home-access/{host_user_id}", tags=["social"], summary="Check if I can access a host's home")

@@ -124,7 +124,7 @@ function presenceCompanion(input: PresenceCompanionInput | null | undefined): Re
 /** Build the wire update for one position report (pure, unit-tested). */
 export function buildPresenceUpdate(
   position: PresencePosition,
-  self: { displayName: string; avatar: PresenceSelfAvatar; room?: string; companion?: PresenceCompanionInput | null },
+  self: { displayName: string; avatar: PresenceSelfAvatar; room?: string; companion?: PresenceCompanionInput | null; vehicle?: { driving: boolean; x: number; z: number; yaw: number; speed?: number } | null },
 ): Record<string, unknown> {
   const modelSpec = presenceModelSpec(self.avatar.modelSpec)
   const update: Record<string, unknown> = {
@@ -141,6 +141,9 @@ export function buildPresenceUpdate(
       outfit: presenceOutfit(self.avatar.outfit ?? []),
     },
     companion: presenceCompanion(self.companion),
+    vehicle: self.vehicle?.driving
+      ? { x: self.vehicle.x, z: self.vehicle.z, yaw: self.vehicle.yaw, speed: self.vehicle.speed ?? 0, driving: true }
+      : null,
   }
   // Never let a rich saved body/outfit make the gateway drop the whole frame:
   // shed the bulkiest optional references first and keep the parametric body.
@@ -215,6 +218,8 @@ export function usePresence(input: {
   avatar: PresenceSelfAvatar
   /** Own Luna cosmetics to publish to peers (colours, accessory). */
   companion?: PresenceCompanionInput | null
+  /** Own cruiser snapshot to publish while driving (shared vehicle state). */
+  vehicle?: { driving: boolean; x: number; z: number; yaw: number } | null
   positionRef: RefObject<PresencePosition>
   /** Fired once when the server closes a home socket for revoked access. */
   onRevoked?: () => void

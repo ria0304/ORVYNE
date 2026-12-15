@@ -869,6 +869,12 @@ class HomeVisitRevokeBody(BaseModel):
     session_id: str = Field(min_length=1, max_length=64)
 
 
+class HomeVisitRevokeAllBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    host_user_id: Optional[str] = Field(default=None, max_length=64)
+
+
 class MuteUserBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

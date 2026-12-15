@@ -302,6 +302,26 @@ def sanitize_update(raw: Any) -> Optional[Dict[str, Any]]:
         "display_name": _clean_text(raw.get("display_name"), MAX_DISPLAY_NAME),
         "avatar": sanitize_avatar(raw.get("avatar")),
         "companion": sanitize_companion(raw.get("companion")),
+        "vehicle": sanitize_vehicle(raw.get("vehicle")),
+    }
+
+
+def sanitize_vehicle(raw: Any) -> Optional[Dict[str, Any]]:
+    """Share the owner's cruiser pose while driving (bounded, coarse)."""
+    if not isinstance(raw, dict) or raw.get("driving") is not True:
+        return None
+    x = _finite(raw.get("x"))
+    z = _finite(raw.get("z"))
+    if x is None or z is None:
+        return None
+    yaw = _finite(raw.get("yaw")) or 0.0
+    speed = _finite(raw.get("speed")) or 0.0
+    return {
+        "x": _clamp(x, -WORLD_LIMIT, WORLD_LIMIT),
+        "z": _clamp(z, -WORLD_LIMIT, WORLD_LIMIT),
+        "yaw": _clamp(yaw, -MAX_YAW, MAX_YAW),
+        "speed": _clamp(speed, 0.0, 60.0),
+        "driving": True,
     }
 
 
@@ -468,6 +488,7 @@ class PresencePlayer:
     room: Optional[str] = None
     avatar: Dict[str, Any] = field(default_factory=lambda: sanitize_avatar(None))
     companion: Optional[Dict[str, Any]] = None
+    vehicle: Optional[Dict[str, Any]] = None
     pets: List[Dict[str, Any]] = field(default_factory=list)
     scope: Optional[str] = None
     updated_at: float = field(default_factory=time.time)
@@ -481,6 +502,7 @@ class PresencePlayer:
             "room": self.room,
             "avatar": dict(self.avatar),
             "companion": dict(self.companion) if self.companion else None,
+            "vehicle": dict(self.vehicle) if self.vehicle else None,
             "pets": [dict(pet) for pet in self.pets],
         }
 
@@ -1137,6 +1159,7 @@ class PresenceHub:
             player.room = update["room"]
             player.avatar = update["avatar"]
             player.companion = update["companion"]
+            player.vehicle = update.get("vehicle")
             if update["display_name"]:
                 player.display_name = update["display_name"]
             player.updated_at = time.time()

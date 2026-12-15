@@ -31,6 +31,14 @@ export interface PresencePet {
   accessory: 'none' | 'collar' | 'bandana' | 'hat'
 }
 
+export interface PresenceVehicle {
+  x: number
+  z: number
+  yaw: number
+  speed: number
+  driving: true
+}
+
 export interface PresencePlayer {
   userId: string
   displayName: string
@@ -42,6 +50,8 @@ export interface PresencePlayer {
   companion: PresenceCompanion | null
   /** Remote pets, enriched server-side from the owner's adopted pets. */
   pets: PresencePet[]
+  /** Owner's cruiser pose while driving, sanitised by the gateway. */
+  vehicle?: PresenceVehicle | null
 }
 
 export const PRESENCE_EMOTES = ['wave', 'dance', 'bow', 'clap', 'cheer', 'laugh'] as const
@@ -242,6 +252,22 @@ export function normalizePresencePlayer(raw: unknown): PresencePlayer | null {
     avatar: normalizePresenceAvatar(record.avatar),
     companion: normalizePresenceCompanion(record.companion),
     pets: normalizePresencePets(record.pets),
+    vehicle: normalizePresenceVehicle(record.vehicle),
+  }
+}
+
+export function normalizePresenceVehicle(raw: unknown): PresenceVehicle | null {
+  if (!raw || typeof raw !== 'object') return null
+  const record = raw as Record<string, unknown>
+  if (record.driving !== true) return null
+  const x = finite(record.x), z = finite(record.z)
+  if (x === null || z === null) return null
+  return {
+    x: clamp(x, -WORLD_LIMIT, WORLD_LIMIT),
+    z: clamp(z, -WORLD_LIMIT, WORLD_LIMIT),
+    yaw: clamp(finite(record.yaw) ?? 0, -Math.PI * 4, Math.PI * 4),
+    speed: clamp(finite(record.speed) ?? 0, 0, 60),
+    driving: true,
   }
 }
 

@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — re-run on the current tree around HEAD `845f222` with further uncommitted parallel edits in the tree: gateway pytest **766 passed, 9 skipped**; frontend Vitest **983 passed, 1 failed in 129 files** (`laneNpcs.test.ts` coat-comment cooldown, reproduced twice, inside the parallel session's active `npcSchedule` edits); `tsc --noEmit` + production build **passed**; targeted Playwright **7/7** against a local gateway + dev server (see the newest entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `09f4c41` (15:35) → `5aa3099`/`9fe546f` (15:46–48) → `845f222` (15:49) across the passes, with steady uncommitted edits throughout (newest at verification: `npcSchedule.ts`, `home_build.py`, `luna_tools.py`, `main.py`, `database.py`, `game.py`, `models_world.py`, `inventory_service.py`). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 evening (newest pass) — full re-run on the current tree at HEAD `21bf4de`: gateway pytest **774 passed, 9 skipped**; frontend Vitest **989 passed in 129 files** (previous pass's `laneNpcs` failure fixed by the parallel session); `tsc --noEmit` + production build **passed**; targeted Playwright **7/7** against a local gateway + dev server (see the newest entry below). A presence-store commit (`a434ba6`) and further uncommitted presence edits landed right after the verified runs.
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `845f222` (15:49) → eleven further commits `918b44c`…`21bf4de` (18:47–21:08) → `a434ba6` (21:14) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,24 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (evening) — Server game clock, BATISSE room editing, dynamic creation sites, venue persistence (11-commit batch)
+
+Full re-verification this pass at HEAD `21bf4de` (a presence-store commit `a434ba6` + uncommitted `presence.py`/`presence_store.py` edits landed right after): gateway pytest **774 passed, 9 skipped**; frontend Vitest **989 passed in 129 files — all green, previous pass's `laneNpcs` failure fixed**; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** against a local gateway + dev server. Eleven commits (`918b44c`…`21bf4de`, 18:47–21:08) since the previous entry; grouped here by theme.
+
+### What changed
+- **Server-anchored game clock** (`game_clock.py`, `918b44c`/`9d72926`): the Lane day (240 s/day from 08:24 on day 0) is derived server-side — anchored at registration, first credential login, or explicit `POST /api/game/clock` (reward endpoints never auto-anchor); `resolve_day` honours the derived day once anchored so invented client `day_index` values can no longer farm per-day rewards, while unanchored legacy users keep their body day. New `test_game_clock.py` (+128) covers anchoring/derivation.
+- **All 16 personas now keep Lane schedules** (`918b44c`): `LANE_NPCS` grew 10 → 16 (the former venue/home cast gained full schedules, outfits, bond notes and lines), so the README's "10 scheduled + 6 venue-only" split is retired everywhere. Lane walkers additionally gained segment-collision detours (`laneNpcs.ts`: point/segment distance + `findDetour`) so neighbours route around blockers instead of clipping.
+- **BATISSE room editing** (`9fcd868`): gateway endpoints to add/remove/resize rooms and open doorways on the linked plan (load → mutate → `put_geometry` back through BATISSE's rebuild/validation, centroid/polygon helpers), with `BatisseService.put_geometry`.
+- **Dynamic creation sites** (`0e810ab`, `cc7b7a7`): published user creations register physical street sites (`dynamicDestinationId`, `registerDynamicSite`/`makeDynamicSite` on North Avenue slots) so residents' places exist in the world alongside the 24 catalogue destinations; `CreatorPanel` gained the publish/manage surface.
+- **Venue inhabitant persistence** (`0e810ab`, `cc7b7a7`): venue agents keep position/target/greeted/memories (bounded) across cell dispose/re-stream via a persisted map, snapshotted to the server (`GET /api/world/state` `venue_npc_state`) and hydrated on return; `inhabitantPositions()` exposes them for systems/debug. `WorldStreaming`/`VehicleController`/`WorldCanvas` updated around it (128/61/28 lines).
+- **Supporting passes** (`e31ac07`, `b8bddc1`, `9d72926`, `0b367d1`): mission presentation + fashion panels/gameRuntime wiring, style-colour and auth touches, home-build/inventory/presence refinements. New/expanded suites: `test_game_clock.py`, `test_home_visit_access.py` (+89), `test_presence_multiprocess.py` (+34), `test_sso_and_gateway.py` (+82 net).
+
+### Remaining gaps after this entry (honest)
+- Counts are a dated snapshot at `21bf4de`; `a434ba6` (presence store models) plus uncommitted `presence.py` edits landed immediately after — re-run once settled before quoting 774/989 as current.
+- Dynamic creation sites use a fixed slot ring (six North Avenue slots, hash-assigned); collisions beyond six live creations reuse slots — slot-contention behaviour is untested at scale.
+- Server clock only binds once anchored, and anchoring never happens implicitly on reward paths — a legacy account that never logs in via credentials/registration/clock POST keeps trusting its body `day_index` by design.
+- Full Playwright suite and live downstream (BATISSE room-edit round-trip, SSO) generation not exercised live this pass (targeted specs + unit suites only); physical-device checks remain open.
 
 ## 2026-12-15 (afternoon, newest-3) — Cross-worker presence, home-visit roles + expiry, wear mirroring
 

@@ -592,6 +592,11 @@ export class WorldStreaming {
 
   updateLife(dt: number, elapsed: number, playerPosition: THREE.Vector3): void {
     if (this.activeVenue) this.activeVenue.life.update(dt, elapsed, playerPosition)
+    // Resident-but-hidden venues keep living at quarter rate so inhabitants
+    // are elsewhere when the player returns, without paying full simulation.
+    for (const entry of this.builtVenues.values()) {
+      if (entry !== this.activeVenue) entry.life.update(dt * 0.25, elapsed, playerPosition)
+    }
     this.venueNpcSaveClock += dt
     if (this.venueNpcSaveClock >= VENUE_NPC_SAVE_INTERVAL_S) {
       this.venueNpcSaveClock = 0

@@ -23,9 +23,9 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 The persistent ORVYNE game (`ar-vr/frontend/src/game/`) is playable end-to-end:
 title (live 3D Lane at dusk) → avatar creator (live rotating 3D preview) →
-arrival at home → walk/drive the Lane with 10 scheduled neighbours who talk,
-wave and remember your outfits (16 friendship personas in total, incl. the
-venue/home cast) → 12 data-driven missions across 4 seasons with
+arrival at home → walk/drive the Lane with 16 scheduled neighbours who talk,
+wave and remember your outfits (every friendship persona now keeps a Lane
+schedule) → 12 data-driven missions across 4 seasons with
 cinematic rating reveals → Style Level + Reputation ranks (Newcomer → Icon) →
 54-achievement Codex (6 families) → wardrobe/mirror/fitting room/shop drawers, all in **one
 renderer that never unmounts**. Luna (AI companion) follows you, speaks in text
@@ -98,11 +98,15 @@ instead of trusting the client; reward-bearing activities dedupe by
 request material so retries can't farm XP, and the journey stage map now
 resolves the bridge's progression vocabulary; transfers are now
 exact-or-refused with a read-only reconciliation audit, trade offers
-expire, and appearance specs carry a content version. Latest verified
+expire, appearance specs carry a content version, the Lane day is anchored
+by a server clock (per-day rewards can no longer be farmed with invented
+`day_index` values), floor plans gained room add/remove/resize/doorway
+editing through BATISSE, user creations get physical street sites, venue
+inhabitants keep their positions and memories across cell reloads, and Lane
+neighbours path around blockers with detours. Latest verified
 counts (implementation still landing in parallel): gateway pytest
-**766 passed / 9 skipped**,
-frontend Vitest **983 passed, 1 failed in 129 files** (the parallel
-session's in-flight `laneNpcs` schedule work), `tsc` + production build green,
+**774 passed / 9 skipped**,
+frontend Vitest **989 passed in 129 files**, `tsc` + production build green,
 targeted Playwright specs 7/7 — details in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
@@ -268,7 +272,7 @@ flowchart TB
 ## Current capabilities
 
 - ORVYNE account register/login/session restore/logout and per-service health reporting.
-- BATISSE floor-plan upload/scale/geometry and a walkable 3D home with room polygons, wall collision, openings, doors/windows, and furniture placement.
+- BATISSE floor-plan upload/scale/geometry, room add/remove/resize and doorway connections on the linked plan (gateway endpoints load → mutate → put back through BATISSE validation), and a walkable 3D home with room polygons, wall collision, openings, doors/windows, and furniture placement. The Lane day/count rewards run on a server-anchored clock (240 s/day from day 0, 08:24), so per-day rewards derive their day server-side instead of trusting client-supplied `day_index`.
 - Wardrobe hangers and folded shelves: every owned WYA garment is placed on a real 3D wardrobe (hanging or on the shelf), follows the assigned room, and survives reloads.
 - Saved looks sync: save a complete look from your home or TryOn, then wear it from either place; the shared avatar updates in the home, street, mall, TryOn and avatar studio.
 - Inventory, room assignments, complete looks, gallery captures, and personal-space snapshots persisted in the gateway coordination DB.
@@ -277,7 +281,7 @@ flowchart TB
 - Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, in-world Studio travel, and a companion that works the same way in every location: follow/stay/come-closer, navigation with city routing (and cruiser auto-drive/parking), outfit matching, and an `interact` action that uses whatever is in reach — on the street, at home, and inside venues via the in-venue Luna panel (contextual chat plus local interact/follow/stay actions executed against that room).
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, personal cruiser, and avatar/outfit persistence.
 - Social layer: friends, presence, chat/emotes, permissioned home visits, persistent communities with roles/moderation, and careers driven by real activity. XP-bearing actions now carry material-derived dedupe keys (outfit scores/saves, scans, captures, furniture/space saves, TryOn/VELARIS generations, Luna chats, NPC talks): retries, replays and no-op re-saves award once, genuinely new actions still earn, the birthday friendship bonus rides the once-per-day grant instead of farming per call, and NPC conversation XP is once per NPC per day while friendship still progresses on every talk. Bridge-driven journey progress resolves the frontend's progression vocabulary to the same stages as world events (with destination-context rules), so in-world actions advance the journey they name. Presence fans chat/emotes/shared activities across gateway workers via the outbox (remote activities are mirrored locally and joinable cross-worker with the same scope/proximity/capacity rules, filtered by block/mute on remote delivery), home visits carry visitor/collaborator roles — collaborators edit the host's furniture, plain visitors cannot — sessions expire after 4 hours, and revocations force-close visitors across workers; WYA wears also mirror into the gateway wear log so shell wears count toward ORVYNE-side history.
-- **One friendship table for every NPC:** 16 personas in total — the 10 scheduled Lane neighbours (Ines, Mara, Theo, Jun, Suki, Petra, Omar, Bea, Otto, Rhea) plus 6 venue/home identities (Lumi, Orin, Mia, Sora, Noor, Juno) — share the single durable friendship record, so a conversation started with venue staff continues on the street (and vice versa) with outfit memory and relationship notes intact.
+- **One friendship table for every NPC:** all 16 personas (Ines, Mara, Theo, Jun, Suki, Petra, Omar, Bea, Otto, Rhea, Lumi, Orin, Mia, Sora, Noor, Juno) now keep Lane schedules and share the single durable friendship record, so a conversation started anywhere — street, venue or home — continues everywhere else with outfit memory and relationship notes intact. Venue inhabitants additionally keep their local positions, greetings and memories across cell dispose/re-stream cycles (server-snapshotted), and Lane neighbours route around blockers via doorway-aware detours instead of walking through geometry.
 - ORVYNE Studio: a 24-destination discovery catalogue where **all 24 destinations have a real explorable 3D interior** with first-person controls, collision, ambient NPCs, persisted interactive state, and in-venue travel between destinations; plus a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 - One continuous world: walking to a street entrance opens the interior **in place over the still-mounted city, rendered in the city's own WebGL context** (single canvas, fade entry, spawn facing into the room). A shared world session preserves exact player position/yaw, cruiser state (including whether you were driving), avatar and companion identity through every transition — including reloads (last interior resumes; offline fallback restores position/vehicle when the server has nothing saved) and destination-to-destination travel. Venue interactions play positional audio (stereo pan + distance attenuation) and ambient NPCs pause to greet you. Inside a destination, presence is venue-scoped (you see, chat and share activities with people in the same room), venue lights/climate/doors persist per user through `/api/world/objects` and restore on reload/travel, and an environment change is broadcast to everyone in that venue so visitors see the same room state.
 - Real-time Studio collaboration: co-editors publish live mouse pointers projected in the viewport, their selection, and in-progress gizmo transforms over one authenticated presence socket (`studio:<creation>`), with reconnect/backoff and cross-gateway delivery via the presence outbox. Objects you have selected are protected during drags; durable saves still go through versioned documents with three-way merge on conflict.
@@ -444,12 +448,12 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — all checks re-run on the current tree this pass around HEAD `845f222` with further uncommitted parallel edits in the tree; re-run again once the parallel work settles):
+Latest verified local run (2026-12-15 evening, implementation continuing in parallel — all checks re-run on the current tree this pass at HEAD `21bf4de`; a further presence-store commit landed right after, so re-run again once the parallel work settles):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **766 passed, 9 skipped** |
-| Frontend Vitest | **983 passed, 1 failed in 129 files** — `laneNpcs.test.ts` coat-comment cooldown, reproduced on re-run inside the parallel session's active `npcSchedule` edits |
+| Gateway pytest | **774 passed, 9 skipped** |
+| Frontend Vitest | **989 passed in 129 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Playwright continuous doorway walk (E in, walk out, walk in) | **1 passed** (`game-destinations.spec.ts`) |

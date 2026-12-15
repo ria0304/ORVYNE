@@ -732,7 +732,14 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         bendingStiffness?: number; anisotropy?: number; damping?: number
       }
       const isSkirt = cloth.kind === 'skirt' && typeof cloth.topRadius === 'number'
-      const draped = relaxCloth(rest, mesh.geometry.getIndex()?.array ?? [], {
+      // Warm-start from the previous frame's drape so cloth continues from
+      // where it settled instead of snapping back to the rest pose every frame.
+      // Rest edge lengths still come from the true rest pose (`rest`), so the
+      // warm start gives continuous motion without letting the fabric creep.
+      const previousDrape = mesh.userData.clothPrev as Float32Array | undefined
+      const start = previousDrape && previousDrape.length === rest.length ? previousDrape : rest
+      const draped = relaxCloth(start, mesh.geometry.getIndex()?.array ?? [], {
+        restVertices: rest,
         isPinned: (_index, point) => isSkirt
           ? point.y > (cloth.halfHeight ?? 0.19) - 0.03
           : point.y > 0.18,
@@ -750,6 +757,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         selfCollisionStiffness: 0.5,
         inertia: clothInertia,
       })
+      mesh.userData.clothPrev = draped
       ;(position.array as Float32Array).set(draped)
       position.needsUpdate = true
     }

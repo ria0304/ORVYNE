@@ -70,6 +70,13 @@ export interface ClothOptions {
    * fully slack, so the cloth stretches along one axis more than the other.
    */
   anisotropy?: number
+  /**
+   * Optional reference pose used to measure rest edge lengths and weave
+   * orientation. Defaults to `vertices`. Pass the true rest shape here when
+   * warm-starting from a previously draped pose so the solver relaxes toward
+   * the garment's rest lengths instead of treating the sagged pose as rest.
+   */
+  restVertices?: ArrayLike<number>
 }
 
 const DEFAULT_GRAVITY = 9.81
@@ -155,15 +162,22 @@ export function relaxCloth(
   }
 
   const edges = edgeList(indices)
+  // Rest lengths and weave orientation come from the reference pose, which may
+  // differ from the starting pose when the caller warm-starts from a previous
+  // drape (live motion). Defaults to the input vertices for backwards
+  // compatibility.
+  const restSource = options.restVertices && options.restVertices.length >= count * 3
+    ? options.restVertices
+    : vertices
   const restLengths = (list: Uint32Array): Float32Array => {
     const lengths = new Float32Array(list.length / 2)
     for (let e = 0; e < lengths.length; e++) {
       const a = list[e * 2]
       const b = list[e * 2 + 1]
       lengths[e] = Math.hypot(
-        position[a * 3] - position[b * 3],
-        position[a * 3 + 1] - position[b * 3 + 1],
-        position[a * 3 + 2] - position[b * 3 + 2],
+        restSource[a * 3] - restSource[b * 3],
+        restSource[a * 3 + 1] - restSource[b * 3 + 1],
+        restSource[a * 3 + 2] - restSource[b * 3 + 2],
       )
     }
     return lengths
@@ -177,9 +191,9 @@ export function relaxCloth(
     for (let e = 0; e < edgeWeights.length; e++) {
       const a = edges[e * 2]
       const b = edges[e * 2 + 1]
-      const dx = Math.abs(position[b * 3] - position[a * 3])
-      const dy = Math.abs(position[b * 3 + 1] - position[a * 3 + 1])
-      const dz = Math.abs(position[b * 3 + 2] - position[a * 3 + 2])
+      const dx = Math.abs(restSource[b * 3] - restSource[a * 3])
+      const dy = Math.abs(restSource[b * 3 + 1] - restSource[a * 3 + 1])
+      const dz = Math.abs(restSource[b * 3 + 2] - restSource[a * 3 + 2])
       const total = dx + dy + dz
       const weft = total > 1e-9 ? dx / total : 0.5
       edgeWeights[e] = 1 - anisotropy * (1 - weft)

@@ -430,6 +430,26 @@ export function SettingsPanel({
           <option value="f">F</option>
         </select>
       </label>
+      <h3>Keyboard</h3>
+      <p className="ory-note">Click Rebind, then press a key. Arrow keys always work for movement too. Esc cancels.</p>
+      {BIND_ROWS.map(row => (
+        <div key={row.field} className="ory-settings-row">
+          <span>{row.label}</span>
+          <button
+            type="button" className="ory-btn ory-btn--ghost"
+            aria-label={`Rebind ${row.label}`}
+            onClick={() => { setBindNote(''); setCapturingBind(row.field) }}
+          >
+            {capturingBind === row.field ? 'Press a key…' : bindLabel(String(game[row.field]))}
+          </button>
+        </div>
+      ))}
+      {bindNote && <p className="ory-note" role="status">{bindNote}</p>}
+      <label className="ory-sound-toggle">
+        <input type="checkbox" checked={game.captions}
+          onChange={event => setGame({ captions: event.target.checked })} />
+        <span>Captions for key sounds (chimes, weather)</span>
+      </label>
       <label className="ory-sound-toggle">
         <input type="checkbox" checked={game.southpaw}
           onChange={event => setGame({ southpaw: event.target.checked })} />

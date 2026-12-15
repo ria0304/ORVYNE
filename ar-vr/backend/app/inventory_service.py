@@ -428,6 +428,50 @@ def total_quantity(db: Any, user_id: str) -> int:
     return sum(int(row[0] or 0) for row in rows)
 
 
+def quantity_of(db: Any, user_id: str, item_id: str) -> int:
+    """Total quantity owned of one item across every acquisition row."""
+    cleaned = _clean(item_id)
+    if not cleaned:
+        return 0
+    rows = (
+        db.query(database.OwnedItems.quantity)
+        .filter_by(user_id=user_id, item_id=cleaned)
+        .all()
+    )
+    return sum(int(row[0] or 0) for row in rows)
+
+
+def debit(db: Any, user_id: str, item_id: str, quantity: int = 1) -> bool:
+    """Remove ``quantity`` of an item from the unified record (FIFO).
+
+    Returns False without changing anything when the user does not own enough
+    in the unified record. Exhausted rows are deleted; partial rows keep the
+    remainder. Does not commit.
+    """
+    cleaned = _clean(item_id)
+    wanted = max(1, min(int(quantity or 1), 999))
+    if not cleaned or quantity_of(db, user_id, cleaned) < wanted:
+        return False
+    rows = (
+        db.query(database.OwnedItems)
+        .filter_by(user_id=user_id, item_id=cleaned)
+        .filter(database.OwnedItems.quantity > 0)
+        .order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc())
+        .all()
+    )
+    remaining = wanted
+    for row in rows:
+        if remaining <= 0:
+            break
+        take = min(int(row.quantity or 0), remaining)
+        row.quantity = int(row.quantity or 0) - take
+        remaining -= take
+        if row.quantity <= 0:
+            db.delete(row)
+    db.flush()
+    return remaining == 0
+
+
 def owns(db: Any, user_id: str, item_id: str) -> bool:
     """True when the user owns at least one of ``item_id``."""
     cleaned = _clean(item_id)
@@ -492,7 +536,7 @@ def mall_wardrobe_projection(db: Any, user_id: str) -> list[dict[str, Any]]:
     """
     items: list[dict[str, Any]] = []
     for row in list_owned_rows(db, user_id):
-        if row.source not in ("mall", "velaris"):
+        if row.source not in ("mall", "velaris", "gift", "trade", "legacy"):
             continue
         appearance = _coerce_dict(row.appearance)
         details = _coerce_dict(row.details)
@@ -524,13 +568,15 @@ def mall_wardrobe_projection(db: Any, user_id: str) -> list[dict[str, Any]]:
 
 
 def backfill_unified_inventory() -> int:
-    """Idempotently copy legacy ownership into ``owned_items``.
+    """Reconcile legacy ownership into ``owned_items``.
 
-    Safe to run on every startup: each legacy row maps to a deterministic
-    transaction id, so re-runs do not duplicate anything. Covers mall wallets,
-    thrift purchases and marketplace purchases (the three durable ownership
-    records that predate the unified inventory).
-    Returns the number of rows created.
+    Safe to run on every startup. Mall/VELARIS quantities are reconciled
+    against the wallet (the pre-unification authority): shortfalls are granted
+    under a deterministic per-version transaction id and excesses — e.g. an
+    item gifted before transfer mirroring existed — are debited, so re-runs
+    converge instead of accumulating duplicates. Thrift and marketplace rows
+    are copied under their deterministic purchase transactions.
+    Returns the number of adjustments made.
     """
     from . import mall  # local import avoids an import cycle
 
@@ -539,19 +585,29 @@ def backfill_unified_inventory() -> int:
     try:
         wallets = session.query(database.MallWallets).all()
         for wallet in wallets:
-            owned = wallet.owned if isinstance(wallet.owned, dict) else {}
-            for product_id, qty in owned.items():
-                product = mall.PRODUCTS.get(str(product_id))
-                if product is None or not isinstance(qty, int) or qty < 1:
-                    continue
-                transaction = f"legacy-mall:{wallet.user_id}:{product_id}:v1"
-                existing = find_by_transaction(session, wallet.user_id, transaction, f"mall:{product_id}")
-                if existing is not None:
-                    continue
-                payload = item_from_mall_product(product, quantity=qty)
-                payload["transaction_id"] = transaction
-                grant(session, wallet.user_id, commit=False, **payload)
-                created += 1
+            raw_owned = wallet.owned if isinstance(wallet.owned, dict) else {}
+            product_ids = {str(pid) for pid in raw_owned if str(pid) in mall.PRODUCTS}
+            for row in list_owned_rows(session, wallet.user_id):
+                item_id = str(row.item_id or "")
+                if item_id.startswith("mall:") and item_id[5:] in mall.PRODUCTS:
+                    product_ids.add(item_id[5:])
+            version = max(1, int(getattr(wallet, "version", 1) or 1))
+            for product_id in sorted(product_ids):
+                product = mall.PRODUCTS[product_id]
+                raw_qty = raw_owned.get(product_id, 0)
+                target = 0
+                if isinstance(raw_qty, int) and not isinstance(raw_qty, bool):
+                    target = max(0, min(raw_qty, int(product.get("stock") or 0)))
+                item_id = f"mall:{product_id}"
+                have = quantity_of(session, wallet.user_id, item_id)
+                if have < target:
+                    payload = item_from_mall_product(product, quantity=target - have)
+                    payload["transaction_id"] = f"legacy-mall:{wallet.user_id}:{product_id}:v{version}:{target}"
+                    grant(session, wallet.user_id, commit=False, **payload)
+                    created += 1
+                elif have > target:
+                    debit(session, wallet.user_id, item_id, have - target)
+                    created += 1
         for thrift in session.query(database.ThriftPurchases).all():
             item = thrift.item if isinstance(thrift.item, dict) else {}
             before = owns(session, thrift.user_id, _clean(item.get("item_id") or f"thrift:{thrift.listing_id}"))

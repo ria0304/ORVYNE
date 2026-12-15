@@ -1,4 +1,4 @@
-import { STARTER_LOOKS, activeMissionFor, breakdownHints } from '../state/mission'
+import { STARTER_LOOKS, activeMissionFor, atMissionSpot, breakdownHints, missionDistanceM } from '../state/mission'
 import type { DrawerId, GameState, Look, LookItem, RewardResult, StyleTab } from '../state/types'
 import { StyleHub } from './StylePanels'
 import { SettingsPanel } from '../screens/Screens'
@@ -162,7 +162,7 @@ function Mirror({ look, busy, onPick, onConfirm, onClose, onSay, theme }: {
   )
 }
 
-function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
+function Challenge({ state, look, busy, error, result, onSubmit, onClose, playerPos }: {
   state: GameState | null
   look: Look | null
   busy: boolean
@@ -170,6 +170,7 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
   result: Props['result']
   onSubmit: () => void
   onClose: () => void
+  playerPos?: { x: number; z: number }
 }) {
   const mission = state?.active_mission ?? (state ? activeMissionFor(state.missions) : null)
     ?? state?.missions.find(item => item.status === 'accepted') ?? null
@@ -210,6 +211,8 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
       </div>
     )
   }
+  const distance = playerPos && mission ? missionDistanceM(playerPos.x, playerPos.z, mission) : null
+  const atSpot = playerPos && mission ? atMissionSpot(playerPos.x, playerPos.z, mission) : true
   return (
     <>
       <p className="ory-eyebrow">{mission ? `${mission.season ?? ''} · ${mission.giver}` : 'Mission'}</p>
@@ -217,9 +220,15 @@ function Challenge({ state, look, busy, error, result, onSubmit, onClose }: {
       <div className="ory-code">Dress code · {mission?.dress_code ?? 'Style something you love'}</div>
       {look ? <LookList look={look} onPick={() => {}} /> : <p className="ory-error">Pick a look at home first.</p>}
       {error && <p className="ory-error" role="alert">{error}</p>}
+      {!atSpot && distance !== null && (
+        <p className="ory-note" role="status">
+          Present at {mission?.location_label ?? 'the stage'} — about {Math.round(distance)} m away.
+          Step outside and walk there; the look is judged where the mission lives.
+        </p>
+      )}
       <div className="ory-drawer-actions">
         <button type="button" className="ory-btn ory-btn--ghost" onClick={onClose}>Step outside</button>
-        <button type="button" className="ory-btn ory-btn--primary" disabled={!look || busy || !mission} onClick={onSubmit}>
+        <button type="button" className="ory-btn ory-btn--primary" disabled={!look || busy || !mission || !atSpot} onClick={onSubmit}>
           {busy ? 'The look is being judged…' : `Show ${mission?.giver ?? 'them'} the look`}
         </button>
       </div>
@@ -409,7 +418,7 @@ export function Drawers(props: Props) {
       </header>
       <div className="ory-drawer-body">
         {drawer === 'mirror' && <Mirror look={look} busy={busy} onPick={onPickLook} onConfirm={onConfirmLook} onClose={onClose} onSay={onSay} theme={(state?.active_mission ?? state?.missions.find(m => m.status === 'accepted'))?.theme} />}
-        {drawer === 'challenge' && <Challenge state={state} look={look} busy={busy} error={error} result={result} onSubmit={onSubmit} onClose={onClose} />}
+        {drawer === 'challenge' && <Challenge state={state} look={look} busy={busy} error={error} result={result} onSubmit={onSubmit} onClose={onClose} playerPos={props.playerPos} />}
         {drawer === 'missions' && <Missions state={state} onOpen={onOpen} onAcceptMission={props.onAcceptMission} />}
         {drawer === 'map' && (
           <>

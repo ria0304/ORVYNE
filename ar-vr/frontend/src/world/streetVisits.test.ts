@@ -16,7 +16,7 @@ describe('street visits', () => {
     await visits.enter('tryon-studio')
     await visits.leave()
     await visits.leave()
-    expect(port.enterDestination.mock.calls).toEqual([['tryon-studio', 'interior']])
+    expect(port.enterDestination.mock.calls).toEqual([['tryon-studio', 'interior', 'commercial']])
     expect(port.exitDestination.mock.calls).toEqual([['tryon-studio']])
   })
 
@@ -27,7 +27,7 @@ describe('street visits', () => {
     await visits.enter('velaris-atelier')
     await visits.leave()
     await visits.leave()
-    expect(port.enterDestination.mock.calls).toEqual([['velaris-atelier', 'interior']])
+    expect(port.enterDestination.mock.calls).toEqual([['velaris-atelier', 'interior', 'commercial']])
     expect(port.exitDestination.mock.calls).toEqual([['velaris-atelier']])
   })
 
@@ -45,7 +45,7 @@ describe('street visits', () => {
     await visits.enter('artisan-plaza')
     await visits.leave()
     await visits.leave()
-    expect(port.enterDestination.mock.calls).toEqual([['artisan-plaza', 'interior']])
+    expect(port.enterDestination.mock.calls).toEqual([['artisan-plaza', 'interior', 'commercial']])
     expect(port.exitDestination.mock.calls).toEqual([['artisan-plaza']])
   })
 

@@ -7,7 +7,7 @@ import sqlalchemy
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 
-from app import auth, database, world_sessions
+from app import auth, commission_service, database, world_sessions
 from app.main import app
 from auth_support import ensure_account
 
@@ -42,6 +42,17 @@ def test_stage_mapping_honours_context():
     assert world_sessions.stages_for_event("destination.entered", {"destinationKind": "interior", "destinationId": "orvyne-galleria"}) == []
     assert world_sessions.stages_for_event("unknown.event") == []
     assert world_sessions.stage_ids() == ("home", "style", "shop", "discover", "drive", "belong")
+
+
+def test_commission_venue_alias_matches_legacy_and_catalogue_ids():
+    # Legacy steps name the fictional district id; real entries carry the
+    # catalogue id. Both directions must match.
+    legacy = {"event": "venue_visited", "venue_id": "velaris-atelier"}
+    current = {"event": "venue_visited", "venue_id": "jewellery-district"}
+    for req in (legacy, current):
+        assert commission_service._matches_requirements(None, "u", req, "venue_visited", {"venue_id": "jewellery-district"})
+        assert commission_service._matches_requirements(None, "u", req, "venue_visited", {"venue_id": "velaris-atelier"})
+        assert not commission_service._matches_requirements(None, "u", req, "venue_visited", {"venue_id": "orvyne-museum"})
 
 
 def test_entering_and_exiting_a_destination(isolated_client):

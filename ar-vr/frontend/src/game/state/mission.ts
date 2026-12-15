@@ -56,6 +56,23 @@ export function canSubmit(mission: Mission | null, hasLook: boolean, atMission: 
   return Boolean(mission && mission.status === 'accepted' && hasLook && atMission)
 }
 
+/** How close the player must stand to a mission's stage to present the look. */
+export const MISSION_PRESENT_RADIUS_M = 6.5
+
+/** Metres from (x,z) to the mission's presenting spot (null without a mission). */
+export function missionDistanceM(x: number, z: number, mission: Mission | null): number | null {
+  if (!mission) return null
+  const spot = MISSION_LOCATIONS[mission.location_id]
+  if (!spot) return null
+  return Math.hypot(x - spot.x, z - spot.z)
+}
+
+/** True when the player is standing at the mission's stage (present radius). */
+export function atMissionSpot(x: number, z: number, mission: Mission | null): boolean {
+  const distance = missionDistanceM(x, z, mission)
+  return distance !== null && distance <= MISSION_PRESENT_RADIUS_M
+}
+
 /** World points for each mission location id (matches WorldCanvas interact spots). */
 export const MISSION_LOCATIONS: Record<string, { x: number; z: number; label: string }> = {
   'neighbour-studio': { x: 0, z: -22, label: 'Studio 12' },

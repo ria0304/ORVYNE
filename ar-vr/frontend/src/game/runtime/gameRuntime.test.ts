@@ -89,7 +89,7 @@ describe('GameRuntime coordinator', () => {
       place: { destinationId: site.destinationId, name: site.name, category: site.category, returnSpot: site.returnSpot },
     })
     expect(runtime.getState().destination.place?.destinationId).toBe(site.destinationId)
-    await vi.waitFor(() => expect(worldPort.enterDestination).toHaveBeenCalledWith(site.destinationId, 'interior'))
+    await vi.waitFor(() => expect(worldPort.enterDestination).toHaveBeenCalledWith(site.destinationId, 'interior', 'cultural'))
     runtime.dispatch({ type: 'destination.exited' })
     expect(runtime.getState().destination.place).toBeNull()
     await vi.waitFor(() => expect(worldPort.exitDestination).toHaveBeenCalledWith(site.destinationId))

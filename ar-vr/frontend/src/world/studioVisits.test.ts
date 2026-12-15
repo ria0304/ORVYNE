@@ -22,7 +22,7 @@ describe('studio visits', () => {
     await visits.enter('orvyne-museum')
     await visits.leave()
     await visits.leave()
-    expect(port.enterDestination.mock.calls).toEqual([['orvyne-museum', 'interior']])
+    expect(port.enterDestination.mock.calls).toEqual([['orvyne-museum', 'interior', 'cultural']])
     expect(port.exitDestination.mock.calls).toEqual([['orvyne-museum']])
   })
 

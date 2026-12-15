@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  MISSION_LOCATIONS, STARTER_LOOKS, activeMissionFor, breakdownHints, canSubmit,
-  locationForMission, locationIdNear, lookById, metersBetween, objectiveFor,
+  MISSION_LOCATIONS, STARTER_LOOKS, activeMissionFor, atMissionSpot, breakdownHints, canSubmit,
+  locationForMission, locationIdNear, lookById, metersBetween, missionDistanceM, objectiveFor,
 } from './mission'
 import type { Mission } from './types'
 
@@ -37,6 +37,16 @@ describe('mission state helpers', () => {
     expect(canSubmit(mission('available'), true, true)).toBe(false)
     expect(canSubmit(mission('completed'), true, true)).toBe(false)
     expect(canSubmit(null, true, true)).toBe(false)
+  })
+
+  it('only counts the player at the mission stage within the present radius', () => {
+    const studio = MISSION_LOCATIONS['neighbour-studio']
+    expect(atMissionSpot(studio.x, studio.z, mission('accepted'))).toBe(true)
+    expect(atMissionSpot(studio.x + 6, studio.z, mission('accepted'))).toBe(true)
+    expect(atMissionSpot(studio.x + 7, studio.z, mission('accepted'))).toBe(false)
+    expect(atMissionSpot(0, 9, mission('accepted'))).toBe(false)
+    expect(missionDistanceM(studio.x, studio.z, mission('accepted'))).toBe(0)
+    expect(missionDistanceM(0, 0, null)).toBeNull()
   })
 
   it('measures distance in whole metres', () => {

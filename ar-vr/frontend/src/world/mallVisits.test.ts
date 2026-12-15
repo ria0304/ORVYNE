@@ -16,7 +16,7 @@ describe('mall visits', () => {
     await visits.enterMall()
     await visits.leave()
     await visits.leave()
-    expect(port.enterDestination.mock.calls).toEqual([[MALL_DESTINATION_ID, 'interior']])
+    expect(port.enterDestination.mock.calls).toEqual([[MALL_DESTINATION_ID, 'interior', 'commercial']])
     expect(port.exitDestination.mock.calls).toEqual([[MALL_DESTINATION_ID]])
   })
 

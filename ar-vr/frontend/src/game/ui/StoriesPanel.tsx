@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { evaluateBook, type BookEvaluation } from '../../lib/bookOfFate'
+import { listDestinationVisits } from '../../lib/studio'
 import type { GameState } from '../state/types'
 
 /**
@@ -36,6 +37,21 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
   const completed = missions.filter(m => m.status === 'completed')
   const wears = completed.reduce((sum, m) => sum + (m.score?.items?.length ?? 0), 0)
   const conversations = (state?.npcs ?? []).reduce((sum, n) => sum + n.talks, 0)
+  // Real destination visits recorded server-side on every venue entry
+  // (world sessions) — the wider-world chapter counts doors actually walked
+  // through, not just mission stages.
+  const [serverVisits, setServerVisits] = useState(0)
+  useEffect(() => {
+    let active = true
+    listDestinationVisits()
+      .then(response => {
+        if (!active) return
+        const ids = new Set((response.visits ?? []).map(visit => visit.destination_id).filter(Boolean))
+        setServerVisits(ids.size)
+      })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [])
   const evaluation: BookEvaluation = evaluateBook({
     journey: {
       home: true,
@@ -47,7 +63,7 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
     },
     hasHome: true,
     styled: Boolean(state?.player.avatar_saved),
-    venuesVisited: new Set(completed.map(m => m.location_id)).size,
+    venuesVisited: Math.max(new Set(completed.map(m => m.location_id)).size, serverVisits),
     keepsake: capturesCount > 0 || (state?.achievements?.some(a => a.unlocked) ?? false),
     keepsakes: capturesCount + (state?.achievements?.filter(a => a.unlocked).length ?? 0),
     wears,

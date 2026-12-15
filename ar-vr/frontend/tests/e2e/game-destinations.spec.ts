@@ -63,8 +63,8 @@ test('destinations: enter the Museum through its street door and return to the s
   const pageErrors = await enterWorld(page)
 
   // Stand on the pavement at the Museum door (west Lane lot, front x=-8.7,
-  // door centre z=-12): the destination prompt names it, E steps inside.
-  await setPlayer(page, -7.4, -12)
+  // door centre z=-16.5 since the R3 district relayout): prompt names it, E steps inside.
+  await setPlayer(page, -7.4, -16.5)
   await expect(page.locator('.ory-interact')).toContainText('Enter ORVYNE Museum', { timeout: 15000 })
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Welcome to ORVYNE Museum', { timeout: 15000 })
@@ -73,7 +73,7 @@ test('destinations: enter the Museum through its street door and return to the s
   // Museum facade (front wall x≈-13.1, spawn x≈-16.6 at the same z).
   const inside = await playerPos(page)
   expect(inside.x).toBeLessThan(-13)
-  expect(Math.abs(inside.z - -12)).toBeLessThan(6)
+  expect(Math.abs(inside.z - -16.5)).toBeLessThan(6)
   await page.screenshot({ path: '/tmp/opencode/orvyne-destination-inside.png' })
 
   // Walk out through the venue entrance gap: far toward the street (the
@@ -84,11 +84,11 @@ test('destinations: enter the Museum through its street door and return to the s
   const back = await playerPos(page)
   // Exact street return spot for the Museum door: just east of the facade.
   expect(Math.abs(back.x - -7.0)).toBeLessThan(2.5)
-  expect(Math.abs(back.z - -12)).toBeLessThan(2.5)
+  expect(Math.abs(back.z - -16.5)).toBeLessThan(2.5)
   await page.screenshot({ path: '/tmp/opencode/orvyne-destination-return.png' })
 
   // Walk-through entry: stand in the lobby trigger and the interior streams in.
-  await setPlayer(page, -11.4, -12)
+  await setPlayer(page, -11.4, -16.5)
   await expect.poll(async () => (await playerPos(page)).x, { timeout: 15000 }).toBeLessThan(-13)
 
   expect(pageErrors, pageErrors.join('\n')).toEqual([])

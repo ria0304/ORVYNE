@@ -28,7 +28,7 @@ import { cityRouteTo } from '../world/cityNetworkBridge'
 import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
 import { clampPreviewScale } from '../world/characterLife'
 import {
-  locationForMission, locationIdNear, metersBetween, outfitToLook, STARTER_LOOKS,
+  atMissionSpot, locationForMission, locationIdNear, metersBetween, missionDistanceM, outfitToLook, STARTER_LOOKS,
 } from '../state/mission'
 import {
   readResumeSave, saveGameSettings, sanitiseGameSettings,
@@ -310,6 +310,16 @@ export class GameRuntime {
     const mission = selectActiveMission(state)
     const look = state.outfit.look
     if (!mission || !look) return
+    // Present where the mission lives: the gateway rejects a mismatched
+    // location, so refuse early with directions instead of a failed submit.
+    if (!atMissionSpot(state.player.x, state.player.z, mission)) {
+      const distance = missionDistanceM(state.player.x, state.player.z, mission)
+      this.dispatch({
+        type: 'ui.errorRaised',
+        message: `Head to ${mission.location_label ?? 'the mission stage'} to present the look${distance !== null ? ` — about ${Math.round(distance)} m away` : ''}.`,
+      })
+      return
+    }
     const soundOn = selectSoundOn(state)
     const ngPlus = state.settings.game.iconMode
       && (state.progression.server?.unlocks ?? []).some(u => u.key === 'title:lane-icon')
@@ -703,11 +713,14 @@ export class GameRuntime {
         }
       }
       const dataUrl = out.toDataURL('image/png')
+      const place = state.destination.place
       await this.gateway.captures.save(
         dataUrl,
-        `Lane ${state.clock?.label ?? ''} · Day ${(state.clock?.dayIndex ?? 0) + 1}`,
-        locationIdNear(state.player.x, state.player.z).id,
-        { fov: state.ui.photo.fov, mode: 'photo' },
+        place
+          ? `${place.name} · Day ${(state.clock?.dayIndex ?? 0) + 1}`
+          : `Lane ${state.clock?.label ?? ''} · Day ${(state.clock?.dayIndex ?? 0) + 1}`,
+        place?.destinationId ?? locationIdNear(state.player.x, state.player.z).id,
+        { fov: state.ui.photo.fov, mode: 'photo', ...(place ? { destinationId: place.destinationId } : {}) },
       )
       this.dispatch({ type: 'companion.countsChanged', capturesCount: state.companion.capturesCount + 1 })
       this.luna('Captured. It is in your album — the Codex counts photo moments.')

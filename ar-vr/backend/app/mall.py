@@ -24,7 +24,7 @@ from typing import Any
 from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 
-from . import database
+from . import database, inventory_service
 
 INITIAL_CREDITS = 10000
 MAX_CREDITS = 1_000_000
@@ -386,6 +386,17 @@ def _purchase_once(
     row.stock = stock
     row.owned = owned
     row.version = (row.version or 0) + 1
+
+    # Compatibility adapter: mirror the order into the unified owned-item
+    # record in the same transaction. The legacy wallet ``owned`` map remains
+    # authoritative until this path is validated, then removed.
+    inventory_service.record_mall_purchase(
+        db,
+        user_id,
+        order_id,
+        [(PRODUCTS[product_id], qty) for product_id, qty in requested.items()],
+    )
+
     payload = _wallet_payload({"credits": new_balance, "stock": stock, "owned": owned}, row)
     db.commit()
 

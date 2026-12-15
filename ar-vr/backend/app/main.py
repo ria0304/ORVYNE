@@ -54,6 +54,7 @@ from . import luna_proactive as luna_proactive_mod
 from . import luna_reminders
 from . import luna_briefing
 from . import mall
+from . import inventory_service
 from . import velaris_catalogue
 from . import velaris_image_classifier
 from . import fitting_service
@@ -2706,6 +2707,25 @@ def _thrift_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
             "sustainability_score": item.get("sustainability_score"),
         })
     return items
+
+
+@app.get("/api/inventory", tags=["inventory"], summary="The signed-in user's unified owned items")
+def inventory_list(
+    kind: str | None = None,
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Authoritative ownership list (one record per owned item).
+
+    This is the unified inventory introduced ahead of the wardrobe/mall
+    migration. Legacy paths still serve their existing routes until each is
+    validated and removed.
+    """
+    db = database.get_db_session()
+    try:
+        items = inventory_service.list_owned(db, auth_user_id, kind=kind)
+        return {"items": items, "count": len(items)}
+    finally:
+        db.close()
 
 
 @app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")

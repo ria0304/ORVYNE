@@ -30,6 +30,7 @@ from .models_companion import *  # noqa: F401,F403
 from .models_social import *  # noqa: F401,F403
 from .models_presence import *  # noqa: F401,F403
 from .models_world import *  # noqa: F401,F403
+from .models_inventory import *  # noqa: F401,F403
 from .models_accounts import *  # noqa: F401,F403
 from .models_game import *  # noqa: F401,F403
 from .models_style import *  # noqa: F401,F403
@@ -259,8 +260,21 @@ def init_db() -> None:
         _ensure_luna_confirmation_indexes()
         backfill_mall_ledgers()
         backfill_luna_proactive_state()
+        _backfill_unified_inventory()
         redact_email_usernames()
         _schema_ready = True
+
+
+def _backfill_unified_inventory() -> None:
+    """Copy legacy mall ownership into the unified inventory (idempotent)."""
+    from . import inventory_service
+
+    try:
+        inventory_service.backfill_unified_inventory()
+    except Exception:
+        # A backfill failure must not stop the gateway from starting; the
+        # legacy ownership paths remain authoritative until it succeeds.
+        logger.warning("unified inventory backfill skipped", exc_info=True)
 
 
 def get_db_session() -> Session:

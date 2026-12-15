@@ -1,0 +1,98 @@
+"""Unified inventory: canonical ownership + legacy compatibility adapter."""
+
+from app import database, inventory_service, mall
+
+
+def _product():
+    return next(iter(mall.PRODUCTS.values()))
+
+
+def test_grant_is_idempotent_per_transaction(db_session):
+    item = inventory_service.item_from_mall_product(_product(), quantity=1)
+    item["transaction_id"] = "txn-1"
+
+    first = inventory_service.grant(db_session, "u1", **item)
+    second = inventory_service.grant(db_session, "u1", **item)
+    db_session.commit()
+
+    assert first.id == second.id
+    rows = db_session.query(database.OwnedItems).filter_by(user_id="u1").all()
+    assert len(rows) == 1
+    assert rows[0].quantity == 1
+
+
+def test_grant_requires_item_id(db_session):
+    try:
+        inventory_service.grant(db_session, "u1", item_id="", source="mall")
+    except ValueError:
+        pass
+    else:  # pragma: no cover - explicit failure message
+        raise AssertionError("an empty item_id must be rejected")
+
+
+def test_mall_purchase_writes_one_owned_record(db_session):
+    product = _product()
+    result = mall.purchase(
+        db_session,
+        "buyer",
+        product["storeId"],
+        [{"product_id": product["id"], "qty": 2}],
+        idempotency_key="checkout-1",
+    )
+    assert result["success"] is True
+
+    rows = db_session.query(database.OwnedItems).filter_by(user_id="buyer").all()
+    assert len(rows) == 1
+    row = rows[0]
+    assert row.item_id == f"mall:{product['id']}"
+    assert row.quantity == 2
+    assert row.transaction_id == f"mall:{result['order_id']}:{product['id']}"
+
+    # Legacy ownership still written for compatibility.
+    wallet = mall.get_wallet(db_session, "buyer")
+    assert wallet["owned"][product["id"]] == 2
+
+    # The new read projection agrees with the legacy projection.
+    projection = inventory_service.mall_wardrobe_projection(db_session, "buyer")
+    assert [p["item_id"] for p in projection] == [f"mall:{product['id']}"]
+
+
+def test_replayed_purchase_does_not_duplicate_ownership(db_session):
+    product = _product()
+    for _ in range(2):
+        mall.purchase(
+            db_session,
+            "replay-buyer",
+            product["storeId"],
+            [{"product_id": product["id"], "qty": 1}],
+            idempotency_key="same-checkout",
+        )
+
+    rows = db_session.query(database.OwnedItems).filter_by(user_id="replay-buyer").all()
+    assert len(rows) == 1
+
+
+def test_backfill_copies_legacy_wallet_ownership(db_session):
+    product = _product()
+    wallet = database.MallWallets(
+        user_id="legacy-user",
+        credits=500,
+        currency="ORV",
+        stock=dict(mall.INITIAL_STOCK),
+        owned={product["id"]: 3},
+        version=1,
+    )
+    db_session.add(wallet)
+    db_session.commit()
+    assert db_session.query(database.OwnedItems).filter_by(user_id="legacy-user").count() == 0
+
+    created = inventory_service.backfill_unified_inventory()
+    assert created == 1
+
+    rows = db_session.query(database.OwnedItems).filter_by(user_id="legacy-user").all()
+    assert len(rows) == 1
+    assert rows[0].item_id == f"mall:{product['id']}"
+    assert rows[0].quantity == 3
+
+    # Running again is safe.
+    assert inventory_service.backfill_unified_inventory() == 0

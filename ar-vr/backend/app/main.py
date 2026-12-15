@@ -2642,6 +2642,12 @@ async def _wya_call(user_id: str, fn):
 
 
 def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
+    # Migrated read path: the unified inventory is authoritative. The legacy
+    # wallet projection below remains as a fallback for any wallet that has not
+    # been mirrored yet (e.g. created after startup by an older process).
+    unified = inventory_service.mall_wardrobe_projection(db, user_id)
+    if unified:
+        return unified
     wallet = mall.get_wallet(db, user_id)
     owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
     items: list[Dict[str, Any]] = []

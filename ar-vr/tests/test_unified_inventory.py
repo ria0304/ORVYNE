@@ -72,6 +72,29 @@ def test_replayed_purchase_does_not_duplicate_ownership(db_session):
     assert len(rows) == 1
 
 
+def test_wardrobe_projection_uses_unified_record_then_legacy_fallback(db_session):
+    from app.main import _mall_owned_wardrobe_items
+
+    product = _product()
+    db_session.add(database.MallWallets(
+        user_id="legacy-read",
+        credits=500,
+        currency="ORV",
+        stock=dict(mall.INITIAL_STOCK),
+        owned={product["id"]: 1},
+        version=1,
+    ))
+    db_session.commit()
+
+    # No owned_items yet: the legacy fallback still serves the wardrobe.
+    fallback = _mall_owned_wardrobe_items(db_session, "legacy-read")
+    assert [item["item_id"] for item in fallback] == [f"mall:{product['id']}"]
+
+    inventory_service.backfill_unified_inventory()
+    unified = _mall_owned_wardrobe_items(db_session, "legacy-read")
+    assert [item["item_id"] for item in unified] == [f"mall:{product['id']}"]
+
+
 def test_backfill_copies_legacy_wallet_ownership(db_session):
     product = _product()
     wallet = database.MallWallets(

@@ -11,7 +11,14 @@ creates a duplicate.
 from __future__ import annotations
 
 from sqlalchemy import (
-    JSON, Column, DateTime, Index, Integer, String, UniqueConstraint, func,
+    JSON,
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    func,
 )
 
 from .db_base import Base, BaseModelMixin

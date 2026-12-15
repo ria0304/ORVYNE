@@ -19,8 +19,9 @@ transaction; ``commit=True`` is only for standalone/backfill use.
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime, timezone
-from typing import Any, Iterable, Optional
+from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 
@@ -52,7 +53,7 @@ def _coerce_dict(value: Any) -> dict[str, Any]:
     return dict(value) if isinstance(value, dict) else {}
 
 
-def _coerce_kind(kind: Any, source: str, product: Optional[dict[str, Any]] = None) -> str:
+def _coerce_kind(kind: Any, source: str, product: dict[str, Any] | None = None) -> str:
     candidate = _clean(kind, 32).lower()
     if candidate in VALID_KINDS:
         return candidate
@@ -87,7 +88,7 @@ def _payload(row: database.OwnedItems) -> dict[str, Any]:
     }
 
 
-def find_by_transaction(db: Any, user_id: str, transaction_id: str, item_id: str) -> Optional[database.OwnedItems]:
+def find_by_transaction(db: Any, user_id: str, transaction_id: str, item_id: str) -> database.OwnedItems | None:
     if not transaction_id:
         return None
     return (
@@ -103,13 +104,13 @@ def grant(
     *,
     item_id: str,
     source: str,
-    kind: Optional[str] = None,
+    kind: str | None = None,
     name: str = "",
     quantity: int = 1,
-    appearance: Optional[dict[str, Any]] = None,
-    details: Optional[dict[str, Any]] = None,
+    appearance: dict[str, Any] | None = None,
+    details: dict[str, Any] | None = None,
     transaction_id: str = "",
-    product: Optional[dict[str, Any]] = None,
+    product: dict[str, Any] | None = None,
     commit: bool = False,
 ) -> database.OwnedItems:
     """Record one owned item, idempotent by ``transaction_id`` + ``item_id``.
@@ -222,7 +223,7 @@ def record_mall_purchase(
     return rows
 
 
-def list_owned(db: Any, user_id: str, kind: Optional[str] = None) -> list[dict[str, Any]]:
+def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str, Any]]:
     query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
@@ -230,7 +231,7 @@ def list_owned(db: Any, user_id: str, kind: Optional[str] = None) -> list[dict[s
     return [_payload(row) for row in rows]
 
 
-def list_owned_rows(db: Any, user_id: str, kind: Optional[str] = None) -> list[database.OwnedItems]:
+def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[database.OwnedItems]:
     query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
@@ -260,7 +261,7 @@ def mall_wardrobe_projection(db: Any, user_id: str) -> list[dict[str, Any]]:
             "fabric": "Mall purchase",
             "brand": str(details.get("store_id") or "").replace("mall-", "").replace("-", " ").title(),
             "image_url": appearance.get("image_url"),
-            "source": "mall_purchase" if row.source == "mall" else "velaris_purchase",
+            "source": "mall_purchase",
             "mall_product_id": details.get("mall_product_id"),
             "owned_qty": int(row.quantity or 0),
             "destination": details.get("destination"),

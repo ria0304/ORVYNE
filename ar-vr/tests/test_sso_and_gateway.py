@@ -384,7 +384,9 @@ def test_world_state_sanitizes_and_is_user_scoped():
         _, _, rb = _register()
     ha, hb = _auth(ra.json()["access_token"]), _auth(rb.json()["access_token"])
     state = client.get("/api/world/state", headers=ha).json()
-    assert state["saved"] is False
+    # Registration anchors the server game clock, which materialises the
+    # world-state row — saved is True but every field is still at defaults.
+    assert state["saved"] is True
     assert state["visited_rooms"] == []
     assert state["weather"] == "clear"
     assert state["vehicle_state"] is None
@@ -403,7 +405,8 @@ def test_world_state_sanitizes_and_is_user_scoped():
     assert state["vehicle_state"]["parked"] is True
     # parked vehicles persist as stopped
     assert state["vehicle_state"]["speed"] == 0.0
-    assert client.get("/api/world/state", headers=hb).json()["saved"] is False
+    other = client.get("/api/world/state", headers=hb).json()
+    assert other["visited_rooms"] == [] and other["weather"] == "clear"
     assert client.put("/api/world/state", headers=ha, json={"weather": "snow"}).status_code == 422
 
 

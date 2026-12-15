@@ -437,7 +437,7 @@ function GameShell() {
         onOpenPhoto={() => { runtime.dispatch({ type: 'drawer.closed' }); runtime.dispatch({ type: 'ui.photoToggled' }) }}
         homeBuild={activeHome}
         onHomeChanged={build => runtime.applyHomeChanged(build)}
-        homeReadOnly={Boolean(home.visitingBuild)}
+        homeReadOnly={Boolean(home.visitingBuild && !home.visitingBuild.can_edit)}
         homeHostName={visiting?.hostName}
         iconModeUnlocked={(server?.unlocks ?? []).some(u => u.key === 'title:lane-icon')}
         onTravel={placeTo => runtime.travelToPlace(placeTo)}

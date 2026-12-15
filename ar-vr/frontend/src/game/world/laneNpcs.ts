@@ -48,7 +48,7 @@ function segmentBlocked(
  * bounding box expanded by 6 m at 2 m cells; returns smoothed waypoints or
  * null when the span is too large or no route exists (ring fallback).
  */
-function findGridDetour(
+export function findGridDetour(
   from: { x: number; z: number },
   to: { x: number; z: number },
   colliders: readonly WallCollider[],

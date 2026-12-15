@@ -36,6 +36,7 @@ MAX_YAW = math.pi * 4
 # beyond that in a short window is clamped back toward the last accepted
 # position. Room changes (portals) and long silences (reconnects) are exempt.
 MAX_PLAYER_SPEED = 25.0
+MAX_VEHICLE_SPEED = 45.0
 SPEED_SLACK_M = 6.0
 SPEED_GUARD_WINDOW_S = 2.0
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
@@ -1146,6 +1147,28 @@ class PresenceHub:
             "z": float(player.position["z"]) + dz * scale,
         }
 
+    def _clamp_vehicle(self, player: PresencePlayer, vehicle: Dict[str, Any]) -> Dict[str, Any]:
+        """Clamp implausible cruiser teleports between consecutive reports."""
+        previous = player.vehicle
+        if not previous:
+            return vehicle
+        now = time.time()
+        elapsed = now - player.updated_at
+        if elapsed <= 0 or elapsed > SPEED_GUARD_WINDOW_S:
+            return vehicle
+        dx = float(vehicle["x"]) - float(previous["x"])
+        dz = float(vehicle["z"]) - float(previous["z"])
+        distance = math.hypot(dx, dz)
+        allowed = MAX_VEHICLE_SPEED * elapsed + SPEED_SLACK_M + 4.0
+        if distance <= allowed or distance == 0:
+            return vehicle
+        scale = allowed / distance
+        return {
+            **vehicle,
+            "x": float(previous["x"]) + dx * scale,
+            "z": float(previous["z"]) + dz * scale,
+        }
+
     async def update(self, user_id: str, raw: Any) -> Optional[Dict[str, Any]]:
         update = sanitize_update(raw)
         if update is None:
@@ -1165,6 +1188,8 @@ class PresenceHub:
             player.room = update["room"]
             player.avatar = update["avatar"]
             player.companion = update["companion"]
+            if update.get("vehicle"):
+                update["vehicle"] = self._clamp_vehicle(player, update["vehicle"])
             player.vehicle = update.get("vehicle")
             if update["display_name"]:
                 player.display_name = update["display_name"]

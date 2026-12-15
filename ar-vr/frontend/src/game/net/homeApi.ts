@@ -29,10 +29,12 @@ export async function saveHomeBuild(patch: {
   lighting?: string
   roomFunctions?: Record<string, string>
   palette?: string[]
-}): Promise<HomeBuildResponse> {
+}, hostUserId?: string): Promise<HomeBuildResponse> {
   // Send the gateway's canonical snake_case keys (the backend also accepts
   // the camelCase aliases, but one spelling keeps the contract obvious).
-  return api<HomeBuildResponse>('/api/game/home/build', {
+  // Collaborator saves target the host via ?host_user_id= (gateway-gated).
+  const target = hostUserId ? `/api/game/home/build?host_user_id=${encodeURIComponent(hostUserId)}` : '/api/game/home/build'
+  return api<HomeBuildResponse>(target, {
     method: 'PUT',
     body: JSON.stringify({
       rooms: patch.rooms,

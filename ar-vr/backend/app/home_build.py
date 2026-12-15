@@ -353,8 +353,11 @@ def get_build(
         row = _state_row(db, target)
         payload = _payload(row)
         if visiting:
+            sess = _active_visit_session(db, target, auth_user_id)
+            can_edit = sess is not None and str(getattr(sess, "role", "") or "") == "collaborator"
             payload["host_user_id"] = target
-            payload["read_only"] = True
+            payload["can_edit"] = can_edit
+            payload["read_only"] = not can_edit
         db.commit()
         return payload
     finally:

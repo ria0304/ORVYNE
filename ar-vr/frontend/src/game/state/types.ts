@@ -150,6 +150,8 @@ export interface HomeBuildStateData {
   host_user_id?: string
   /** True for a visited host's home: display everything, edit nothing. */
   read_only?: boolean
+  /** Collaborator sessions may edit the visited host's build. */
+  can_edit?: boolean
   plan: Record<string, unknown>
   rooms: { id: string; label: string; x: number; z: number; w: number; d: number; function: string; wallColor: string }[]
   furniture: HomeFurnitureItem[]

@@ -108,6 +108,8 @@ export class WorldStreaming {
     dispose(): void
   }>()
   private venueNpcSaveClock = 0
+  private pendingResume: ResumePlace | null = null
+  private pendingResumeAttempts = 0
 
   constructor(private readonly deps: StreamingDeps) {
     const { layout } = deps
@@ -387,6 +389,21 @@ export class WorldStreaming {
   /** Stream the nearest venue in / far one out, with entrance-distance hysteresis. */
   manageVenueStreaming(): void {
     this.ensureDynamicFacades()
+    if (this.pendingResume) {
+      this.pendingResumeAttempts++
+      const site = siteForDestination(this.pendingResume.destinationId)
+      if (site) {
+        const pending = this.pendingResume
+        this.pendingResume = null
+        this.pendingResumeAttempts = 0
+        this.resumeWithSite(site, pending)
+        return
+      }
+      if (this.pendingResumeAttempts > 900) {
+        this.pendingResume = null
+        this.pendingResumeAttempts = 0
+      }
+    }
     if (this.deps.isDriving() || this.guidedMove) return
     const { player, layout } = this.deps
     const distTo = (site: DestinationSite) => Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
@@ -554,7 +571,18 @@ export class WorldStreaming {
     const { player } = this.deps
     if (![resumePlace.x, resumePlace.z, resumePlace.yaw].every(Number.isFinite)) return
     const site = siteForDestination(resumePlace.destinationId)
-    if (!site) return
+    if (!site) {
+      // Dynamic (creator) venues register asynchronously after boot; retry
+      // from the streaming loop until the site appears (bounded).
+      this.pendingResume = resumePlace
+      this.pendingResumeAttempts = 0
+      return
+    }
+    this.resumeWithSite(site, resumePlace)
+    void player
+  }
+
+  private resumeWithSite(site: DestinationSite, resumePlace: ResumePlace): void {
     const spot = resumePlace.returnSpot
       && [resumePlace.returnSpot.x, resumePlace.returnSpot.z, resumePlace.returnSpot.yaw].every(Number.isFinite)
       ? resumePlace.returnSpot
@@ -570,7 +598,6 @@ export class WorldStreaming {
         ? { x: resumePlace.x, z: resumePlace.z, yaw: resumePlace.yaw, pitch: resumePlace.pitch }
         : undefined,
     })
-    void player
   }
 
   useVenueInteractive(info: VenueNearInfo): void {

@@ -26,7 +26,7 @@ import { DebugOverlay } from './DebugOverlay'
 import { TouchControls } from './TouchControls'
 import { cullTinyPropShadows } from './renderSetup'
 import { applyHomeAppearance } from './homeAppearance'
-import { worldToLocal } from './destinations'
+import { dynamicSites, worldToLocal } from './destinations'
 import type { KeyBindings } from '../settings'
 import { WorldRenderer } from './systems/WorldRenderer'
 import { LaneEnvironment } from './systems/LaneEnvironment'
@@ -667,7 +667,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         driving: vehicleController.driving,
         playerInsideVenue: streaming.playerInsideVenue,
         player: { x: player.position.x, y: player.position.y, z: player.position.z },
-        destinationSites: layout.destinationSites,
+        destinationSites: [...layout.destinationSites, ...dynamicSites()],
         carDistance: vehicleController.driving ? 0 : Math.hypot(player.position.x - vehicleSnap.x, player.position.z - vehicleSnap.z),
         sitting: playerController.sittingSeat,
         seatNear: playerController.seatNear,

@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { LaneNpcLayer, finalePlaceFor, finaleWindow, isColdHour } from './laneNpcs'
+import { LaneNpcLayer, finalePlaceFor, finaleWindow, findGridDetour, isColdHour } from './laneNpcs'
 import { LANE_PLACES, segmentAt } from './npcSchedule'
 
 const step = (layer: LaneNpcLayer, hour: number, times: number) => {

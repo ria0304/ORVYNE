@@ -1026,7 +1026,18 @@ export class GameRuntime {
   readonly batisseService = {
     loadBuild: () => this.gateway.home.loadBuild(),
     saveBuild: async (patch: Parameters<GameGateway['home']['saveBuild']>[0]) => {
-      if (this.getState().home.visitingBuild) throw new Error('You are visiting — your own home is read-only.')
+      const visitingBuild = this.getState().home.visitingBuild
+      const visiting = this.getState().home.visiting
+      if (visitingBuild && !visitingBuild.can_edit) {
+        throw new Error('You are visiting — your own home is read-only.')
+      }
+      if (visitingBuild && visiting) {
+        // Collaborator session: save into the host's build (gateway-gated).
+        const saved = await this.gateway.home.saveBuild(patch, visiting.hostId)
+        const hosted = { ...saved, can_edit: true, read_only: false, host_user_id: visiting.hostId }
+        this.dispatch({ type: 'home.visitingBuildChanged', build: hosted })
+        return hosted
+      }
       const saved = await this.gateway.home.saveBuild(patch)
       this.dispatch({ type: 'home.changed', build: saved })
       return saved

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  clearResumeSave, DEFAULT_GAME_SETTINGS, loadGameSettings, readResumeSave, sanitiseGameSettings,
-  saveGameSettings, writeResumeSave,
+  bindLabel, captionForChime, clearResumeSave, DEFAULT_GAME_SETTINGS, loadGameSettings,
+  readResumeSave, sanitiseBind, sanitiseGameSettings, saveGameSettings, writeResumeSave,
 } from './settings'
 
 describe('game settings (F11.2)', () => {
@@ -29,6 +29,28 @@ describe('game settings (F11.2)', () => {
     expect(sanitiseGameSettings({ dyslexiaFont: true, oneHanded: true, highContrast: true } as never))
       .toMatchObject({ dyslexiaFont: true, oneHanded: true, highContrast: true })
     expect(sanitiseGameSettings(null)).toEqual(DEFAULT_GAME_SETTINGS)
+  })
+
+  it('sanitises full-remap binds and captions (R2 E1)', () => {
+    const clean = sanitiseGameSettings({
+      bindForward: 'I', bindJump: 'Enter', bindSprint: 'SHIFT', bindPhoto: 'banana',
+      bindCrouch: 42, captions: false,
+    } as never)
+    expect(clean.bindForward).toBe('i')
+    expect(clean.bindJump).toBe('enter')
+    expect(clean.bindSprint).toBe('shift')
+    expect(clean.bindPhoto).toBe('p') // junk falls back to default
+    expect(clean.bindCrouch).toBe('c')
+    expect(clean.captions).toBe(false)
+    expect(sanitiseBind(' ', 'w')).toBe(' ')
+    expect(sanitiseBind('ArrowLeft', 'a')).toBe('arrowleft')
+    expect(sanitiseBind(undefined, 'p')).toBe('p')
+    expect(bindLabel(' ')).toBe('Space')
+    expect(bindLabel('w')).toBe('W')
+    expect(bindLabel('shift')).toBe('Shift')
+    expect(captionForChime('mission')).toContain('mission complete')
+    expect(captionForChime('levelup')).toContain('level up')
+    expect(captionForChime('interact')).toContain('chime')
   })
 
   it('saves without storage without throwing (node env)', () => {

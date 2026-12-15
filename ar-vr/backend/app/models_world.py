@@ -176,7 +176,13 @@ class WorldStates(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 class VehicleSessions(Base):
-    """Legacy global vehicle session table (superseded by UserVehicleSessions)."""
+    """Authoritative session for a shared world vehicle (not per-user).
+
+    ``personal-cruiser`` remains per-user in ``UserVehicleSessions``. Any other
+    vehicle id is a shared world object here: one driver, up to
+    ``SHARED_VEHICLE_CAPACITY`` occupants, and a server-decided seat for each
+    entrant so two clients can never both believe they are driving.
+    """
 
     __tablename__ = "vehicle_sessions"
 
@@ -187,6 +193,9 @@ class VehicleSessions(Base):
     parked = Column(Boolean, nullable=False, default=True)
     position = Column(JSON, nullable=False, default=dict)
     yaw = Column(Float, nullable=False, default=0.0)
+    # Ordered occupant user ids; the driver is also listed here.
+    occupants = Column(JSON, nullable=False, default=list)
+    status = Column(String(16), nullable=False, default="parked")  # parked|driving|full
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 

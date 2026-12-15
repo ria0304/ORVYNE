@@ -521,6 +521,9 @@ class SharedActivity:
     created_at: float = field(default_factory=time.time)
     started_at: Optional[float] = None
     completed_at: Optional[float] = None
+    # Last-mutation wall-clock stamp for cross-worker convergence: stale
+    # events (older than the local copy) never overwrite newer state.
+    updated_at: float = field(default_factory=time.time)
 
     @property
     def min_participants(self) -> int:
@@ -657,6 +660,7 @@ class PresenceHub:
             "created_epoch": activity.created_at,
             "started_epoch": activity.started_at,
             "completed_epoch": activity.completed_at,
+            "updated_epoch": activity.updated_at,
         }
 
     def _persist_activity(self, activity: SharedActivity) -> None:
@@ -677,17 +681,18 @@ class PresenceHub:
 
     def _load_activity(self, activity_id: str) -> Optional[SharedActivity]:
         local = self._activities.get(activity_id)
-        if local is not None:
-            return local
         if self._store is None:
-            return None
+            return local
         try:
             record = self._store.get_activity(activity_id)
         except Exception:
             logger.warning("Presence activity could not be loaded from store", exc_info=True)
-            return None
+            return local
         if not record or record.get("state") == "complete":
-            return None
+            return local
+        record_updated = float(record.get("updated_epoch") or 0)
+        if local is not None and local.updated_at >= record_updated:
+            return local
         activity = SharedActivity(
             activity_id=str(record.get("activity_id") or activity_id),
             kind=str(record.get("kind") or ""),
@@ -701,6 +706,7 @@ class PresenceHub:
             created_at=float(record.get("created_epoch") or time.time()),
             started_at=record.get("started_epoch"),
             completed_at=record.get("completed_epoch"),
+            updated_at=record_updated or time.time(),
         )
         self._activities[activity.activity_id] = activity
         return activity
@@ -737,6 +743,7 @@ class PresenceHub:
             "created_at": float(record.get("created_epoch") or 0),
             "started_at": record.get("started_epoch"),
             "completed_at": record.get("completed_epoch"),
+            "updated_at": float(record.get("updated_epoch") or 0),
         }
 
     def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:
@@ -759,6 +766,7 @@ class PresenceHub:
             "created_at": activity.created_at,
             "started_at": activity.started_at,
             "completed_at": activity.completed_at,
+            "updated_at": activity.updated_at,
         }
 
     def _join_remote_activity(

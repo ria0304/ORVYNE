@@ -59,4 +59,18 @@ describe('world event bus', () => {
     const ids = new Set(Array.from({ length: 50 }, () => bus.emit({ kind: 'k' }).id))
     expect(ids.size).toBe(50)
   })
+
+  it('delivers a replayed idempotency key only once', () => {
+    const bus = new WorldEventBus()
+    const listener = vi.fn()
+    bus.subscribe(listener)
+    const first = bus.emit({ kind: 'object.interacted', idempotencyKey: 'k-1' })
+    const replay = bus.emit({ kind: 'object.interacted', idempotencyKey: 'k-1' })
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(first.idempotencyKey).toBe('k-1')
+    expect(replay.idempotencyKey).toBe('k-1')
+    expect(bus.last).toBe(first.id)
+    bus.emit({ kind: 'object.interacted', idempotencyKey: 'k-2' })
+    expect(listener).toHaveBeenCalledTimes(2)
+  })
 })

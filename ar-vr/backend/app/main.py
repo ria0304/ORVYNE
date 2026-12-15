@@ -6363,6 +6363,9 @@ def avatar_outfit_put(body: AvatarOutfitBody, request: Request, auth_user_id: st
         velaris_catalogue.assert_catalogue_ownership(
             db, auth_user_id, [item.model_dump() for item in body.items]
         )
+        inventory_service.assert_gateway_ownership(
+            db, auth_user_id, [item.model_dump() for item in body.items]
+        )
     except mall.MallError as error:
         db.rollback()
         _raise_mall_error(error)

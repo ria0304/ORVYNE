@@ -231,11 +231,65 @@ def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str,
     return [_payload(row) for row in rows]
 
 
-def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[database.OwnedItems]:
-    query = db.query(database.OwnedItems).filter_by(user_id=user_id)
+def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[database.OwnedItems]:    query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
     return query.order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc()).all()
+
+
+def owns(db: Any, user_id: str, item_id: str) -> bool:
+    """True when the user owns at least one of ``item_id``."""
+    cleaned = _clean(item_id)
+    if not cleaned:
+        return False
+    return (
+        db.query(database.OwnedItems)
+        .filter(database.OwnedItems.user_id == user_id)
+        .filter(database.OwnedItems.item_id == cleaned)
+        .filter(database.OwnedItems.quantity > 0)
+        .first()
+        is not None
+    )
+
+
+def _gateway_references(items: Any) -> list[tuple[str, str]]:
+    """Resolve outfit items that explicitly reference a gateway-owned item.
+
+    Only unambiguous gateway ids are gated (the ``mall:`` projection prefix or
+    an explicit ``mall_product_id``). WYA-owned and custom/starter ids stay
+    outside this check until the WYA adapter migrates.
+    """
+    refs: list[tuple[str, str]] = []
+    for item in items or []:
+        if not isinstance(item, dict):
+            continue
+        name = _clean(item.get("name")) or "That item"
+        raw = _clean(item.get("item_id"))
+        metadata = _coerce_dict(item.get("metadata"))
+        product_id = _clean(metadata.get("mall_product_id"))
+        if raw.startswith("mall:"):
+            refs.append((raw, name))
+        elif product_id:
+            refs.append((f"mall:{product_id}", name))
+    return refs
+
+
+def assert_gateway_ownership(db: Any, user_id: str, items: Any) -> None:
+    """Refuse an outfit that wears a gateway-owned item the user does not own.
+
+    This is the ownership check for the migrated mall/VELARIS path. VELARIS
+    catalogue pieces keep their dedicated, more specific check; WYA and custom
+    items remain permissive until their path is migrated.
+    """
+    from . import mall  # local import avoids an import cycle
+
+    for item_id, name in _gateway_references(items):
+        if not owns(db, user_id, item_id):
+            raise mall.MallError(
+                409,
+                f"{name} is not in your inventory yet. Buy it first to wear it.",
+                "item-not-owned",
+            )
 
 
 def mall_wardrobe_projection(db: Any, user_id: str) -> list[dict[str, Any]]:

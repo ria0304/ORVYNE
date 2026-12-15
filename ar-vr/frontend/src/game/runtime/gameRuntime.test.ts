@@ -4,6 +4,7 @@ import type { GameGateway } from './gameGateway'
 import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
 import { DESTINATION_SITES } from '../world/destinations'
 import type { Look } from '../state/types'
+import type { OwnedItem } from '../net/inventoryApi'
 
 const look: Look = {
   id: 'worn', name: 'Worn', note: '',
@@ -37,7 +38,7 @@ function fakeGateway() {
       talkToNpc: vi.fn(async () => ({ reply: 'hello' })),
     },
     inventory: {
-      loadOwned: vi.fn(async () => []),
+      loadOwned: vi.fn(async (): Promise<OwnedItem[]> => []),
     },
     wardrobe: {
       load: vi.fn(async () => [{ item_id: 'w1', name: 'Knit' }]),      updateItem: vi.fn(async () => undefined),

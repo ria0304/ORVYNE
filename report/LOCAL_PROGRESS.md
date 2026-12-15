@@ -19,3 +19,12 @@
 - E2E integration: weak spot; venue-presence failing per brief — reproducing now.
 - Multiplayer/world/fashion/creator: not yet assessed this run.
 (Estimates revised only with command evidence below.)
+
+## Update 2026-12-16 ~01:25 — Task 1 evidence
+- Backend: `PYTHONPATH=backend pytest -q` (timeout 900) → 788 passed, 9 skipped.
+- Frontend: `npm test` → 130 files / 1002 passed. `npm run typecheck` → pass. `VITE_API_URL=http://127.0.0.1:8001 npm run build` → pass.
+- Playwright full (run #2, dev config alt-port 8003, workers=2, 45.9m): 45 passed, 66 failed, 12 skipped, 78 did-not-run (serial-file aborts). Log: /tmp/opencode/orvyne-overnight/pw-full2.log; parsed failures: failures2.txt.
+- venue-presence (task-named spec): PASS x4 evidence (dev fresh-DB x2, preview x1, alt-port new-setup x1). Root cause of original report = reused polluted dev DB; isolated-DB global setup is the fix (landed prior session); my hardening stops cross-run gateway kills.
+- Dominant failure root cause: ~25 specs use pre-redesign shell entry (token-seeded `/batisse`, 'Walk inside', floor-plan wizard, email-in-header) — current shell is title→avatar→'Step inside' (Screens.tsx:604) with drawers. Graded fix per spec: migrate entry to current flow (keep product assertions); restore missing agents panel; investigate current-shell failures (game-pack3/7, presence, world-24) individually.
+- Perf specs (performance, world-city-performance, world-long-session, world-multiplayer-performance, world-shell-performance): failed under workers=2 + other sessions' load — reclassify solo/preview before claiming bugs.
+- .gitignore: verified via `git check-ignore` (all *.db* patterns hit). Needs owner: `git rm --cached ar-vr/backend/arvr_integration.db-shm ar-vr/backend/arvr_integration.db-wal`.

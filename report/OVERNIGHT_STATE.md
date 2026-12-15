@@ -3,7 +3,7 @@
 Started: 2026-12-16 (this session). Rules: no GitHub, no git mutations (no commit/add/reset/checkout/stash/etc). Read-only git only. Leave changes uncommitted. Snapshots to `../orvyne-snapshots/` (outside repo), keep last 5. Timeout every long command. Kill only PIDs I started.
 
 ## Current task
-Task 1 — Baseline and reliability: reproduce `game-venue-presence.spec.ts` on a FRESH DB, find root cause, fix in code/setup; isolated temp DB for all E2E; full suite; .gitignore check.
+Task 1 fixes from full-run triage (see LOCAL_PROGRESS update ~01:25): (a) app Continue-enable for token-signed-in users without saved avatar; (b) migrate stale /batisse spec entries to current title flow; (c) restore agents panel; (d) individual current-shell failures (pack3/7, presence, world-24, luna-chat/mall-wallet helpers).
 
 ## Completed items
 - [x] Session setup: read AGENTS/task, README, agents/playwright configs. Created this state file + DECISIONS.md + CHANGELOG_LOCAL.md + LOCAL_PROGRESS.md + MORNING_SUMMARY.md (root for DECISIONS/CHANGELOG per literal instruction).

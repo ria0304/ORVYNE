@@ -1,7 +1,7 @@
 {
-  "currentPack": "R3 wrap",
-  "currentItem": "R3 wrapped 10:05 Dec 15: README claims verified true; style_features.py split into 7 modules (verified); WorldCanvas renderSetup extracted; larger WorldCanvas/OrvyneGame splits in flight by parallel redesign sessions. See MORNING_REPORT_R3.md",
-  "lastGreenSnapshot": "r3-priority1-1010.tgz",
+  "currentPack": "R3 wrap (multiplayer pass)",
+  "currentItem": "Multiplayer+fashion pass done 10:17 Dec 15: presence speed guard + remote teleport snap added/tested; multiplayer.spec PASS cross-location; legacy /studio specs obsolete (route removed); VELARIS boutique + shared home verified pre-existing. See MORNING_REPORT_R3 addendum.",
+  "lastGreenSnapshot": "r3-multi-green-1020.tgz",
   "blocked": [
     "A3 file splits deferred (D-R2-6)",
     "C3 real-asset visuals untested (no files supplied)",
@@ -11,7 +11,7 @@
   ],
   "backlog": [],
   "startedAt": "2026-12-13T23:18:00+05:30",
-  "lastUpdated": "2026-12-15T10:05:00+05:30",
+  "lastUpdated": "2026-12-15T10:17:00+05:30",
   "stopAt": "07:00 local next day; wrap-up from 06:15",
   "notes": "R2 start. R1 last green polish4b-1245.tgz (827 unit, backend 651/9). R2 baseline snapshot r2-baseline-1314.tgz. Perf at R1 end 1210 calls/799 geo/50 tex (concurrent expansion) vs targets <=600/<=400/<=40/>=45fps."
 }

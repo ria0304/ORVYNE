@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { classifyPackFiles, isLicenceFileName, packVerdict, parseGlb, validateGltf } from '../../../scripts/assetPackages.mjs'
 import { RIG_JOINTS } from './avatarRig'
 import {
-  ASSET_MANIFEST, licensedPacks, loadPackModel, manifestHdriUrl, shouldUseRealAssets,
+  ASSET_MANIFEST, licensedPacks, loadPackModel, manifestHdriUrl, selectCharacterPack, shouldUseRealAssets,
   type AssetManifest, type LicensedPack,
 } from './assetPackages'
 
@@ -37,6 +37,17 @@ describe('manifest selection (C3 fallback paths)', () => {
     }
     expect(shouldUseRealAssets(manifest)).toBe(true)
     expect(manifestHdriUrl(manifest)).toBe('assets-incoming/good/sky.hdr')
+  })
+
+  it('selectCharacterPack requires a full shared rig from a licensed pack (R2 C3)', () => {
+    const fullRig = [...RIG_JOINTS]
+    const good: AssetManifest = { packs: [pack({ models: [{ file: 'hero.glb', triangles: 100, joints: 24, rig: fullRig }] })] }
+    expect(selectCharacterPack(good)).toEqual({ pack: good.packs[0], file: 'hero.glb' })
+    const partial: AssetManifest = { packs: [pack({ models: [{ file: 'hero.glb', triangles: 100, joints: 3, rig: ['hips'] }] })] }
+    expect(selectCharacterPack(partial)).toBeNull()
+    const unlicensed: AssetManifest = { packs: [pack({ licenceFile: null, models: [{ file: 'hero.glb', triangles: 1, joints: 9, rig: fullRig }] })] }
+    expect(selectCharacterPack(unlicensed)).toBeNull()
+    expect(selectCharacterPack()).toBeNull() // shipped manifest: procedural fallback
   })
 
   it('loadPackModel returns null for unlicensed packs without touching the loader', async () => {

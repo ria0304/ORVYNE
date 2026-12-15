@@ -130,7 +130,7 @@ function main() {
   const manifestPacks = packs.filter(p => p.verdict === 'ok').map(p => ({
     pack: p.pack,
     licenceFile: p.licenceFile,
-    models: p.models.map(m => ({ file: m.file, triangles: m.stats?.triangles ?? 0, joints: m.stats?.joints ?? 0 })),
+    models: p.models.map(m => ({ file: m.file, triangles: m.stats?.triangles ?? 0, joints: m.stats?.joints ?? 0, rig: m.stats?.rigFound ?? [] })),
     hdri: p.files.hdri,
     textures: p.files.textures,
   }))

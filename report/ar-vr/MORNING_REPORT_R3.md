@@ -141,3 +141,28 @@ only, by Round 2's log). `gh` was not used; `.github/` untouched.
    ready; until then everything stays procedural.
 5. **Release plan:** production build is green; pick a date and a
    showcase pass (report/ar-vr/showcase/ kit from Round 2 notes).
+
+## Addendum (2026-12-15 10:05–10:17): multiplayer + fashion-systems completion pass
+
+Owner asked to finish (a) multiplayer as a shared world and (b) the
+WYA/TryOn/VELARIS/Avatar fashion systems. Audit found most substrate
+already built (presence hub with scopes/sessions/reconnect resume,
+collab sync, shared activities, host-home rendering, priced VELARIS
+catalogue). Two real gaps were fixed and tested:
+
+| Item | Status | Evidence |
+|---|---|---|
+| Server-authoritative movement sanity | VERIFIED (added) | `PresenceHub._clamp_speed` (`backend/app/presence.py`): same-room movement beyond 25 m/s + 6 m slack in ≤2 s windows is clamped toward the last accepted position; portal room-changes, first update after join, and >2 s silences (reconnects) exempt. New `tests/test_presence_speed_guard.py` (4 tests). Regression caught + fixed: first-update exemption (shared-activity proximity test failed without it, passes with it) |
+| Remote avatar teleport snap | VERIFIED (added) | `remotePlayers.ts`: rigs >12 m from reported target snap (portal/teleport/reconnect) instead of sliding through walls; nearby motion still eased. 2 new unit tests; full frontend suite 939 passed (3 timing flakes under parallel load passed standalone) |
+| Cross-location two-player test | VERIFIED | `tests/e2e/multiplayer.spec.ts` (2 accounts, 2 browser contexts: friends, home visit, shared activity, chat/emotes, revocation) PASS on preview+gateway(8002). `venue-presence.spec.ts` FAILS only because it targets the removed legacy `/studio` route (frontend entry is now only the game shell — redesign by parallel sessions); legacy studio specs need retiring/rewriting by their owners, not deletion here |
+| Shared home state | VERIFIED (pre-existing) | Visit loads host build (`loadVisitedHomeBuild` in OrvyneGame: host furniture/floor/lighting, read-only); backend `test_home_build_visits.py` (visitor read-only, stranger/blocked denied) green |
+| Shared venue/home objects + co-op building | VERIFIED (pre-existing) | World-object state sync (`worldObjectsApi` + presence object updates, nonce-deduped in WorldCanvas); co-op studio collab (`creation_collab.py`, studioCollab) with version convergence tests green |
+| VELARIS boutique (prices/ownership/equip) | VERIFIED (pre-existing) | Authored priced catalogue (`velaris_catalogue.py`) + idempotent ORV purchase + ownership assert on outfit write (409 if unworn-owned) + JewelleryPanel catalogue UI; `test_fashion_ecosystem.py` green. Trends remain inspiration-only, never sold |
+| WYA wardrobe lifecycle | VERIFIED (pre-existing) | Buy/scan-add → wardrobe ownership projection; wear-history diary; outfit-memory NPC lines (Round 2). No gap found requiring change this pass |
+| TryOn 3D fitting / cloth | PARTIAL (in flight elsewhere) | `garmentFit` preview + `clothSimulation` exist; a parallel session was editing avatar/cloth simulation during this pass (mtimes 10:01–10:06) — left untouched to avoid clobber; re-verify when that lands |
+
+Backend presence suites after the guard: 30 passed, 1 skipped
+(test_presence + distributed + speed guard). Frontend: typecheck clean,
+939 unit, build green. Snapshot: `r3-multi-start-1007.tgz` (start);
+final snapshot taken at wrap (see OVERNIGHT_STATE). Still NOT TESTED
+headless: physical gamepad/touch, audio audibility, speech.

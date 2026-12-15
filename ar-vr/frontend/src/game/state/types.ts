@@ -54,6 +54,7 @@ export interface NpcFriendshipState {
   level: number
   talks: number
   seen_looks: { label: string | null; day: number | null; location: string }[]
+  memories?: { kind: string; label: string; day: number | null; location: string }[]
 }
 
 export interface AchievementState {

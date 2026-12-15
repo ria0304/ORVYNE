@@ -531,6 +531,8 @@ class PresenceHub:
         # Sessions owned by other gateway instances, mirrored locally for fan-out.
         self._remote: Dict[str, Dict[str, Any]] = {}
         self._activities: Dict[str, SharedActivity] = {}
+        # Users whose first post-join update has been accepted (speed guard arms after it).
+        self._speed_armed: set[str] = set()
         self._lock = _CrossThreadLock()
         self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
 
@@ -804,6 +806,7 @@ class PresenceHub:
             player.updated_at = time.time()
             replaced = self._sockets.get(user_id)
             self._sockets[user_id] = websocket
+            self._speed_armed.discard(user_id)  # rejoin re-anchors position
             self._persist_session(player)
             others = [
                 p.payload() for uid, p in self._players.items()
@@ -867,7 +870,11 @@ class PresenceHub:
             player = self._players.get(user_id)
             if player is None or user_id not in self._sockets:
                 return None
-            update["position"] = self._clamp_speed(player, update)
+            if user_id in self._speed_armed:
+                update["position"] = self._clamp_speed(player, update)
+            else:
+                # First update after (re)join establishes the anchor position.
+                self._speed_armed.add(user_id)
             player.position = update["position"]
             player.yaw = update["yaw"]
             player.room = update["room"]
@@ -895,6 +902,7 @@ class PresenceHub:
                 return False, None, False
             player = self._players.pop(user_id, None)
             self._sockets.pop(user_id, None)
+            self._speed_armed.discard(user_id)
             shared_closed = False
             if player is not None and self._store is not None:
                 try:

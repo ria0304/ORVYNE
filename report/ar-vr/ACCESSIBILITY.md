@@ -11,22 +11,27 @@ unit test exercises it headless; physical devices/ears are never claimed.
   spoken (speech-synthesis) lines. Settings → "Subtitles for Luna and
   neighbour speech" (default **on**) hides the bubble via
   `.ory-game--no-subtitles` when off.
-- **Non-speech sound captions: partial.** Key events are narrated in text
-  (mission rewards, Dance Floor grades/counts, venue actions), and the
-  dance floor is fully visual (notes + live counts). There is no dedicated
-  caption track for footsteps/ambient beds; those sounds have visual peers
-  (footstep dust, rain streaks) but are not captioned as text. Recorded as
-  a remaining gap, not claimed as done.
+- **Non-speech sound captions: implemented for key sounds (R2 continuation).**
+  A caption bar (Settings toggle, default on) announces chime events
+  ("[bright chime — mission complete]", "[soft chime]") via the audio
+  engine's chime listener and weather turns ("[rain begins — patter on the
+  Lane]", "[rain eases]"). Browser-verified: interact chime shows
+  "[soft chime]". Footstep taps remain uncaptioned by design (continuous,
+  high-frequency; visual dust/surface cues accompany them) — recorded
+  honestly rather than spammed.
 
 ## Controls & remapping
 
 - **Interact key remap: present and verified** (Settings select E/F,
   persisted, pack11 spec round-trips it across reload).
-- **Full key remap UI: NOT implemented** (remaining gap). Movement/jump/
-  sprint/crouch/photo keys are fixed (WASD/arrows, Space, Shift, C, P),
-  with southpaw gamepad layout, gamepad (synthetic-pad spec), and touch
-  (emulated-touch spec) alternatives. Extending the settings schema +
-  InputController keymap for every action is the follow-up.
+- **Full key remap UI: implemented (R2 continuation).** Settings →
+  Keyboard lists every action (move ×4, jump, sprint, crouch, photo,
+  first-person, autopilot, reset look) with Rebind buttons that capture
+  the next keypress (Esc cancels; a key already bound elsewhere is refused
+  with a note, never silently stolen). Bindings persist in the versioned
+  settings JSON with total sanitisation (junk falls back to WASD defaults,
+  unit-tested). Arrow keys always work as movement aliases on top.
+  Browser-verified: Jump rebound Space→J — J jumps, Space no longer does.
 - **Focus order / hit targets:** drawers use native buttons/inputs in
   reading order; touch targets are the standard buttons and lane pads.
   Verified by mouse/keyboard specs; a dedicated focus-order audit pass over
@@ -67,5 +72,5 @@ visible in play. Verified by the bonus/pack11 specs' intro click-throughs.
 - Audio audibility, physical gamepad/touch hardware, and focus visibility
   on real displays cannot be tested headless — synthesis scheduling,
   synthetic pads and emulated touch are what the specs prove.
-- Full per-action key remapping and a text caption track for non-speech
-  SFX remain open (see above).
+- Footstep taps are intentionally uncaptioned (continuous sound with
+  visual dust peers); all discrete key sounds are captioned.

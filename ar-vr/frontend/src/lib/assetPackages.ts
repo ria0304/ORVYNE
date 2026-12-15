@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { RIG_JOINTS } from './avatarRig'
 import manifestData from './assetPackManifest.json'
 
 /**
@@ -15,6 +16,8 @@ export interface LicensedPackModel {
   file: string
   triangles: number
   joints: number
+  /** Shared-rig joints the checker found in this model's skins. */
+  rig?: string[]
 }
 
 export interface LicensedPack {
@@ -46,6 +49,22 @@ export function shouldUseRealAssets(manifest: AssetManifest = ASSET_MANIFEST): b
 
 export function packAssetUrl(pack: LicensedPack, file: string): string {
   return `${PACK_BASE_URL}/${pack.pack}/${file}`
+}
+
+/**
+ * First licensed character model whose skeleton covers the shared rig
+ * (avatarRig.RIG_JOINTS), or null. The checker records found joints per
+ * model; characters without a full rig never auto-apply — the procedural
+ * avatar stays in charge.
+ */
+export function selectCharacterPack(manifest: AssetManifest = ASSET_MANIFEST): { pack: LicensedPack; file: string } | null {
+  for (const pack of licensedPacks(manifest)) {
+    for (const model of pack.models) {
+      const rig = new Set(model.rig ?? [])
+      if (RIG_JOINTS.every(joint => rig.has(joint))) return { pack, file: model.file }
+    }
+  }
+  return null
 }
 
 /** First licensed HDRI file URL, or null (procedural sky stays in charge). */

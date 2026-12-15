@@ -1,0 +1,128 @@
+"""Luna game-state actions + NPC world-event memory."""
+
+from __future__ import annotations
+
+import asyncio
+
+import sqlalchemy
+from sqlalchemy.orm import sessionmaker
+
+from app import database, mall, npc_friendship
+from app.luna_tools import execute_tool
+
+
+def _db(monkeypatch, tmp_path):
+    engine = sqlalchemy.create_engine(
+        f"sqlite:///{tmp_path / 'luna-world.db'}",
+        future=True, connect_args={"check_same_thread": False},
+    )
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+    return database.get_db_session()
+
+
+def _confirmed(tool, user_id, db, args):
+    staged = asyncio.run(execute_tool(tool, user_id, db, args))
+    assert staged.confirmation_required is True
+    assert staged.confirmation_token
+    return asyncio.run(execute_tool(tool, user_id, db, {}, confirm_token=staged.confirmation_token))
+
+
+def test_wear_outfit_replaces_shared_avatar_outfit(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        db.add(database.AvatarEquippedItems(
+            user_id="u", slot="top", source="custom", item_id="old", name="Old top", category="top",
+        ))
+        db.commit()
+        result = _confirmed("wear_outfit", "u", db, {"items": [
+            {"slot": "top", "source": "custom", "item_id": "new", "name": "Cream blouse", "category": "top", "color": "#eee"},
+            {"slot": "shoes", "source": "custom", "item_id": "boots", "name": "Brown boots", "category": "shoes"},
+        ]})
+        assert result.ok is True, result.error
+        rows = db.query(database.AvatarEquippedItems).filter_by(user_id="u").all()
+        assert {row.slot for row in rows} == {"top", "shoes"}
+        assert {row.item_id for row in rows} == {"new", "boots"}
+    finally:
+        db.close()
+
+
+def test_place_furniture_and_style_home_persist(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        placed = _confirmed("place_furniture", "u", db, {
+            "kind": "lamp", "room_id": "living", "x": 2, "z": 2, "color": "#c49a6c",
+        })
+        assert placed.ok is True, placed.error
+        assert placed.data["placed"][0]["kind"] == "lamp"
+
+        styled = _confirmed("style_home", "u", db, {"lighting": "romantic", "wall_colors": {"living": "#8d3f3a"}})
+        assert styled.ok is True, styled.error
+        assert styled.data["lighting"] == "romantic"
+        assert styled.data["wall_colors"]["living"] == "#8d3f3a"
+    finally:
+        db.close()
+
+
+def test_buy_item_uses_orvyne_credits_and_shop_reads_wallet(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        product = next(iter(mall.PRODUCTS.values()))
+        shop = asyncio.run(execute_tool("get_shop", "u", db, {"query": product["name"]}))
+        assert shop.ok is True
+        assert shop.data["wallet"]["credits"] == 10000
+        assert any(row["product_id"] == product["id"] for row in shop.data["products"])
+
+        bought = _confirmed("buy_item", "u", db, {"product_id": product["id"], "qty": 1})
+        assert bought.ok is True, bought.error
+        assert bought.data["wallet"]["credits"] < 10000
+    finally:
+        db.close()
+
+
+def test_missing_catalogue_product_is_refused(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        staged = asyncio.run(execute_tool("buy_item", "u", db, {"product_id": "does-not-exist"}))
+        assert staged.confirmation_required is True
+        refused = asyncio.run(execute_tool(
+            "buy_item", "u", db, {}, confirm_token=staged.confirmation_token,
+        ))
+        assert refused.ok is False
+        assert "not sold" in (refused.error or "")
+        assert db.query(database.MallOrders).filter_by(user_id="u").count() == 0
+    finally:
+        db.close()
+
+
+def test_npc_remembers_world_events_once(monkeypatch, tmp_path):
+    db = _db(monkeypatch, tmp_path)
+    try:
+        body = {
+            "items": [], "hour": 14, "weather": "clear", "day_index": 3,
+            "location_id": "lane-boutique", "location_label": "Lane Boutique",
+            "scheduled_line": "", "activity": "welcoming visitors",
+            "world_events": [{"kind": "purchase", "label": "bought a gold ring", "day": 3, "location": "Jewellery District"}],
+        }
+        first = npc_friendship.process_talk(db, "u", "mara", body)
+        db.commit()
+        labels = [event["label"] for event in first["memories"]]
+        assert "bought a gold ring" in labels
+        assert any(label.startswith("Talked at") for label in labels)
+        assert "picked up bought a gold ring" in first["reply"]
+
+        second = npc_friendship.process_talk(db, "u", "mara", body)
+        db.commit()
+        assert second["remembered"] == []
+        assert len(second["memories"]) == len(first["memories"])
+
+        row = db.query(database.NpcFriendship).filter_by(user_id="u", npc_id="mara").one()
+        assert len(row.memories) <= npc_friendship.MAX_MEMORIES
+        payload = npc_friendship.friendships_payload(db, "u")
+        mara = next(entry for entry in payload if entry["npc_id"] == "mara")
+        assert any(memory["label"] == "bought a gold ring" for memory in mara["memories"])
+    finally:
+        db.close()

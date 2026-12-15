@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { VenueLifeLayer } from './venueLife'
+import { resetVenueAgentState, VenueLifeLayer, venueDoorway } from './venueLife'
 import { siteForDestination } from './destinations'
 import { getVenueBlueprint } from '../../lib/venues3d'
 
 describe('venue life inhabitants (Priority 4)', () => {
+  beforeEach(() => resetVenueAgentState())
   const site = siteForDestination('luxury-shopping-avenue')!
   const blueprint = getVenueBlueprint('luxury-shopping-avenue')!
 
@@ -32,5 +33,27 @@ describe('venue life inhabitants (Priority 4)', () => {
     const layer = new VenueLifeLayer(scene, site, blueprint, 22)
     expect(layer.plan.every(entry => !entry.stationed)).toBe(true)
     layer.dispose(scene)
+  })
+
+  it('uses the venue doorway as a real threshold for wanderers', () => {
+    const door = venueDoorway(blueprint)
+    expect(Math.abs(door.x)).toBeLessThanOrEqual(blueprint.size.width / 2)
+    expect(Math.abs(door.z)).toBeLessThanOrEqual(blueprint.size.depth / 2)
+  })
+
+  it('carries position and memories across stream-out/stream-in', () => {
+    const scene = new THREE.Scene()
+    const first = new VenueLifeLayer(scene, site, blueprint, 12)
+    first.update(0.5, 1, { x: 9999, z: 9999 })
+    const moved = first.inhabitantPositions()[2]
+    first.remember('theo', 'saw the new window display')
+    first.dispose(scene)
+
+    const second = new VenueLifeLayer(scene, site, blueprint, 12)
+    const resumed = second.inhabitantPositions()[2]
+    expect(resumed.x).toBeCloseTo(moved.x, 3)
+    expect(resumed.z).toBeCloseTo(moved.z, 3)
+    expect(second.memoryFor('theo')).toContain('saw the new window display')
+    second.dispose(scene)
   })
 })

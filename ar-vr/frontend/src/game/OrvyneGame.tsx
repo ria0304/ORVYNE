@@ -892,6 +892,12 @@ function GameShell() {
             onPlace={info => {
               setPlace(info)
               if (info) {
+                recordNpcWorldEvent({
+                  kind: 'venue_visit',
+                  label: `visited ${info.name}`,
+                  day: laneTime?.dayIndex ?? null,
+                  location: info.name,
+                })
                 playChime('interact', !soundOn, 0.5)
                 setLuna(`Welcome to ${info.name}. Luna is right beside you — the door behind you leads back to the street.`)
               }

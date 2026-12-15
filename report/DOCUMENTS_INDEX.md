@@ -21,7 +21,8 @@ Status and mission reports already in `report/` are unchanged, e.g.
 file gained a 2026-12-15 afternoon entry (backend model/route split, unified
 inventory, venue/home NPC cast, ownership enforcement + canonical
 appearance + WYA/thrift/marketplace/gift-trade mirroring + reconciling
-backfill, reward/craft/gift-trade adapters; latest dated check 745 gateway
+backfill, reward/craft/gift-trade adapters, server-resolved presence
+avatars; latest dated check 754 gateway
 passed, frontend 983 passed)
 and its index table was corrected to files actually present in this
 workspace.

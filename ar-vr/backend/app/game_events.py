@@ -478,7 +478,9 @@ def quest_complete(body: Pack10Body, auth_user_id: str = Depends(get_current_use
                                {"quest_id": quest["quest_id"], "total": rating["total"]})
         coins = _grant_coins(db, auth_user_id, 15 + int(rating["stars"]) * 10, f"game:quest-day{day}:coins",
                              f"Side quest · day {day}")
-        if quest.get("kind") == "birthday" and quest.get("giver_id"):
+        # Birthday friendship is part of the reward: only the first completion
+        # of the day grants it (a replay must not farm +3 points per call).
+        if quest.get("kind") == "birthday" and quest.get("giver_id") and xp_awarded > 0:
             rel = (
                 db.query(database.NpcFriendship)
                 .filter_by(user_id=auth_user_id, npc_id=quest["giver_id"])

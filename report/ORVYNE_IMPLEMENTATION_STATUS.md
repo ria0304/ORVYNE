@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `ef84139`: gateway pytest **745 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below). A tests-only commit (`12632a8`) landed immediately after the gateway run.
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `c538276`: gateway pytest **754 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) → `c538276` (15:14) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,21 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (late afternoon, latest) — Server-resolved presence avatars
+
+Full re-verification this pass at HEAD `c538276`: gateway pytest **754 passed, 9 skipped** (includes the previous pass's tests-only `12632a8` additions); frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** (presence-affecting change, so the multiplayer/venue specs were re-run against a local gateway + dev server).
+
+### What changed (`c538276`)
+- **Presence never trusts the client avatar**: `appearance_service.presence_avatar()` projects the canonical spec into the presence wire shape (client-mirroring kind mapping, hex→int colours with defaults, fabric/ease passthrough) and `PresenceHub.set_avatar()` attaches it server-side (sanitized, persisted to the session record).
+- **Unowned gateway items hidden remotely**: pieces whose ownership resolves `gateway`/`owned: false` are dropped from the remote rig projection, matching the outfit-save gate.
+- **Reconnect-safe**: the server avatar is resolved at connect (overriding any resumed client-asserted session avatar), stamped on join/welcome payloads, and recomputed only when the client's avatar payload signature changes (outfit/profile save) — not on bare movement updates. Resolution failure logs a warning and falls back to the sanitized client payload rather than breaking the session (same pattern as server-enriched pets/Luna).
+- Covered by `test_presence.py` (+66 lines) and `test_unified_inventory.py` (+29 lines); frontend unchanged (983 tests, green).
+
+### Remaining gaps after this entry (honest)
+- The sanitized-client fallback on resolver failure means a broken resolver would silently downgrade to client-asserted avatars (logged, but worth an alert if it ever fires repeatedly).
+- Full Playwright suite and live downstream generation not run this pass (targeted presence/multiplayer specs only); physical-device checks remain open.
+- Counts are a dated snapshot at `c538276`; the parallel session may still commit — re-run once settled.
 
 ## 2026-12-15 (late afternoon) — Reward/craft/gathered adapters, WYA browse-sync + scan compensation, expanded gate, gift idempotency
 

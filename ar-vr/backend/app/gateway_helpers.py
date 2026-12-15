@@ -6,6 +6,8 @@ import these names from here.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 import uuid
@@ -37,6 +39,19 @@ def _is_admin_user(user_id: str) -> bool:
 def _require_admin(user_id: str) -> None:
     if not _is_admin_user(user_id):
         raise HTTPException(status_code=403, detail="Admin access required")
+
+def _activity_dedupe(kind: str, material: Any) -> str:
+    """Stable XP dedupe key from the request/entity material of an action.
+
+    Reward-bearing activities must pass one of these (or an entity key) so a
+    retried/replayed POST cannot farm XP: the same material dedupes forever in
+    ``progression_events``; genuinely new actions have new material.
+    """
+    digest = hashlib.sha256(
+        json.dumps(material, sort_keys=True, default=str).encode("utf-8", "ignore")
+    ).hexdigest()[:24]
+    return f"{kind}:{digest}"
+
 
 def _record_activity(
     user_id: str,

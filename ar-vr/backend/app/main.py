@@ -168,7 +168,7 @@ from .schemas import (
 from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
 from .request_context import client_ip_var
 from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, user_id_from_token, router as auth_router
-from .gateway_helpers import _advance_story_for_activity, _is_admin_user, _record_activity, _require_admin
+from .gateway_helpers import _activity_dedupe, _advance_story_for_activity, _is_admin_user, _record_activity, _require_admin
 from . import game as game_router
 from . import capsule as capsule_router
 from . import style_features as style_router
@@ -2872,7 +2872,8 @@ class OutfitScoreBody(BaseModel):
 async def wardrobe_outfit_score(body: OutfitScoreBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     payload = body.model_dump(exclude_none=True)
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().score_outfit(t, payload))
-    _record_activity(auth_user_id, "outfit_scored", {"source": "wya"})
+    _record_activity(auth_user_id, "outfit_scored", {"source": "wya"},
+                     dedupe_key=_activity_dedupe("outfit_scored", payload))
     return {"source": "wya", "score": result}
 
 
@@ -2883,7 +2884,8 @@ class FabricScanBody(BaseModel):
 @app.post("/api/wardrobe/fabric-scan", tags=["wardrobe"], summary="Classify a garment photo with WYA (fabric, colour, category)")
 async def wardrobe_fabric_scan(body: FabricScanBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().scan_fabric(t, body.image))
-    _record_activity(auth_user_id, "fabric_scanned", {"source": "wya"})
+    _record_activity(auth_user_id, "fabric_scanned", {"source": "wya"},
+                     dedupe_key=_activity_dedupe("fabric_scanned", body.image))
     return {"source": "wya", "classification": result}
 
 
@@ -3201,7 +3203,13 @@ async def wardrobe_3d_sync(auth_user_id: str = Depends(get_current_user)) -> Dic
             if row.item_id not in seen:
                 row.stale = True
         db.commit()
-        _record_activity(auth_user_id, "wardrobe_synced", {"item_count": len(results)}, db=db)
+        _record_activity(
+            auth_user_id, "wardrobe_synced", {"item_count": len(results)}, db=db,
+            dedupe_key=_activity_dedupe("wardrobe_synced", sorted(
+                str(entry["item"].get("item_id") or entry["item"].get("id") or entry["row"].item_id)
+                for entry in results
+            )),
+        )
         return {
             "source": "wya",
             "count": len(results),
@@ -3312,7 +3320,10 @@ async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_curren
             result = await svc.generate_tryon(body.garment_image_url, body.avatar, body.category, tryon_id)
     except Exception as e:
         raise downstream_error("TryOn", e)
-    _record_activity(auth_user_id, "tryon_generated", {"category": body.category})
+    _record_activity(auth_user_id, "tryon_generated", {"category": body.category},
+                     dedupe_key=_activity_dedupe("tryon_generated", {
+                         "garment": body.garment_image_url, "avatar": body.avatar, "category": body.category,
+                     }))
     return {"source": "tryon", "pipeline": "image-based", **result}
 
 
@@ -3385,7 +3396,16 @@ async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_c
             logger.warning("Failed to persist jewellery design save: %s", exc)
         finally:
             db.close()
-        _record_activity(auth_user_id, "velaris_design_generated", {"source": "velaris"})
+        _design_id = str(design.get("id") or "").strip()
+        _dedupe = (
+            f"velaris_design_generated:{_design_id}" if _design_id
+            else _activity_dedupe("velaris_design_generated", {
+                "type": req.get("jewelry_type"), "gemstone": req.get("gemstone"),
+                "metal": req.get("metal"), "shape": req.get("shape"), "carat": req.get("carat"),
+            })
+        )
+        _record_activity(auth_user_id, "velaris_design_generated", {"source": "velaris", "design_id": _design_id},
+                         dedupe_key=_dedupe)
         return design
     except HTTPException:
         raise
@@ -3493,7 +3513,8 @@ async def velaris_generate_3d_mesh(req: dict, auth_user_id: str = Depends(get_cu
     if "error" in result:
         # Never report a failed generation as HTTP 200.
         raise HTTPException(status_code=result.get("status_code", 502), detail=result["error"])
-    _record_activity(auth_user_id, "velaris_mesh_generated", {"jewelry_type": str(req.get("jewelry_type") or "")[:40]})
+    _record_activity(auth_user_id, "velaris_mesh_generated", {"jewelry_type": str(req.get("jewelry_type") or "")[:40]},
+                     dedupe_key=_activity_dedupe("velaris_mesh_generated", req))
     # Workshop designs persist (deterministic id from the parameters), so the
     # atelier can list "my designs" and regenerate/wear them later. Inferred
     # designs without explicit parameters are not saved — they cannot be
@@ -4113,7 +4134,10 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
         )
         reply = with_tool(reply)
         _record_luna_turn(auth_user_id, body.message, str(reply.get("reply") or ""), resolved_intent, "mock-fixture")
-        _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent})
+        _record_activity(auth_user_id, "luna_chat", {"mode": "mock", "intent": resolved_intent},
+                         dedupe_key=_activity_dedupe("luna_chat", {
+                             "date": datetime.now(timezone.utc).date().isoformat(), "message": body.message,
+                         }))
         return {
             **reply,
             "intent": resolved_intent,
@@ -4153,7 +4177,10 @@ async def luna_chat(body: LunaChatBody, auth_user_id: str = Depends(get_current_
         raise HTTPException(status_code=502, detail="WYA Luna returned an invalid payload")
     result = with_tool(luna_service.live_chat_response(data, resolved_intent))
     _record_luna_turn(auth_user_id, body.message, str(result.get("reply") or ""), resolved_intent, str(result.get("source") or "wya-luna-router"))
-    _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent})
+    _record_activity(auth_user_id, "luna_chat", {"mode": "live", "intent": resolved_intent},
+                     dedupe_key=_activity_dedupe("luna_chat", {
+                         "date": datetime.now(timezone.utc).date().isoformat(), "message": body.message,
+                     }))
     return {
         **result,
         "intent": resolved_intent,
@@ -4753,7 +4780,8 @@ def furniture_save(
         save.world_state = validated_state
         db.commit()
         if created:
-            _record_activity(auth_user_id, "furniture_placed", {"furniture_type": furniture.furniture_type}, db=db)
+            _record_activity(auth_user_id, "furniture_placed", {"furniture_type": furniture.furniture_type}, db=db,
+                             dedupe_key=f"furniture_placed:{fid}")
         if validated_state.get("capture_id"):
             progression_service.emit_world_event(
                 db, auth_user_id, "memory_framed",
@@ -5580,7 +5608,8 @@ def collection_save(
         row.kind = collection.kind
         row.payload = payload
         db.commit()
-        _record_activity(auth_user_id, "space_saved", {"name": name, "collection_id": cid}, db=db)
+        _record_activity(auth_user_id, "space_saved", {"name": name, "collection_id": cid}, db=db,
+                         dedupe_key=f"space_saved:{cid}")
         return {"success": True, **_collection_summary(row)}
     except Exception as e:
         db.rollback()
@@ -5798,7 +5827,8 @@ def capture_save(
         )
         db.add(row)
         db.commit()
-        _record_activity(auth_user_id, "capture_saved", {"room_id": row.room_id}, db=db)
+        _record_activity(auth_user_id, "capture_saved", {"room_id": row.room_id}, db=db,
+                         dedupe_key=_activity_dedupe("capture_saved", hashlib.sha256(png).hexdigest()))
         _advance_story_for_activity(
             auth_user_id,
             "photography",
@@ -6501,7 +6531,10 @@ def avatar_outfit_put(body: AvatarOutfitBody, request: Request, auth_user_id: st
             detail = values.pop("metadata")
             db.add(database.AvatarEquippedItems(user_id=auth_user_id, detail=detail, **values))
         db.commit()
-        _record_activity(auth_user_id, "avatar_outfit_updated", {"items": len(body.items)}, db=db)
+        _record_activity(auth_user_id, "avatar_outfit_updated", {"items": len(body.items)}, db=db,
+                         dedupe_key=_activity_dedupe("avatar_outfit_updated", sorted(
+                             (item.slot, item.item_id) for item in body.items
+                         )))
         return {"saved": bool(body.items), "items": [item.model_dump() for item in body.items]}
     except Exception as e:
         db.rollback()
@@ -6902,7 +6935,12 @@ def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = Fa
         row.dialogue_history = history[-20:]
         row.last_interaction = datetime.now(timezone.utc)
         db.commit()
-        _record_activity(auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db)
+        # First conversation with this inhabitant per day earns companion XP;
+        # friendship/familiarity still progress on every talk.
+        _record_activity(
+            auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db,
+            dedupe_key=f"npc_conversation:{npc_id}:{datetime.now(timezone.utc).date().isoformat()}",
+        )
         return {
             "success": True, "npc_id": npc_id, "name": npc["name"], "role": npc["role"], "reply": reply,
             "activity": entry["activity"], "hour": current_hour,

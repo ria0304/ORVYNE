@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import database, inventory_service, mall, progression_service
+from . import database, game_clock, inventory_service, mall, progression_service
 from .auth import get_current_user
 from .game_scoring import classify_colour, score_outfit
 from .npc_friendship import PERSONAS
@@ -220,7 +220,12 @@ def attend_invitation(invitation_id: str, body: LookBody, auth_user_id: str = De
     definition = next((i for i in INVITATIONS if i["id"] == invitation_id), None)
     if definition is None:
         raise HTTPException(status_code=404, detail="Invitation not found")
-    if season_for_day(body.day_index) != definition["season"]:
+    _gate_db = database.get_db_session()
+    try:
+        _gate_day = game_clock.resolve_day(_gate_db, auth_user_id, body.day_index)
+    finally:
+        _gate_db.close()
+    if season_for_day(_gate_day) != definition["season"]:
         raise HTTPException(
             status_code=409,
             detail=f"This invitation belongs to {definition['season'].title()} — it arrives when the season turns.",
@@ -279,7 +284,7 @@ def runway_submit(body: LookBody, auth_user_id: str = Depends(get_current_user))
         look_rating = score_outfit(body.items, "runway signature")
         total = round(look_rating["total"] * 0.6 + rhythm * 0.4)
         stars = 3 if total >= 78 else 2 if total >= 55 else 1
-        day = max(0, int(body.day_index or 0))
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
         xp_awarded = _grant_xp(db, auth_user_id, 10 + stars * 5, f"game:runway-day{day}:xp",
                                {"day_index": day, "total": total, "rhythm": rhythm})
         coins = _grant_coins(db, auth_user_id, 20 + stars * 20, f"game:runway-day{day}:coins",
@@ -297,9 +302,9 @@ def runway_submit(body: LookBody, auth_user_id: str = Depends(get_current_user))
 
 @router.post("/battles/submit", summary="Submit this week's battle look")
 def battle_submit(body: LookBody, auth_user_id: str = Depends(get_current_user)):
-    week = max(0, int(body.week_index if body.week_index is not None else max(0, body.day_index) // 7))
     db = database.get_db_session()
     try:
+        week = max(0, int(body.week_index if body.week_index is not None else game_clock.resolve_day(db, auth_user_id, body.day_index) // 7))
         existing = (
             db.query(database.GameBattleEntry)
             .filter_by(user_id=auth_user_id, week_index=week)
@@ -352,12 +357,12 @@ def battle_current(week_index: int = 0, auth_user_id: str = Depends(get_current_
 
 @router.post("/battles/vote", summary="Vote once in this week's battle (friendly, no wagering)")
 def battle_vote(body: LookBody, auth_user_id: str = Depends(get_current_user)):
-    week = max(0, int(body.week_index if body.week_index is not None else max(0, body.day_index) // 7))
     choice = str(body.choice or "").strip().lower()
     if choice not in ("you", "rival"):
         raise HTTPException(status_code=422, detail="Vote for 'you' or 'rival'.")
     db = database.get_db_session()
     try:
+        week = max(0, int(body.week_index if body.week_index is not None else game_clock.resolve_day(db, auth_user_id, body.day_index) // 7))
         existing = db.query(database.GameBattleVote).filter_by(user_id=auth_user_id, week_index=week).first()
         if existing is not None:
             return {"success": True, "replayed": True, "your_vote": existing.choice}
@@ -453,7 +458,7 @@ def minigame_submit(body: Pack10Body, auth_user_id: str = Depends(get_current_us
         return {"success": True, "scored": False, "reason": "A score of 60+ earns the day's mini-game bonus — every try still counts as practice."}
     db = database.get_db_session()
     try:
-        day = max(0, int(body.day_index or 0))
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
         xp_awarded = _grant_xp(db, auth_user_id, 8, f"game:minigame-{game}-day{day}:xp",
                                {"game": game, "score": score, "day_index": day})
         db.commit()
@@ -469,11 +474,11 @@ def quest_roll(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
 
 @router.post("/quests/complete", summary="Complete today's side quest in a fitting look")
 def quest_complete(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
-    quest = _quest_for_day(auth_user_id, body.day_index)
-    rating = score_outfit(body.items, quest["title"], theme_tags=quest["theme_tags"])
     db = database.get_db_session()
     try:
-        day = max(0, int(body.day_index or 0))
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        quest = _quest_for_day(auth_user_id, day)
+        rating = score_outfit(body.items, quest["title"], theme_tags=quest["theme_tags"])
         xp_awarded = _grant_xp(db, auth_user_id, 12, f"game:quest-day{day}:xp",
                                {"quest_id": quest["quest_id"], "total": rating["total"]})
         coins = _grant_coins(db, auth_user_id, 15 + int(rating["stars"]) * 10, f"game:quest-day{day}:coins",
@@ -511,7 +516,7 @@ def travel_pack(body: Pack10Body, auth_user_id: str = Depends(get_current_user))
     total = round(practicality * 0.55 + int(style["total"]) * 0.45)
     db = database.get_db_session()
     try:
-        day = max(0, int(body.day_index or 0))
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
         xp_awarded = 0
         coins = 0
         if total >= 50:

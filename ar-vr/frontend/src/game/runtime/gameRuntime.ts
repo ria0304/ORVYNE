@@ -136,8 +136,21 @@ export class GameRuntime {
 
   // --- hydration -----------------------------------------------------------
 
+  /** Canonical worn look: appearance spec first, legacy outfit as fallback. */
+  private async loadCanonicalLook(): Promise<Look | null> {
+    try {
+      const spec = await this.gateway.identity.loadAppearance()
+      return outfitToLook(spec.items)
+    } catch {
+      const outfit = await this.gateway.identity.loadOutfit()
+      return outfitToLook(outfit.items)
+    }
+  }
+
   async hydrate(): Promise<void> {
     this.dispatch({ type: 'ui.hydratingChanged', hydrating: true })
+    // Anchor the server game clock once per session (idempotent server-side).
+    void this.gateway.progression.anchorClock?.().catch(() => undefined)
     try {
       const appearanceTask = this.gateway.identity.loadAppearance()
         .then(spec => ({ profile: spec.avatar, items: spec.items }))
@@ -184,11 +197,10 @@ export class GameRuntime {
   /** Reload outfit + progression + own home (after Luna executes a world tool). */
   async refreshAfterLunaAction(): Promise<void> {
     try {
-      const [outfit, game] = await Promise.all([
-        this.gateway.identity.loadOutfit(),
+      const [worn, game] = await Promise.all([
+        this.loadCanonicalLook(),
         this.gateway.progression.loadState(),
       ])
-      const worn = outfitToLook(outfit.items)
       if (worn) {
         this.dispatch({ type: 'outfit.worn', look: worn })
         this.dispatch({ type: 'outfit.draftChanged', look: worn })
@@ -276,7 +288,8 @@ export class GameRuntime {
     this.dispatch({ type: 'ui.errorRaised', message: '' })
     try {
       await this.gateway.identity.saveOutfit(draftLook)
-      this.dispatch({ type: 'outfit.worn', look: draftLook })
+      const canonical = await this.loadCanonicalLook().catch(() => null)
+      this.dispatch({ type: 'outfit.worn', look: canonical ?? draftLook })
       this.dispatch({ type: 'drawer.closed' })
       playChime('interact', !soundOn)
       this.luna('Good. Studio 12 is straight down the Lane. Ines is waiting by the amber ring.')
@@ -293,7 +306,8 @@ export class GameRuntime {
     this.dispatch({ type: 'ui.errorRaised', message: '' })
     try {
       await this.gateway.identity.saveOutfit(next)
-      this.dispatch({ type: 'outfit.worn', look: next })
+      const canonical = await this.loadCanonicalLook().catch(() => null)
+      this.dispatch({ type: 'outfit.worn', look: canonical ?? next })
       playChime('interact', !soundOn)
       this.luna(`Wearing ${next.items.map(item => item.name).slice(0, 3).join(', ')}. The mirror agrees.`)
     } catch (err) {

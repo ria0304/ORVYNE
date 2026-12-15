@@ -15,6 +15,8 @@ export interface AppearanceSpec {
   items: AvatarOutfitItem[]
   slots: Record<string, AvatarOutfitItem>
   saved: boolean
+  /** Content hash: changes iff the rendered appearance changes. */
+  version?: string
 }
 
 export async function loadAppearance(): Promise<AppearanceSpec> {

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
-from . import database, image_inputs, mall, progression_service
+from . import database, game_clock, image_inputs, mall, progression_service
 from .auth import get_current_user
 from .game_scoring import classify_colour, colour_key, item_key, look_signature
 from .style_core import (_rank_for_xp, day_hash, weather_for_day, season_for_day, _slug, _profile, _grant_coins_once, _spend_coins, _award_xp, _completed_rows, _display_name, _avatar_colours, _favourite_colours, _top_looks, _esc, _stars_for, _slot_of, _palette_match_ratio, _season_suggested_looks, RANK_THRESHOLDS, SEASON_ORDER, SEASON_LABELS, STARTER_LOOKS, STARTER_PIECES, SLOT_FOR_CATEGORY, SEASON_PALETTES, QUIZ_QUESTIONS)
@@ -212,15 +212,16 @@ class ForecastRateBody(BaseModel):
 def rate_forecast(body: ForecastRateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
         existing = (
             db.query(database.ForecastClaims)
-            .filter_by(user_id=auth_user_id, day_index=int(body.day_index))
+            .filter_by(user_id=auth_user_id, day_index=day)
             .first()
         )
         if existing is not None:
             return {"success": True, "replayed": True, "rating": existing.rating,
                     "rewards": {"coins": int(existing.coins or 0), "xp": 0}}
-        weather = body.weather if body.weather in WEATHER_ADVICE else weather_for_day(body.day_index)
+        weather = body.weather if body.weather in WEATHER_ADVICE else weather_for_day(day)
         rows = [i for i in (body.items or []) if isinstance(i, dict)]
         cats = [str(i.get("category") or i.get("slot") or "").strip().lower() for i in rows]
         has_outer = any(c in {"outer", "jacket", "coat", "blazer", "cardigan"} for c in cats)
@@ -260,12 +261,12 @@ def rate_forecast(body: ForecastRateBody, auth_user_id: str = Depends(get_curren
         coins = (20 + stars * 10) if follows else 0
         xp = _award_xp(
             db, auth_user_id, "stylist", max(0, total // 10), "outfit_forecast_rated",
-            f"forecast:{auth_user_id}:day-{int(body.day_index)}",
-            {"day_index": int(body.day_index), "total": total, "weather": weather},
+            f"forecast:{auth_user_id}:day-{day}",
+            {"day_index": day, "total": total, "weather": weather},
         ) if follows else 0
         if coins:
-            _grant_coins_once(db, auth_user_id, coins, f"forecast:{auth_user_id}:day-{int(body.day_index)}",
-                              f"Forecast bonus · day {int(body.day_index) + 1}")
+            _grant_coins_once(db, auth_user_id, coins, f"forecast:{auth_user_id}:day-{day}",
+                              f"Forecast bonus · day {day + 1}")
         rating = {
             "total": total, "stars": stars, "weather": weather,
             "follows_forecast": follows,
@@ -278,7 +279,7 @@ def rate_forecast(body: ForecastRateBody, auth_user_id: str = Depends(get_curren
             ),
         }
         db.add(database.ForecastClaims(
-            user_id=auth_user_id, day_index=int(body.day_index), weather=weather,
+            user_id=auth_user_id, day_index=day, weather=weather,
             rating=rating, coins=coins,
         ))
         db.commit()

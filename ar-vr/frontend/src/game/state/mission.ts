@@ -143,27 +143,34 @@ export function metersBetween(ax: number, az: number, bx: number, bz: number): n
 /** Convert the gateway worn-outfit payload into a game Look (null when empty). */
 export function outfitToLook(items: AvatarOutfitItem[]): Look | null {
   if (!items.length) return null
+  // Gateway items the player no longer owns (e.g. gifted away while worn)
+  // must not render as equipped; external/legacy items pass through.
+  const mapped = items.flatMap(item => {
+    const slot = item.slot
+    if (!slot) return []
+    if (item.ownership === 'gateway' && item.owned === false) return []
+    return [{
+      slot,
+      category: item.category || slot,
+      item_id: item.item_id,
+      name: item.name || slot,
+      color: item.color || '#C68B59',
+      image_url: item.preview_url ?? undefined,
+      fabric: typeof item.metadata.fabric === 'string' ? item.metadata.fabric : undefined,
+      size: typeof item.metadata.size === 'string' ? item.metadata.size : undefined,
+      ease: typeof item.metadata.ease_metres === 'number' ? item.metadata.ease_metres : undefined,
+      asset_url: item.asset_url,
+      source: item.source,
+      metadata: item.metadata,
+      ownership: item.ownership,
+      owned: item.owned,
+    }]
+  })
+  if (!mapped.length) return null
   return {
     id: 'worn',
     name: 'Saved look',
     note: 'The look your avatar is wearing.',
-    items: items.flatMap(item => {
-      const slot = item.slot
-      if (!slot) return []
-      return [{
-        slot,
-        category: item.category || slot,
-        item_id: item.item_id,
-        name: item.name || slot,
-        color: item.color || '#C68B59',
-        image_url: item.preview_url ?? undefined,
-        fabric: typeof item.metadata.fabric === 'string' ? item.metadata.fabric : undefined,
-        size: typeof item.metadata.size === 'string' ? item.metadata.size : undefined,
-        ease: typeof item.metadata.ease_metres === 'number' ? item.metadata.ease_metres : undefined,
-        asset_url: item.asset_url,
-        source: item.source,
-        metadata: item.metadata,
-      }]
-    }),
+    items: mapped,
   }
 }

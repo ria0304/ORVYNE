@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from . import database, inventory_service, mall, progression_service
+from . import database, game_clock, inventory_service, mall, progression_service
 from .auth import get_current_user
 from .game_scoring import classify_colour
 from .npc_friendship import PERSONAS, level_for_points
@@ -458,7 +458,7 @@ def housewarming(body: HousewarmingBody, auth_user_id: str = Depends(get_current
                 db.add(rel)
             rel.points = int(rel.points or 0) + gain
             guest["level"] = level_for_points(int(rel.points))
-        day = max(0, int(body.day_index or 0))
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
         xp_result = progression_service.award_xp(
             db, auth_user_id, pillar="architect", xp=15,
             source_kind="game_housewarming",

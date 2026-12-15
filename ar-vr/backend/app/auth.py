@@ -353,6 +353,16 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
                 db.commit()
             except Exception as e:
                 logger.warning("Avatar generation failed during register for %s: %s", acct.id, e)
+        # Anchor the server game clock at registration so per-day rewards
+        # derive their day server-side from the very first session.
+        try:
+            from . import game_clock
+
+            game_clock.anchor_clock(db, acct.id)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.warning("Game clock anchor failed during register for %s: %s", acct.id, e)
         linked = {
             "wya": await link_wya(db, acct.id, email, body.password, acct.full_name),
             "tryon": await link_tryon(db, acct.id),

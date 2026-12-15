@@ -103,6 +103,9 @@ export interface LookItem {
   /** Provenance for the shared-avatar outfit record (wya | tryon | velaris | crafted | custom). */
   source?: 'wya' | 'tryon' | 'velaris' | 'crafted' | 'custom'
   metadata?: Record<string, unknown>
+  /** Canonical ownership flags from the appearance resolver. */
+  ownership?: 'gateway' | 'external'
+  owned?: boolean | null
 }
 
 export interface Look {

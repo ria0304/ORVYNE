@@ -21,6 +21,10 @@ export interface AvatarOutfitItem {
   preview_url?: string
   asset_url?: string
   metadata: Record<string, unknown>
+  /** Canonical resolver flags (absent on legacy outfit responses). */
+  ownership?: 'gateway' | 'external'
+  owned?: boolean | null
+  attachment?: string
 }
 
 export interface VelarisDesignSummary {
@@ -61,6 +65,9 @@ function normalizeItem(value: unknown): AvatarOutfitItem | null {
     asset_url: optionalText(row.asset_url),
     metadata: row.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
       ? row.metadata as Record<string, unknown> : {},
+    ownership: row.ownership === 'gateway' || row.ownership === 'external' ? row.ownership : undefined,
+    owned: typeof row.owned === 'boolean' ? row.owned : row.owned === null ? null : undefined,
+    attachment: optionalText(row.attachment),
   }
 }
 

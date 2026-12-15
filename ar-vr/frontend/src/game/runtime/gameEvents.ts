@@ -16,6 +16,7 @@ import type {
 } from '../state/types'
 import type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from '../world/worldTypes'
 import type { MallProduct, VelarisCatalogue, WardrobeItem } from '../net/fashionApi'
+import type { OwnedItem } from '../net/inventoryApi'
 import type { PetRow } from '../net/socialApi'
 import type { AudioSettings } from '../../lib/audioEngine'
 import type { GameSettings } from '../settings'
@@ -112,6 +113,10 @@ export type GameEvent =
   | { type: 'inventory.velarisLoadingChanged'; loading: boolean }
   | { type: 'inventory.velarisLoaded'; slot: string; catalogue: VelarisCatalogue }
   | { type: 'inventory.velarisFailed'; slot: string; error: string }
+  /** The unified, server-owned ownership record (authoritative). */
+  | { type: 'inventory.ownedLoadingChanged'; loading: boolean }
+  | { type: 'inventory.ownedLoaded'; items: OwnedItem[] }
+  | { type: 'inventory.ownedFailed'; error: string }
   | { type: 'jewellery.created'; jewelryType: string }
   // home (BATISSE) + visits
   | { type: 'home.loaded'; build: HomeBuildStateData }

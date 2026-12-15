@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { WallCollider } from './collision'
+import { segmentBlocker } from './navGrid'
 import {
   LUNA_FOLLOW_DISTANCE, LUNA_FOLLOW_SPEED, LUNA_RADIUS, LUNA_RECOVERY_DISTANCE,
   followTarget, planLunaPath, recoverySpot, stepLunaFollow,
@@ -117,9 +118,17 @@ describe('planLunaPath', () => {
   })
 
   it('routes around a wall that blocks the direct line', () => {
-    const path = planLunaPath({ x: -5, z: 0 }, { x: 5, z: 0 }, blocked)
+    const from = { x: -5, z: 0 }
+    const to = { x: 5, z: 0 }
+    const path = planLunaPath(from, to, blocked)
     expect(path).toBeTruthy()
-    expect(Math.max(...(path ?? []).map(p => Math.abs(p.z)))).toBeGreaterThan(3.2)
+    expect(path?.[path.length - 1]).toEqual(to)
+    // Every leg stays clear of the wall by Luna's own body radius.
+    let anchor = from
+    for (const point of path ?? []) {
+      expect(segmentBlocker(anchor, point, blocked, LUNA_RADIUS + 0.05)).toBeNull()
+      anchor = point
+    }
   })
 
   it('follows a planned path around a wall to reach the owner', () => {

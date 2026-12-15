@@ -1207,3 +1207,17 @@ class ListingReportBody(BaseModel):
 
     category: str = Field(default="inappropriate", max_length=64)
     reason: str = Field(default="", max_length=1000)
+
+
+class CreationReportBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: str = Field(default="inappropriate", max_length=64)
+    reason: str = Field(default="", max_length=1000)
+
+
+class CreationModerateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
+    reason: str = Field(default="", max_length=240)

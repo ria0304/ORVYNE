@@ -20,7 +20,7 @@ import re
 import uuid
 from typing import Any, Dict, Iterable, Optional
 
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from . import database, inventory_service, mall
@@ -411,6 +411,173 @@ def get_creation(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
     row = _creation_row(db, creation_id)
     _require_role(db, row, user_id, ("owner", "editor", "viewer"))
     return _creation_payload(db, row)
+
+
+# ── Discovery, publishing and content moderation ────────────────────────────
+
+DISCOVER_SORTS = ("recent", "featured", "popular")
+
+
+def _creator_name(db: Session, user_id: str) -> str:
+    profile = db.query(database.CreatorProfiles).filter_by(user_id=user_id).first()
+    if profile is None:
+        return ""
+    return profile.display_name or profile.attribution_name or ""
+
+
+def _creation_stats(db: Session, creation_id: str) -> Dict[str, Any]:
+    listings = db.query(database.MarketplaceListings).filter_by(creation_id=creation_id).all()
+    listing_ids = [listing.listing_id for listing in listings]
+    rating: Optional[float] = None
+    review_count = 0
+    if listing_ids:
+        average, count = db.query(
+            func.avg(database.MarketplaceReviews.rating), func.count(database.MarketplaceReviews.id),
+        ).filter(database.MarketplaceReviews.listing_id.in_(listing_ids)).one()
+        rating = round(float(average), 2) if average is not None else None
+        review_count = int(count or 0)
+    return {
+        "listing_count": len(listings),
+        "active_listing_count": sum(1 for listing in listings if listing.status == "active"),
+        "purchase_count": sum(int(listing.purchase_count or 0) for listing in listings),
+        "rating": rating,
+        "review_count": review_count,
+    }
+
+
+def _discover_payload(db: Session, row: database.Creations, user_id: str, stats: Dict[str, Any]) -> Dict[str, Any]:
+    payload = _creation_payload(db, row, include_data=False)
+    payload.update(stats)
+    payload["creator_name"] = _creator_name(db, row.creator_id)
+    payload["role"] = _role(db, row, user_id)
+    return payload
+
+
+def discover_creations(
+    db: Session,
+    user_id: str,
+    *,
+    query: str = "",
+    kind: Optional[str] = None,
+    sort: str = "recent",
+    limit: int = 20,
+    offset: int = 0,
+) -> Dict[str, Any]:
+    """Catalogue of approved public destinations, searchable and sortable.
+
+    Only ``public`` + ``approved`` creations are discoverable, so unpublished
+    or rejected content never leaks into Explore. ``featured`` surfaces places
+    with an active listing or a rating; ``popular`` orders by purchases first.
+    """
+    if sort not in DISCOVER_SORTS:
+        raise StudioError(422, f"sort must be one of {', '.join(DISCOVER_SORTS)}")
+    query = _clean_text(query or "", 80)
+    filters = [
+        database.Creations.visibility == "public",
+        database.Creations.moderation_status == "approved",
+        database.Creations.deleted_at.is_(None),
+    ]
+    if kind:
+        filters.append(database.Creations.kind == kind)
+    if query:
+        like = f"%{query}%"
+        filters.append(or_(
+            database.Creations.title.ilike(like),
+            database.Creations.description.ilike(like),
+        ))
+    base = db.query(database.Creations).filter(*filters)
+    total = base.count()
+    # Over-fetch a bounded window so popularity/featured ranking can be done in
+    # Python without a brittle many-table join, then slice the requested page.
+    cap = min(500, max(limit + offset, 60))
+    rows = base.order_by(database.Creations.updated_at.desc()).limit(cap).all()
+    ranked = []
+    for row in rows:
+        stats = _creation_stats(db, row.creation_id)
+        ranked.append((row, stats))
+    if sort == "popular":
+        ranked.sort(
+            key=lambda item: (
+                item[1]["purchase_count"], item[1]["rating"] or 0,
+                item[0].updated_at.timestamp() if item[0].updated_at else 0,
+            ),
+            reverse=True,
+        )
+    elif sort == "featured":
+        ranked.sort(
+            key=lambda item: (
+                item[1]["active_listing_count"] > 0, item[1]["rating"] or 0,
+                item[0].updated_at.timestamp() if item[0].updated_at else 0,
+            ),
+            reverse=True,
+        )
+    window = ranked[offset:offset + limit]
+    return {
+        "creations": [_discover_payload(db, row, user_id, stats) for row, stats in window],
+        "total": total,
+        "sort": sort,
+        "query": query,
+        "limit": limit,
+        "offset": offset,
+    }
+
+
+def publish_creation(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
+    """Validate and submit a creation for public discovery/moderation.
+
+    A destination must contain at least one placeable object or room: an empty
+    shell would appear in Explore but give visitors nothing to do. Publishing
+    sets it public and (re)enters moderation; it becomes discoverable only once
+    an admin approves it.
+    """
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner",))
+    scene = validate_scene(dict(row.data or {}))
+    placeables = len(scene.get("objects") or []) + len(scene.get("rooms") or [])
+    if placeables == 0:
+        raise StudioError(422, "Add at least one object or room before publishing")
+    row.data = scene
+    row.visibility = "public"
+    if row.moderation_status != "approved":
+        row.moderation_status = "unreviewed"
+    row.current_version = int(row.current_version or 1) + 1
+    db.add(database.CreationVersions(
+        creation_id=row.creation_id,
+        version=row.current_version,
+        data=dict(row.data or {}),
+        note="Submitted for publication",
+        created_by=user_id,
+    ))
+    _prune_versions(db, row.creation_id)
+    db.commit()
+    db.refresh(row)
+    return _creation_payload(db, row)
+
+
+def moderate_creation(
+    db: Session,
+    admin_id: str,
+    creation_id: str,
+    decision: str,
+    reason: str = "",
+) -> Dict[str, Any]:
+    if decision not in ("approve", "reject"):
+        raise StudioError(422, "decision must be approve or reject")
+    row = _creation_row(db, creation_id)
+    if decision == "approve":
+        if not (row.data or {}).get("objects") and not (row.data or {}).get("rooms"):
+            raise StudioError(422, "Creation has no objects or rooms to approve")
+        row.moderation_status = "approved"
+        row.visibility = "public"
+    else:
+        row.moderation_status = "rejected"
+        row.visibility = "private"
+    db.commit()
+    db.refresh(row)
+    payload = _creation_payload(db, row)
+    payload["moderation_note"] = _clean_text(reason or "", 240)
+    payload["moderated_by"] = admin_id
+    return payload
 
 
 def update_creation(

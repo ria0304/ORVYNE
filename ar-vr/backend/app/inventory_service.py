@@ -1,18 +1,23 @@
-"""Unified inventory service — the one durable ownership record.
+"""Unified inventory service — the one authoritative ownership record.
 
-Incremental migration strategy
-------------------------------
-The legacy systems already own real data:
+Authority contract
+------------------
+``owned_items`` is the single answer to "does this player own this item, and
+how many?". Every ownership decision (equip gates, appearance resolution,
+furniture/jewellery checks, transfers) must consult this service.
 
-- ``mall_wallets.owned`` is the authoritative mall/VELARIS ownership map;
-- ``thrift_purchases`` indexes thrifted pieces;
-- WYA owns its own wardrobe rows.
+The legacy stores keep their own data but no longer decide ownership:
 
-This service introduces ``owned_items`` as the canonical record **without**
-removing any of those paths. Purchases write through a compatibility adapter
-so both the new record and the legacy record stay correct. Reads that still
-use the legacy path keep working until a path has been validated and the old
-path is removed in a later step.
+- Mall/VELARIS provide the product catalogue and store/stock state; the
+  wallet ``owned`` map is a legacy compatibility shadow written beside the
+  unified record during migration and reconciled against it at startup.
+- WYA provides garment information and wardrobe presentation; WYA-saved
+  garments are mirrored here as the ownership record.
+- Thrift/Creator provide listing data; purchases are mirrored here.
+
+New writes go through this service's adapters in the caller's transaction.
+``backfill_unified_inventory`` reconciles pre-migration legacy rows, and
+``reconciliation_report`` audits wallet-vs-unified drift read-only.
 
 Nothing here commits on behalf of a caller that is already inside a
 transaction; ``commit=True`` is only for standalone/backfill use.
@@ -236,30 +241,51 @@ def transfer_mall_item(
     transaction_id: str,
     source: str = "gift",
     details: dict[str, Any] | None = None,
+    sender_available: int | None = None,
 ) -> database.OwnedItems | None:
     """Move mall ownership in the unified record (gift/trade adapter).
 
     Called inside the wallet transfer transaction; does not commit. The
-    sender is debited when a unified row exists (a legacy-only wallet is
-    reconciled by the startup backfill), and the receiver is granted a row
-    under the transfer's deterministic transaction id so a retry is safe.
+    debit and the receiver grant are exact and equal — never a partial
+    debit with a full credit:
+
+    - replay of ``transaction`` returns the original receiver row;
+    - when the unified record is behind the legacy wallet
+      (``sender_available``), the shortfall is first mirrored to the sender
+      from the wallet-held units, then debited in full;
+    - when neither record backs the full quantity, the transfer is refused
+      (``MallError`` 409) and the caller rolls back its whole transaction.
     """
+    from . import mall  # local import avoids an import cycle
+
     product_id = _clean(product.get("id"))
     item_id = f"mall:{product_id}"
     transaction = _clean(transaction_id)
     if not product_id or not transaction:
         return None
+    if sender_id == receiver_id:
+        raise mall.MallError(422, "Cannot transfer an item to yourself.", "self-transfer")
     existing = find_by_transaction(db, receiver_id, transaction, item_id)
     if existing is not None:
         return existing
-    # Debit what the unified record actually holds. In the normal mirrored
-    # state that is the full quantity; if an older process left the wallet
-    # ahead of the mirror, clearing the partial row still prevents the sender
-    # from keeping a phantom copy of an item the wallet has already moved.
+    wanted = max(1, min(int(quantity or 1), 999))
     sender_owned = quantity_of(db, sender_id, item_id)
-    if sender_owned > 0:
-        debit(db, sender_id, item_id, min(sender_owned, quantity))
-    payload = item_from_mall_product(product, quantity=quantity)
+    if sender_owned < wanted:
+        available = sender_available if sender_available is not None else sender_owned
+        if available < wanted:
+            raise mall.MallError(
+                409, "You do not own enough of that item.", "insufficient-owned",
+            )
+        # Reconcile the sender up from wallet-held units first, so the debit
+        # below is exact rather than partial.
+        payload_in = item_from_mall_product(product, quantity=wanted - sender_owned)
+        payload_in["source"] = "legacy"
+        payload_in["transaction_id"] = f"legacy-reconcile:{transaction}:{product_id}"
+        grant(db, sender_id, commit=False, **payload_in)
+        sender_owned = quantity_of(db, sender_id, item_id)
+    if not debit(db, sender_id, item_id, wanted):
+        raise mall.MallError(409, "You do not own enough of that item.", "insufficient-owned")
+    payload = item_from_mall_product(product, quantity=wanted)
     payload["source"] = _coerce_source(source)
     payload["transaction_id"] = transaction
     if details:
@@ -684,6 +710,87 @@ def owns(db: Any, user_id: str, item_id: str) -> bool:
         .first()
         is not None
     )
+
+
+def reconciliation_report(db: Any, user_id: str) -> dict[str, Any]:
+    """Read-only audit: unified inventory vs the legacy records it replaced.
+
+    Reports drift without mutating anything — the startup backfill is the
+    repair path; this is the evidence. Covers wallet-vs-unified quantity
+    mismatches, invalid quantities, mall rows naming unknown products, and
+    thrift purchases with no unified row.
+    """
+    from . import mall  # local import avoids an import cycle
+
+    discrepancies: list[dict[str, Any]] = []
+    rows = list_owned_rows(db, user_id)
+
+    wallet = (
+        db.query(database.MallWallets).filter_by(user_id=user_id).first()
+    )
+    wallet_owned = wallet.owned if wallet is not None and isinstance(wallet.owned, dict) else {}
+    product_ids = {
+        str(pid) for pid in wallet_owned
+    } | {
+        str(row.item_id)[len("mall:"):]
+        for row in rows
+        if str(row.item_id or "").startswith("mall:")
+    }
+    for product_id in sorted(product_ids):
+        item_id = f"mall:{product_id}"
+        unified_qty = quantity_of(db, user_id, item_id)
+        raw_qty = wallet_owned.get(product_id, 0)
+        wallet_qty = (
+            max(0, min(raw_qty, int(mall.PRODUCTS[product_id].get("stock") or 0)))
+            if product_id in mall.PRODUCTS and isinstance(raw_qty, int) and not isinstance(raw_qty, bool)
+            else 0
+        )
+        if unified_qty != wallet_qty:
+            discrepancies.append({
+                "kind": "mall-quantity-mismatch",
+                "item_id": item_id,
+                "wallet_quantity": wallet_qty,
+                "unified_quantity": unified_qty,
+            })
+        if product_id not in mall.PRODUCTS:
+            discrepancies.append({
+                "kind": "unknown-product",
+                "item_id": item_id,
+                "wallet_quantity": wallet_qty,
+                "unified_quantity": unified_qty,
+            })
+
+    for row in rows:
+        qty = int(row.quantity or 0)
+        if qty <= 0:
+            discrepancies.append({
+                "kind": "invalid-quantity",
+                "item_id": row.item_id,
+                "quantity": qty,
+                "transaction_id": row.transaction_id,
+            })
+
+    thrift_rows = db.query(database.ThriftPurchases).filter_by(user_id=user_id).all()
+    for thrift in thrift_rows:
+        item = thrift.item if isinstance(thrift.item, dict) else {}
+        item_id = _clean(item.get("item_id") or f"thrift:{thrift.listing_id}")
+        if not owns(db, user_id, item_id):
+            discrepancies.append({
+                "kind": "thrift-not-in-unified",
+                "item_id": item_id,
+                "listing_id": thrift.listing_id,
+            })
+
+    return {
+        "user_id": user_id,
+        "ok": not discrepancies,
+        "discrepancies": discrepancies,
+        "counts": {
+            "owned_rows": len(rows),
+            "mall_products_checked": len(product_ids),
+            "thrift_purchases_checked": len(thrift_rows),
+        },
+    }
 
 
 _GATED_ITEM_PREFIXES = ("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:")

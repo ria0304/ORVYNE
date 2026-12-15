@@ -671,6 +671,8 @@ def transfer_owned_item(
 ) -> dict[str, Any]:
     if qty < 1 or qty > 99:
         raise MallError(422, "Quantity must be between 1 and 99.", "invalid-qty")
+    if sender_id == receiver_id:
+        raise MallError(422, "Cannot transfer an item to yourself.", "self-transfer")
     product = PRODUCTS.get(product_id)
     if product is None:
         raise MallError(422, "Unknown product.", "unknown-product")
@@ -707,12 +709,17 @@ def transfer_owned_item(
         receiver.owned = rowned
         sender.version = int(sender.version or 0) + 1
         receiver.version = int(receiver.version or 0) + 1
-        inventory_service.transfer_mall_item(
-            db, sender_id, receiver_id, product, qty,
-            transaction_id=inventory_transaction_id or f"transfer:{uuid.uuid4().hex}",
-            source=inventory_source,
-            details={"sender_id": sender_id, "receiver_id": receiver_id},
-        )
+        try:
+            inventory_service.transfer_mall_item(
+                db, sender_id, receiver_id, product, qty,
+                transaction_id=inventory_transaction_id or f"transfer:{uuid.uuid4().hex}",
+                source=inventory_source,
+                details={"sender_id": sender_id, "receiver_id": receiver_id},
+                sender_available=have,
+            )
+        except MallError:
+            db.rollback()
+            raise
         db.commit()
         return {"success": True, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
 
@@ -784,7 +791,8 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
                     raise MallError(409, "A party no longer owns enough of that item.", "insufficient-owned")
                 if int(counterpart.get(pid, 0)) + qty > product["stock"]:
                     raise MallError(409, "A party cannot hold more of that item.", "owned-limit")
-                owner[pid] = int(owner.get(pid, 0)) - qty
+                available = int(owner.get(pid, 0))
+                owner[pid] = available - qty
                 if owner[pid] <= 0:
                     owner.pop(pid, None)
                 counterpart[pid] = int(counterpart.get(pid, 0)) + qty
@@ -793,6 +801,7 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
                     transaction_id=f"trade:{trade_id}:{label}:{index}:{pid}",
                     source="trade",
                     details={"trade_id": trade_id, "sender_id": from_user, "receiver_id": to_user},
+                    sender_available=available,
                 )
 
         try:

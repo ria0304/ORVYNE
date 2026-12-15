@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `c538276`: gateway pytest **754 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) → `c538276` (15:14) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `f14e03b`: gateway pytest **759 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) → `c538276` (15:14) → `f14e03b` (15:23) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,21 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (afternoon, newest) — XP anti-farming dedupe, journey vocabulary bridge
+
+Full re-verification this pass at HEAD `f14e03b`: gateway pytest **759 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** against a local gateway + dev server.
+
+### What changed (`9dfc08b`, `adc65b5`, `f14e03b`)
+- **Material-derived XP dedupe**: new `_activity_dedupe(kind, material)` (sha256, 24 hex chars) now keys every reward-bearing `_record_activity` call — outfit score/scan/save (slot+item pairs), wardrobe sync (sorted ids), TryOn/VELARIS generation (design id or parameter hash), Luna chat (date+message), furniture/space saves (entity ids), captures (PNG hash). Retries/replays/no-op re-saves award once forever in `progression_events`; genuinely new material still earns. Covered by `test_outfit_put_replay_does_not_farm_xp`.
+- **Birthday/npc farming closed**: the +3 birthday friendship bonus now rides the once-per-day XP grant (`xp_awarded > 0`), and NPC conversation XP is once per NPC per day while friendship/familiarity still progress on every talk. Covered by `test_birthday_quest_replay_does_not_refarm_friendship`.
+- **Journey vocabulary bridge**: `world_sessions.STAGE_FOR_EVENT` now also resolves the frontend ActivityBridge's `progressionEvent` names (`batisse_home_built`/`room_discovered`/`furniture_placed` → home; `wardrobe_synced`/`look_saved`/`tryon_generated` → style; `destination_visited` → home/discover with context rules; `velaris_design_generated`/`space_saved` → discover; `npc_conversation`/`shared_activity_completed`/`luna_chat` → belong) — previously bridge-driven progress silently never matched a stage. `batisse_home_built` is the one bridge kind whose XP is emitted at the journey endpoint (deduped by the bridge's `source_event`); all others are already recorded by their endpoints, so nothing double-awards. Frontend intents now carry `destinationKind` end-to-end (`ProgressionIntent` → `worldGateway` → `destination_kind`). Covered by three new `test_world_sessions.py` tests.
+
+### Remaining gaps after this entry (honest)
+- Dedupe is exact-material: varying a Luna message or re-scanning a tweaked photo is a "new" action and earns again — the gate stops replay farming, not determined grinding with novel inputs.
+- NPC daily XP cap is calendar-day based in UTC with no per-day reset job needed (keys embed the date), but time-zone edges are untested.
+- Full Playwright suite and live downstream generation not run this pass (targeted specs only); physical-device checks remain open.
+- Counts are a dated snapshot at `f14e03b`; the parallel session may still commit — re-run once settled.
 
 ## 2026-12-15 (late afternoon, latest) — Server-resolved presence avatars
 

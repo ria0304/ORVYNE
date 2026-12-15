@@ -131,7 +131,11 @@ def test_two_users_share_position_without_private_data(client):
     assert update["player"]["room"] == "mall"
     # Remote avatars are server-resolved: Bob never saved a profile, so the
     # canonical defaults are shared instead of his client-sent elf avatar.
-    assert update["player"]["avatar"] == {"type": "human", "primary": 0x6C5CE7, "secondary": 0xA29BFE}
+    avatar = update["player"]["avatar"]
+    assert avatar["type"] == "human"
+    assert avatar["primary"] == 0x6C5CE7
+    assert avatar["secondary"] == 0xA29BFE
+    assert isinstance(avatar.get("appearance_version"), str) and avatar["appearance_version"]
     assert "email" not in update["player"]
     assert "full_body_image" not in update["player"]["avatar"]
 

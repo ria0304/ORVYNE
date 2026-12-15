@@ -534,6 +534,116 @@ def test_presence_avatar_projects_canonical_appearance(db_session):
     assert avatar["outfit"][0]["fabric"] == "cotton"
 
 
+def test_transfer_partial_unified_quantity_never_mints(db_session):
+    """Sender unified=2, transfer=5, no wallet backing: refused outright —
+    the old partial-debit/full-grant path minted 3 units here."""
+    import pytest
+
+    product = _product()
+    item_id = f"mall:{product['id']}"
+    inventory_service.record_mall_purchase(db_session, "mint-giver", "order-1", [(product, 2)])
+    db_session.commit()
+
+    with pytest.raises(mall.MallError) as caught:
+        inventory_service.transfer_mall_item(
+            db_session, "mint-giver", "mint-receiver", product, 5,
+            transaction_id="gift:mint-1", source="gift",
+        )
+    db_session.rollback()
+    assert caught.value.reason == "insufficient-owned"
+    assert inventory_service.quantity_of(db_session, "mint-giver", item_id) == 2
+    assert inventory_service.quantity_of(db_session, "mint-receiver", item_id) == 0
+
+
+def test_transfer_reconciles_sender_from_wallet_before_exact_debit(db_session):
+    """Wallet holds 5, unified only 2 (mirror lag): the shortfall is mirrored
+    to the sender first, then exactly 5 move — totals stay consistent."""
+    product = _product()
+    item_id = f"mall:{product['id']}"
+    inventory_service.record_mall_purchase(db_session, "lag-giver", "order-1", [(product, 2)])
+    db_session.commit()
+
+    inventory_service.transfer_mall_item(
+        db_session, "lag-giver", "lag-receiver", product, 5,
+        transaction_id="gift:lag-1", source="gift", sender_available=5,
+    )
+    db_session.commit()
+    assert inventory_service.quantity_of(db_session, "lag-giver", item_id) == 0
+    assert inventory_service.quantity_of(db_session, "lag-receiver", item_id) == 5
+
+
+def test_transfer_to_self_is_refused(db_session):
+    import pytest
+
+    product = _product()
+    inventory_service.record_mall_purchase(db_session, "solo", "order-1", [(product, 1)])
+    db_session.commit()
+
+    with pytest.raises(mall.MallError) as caught:
+        inventory_service.transfer_mall_item(
+            db_session, "solo", "solo", product, 1,
+            transaction_id="gift:self-1", source="gift", sender_available=1,
+        )
+    db_session.rollback()
+    assert caught.value.reason == "self-transfer"
+    assert inventory_service.quantity_of(db_session, "solo", f"mall:{product['id']}") == 1
+
+
+def test_reconciliation_report_flags_drift_and_unknown_products(db_session):
+    product = _product()
+    db_session.add(database.MallWallets(
+        user_id="audit-user", credits=500, currency="ORV",
+        stock=dict(mall.INITIAL_STOCK), owned={product["id"]: 3}, version=2,
+    ))
+    inventory_service.grant(
+        db_session, "audit-user", item_id=f"mall:{product['id']}", source="mall",
+        kind="garment", name=product["name"], quantity=1,
+        transaction_id="mall:partial:1", product=product,
+    )
+    inventory_service.grant(
+        db_session, "audit-user", item_id="mall:ghost-product", source="mall",
+        kind="garment", name="Ghost", quantity=1, transaction_id="mall:ghost:1",
+    )
+    db_session.commit()
+
+    report = inventory_service.reconciliation_report(db_session, "audit-user")
+    assert report["ok"] is False
+    kinds = {(d["kind"], d["item_id"]) for d in report["discrepancies"]}
+    assert ("mall-quantity-mismatch", f"mall:{product['id']}") in kinds
+    assert ("unknown-product", "mall:ghost-product") in kinds
+
+    inventory_service.backfill_unified_inventory()
+    db_session.expire_all()
+    after = inventory_service.reconciliation_report(db_session, "audit-user")
+    assert ("mall-quantity-mismatch", f"mall:{product['id']}") not in {
+        (d["kind"], d["item_id"]) for d in after["discrepancies"]
+    }
+
+
+def test_appearance_version_changes_with_equipment(db_session):
+    db_session.add(database.AvatarProfiles(
+        user_id="version-user", display_name="Vee", avatar_type="human",
+        primary_color="#111111", secondary_color="#222222", model_spec=None,
+    ))
+    db_session.add(database.AvatarEquippedItems(
+        user_id="version-user", slot="top", source="custom",
+        item_id="tee-1", name="Tee", category="top", detail={},
+    ))
+    db_session.commit()
+
+    first = appearance_service.resolve_appearance(db_session, "version-user")
+    again = appearance_service.resolve_appearance(db_session, "version-user")
+    assert first["version"] and first["version"] == again["version"]
+
+    db_session.add(database.AvatarEquippedItems(
+        user_id="version-user", slot="shoes", source="custom",
+        item_id="shoes-1", name="Shoes", category="shoes", detail={},
+    ))
+    db_session.commit()
+    changed = appearance_service.resolve_appearance(db_session, "version-user")
+    assert changed["version"] != first["version"]
+
+
 def test_backfill_seeds_crafting_hotbar_quantities(db_session):
     db_session.add(database.InventoryStates(
         user_id="hotbar-user",

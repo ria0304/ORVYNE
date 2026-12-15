@@ -485,6 +485,40 @@ def test_trade_moves_unified_inventory_both_ways():
     assert b_owned["mall:mall-bags-0"]["source"] == "trade"
 
 
+def test_expired_trade_cannot_be_accepted():
+    from datetime import datetime, timedelta, timezone
+
+    a, b = "trade-exp-a", "trade-exp-b"
+    ensure_account(a)
+    ensure_account(b)
+    _befriend(a, b)
+    client_a = TestClient(app, headers={"Authorization": f"Bearer {_make_token(a)}"})
+    client_b = TestClient(app, headers={"Authorization": f"Bearer {_make_token(b)}"})
+
+    created = client_a.post("/api/economy/trades", json={
+        "receiver_user_id": b, "offer_credits": 10, "request_credits": 0,
+        "offer_items": [], "request_items": [],
+    })
+    assert created.status_code == 200, created.text
+    trade_id = created.json()["trade_id"]
+
+    db = database.get_db_session()
+    try:
+        row = db.query(database.TradeOffer).filter_by(trade_id=trade_id).one()
+        assert row.expires_at is not None
+        row.expires_at = datetime.now(timezone.utc) - timedelta(days=1)
+        db.commit()
+    finally:
+        db.close()
+
+    accepted = client_b.post("/api/economy/trades/accept", json={"trade_id": trade_id})
+    assert accepted.status_code == 409, accepted.text
+    assert "trade-expired" in accepted.text
+
+    listing = client_b.get("/api/economy/trades").json()["trades"]
+    assert next(t for t in listing if t["trade_id"] == trade_id)["status"] == "expired"
+
+
 def test_item_gift_replay_with_client_key_moves_once():
     a, b = "gift-replay-giver", "gift-replay-receiver"
     ensure_account(a)

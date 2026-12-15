@@ -96,9 +96,11 @@ activity bridge dedupes progression on the same key), and multiplayer
 presence avatars are now resolved server-side from that canonical spec
 instead of trusting the client; reward-bearing activities dedupe by
 request material so retries can't farm XP, and the journey stage map now
-resolves the bridge's progression vocabulary. Latest verified
+resolves the bridge's progression vocabulary; transfers are now
+exact-or-refused with a read-only reconciliation audit, trade offers
+expire, and appearance specs carry a content version. Latest verified
 counts (implementation still landing in parallel): gateway pytest
-**759 passed / 9 skipped**,
+**765 passed / 9 skipped**,
 frontend Vitest **983 passed in 129 files**, `tsc` + production build green,
 targeted Playwright specs 7/7 — details in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
@@ -441,11 +443,11 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — all checks re-run on the current tree this pass at HEAD `f14e03b`; re-run again once the parallel work settles):
+Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — all checks re-run on the current tree this pass at HEAD `09f4c41`; re-run again once the parallel work settles):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **759 passed, 9 skipped** |
+| Gateway pytest | **765 passed, 9 skipped** |
 | Frontend Vitest | **983 passed in 129 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |

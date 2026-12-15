@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `f14e03b`: gateway pytest **759 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) → `c538276` (15:14) → `f14e03b` (15:23) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `09f4c41`: gateway pytest **765 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) → `c538276` (15:14) → `f14e03b` (15:23) → `09f4c41` (15:35, tests on top of `b5bdaf3`) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,23 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (afternoon, latest-2) — Exact transfers, reconciliation audit, trade expiry, appearance versioning
+
+Full re-verification this pass at HEAD `09f4c41`: gateway pytest **765 passed, 9 skipped**; frontend Vitest **983 passed in 129 files** (backend-only round); `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** against a local gateway + dev server.
+
+### What changed (`c3df8f3`, `b5bdaf3`, tests `09f4c41`)
+- **Authority contract restated**: `owned_items` is now documented in-code as the single answer to ownership; the wallet `owned` map is explicitly a legacy compatibility shadow (catalogue/stock still live in mall; WYA/thrift/creator data mirrored in).
+- **Exact-or-refused transfers**: `transfer_mall_item` reconciles the sender up from wallet-held units (`legacy-reconcile:{txn}:{product}`, source `legacy`) when the mirror lags, then debits exactly `wanted` against an equal receiver grant — never a partial debit with a full credit. If neither record backs the quantity it raises `409 insufficient-owned` and `mall` rolls back the whole wallet transaction. Self-transfers refused (`422 self-transfer`) at both layers. Covered by `test_transfer_partial_unified_quantity_never_mints`, `test_transfer_reconciles_sender_from_wallet_before_exact_debit`, `test_transfer_to_self_is_refused`.
+- **Read-only reconciliation audit**: `reconciliation_report()` + `GET /api/inventory/reconciliation` report wallet-vs-unified quantity mismatches (stock-capped), unknown products, non-positive quantities, and thrift purchases missing from the unified record, with checked-counts; startup backfill remains the only repair path. Covered by `test_reconciliation_report_flags_drift_and_unknown_products`.
+- **Trade expiry**: `TradeOffer.expires_at` (additive migration) set 7 days out at creation, exposed in trade listings; `execute_trade` marks overdue offers `expired` and refuses with `409 trade-expired`. Covered by `test_expired_trade_cannot_be_accepted`.
+- **Appearance content version**: every resolved spec carries `version` (sha256[:16] over avatar + rendered item fields incl. `owned`) that changes iff the rendered appearance changes; presence carries it as `appearanceVersion` and `sanitize_avatar` preserves `appearance_version`, so clients can cache/invalidate by content instead of timestamps. Covered by `test_appearance_version_changes_with_equipment`.
+
+### Remaining gaps after this entry (honest)
+- Reconciliation is per-user on demand + startup repair; there is no background sweep or alerting when the report shows drift (a failed startup backfill is logged and retried next start, surfaced only via this endpoint).
+- Union reads (previous entry) can still transiently show wallet+unified divergence until reconciliation runs; exact transfers now refuse rather than paper over it.
+- Full Playwright suite and live downstream generation not run this pass (targeted specs only); physical-device checks remain open.
+- Counts are a dated snapshot at `09f4c41`; the parallel session may still commit — re-run once settled.
 
 ## 2026-12-15 (afternoon, newest) — XP anti-farming dedupe, journey vocabulary bridge
 

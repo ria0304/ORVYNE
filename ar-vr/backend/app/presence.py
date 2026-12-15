@@ -540,6 +540,12 @@ class PresenceHub:
         # Sessions owned by other gateway instances, mirrored locally for fan-out.
         self._remote: Dict[str, Dict[str, Any]] = {}
         self._activities: Dict[str, SharedActivity] = {}
+        # Activities owned by other instances, mirrored from outbox events so
+        # they are visible (and joinable) from every worker.
+        self._remote_activities: Dict[str, Dict[str, Any]] = {}
+        # Optional (sender_id, recipient_id, kind) -> bool gate for remote
+        # chat/emote delivery, installed by the gateway (block/mute checks).
+        self.delivery_filter: Any = None
         # Users whose first post-join update has been accepted (speed guard arms after it).
         self._speed_armed: set[str] = set()
         self._lock = _CrossThreadLock()
@@ -636,6 +642,54 @@ class PresenceHub:
             "completed_at": activity.completed_at,
         }
 
+    def _join_remote_activity(
+        self, user_id: str, mirror: Dict[str, Any], now: float
+    ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+        """Join an activity owned by another worker, mutating its mirror.
+
+        The resulting event is published by the caller; the owning worker
+        applies it to its authoritative copy on receipt.
+        """
+        payload = mirror.get("activity") or {}
+        player = self._players.get(user_id)
+        if player is None or user_id not in self._sockets or player.scope != mirror.get("scope"):
+            return None, "not_in_scope"
+        if payload.get("state") == "complete":
+            return None, "completed"
+        participants = payload.get("participants") or []
+        if any(p.get("user_id") == user_id for p in participants):
+            return dict(payload), "already_joined"
+
+        def _position_of(uid: str) -> Optional[Dict[str, Any]]:
+            local = self._players.get(uid)
+            if local is not None:
+                return local.position
+            entry = self._remote.get(uid) or {}
+            remote_player = entry.get("player") or {}
+            pos = remote_player.get("position")
+            return pos if isinstance(pos, dict) else None
+
+        near = False
+        for participant in participants:
+            pos = _position_of(str(participant.get("user_id") or ""))
+            if pos is not None and _distance(player.position, pos) <= ACTIVITY_JOIN_RADIUS:
+                near = True
+                break
+        if participants and not near:
+            return None, "too_far"
+        if len(participants) >= MAX_PLAYERS:
+            return None, "activity_full"
+        participants.append({
+            "user_id": user_id,
+            "display_name": player.display_name or "Neighbour",
+            "joined_at": now,
+        })
+        payload["participants"] = participants
+        if payload.get("state") == "lobby" and len(participants) >= int(payload.get("min_participants") or 2):
+            payload["state"] = "active"
+            payload["started_at"] = now
+        return dict(payload), None
+
     def _prune_activities(self, now: float) -> None:
         expired = [
             aid for aid, activity in self._activities.items()
@@ -667,6 +721,14 @@ class PresenceHub:
                 if existing.kind == safe_kind:
                     return self._activity_payload(existing), "existing"
                 return None, "already_active"
+            for mirror in self._remote_activities.values():
+                payload = mirror.get("activity") or {}
+                if mirror.get("scope") == scope and any(
+                    p.get("user_id") == user_id for p in payload.get("participants") or []
+                ):
+                    if payload.get("kind") == safe_kind:
+                        return dict(payload), "existing"
+                    return None, "already_active"
             if sum(1 for a in self._activities.values() if a.scope == scope and a.state != "complete") >= MAX_ACTIVE_ACTIVITIES:
                 return None, "too_many_activities"
             activity = SharedActivity(
@@ -691,7 +753,10 @@ class PresenceHub:
             self._prune_activities(now)
             activity = self._activities.get(safe_id)
             if activity is None:
-                return None, "not_found"
+                mirror = self._remote_activities.get(safe_id)
+                if mirror is None:
+                    return None, "not_found"
+                return self._join_remote_activity(user_id, mirror, now)
             player = self._players.get(user_id)
             if player is None or user_id not in self._sockets or player.scope != activity.scope:
                 return None, "not_in_scope"
@@ -721,7 +786,25 @@ class PresenceHub:
             return None, "invalid_activity"
         async with self._lock:
             activity = self._activities.get(safe_id)
-            if activity is None or user_id not in activity.participants:
+            if activity is None:
+                mirror = self._remote_activities.get(safe_id)
+                if mirror is None:
+                    return None, "not_found"
+                payload = mirror.get("activity") or {}
+                participants = payload.get("participants") or []
+                if not any(p.get("user_id") == user_id for p in participants):
+                    return None, "not_found"
+                if payload.get("host_user_id") == user_id:
+                    self._remote_activities.pop(safe_id, None)
+                    return dict(payload), "ended"
+                payload["participants"] = [
+                    p for p in participants if p.get("user_id") != user_id
+                ]
+                if payload.get("state") == "active" and len(payload["participants"]) < int(payload.get("min_participants") or 2):
+                    payload["state"] = "lobby"
+                    payload["started_at"] = None
+                return dict(payload), "left"
+            if user_id not in activity.participants:
                 return None, "not_found"
             if activity.host_user_id == user_id:
                 self._activities.pop(safe_id, None)
@@ -741,7 +824,22 @@ class PresenceHub:
         async with self._lock:
             activity = self._activities.get(safe_id)
             if activity is None:
-                return None, "not_found", False
+                mirror = self._remote_activities.get(safe_id)
+                if mirror is None:
+                    return None, "not_found", False
+                payload = mirror.get("activity") or {}
+                participants = payload.get("participants") or []
+                if not any(p.get("user_id") == user_id for p in participants):
+                    return None, "not_a_participant", False
+                if payload.get("state") != "active":
+                    return None, "not_active", False
+                if len(participants) < int(payload.get("min_participants") or 2):
+                    return None, "needs_participants", False
+                payload = dict(payload)
+                payload["state"] = "complete"
+                payload["completed_at"] = time.time()
+                self._remote_activities.pop(safe_id, None)
+                return payload, None, True
             if user_id not in activity.participants:
                 return None, "not_a_participant", False
             if activity.state != "active":
@@ -771,6 +869,24 @@ class PresenceHub:
                     activity.state = "lobby"
                     activity.started_at = None
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
+            for aid, mirror in list(self._remote_activities.items()):
+                payload = mirror.get("activity") or {}
+                participants = payload.get("participants") or []
+                if not any(p.get("user_id") == user_id for p in participants):
+                    continue
+                if payload.get("host_user_id") == user_id:
+                    self._remote_activities.pop(aid, None)
+                    updates.append((str(mirror.get("scope") or ""), dict(payload), "ended"))
+                    continue
+                payload = dict(payload)
+                payload["participants"] = [
+                    p for p in participants if p.get("user_id") != user_id
+                ]
+                if payload.get("state") == "active" and len(payload["participants"]) < int(payload.get("min_participants") or 2):
+                    payload["state"] = "lobby"
+                    payload["started_at"] = None
+                mirror["activity"] = payload
+                updates.append((str(mirror.get("scope") or ""), dict(payload), "left"))
             return updates
 
     async def set_avatar(self, user_id: str, avatar: Any) -> None:
@@ -1041,6 +1157,43 @@ class PresenceHub:
             "activities": len(self._activities),
         }
 
+    async def _apply_remote_activity(self, message: Dict[str, Any], scope: str) -> None:
+        """Converge local state from another worker's activity event.
+
+        The payload is the publisher hub's full activity snapshot; applying
+        it wholesale keeps every worker's copy converged on event order.
+        """
+        payload = message.get("activity")
+        if not isinstance(payload, dict) or not isinstance(payload.get("activity_id"), str):
+            return
+        activity_id = payload["activity_id"]
+        event_kind = str(message.get("event") or "")
+        async with self._lock:
+            local = self._activities.get(activity_id)
+            if local is not None:
+                if payload.get("state") == "complete" or event_kind in ("completed", "ended"):
+                    self._activities.pop(activity_id, None)
+                    return
+                participants = {}
+                for entry in payload.get("participants") or []:
+                    uid = entry.get("user_id")
+                    if isinstance(uid, str):
+                        participants[uid] = float(entry.get("joined_at") or local.created_at)
+                if participants:
+                    local.participants = participants
+                if isinstance(payload.get("state"), str):
+                    local.state = payload["state"]
+                if payload.get("started_at") is not None:
+                    local.started_at = payload.get("started_at")
+                return
+            if event_kind in ("completed", "ended") or payload.get("state") == "complete":
+                self._remote_activities.pop(activity_id, None)
+                return
+            self._remote_activities[activity_id] = {
+                "scope": scope,
+                "activity": dict(payload),
+            }
+
     async def deliver_remote(self, event: Dict[str, Any]) -> None:
         """Apply one outbox event produced by another gateway instance."""
         if not isinstance(event, dict) or event.get("origin") == self.instance_id:
@@ -1060,9 +1213,45 @@ class PresenceHub:
                 with contextlib.suppress(Exception):
                     await socket.close(code=4001)
             return
+        if kind == "force_close":
+            message = payload.get("message") if isinstance(payload.get("message"), dict) else {}
+            user_id = message.get("user_id") or payload.get("user_id")
+            if isinstance(user_id, str):
+                async with self._lock:
+                    socket = self._sockets.get(user_id)
+                if socket is not None:
+                    with contextlib.suppress(Exception):
+                        await socket.close(code=1008)
+            return
         message = payload.get("message")
         if not isinstance(message, dict) or not isinstance(scope, str):
             return
+        if kind == "activity":
+            await self._apply_remote_activity(message, scope)
+            await self.broadcast(message, scope=scope)
+            return
+        if kind in ("chat", "emote") and self.delivery_filter is not None:
+            sender_id = message.get("user_id")
+            if isinstance(sender_id, str):
+                dead: List[str] = []
+                for uid, socket in list(self._sockets.items()):
+                    player = self._players.get(uid)
+                    if player is None or player.scope != scope or uid == sender_id:
+                        continue
+                    try:
+                        if not self.delivery_filter(sender_id, uid, kind):
+                            continue
+                    except Exception:
+                        continue
+                    try:
+                        await socket.send_json(message)
+                    except Exception:
+                        dead.append(uid)
+                for uid in dead:
+                    removed, _, _ = await self.leave(uid)
+                    if removed:
+                        await self.broadcast({"type": "leave", "user_id": uid}, scope=scope)
+                return
         if kind in ("join", "update"):
             player = message.get("player")
             if isinstance(player, dict) and isinstance(player.get("user_id"), str):
@@ -1089,11 +1278,21 @@ class PresenceHub:
     def activities_in_scope(self, scope: Optional[str] = None) -> List[Dict[str, Any]]:
         if scope is None:
             return []
-        return [
+        out = [
             self._activity_payload(activity)
             for activity in self._activities.values()
             if activity.scope == scope and activity.state != "complete"
         ]
+        local_ids = {payload["activity_id"] for payload in out}
+        for mirror in self._remote_activities.values():
+            payload = mirror.get("activity") or {}
+            if (
+                mirror.get("scope") == scope
+                and payload.get("state") != "complete"
+                and payload.get("activity_id") not in local_ids
+            ):
+                out.append(dict(payload))
+        return out
 
     def is_online(self, user_id: str) -> bool:
         return user_id in self._sockets

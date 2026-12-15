@@ -273,6 +273,17 @@ async def lifespan(_: FastAPI):
     hub = presence.get_presence_hub()
     store = presence_store.create_presence_store()
     hub.attach_store(store)
+
+    def _cross_worker_delivery_allowed(sender_id: str, recipient_id: str, kind: str) -> bool:
+        # Remote chat/emote delivery honours the same block/mute rules as the
+        # local loop in the WebSocket handler.
+        db2 = database.get_db_session()
+        try:
+            return not _is_blocked(db2, recipient_id, sender_id) and not _is_muted(db2, recipient_id, sender_id, "chat")
+        finally:
+            db2.close()
+
+    hub.delivery_filter = _cross_worker_delivery_allowed
     bridge = presence.PresenceBridge(hub, store)
     try:
         await bridge.start()
@@ -701,6 +712,7 @@ async def world_presence(
             if kind == "chat":
                 text = presence.sanitize_chat(message.get("text"))
                 if text is not None:
+                    chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
                     dead = []
                     for rid, ws in recipients:
@@ -711,17 +723,19 @@ async def world_presence(
                         finally:
                             db2.close()
                         try:
-                            await ws.send_json({"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()})
+                            await ws.send_json(chat_msg)
                         except Exception:
                             dead.append(rid)
                     for rid in dead:
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
+                    await hub.publish_event("chat", safe_scope, chat_msg)
                 continue
             if kind == "emote":
                 emote = presence.sanitize_emote(message.get("emote"))
                 if emote is not None:
+                    emote_msg = {"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()}
                     recipients = await hub.recipients(scope=safe_scope)
                     dead = []
                     for rid, ws in recipients:
@@ -732,13 +746,14 @@ async def world_presence(
                         finally:
                             db2.close()
                         try:
-                            await ws.send_json({"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()})
+                            await ws.send_json(emote_msg)
                         except Exception:
                             dead.append(rid)
                     for rid in dead:
                         removed_d, ds, _ = await hub.leave(rid)
                         if removed_d and ds is not None:
                             await hub.broadcast({"type": "leave", "user_id": rid}, scope=ds)
+                    await hub.publish_event("emote", safe_scope, emote_msg)
                 continue
             if kind == "studio":
                 payload = presence.sanitize_studio_message(message)
@@ -759,9 +774,9 @@ async def world_presence(
             if kind == "activity_start":
                 payload, error = await hub.start_activity(user_id, message.get("activity"), safe_scope)
                 if payload is not None:
-                    await hub.broadcast({
-                        "type": "activity", "event": "started", "activity": payload,
-                    }, scope=safe_scope)
+                    _activity_msg = {"type": "activity", "event": "started", "activity": payload}
+                    await hub.broadcast(_activity_msg, scope=safe_scope)
+                    await hub.publish_event("activity", safe_scope, _activity_msg)
                 elif error and error not in ("invalid_kind", "not_in_scope"):
                     await websocket.send_json({"type": "activity_error", "action": "start", "error": error})
                 continue
@@ -769,27 +784,27 @@ async def world_presence(
                 payload, error = await hub.join_activity(user_id, message.get("activity_id"))
                 if payload is not None:
                     event = "started" if (payload.get("state") == "active" and payload.get("started_at")) else "joined"
-                    await hub.broadcast({
-                        "type": "activity", "event": event, "activity": payload,
-                    }, scope=safe_scope)
+                    _activity_msg = {"type": "activity", "event": event, "activity": payload}
+                    await hub.broadcast(_activity_msg, scope=safe_scope)
+                    await hub.publish_event("activity", safe_scope, _activity_msg)
                 elif error and error not in ("invalid_activity", "not_in_scope"):
                     await websocket.send_json({"type": "activity_error", "action": "join", "error": error})
                 continue
             if kind == "activity_leave":
                 payload, error = await hub.leave_activity(user_id, message.get("activity_id"))
                 if payload is not None:
-                    await hub.broadcast({
-                        "type": "activity", "event": error or "left", "activity": payload,
-                    }, scope=safe_scope)
+                    _activity_msg = {"type": "activity", "event": error or "left", "activity": payload}
+                    await hub.broadcast(_activity_msg, scope=safe_scope)
+                    await hub.publish_event("activity", safe_scope, _activity_msg)
                 elif error and error not in ("invalid_activity", "not_in_scope"):
                     await websocket.send_json({"type": "activity_error", "action": "leave", "error": error})
                 continue
             if kind == "activity_finish":
                 payload, error, newly_completed = await hub.finish_activity(user_id, message.get("activity_id"))
                 if payload is not None:
-                    await hub.broadcast({
-                        "type": "activity", "event": "completed", "activity": payload,
-                    }, scope=safe_scope)
+                    _activity_msg = {"type": "activity", "event": "completed", "activity": payload}
+                    await hub.broadcast(_activity_msg, scope=safe_scope)
+                    await hub.publish_event("activity", safe_scope, _activity_msg)
                     participant_ids = [
                         str(p.get("user_id") or "")
                         for p in payload.get("participants", [])
@@ -847,9 +862,9 @@ async def world_presence(
     finally:
         activity_updates = await hub.detach_user_activities(user_id)
         for activity_scope, activity_payload, activity_event in activity_updates:
-            await hub.broadcast({
-                "type": "activity", "event": activity_event, "activity": activity_payload,
-            }, scope=activity_scope)
+            _activity_msg = {"type": "activity", "event": activity_event, "activity": activity_payload}
+            await hub.broadcast(_activity_msg, scope=activity_scope)
+            await hub.publish_event("activity", activity_scope, _activity_msg)
         removed, left_scope, shared_closed = await hub.leave(user_id, websocket)
         if removed and left_scope is not None:
             await hub.broadcast({"type": "leave", "user_id": user_id}, scope=left_scope)

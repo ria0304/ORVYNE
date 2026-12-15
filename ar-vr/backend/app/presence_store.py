@@ -615,6 +615,64 @@ class RedisPresenceStore(PresenceStore):
                 removed += int(client.zrem(self.EVENT_KEY, entry) or 0)
         return removed
 
+    # ── Shared activities (unverified adapter, mirrors the DB transport) ──
+
+    ACTIVITY_PREFIX = "orvyne:presence:activity:"
+    ACTIVITY_SCOPE_PREFIX = "orvyne:presence:activity-scope:"
+
+    def _activity_key(self, activity_id: str) -> str:
+        return f"{self.ACTIVITY_PREFIX}{activity_id}"
+
+    def upsert_activity(self, record: Dict[str, Any]) -> None:
+        client = self._require()
+        record = dict(record)
+        record["updated_epoch"] = time.time()
+        client.set(self._activity_key(record["activity_id"]), json.dumps(record), ex=3600)
+        client.sadd(f"{self.ACTIVITY_SCOPE_PREFIX}{record.get('scope', '')}", record["activity_id"])
+
+    def get_activity(self, activity_id: str) -> Optional[Dict[str, Any]]:
+        client = self._require()
+        raw = client.get(self._activity_key(activity_id))
+        if not raw:
+            return None
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return None
+
+    def list_activities(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        client = self._require()
+        rows: List[Dict[str, Any]] = []
+        for activity_id in client.smembers(f"{self.ACTIVITY_SCOPE_PREFIX}{scope}"):
+            record = self.get_activity(activity_id)
+            if record is not None:
+                rows.append(record)
+        rows.sort(key=lambda r: float(r.get("created_epoch") or 0))
+        return rows
+
+    def delete_activity(self, activity_id: str) -> bool:
+        client = self._require()
+        record = self.get_activity(activity_id)
+        removed = bool(client.delete(self._activity_key(activity_id)))
+        if record is not None:
+            client.srem(f"{self.ACTIVITY_SCOPE_PREFIX}{record.get('scope', '')}", activity_id)
+        return removed
+
+    def prune_activities(self, cutoff_epoch: float) -> int:
+        client = self._require()
+        removed = 0
+        for key in client.scan_iter(match=f"{self.ACTIVITY_PREFIX}*"):
+            raw = client.get(key)
+            if not raw:
+                continue
+            try:
+                created = float(json.loads(raw).get("created_epoch") or 0)
+            except ValueError:
+                created = 0
+            if created < cutoff_epoch:
+                removed += int(client.delete(key) or 0)
+        return removed
+
 
 def create_presence_store() -> PresenceStore:
     """Choose the best configured transport without introducing a second system."""

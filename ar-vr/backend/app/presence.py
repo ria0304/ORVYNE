@@ -621,13 +621,109 @@ class PresenceHub:
                 logger.warning("Shared presence sessions could not be listed", exc_info=True)
         return out
 
+    # ── DB-authoritative activity persistence (write-through + load-on-miss) ──
+
+    def _activity_record(self, activity: SharedActivity) -> Dict[str, Any]:
+        return {
+            "activity_id": activity.activity_id,
+            "kind": activity.kind,
+            "scope": activity.scope,
+            "host_user_id": activity.host_user_id,
+            "state": activity.state,
+            "participants": dict(activity.participants),
+            "created_epoch": activity.created_at,
+            "started_epoch": activity.started_at,
+            "completed_epoch": activity.completed_at,
+        }
+
+    def _persist_activity(self, activity: SharedActivity) -> None:
+        if self._store is None:
+            return
+        try:
+            self._store.upsert_activity(self._activity_record(activity))
+        except Exception:
+            logger.warning("Presence activity could not be persisted", exc_info=True)
+
+    def _delete_stored_activity(self, activity_id: str) -> None:
+        if self._store is None:
+            return
+        try:
+            self._store.delete_activity(activity_id)
+        except Exception:
+            logger.warning("Presence activity could not be deleted from store", exc_info=True)
+
+    def _load_activity(self, activity_id: str) -> Optional[SharedActivity]:
+        local = self._activities.get(activity_id)
+        if local is not None:
+            return local
+        if self._store is None:
+            return None
+        try:
+            record = self._store.get_activity(activity_id)
+        except Exception:
+            logger.warning("Presence activity could not be loaded from store", exc_info=True)
+            return None
+        if not record or record.get("state") == "complete":
+            return None
+        activity = SharedActivity(
+            activity_id=str(record.get("activity_id") or activity_id),
+            kind=str(record.get("kind") or ""),
+            scope=str(record.get("scope") or ""),
+            host_user_id=str(record.get("host_user_id") or ""),
+            participants={
+                str(uid): float(ts or record.get("created_epoch") or 0)
+                for uid, ts in (record.get("participants") or {}).items()
+            },
+            state=str(record.get("state") or "lobby"),
+            created_at=float(record.get("created_epoch") or time.time()),
+            started_at=record.get("started_epoch"),
+            completed_at=record.get("completed_epoch"),
+        )
+        self._activities[activity.activity_id] = activity
+        return activity
+
+    def _stored_activity_for_user(self, user_id: str, scope: str) -> Optional[SharedActivity]:
+        if self._store is None:
+            return None
+        try:
+            records = self._store.list_activities(scope)
+        except Exception:
+            return None
+        for record in records:
+            if user_id in (record.get("participants") or {}):
+                return self._load_activity(str(record.get("activity_id") or ""))
+        return None
+
+    def _payload_from_record(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        participants = []
+        for uid, joined_at in (record.get("participants") or {}).items():
+            local = self._players.get(str(uid))
+            remote = (self._remote.get(str(uid)) or {}).get("player") or {}
+            participants.append({
+                "user_id": str(uid),
+                "display_name": (local.display_name if local else "") or str(remote.get("display_name") or "") or "Neighbour",
+                "joined_at": float(joined_at or 0),
+            })
+        return {
+            "activity_id": record.get("activity_id"),
+            "kind": record.get("kind"),
+            "host_user_id": record.get("host_user_id"),
+            "state": record.get("state"),
+            "participants": participants,
+            "min_participants": ACTIVITY_MIN_PARTICIPANTS,
+            "created_at": float(record.get("created_epoch") or 0),
+            "started_at": record.get("started_epoch"),
+            "completed_at": record.get("completed_epoch"),
+        }
+
     def _activity_payload(self, activity: SharedActivity) -> Dict[str, Any]:
         participants = []
         for uid, joined_at in activity.participants.items():
             player = self._players.get(uid)
+            remote = (self._remote.get(uid) or {}).get("player") or {}
             participants.append({
                 "user_id": uid,
-                "display_name": (player.display_name if player else "") or "Neighbour",
+                "display_name": (player.display_name if player else "") or str(remote.get("display_name") or "") or "Neighbour",
                 "joined_at": joined_at,
             })
         return {
@@ -688,6 +784,19 @@ class PresenceHub:
         if payload.get("state") == "lobby" and len(participants) >= int(payload.get("min_participants") or 2):
             payload["state"] = "active"
             payload["started_at"] = now
+        if self._store is not None:
+            try:
+                self._store.upsert_activity({
+                    "activity_id": payload.get("activity_id"),
+                    "kind": payload.get("kind"), "scope": mirror.get("scope"),
+                    "host_user_id": payload.get("host_user_id"), "state": payload.get("state"),
+                    "participants": {str(p.get("user_id")): float(p.get("joined_at") or now) for p in participants},
+                    "created_epoch": float(payload.get("created_at") or now),
+                    "started_epoch": payload.get("started_at"),
+                    "completed_epoch": payload.get("completed_at"),
+                })
+            except Exception:
+                logger.warning("Mirrored presence activity could not be persisted", exc_info=True)
         return dict(payload), None
 
     def _prune_activities(self, now: float) -> None:
@@ -697,6 +806,11 @@ class PresenceHub:
         ]
         for aid in expired:
             self._activities.pop(aid, None)
+        if self._store is not None:
+            try:
+                self._store.prune_activities(now - ACTIVITY_TTL_SECONDS)
+            except Exception:
+                logger.warning("Presence activity prune failed", exc_info=True)
 
     def _activity_for_user(self, user_id: str, scope: str) -> Optional[SharedActivity]:
         for activity in self._activities.values():
@@ -716,7 +830,7 @@ class PresenceHub:
             player = self._players.get(user_id)
             if player is None or user_id not in self._sockets or player.scope != scope:
                 return None, "not_in_scope"
-            existing = self._activity_for_user(user_id, scope)
+            existing = self._activity_for_user(user_id, scope) or self._stored_activity_for_user(user_id, scope)
             if existing is not None:
                 if existing.kind == safe_kind:
                     return self._activity_payload(existing), "existing"
@@ -740,6 +854,7 @@ class PresenceHub:
                 created_at=now,
             )
             self._activities[activity.activity_id] = activity
+            self._persist_activity(activity)
             return self._activity_payload(activity), None
 
     async def join_activity(
@@ -751,7 +866,7 @@ class PresenceHub:
         async with self._lock:
             now = time.time()
             self._prune_activities(now)
-            activity = self._activities.get(safe_id)
+            activity = self._activities.get(safe_id) or self._load_activity(safe_id)
             if activity is None:
                 mirror = self._remote_activities.get(safe_id)
                 if mirror is None:
@@ -776,6 +891,7 @@ class PresenceHub:
             if activity.state == "lobby" and len(activity.participants) >= activity.min_participants:
                 activity.state = "active"
                 activity.started_at = now
+            self._persist_activity(activity)
             return self._activity_payload(activity), None
 
     async def leave_activity(
@@ -785,7 +901,7 @@ class PresenceHub:
         if safe_id is None:
             return None, "invalid_activity"
         async with self._lock:
-            activity = self._activities.get(safe_id)
+            activity = self._activities.get(safe_id) or self._load_activity(safe_id)
             if activity is None:
                 mirror = self._remote_activities.get(safe_id)
                 if mirror is None:
@@ -796,6 +912,7 @@ class PresenceHub:
                     return None, "not_found"
                 if payload.get("host_user_id") == user_id:
                     self._remote_activities.pop(safe_id, None)
+                    self._delete_stored_activity(safe_id)
                     return dict(payload), "ended"
                 payload["participants"] = [
                     p for p in participants if p.get("user_id") != user_id
@@ -808,11 +925,13 @@ class PresenceHub:
                 return None, "not_found"
             if activity.host_user_id == user_id:
                 self._activities.pop(safe_id, None)
+                self._delete_stored_activity(safe_id)
                 return self._activity_payload(activity), "ended"
             activity.participants.pop(user_id, None)
             if activity.state == "active" and len(activity.participants) < activity.min_participants:
                 activity.state = "lobby"
                 activity.started_at = None
+            self._persist_activity(activity)
             return self._activity_payload(activity), "left"
 
     async def finish_activity(
@@ -822,7 +941,7 @@ class PresenceHub:
         if safe_id is None:
             return None, "invalid_activity", False
         async with self._lock:
-            activity = self._activities.get(safe_id)
+            activity = self._activities.get(safe_id) or self._load_activity(safe_id)
             if activity is None:
                 mirror = self._remote_activities.get(safe_id)
                 if mirror is None:
@@ -839,6 +958,7 @@ class PresenceHub:
                 payload["state"] = "complete"
                 payload["completed_at"] = time.time()
                 self._remote_activities.pop(safe_id, None)
+                self._delete_stored_activity(safe_id)
                 return payload, None, True
             if user_id not in activity.participants:
                 return None, "not_a_participant", False
@@ -850,6 +970,7 @@ class PresenceHub:
             activity.completed_at = time.time()
             payload = self._activity_payload(activity)
             self._activities.pop(safe_id, None)
+            self._delete_stored_activity(safe_id)
             return payload, None, True
 
     async def detach_user_activities(self, user_id: str) -> List[Tuple[str, Dict[str, Any], str]]:
@@ -862,12 +983,14 @@ class PresenceHub:
                 if activity.host_user_id == user_id:
                     payload = self._activity_payload(activity)
                     self._activities.pop(aid, None)
+                    self._delete_stored_activity(aid)
                     updates.append((activity.scope, payload, "ended"))
                     continue
                 activity.participants.pop(user_id, None)
                 if activity.state == "active" and len(activity.participants) < activity.min_participants:
                     activity.state = "lobby"
                     activity.started_at = None
+                self._persist_activity(activity)
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
             for aid, mirror in list(self._remote_activities.items()):
                 payload = mirror.get("activity") or {}
@@ -1292,6 +1415,15 @@ class PresenceHub:
                 and payload.get("activity_id") not in local_ids
             ):
                 out.append(dict(payload))
+                local_ids.add(payload.get("activity_id"))
+        if self._store is not None:
+            try:
+                for record in self._store.list_activities(scope):
+                    if record.get("state") == "complete" or record.get("activity_id") in local_ids:
+                        continue
+                    out.append(self._payload_from_record(record))
+            except Exception:
+                logger.warning("Stored presence activities could not be listed", exc_info=True)
         return out
 
     def is_online(self, user_id: str) -> bool:

@@ -62,6 +62,12 @@ export interface CityNetworkPlan {
 export interface BuildCityNetworkOptions {
   limit?: number
   destinationIds?: readonly string[]
+  /**
+   * Exact physical entrance per destination (active Lane sites). The grid
+   * node nearest that point becomes the entrance node, but `position` keeps
+   * the exact point so routes end at the real door, not the junction.
+   */
+  entrancePositions?: Readonly<Record<string, CityPoint>>
 }
 
 const nodeId = (x: number, z: number) => `grid:${x},${z}`
@@ -125,7 +131,8 @@ export function buildCityNetwork(options: BuildCityNetworkOptions = {}): CityNet
   const usedNodes = new Set<string>()
   const entrances: CityEntrance[] = []
   for (const destinationId of requestedIds) {
-    const anchor = CITY_CATEGORY_ANCHORS[categoryById.get(destinationId) ?? 'recreational']
+    const anchor = options.entrancePositions?.[destinationId]
+      ?? CITY_CATEGORY_ANCHORS[categoryById.get(destinationId) ?? 'recreational']
     const best = nodes
       .filter(node => node.kind === 'junction' && !usedNodes.has(node.id))
       .sort((a, b) => {
@@ -135,7 +142,8 @@ export function buildCityNetwork(options: BuildCityNetworkOptions = {}): CityNet
       })[0]
     if (!best) throw new Error(`City network limit too small for destination ${destinationId}`)
     usedNodes.add(best.id)
-    entrances.push({ destinationId, nodeId: best.id, position: { x: best.x, z: best.z } })
+    const exact = options.entrancePositions?.[destinationId]
+    entrances.push({ destinationId, nodeId: best.id, position: exact ? { x: exact.x, z: exact.z } : { x: best.x, z: best.z } })
     best.kind = 'destination'
     best.destinationId = destinationId
   }
@@ -245,6 +253,10 @@ export function planCityPath(
   const goal = plan.nodeById.get(goalId)!
   if (path[path.length - 1].distanceTo(new THREE.Vector3(goal.x, 0, goal.z)) > 0.01) {
     path.push(new THREE.Vector3(goal.x, 0, goal.z))
+  }
+  // Exact door point when the entrance was pinned to a physical site.
+  if (Math.hypot(entrance.position.x - goal.x, entrance.position.z - goal.z) > 0.01) {
+    path.push(new THREE.Vector3(entrance.position.x, 0, entrance.position.z))
   }
   return path
 }

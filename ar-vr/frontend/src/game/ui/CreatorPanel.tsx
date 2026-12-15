@@ -1,4 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { ApiError, BASE_URL, getToken } from '../../lib/api'
+import { normalizePresenceStudio, presenceWebSocketUrl } from '../../lib/presence'
+import {
+  applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
+  studioPeerList, type StudioCollabState,
+} from '../../lib/studioCollab'
 import {
   acceptCommission, claimCommission, dismissCommission, joinCommunity,
   listCareers, listCommissions, listCommunities,
@@ -6,8 +12,9 @@ import {
 } from '../net/socialApi'
 import {
   CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, createCreation, creationSceneToFurniture,
-  getCreation, listCreations, listOwned, publishCreation, purchaseListing, searchListings,
-  type CreationRow, type ListingRow, type OwnedRow,
+  getCreation, listCreations, listOwned, mergeCreationScene, publishCreation, purchaseListing,
+  searchListings, updateCreation,
+  type CreationRow, type CreationSceneData, type ListingRow, type OwnedRow,
 } from '../net/creatorApi'
 import type { HomeFurnitureItem } from '../state/types'
 
@@ -24,6 +31,267 @@ import type { HomeFurnitureItem } from '../state/types'
 
 const communityId = (row: CommunityRow) => String(row.community_id ?? row.id ?? '')
 const communityName = (row: CommunityRow) => String(row.name ?? row.title ?? 'Community')
+
+interface CoEditObject {
+  id: string
+  asset_id: string
+  position: { x: number; y: number; z: number }
+  rotation: { x: number; y: number; z: number }
+  scale: { x: number; y: number; z: number }
+  extras: Record<string, unknown>
+}
+
+const vec3Of = (value: { x?: number; y?: number; z?: number } | undefined, fallback: number) => ({
+  x: Number(value?.x ?? fallback) || 0,
+  y: Number(value?.y ?? 0) || 0,
+  z: Number(value?.z ?? fallback) || 0,
+})
+
+function toCoEditObjects(data: CreationSceneData | undefined): CoEditObject[] {
+  const objects = Array.isArray(data?.objects) ? data.objects : []
+  return objects.map((item, index) => {
+    const { id: rawId, asset_id: rawAsset, position, rotation, scale, ...extras } = item
+    return {
+      id: typeof rawId === 'string' && rawId ? rawId : `obj-${index}`,
+      asset_id: typeof rawAsset === 'string' && rawAsset ? rawAsset : 'object',
+      position: vec3Of(position, 0),
+      rotation: vec3Of(rotation, 0),
+      scale: {
+        x: Math.max(0.05, Math.min(20, Number(scale?.x ?? 1) || 1)),
+        y: Math.max(0.05, Math.min(20, Number(scale?.y ?? 1) || 1)),
+        z: Math.max(0.05, Math.min(20, Number(scale?.z ?? 1) || 1)),
+      },
+      extras: extras as Record<string, unknown>,
+    }
+  })
+}
+
+function toSceneData(objects: CoEditObject[]): CreationSceneData {
+  return {
+    objects: objects.map(item => ({
+      ...item.extras,
+      id: item.id,
+      asset_id: item.asset_id,
+      position: item.position,
+      rotation: item.rotation,
+      scale: item.scale,
+    })),
+  }
+}
+
+/**
+ * Live co-editing session for one creation (Priority 4): cursors, selection
+ * and in-progress transforms stream over the authenticated
+ * `studio:<creation>` presence socket (the gateway checks owner/editor/
+ * viewer roles at handshake). Peer transforms apply to everything except
+ * the object you have selected (your drag is protected); durable saves go
+ * through the versioned document with a three-way merge on conflict, so a
+ * collaborator's newer save is merged — never silently overwritten.
+ */
+function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line: string) => void }) {
+  const [objects, setObjects] = useState<CoEditObject[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [baseData, setBaseData] = useState<CreationSceneData>({ objects: [] })
+  const [baseVersion, setBaseVersion] = useState<number | null>(null)
+  const [peers, setPeers] = useState<StudioCollabState>(emptyStudioCollab)
+  const [connected, setConnected] = useState(false)
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const socketRef = useRef<WebSocket | null>(null)
+  const sessionIdsRef = useRef<string[]>([])
+  const publishRef = useRef<() => void>(() => undefined)
+
+  useEffect(() => {
+    let active = true
+    getCreation(creation.creation_id)
+      .then(detail => {
+        if (!active) return
+        const loaded = toCoEditObjects(detail.data)
+        sessionIdsRef.current = loaded.map(item => item.id)
+        setObjects(loaded)
+        setBaseData(toSceneData(loaded))
+        setBaseVersion(typeof detail.current_version === 'number' ? detail.current_version : null)
+        setSelectedId(loaded[0]?.id ?? null)
+      })
+      .catch(err => { if (active) setNote(err instanceof Error ? err.message : 'This creation could not be loaded for co-editing.') })
+    return () => { active = false }
+  }, [creation.creation_id])
+
+  // Peer transforms land on everything except your current selection.
+  useEffect(() => {
+    const list = studioPeerList(peers)
+    if (!list.length) return
+    setObjects(prev => applyPeerTransforms(prev, list, selectedId ? new Set([selectedId]) : new Set()))
+  }, [peers, selectedId])
+
+  useEffect(() => {
+    const url = presenceWebSocketUrl(BASE_URL, getToken(), `studio:${creation.creation_id}`)
+    if (!url) {
+      setNote('Live co-editing needs a signed-in session — sign in again to edit together.')
+      return
+    }
+    const socket = new WebSocket(url)
+    socketRef.current = socket
+    socket.onopen = () => setConnected(true)
+    socket.onclose = () => setConnected(false)
+    socket.onerror = () => setNote('The live co-editing socket hiccuped — your edits still save through versions.')
+    socket.onmessage = event => {
+      try {
+        const message = JSON.parse(String(event.data)) as Record<string, unknown>
+        if (message.type !== 'studio') return
+        const incoming = normalizePresenceStudio(message)
+        if (incoming) setPeers(prev => applyStudioMessage(prev, incoming))
+      } catch { /* malformed frame: ignore */ }
+    }
+    const prune = globalThis.setInterval(() => setPeers(prev => pruneStudioPeers(prev)), 5000)
+    const heartbeat = globalThis.setInterval(() => publishRef.current(), 4000)
+    return () => {
+      globalThis.clearInterval(prune)
+      globalThis.clearInterval(heartbeat)
+      socketRef.current = null
+      try { socket.close() } catch { /* already gone */ }
+    }
+  }, [creation.creation_id])
+
+  const publish = () => {
+    const socket = socketRef.current
+    if (!socket || socket.readyState !== WebSocket.OPEN) return
+    const selected = objects.find(item => item.id === selectedId) ?? null
+    socket.send(JSON.stringify({
+      type: 'studio',
+      cursor: selected ? selected.position : null,
+      selection: selected ? [selected.id] : [],
+      transforms: selected
+        ? [{ id: selected.id, position: selected.position, rotation: selected.rotation, scale: selected.scale }]
+        : [],
+    }))
+  }
+  publishRef.current = publish
+
+  useEffect(() => { publish() }, [objects, selectedId])
+
+  const selected = objects.find(item => item.id === selectedId) ?? null
+  const round2 = (value: number) => Math.round(value * 100) / 100
+  const clampScale = (value: number) => Math.max(0.25, Math.min(4, round2(value)))
+  const editSelected = (patch: Partial<Pick<CoEditObject, 'position' | 'rotation' | 'scale'> & { position: CoEditObject['position'] }>) => {
+    if (!selectedId) return
+    setObjects(prev => prev.map(item => (item.id === selectedId ? { ...item, ...patch } : item)))
+  }
+  const nudge = (dx: number, dz: number, dRotY = 0, dScale = 0) => {
+    if (!selected) return
+    editSelected({
+      position: { ...selected.position, x: round2(selected.position.x + dx), z: round2(selected.position.z + dz) },
+      rotation: { ...selected.rotation, y: round2(selected.rotation.y + dRotY) },
+      scale: { ...selected.scale, x: clampScale(selected.scale.x + dScale), z: clampScale(selected.scale.z + dScale) },
+    })
+  }
+
+  const adoptRemote = (data: CreationSceneData) => {
+    const adopted = toCoEditObjects(data).map((item, index) => ({
+      ...item,
+      id: item.id && sessionIdsRef.current.includes(item.id) ? item.id : (sessionIdsRef.current[index] ?? item.id),
+    }))
+    setObjects(adopted)
+    setBaseData(toSceneData(adopted))
+    return adopted
+  }
+
+  const save = async () => {
+    setBusy(true)
+    setNote('')
+    const data = toSceneData(objects)
+    try {
+      const saved = await updateCreation(creation.creation_id, data, baseVersion)
+      setBaseData(data)
+      if (typeof saved.current_version === 'number') setBaseVersion(saved.current_version)
+      setNote(`Saved version ${saved.current_version ?? '—'} — everyone co-editing now shares exactly this scene.`)
+      onSay?.('Luna: “Saved together, in one version. Nice teamwork.”')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        try {
+          const remote = await getCreation(creation.creation_id)
+          const remoteData = (() => {
+            const raw = remote.data ?? { objects: [] }
+            const objectsIn = Array.isArray(raw.objects) ? raw.objects : []
+            return {
+              ...raw,
+              objects: objectsIn.map((item, index) => ({
+                ...item,
+                id: typeof item.id === 'string' && item.id ? item.id : (sessionIdsRef.current[index] ?? `obj-${index}`),
+              })),
+            } as CreationSceneData
+          })()
+          const merged = await mergeCreationScene(creation.creation_id, baseData, data, remoteData)
+          const saved2 = await updateCreation(creation.creation_id, merged.data, remote.current_version ?? null)
+          adoptRemote(merged.data)
+          setBaseData(merged.data)
+          if (typeof saved2.current_version === 'number') setBaseVersion(saved2.current_version)
+          setNote(merged.conflicts.length
+            ? `Merged with a newer save — both sides changed ${merged.conflicts.join(', ')}; your local version was kept there, everything else merged. Saved as version ${saved2.current_version ?? '—'}.`
+            : `Merged cleanly with a collaborator's newer save. Saved as version ${saved2.current_version ?? '—'}.`)
+        } catch (mergeErr) {
+          setNote(mergeErr instanceof Error ? mergeErr.message : 'That save conflicted and the merge could not complete — nothing was overwritten.')
+        }
+      } else {
+        setNote(err instanceof Error ? err.message : 'That save could not complete — nothing was overwritten.')
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const peerList = studioPeerList(peers)
+  return (
+    <div className="ory-event-card" aria-label={`Live co-editing ${creation.title}`}>
+      <strong>Co-editing “{creation.title}” live</strong>
+      <p className="ory-note">
+        {connected
+          ? `Live${baseVersion ? ` · at version ${baseVersion}` : ''} — move an object and partners see it transform as you work. Your selected object is protected from their drags until you pick another.`
+          : 'Connecting to the editing session… edits still save through versions if the socket drops.'}
+      </p>
+      {peerList.length > 0 && (
+        <p className="ory-note">
+          Here now: {peerList.map(peer => peer.selection.length ? `${peer.userId} (on ${peer.selection.join(', ')})` : peer.userId).join(' · ')}
+        </p>
+      )}
+      {objects.length ? (
+        <>
+          <div className="ory-chip-row" aria-label="Objects in this creation">
+            {objects.map(item => (
+              <button key={item.id} type="button" className={item.id === selectedId ? 'active' : ''}
+                onClick={() => setSelectedId(item.id)}>
+                {item.asset_id}
+              </button>
+            ))}
+          </div>
+          {selected && (
+            <div className="ory-row" aria-label={`Edit ${selected.asset_id}`}>
+              <span className="ory-note">
+                {selected.asset_id} at ({selected.position.x.toFixed(1)}, {selected.position.z.toFixed(1)}) · ×{selected.scale.x.toFixed(2)}
+              </span>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Move west" onClick={() => nudge(-0.5, 0)}>←</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Move east" onClick={() => nudge(0.5, 0)}>→</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Move north" onClick={() => nudge(0, -0.5)}>↑</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Move south" onClick={() => nudge(0, 0.5)}>↓</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Rotate left" onClick={() => nudge(0, 0, -Math.PI / 4)}>⟲</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Rotate right" onClick={() => nudge(0, 0, Math.PI / 4)}>⟳</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Smaller" disabled={selected.scale.x <= 0.25} onClick={() => nudge(0, 0, 0, -0.25)}>−</button>
+              <button type="button" className="ory-btn ory-btn--ghost" aria-label="Bigger" disabled={selected.scale.x >= 4} onClick={() => nudge(0, 0, 0, 0.25)}>+</button>
+            </div>
+          )}
+        </>
+      ) : (
+        <p className="ory-note">This creation has no placed objects yet — it saves as an empty scene until the full Studio editor adds pieces.</p>
+      )}
+      {note && <p className="ory-note" role="status">{note}</p>}
+      <div className="ory-drawer-actions">
+        <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !objects.length} onClick={() => void save()}>
+          {busy ? 'Saving together…' : 'Save shared version'}
+        </button>
+      </div>
+    </div>
+  )
+}
 
 export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   onSay?: (line: string) => void

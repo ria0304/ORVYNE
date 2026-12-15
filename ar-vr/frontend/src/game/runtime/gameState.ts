@@ -50,7 +50,9 @@ export interface OutfitSlice {
 }
 export interface DestinationSlice {
   place: PlaceInfo | null
-  navigationTarget: { x: number; z: number; label: string } | null
+  navigationTarget: { x: number; z: number; label: string; destinationId?: string } | null
+  /** Destination being routed to over the city street network, if any. */
+  guidanceDestinationId: string | null
   travelRequest: { destinationId: string; nonce: number } | null
   teleportRequest: { x: number; z: number; yaw: number; nonce: number } | null
 }
@@ -157,7 +159,7 @@ export function createInitialCentralState(
     player: { x: 0, z: 9, yaw: 0, pitch: 0, seated: null, vehicle: null, driving: false, cameraMode: 'follow' },
     avatar: { props: DEFAULT_AVATAR, name: '', saved: false, previewScale: initialPreviewScale(), starterPreview: null },
     outfit: { look: null, draftLook: null, previewLook: null, wardrobeVersion: 0 },
-    destination: { place: null, navigationTarget: null, travelRequest: null, teleportRequest: null },
+    destination: { place: null, navigationTarget: null, guidanceDestinationId: null, travelRequest: null, teleportRequest: null },
     interaction: { near: null, venueNear: null, npcNear: null, seatPrompt: null, seatToggle: 0, venueToggle: 0 },
     progression: { server: null, result: null },
     inventory: {
@@ -239,7 +241,8 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
     case 'destination.exited': return { ...state, destination: { ...state.destination, place: null } }
     case 'destination.travelRequested':
       return { ...state, destination: { ...state.destination, travelRequest: { destinationId: event.destinationId, nonce: event.nonce } } }
-    case 'navigation.targetChanged': return { ...state, destination: { ...state.destination, navigationTarget: event.target } }
+    case 'navigation.targetChanged':
+      return { ...state, destination: { ...state.destination, navigationTarget: event.target, guidanceDestinationId: event.target?.destinationId ?? null } }
     case 'teleport.requested':
       return { ...state, destination: { ...state.destination, teleportRequest: { x: event.x, z: event.z, yaw: event.yaw, nonce: event.nonce } } }
     case 'interaction.nearChanged': return { ...state, interaction: { ...state.interaction, near: event.near } }

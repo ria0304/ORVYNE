@@ -111,3 +111,34 @@ def test_three_way_merge_keeps_disjoint_edits_and_reports_conflicts(isolated_cli
     conflicting = {"objects": [{"id": "sofa", "x": 7}, {"id": "lamp", "x": 0}]}
     response = isolated_client.post(f"/api/creations/{creation_id}/merge", headers=headers, json={"base": base, "local": local, "remote": conflicting})
     assert response.json()["conflicts"] == ["sofa"]
+
+
+def test_merge_keeps_two_objects_sharing_one_asset_separate(isolated_client):
+    # Legacy scenes without ids: two sofas must not collapse into one key.
+    creation_id = seed_creation("owner-user")
+    headers = auth_headers("owner-user")
+    sofa = lambda x: {"asset_id": "sofa-modern", "position": {"x": x, "y": 0, "z": 0}}
+    base = {"objects": [sofa(0), sofa(10)]}
+    local = {"objects": [sofa(1), sofa(10)]}   # moved the first sofa only
+    remote = {"objects": [sofa(0), sofa(11)]}  # moved the second sofa only
+    response = isolated_client.post(f"/api/creations/{creation_id}/merge", headers=headers, json={"base": base, "local": local, "remote": remote})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["conflicts"] == []
+    assert [item["position"]["x"] for item in body["data"]["objects"]] == [1, 11]
+
+
+def test_scene_object_ids_are_validated_and_unique(isolated_client):
+    from app import creation_studio
+    ok = creation_studio.validate_scene({"objects": [
+        {"id": "sofa-1", "asset_id": "sofa-modern"},
+        {"id": "sofa-2", "asset_id": "sofa-modern"},
+    ]})
+    assert [item["id"] for item in ok["objects"]] == ["sofa-1", "sofa-2"]
+    with pytest.raises(creation_studio.StudioError):
+        creation_studio.validate_scene({"objects": [
+            {"id": "dup", "asset_id": "sofa-modern"},
+            {"id": "dup", "asset_id": "lamp-floor"},
+        ]})
+    with pytest.raises(creation_studio.StudioError):
+        creation_studio.validate_scene({"objects": [{"id": "bad id!", "asset_id": "sofa-modern"}]})

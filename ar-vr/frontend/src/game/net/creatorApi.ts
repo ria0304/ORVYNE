@@ -27,9 +27,12 @@ export interface CreationDetail extends CreationRow {
 }
 
 export interface CreationSceneObject {
+  /** Stable per-object id (live co-editing + merges anchor on it). */
+  id?: string
   asset_id?: string
   position?: { x?: number; y?: number; z?: number }
   rotation?: { x?: number; y?: number; z?: number }
+  scale?: { x?: number; y?: number; z?: number }
   color?: string
   label?: string
   [key: string]: unknown
@@ -103,6 +106,35 @@ export async function createCreation(input: {
 
 export async function getCreation(creationId: string): Promise<CreationDetail> {
   return api<CreationDetail>(`/api/creations/${encodeURIComponent(creationId)}`)
+}
+
+/** Save a scene edit as a new immutable version (optimistic concurrency). */
+export async function updateCreation(
+  creationId: string,
+  data: CreationSceneData,
+  baseVersion?: number | null,
+): Promise<CreationDetail> {
+  return api<CreationDetail>(`/api/creations/${encodeURIComponent(creationId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      data,
+      ...(typeof baseVersion === 'number' ? { base_version: baseVersion } : {}),
+      note: 'Saved from live co-editing',
+    }),
+  })
+}
+
+/** Three-way merge of scene documents (base/local/remote), object by object. */
+export async function mergeCreationScene(
+  creationId: string,
+  base: CreationSceneData,
+  local: CreationSceneData,
+  remote: CreationSceneData,
+): Promise<{ data: CreationSceneData; conflicts: string[] }> {
+  return api<{ data: CreationSceneData; conflicts: string[] }>(`/api/creations/${encodeURIComponent(creationId)}/merge`, {
+    method: 'POST',
+    body: JSON.stringify({ base, local, remote }),
+  })
 }
 
 export async function publishCreation(input: {

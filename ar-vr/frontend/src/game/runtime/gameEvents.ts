@@ -88,7 +88,7 @@ export type GameEvent =
   | { type: 'destination.entered'; place: PlaceInfo }
   | { type: 'destination.exited' }
   | { type: 'destination.travelRequested'; destinationId: string; nonce: number }
-  | { type: 'navigation.targetChanged'; target: { x: number; z: number; label: string } | null }
+  | { type: 'navigation.targetChanged'; target: { x: number; z: number; label: string; destinationId?: string } | null }
   | { type: 'teleport.requested'; x: number; z: number; yaw: number; nonce: number }
   // proximity / interaction state streamed from the world loop
   | { type: 'interaction.nearChanged'; near: NearTarget }

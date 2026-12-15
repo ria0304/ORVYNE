@@ -44,6 +44,8 @@ export interface ProgressionIntent {
   /** Dedupe key so replaying the same world event never double-awards. */
   dedupeKey: string
   destinationId: string | null
+  /** Destination kind from the world event, for server journey context rules. */
+  destinationKind?: string | null
   activityId: string
 }
 
@@ -112,6 +114,7 @@ export class ActivityBridge {
           eventKind: definition.progressionEvent,
           dedupeKey,
           destinationId: event.destinationId,
+          destinationKind: destinationKind ?? null,
           activityId: definition.id,
         })
       }

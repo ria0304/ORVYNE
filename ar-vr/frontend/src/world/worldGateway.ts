@@ -107,6 +107,7 @@ export function createWorldGateway(): WorldGateway {
           event_kind: intent.eventKind,
           source_event: intent.dedupeKey,
           destination_id: intent.destinationId ?? '',
+          destination_kind: intent.destinationKind ?? '',
         }),
       })
     },

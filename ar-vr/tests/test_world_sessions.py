@@ -158,3 +158,53 @@ def test_completing_an_activity_is_idempotent(isolated_client):
 def test_activity_endpoints_require_authentication(isolated_client):
     assert isolated_client.post("/api/world/activities/complete", json={"destination_id": "a", "activity_id": "b"}).status_code in (401, 403)
     assert isolated_client.get("/api/world/activities").status_code in (401, 403)
+
+
+def test_stage_mapping_accepts_bridge_progression_vocabulary():
+    # The frontend ActivityBridge sends progressionEvent names, not dotted
+    # world-event kinds; both vocabularies must resolve to the same stages.
+    assert world_sessions.stages_for_event("furniture_placed") == ["home"]
+    assert world_sessions.stages_for_event("look_saved") == ["style"]
+    assert world_sessions.stages_for_event("batisse_home_built") == ["home"]
+    assert world_sessions.stages_for_event(
+        "destination_visited", {"destinationKind": "interior", "destinationId": "orvyne-museum"}
+    ) == ["discover"]
+    assert world_sessions.stages_for_event(
+        "destination_visited", {"destinationKind": "home", "destinationId": "personal-home"}
+    ) == ["home"]
+
+
+def test_journey_advance_accepts_bridge_progression_kinds(isolated_client):
+    headers = auth_headers("bridge-journey-user")
+    placed = isolated_client.post(
+        "/api/world/journey/advance", headers=headers,
+        json={"event_kind": "furniture_placed", "source_event": "furniture_placed:we_1"},
+    )
+    assert placed.status_code == 200, placed.text
+    assert placed.json()["completed"] == ["home"]
+
+    saved = isolated_client.post(
+        "/api/world/journey/advance", headers=headers,
+        json={"event_kind": "look_saved", "source_event": "look_saved:we_2"},
+    )
+    assert saved.json()["completed"] == ["style"]
+
+    visited = isolated_client.post(
+        "/api/world/journey/advance", headers=headers,
+        json={
+            "event_kind": "destination_visited", "source_event": "destination_visited:we_3",
+            "destination_id": "orvyne-museum", "destination_kind": "interior",
+        },
+    )
+    assert visited.json()["completed"] == ["discover"]
+
+
+def test_batisse_home_built_bridge_event_awards_xp_once(isolated_client):
+    headers = auth_headers("bridge-home-xp-user")
+    body = {"event_kind": "batisse_home_built", "source_event": "batisse_home_built:we_1"}
+    assert isolated_client.post("/api/world/journey/advance", headers=headers, json=body).status_code == 200
+    # Replay with the same bridge dedupe key awards nothing twice.
+    assert isolated_client.post("/api/world/journey/advance", headers=headers, json=body).status_code == 200
+
+    progress = isolated_client.get("/api/identity/progress", headers=headers).json()
+    assert progress["mastery"]["pillars"]["architect"]["xp"] == 30

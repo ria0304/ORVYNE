@@ -202,6 +202,26 @@ def test_rooftop_secret_claim_is_once_ever(client: TestClient):
     assert owned["cosmetic:garden-scarf"]["source"] == "reward"
 
 
+def test_birthday_quest_replay_does_not_refarm_friendship(client: TestClient):
+    """Completing the same birthday quest twice grants the +3 friendship
+    bonus once (it rides on the once-per-day XP grant)."""
+    user = "pack7-birthday-quest-replay"
+    body = {"items": PALE, "day_index": 11}  # day 11 % 28 == Mara's birthday
+    first = client.post("/api/game/events/quests/complete", json=body, headers=headers(user))
+    assert first.status_code == 200, first.text
+    assert first.json()["quest"]["kind"] == "birthday"
+    second = client.post("/api/game/events/quests/complete", json=body, headers=headers(user))
+    assert second.status_code == 200, second.text
+    assert second.json()["replayed"] is True
+
+    db = database.get_db_session()
+    try:
+        rel = db.query(database.NpcFriendship).filter_by(user_id=user, npc_id="mara").one()
+        assert rel.points == 3
+    finally:
+        db.close()
+
+
 def test_birthday_bonus_in_talk(client: TestClient):
     user = "pack7-birthday"
     # Mara's birthday is day-of-season 11 (educational: day 39 % 28 == 11).

@@ -114,6 +114,27 @@ def test_complete_look_persists_equipped_outfit(isolated_client):
     assert any(l["look_id"] == "look-outfit-1" and any(i.get("kind") == "avatar_outfit" for i in l["items"]) for l in looks)
 
 
+def test_outfit_put_replay_does_not_farm_xp(isolated_client):
+    """Re-saving the identical outfit (retry/no-op) awards stylist XP once;
+    wearing a different outfit is a new action and awards again."""
+    u1 = "outfit-xp-u1"
+    headers = auth_headers(u1)
+
+    def stylist_xp():
+        progress = isolated_client.get("/api/identity/progress", headers=headers).json()
+        return progress["mastery"]["pillars"]["stylist"]["xp"]
+
+    tee = [{"slot": "top", "source": "wya", "item_id": "t1", "name": "Tee"}]
+    dress = [{"slot": "dress", "source": "wya", "item_id": "d1", "name": "Dress"}]
+    assert isolated_client.put("/api/identity/outfit", headers=headers, json={"items": tee}).status_code == 200
+    after_first = stylist_xp()
+    assert after_first == 5
+    assert isolated_client.put("/api/identity/outfit", headers=headers, json={"items": tee}).status_code == 200
+    assert stylist_xp() == after_first
+    assert isolated_client.put("/api/identity/outfit", headers=headers, json={"items": dress}).status_code == 200
+    assert stylist_xp() == after_first + 5
+
+
 def test_avatar_outfit_rejects_invalid_payloads(isolated_client):
     u1 = "outfit-bad-u1"
     dup = isolated_client.put(

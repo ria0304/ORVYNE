@@ -61,11 +61,31 @@ STAGE_FOR_EVENT: dict[str, tuple[str, ...]] = {
     "presence.player_met": ("belong",),
     "presence.activity_completed": ("belong",),
     "npc.conversation": ("belong",),
+    # ActivityBridge progression vocabulary: the frontend bridge sends
+    # progressionEvent names (EVENT_XP_RULES keys) to /journey/advance, so
+    # both vocabularies must resolve to the same stages or bridge-driven
+    # journey progress silently never advances.
+    "batisse_home_built": ("home",),
+    "room_discovered": ("home",),
+    "furniture_placed": ("home",),
+    "wardrobe_synced": ("style",),
+    "look_saved": ("style",),
+    "tryon_generated": ("style",),
+    "destination_visited": ("home", "discover"),
+    "velaris_design_generated": ("discover",),
+    "space_saved": ("discover",),
+    "npc_conversation": ("belong",),
+    "shared_activity_completed": ("belong",),
+    "luna_chat": ("belong",),
 }
 
 # Events that only complete a stage in a specific destination context.
 _CONTEXT_RULES: dict[str, dict[str, Any]] = {
     "destination.entered": {
+        "home": {"destinationKind": "home"},
+        "discover": {"destinationKinds": ("interior", "exterior"), "excludeDestinationId": "orvyne-galleria"},
+    },
+    "destination_visited": {
         "home": {"destinationKind": "home"},
         "discover": {"destinationKinds": ("interior", "exterior"), "excludeDestinationId": "orvyne-galleria"},
     },
@@ -423,6 +443,18 @@ def journey_advance(request: Request, response: Response, body: JourneyAdvanceBo
             db, user_id, body.event_kind, source_event=body.source_event,
             context={"destinationId": body.destination_id, "destinationKind": body.destination_kind} if body.destination_id or body.destination_kind else None,
         )
+        # XP: most bridge kinds are already recorded (with their own dedupe
+        # keys) by the endpoint that performed the action, so emitting here
+        # would double-award. batisse_home_built is the exception — no
+        # endpoint records it — so it is emitted here, deduped durably by
+        # the bridge's source_event (once-ever fallback without one).
+        if body.event_kind == "batisse_home_built":
+            progression_service.emit_world_event(
+                db, user_id, "batisse_home_built",
+                detail={"destination_id": body.destination_id},
+                dedupe_key=body.source_event.strip() or f"batisse_home_built:{user_id}",
+            )
+            db.commit()
         return {"completed": completed, "journey": journey_payload(db, user_id)}
     finally:
         db.close()

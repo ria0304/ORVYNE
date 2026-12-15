@@ -2757,6 +2757,18 @@ async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict
             raise
         items = []
         wya_available = False
+    if wya_available:
+        # Converge the unified mirror with the live WYA wardrobe (best-effort:
+        # a mirror failure must never break browsing the real wardrobe).
+        sync_db = database.get_db_session()
+        try:
+            inventory_service.sync_wya_wardrobe(sync_db, auth_user_id, items)
+            sync_db.commit()
+        except Exception:
+            sync_db.rollback()
+            logger.warning("Failed to sync the WYA wardrobe mirror", exc_info=True)
+        finally:
+            sync_db.close()
     # A clothing purchase is written into WYA first, then also appears in the
     # mall-owned projection. Keep one wardrobe card per real garment.
     seen_ids = {str(existing.get('item_id')) for existing in items}

@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from . import database
+from . import database, inventory_service
 from .luna_memory import list_memory as memory_list
 from .luna_context import build_luna_context
 
@@ -553,6 +553,26 @@ async def _tool_outfit_upload(
         garment_id = memo.memory_id
     except Exception as exc:
         garment_id = None
+
+    if saved_garment:
+        try:
+            inventory_service.record_wya_garment(
+                db, user_id,
+                {
+                    **saved_garment,
+                    "item_id": saved_garment.get("item_id")
+                    or saved_garment.get("garment_id")
+                    or saved_garment.get("id"),
+                },
+                category=final_category or "",
+                name=str(saved_garment.get("name") or final_category or "Garment"),
+                color=str(final_colour or ""),
+                fabric=str(final_fabric or ""),
+                commit=True,
+            )
+        except Exception:
+            # The WYA wardrobe is saved; the mirror reconciles on next browse.
+            pass
 
     # Return the saved garment information
     result_data: dict[str, Any] = {

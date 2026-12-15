@@ -372,6 +372,57 @@ def revoke_wya_item(db: Any, user_id: str, item_id: str) -> int:
     return int(deleted or 0)
 
 
+def sync_wya_wardrobe(db: Any, user_id: str, items: Any) -> dict[str, int]:
+    """Reconcile the WYA mirror against a fresh WYA wardrobe listing.
+
+    WYA remains the wardrobe store; this keeps the gateway's unified record
+    converged with it (items added directly in WYA appear, edits are picked
+    up, deletions are revoked). Called after a successful browse; does not
+    commit.
+    """
+    seen: set[str] = set()
+    upserted = 0
+    for raw in items or []:
+        if not isinstance(raw, dict):
+            continue
+        item_id = _clean(raw.get("item_id") or raw.get("garment_id") or raw.get("id"))
+        if not item_id:
+            continue
+        seen.add(item_id)
+        category = _clean(raw.get("category") or raw.get("slot"), 60)
+        name = _clean(raw.get("name")) or "Wardrobe piece"
+        appearance = {
+            "image_url": raw.get("image_url") or raw.get("image"),
+            "color": _clean(raw.get("color"), 80),
+            "fabric": _clean(raw.get("fabric"), 80),
+        }
+        details = {"category": category, "wya": True}
+        transaction = f"wya-add:{item_id}"
+        existing = find_by_transaction(db, user_id, transaction, item_id)
+        if existing is not None:
+            existing.name = name
+            existing.kind = kind_for_wya_category(category)
+            existing.appearance = appearance
+            existing.details = details
+            existing.quantity = max(1, int(existing.quantity or 1))
+        else:
+            grant(
+                db, user_id, item_id=item_id, source="wya",
+                kind=kind_for_wya_category(category), name=name,
+                appearance=appearance, details=details,
+                transaction_id=transaction,
+            )
+        upserted += 1
+    removed = 0
+    stale = db.query(database.OwnedItems).filter_by(user_id=user_id, source="wya").all()
+    for row in stale:
+        if row.item_id not in seen:
+            db.delete(row)
+            removed += 1
+    db.flush()
+    return {"seen": len(seen), "upserted": upserted, "removed": removed}
+
+
 def record_marketplace_purchase(
     db: Any,
     user_id: str,

@@ -28,7 +28,7 @@ import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQ
 import { RenderPipeline } from './rendererPipeline'
 import { backdropVisible, facadeVisible, lodRanges } from './lod'
 import { platformGroundAt } from './platforms'
-import { manifestHdriUrl } from '../../lib/assetPackages'
+import { cullTinyPropShadows, loadHdriEnvironment } from './renderSetup'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
   venuePlacement, venueWorldBounds, worldToLocal, yawFacing, type DestinationSite,
@@ -43,25 +43,6 @@ import {
   type WorldSnapshot,
 } from '../../lib/worldTransition'
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'rooftop-secret' | 'destination' | null
-
-/** A destination door or venue interactive the player can use with E. */
-export interface VenueNearInfo {
-  destinationId: string
-  /** Interactive key (venues3d spec), or 'enter' for a street destination door. */
-  key: string
-  kind: string
-  label: string
-  service?: string
-}
-
-export interface PlaceInfo {
-  destinationId: string
-  name: string
-  category: string
-  returnSpot: { x: number; z: number; yaw: number }
-}
-
 interface ActiveVenueState {
   site: DestinationSite
   build: VenueBuild
@@ -71,25 +52,8 @@ interface ActiveVenueState {
   returnSpot: { x: number; z: number; yaw: number }
 }
 
-export interface NpcNear {
-  id: string
-  name: string
-  line: string
-  activity?: string
-  x: number
-  z: number
-}
 
-export interface LaneTimeInfo {
-  hour: number
-  label: string
-  weather: string
-  isNight: boolean
-  dayIndex: number
-  /** Raw seconds on the Lane clock (for resume/continuity). */
-  elapsed: number
-}
-
+export type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from './worldTypes'
 interface Props {
   avatar: AvatarProps
   look: Look | null
@@ -378,16 +342,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const scene = new THREE.Scene()
     const layout = buildWorld(scene)
     layoutRef.current = layout
-    // Perf: tiny props (<0.35m) do not cast shadows — big call saving in the
-    // shadow pass for near-zero visual difference at Lane scale.
-    scene.traverse(obj => {
-      const mesh = obj as THREE.Mesh
-      if (!mesh.isMesh || !mesh.geometry) return
-      mesh.geometry.computeBoundingSphere()
-      const radius = mesh.geometry.boundingSphere?.radius ?? 0
-      const scaleY = Math.abs(mesh.scale.y) || 1
-      if (radius * scaleY < 0.35) mesh.castShadow = false
-    })
+    // Perf: tiny props (<0.35m) do not cast shadows (renderSetup.ts).
+    cullTinyPropShadows(scene)
     // Day/night sky, sun/moon and rain from the tested environment module.
     const environment = createEnvironment()
     scene.add(environment.group)
@@ -419,23 +375,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     // Pack 2b (R2 C3): licensed HDRI as image-based lighting when a valid
     // pack provides one; the shipped empty manifest keeps the procedural sky.
     let hdriTarget: THREE.WebGLRenderTarget | null = null
-    const hdriUrl = manifestHdriUrl()
-    if (hdriUrl) {
-      void (async () => {
-        try {
-          const { RGBELoader } = await import('three/examples/jsm/loaders/RGBELoader.js')
-          const equirect = await new RGBELoader().loadAsync(hdriUrl)
-          equirect.mapping = THREE.EquirectangularReflectionMapping
-          const pmrem = new THREE.PMREMGenerator(renderer)
-          hdriTarget = pmrem.fromEquirectangular(equirect)
-          scene.environment = hdriTarget.texture
-          equirect.dispose()
-          pmrem.dispose()
-        } catch {
-          // Fall back to the procedural sky — never block the world on art.
-        }
-      })()
-    }
+    void loadHdriEnvironment(scene, renderer).then(target => { hdriTarget = target })
 
     const player = createPlayer(layout.spawn)
     if (Number.isFinite(resumePitch)) player.pitch = Math.max(-1.2, Math.min(1.2, resumePitch as number))

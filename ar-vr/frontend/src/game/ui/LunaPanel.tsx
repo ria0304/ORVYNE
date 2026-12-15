@@ -12,6 +12,7 @@ import {
 import type { DrawerId, Look } from '../state/types'
 import { DESTINATIONS } from '../../lib/worldDestinations'
 import { speakLuna, type LunaVoiceSettings } from '../luna/lunaVoice'
+import { describeDue, isReminderRequest, parseReminderCommand } from '../../lib/lunaReminders'
 
 /**
  * Luna drawer (Pack 8): conversation wired to the gateway Luna layers
@@ -71,6 +72,48 @@ export function parseNavigateCommand(text: string): string | null {
     if (target.includes(alias)) return id
   }
   return null
+}
+
+/** Luna reminders list: created via Luna chat ("remind me to … in 10
+ *  minutes") or the gateway API; completable here. Refreshes whenever the
+ *  conversation grows (a chat-created reminder appears immediately). */
+function RemindersSection({ refreshKey }: { refreshKey: number }) {
+  const gw = useGameRuntime().gateway
+  const [reminders, setReminders] = useState<Awaited<ReturnType<typeof gw.social.listReminders>>>([])
+  const [error, setError] = useState('')
+
+  const load = useCallback(() => {
+    gw.social.listReminders()
+      .then(setReminders)
+      .catch(() => setError('Reminders could not be loaded right now.'))
+  }, [gw])
+  useEffect(load, [load, refreshKey])
+
+  return (
+    <section aria-label="Luna reminders">
+      <h3 className="ory-mission-season">Reminders</h3>
+      {error && <p className="ory-error" role="alert">{error}</p>}
+      {reminders.length === 0 && !error && (
+        <p className="ory-note">No pending reminders — ask Luna to remind you of something.</p>
+      )}
+      <ul>
+        {reminders.map(reminder => (
+          <li key={reminder.reminder_id}>
+            <span>{reminder.text}{reminder.due_at ? ` — due ${reminder.due_at}` : ''}</span>{' '}
+            <button
+              type="button"
+              className="ory-btn ory-btn--ghost"
+              onClick={() => void gw.social.completeReminder(reminder.reminder_id)
+                .then(load)
+                .catch(() => setError('That reminder could not be completed.'))}
+            >
+              Complete reminder {reminder.text}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceChange, onWorldChanged, look }: {
@@ -345,6 +388,25 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
       return
     }
 
+    // Reminder requests are handled locally (deterministic parsing in
+    // lib/lunaReminders): with a usable time we create the reminder via the
+    // gateway; without one we say so honestly and create nothing. This runs
+    // before the provider call so it works in mock mode and with WYA down.
+    if (isReminderRequest(text)) {
+      const parsed = parseReminderCommand(text)
+      if (!parsed) {
+        setMessages(prev => [...prev, { role: 'assistant', text: 'Tell me when — for example, "remind me to stretch in 10 minutes".' }])
+        return
+      }
+      try {
+        await gw.social.createReminder(parsed.text, parsed.dueAt.toISOString())
+        setMessages(prev => [...prev, { role: 'assistant', text: `I'll remind you to ${parsed.text} — ${describeDue(parsed.dueAt)}.` }])
+      } catch {
+        setError('That reminder could not be saved right now.')
+      }
+      return
+    }
+
     const commandIntent = parseLunaCommand(text)
     if (['wardrobe', 'find_match', 'go_shopping', 'briefing'].includes(commandIntent)) {
       await runCommandTool(commandIntent)
@@ -469,6 +531,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
           </p>
         ))}
       </div>
+      <RemindersSection refreshKey={messages.length} />
       {error && <p className="ory-error" role="alert">{error}</p>}
       {pendingAction && (
         <div className="ory-codex-item ory-codex-item--unlocked" role="alertdialog" aria-label="Confirm Luna action">

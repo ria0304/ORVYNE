@@ -125,6 +125,16 @@ function findRoomList(value: unknown, depth = 0): RawRoom[] | null {
     return looksLikeRooms ? (value as RawRoom[]) : null
   }
   const record = value as Record<string, unknown>
+  // BATISSE FloorPlanGeometry nests rooms under floors[].rooms.
+  const floors = record.floors
+  if (Array.isArray(floors)) {
+    for (const floor of floors) {
+      if (floor && typeof floor === 'object') {
+        const found = findRoomList((floor as Record<string, unknown>).rooms, depth + 1)
+        if (found) return found
+      }
+    }
+  }
   for (const key of ['rooms', 'geometry', 'project', 'data', 'result']) {
     const found = findRoomList(record[key], depth + 1)
     if (found) return found
@@ -155,12 +165,17 @@ export function extractRooms(payload: unknown): HomeBuildStateData['rooms'] {
     let minZ = Number(raw.z)
     let w = Number(raw.w ?? raw.width)
     let d = Number(raw.d ?? raw.depth)
-    if (!(w > 0) || !(d > 0)) {
+    // BATISSE rooms carry a polygon + width/depth but no x/z origin:
+    // derive the origin from the polygon whenever it (or the size) is
+    // missing, instead of dropping the room on a NaN origin.
+    if (!Number.isFinite(minX) || !Number.isFinite(minZ) || !(w > 0) || !(d > 0)) {
       const pts = pointsOf(raw)
       if (!pts.length) return
-      minX = Math.min(...pts.map(p => p.x)); minZ = Math.min(...pts.map(p => p.z))
-      w = Math.max(...pts.map(p => p.x)) - minX
-      d = Math.max(...pts.map(p => p.z)) - minZ
+      const ptsMinX = Math.min(...pts.map(p => p.x)); const ptsMinZ = Math.min(...pts.map(p => p.z))
+      if (!Number.isFinite(minX)) minX = ptsMinX
+      if (!Number.isFinite(minZ)) minZ = ptsMinZ
+      if (!(w > 0)) w = Math.max(...pts.map(p => p.x)) - ptsMinX
+      if (!(d > 0)) d = Math.max(...pts.map(p => p.z)) - ptsMinZ
     }
     if (!Number.isFinite(minX) || !Number.isFinite(minZ) || !(w > 0) || !(d > 0)) return
     boxes.push({

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
@@ -11,17 +12,8 @@ async function createAccount(request: APIRequestContext, name = 'Community User'
   return (await response.json()).access_token
 }
 
-async function openSignedIn(page: Page, token: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
-}
-
-async function enterWorld(page: Page) {
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
-}
+// Entry uses the shared current-shell helper (title -> Continue/avatar ->
+// Step inside); product assertions below are unchanged.
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
 
@@ -29,15 +21,16 @@ test('a community is created, shared, moderated and enforced', async ({ page, re
   const owner = await createAccount(request, 'Community Owner')
   await openSignedIn(page, owner)
   await enterWorld(page)
-  await page.getByRole('button', { name: 'Open communities' }).click()
-  const panel = page.getByRole('dialog', { name: 'Communities' })
+  // Current shell: communities live in the Studio drawer (CreatorPanel).
+  await page.getByRole('button', { name: 'Studio' }).click()
+  const panel = page.getByRole('complementary', { name: 'Studio' })
   await expect(panel).toBeVisible()
 
   await panel.getByRole('button', { name: 'Create community' }).click()
   await panel.getByLabel('Community name').fill('Evening Readers')
   await panel.getByLabel('Community description').fill('A quiet circle for books.')
   await panel.getByLabel('Community category').selectOption('reading')
-  await panel.getByRole('button', { name: 'Create', exact: true }).click()
+  await panel.getByRole('button', { name: 'Create the community' }).click()
 
   await expect(panel.getByRole('region', { name: 'Community detail' }).getByRole('heading', { name: 'Evening Readers' })).toBeVisible()
   await panel.getByLabel('Community post body').fill('Welcome to the circle.')

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
@@ -11,17 +12,8 @@ async function createAccount(request: APIRequestContext): Promise<string> {
   return (await response.json()).access_token
 }
 
-async function openSignedIn(page: Page, token: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
-}
-
-async function enterWorld(page: Page) {
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
-}
+// Entry uses the shared current-shell helper (title -> Continue/avatar ->
+// Step inside); product assertions below are unchanged.
 
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
 
@@ -29,10 +21,12 @@ test('career progress is validated by real activity and pays out once', async ({
   const token = await createAccount(request)
   await openSignedIn(page, token)
   await enterWorld(page)
-  await page.getByRole('button', { name: 'Open careers' }).click()
-  const panel = page.getByRole('dialog', { name: 'Careers and skills' })
+  // Current shell: careers live in the Studio drawer (CreatorPanel).
+  await page.getByRole('button', { name: 'Studio' }).click()
+  const panel = page.getByRole('complementary', { name: 'Studio' })
   await expect(panel).toBeVisible()
 
+  const creditsBefore = (await (await request.get(`${GATEWAY}/api/mall/wallet`, { headers: auth(token) })).json()).wallet.credits as number
   await panel.getByRole('button', { name: 'Start Talk with neighbours twice' }).click()
   await expect(panel.getByRole('region', { name: 'Active career projects' })).toContainText('Talk with neighbours twice')
   await expect(panel.getByRole('region', { name: 'Active career projects' })).toContainText('0/2')
@@ -48,8 +42,10 @@ test('career progress is validated by real activity and pays out once', async ({
   await panel.getByRole('button', { name: 'Claim Talk with neighbours twice' }).click()
   await expect(panel.getByRole('status').filter({ hasText: 'Reward claimed' })).toBeVisible()
 
+  // The template pays 20 credits exactly once (relative to the pre-project
+  // balance; new-account starting balances are not this test's business).
   const wallet = await request.get(`${GATEWAY}/api/mall/wallet`, { headers: auth(token) })
-  expect((await wallet.json()).wallet.credits).toBe(520)
+  expect((await wallet.json()).wallet.credits).toBe(creditsBefore + 20)
 
   const careers = await request.get(`${GATEWAY}/api/careers`, { headers: auth(token) })
   const body = await careers.json()

@@ -43,7 +43,7 @@ const BUMP_LINES = [
 ]
 
 function GameShell() {
-  const { logout } = useAuth()
+  const { logout, user } = useAuth()
   const runtime = useGameRuntime()
   const state = useGameState()
   useShellEffects()
@@ -349,6 +349,7 @@ function GameShell() {
       {screen === 'title' && (
         <TitleScreen
           savedName={avatar.saved ? avatar.name : ''}
+          canContinue={Boolean(user)}
           onNew={() => runtime.dispatch({ type: 'screen.changed', screen: 'avatar' })}
           onContinue={() => runtime.dispatch({ type: 'screen.changed', screen: avatar.saved ? 'arrive' : 'avatar' })}
           onSettings={() => runtime.openDrawer('settings')}

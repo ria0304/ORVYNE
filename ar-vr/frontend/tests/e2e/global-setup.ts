@@ -17,11 +17,12 @@ import { fileURLToPath } from 'node:url'
  * parent process is provably dead are reaped.
  */
 const PORT = Number(process.env.ORVYNE_E2E_GATEWAY_PORT || 8001)
+const BATISSE_PORT = Number(process.env.ORVYNE_E2E_BATISSE_PORT || 9001)
 const HOST = '127.0.0.1'
 const STATE_PREFIX = `orvyne-e2e-gateway-${PORT}-`
 const STATE_FILE = join(tmpdir(), `${STATE_PREFIX}${process.pid}.json`)
 
-interface GatewayState { pid: number; parentPid?: number; dir: string; log: string }
+interface GatewayState { pid: number; batissePid?: number; parentPid?: number; dir: string; log: string }
 
 export function gatewayUrl(): string {
   return `http://${HOST}:${PORT}`
@@ -51,10 +52,60 @@ function isOurGateway(pid: number): boolean {
 }
 
 function killExisting(state: GatewayState): void {
-  if (state.pid > 0 && isOurGateway(state.pid)) {
-    try { process.kill(state.pid, 'SIGTERM') } catch { /* already gone */ }
+  for (const pid of [state.pid, state.batissePid ?? -1]) {
+    if (pid > 0 && isOurGateway(pid)) {
+      try { process.kill(pid, 'SIGTERM') } catch { /* already gone */ }
+    }
   }
   try { rmSync(state.dir, { recursive: true, force: true }) } catch { /* best effort */ }
+}
+
+async function batisseHealthy(): Promise<boolean> {
+  try {
+    const res = await fetch(`http://${HOST}:${BATISSE_PORT}/api/health`, { signal: AbortSignal.timeout(1500) })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Spawn an isolated BATISSE alongside the gateway (floor-plan specs upload
+ * through the gateway to it). If a healthy BATISSE already owns the port
+ * (e.g. a developer's dev instance), reuse it read-only and never kill it:
+ * we only ever terminate the PID recorded in our own state file.
+ * Non-fatal: without BATISSE the gateway still runs and plan uploads fail
+ * honestly — only plan-dependent specs are affected.
+ */
+async function spawnBatisse(dir: string, python: string): Promise<number> {
+  if (await batisseHealthy()) return -1
+  const logPath = join(dir, 'batisse.log')
+  const logFd = openSync(logPath, 'a')
+  const batisseBackend = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../../batisse/backend')
+  const child: ChildProcess = spawn(
+    python,
+    ['-m', 'uvicorn', 'app.main:app', '--host', HOST, '--port', String(BATISSE_PORT)],
+    {
+      cwd: batisseBackend,
+      env: {
+        ...process.env,
+        PLAN2REALITY_DB: `sqlite:///${join(dir, 'batisse-e2e.db')}`,
+      },
+      stdio: ['ignore', logFd, logFd],
+    },
+  )
+  const deadline = Date.now() + 60000
+  while (Date.now() < deadline) {
+    if (child.exitCode != null) break
+    if (await batisseHealthy()) {
+      child.unref()
+      return child.pid ?? -1
+    }
+    await new Promise(r => setTimeout(r, 250))
+  }
+  try { child.kill('SIGTERM') } catch { /* already gone */ }
+  console.warn(`[e2e] BATISSE did not become healthy on :${BATISSE_PORT}; plan-upload specs will fail honestly. Log: ${logPath}`)
+  return -1
 }
 
 async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
@@ -113,6 +164,7 @@ export default async function globalSetup(): Promise<void> {
   const logFd = openSync(logPath, 'a')
   const backend = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../../backend')
   const python = process.env.PYTHON || process.env.PYTHON_BIN || 'python'
+  const batissePid = await spawnBatisse(dir, python)
   const child: ChildProcess = spawn(
     python,
     ['-m', 'uvicorn', 'app.main:app', '--host', HOST, '--port', String(PORT)],
@@ -121,6 +173,7 @@ export default async function globalSetup(): Promise<void> {
       env: {
         ...process.env,
         DATABASE_URL: `sqlite:///${dbPath}`,
+        BATISSE_BASE_URL: process.env.BATISSE_BASE_URL || `http://${HOST}:${BATISSE_PORT}`,
         INTEGRATION_JWT_SECRET: process.env.INTEGRATION_JWT_SECRET || 'orvyne-e2e-secret',
         ORVYNE_E2E: '1',
       },
@@ -128,7 +181,7 @@ export default async function globalSetup(): Promise<void> {
     },
   )
 
-  const state: GatewayState = { pid: child.pid ?? -1, parentPid: process.pid, dir, log: logPath }
+  const state: GatewayState = { pid: child.pid ?? -1, batissePid, parentPid: process.pid, dir, log: logPath }
   writeFileSync(STATE_FILE, JSON.stringify(state))
 
   const deadline = Date.now() + 60000

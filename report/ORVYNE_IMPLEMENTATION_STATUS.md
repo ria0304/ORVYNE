@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 evening (newest pass) — unit suites re-run at HEAD `a8be79e`: gateway pytest **787 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright: **6 passed, 1 failed** — `game-venue-presence.spec.ts` failed a **fifth** attempt at the same UI create-account → title stall (third consecutive settled-tree failure; the parallel session has added a `zz-diag-register.spec.ts` diagnostic spec to the tree and is investigating), while backend registration (multiplayer spec, API) and the destinations entry flow pass. Treat venue-presence E2E as currently broken in the UI registration→title path pending their fix (a fresh-DB re-run is still recommended: dev SQLite has accumulated ~12 rounds of E2E users — possible contributor, unverified; note the committed `-wal`/`-shm` sidecars were deleted from git in `88e128d`, the main `.db` file remains).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `bef70d4` (23:08, db-only) → `3f9951e`/`a8be79e` (23:21–23:22) → `88e128d` (23:28, CI redis + presence) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 night (newest pass) — re-run at HEAD `952c19c`: gateway pytest **788 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright **7/7 passed** — `game-venue-presence.spec.ts` is **fixed**: root cause was Chromium throttling timers/renderers on backgrounded windows, stalling Bob's sign-in while Alice was in-world; the harness now disables background throttling and spawns an isolated throwaway-DB gateway per run (`global-setup.ts`/`global-teardown.ts`, PID-keyed state). This pass ran on an alternate port (8011) because the parallel session's dev gateway held 8001; the harness cleaned up after itself.
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) across the passes, with uncommitted parallel edits in the tree at verification (game UI screens/panels). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,22 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (night, newest-6) — Venue-presence E2E fixed (Chromium throttling + isolated gateway harness)
+
+Full targeted re-verification this pass at HEAD `952c19c`: gateway pytest **788 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7/7 passed** (`game-destinations` 1, `game-venue-presence` 1, `multiplayer` 5) in 60 s via the new harness on an alternate port (the parallel session's dev gateway held 8001; `ORVYNE_E2E_GATEWAY_PORT=8011` + `VITE_API_URL` steered the isolated instance, which the teardown cleaned up). Uncommitted parallel UI edits (`OrvyneGame.tsx`, `Screens.tsx`, `Drawers.tsx`, `SideBar.tsx`, new `AgentsPanel.tsx`) were in the tree during the run without breaking it.
+
+### Root cause + fix (parallel session)
+- **Chromium background throttling**: with two browser contexts, the backgrounded client's timers/renderers stall, so Bob's UI registration never reached the title screen within 20 s (the previous rounds' login-form stall; API registration was always healthy). The Playwright launch args now disable background timer/renderer throttling (`--disable-background-timer-throttling`, `--disable-backgrounding-occluded-windows`, `--disable-renderer-backgrounding`) in both configs.
+- **Isolated gateway per run**: `global-setup.ts` spawns a gateway on a throwaway SQLite DB (PID-keyed state file; live-parent gateways are left alone, only provably orphaned ones reaped; `ORVYNE_E2E_REUSE_GATEWAY=1` attaches to a running gateway instead), with `global-teardown.ts` cleanup. Dev-DB pollution can no longer affect browser tests. Config publishes `E2E_GATEWAY` from the chosen port so workers and specs agree.
+- **Diagnostics that led here**: `zz-diag-register/title/bob/two.spec.ts` specs (dump errors/console/requests/storage) — note they still evade the `_diag-` ignore pattern (named `zz-diag-*`) and will run in full-suite invocations until renamed/ignored/removed; an untracked `zz-dbg.spec.ts` was also present at verification.
+- **Compose Redis profile**: `docker-compose.yml` gained an opt-in `redis` profile service with `REDIS_URL` passthrough (plus the client dependency); CI already provisions Redis — local broker verification via compose profile remains the developer path, a green CI run is still the proof.
+
+### Remaining gaps after this entry (honest)
+- Venue-presence is green again (1 run via the new harness); treat as fixed-but-young — re-run after the parallel session's in-flight UI edits settle.
+- Diag specs (`zz-diag-*`) pollute full-suite runs (assertion-free, ~25 s each) until cleaned up; flagged here so nobody mistakes them for coverage.
+- Full Playwright suite not run (targeted 7 only); physical-device checks remain open.
+- Counts are a dated snapshot at `952c19c` + uncommitted UI edits — re-run once settled.
 
 ## 2026-12-15 (night, newest-5) — Facade sharing/disposal, CI Redis service; venue-presence failure persists ×5
 

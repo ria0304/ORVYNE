@@ -23,6 +23,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'events', label: 'Events', icon: '✿', accent: 'var(--ory-gold)' },
   { id: 'studio', label: 'Studio', icon: '⌘', accent: 'var(--ory-gold)' },
   { id: 'luna', label: 'Luna', icon: '❋', accent: 'var(--ory-luna)' },
+  { id: 'agents', label: 'Agents', icon: '◎', accent: 'var(--ory-gold)' },
   { id: 'settings', label: 'Settings', icon: '⚙', accent: 'var(--ory-muted)' },
   { id: 'phone', label: 'Phone', icon: '▣', accent: 'var(--ory-luna)' },
 ]

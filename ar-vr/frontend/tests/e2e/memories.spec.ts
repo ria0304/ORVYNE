@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
@@ -11,17 +12,8 @@ async function createAccount(request: APIRequestContext): Promise<string> {
   return (await response.json()).access_token
 }
 
-async function openSignedIn(page: Page, token: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
-}
-
-async function enterWorld(page: Page) {
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
-}
+// Entry uses the shared current-shell helper (title -> Continue/avatar ->
+// Step inside); product assertions below are unchanged.
 
 test('the personal timeline records real actions, filters and favourites', async ({ page, request }) => {
   const token = await createAccount(request)
@@ -32,8 +24,9 @@ test('the personal timeline records real actions, filters and favourites', async
 
   await openSignedIn(page, token)
   await enterWorld(page)
-  await page.getByRole('button', { name: 'Open memories' }).click()
-  const panel = page.getByRole('dialog', { name: 'ORVYNE memories' })
+  // Current shell: the timeline lives in the Memories drawer.
+  await page.getByRole('button', { name: 'Memories' }).click()
+  const panel = page.getByRole('complementary', { name: 'Memories' })
   await expect(panel).toBeVisible()
 
   const today = panel.getByRole('region', { name: 'Today' })
@@ -50,6 +43,6 @@ test('the personal timeline records real actions, filters and favourites', async
 
   await page.reload()
   await enterWorld(page)
-  await page.getByRole('button', { name: 'Open memories' }).click()
+  await page.getByRole('button', { name: 'Memories' }).click()
   await expect(page.getByRole('region', { name: 'Favourite memories' }).getByText('Mochi joined your home')).toBeVisible()
 })

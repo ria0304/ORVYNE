@@ -155,6 +155,17 @@ export async function loadDiary(): Promise<{ garments: DiaryGarment[]; captures_
   return api('/api/game/social/diary')
 }
 
+export interface CareerTemplateRow {
+  key: string
+  title: string
+  kind: string
+  label: string
+  target: number
+  reward_xp: number
+  reward_credits: number
+  reward_reputation: number
+}
+
 export interface CareerRow {
   career_key: string
   title: string
@@ -165,11 +176,44 @@ export interface CareerRow {
   reputation: number
   credits_earned: number
   projects_completed: number
+  templates?: CareerTemplateRow[]
+}
+
+export interface CareerProjectRow {
+  project_id: string | number
+  career_key: string
+  template_key: string
+  title: string
+  requirements: Array<{ kind: string; target: number; label: string }>
+  progress: Record<string, { current: number; target: number; met: boolean }>
+  complete: boolean
+  reward_xp: number
+  reward_credits: number
+  [key: string]: unknown
 }
 
 export async function listCareers(): Promise<CareerRow[]> {
   const response = await api<{ careers: CareerRow[] }>('/api/careers')
   return response.careers ?? []
+}
+
+export async function listCareerProjects(): Promise<CareerProjectRow[]> {
+  const response = await api<{ projects: CareerProjectRow[] }>('/api/careers')
+  return response.projects ?? []
+}
+
+export async function startCareerProject(careerKey: string, templateKey: string): Promise<CareerProjectRow> {
+  return api<CareerProjectRow>(`/api/careers/${encodeURIComponent(careerKey)}/projects`, {
+    method: 'POST',
+    body: JSON.stringify({ template_key: templateKey }),
+  })
+}
+
+export async function claimCareerProject(projectId: string | number): Promise<unknown> {
+  return api(`/api/careers/projects/${encodeURIComponent(String(projectId))}/claim`, {
+    method: 'POST',
+    body: '{}',
+  })
 }
 
 export interface CommissionRow {
@@ -221,6 +265,63 @@ export async function joinCommunity(id: string): Promise<unknown> {
   return api(`/api/communities/${encodeURIComponent(id)}/join`, { method: 'POST', body: '{}' })
 }
 
+export interface CommunityMemberRow {
+  user_id: string
+  name: string
+  role: string
+  status: string
+  is_me?: boolean
+  [key: string]: unknown
+}
+
+export interface CommunityDetail {
+  community_id: string
+  name: string
+  description?: string
+  category?: string
+  my_role?: string | null
+  my_status?: string | null
+  members?: CommunityMemberRow[]
+  [key: string]: unknown
+}
+
+export interface CommunityPostRow {
+  post_id: string
+  author_name?: string
+  body: string
+  [key: string]: unknown
+}
+
+export async function createCommunity(input: { name: string; description: string; category: string }): Promise<CommunityDetail> {
+  return api<CommunityDetail>('/api/communities', {
+    method: 'POST',
+    body: JSON.stringify({ name: input.name, description: input.description, category: input.category, visibility: 'public' }),
+  })
+}
+
+export async function getCommunity(id: string): Promise<CommunityDetail> {
+  return api<CommunityDetail>(`/api/communities/${encodeURIComponent(id)}`)
+}
+
+export async function listCommunityPosts(id: string): Promise<CommunityPostRow[]> {
+  const response = await api<{ posts: CommunityPostRow[] }>(`/api/communities/${encodeURIComponent(id)}/posts`)
+  return response.posts ?? []
+}
+
+export async function createCommunityPost(id: string, body: string): Promise<CommunityPostRow> {
+  return api<CommunityPostRow>(`/api/communities/${encodeURIComponent(id)}/posts`, {
+    method: 'POST',
+    body: JSON.stringify({ body }),
+  })
+}
+
+export async function decideCommunityMember(id: string, targetUserId: string, action: 'approve' | 'reject' | 'ban'): Promise<unknown> {
+  return api(`/api/communities/${encodeURIComponent(id)}/members/${encodeURIComponent(targetUserId)}/decide`, {
+    method: 'POST',
+    body: JSON.stringify({ action }),
+  })
+}
+
 export interface PetRow {
   pet_id: string
   species: string
@@ -256,6 +357,70 @@ export async function updatePet(petId: string, patch: { accessory?: string; name
   return api<PetRow>(`/api/pets/${encodeURIComponent(petId)}`, {
     method: 'PUT',
     body: JSON.stringify(patch),
+  })
+}
+
+export interface MemoryEntryRow {
+  memory_id: string
+  source: string
+  title: string
+  at?: string | null
+  detail?: Record<string, unknown>
+  [key: string]: unknown
+}
+
+export interface MemoryFavouriteRow {
+  memory_id: string
+  snapshot?: { source?: string; title?: string; at?: string | null; detail?: Record<string, unknown> }
+  [key: string]: unknown
+}
+
+export async function loadTimeline(sources?: string[]): Promise<MemoryEntryRow[]> {
+  const query = sources?.length ? `?sources=${encodeURIComponent(sources.join(','))}` : ''
+  const response = await api<{ memories: MemoryEntryRow[] }>(`/api/memories/timeline${query}`)
+  return response.memories ?? []
+}
+
+export async function listMemoryFavourites(): Promise<MemoryFavouriteRow[]> {
+  const response = await api<{ favourites: MemoryFavouriteRow[] }>('/api/memories/favourites')
+  return response.favourites ?? []
+}
+
+export async function addMemoryFavourite(memoryId: string, snapshot: { source: string; title: string; at?: string | null; detail?: Record<string, unknown> }): Promise<unknown> {
+  return api('/api/memories/favourites', {
+    method: 'POST',
+    body: JSON.stringify({ memory_id: memoryId, snapshot }),
+  })
+}
+
+export async function removeMemoryFavourite(memoryId: string): Promise<unknown> {
+  return api(`/api/memories/favourites/${encodeURIComponent(memoryId)}`, { method: 'DELETE' })
+}
+
+export interface ReminderRow {
+  reminder_id: string
+  text: string
+  due_at?: string | null
+  overdue?: boolean
+  [key: string]: unknown
+}
+
+export async function listReminders(): Promise<ReminderRow[]> {
+  const response = await api<{ reminders: ReminderRow[] }>('/api/luna/reminders')
+  return response.reminders ?? []
+}
+
+export async function createReminder(text: string, dueAtIso: string): Promise<ReminderRow> {
+  return api<ReminderRow>('/api/luna/reminders', {
+    method: 'POST',
+    body: JSON.stringify({ text, due_at: dueAtIso }),
+  })
+}
+
+export async function completeReminder(reminderId: string): Promise<unknown> {
+  return api(`/api/luna/reminders/${encodeURIComponent(reminderId)}/complete`, {
+    method: 'POST',
+    body: '{}',
   })
 }
 

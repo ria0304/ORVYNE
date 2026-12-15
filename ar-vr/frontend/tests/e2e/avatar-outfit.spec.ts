@@ -1,4 +1,5 @@
-import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
+import { test, expect, type APIRequestContext } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
@@ -12,13 +13,13 @@ async function createAccount(request: APIRequestContext): Promise<{ token: strin
   return { token: (await response.json()).access_token, email }
 }
 
-async function openSignedIn(page: Page, token: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
-}
+// Entry/reload use the shared current-shell helper; the outfit byte-for-byte
+// persistence assertions below are unchanged. (The pre-redesign shell showed
+// the account email in its header; the current shell shows the signed-in
+// game menu instead, asserted below.)
 
 test('worn clothing and jewellery survive a real reload', async ({ page, request }) => {
-  const { token, email } = await createAccount(request)
+  const { token } = await createAccount(request)
   const runId = Date.now()
   const saved = await request.put(`${GATEWAY}/api/identity/outfit`, {
     headers: auth(token),
@@ -48,10 +49,12 @@ test('worn clothing and jewellery survive a real reload', async ({ page, request
   expect(saved.status()).toBe(200)
 
   await openSignedIn(page, token)
-  await expect(page.getByText(email)).toBeVisible()
+  await enterWorld(page)
+  await expect(page.getByLabel('ORVYNE game menu')).toBeVisible()
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 })
   await page.reload()
-  await expect(page.getByText(email)).toBeVisible()
+  await enterWorld(page)
+  await expect(page.getByLabel('ORVYNE game menu')).toBeVisible()
   await expect(page.locator('canvas').first()).toBeVisible({ timeout: 20000 })
 
   const restored = await request.get(`${GATEWAY}/api/identity/outfit`, { headers: auth(token) })

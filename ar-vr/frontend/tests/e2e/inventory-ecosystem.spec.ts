@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
+import { enterWorld as sharedEnterWorld, enterWorldWithPlan } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
@@ -24,18 +25,17 @@ test.afterAll(async () => {
   await page.close()
 })
 
+// Current-shell entry: title flow via shared helpers; the plan-generated
+// home is uploaded once (Home Build drawer) and saved, then reused.
+let homeGenerated = false
 const enterWorld = async () => {
-  await page.goto('/batisse')
-  await page.getByLabel('Floor plan file').setInputFiles(PLAN)
-  const scale = page.getByRole('group', { name: 'Set plan scale' })
-  await expect(scale).toBeVisible({ timeout: 30000 })
-  await scale.getByLabel(/longest wall/).fill('10')
-  await scale.getByRole('button', { name: 'Set scale' }).click()
-  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
+  await page.goto('/')
+  if (!homeGenerated) {
+    await enterWorldWithPlan(page, PLAN)
+    homeGenerated = true
+  } else {
+    await sharedEnterWorld(page)
+  }
 }
 
 const openInventory = async () => {

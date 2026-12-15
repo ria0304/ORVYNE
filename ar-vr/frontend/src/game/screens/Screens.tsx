@@ -14,9 +14,12 @@ import {
 } from '../../lib/avatarModel'
 
 export function TitleScreen({
-  savedName, onNew, onContinue, onSettings, resumeHint,
+  savedName, canContinue, onNew, onContinue, onSettings, resumeHint,
 }: {
   savedName: string
+  /** Signed-in session exists even without a saved avatar yet: Continue
+   *  leads into avatar creation (see OrvyneGame onContinue). */
+  canContinue?: boolean
   onNew: () => void
   onContinue: () => void
   onSettings: () => void
@@ -33,7 +36,7 @@ export function TitleScreen({
       </p>
       <div className="ory-title-actions">
         <button type="button" className="ory-btn ory-btn--primary" onClick={onNew}>New Game</button>
-        <button type="button" className="ory-btn" onClick={onContinue} disabled={!savedName}>
+        <button type="button" className="ory-btn" onClick={onContinue} disabled={!savedName && !canContinue}>
           Continue{savedName ? ` · ${savedName}` : ''}
         </button>
         <button type="button" className="ory-btn ory-btn--ghost" onClick={onSettings}>Settings</button>

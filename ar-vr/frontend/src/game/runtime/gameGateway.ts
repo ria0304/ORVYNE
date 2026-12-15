@@ -134,16 +134,31 @@ export interface GameGateway {
     returnSwap: typeof socialApi.returnSwap
     loadDiary: typeof socialApi.loadDiary
     listCareers: typeof socialApi.listCareers
+    listCareerProjects: typeof socialApi.listCareerProjects
+    startCareerProject: typeof socialApi.startCareerProject
+    claimCareerProject: typeof socialApi.claimCareerProject
     listCommissions: typeof socialApi.listCommissions
     acceptCommission: typeof socialApi.acceptCommission
     dismissCommission: typeof socialApi.dismissCommission
     claimCommission: typeof socialApi.claimCommission
     listCommunities: typeof socialApi.listCommunities
     joinCommunity: typeof socialApi.joinCommunity
+    createCommunity: typeof socialApi.createCommunity
+    getCommunity: typeof socialApi.getCommunity
+    listCommunityPosts: typeof socialApi.listCommunityPosts
+    createCommunityPost: typeof socialApi.createCommunityPost
+    decideCommunityMember: typeof socialApi.decideCommunityMember
     listPets: typeof socialApi.listPets
     adoptPet: typeof socialApi.adoptPet
     carePet: typeof socialApi.carePet
     updatePet: typeof socialApi.updatePet
+    listReminders: typeof socialApi.listReminders
+    loadTimeline: typeof socialApi.loadTimeline
+    listMemoryFavourites: typeof socialApi.listMemoryFavourites
+    addMemoryFavourite: typeof socialApi.addMemoryFavourite
+    removeMemoryFavourite: typeof socialApi.removeMemoryFavourite
+    completeReminder: typeof socialApi.completeReminder
+    createReminder: typeof socialApi.createReminder
     submitMinigame: typeof socialApi.submitMinigame
     rollQuest: typeof socialApi.rollQuest
     completeQuest: typeof socialApi.completeQuest
@@ -316,16 +331,31 @@ export function createGameGateway(): GameGateway {
       returnSwap: socialApi.returnSwap,
       loadDiary: socialApi.loadDiary,
       listCareers: socialApi.listCareers,
+      listCareerProjects: socialApi.listCareerProjects,
+      startCareerProject: socialApi.startCareerProject,
+      claimCareerProject: socialApi.claimCareerProject,
       listCommissions: socialApi.listCommissions,
       acceptCommission: socialApi.acceptCommission,
       dismissCommission: socialApi.dismissCommission,
       claimCommission: socialApi.claimCommission,
       listCommunities: socialApi.listCommunities,
       joinCommunity: socialApi.joinCommunity,
+      createCommunity: socialApi.createCommunity,
+      getCommunity: socialApi.getCommunity,
+      listCommunityPosts: socialApi.listCommunityPosts,
+      createCommunityPost: socialApi.createCommunityPost,
+      decideCommunityMember: socialApi.decideCommunityMember,
       listPets: socialApi.listPets,
       adoptPet: socialApi.adoptPet,
       carePet: socialApi.carePet,
       updatePet: socialApi.updatePet,
+      listReminders: socialApi.listReminders,
+      loadTimeline: socialApi.loadTimeline,
+      listMemoryFavourites: socialApi.listMemoryFavourites,
+      addMemoryFavourite: socialApi.addMemoryFavourite,
+      removeMemoryFavourite: socialApi.removeMemoryFavourite,
+      completeReminder: socialApi.completeReminder,
+      createReminder: socialApi.createReminder,
       submitMinigame: socialApi.submitMinigame,
       rollQuest: socialApi.rollQuest,
       completeQuest: socialApi.completeQuest,

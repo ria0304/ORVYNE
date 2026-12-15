@@ -6,8 +6,10 @@ import { SmartMirror } from './SmartMirror'
 import { JewelleryPanel } from './JewelleryPanel'
 import { BuildPanel } from './BuildPanel'
 import { LunaPanel, type LunaAppearanceState } from './LunaPanel'
+import { AgentsPanel } from './AgentsPanel'
 import { EventsPanel } from './EventsPanel'
 import { DiaryList, SocialPanel } from './SocialPanel'
+import { MemoriesTimeline } from './MemoriesTimeline'
 import { CreatorPanel } from './CreatorPanel'
 import { CoopStudioPanel } from './CoopStudioPanel'
 import { StoriesPanel } from './StoriesPanel'
@@ -110,6 +112,7 @@ const TITLES: Record<string, string> = {
   events: 'Events',
   studio: 'Studio',
   luna: 'Luna',
+  agents: 'Personal agents',
   settings: 'Settings',
   phone: 'Phone',
   more: 'More',
@@ -524,6 +527,7 @@ export function Drawers(props: Props) {
             iconModeUnlocked={props.iconModeUnlocked}
           />
         )}
+        {drawer === 'agents' && <AgentsPanel />}
         {drawer === 'luna' && (
           <LunaPanel
             lunaVoice={props.lunaVoice}
@@ -584,6 +588,7 @@ export function Drawers(props: Props) {
         {drawer === 'memories' && (
           <>
             <Codex state={state} onClose={onClose} />
+            <MemoriesTimeline />
             <DiaryList />
           </>
         )}

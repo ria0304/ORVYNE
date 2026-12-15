@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-interface GatewayState { pid: number; parentPid?: number; dir: string; log: string }
+interface GatewayState { pid: number; batissePid?: number; parentPid?: number; dir: string; log: string }
 
 const PORT = Number(process.env.ORVYNE_E2E_GATEWAY_PORT || 8001)
 const STATE_PREFIX = `orvyne-e2e-gateway-${PORT}-`
@@ -51,11 +51,13 @@ export default async function globalTeardown(): Promise<void> {
     } catch { /* no state files */ }
   }
   if (!state) return
-  if (state.pid > 0 && isOurGateway(state.pid)) {
-    try { process.kill(state.pid, 'SIGTERM') } catch { /* already gone */ }
-    if (!(await waitForExit(state.pid, 5000))) {
-      try { process.kill(state.pid, 'SIGKILL') } catch { /* already gone */ }
-      await waitForExit(state.pid, 2000)
+  for (const pid of [state.pid, state.batissePid ?? -1]) {
+    if (pid > 0 && isOurGateway(pid)) {
+      try { process.kill(pid, 'SIGTERM') } catch { /* already gone */ }
+      if (!(await waitForExit(pid, 5000))) {
+        try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ }
+        await waitForExit(pid, 2000)
+      }
     }
   }
   try { rmSync(state.dir, { recursive: true, force: true }) } catch { /* best effort */ }

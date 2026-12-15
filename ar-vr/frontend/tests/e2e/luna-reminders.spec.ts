@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
@@ -11,24 +12,19 @@ async function createAccount(request: APIRequestContext): Promise<string> {
   return (await response.json()).access_token
 }
 
-async function openSignedIn(page: Page, token: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
-}
-
-async function enterWorld(page: Page) {
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
-}
+// Entry uses the shared current-shell helper (title -> Continue/avatar ->
+// Step inside); product assertions below are unchanged.
 
 async function sendLuna(page: Page, text: string) {
-  await page.keyboard.press('KeyL')
-  const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
-  await expect(prompt).toBeVisible()
-  await prompt.getByRole('textbox').fill(text)
-  await prompt.getByRole('textbox').press('Enter')
+  // Current shell: Luna chat lives in the Luna drawer (sidebar "Luna"),
+  // whose transcript is labelled "Conversation with Luna".
+  const box = page.getByLabel('Message Luna')
+  if (!(await box.isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: 'Luna' }).click()
+  }
+  await expect(box).toBeVisible()
+  await box.fill(text)
+  await box.press('Enter')
 }
 
 const serverReminders = async (request: APIRequestContext, token: string) => {
@@ -43,8 +39,8 @@ test('a Luna reminder is created, listed, completed and isolated per user', asyn
   await enterWorld(page)
 
   await sendLuna(page, 'remind me to stretch in 10 minutes')
-  // Walking inside closes the home studio drawer; reopen it to see the reminders list.
-  await page.getByRole('button', { name: 'Home studio', exact: true }).click()
+  // The reminders list lives in the same Luna drawer and refreshes after
+  // the chat turn that created the reminder.
   const panel = page.getByRole('region', { name: 'Luna reminders' })
   await expect(panel.getByRole('listitem').filter({ hasText: 'stretch' })).toBeVisible()
 
@@ -53,7 +49,7 @@ test('a Luna reminder is created, listed, completed and isolated per user', asyn
 
   // A request without a time fails honestly and creates nothing.
   await sendLuna(page, 'remind me to dance')
-  await expect(page.getByRole('status', { name: 'Luna feedback' })).toContainText('Tell me when')
+  await expect(page.getByLabel('Conversation with Luna')).toContainText('Tell me when')
   expect(await serverReminders(request, token)).toHaveLength(1)
 
   await panel.getByRole('button', { name: 'Complete reminder stretch' }).click()
@@ -64,6 +60,8 @@ test('a Luna reminder is created, listed, completed and isolated per user', asyn
   await sendLuna(page, 'remind me to water the plants in 30 minutes')
   await expect(panel.getByRole('listitem').filter({ hasText: 'water the plants' })).toBeVisible()
   await page.reload()
+  await enterWorld(page)
+  await page.getByRole('button', { name: 'Luna' }).click()
   await expect(page.getByRole('region', { name: 'Luna reminders' }).getByRole('listitem').filter({ hasText: 'water the plants' })).toBeVisible()
 
   // Another account never sees it.

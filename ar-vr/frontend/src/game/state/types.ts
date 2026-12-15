@@ -125,7 +125,7 @@ export interface RewardResult {
 export type Screen = 'title' | 'avatar' | 'arrive' | 'play'
 export type DrawerId =
   | 'missions' | 'map' | 'wardrobe' | 'fitting' | 'jewellery' | 'home' | 'shop'
-  | 'friends' | 'stories' | 'memories' | 'studio' | 'luna' | 'settings' | 'phone'
+  | 'friends' | 'stories' | 'memories' | 'studio' | 'luna' | 'settings' | 'phone' | 'agents'
   | 'more' | 'mirror' | 'challenge' | 'style' | 'events' | null
 
 /** Style Daybook tabs (Passport, Colour Season, … Photo Match). */

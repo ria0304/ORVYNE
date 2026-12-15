@@ -5,7 +5,7 @@ import {
   applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
   studioPeerList, type StudioCollabState,
 } from '../../lib/studioCollab'
-import type { CareerRow, CommissionRow, CommunityRow } from '../net/socialApi'
+import type { CareerProjectRow, CareerRow, CommissionRow, CommunityDetail, CommunityPostRow, CommunityRow } from '../net/socialApi'
 import {
   CREATION_KINDS, MARKETPLACE_CATEGORY_OPTIONS, creationSceneToFurniture,
   type CreationRow, type CreationSceneData, type DiscoveryRow, type ListingRow, type OwnedRow,
@@ -304,6 +304,15 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const runtime = useGameRuntime()
   const gw = runtime.gateway
   const [careers, setCareers] = useState<CareerRow[]>([])
+  const [careerProjects, setCareerProjects] = useState<CareerProjectRow[]>([])
+  const [showCommunityForm, setShowCommunityForm] = useState(false)
+  const [newCommunityName, setCommunityName] = useState('')
+  const [newCommunityDesc, setCommunityDesc] = useState('')
+  const [newCommunityCategory, setCommunityCategory] = useState('reading')
+  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(null)
+  const [communityDetail, setCommunityDetail] = useState<CommunityDetail | null>(null)
+  const [communityPosts, setCommunityPosts] = useState<CommunityPostRow[]>([])
+  const [communityPostBody, setCommunityPostBody] = useState('')
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [communities, setCommunities] = useState<CommunityRow[]>([])
   const [creations, setCreations] = useState<CreationRow[]>([])
@@ -328,8 +337,19 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [marketCategory, setMarketCategory] = useState('')
   const [coEditId, setCoEditId] = useState<string | null>(null)
 
+  const loadCareerProjects = () => {
+    gw.social.listCareerProjects().then(setCareerProjects).catch(() => setCareerProjects([]))
+  }
+
+  const openCommunity = (id: string) => {
+    setSelectedCommunityId(id)
+    gw.social.getCommunity(id).then(setCommunityDetail).catch(() => setCommunityDetail(null))
+    gw.social.listCommunityPosts(id).then(setCommunityPosts).catch(() => setCommunityPosts([]))
+  }
+
   const load = () => {
     gw.social.listCareers().then(setCareers).catch(() => setCareers([]))
+    loadCareerProjects()
     gw.social.listCommissions().then(setCommissions)
       .catch(err => setError(err instanceof Error ? err.message : 'Commissions could not be loaded.'))
     gw.social.listCommunities().then(setCommunities).catch(() => setCommunities([]))
@@ -652,9 +672,53 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
             <strong>{career.title}</strong>
             <p>{career.description}</p>
             <small>Level {career.level} · {career.xp} XP · {career.projects_completed} project{career.projects_completed === 1 ? '' : 's'} · {career.credits_earned} ORV earned</small>
+            {(career.templates ?? []).length > 0 && (
+              <div className="ory-row">
+                {(career.templates ?? []).map(template => (
+                  <button
+                    key={template.key} type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                    onClick={() => void run(
+                      () => gw.social.startCareerProject(career.career_key, template.key).then(() => loadCareerProjects()),
+                      `Started "${template.title}" — progress is earned by real activity on the Lane.`,
+                    )}
+                  >
+                    Start {template.title}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )) : <p className="ory-note">Career profiles could not be loaded right now — styling a look still earns Stylist XP on missions.</p>}
+
+      <section aria-label="Active career projects">
+        <h4 className="ory-mission-season">Active career projects</h4>
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={() => { loadCareerProjects(); gw.social.listCareers().then(setCareers).catch(() => undefined) }}>
+            Refresh career progress
+          </button>
+        </div>
+        {careerProjects.length ? careerProjects.map(project => (
+          <div key={String(project.project_id)} className="ory-codex-item ory-codex-item--unlocked">
+            <div>
+              <strong>{project.title}</strong>
+              <p>{project.requirements.map(req => {
+                const done = project.progress?.[req.kind]?.current ?? 0
+                return `${req.label}: ${done}/${req.target}`
+              }).join(' · ')}</p>
+            </div>
+            <button
+              type="button" className="ory-btn ory-btn--primary" disabled={busy || !project.complete}
+              onClick={() => void run(
+                () => gw.social.claimCareerProject(project.project_id).then(() => { loadCareerProjects(); gw.social.listCareers().then(setCareers).catch(() => undefined) }),
+                'Reward claimed — XP and ORV are on your profile.',
+              )}
+            >
+              Claim {project.title}
+            </button>
+          </div>
+        )) : <p className="ory-note">No active career projects — start one from a career above.</p>}
+      </section>
 
       <h3 className="ory-mission-season">Commissions</h3>
       {commissions.length ? commissions.map(commission => (
@@ -688,18 +752,112 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
       )) : <p className="ory-note">No commissions on offer right now — Luna and the neighbours send new ones as you explore.</p>}
 
       <h3 className="ory-mission-season">Communities</h3>
+      {!showCommunityForm && (
+        <div className="ory-row">
+          <button type="button" className="ory-btn ory-btn--primary" disabled={busy} onClick={() => setShowCommunityForm(true)}>
+            Create community
+          </button>
+        </div>
+      )}
+      {showCommunityForm && (
+        <div>
+          <label className="ory-settings-row"><span>Community name</span>
+            <input value={newCommunityName} onChange={event => setCommunityName(event.target.value)} maxLength={60} />
+          </label>
+          <label className="ory-settings-row"><span>Community description</span>
+            <input value={newCommunityDesc} onChange={event => setCommunityDesc(event.target.value)} maxLength={500} />
+          </label>
+          <label className="ory-settings-row"><span>Community category</span>
+            <select value={newCommunityCategory} onChange={event => setCommunityCategory(event.target.value)}>
+              {['fashion', 'architecture', 'art', 'photography', 'jewellery', 'gardening', 'sports', 'reading', 'neighbourhood', 'business', 'lifestyle'].map(cat => (
+                <option key={cat} value={cat}>{cat}</option>
+              ))}
+            </select>
+          </label>
+          <div className="ory-row">
+            <button
+              type="button" aria-label="Create the community" className="ory-btn ory-btn--primary" disabled={busy || newCommunityName.trim().length < 3}
+              onClick={() => void run(async () => {
+                const created = await gw.social.createCommunity({ name: newCommunityName.trim(), description: newCommunityDesc.trim(), category: newCommunityCategory })
+                const id = String(created.community_id ?? '')
+                if (id) openCommunity(id)
+                gw.social.listCommunities().then(setCommunities).catch(() => undefined)
+                setShowCommunityForm(false)
+              }, 'Community created.')}
+            >
+              Create
+            </button>
+          </div>
+        </div>
+      )}
       {communities.length ? communities.map(community => (
         <div key={communityId(community)} className="ory-codex-item">
           <div>
             <strong>{communityName(community)}</strong>
             {community.description ? <p>{String(community.description)}</p> : null}
           </div>
-          <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || !communityId(community)}
-            onClick={() => void run(() => gw.social.joinCommunity(communityId(community)), `Joined ${communityName(community)} — its wall is in the Studio web app.`)}>
-            Join
-          </button>
+          <div className="ory-row">
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || !communityId(community)}
+              onClick={() => void run(() => gw.social.joinCommunity(communityId(community)), `Joined ${communityName(community)}.`)}>
+              Join
+            </button>
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || !communityId(community)}
+              onClick={() => openCommunity(communityId(community))}>
+              View
+            </button>
+          </div>
         </div>
-      )) : <p className="ory-note">No communities listed right now — the Studio web app hosts creation and walls.</p>}
+      )) : <p className="ory-note">No communities listed right now — create the first one above.</p>}
+
+      {selectedCommunityId && communityDetail && (
+        <section aria-label="Community detail" className="ory-event-card">
+          <h4>{communityDetail.name}</h4>
+          {communityDetail.description ? <p>{communityDetail.description}</p> : null}
+          <p className="ory-note">
+            {communityDetail.category ?? ''}{communityDetail.my_role ? ` · your role: ${communityDetail.my_role}` : ''}
+          </p>
+          <label className="ory-settings-row"><span>Community post body</span>
+            <textarea value={communityPostBody} onChange={event => setCommunityPostBody(event.target.value)} rows={3} />
+          </label>
+          <div className="ory-row">
+            <button
+              type="button" className="ory-btn ory-btn--primary" disabled={busy || !communityPostBody.trim()}
+              onClick={() => void run(
+                () => gw.social.createCommunityPost(selectedCommunityId, communityPostBody.trim())
+                  .then(() => { setCommunityPostBody(''); gw.social.listCommunityPosts(selectedCommunityId).then(setCommunityPosts).catch(() => undefined) }),
+                'Posted to the wall.',
+              )}
+            >
+              Post to wall
+            </button>
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={() => openCommunity(selectedCommunityId)}>
+              Refresh community
+            </button>
+          </div>
+          <div>
+            {communityPosts.map(post => (
+              <p key={String(post.post_id)}>{post.author_name ? `${post.author_name}: ` : ''}{post.body}</p>
+            ))}
+          </div>
+          <h5>Members</h5>
+          {(communityDetail.members ?? []).map(member => (
+            <div key={member.user_id} className="ory-row">
+              <span>{member.name} · {member.role} · {member.status}</span>
+              {(communityDetail.my_role === 'owner' || communityDetail.my_role === 'moderator') && !member.is_me && member.status === 'active' && (
+                <button
+                  type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => void run(
+                    () => gw.social.decideCommunityMember(selectedCommunityId, member.user_id, 'ban').then(() => openCommunity(selectedCommunityId)),
+                    'Member banned.',
+                  )}
+                >
+                  Ban {member.name}
+                </button>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
 
       <p className="ory-note">
         Open “Co-edit live” on any creation you own or edit with: partners&rsquo; cursors,

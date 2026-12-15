@@ -28,3 +28,11 @@
 - Dominant failure root cause: ~25 specs use pre-redesign shell entry (token-seeded `/batisse`, 'Walk inside', floor-plan wizard, email-in-header) — current shell is title→avatar→'Step inside' (Screens.tsx:604) with drawers. Graded fix per spec: migrate entry to current flow (keep product assertions); restore missing agents panel; investigate current-shell failures (game-pack3/7, presence, world-24) individually.
 - Perf specs (performance, world-city-performance, world-long-session, world-multiplayer-performance, world-shell-performance): failed under workers=2 + other sessions' load — reclassify solo/preview before claiming bugs.
 - .gitignore: verified via `git check-ignore` (all *.db* patterns hit). Needs owner: `git rm --cached ar-vr/backend/arvr_integration.db-shm ar-vr/backend/arvr_integration.db-wal`.
+
+## Update 2026-12-16 ~02:45 — batches and blocked
+- PASSING after fixes (each verified solo on alt-port 8003 unless noted): agents, avatar-outfit, pets (2), luna-reminders, careers, communities, memories.
+- Real bugs fixed: gateway /api/batisse/upload omitted geometry (client could never build rooms); extractRooms floors[] descent + NaN-origin skip for BATISSE polygon rooms (unit tests added homeApi.test.ts, 3 pass); Continue disabled for signed-in users without saved avatar.
+- E2E infra: global-setup now also spawns isolated BATISSE (or reuses a healthy :9001 read-only, never kills it) and points the gateway at it; pid-keyed state + orphan reaping.
+- Blocked (UI removed in redesign a02ce97; backend intact + pytest-covered; spec kept, not skipped/deleted):
+  - crafting.spec.ts — no crafting prompt/workspace/nodes UI in src (no 'Station prompt'); preamble migration + plan fixes done, fails at station prompt. Needs owner/future: restore crafting world UI.
+  - vehicle.spec.ts — 'Cruiser (W accelerate' prompt + F3 Coordinates HUD gone (VehicleController exists; prompt wording changed); needs rework against current prompt/hook-based position. Needs owner/future.

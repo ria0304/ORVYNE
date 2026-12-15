@@ -986,6 +986,10 @@ async def batisse_upload(
         # 3D needs real-world metres; pixel geometry still needs a scale (see /api/batisse/scale-from-longest-wall)
         "ready_for_3d": geometry.get("units") == "m",
         "room_count": sum(len(f.get("rooms", [])) for f in geometry.get("floors", [])),
+        # The game client builds its draft rooms from this geometry
+        # (floors[].rooms polygons); without it the upload could never
+        # produce a usable home in the client.
+        "geometry": geometry,
     }
 
 

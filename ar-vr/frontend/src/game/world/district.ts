@@ -182,7 +182,7 @@ const SIGN_PLAIN_MAT = new THREE.MeshStandardMaterial({
 })
 const TRIM = mat(0x8a6f4d, 0.6, 0.3)
 
-function buildFacade(
+export function buildFacade(
   site: DestinationSite,
   colliders: WallCollider[],
   litWindowMaterial: THREE.Material,
@@ -308,6 +308,43 @@ function buildFacade(
   })
   perimeterColliders(colliders, frame, site.entrance, W / 2, D, gap, true)
   return group
+}
+
+/** Shared geometries/materials every facade reuses — never disposed per-facade. */
+const SHARED_FACADE_GEOMETRIES = new Set<THREE.BufferGeometry>([UNIT_BOX, UNIT_SPHERE, SIGN_PLANE, PORTAL_PLANE, BULB_SPHERE, TREE_TRUNK])
+const SHARED_FACADE_MATERIALS = new Set<THREE.Material>([SIGN_PLAIN_MAT, DARK_GLASS])
+
+/**
+ * Dispose a (dynamic) facade group without touching shared district assets:
+ * merged clone geometries and per-facade materials (incl. the sign's
+ * textured material + canvas texture) are freed; shared UNIT_BOX/SIGN_PLANE
+ * geometries, SIGN_PLAIN_MAT/DARK_GLASS, and caller-owned materials survive.
+ */
+export function destroyFacadeGroup(group: THREE.Group, preserveMaterials: ReadonlySet<THREE.Material> = new Set()): void {
+  const disposedMaterials = new Set<THREE.Material>()
+  group.traverse(obj => {
+    const mesh = obj as THREE.Mesh
+    if (!mesh.isMesh) return
+    if (!SHARED_FACADE_GEOMETRIES.has(mesh.geometry)) mesh.geometry.dispose()
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+    for (const material of materials) {
+      if (!material || disposedMaterials.has(material)) continue
+      if (SHARED_FACADE_MATERIALS.has(material) || preserveMaterials.has(material)) continue
+      disposedMaterials.add(material)
+      const withMap = material as THREE.MeshStandardMaterial
+      withMap.map?.dispose()
+      material.dispose()
+    }
+    // The sign's textured variant is only referenced from userData while the
+    // plain LOD material is active — free it (and its canvas texture) too.
+    const textured = mesh.userData.texturedMat as THREE.Material | undefined
+    if (textured && !disposedMaterials.has(textured)) {
+      disposedMaterials.add(textured)
+      ;(textured as THREE.MeshStandardMaterial).map?.dispose()
+      textured.dispose()
+    }
+  })
+  group.clear()
 }
 
 interface BackdropSpec {

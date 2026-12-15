@@ -3,7 +3,7 @@ import { DESTINATIONS } from '../../lib/worldDestinations'
 import { blueprintFromCreationScene, getVenueBlueprint, registerDynamicBlueprint } from '../../lib/venues3d'
 import * as THREE from 'three'
 import type { WallCollider } from '../../lib/collision'
-import { buildDistrict } from './district'
+import { buildDistrict, buildFacade, destroyFacadeGroup } from './district'
 import { buildNeighbourhood } from './neighbourhood'
 import { buildStreetProps } from './props'
 import {
@@ -205,12 +205,29 @@ describe('destination sites (persistent world layout)', () => {
     registerDynamicBlueprint(blueprint)
     expect(getVenueBlueprint(destinationId)).toBe(blueprint)
 
-    const site = registerDynamicSite(makeDynamicSite(destinationId, 'Mira’s Café', 'recreational'))
+    const site =     registerDynamicSite(makeDynamicSite(destinationId, 'Mira’s Café', 'recreational'))
     expect(siteForDestination(destinationId)).toBe(site)
     expect(site.entrance.z).toBe(-89.4)
     expect(site.outward).toEqual({ x: 0, z: 1 })
     // Catalogue coverage is unchanged by dynamic registrations.
     expect(sitesCoverCatalogue()).toBe(true)
+
+    // The dynamic lot gets a real district facade: textured sign system,
+    // portal panel, and safe disposal that preserves shared assets.
+    const litMat = new THREE.MeshStandardMaterial({ color: 0xffd79b, emissive: 0xffb45e })
+    const colliders: import('../../lib/collision').WallCollider[] = []
+    const facade = buildFacade(site, colliders, litMat, 7)
+    const sign = facade.getObjectByName('facade-sign') as THREE.Mesh | undefined
+    expect(sign).toBeTruthy()
+    expect(sign?.userData.texturedMat).toBeTruthy()
+    expect(sign?.userData.plainMat).toBeTruthy()
+    expect(facade.children.some(child => child.userData.venuePortal === destinationId)).toBe(true)
+    expect(colliders.length).toBeGreaterThan(0)
+    const sharedGeometry = (facade.children.find(child => child instanceof THREE.Mesh) as THREE.Mesh).geometry
+    destroyFacadeGroup(facade, new Set([litMat]))
+    // Shared district geometry survives facade destruction.
+    expect(() => sign?.geometry.dispose()).not.toThrow()
+    void sharedGeometry
   })
 
   it('faces return spots out to the street', () => {

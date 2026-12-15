@@ -25,9 +25,10 @@ backfill, reward/craft/gift-trade adapters, server-resolved presence
 avatars, XP dedupe + journey bridge, exact transfers + reconciliation
 audit, cross-worker presence + home-visit roles, server game clock +
 BATISSE room editing + dynamic creation sites, DB presence store +
-shared cruiser presence, shared nav grid + Luna routes; latest dated
-check 778 gateway passed, frontend 1002 passed — venue-presence
-Playwright currently failing, see the status file)
+shared cruiser presence, shared nav grid + Luna routes, creation
+discovery + vehicle sessions; latest dated check 787 gateway passed,
+frontend 1002 passed — venue-presence Playwright currently failing
+(UI register→title stall), see the status file)
 and its index table was corrected to files actually present in this
 workspace.
 

@@ -11,7 +11,7 @@ from typing import Any, Iterable
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import crafting, database, progression_service
+from . import crafting, database, inventory_service, progression_service
 
 MAX_WORLD_INTERACTION_DISTANCE = 4.0
 MAX_COLLECTION_REQUESTS_PER_MINUTE = 60
@@ -230,6 +230,10 @@ def _save_inventory(db: Session, user_id: str, slots: list[Any], storage: list[A
 def inventory_payload(db: Session, user_id: str) -> dict[str, Any]:
     slots, storage = _inventory_state(db, user_id)
     return {"slots": slots, "storage": storage}
+
+
+def _inventory_kind(category: str) -> str:
+    return "item" if category == "materials" else "decoration"
 
 
 def _stack_limit(item_id: str) -> int:
@@ -515,6 +519,12 @@ def collect_resource(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
             dedupe_key=f"resource_collected:{payload.request_id}",
             xp_override=added,
         )
+        inventory_service.record_craft_item(
+            db, user_id, item_id, label=definition.name, quantity=added,
+            source="gathered", kind="item",
+            transaction_id=f"gather:{payload.request_id}",
+            details={"resource_id": definition.id, "category": definition.category},
+        )
         _save_inventory(db, user_id, slots, storage)
         try:
             db.commit()
@@ -580,6 +590,7 @@ def start_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
             ready_at=(now + timedelta(seconds=recipe.duration_seconds)),
         )
         db.add(job)
+        inventory_service.consume_items(db, user_id, recipe.inputs)
         _save_inventory(db, user_id, working_slots, working_storage)
         try:
             db.commit()
@@ -611,6 +622,17 @@ def cancel_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
                 raise CraftingError(409, "No inventory space to refund every crafting input")
         job.status = "cancelled"
         job.finished_at = _db_now()
+        for item_id, quantity in _json_dict(job.inputs).items():
+            definition = crafting.ITEM_CATALOG.get(item_id)
+            inventory_service.record_craft_item(
+                db, user_id, item_id,
+                label=definition.label if definition else item_id,
+                quantity=int(quantity),
+                source="gathered" if definition and definition.source == "gathered" else "craft",
+                kind=_inventory_kind(definition.category) if definition else "item",
+                transaction_id=f"craft-cancel:{job.job_id}:{item_id}",
+                details={"refund_for": job.job_id},
+            )
         _save_inventory(db, user_id, working_slots, working_storage)
         db.commit()
         return {"success": True, "job": job_payload(job), "refunded": True}
@@ -660,6 +682,16 @@ def complete_craft(db: Session, user_id: str, payload: Any) -> dict[str, Any]:
             detail={"recipe_id": job.recipe_id, "item_id": item_id},
             dedupe_key=f"item_crafted:{job.job_id}",
             xp_override=reward,
+        )
+        definition = crafting.ITEM_CATALOG.get(item_id)
+        inventory_service.record_craft_item(
+            db, user_id, item_id,
+            label=definition.label if definition else item_id,
+            quantity=added,
+            source="craft",
+            kind=_inventory_kind(definition.category) if definition else "decoration",
+            transaction_id=f"craft:{job.job_id}",
+            details={"recipe_id": job.recipe_id, "category": definition.category if definition else ""},
         )
         _save_inventory(db, user_id, working_slots, working_storage)
         try:

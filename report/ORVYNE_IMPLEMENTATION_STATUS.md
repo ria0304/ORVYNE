@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (later pass) — gateway pytest fully re-run (729 passed, 9 skipped); frontend Vitest re-run (981 passed, 1 failed in 129 files) and `tsc --noEmit` re-run (1 error) on the current tree with parallel implementation in flight; production build and targeted Playwright (destinations doorway walk, venue presence, multiplayer, 7/7) verified earlier the same afternoon and not re-run in the latest pass (see the newest entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) across the two passes (inventory read-path switch `43f5d55`; ownership/appearance/WYA-thrift work below). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 afternoon (latest pass) — full re-run on the current tree: gateway pytest **734 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) across the passes, with gift/trade transfer call sites still uncommitted in the working tree at the latest verification (`mall.py`, `main.py`, `inventory_service.py`, `game.py`, `progression_service.py` + tests). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,24 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (afternoon, latest) — Marketplace/gift/trade mirroring, reconciling backfill, union reads
+
+Full re-verification this pass on the current tree (HEAD `8f5c5c6` + uncommitted gift/trade wiring; implementation still landing in parallel): gateway pytest **734 passed, 9 skipped**; frontend Vitest **983 passed in 129 files** (previous pass's 1 failure + TS error fixed by the parallel session); `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** (`game-destinations.spec.ts` 1, `game-venue-presence.spec.ts` 1, `multiplayer.spec.ts` 5) against a local gateway (:8001) + dev server. This entry supersedes the previous entry's frontend in-flight caveat.
+
+### What changed (`2cc7717`, `99428bf`, `8f5c5c6` + working tree)
+- **Marketplace mirroring**: `record_marketplace_purchase()` (source `creator`, item `creation:{creation_id}`, txn `marketplace:{creation_id}`, kind by listing category) inside `creation_studio.purchase_listing`; second listing of the same creation does not duplicate the row.
+- **Reconciling startup backfill**: mall quantities now converge on the wallet (grant shortfalls under `legacy-mall:{user}:{product}:v{version}:{target}` ids, debit excesses FIFO, stock-capped targets) instead of copy-once; thrift and marketplace history copied under their deterministic purchase transactions. Returns adjustments made.
+- **Quantity primitives**: `total_quantity()`, `quantity_of()`, FIFO `debit()` (partial rows keep remainder, exhausted rows deleted, no-op `False` when short). Achievements `owned_count` and the game-state wallet `owned_count` now take `max(wallet, unified)`.
+- **Union reads (never hide ownership)**: `_mall_owned_wardrobe_items` merges unified projection + wallet rows deduped by `item_id`; VELARIS `owned_product_ids()` unions unified + wallet; projection sources widened to `mall/velaris/gift/trade/legacy`. Wardrobe browse survives a WYA outage: gateway-held mall/thrift items still list with `wya_available: false` (a not-linked `424` still surfaces honestly).
+- **Gift/trade transfer adapter**: `transfer_mall_item()` debits sender FIFO and grants receiver under a deterministic transaction id (`transfer` source added to `VALID_SOURCES`); production call sites in `mall.transfer_owned_item` / `execute_trade` and the economy gift endpoint (`gift:{gift_id}`) were **uncommitted in the working tree at verification** — treat gift/trade mirroring as in-flight until they land.
+- **Frontend**: shop owned-badges prefer the unified inventory slice once loaded (`FashionPanels`); `ActivityBridge` dedupes progression by `idempotencyKey` (replayed event ids no longer double-count); appearance test mocks typed as `Promise<AppearanceSpec>` (clears the previous TS2322).
+
+### Remaining gaps after this entry (honest)
+- Gift/trade mirroring call sites uncommitted at verification; `reward`/`craft` sources still have no adapters. WYA/custom items remain ownership-permissive on outfit save by design.
+- Union reads can briefly double-list quantity if wallet and unified disagree mid-migration; reconciliation converges them at startup, but concurrent multi-process writes before mirroring existed are covered only by that convergence.
+- Full Playwright suite and live downstream generation were not run in this pass (targeted specs only); physical-device checks remain open.
+- Tree was still moving at verification (working-tree changes in `game.py`, `progression_service.py`, tests) — re-run suites once settled; counts above are a dated snapshot, not a freeze.
 
 ## 2026-12-15 (afternoon, later) — Ownership enforcement, canonical appearance, WYA/thrift mirroring, event idempotency
 

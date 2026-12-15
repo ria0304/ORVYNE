@@ -9,7 +9,7 @@ from typing import Any, Callable
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database
+from . import database, inventory_service
 
 logger = logging.getLogger(__name__)
 
@@ -241,6 +241,10 @@ def grant_rewards(
         row.unlocked_blueprints = sorted(set(row.unlocked_blueprints or []) | set(blueprints))
     if titles:
         row.unlocked_titles = sorted(set(row.unlocked_titles or ["Newcomer"]) | set(titles))
+    if cosmetics or blueprints:
+        inventory_service.record_progression_rewards(
+            db, user_id, cosmetics=cosmetics, blueprints=blueprints,
+        )
     db.flush()
 
 def award_cash(

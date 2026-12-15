@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from . import database
 
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
-VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gift", "trade", "legacy")
+VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gathered", "gift", "trade", "legacy")
 
 _ITEM_KIND_BY_CATEGORY = {
     "clothing": "garment",
@@ -249,7 +249,13 @@ def transfer_mall_item(
     existing = find_by_transaction(db, receiver_id, transaction, item_id)
     if existing is not None:
         return existing
-    debit(db, sender_id, item_id, quantity)
+    # Debit what the unified record actually holds. In the normal mirrored
+    # state that is the full quantity; if an older process left the wallet
+    # ahead of the mirror, clearing the partial row still prevents the sender
+    # from keeping a phantom copy of an item the wallet has already moved.
+    sender_owned = quantity_of(db, sender_id, item_id)
+    if sender_owned > 0:
+        debit(db, sender_id, item_id, min(sender_owned, quantity))
     payload = item_from_mall_product(product, quantity=quantity)
     payload["source"] = _coerce_source(source)
     payload["transaction_id"] = transaction
@@ -405,6 +411,145 @@ def record_marketplace_purchase(
         },
         transaction_id=f"marketplace:{creation_id}",
     )
+
+
+def _reward_kind(unlock_kind: Any, unlock_key: str) -> str:
+    kind = _clean(unlock_kind, 32).lower()
+    if kind == "furniture":
+        return "decoration"
+    if kind == "cosmetic":
+        return "accessory"
+    if kind in VALID_KINDS:
+        return kind
+    prefix = unlock_key.split(":", 1)[0].lower() if ":" in unlock_key else ""
+    if prefix == "furniture":
+        return "decoration"
+    if prefix == "cosmetic":
+        return "accessory"
+    return "item"
+
+
+def record_reward_unlock(
+    db: Any,
+    user_id: str,
+    unlock_key: Any,
+    *,
+    unlock_kind: str = "",
+    label: str = "",
+    transaction_id: str = "",
+    details: dict[str, Any] | None = None,
+    commit: bool = False,
+) -> database.OwnedItems | None:
+    """Mirror one reward unlock (mission/progression) into owned items.
+
+    Called inside the granting transaction; does not commit unless asked.
+    The deterministic transaction id makes a replayed grant a no-op.
+    """
+    key = _clean(unlock_key)
+    if not key:
+        return None
+    return grant(
+        db,
+        user_id,
+        item_id=key,
+        source="reward",
+        kind=_reward_kind(unlock_kind, key),
+        name=_clean(label) or key,
+        details={
+            "unlock_key": key,
+            "unlock_kind": _clean(unlock_kind, 32),
+            **_coerce_dict(details),
+        },
+        transaction_id=_clean(transaction_id) or f"reward:unlock:{key}",
+        commit=commit,
+    )
+
+
+def _prefixed_reward_id(prefix: str, value: Any) -> str:
+    cleaned = _clean(value)
+    if not cleaned:
+        return ""
+    return cleaned if cleaned.startswith(f"{prefix}:") else f"{prefix}:{cleaned}"
+
+
+def record_progression_rewards(
+    db: Any,
+    user_id: str,
+    *,
+    cosmetics: Iterable[Any] | None = None,
+    blueprints: Iterable[Any] | None = None,
+) -> list[database.OwnedItems]:
+    """Compatibility adapter for progression cosmetic/blueprint grants."""
+    rows: list[database.OwnedItems] = []
+    for value in cosmetics or []:
+        key = _prefixed_reward_id("cosmetic", value)
+        if key:
+            row = record_reward_unlock(
+                db, user_id, key, unlock_kind="cosmetic", label=key.split(":", 1)[-1],
+                transaction_id=f"reward:cosmetic:{key}",
+            )
+            if row is not None:
+                rows.append(row)
+    for value in blueprints or []:
+        key = _prefixed_reward_id("blueprint", value)
+        if key:
+            row = record_reward_unlock(
+                db, user_id, key, unlock_kind="blueprint", label=key.split(":", 1)[-1],
+                transaction_id=f"reward:blueprint:{key}",
+            )
+            if row is not None:
+                rows.append(row)
+    return rows
+
+
+def record_craft_item(
+    db: Any,
+    user_id: str,
+    item_id: Any,
+    *,
+    label: str = "",
+    quantity: int = 1,
+    source: str = "craft",
+    kind: str = "decoration",
+    transaction_id: str = "",
+    details: dict[str, Any] | None = None,
+    commit: bool = False,
+) -> database.OwnedItems | None:
+    """Mirror one gathered/crafted acquisition into owned items.
+
+    Called inside the crafting transaction that adds the hotbar stack; does
+    not commit unless asked. Quantities accumulate under one row per
+    transaction, so repeated gathers of the same resource add up.
+    """
+    cleaned = _clean(item_id)
+    if not cleaned:
+        return None
+    return grant(
+        db,
+        user_id,
+        item_id=cleaned,
+        source=_coerce_source(source),
+        kind=kind if kind in VALID_KINDS else "item",
+        name=_clean(label) or cleaned,
+        quantity=max(1, min(int(quantity or 1), 999)),
+        details={"craft_item": True, **_coerce_dict(details)},
+        transaction_id=_clean(transaction_id),
+        commit=commit,
+    )
+
+
+def consume_items(db: Any, user_id: str, items: Iterable[tuple[Any, int]] | dict[Any, int]) -> None:
+    """Debit crafting inputs from the unified record (partial rows cleared).
+
+    Mirrors the hotbar consumption in start_craft: whatever unified quantity
+    exists for an input is removed up to the recipe amount, so a legacy
+    wallet-ahead hotbar cannot leave phantom copies behind.
+    """
+    pairs = items.items() if isinstance(items, dict) else items
+    for item_id, quantity in pairs:
+        have = quantity_of(db, user_id, _clean(item_id))
+        if have > 0:
+            debit(db, user_id, _clean(item_id), min(have, max(1, int(quantity or 1))))
 
 
 def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str, Any]]:
@@ -630,6 +775,75 @@ def backfill_unified_inventory() -> int:
                 continue
             record_marketplace_purchase(session, purchase.buyer_id, purchase, listing)
             created += 1
+        for unlock in session.query(database.GameUnlock).all():
+            key = _clean(unlock.unlock_key)
+            if not key:
+                continue
+            source = _clean(unlock.source)
+            transaction = (
+                f"reward:mission:{source.split(':', 1)[1]}:{key}"
+                if source.startswith("mission:")
+                else f"reward:unlock:{key}"
+            )
+            if find_by_transaction(session, unlock.user_id, transaction, key) is not None:
+                continue
+            record_reward_unlock(
+                session, unlock.user_id, key,
+                unlock_kind=str(unlock.unlock_kind or ""), label=str(unlock.label or key),
+                transaction_id=transaction,
+            )
+            created += 1
+        for mastery in session.query(database.MasteryProgress).all():
+            for prefix, values, kind in (
+                ("cosmetic", mastery.unlocked_cosmetics or [], "cosmetic"),
+                ("blueprint", mastery.unlocked_blueprints or [], "blueprint"),
+            ):
+                for value in values:
+                    key = _prefixed_reward_id(prefix, value)
+                    if not key:
+                        continue
+                    transaction = f"reward:{prefix}:{key}"
+                    if find_by_transaction(session, mastery.user_id, transaction, key) is not None:
+                        continue
+                    record_reward_unlock(
+                        session, mastery.user_id, key, unlock_kind=kind,
+                        label=key.split(":", 1)[-1], transaction_id=transaction,
+                    )
+                    created += 1
+        # Crafting hotbars that predate the mirror: seed any catalog quantity
+        # the unified record is missing. This only ever grants shortfalls —
+        # consumption is mirrored by the crafting operations themselves, and
+        # a placed item remains owned even after it leaves the hotbar.
+        from . import crafting as _crafting
+
+        for state in session.query(database.InventoryStates).all():
+            totals: dict[str, int] = {}
+            for group in (state.slots or [], state.storage or []):
+                if not isinstance(group, list):
+                    continue
+                for entry in group:
+                    if not isinstance(entry, dict):
+                        continue
+                    item_id = _clean(entry.get("id"))
+                    definition = _crafting.ITEM_CATALOG.get(item_id)
+                    quantity = entry.get("quantity", 1)
+                    if definition is None or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+                        continue
+                    totals[item_id] = totals.get(item_id, 0) + quantity
+            for item_id, target in sorted(totals.items()):
+                have = quantity_of(session, state.user_id, item_id)
+                if have >= target:
+                    continue
+                definition = _crafting.ITEM_CATALOG[item_id]
+                source = "gathered" if definition.source == "gathered" else "craft"
+                kind = "item" if definition.category == "materials" else "decoration"
+                record_craft_item(
+                    session, state.user_id, item_id, label=definition.label,
+                    quantity=target - have, source=source, kind=kind,
+                    transaction_id=f"legacy-craft:{state.user_id}:{item_id}:hotbar:{target}",
+                    details={"category": definition.category, "icon": definition.icon},
+                )
+                created += 1
         session.commit()
     except Exception:
         session.rollback()

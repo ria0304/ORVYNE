@@ -400,3 +400,86 @@ def test_daily_claim_client_key_cannot_replay():
         assert mall.get_wallet(db, a)["credits"] == after_first
     finally:
         db.close()
+
+
+def _owned_ids(client) -> dict:
+    resp = client.get("/api/inventory")
+    assert resp.status_code == 200, resp.text
+    return {row["item_id"]: row for row in resp.json()["items"]}
+
+
+def _befriend(a: str, b: str) -> None:
+    from app.database import set_friends
+    db = database.get_db_session()
+    try:
+        set_friends(db, a, b)
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_item_gift_moves_unified_inventory():
+    a, b = "gift-inv-giver", "gift-inv-receiver"
+    ensure_account(a)
+    ensure_account(b)
+    _befriend(a, b)
+    client_a = TestClient(app, headers={"Authorization": f"Bearer {_make_token(a)}"})
+    client_b = TestClient(app, headers={"Authorization": f"Bearer {_make_token(b)}"})
+
+    buy = client_a.post(
+        "/api/mall/purchase",
+        json={"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]},
+    )
+    assert buy.status_code == 200, buy.text
+    assert _owned_ids(client_a)["mall:mall-bags-0"]["source"] == "mall"
+
+    gift = client_a.post(
+        "/api/economy/gift",
+        json={"receiver_user_id": b, "kind": "item", "product_id": "mall-bags-0"},
+    )
+    assert gift.status_code == 200, gift.text
+    assert "mall:mall-bags-0" not in _owned_ids(client_a)
+    received = _owned_ids(client_b)["mall:mall-bags-0"]
+    assert received["source"] == "gift"
+    assert received["quantity"] == 1
+
+
+def test_trade_moves_unified_inventory_both_ways():
+    a, b = "trade-inv-a", "trade-inv-b"
+    ensure_account(a)
+    ensure_account(b)
+    _befriend(a, b)
+    client_a = TestClient(app, headers={"Authorization": f"Bearer {_make_token(a)}"})
+    client_b = TestClient(app, headers={"Authorization": f"Bearer {_make_token(b)}"})
+
+    buy_a = client_a.post(
+        "/api/mall/purchase",
+        json={"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]},
+    )
+    assert buy_a.status_code == 200, buy_a.text
+    buy_b = client_b.post(
+        "/api/mall/purchase",
+        json={"store_id": "mall-denim", "items": [{"product_id": "mall-denim-0", "qty": 1}]},
+    )
+    assert buy_b.status_code == 200, buy_b.text
+
+    created = client_a.post("/api/economy/trades", json={
+        "receiver_user_id": b,
+        "offer_credits": 0,
+        "request_credits": 0,
+        "offer_items": [{"product_id": "mall-bags-0", "qty": 1}],
+        "request_items": [{"product_id": "mall-denim-0", "qty": 1}],
+    })
+    assert created.status_code == 200, created.text
+    accepted = client_b.post(
+        "/api/economy/trades/accept",
+        json={"trade_id": created.json()["trade_id"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    a_owned = _owned_ids(client_a)
+    b_owned = _owned_ids(client_b)
+    assert "mall:mall-bags-0" not in a_owned
+    assert a_owned["mall:mall-denim-0"]["source"] == "trade"
+    assert "mall:mall-denim-0" not in b_owned
+    assert b_owned["mall:mall-bags-0"]["source"] == "trade"

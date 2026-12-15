@@ -257,3 +257,148 @@ def test_backfill_mirrors_thrift_and_marketplace(db_session):
     # Re-running the backfill creates no duplicates.
     inventory_service.backfill_unified_inventory()
     assert len(inventory_service.list_owned(db_session, "legacy-buyer")) == 2
+
+
+def test_transfer_mall_item_moves_unified_ownership(db_session):
+    product = _product()
+    item_id = f"mall:{product['id']}"
+    inventory_service.record_mall_purchase(db_session, "giver", "order-1", [(product, 2)])
+    db_session.commit()
+
+    row = inventory_service.transfer_mall_item(
+        db_session, "giver", "receiver", product, 1,
+        transaction_id="gift:gift-1", source="gift",
+        details={"sender_id": "giver", "receiver_id": "receiver"},
+    )
+    db_session.commit()
+    assert row is not None and row.source == "gift"
+    assert inventory_service.quantity_of(db_session, "giver", item_id) == 1
+    assert inventory_service.quantity_of(db_session, "receiver", item_id) == 1
+
+    # Replaying the same transfer transaction does not move another copy.
+    again = inventory_service.transfer_mall_item(
+        db_session, "giver", "receiver", product, 1,
+        transaction_id="gift:gift-1", source="gift",
+    )
+    db_session.commit()
+    assert again is not None and again.id == row.id
+    assert inventory_service.quantity_of(db_session, "giver", item_id) == 1
+    assert inventory_service.quantity_of(db_session, "receiver", item_id) == 1
+
+    # A plain debit beyond the unified balance changes nothing.
+    assert inventory_service.debit(db_session, "giver", item_id, 5) is False
+    assert inventory_service.quantity_of(db_session, "giver", item_id) == 1
+
+
+def test_backfill_reconciles_mall_quantity_against_wallet(db_session):
+    product = _product()
+    item_id = f"mall:{product['id']}"
+    db_session.add(database.MallWallets(
+        user_id="reconcile-user", credits=500, currency="ORV",
+        stock=dict(mall.INITIAL_STOCK), owned={product["id"]: 3}, version=4,
+    ))
+    inventory_service.grant(
+        db_session, "reconcile-user", item_id=item_id, source="mall",
+        kind="garment", name=product["name"], quantity=1,
+        transaction_id="mall:partial-order:1", product=product,
+    )
+    db_session.commit()
+
+    inventory_service.backfill_unified_inventory()
+    db_session.expire_all()
+    assert inventory_service.quantity_of(db_session, "reconcile-user", item_id) == 3
+    assert inventory_service.backfill_unified_inventory() == 0
+
+    # If the wallet later says the user holds none (a pre-mirror gift), the
+    # reconciliation debits the phantom unified copy away.
+    wallet = db_session.query(database.MallWallets).filter_by(user_id="reconcile-user").one()
+    wallet.owned = {}
+    wallet.version = 5
+    db_session.commit()
+    inventory_service.backfill_unified_inventory()
+    db_session.expire_all()
+    assert inventory_service.quantity_of(db_session, "reconcile-user", item_id) == 0
+
+
+def test_reward_unlock_mirror_is_idempotent(db_session):
+    first = inventory_service.record_reward_unlock(
+        db_session, "reward-user", "furniture:amber-floor-lamp",
+        unlock_kind="furniture", label="Amber floor lamp",
+        transaction_id="reward:mission:m1:furniture:amber-floor-lamp", commit=True,
+    )
+    second = inventory_service.record_reward_unlock(
+        db_session, "reward-user", "furniture:amber-floor-lamp",
+        unlock_kind="furniture", label="Amber floor lamp",
+        transaction_id="reward:mission:m1:furniture:amber-floor-lamp", commit=True,
+    )
+    assert first is not None and second is not None and first.id == second.id
+    rows = inventory_service.list_owned(db_session, "reward-user")
+    assert len(rows) == 1
+    assert rows[0]["source"] == "reward"
+    assert rows[0]["kind"] == "decoration"
+
+
+def test_progression_rewards_mirror_cosmetics_and_blueprints(db_session):
+    from app import progression_service
+
+    progression_service.grant_rewards(
+        db_session, "progression-user",
+        cosmetics=["lamp-warm-amber"], blueprints=["atelier-pedestal"],
+    )
+    db_session.commit()
+    progression_service.grant_rewards(
+        db_session, "progression-user",
+        cosmetics=["lamp-warm-amber"], blueprints=["atelier-pedestal"],
+    )
+    db_session.commit()
+    rows = {row["item_id"]: row for row in inventory_service.list_owned(db_session, "progression-user")}
+    assert rows["cosmetic:lamp-warm-amber"]["kind"] == "accessory"
+    assert rows["blueprint:atelier-pedestal"]["source"] == "reward"
+    assert len(rows) == 2
+
+
+def test_backfill_mirrors_reward_unlocks(db_session):
+    db_session.add(database.GameUnlock(
+        user_id="legacy-reward", unlock_key="item:summer-scarf",
+        unlock_kind="item", label="Summer scarf", source="mission:m2",
+    ))
+    db_session.add(database.MasteryProgress(
+        user_id="legacy-reward", unlocked_cosmetics=["old-mark"],
+        unlocked_blueprints=["old-plan"],
+    ))
+    db_session.commit()
+
+    inventory_service.backfill_unified_inventory()
+    db_session.expire_all()
+    rows = {row["item_id"]: row for row in inventory_service.list_owned(db_session, "legacy-reward")}
+    assert rows["item:summer-scarf"]["source"] == "reward"
+    assert rows["cosmetic:old-mark"]["kind"] == "accessory"
+    assert rows["blueprint:old-plan"]["kind"] == "item"
+    inventory_service.backfill_unified_inventory()
+    assert len(inventory_service.list_owned(db_session, "legacy-reward")) == 3
+
+
+def test_backfill_seeds_crafting_hotbar_quantities(db_session):
+    db_session.add(database.InventoryStates(
+        user_id="hotbar-user",
+        slots=[
+            {"id": "resource-wood", "label": "Forest wood", "icon": "x", "category": "materials", "quantity": 3, "placeable": False, "source": "gathered", "metadata": {}},
+            {"id": "rug", "label": "Woven rug", "icon": "x", "category": "decoration", "quantity": 2, "placeable": True, "source": "crafted", "metadata": {}},
+            {"id": "not-a-catalog-item", "quantity": 9},
+            None,
+        ],
+        storage=[{"id": "resource-wood", "quantity": 1}],
+    ))
+    db_session.commit()
+
+    inventory_service.backfill_unified_inventory()
+    db_session.expire_all()
+    rows = {row["item_id"]: row for row in inventory_service.list_owned(db_session, "hotbar-user")}
+    assert rows["resource-wood"]["quantity"] == 4
+    assert rows["resource-wood"]["source"] == "gathered"
+    assert rows["rug"]["quantity"] == 2
+    assert rows["rug"]["source"] == "craft"
+    assert "not-a-catalog-item" not in rows
+
+    inventory_service.backfill_unified_inventory()
+    assert len(inventory_service.list_owned(db_session, "hotbar-user")) == 2

@@ -229,6 +229,13 @@ def _grant_unlock(db: Any, user_id: str, mission: Dict[str, Any], key: str) -> O
             source=f"mission:{mission['id']}",
         ))
         db.flush()
+        inventory_service.record_reward_unlock(
+            db, user_id, key,
+            unlock_kind=str(mission.get("unlock_kind") or ""),
+            label=str(mission.get("unlock_label") or key),
+            transaction_id=f"reward:mission:{mission['id']}:{key}",
+            details={"mission_id": mission["id"]},
+        )
     return key
 
 

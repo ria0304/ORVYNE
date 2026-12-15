@@ -666,6 +666,8 @@ def transfer_owned_item(
     receiver_id: str,
     product_id: str,
     qty: int = 1,
+    inventory_transaction_id: str | None = None,
+    inventory_source: str = "gift",
 ) -> dict[str, Any]:
     if qty < 1 or qty > 99:
         raise MallError(422, "Quantity must be between 1 and 99.", "invalid-qty")
@@ -697,6 +699,12 @@ def transfer_owned_item(
         receiver.owned = rowned
         sender.version = int(sender.version or 0) + 1
         receiver.version = int(receiver.version or 0) + 1
+        inventory_service.transfer_mall_item(
+            db, sender_id, receiver_id, product, qty,
+            transaction_id=inventory_transaction_id or f"transfer:{uuid.uuid4().hex}",
+            source=inventory_source,
+            details={"sender_id": sender_id, "receiver_id": receiver_id},
+        )
         db.commit()
         return {"success": True, "sender_wallet": _row_payload(sender), "receiver_wallet": _row_payload(receiver)}
 
@@ -746,8 +754,16 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
         sowned = dict(sstate["owned"])
         rowned = dict(rstate["owned"])
 
-        def _move_items(owner: dict[str, int], counterpart: dict[str, int], items: Any) -> None:
-            for raw in items or []:
+        def _move_items(
+            owner: dict[str, int],
+            counterpart: dict[str, int],
+            items: Any,
+            *,
+            from_user: str,
+            to_user: str,
+            label: str,
+        ) -> None:
+            for index, raw in enumerate(items or []):
                 item = raw if isinstance(raw, dict) else {}
                 pid = str(item.get("product_id") or "")
                 if not pid:
@@ -764,10 +780,16 @@ def execute_trade(db: Any, *, trade_id: str, receiver_id: str) -> dict[str, Any]
                 if owner[pid] <= 0:
                     owner.pop(pid, None)
                 counterpart[pid] = int(counterpart.get(pid, 0)) + qty
+                inventory_service.transfer_mall_item(
+                    db, from_user, to_user, product, qty,
+                    transaction_id=f"trade:{trade_id}:{label}:{index}:{pid}",
+                    source="trade",
+                    details={"trade_id": trade_id, "sender_id": from_user, "receiver_id": to_user},
+                )
 
         try:
-            _move_items(sowned, rowned, trade.offer_items)
-            _move_items(rowned, sowned, trade.request_items)
+            _move_items(sowned, rowned, trade.offer_items, from_user=sender_id, to_user=receiver_id, label="offer")
+            _move_items(rowned, sowned, trade.request_items, from_user=receiver_id, to_user=sender_id, label="request")
         except MallError:
             db.rollback()
             raise

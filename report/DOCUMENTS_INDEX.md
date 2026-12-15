@@ -20,8 +20,8 @@ Status and mission reports already in `report/` are unchanged, e.g.
 `ORVYNE_IMPLEMENTATION_STATUS.md` (latest verified regression). That status
 file gained a 2026-12-15 afternoon entry (backend model/route split, unified
 inventory, venue/home NPC cast, ownership enforcement + canonical
-appearance + WYA/thrift mirroring; 729 gateway passed, frontend 981 passed /
-1 in-flight failure at last check)
+appearance + WYA/thrift/marketplace/gift-trade mirroring + reconciling
+backfill; latest dated check 734 gateway passed, frontend 983 passed)
 and its index table was corrected to files actually present in this
 workspace.
 

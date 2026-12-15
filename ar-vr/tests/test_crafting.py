@@ -661,3 +661,74 @@ def test_invalid_resources_stations_and_distances_are_rejected(isolated_client):
         json={"stations": [{"station_id": "bad-station", "station": "magic-portal", "position_x": 0, "position_z": 0}]},
     )
     assert invalid_station.status_code == 422
+
+
+def _unified_totals(client, user_id: str) -> dict:
+    resp = client.get("/api/inventory", headers=headers(user_id))
+    assert resp.status_code == 200, resp.text
+    totals: dict[str, int] = {}
+    sources: dict[str, str] = {}
+    for row in resp.json()["items"]:
+        totals[row["item_id"]] = totals.get(row["item_id"], 0) + int(row["quantity"] or 0)
+        sources[row["item_id"]] = row["source"]
+    return {"totals": totals, "sources": sources}
+
+
+def test_crafting_mirrors_gather_consume_and_output(isolated_client):
+    client = isolated_client
+    user = "craft-mirror-user"
+    place_player(client, user)
+    seed_progression(client, user, "mirror")
+    sync_nodes(client, user, [
+        {"node_id": "mirror-fabric-2", "resource_id": "fabric", "position_x": 0, "position_y": 0, "position_z": 0},
+    ])
+    extra = client.post(
+        "/api/crafting/collect", headers=headers(user),
+        json={"node_id": "mirror-fabric-2", "request_id": "mirror-fabric-extra", "quantity": 3},
+    )
+    assert extra.status_code == 200, extra.text
+
+    gathered = _unified_totals(client, user)
+    assert gathered["totals"]["resource-wood"] == 2
+    assert gathered["totals"]["resource-fabric"] == 4
+    assert gathered["sources"]["resource-wood"] == "gathered"
+
+    sync_stations(client, user, [
+        {"station_id": "mirror-bench", "station": "workbench", "room_id": "kitchen",
+         "position_x": 0, "position_y": 0, "position_z": 0},
+    ])
+    started = client.post(
+        "/api/crafting/craft", headers=headers(user),
+        json={"recipe_id": "woven-rug", "station_id": "mirror-bench", "request_id": "mirror-craft-1"},
+    )
+    assert started.status_code == 200, started.text
+    job = started.json()["job"]
+
+    after_start = _unified_totals(client, user)
+    assert after_start["totals"].get("resource-wood", 0) == 0
+    assert after_start["totals"]["resource-fabric"] == 1
+
+    db = database.get_db_session()
+    try:
+        row = db.query(database.CraftingJob).filter_by(user_id=user, job_id=job["job_id"]).one()
+        row.ready_at = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=1)
+        db.commit()
+    finally:
+        db.close()
+
+    completed = client.post(
+        "/api/crafting/craft/complete", headers=headers(user),
+        json={"job_id": job["job_id"], "request_id": "mirror-complete-1"},
+    )
+    assert completed.status_code == 200, completed.text
+    after_complete = _unified_totals(client, user)
+    assert after_complete["totals"]["rug"] == 1
+    assert after_complete["sources"]["rug"] == "craft"
+    assert after_complete["totals"]["resource-fabric"] == 1
+
+    replay = client.post(
+        "/api/crafting/craft/complete", headers=headers(user),
+        json={"job_id": job["job_id"], "request_id": "mirror-complete-1"},
+    )
+    assert replay.json()["replayed"] is True
+    assert _unified_totals(client, user)["totals"]["rug"] == 1

@@ -2449,7 +2449,7 @@ def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_use
         # item
         if not body.product_id:
             raise HTTPException(status_code=422, detail="product_id is required for item gifts")
-        transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1)
+        transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1, inventory_transaction_id=f"gift:{gift_id}")
         db2 = database.get_db_session()
         try:
             db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))

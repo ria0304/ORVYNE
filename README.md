@@ -80,19 +80,22 @@ ownership record (see [Current capabilities](#current-capabilities)). Six
 venue/home NPC personas (Lumi, Orin, Mia, Sora, Noor, Juno) joined the one
 friendship table, venue staff became talkable through the same conversation
 path as Lane neighbours, and the wardrobe read path switched to the unified
-inventory first (legacy wallet as fallback until backfilled). Later that
+inventory first (legacy wallet unioned in until mirrored). Later that
 afternoon the inventory work deepened: outfit saves now refuse unowned
-gateway items, WYA scans and thrift buys mirror into `owned_items`, VELARIS
-owned-product reads went unified-first, one canonical appearance resolver
-(`GET /api/identity/appearance`) feeds local/remote/presence rendering, and
-the world event bus deduplicates by idempotency key. Latest verified counts
-(implementation still landing in parallel): gateway pytest **729 passed /
-9 skipped**; frontend Vitest **981 passed, 1 failed in 129 files** and one
-in-flight `tsc` error in the parallel session's newest test mock — see
+gateway items; WYA scans, thrift buys, marketplace purchases and gift/trade
+transfers mirror into `owned_items`; the startup backfill reconciles
+quantities against the wallet (granting shortfalls, debiting excesses) and
+copies thrift/marketplace history; wardrobe + VELARIS reads union unified
+and legacy rows so an unmirrored purchase is never hidden, and the wardrobe
+list survives a WYA outage (`wya_available` flag); one canonical appearance
+resolver (`GET /api/identity/appearance`) feeds local/remote/presence
+rendering, and the world event bus deduplicates by idempotency key (the
+activity bridge dedupes progression on the same key). Latest verified
+counts (implementation still landing in parallel; gift/trade call sites in
+the working tree at verification): gateway pytest **734 passed / 9 skipped**,
+frontend Vitest **983 passed in 129 files**, `tsc` + production build green,
+targeted Playwright specs 7/7 — details in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
-Production build and the targeted Playwright specs (destinations doorway
-walk, venue presence, multiplayer) were verified green earlier the same
-afternoon (7/7) and not re-run in the latest pass.
 
 **Run it:**
 
@@ -260,7 +263,7 @@ flowchart TB
 - Wardrobe hangers and folded shelves: every owned WYA garment is placed on a real 3D wardrobe (hanging or on the shelf), follows the assigned room, and survives reloads.
 - Saved looks sync: save a complete look from your home or TryOn, then wear it from either place; the shared avatar updates in the home, street, mall, TryOn and avatar studio.
 - Inventory, room assignments, complete looks, gallery captures, and personal-space snapshots persisted in the gateway coordination DB.
-- **Unified inventory** (`ar-vr/backend/app/inventory_service.py`): every mall/VELARIS purchase writes a canonical `owned_items` record (idempotent per `transaction_id` + `item_id`, replay-safe) inside the purchase transaction, while the legacy wallet ownership stays written for compatibility. The wardrobe read path (`_mall_owned_wardrobe_items`) now serves the unified projection first and falls back to the legacy wallet only for wallets not yet mirrored; a startup backfill copies legacy wallets idempotently (deterministic transaction ids, safe to re-run). Saving an outfit that references an unowned gateway (`mall:`) item is refused with `409 item-not-owned` (VELARIS catalogue pieces keep their dedicated check; WYA/custom ids stay permissive until their path migrates). WYA photo-scans and thrift purchases also mirror into `owned_items` on write with deterministic transaction ids (`wya-add:{item_id}`, `thrift:{listing_id}`), WYA deletes revoke the mirror, the frontend loads the unified record into its inventory slice after buys, and VELARIS owned-product reads are unified-first with the wallet as fallback. Reward/craft/creator/gift sources are defined but have no mirror adapters yet. One canonical render spec — `GET /api/identity/appearance` (`appearance_service.py`: avatar profile + equipped items, slot→attachment map, per-item ownership flag) — feeds the local avatar, remote players and presence, so consumers never rebuild appearance from separate wardrobe/catalogue copies. The migration remains incremental by design.
+- **Unified inventory** (`ar-vr/backend/app/inventory_service.py`): every mall/VELARIS purchase writes a canonical `owned_items` record (idempotent per `transaction_id` + `item_id`, replay-safe) inside the purchase transaction, while the legacy wallet ownership stays written for compatibility. The wardrobe read path (`_mall_owned_wardrobe_items`) and VELARIS owned-product reads now **union** the unified projection with the legacy wallet (deduplicated), so a purchase made by an older process is never hidden before mirroring; the wardrobe list likewise survives a WYA outage (response carries `wya_available`, while a not-linked account still gets the honest `424`). A startup reconciliation makes the unified record converge on the wallet (granting shortfalls under versioned deterministic transaction ids, debiting excesses FIFO) and copies thrift + marketplace history the same way. Saving an outfit that references an unowned gateway (`mall:`) item is refused with `409 item-not-owned` (VELARIS catalogue pieces keep their dedicated check; WYA/custom ids stay permissive until their path migrates). WYA photo-scans and thrift purchases also mirror into `owned_items` on write with deterministic transaction ids (`wya-add:{item_id}`, `thrift:{listing_id}`), WYA deletes revoke the mirror, the frontend loads the unified record into its inventory slice after buys (the shop's owned badges prefer it once loaded), marketplace purchases mirror per creation (`creation:{id}`, source `creator`), and gift/trade transfers debit the sender FIFO and grant the receiver under deterministic transaction ids (adapter committed; call sites in the working tree at last verification). Achievements and the wallet `owned_count` take the max of wallet and unified totals. Reward/craft sources are defined but have no mirror adapters yet. One canonical render spec — `GET /api/identity/appearance` (`appearance_service.py`: avatar profile + equipped items, slot→attachment map, per-item ownership flag) — feeds the local avatar, remote players and presence, so consumers never rebuild appearance from separate wardrobe/catalogue copies. The migration remains incremental by design.
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
 - Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, in-world Studio travel, and a companion that works the same way in every location: follow/stay/come-closer, navigation with city routing (and cruiser auto-drive/parking), outfit matching, and an `interact` action that uses whatever is in reach — on the street, at home, and inside venues via the in-venue Luna panel (contextual chat plus local interact/follow/stay actions executed against that room).
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, personal cruiser, and avatar/outfit persistence.
@@ -432,13 +435,13 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — gateway pytest/Vitest/`tsc` re-run on the current tree this pass; production build and Playwright targeted specs verified earlier the same afternoon and not re-run in the latest pass):
+Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — all checks re-run on the current tree this pass at HEAD `8f5c5c6` plus uncommitted gift/trade wiring; re-run again once the parallel work settles):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **729 passed, 9 skipped** |
-| Frontend Vitest | **981 passed, 1 failed in 129 files** (parallel session's in-flight appearance wiring) |
-| TypeScript `tsc --noEmit` | **1 error, in flight** — `gameRuntime.test.ts` appearance-mock typing in the parallel session's newest commit; re-check after it settles |
+| Gateway pytest | **734 passed, 9 skipped** |
+| Frontend Vitest | **983 passed in 129 files** |
+| TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Playwright continuous doorway walk (E in, walk out, walk in) | **1 passed** (`game-destinations.spec.ts`) |
 | Playwright two-client venue presence | **1 passed** (`game-venue-presence.spec.ts`) |

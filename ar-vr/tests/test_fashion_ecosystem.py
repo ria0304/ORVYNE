@@ -385,3 +385,27 @@ def test_wardrobe_browse_syncs_wya_items_into_unified_inventory(client: TestClie
     assert res.status_code == 200, res.text
     owned = {row["item_id"]: row for row in client.get("/api/inventory", headers=hdrs(user)).json()["items"]}
     assert "wya-live-1" not in owned
+
+
+def test_wya_wear_mirrors_into_gateway_wear_log(client: TestClient, monkeypatch):
+    user = "wear-mirror-1"
+
+    class FakeWya:
+        async def record_wear(self, token, item_id, payload=None):
+            return {"item_id": item_id, "wear_count": 7}
+
+    monkeypatch.setattr("app.main.get_wya_service", lambda: FakeWya())
+    monkeypatch.setattr("app.main.get_wya_token", lambda uid: "tok", raising=True)
+
+    first = client.post("/api/wardrobe/items/wya-tee-1/wear", headers=hdrs(user), json={})
+    assert first.status_code == 200, first.text
+    second = client.post("/api/wardrobe/items/wya-tee-1/wear", headers=hdrs(user), json={"occasion": "evening"})
+    assert second.status_code == 200, second.text
+
+    log = client.get("/api/identity/wear", headers=hdrs(user)).json()
+    assert log["items"]["wya-tee-1"]["count"] == 2
+    assert log["items"]["wya-tee-1"]["lastWornAt"]
+
+    # Purchased projections still cannot be worn through the WYA path.
+    rejected = client.post("/api/wardrobe/items/mall:mall-bags-0/wear", headers=hdrs(user), json={})
+    assert rejected.status_code == 422, rejected.text

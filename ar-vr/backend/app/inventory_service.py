@@ -42,6 +42,7 @@ _ITEM_KIND_BY_CATEGORY = {
     "jewelry": "jewellery",
     "accessories": "accessory",
     "decoration": "decoration",
+    "home_decor": "decoration",
 }
 
 
@@ -839,6 +840,27 @@ def _gateway_references(items: Any) -> list[tuple[str, str]]:
         elif raw and raw in catalogue_ids:
             _add(f"mall:{raw}", name)
     return refs
+
+
+def assert_furniture_ownership(db: Any, user_id: str, refs: Any) -> None:
+    """Gate furniture placements that reference a purchasable mall item.
+
+    Starter furniture kinds (bare catalogue kinds with no product reference)
+    stay free, mirroring the outfit gate's philosophy; a placement carrying
+    a ``product_id``/``mall:`` reference must be owned in unified inventory.
+    """
+    items = []
+    for ref in refs or []:
+        if not isinstance(ref, dict):
+            continue
+        product_id = _clean(ref.get("product_id") or ref.get("mall_product_id"))
+        raw_item = _clean(ref.get("item_id"))
+        if product_id:
+            items.append({"item_id": f"mall:{product_id}", "name": _clean(ref.get("kind")) or "That furniture"})
+        elif raw_item.startswith("mall:"):
+            items.append({"item_id": raw_item, "name": _clean(ref.get("kind")) or "That furniture"})
+    if items:
+        assert_gateway_ownership(db, user_id, items)
 
 
 def assert_gateway_ownership(db: Any, user_id: str, items: Any) -> None:

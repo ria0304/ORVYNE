@@ -4940,16 +4940,17 @@ def furniture_delete(
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Remove one of the signed-in user's saved furniture placements."""
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
+    visit_ctx = get_visit_context(request, auth_user_id)
+    if visit_ctx is not None and not visit_ctx.can_edit:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
+    owner_id = visit_ctx.host_user_id if visit_ctx is not None else auth_user_id
     fid = str(payload.get("furniture_id", ""))
     if not fid:
         raise HTTPException(status_code=422, detail="furniture_id is required")
     db = database.get_db_session()
     try:
         save = db.query(database.FurnitureSaves).filter_by(
-            user_id=auth_user_id, furniture_id=fid
+            user_id=owner_id, furniture_id=fid
         ).first()
         deleted = save is not None
         room_id = save.room_id if save is not None else None
@@ -4957,7 +4958,7 @@ def furniture_delete(
             db.delete(save)
             db.commit()
             if room_id:
-                harmony_service.recompute_room(db, auth_user_id, room_id)
+                harmony_service.recompute_room(db, owner_id, room_id)
                 db.commit()
         return {"success": True, "furniture_id": fid, "deleted": deleted}
     except Exception as e:

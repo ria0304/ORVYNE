@@ -260,7 +260,7 @@ def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
         if not (0 <= x <= PLAN_W and 0 <= z <= PLAN_D):
             continue
         room_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("room_id") or "").strip().lower()).strip("-")
-        cleaned.append({
+        entry = {
             "id": str(raw.get("id") or f"{kind}-{len(cleaned)}"),
             "kind": kind,
             "room_id": room_id,
@@ -268,7 +268,16 @@ def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
             "rotation": round(rot, 2),
             "color": str(raw.get("color") or "#8f6448")[:16],
             "scale": round(max(0.5, min(2.0, scale)), 2),
-        })
+        }
+        # Purchasable-piece provenance (ownership-gated at write time).
+        product_ref = str(
+            raw.get("product_id") or raw.get("mall_product_id")
+            or (raw.get("item_id") if str(raw.get("item_id") or "").startswith("mall:") else "")
+            or ""
+        ).strip()
+        if product_ref:
+            entry["product_id"] = product_ref.removeprefix("mall:")[:120]
+        cleaned.append(entry)
     return cleaned[:60]
 
 

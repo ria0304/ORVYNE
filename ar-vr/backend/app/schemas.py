@@ -419,6 +419,7 @@ class FurnitureSaveBody(BaseModel):
     position_y: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
     position_z: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
     rotation_y: float = Field(default=0.0, ge=-1000, le=1000, allow_inf_nan=False)
+    product_id: Optional[str] = Field(default=None, max_length=120)
     world_state: dict[str, Any] = Field(default_factory=dict)
 
 

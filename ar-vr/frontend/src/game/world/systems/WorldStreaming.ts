@@ -17,7 +17,9 @@ import {
   type DestinationSite,
 } from '../destinations'
 import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } from '../../../lib/venues3d'
-import { VenueLifeLayer, type VenueNpcNear } from '../venueLife'
+import {
+  VenueLifeLayer, hydrateVenueAgents, snapshotVenueAgents, type VenueAgentSnapshot, type VenueNpcNear,
+} from '../venueLife'
 import { savedVenueStates, venueInteractionRequest, type VenueObjectRequest, type VenueObjectRow } from '../venueObjects'
 import { clockState } from '../laneClock'
 import { backdropVisible, facadeVisible, lodRanges } from '../lod'
@@ -74,7 +76,13 @@ export interface StreamingDeps {
   getVehicleSnapshot(): VehicleSnapshot
   getCompanionPositions(): { luna: { x: number; z: number }; pet: { x: number; z: number } }
   getSeated(): { x: number; z: number } | null
+  /** Persist venue NPC snapshots server-side (throttled by the canvas). */
+  onVenueNpcSnapshot?: (snapshot: Record<string, VenueAgentSnapshot>) => void
 }
+
+/** Built venues kept resident (hidden) so re-entry does not rebuild geometry. */
+const MAX_BUILT_VENUES = 3
+const VENUE_NPC_SAVE_INTERVAL_S = 8
 
 export class WorldStreaming {
   activeVenue: ActiveVenueState | null = null
@@ -91,6 +99,9 @@ export class WorldStreaming {
   /** Highest shared-row version applied per object key (stale broadcasts lose). */
   private readonly remoteObjectVersion = new Map<string, number>()
   private lodClock = 0
+  /** LRU of built venues (insertion order); `activeVenue` points into it. */
+  private readonly builtVenues = new Map<string, ActiveVenueState>()
+  private venueNpcSaveClock = 0
 
   constructor(private readonly deps: StreamingDeps) {
     const { layout } = deps
@@ -170,18 +181,53 @@ export class WorldStreaming {
     this.setPlayerInside(isInsideVenueRoom(this.activeVenue.site, this.activeVenue.size, this.deps.player.position))
   }
 
-  disposeBuiltVenue(): void {
+  /** Hide the active venue but keep its built geometry/NPCs resident. */
+  deactivateBuiltVenue(): void {
     if (!this.activeVenue) return
+    this.saveVenueNpcSnapshot()
     this.venueLoadSeq += 1
-    const { scene, layout } = this.deps
+    const { layout } = this.deps
     const portal = layout.districtPortals.get(this.activeVenue.site.destinationId)
     if (portal) portal.visible = true
-    this.activeVenue.life.dispose(scene)
-    this.activeVenue.build.dispose()
-    scene.remove(this.activeVenue.build.group)
+    this.activeVenue.build.group.visible = false
+    this.activeVenue.life.group.visible = false
     this.activeVenue = null
     this.playerInsideVenue = false
     this.refreshWorldCollision()
+  }
+
+  private destroyBuiltVenue(entry: ActiveVenueState): void {
+    const { scene, layout } = this.deps
+    const portal = layout.districtPortals.get(entry.site.destinationId)
+    if (portal) portal.visible = true
+    entry.life.dispose(scene)
+    entry.build.dispose()
+    scene.remove(entry.build.group)
+    this.builtVenues.delete(entry.site.destinationId)
+    if (this.activeVenue === entry) {
+      this.activeVenue = null
+      this.playerInsideVenue = false
+      this.refreshWorldCollision()
+    }
+  }
+
+  /** Fully dispose the active venue (back-compat for final teardown/tests). */
+  disposeBuiltVenue(): void {
+    if (!this.activeVenue) return
+    this.saveVenueNpcSnapshot()
+    this.venueLoadSeq += 1
+    this.destroyBuiltVenue(this.activeVenue)
+  }
+
+  /** Hydrate venue NPC agents from the server world-state snapshot. */
+  hydrateVenueNpcAgents(raw: unknown): void {
+    hydrateVenueAgents(raw)
+  }
+
+  private saveVenueNpcSnapshot(): void {
+    if (!this.deps.onVenueNpcSnapshot) return
+    const snapshot = snapshotVenueAgents()
+    if (Object.keys(snapshot).length) this.deps.onVenueNpcSnapshot(snapshot)
   }
 
   /** Build one venue at its lot (no player move, no place publish). Returns false when no interior exists. */
@@ -197,6 +243,20 @@ export class WorldStreaming {
       return false
     }
     const loadSeq = ++this.venueLoadSeq
+    const cached = this.builtVenues.get(site.destinationId)
+    if (cached) {
+      this.builtVenues.delete(site.destinationId)
+      this.builtVenues.set(site.destinationId, cached)
+      if (opts.returnSpot) cached.returnSpot = opts.returnSpot
+      cached.build.group.visible = true
+      cached.life.group.visible = true
+      this.activeVenue = cached
+      this.refreshWorldCollision()
+      const portalPanel = layout.districtPortals.get(site.destinationId)
+      if (portalPanel) portalPanel.visible = false
+      this.fetchSavedVenueStates(cached, loadSeq)
+      return true
+    }
     this.remoteObjectNonce.clear()
     this.remoteObjectVersion.clear()
     const size = blueprint.size
@@ -228,34 +288,47 @@ export class WorldStreaming {
       const saved = this.interactiveState.get(handle.key)
       if (saved) handle.applyState(saved)
     }
-    this.activeVenue = {
+    const entry: ActiveVenueState = {
       site,
       size,
       build,
       colliders: collidersWorld,
       seats: venueSeats,
-      life: new VenueLifeLayer(scene, site, blueprint, clockState(this.deps.getElapsed()).hour),
+      life: new VenueLifeLayer(scene, site, blueprint, clockState(this.deps.getElapsed()).hour, build.colliders),
       returnSpot: opts.returnSpot ?? site.returnSpot,
+    }
+    this.builtVenues.set(site.destinationId, entry)
+    this.activeVenue = entry
+    // Evict least-recently-used hidden venues beyond the resident cap.
+    for (const [id, candidate] of this.builtVenues) {
+      if (this.builtVenues.size <= MAX_BUILT_VENUES) break
+      if (candidate !== entry) this.destroyBuiltVenue(candidate)
+      void id
     }
     this.refreshWorldCollision()
     // The dark lobby panel only stands in while no room is built behind it.
     const portalPanel = layout.districtPortals.get(site.destinationId)
     if (portalPanel) portalPanel.visible = false
+    this.fetchSavedVenueStates(entry, loadSeq)
+    return true
+  }
+
+  private fetchSavedVenueStates(entry: ActiveVenueState, loadSeq: number): void {
+    const site = entry.site
     // Gateway is authoritative for saved venue lights/climate/doors; apply
     // after the interior stands without disturbing this session's changes.
     void this.deps.worldObjects.list(site.destinationId)
       .then(rows => {
-        if (loadSeq !== this.venueLoadSeq || !this.activeVenue || this.activeVenue.site.destinationId !== site.destinationId) return
+        if (loadSeq !== this.venueLoadSeq || this.activeVenue !== entry) return
         for (const [key, state] of savedVenueStates(rows, site.destinationId)) {
           if (this.interactiveState.has(key)) continue
-          const handle = this.activeVenue.build.interactives.find(candidate => candidate.key === key)
+          const handle = entry.build.interactives.find(candidate => candidate.key === key)
           if (!handle) continue
           this.interactiveState.set(key, state)
           handle.applyState(state)
         }
       })
       .catch(() => undefined)
-    return true
   }
 
   /** Stream the nearest venue in / far one out, with entrance-distance hysteresis. */
@@ -271,12 +344,12 @@ export class WorldStreaming {
     if (this.playerInsideVenue) return
     const builtDist = distTo(this.activeVenue.site)
     if (builtDist > VENUE_DISPOSE_RADIUS) {
-      this.disposeBuiltVenue()
+      this.deactivateBuiltVenue()
       return
     }
     const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, layout.destinationSites)
     if (nearest && nearest.destinationId !== this.activeVenue.site.destinationId && distTo(nearest) < builtDist - 5) {
-      this.disposeBuiltVenue()
+      this.deactivateBuiltVenue()
       this.buildVenueAtSite(nearest)
     }
   }
@@ -286,7 +359,7 @@ export class WorldStreaming {
     const { player } = this.deps
     if (this.transitioning || this.guidedMove || this.deps.isDriving()) return
     if (!this.activeVenue || this.activeVenue.site.destinationId !== site.destinationId) {
-      this.disposeBuiltVenue()
+      this.deactivateBuiltVenue()
       if (!this.buildVenueAtSite(site)) return
     }
     const venue = this.activeVenue
@@ -343,7 +416,7 @@ export class WorldStreaming {
     const before = this.activeVenue ? this.captureTransitionState(this.activeVenue.site.destinationId) : null
     const previousPitch = player.pitch
     const wasInside = this.playerInsideVenue
-    this.disposeBuiltVenue()
+    this.deactivateBuiltVenue()
     this.deps.clearSeat()
     player.position.set(spot.x, 0, spot.z)
     player.yaw = spot.yaw
@@ -378,7 +451,7 @@ export class WorldStreaming {
     const size = blueprint.size
     const keepReturn = this.playerInsideVenue ? this.activeVenue?.returnSpot : undefined
     const returnSpot = opts.returnSpot ?? keepReturn ?? site.returnSpot
-    this.disposeBuiltVenue()
+    this.deactivateBuiltVenue()
     this.deps.standUpIfSeated()
     if (!this.buildVenueAtSite(site, { returnSpot })) return
     if (opts.target) {
@@ -517,11 +590,17 @@ export class WorldStreaming {
 
   updateLife(dt: number, elapsed: number, playerPosition: THREE.Vector3): void {
     if (this.activeVenue) this.activeVenue.life.update(dt, elapsed, playerPosition)
+    this.venueNpcSaveClock += dt
+    if (this.venueNpcSaveClock >= VENUE_NPC_SAVE_INTERVAL_S) {
+      this.venueNpcSaveClock = 0
+      this.saveVenueNpcSnapshot()
+    }
   }
 
   /** Record a bounded venue memory for an inhabitant (survives stream-out/in). */
   rememberVenueNpc(npcId: string, text: string): void {
     this.activeVenue?.life.remember(npcId, text)
+    this.saveVenueNpcSnapshot()
   }
 
   /** Nearest talkable venue inhabitant (staff, guide or visitor). */
@@ -556,6 +635,13 @@ export class WorldStreaming {
   }
 
   dispose(): void {
-    this.disposeBuiltVenue()
+    this.saveVenueNpcSnapshot()
+    this.venueLoadSeq += 1
+    for (const entry of [...this.builtVenues.values()]) {
+      this.destroyBuiltVenue(entry)
+    }
+    this.activeVenue = null
+    this.playerInsideVenue = false
+    this.refreshWorldCollision()
   }
 }

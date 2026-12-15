@@ -1256,6 +1256,33 @@ export interface BuildVenueOptions {
   customObjects?: CustomVenueObject[]
 }
 
+/**
+ * Venue-local colliders (shell walls + prop/interactive point radii) without
+ * building any meshes — the same set buildVenueScene emits, for consumers
+ * (NPC navigation) that need collision data before/without a built venue.
+ */
+export function venueLocalColliders(blueprint: VenueBlueprint): WallCollider[] {
+  const { width, depth } = blueprint.size
+  const entranceWidth = 3.6
+  const colliders: WallCollider[] = []
+  wallSegment(colliders, -width / 2, -depth / 2, width / 2, -depth / 2)
+  wallSegment(colliders, -width / 2, -depth / 2, -width / 2, depth / 2)
+  wallSegment(colliders, width / 2, -depth / 2, width / 2, depth / 2)
+  wallSegment(colliders, -width / 2, depth / 2, -entranceWidth / 2, depth / 2)
+  wallSegment(colliders, entranceWidth / 2, depth / 2, width / 2, depth / 2)
+  for (const entry of blueprint.props) {
+    const radius = ASSET_COLLISION_RADIUS[entry.assetId] ?? 0
+    if (radius > 0) colliders.push({ ax: entry.position.x, az: entry.position.z, bx: entry.position.x, bz: entry.position.z, r: radius })
+  }
+  for (const spec of blueprint.interactives) {
+    const radius = ASSET_COLLISION_RADIUS[spec.assetId] ?? 0
+    if (radius > 0 && spec.kind !== 'door') {
+      colliders.push({ ax: spec.position.x, az: spec.position.z, bx: spec.position.x, bz: spec.position.z, r: radius })
+    }
+  }
+  return colliders
+}
+
 /** Build a complete explorable venue: shell, props, interactives and user objects. */
 export function buildVenueScene(blueprint: VenueBlueprint, options: BuildVenueOptions = {}): VenueBuild {
   const group = new THREE.Group()

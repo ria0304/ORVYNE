@@ -184,6 +184,26 @@ function GameShell() {
     [runtime],
   )
 
+  const vehiclePort = useMemo(
+    () => ({
+      getSession: () => runtime.gateway.vehicles.getSession(),
+      postSession: (action: 'enter' | 'exit' | 'heartbeat' | 'release', snap: { x: number; z: number; yaw: number }) =>
+        runtime.gateway.vehicles.postSession(action, snap),
+    }),
+    [runtime],
+  )
+
+  const venueNpcPort = useMemo(
+    () => ({
+      load: async () => {
+        const state = await runtime.gateway.world.loadWorldState()
+        return (state?.venue_npc_state ?? null) as Record<string, unknown> | null
+      },
+      save: (snapshot: Record<string, unknown>) => runtime.gateway.world.saveVenueNpcState(snapshot),
+    }),
+    [runtime],
+  )
+
   return (
     <div className={[
       'ory-game',

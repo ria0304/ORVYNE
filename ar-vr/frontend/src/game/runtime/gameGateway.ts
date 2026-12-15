@@ -91,6 +91,11 @@ export interface GameGateway {
     list: typeof worldObjectsApi.listWorldObjects
     interact: typeof worldObjectsApi.interactWorldObject
   }
+  /** Personal cruiser driver session (server-persisted across devices). */
+  vehicles: {
+    getSession(): Promise<{ parked?: boolean; position?: [number, number, number] | null; yaw?: number } | null>
+    postSession(action: 'enter' | 'exit' | 'heartbeat' | 'release', snap: { x: number; z: number; yaw: number }): Promise<unknown>
+  }
   social: {
     listFriends: typeof socialApi.listFriends
     listFriendRequests: typeof socialApi.listFriendRequests
@@ -253,6 +258,18 @@ export function createGameGateway(): GameGateway {
     worldObjects: {
       list: worldObjectsApi.listWorldObjects,
       interact: worldObjectsApi.interactWorldObject,
+    },
+    vehicles: {
+      async getSession() {
+        const raw = await api<{ session?: { parked?: boolean; position?: [number, number, number] | null; yaw?: number } }>('/api/vehicles/personal-cruiser/session')
+        return raw.session ?? null
+      },
+      postSession(action, snap) {
+        return api('/api/vehicles/personal-cruiser/session', {
+          method: 'POST',
+          body: JSON.stringify({ action, position: [snap.x, 0, snap.z], yaw: snap.yaw }),
+        })
+      },
     },
     social: {
       listFriends: socialApi.listFriends,

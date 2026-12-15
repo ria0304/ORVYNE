@@ -300,7 +300,7 @@ export class GameRuntime {
     }
   }
 
-  async wearFromWardrobe(next: Look): Promise<void> {
+  async wearFromWardrobe(next: Look): Promise<boolean> {
     const soundOn = selectSoundOn(this.getState())
     this.setBusy(true)
     this.dispatch({ type: 'ui.errorRaised', message: '' })
@@ -310,8 +310,10 @@ export class GameRuntime {
       this.dispatch({ type: 'outfit.worn', look: canonical ?? next })
       playChime('interact', !soundOn)
       this.luna(`Wearing ${next.items.map(item => item.name).slice(0, 3).join(', ')}. The mirror agrees.`)
+      return true
     } catch (err) {
       this.fail(err, 'That piece could not be worn.')
+      return false
     } finally {
       this.setBusy(false)
     }
@@ -471,8 +473,10 @@ export class GameRuntime {
   async wearPreview(): Promise<void> {
     const preview = this.getState().outfit.previewLook
     if (!preview) return
-    this.dispatch({ type: 'outfit.previewChanged', look: null })
-    await this.wearFromWardrobe(preview)
+    // Clear only after the server accepts the outfit — a rejected wear
+    // (e.g. 409 item-not-owned) must keep the preview for another try.
+    const worn = await this.wearFromWardrobe(preview)
+    if (worn) this.dispatch({ type: 'outfit.previewChanged', look: null })
   }
 
   // --- interactions / destinations (the coordinator proper) ----------------

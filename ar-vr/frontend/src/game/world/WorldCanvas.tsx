@@ -105,11 +105,21 @@ export interface WorldCanvasProps {
   remoteEmotes?: Record<string, { emote: string; nonce: number }>
   /** Gateway venue-object persistence port (runtime-owned when provided). */
   worldObjectPort: WorldObjectPort
+  /** Server vehicle driver-session port (cross-device cruiser state). */
+  vehiclePort?: {
+    getSession(): Promise<{ parked?: boolean; position?: [number, number, number] | null; yaw?: number } | null>
+    postSession(action: 'enter' | 'exit' | 'heartbeat' | 'release', snap: { x: number; z: number; yaw: number }): Promise<unknown>
+  } | null
+  /** Venue NPC snapshot load/save port (server-persisted inhabitants). */
+  venueNpcPort?: {
+    load(): Promise<Record<string, unknown> | null>
+    save(snapshot: Record<string, unknown>): Promise<void>
+  } | null
 }
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -358,7 +368,13 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       onBump: () => onBumpRef.current?.(),
       setAvatarVisible: visible => { playerController.avatar.mesh.visible = visible },
       resume: resumeVehicleRef.current,
+      vehiclePort: vehiclePort ? { postSession: (action, snap) => vehiclePort.postSession(action, snap) } : undefined,
     })
+    if (vehiclePort) {
+      void vehiclePort.getSession()
+        .then(session => { if (session) vehicleController.hydrateFromServer(session) })
+        .catch(() => undefined)
+    }
     carActionRef.current = () => vehicleController.toggle(() => playerController.clearSeat())
 
     const interaction = new InteractionSystem({
@@ -398,7 +414,16 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       getSeated: () => playerController.sittingSeat
         ? { x: playerController.sittingSeat.x, z: playerController.sittingSeat.z }
         : null,
+      onVenueNpcSnapshot: snapshot => {
+        if (!venueNpcPort) return
+        void venueNpcPort.save(snapshot as Record<string, unknown>).catch(() => undefined)
+      },
     })
+    if (venueNpcPort) {
+      void venueNpcPort.load()
+        .then(state => { if (state) streaming.hydrateVenueNpcAgents(state) })
+        .catch(() => undefined)
+    }
 
     travelActionRef.current = destinationId => streaming.travelTo(destinationId)
 

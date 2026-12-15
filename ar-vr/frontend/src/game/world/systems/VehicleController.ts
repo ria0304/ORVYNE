@@ -20,6 +20,11 @@ export function vehicleCrashed(beforeSpeed: number, afterSpeed: number): boolean
   return beforeSpeed > 7 && afterSpeed === 0
 }
 
+/** Server driver-session port (optional; local resume save works without it). */
+export interface VehicleSessionPort {
+  postSession(action: 'enter' | 'exit' | 'heartbeat' | 'release', snap: VehicleSnapshot): Promise<unknown>
+}
+
 export interface VehicleControllerDeps {
   onDrivingChange?: (driving: boolean) => void
   onVehicleChange?: (state: VehicleSnapshot) => void
@@ -27,6 +32,7 @@ export interface VehicleControllerDeps {
   /** Show/hide the avatar rig (hidden while driving). */
   setAvatarVisible: (visible: boolean) => void
   resume?: { driving: boolean; x: number; z: number; yaw: number } | null
+  vehiclePort?: VehicleSessionPort
 }
 
 export class VehicleController {
@@ -40,6 +46,7 @@ export class VehicleController {
   private parkZ: number
   private parkYaw = 0
   private lastBumpAt = -10
+  private heartbeatClock = 0
 
   constructor(
     scene: THREE.Scene,
@@ -54,22 +61,37 @@ export class VehicleController {
     this.parkX = parkedAt.x
     this.parkZ = parkedAt.z
     const resume = deps.resume
-    if (resume && [resume.x, resume.z, resume.yaw].every(Number.isFinite)) {
-      this.parkX = resume.x
-      this.parkZ = resume.z
-      this.parkYaw = resume.yaw
-      this.car.group.position.set(this.parkX, 0, this.parkZ)
-      this.car.group.rotation.y = this.parkYaw
-      if (resume.driving) {
-        this.driving = true
-        this.player.position.set(this.parkX, 0, this.parkZ)
-        this.player.yaw = this.parkYaw
-        this.player.pitch = 0
-        this.deps.setAvatarVisible(false)
-        this.deps.onDrivingChange?.(true)
-      }
-    }
+    if (resume) this.applyResume(resume)
     this.reportVehicle()
+  }
+
+  private applyResume(resume: { driving: boolean; x: number; z: number; yaw: number }): void {
+    if (![resume.x, resume.z, resume.yaw].every(Number.isFinite)) return
+    this.parkX = resume.x
+    this.parkZ = resume.z
+    this.parkYaw = resume.yaw
+    this.car.group.position.set(this.parkX, 0, this.parkZ)
+    this.car.group.rotation.y = this.parkYaw
+    if (resume.driving) {
+      this.driving = true
+      this.player.position.set(this.parkX, 0, this.parkZ)
+      this.player.yaw = this.parkYaw
+      this.player.pitch = 0
+      this.deps.setAvatarVisible(false)
+      this.deps.onDrivingChange?.(true)
+    }
+  }
+
+  /** Server session wins over the device-local resume save when present. */
+  hydrateFromServer(session: { parked?: boolean; position?: [number, number, number] | null; yaw?: number }): void {
+    const pos = session.position
+    if (!pos || pos.length !== 3 || !pos.every(Number.isFinite)) return
+    this.applyResume({ driving: session.parked === false, x: pos[0], z: pos[2], yaw: session.yaw ?? 0 })
+    this.reportVehicle()
+  }
+
+  private postSession(action: 'enter' | 'exit' | 'heartbeat' | 'release'): void {
+    void this.deps.vehiclePort?.postSession(action, this.snapshot()).catch(() => undefined)
   }
 
   snapshot(): VehicleSnapshot {
@@ -105,6 +127,7 @@ export class VehicleController {
     this.player.position.z = this.parkZ - Math.sin(this.parkYaw) * 1.9
     this.deps.setAvatarVisible(true)
     this.reportVehicle()
+    this.postSession('exit')
   }
 
   toggle(clearSeat: () => void): void {
@@ -118,6 +141,7 @@ export class VehicleController {
       this.player.yaw = this.parkYaw
       this.player.pitch = 0
       this.deps.setAvatarVisible(false)
+      this.postSession('enter')
     }
     this.reportVehicle()
   }
@@ -146,6 +170,14 @@ export class VehicleController {
     }
     const beforeSpeed = this.vehicle.speed
     stepVehicle(this.player, this.vehicle, input, dt, colliders, this.scratch, CITY_BOUNDS)
+    // Server heartbeat + local resume refresh keep the parked/mid-drive
+    // position identical across devices (5 s cadence while driving).
+    this.heartbeatClock += dt
+    if (this.heartbeatClock >= 5) {
+      this.heartbeatClock = 0
+      this.postSession('heartbeat')
+      this.reportVehicle()
+    }
     if (vehicleCrashed(beforeSpeed, this.vehicle.speed) && elapsed - this.lastBumpAt > 3.5) {
       this.lastBumpAt = elapsed
       this.deps.onBump?.()

@@ -59,6 +59,7 @@ _ADDITIVE_COLUMNS = {
         "window_states": "TEXT DEFAULT '{}' NOT NULL",
         "vehicle_state": "JSON DEFAULT '{}' NOT NULL",
         "npc_destinations": "JSON DEFAULT '{}' NOT NULL",
+        "venue_npc_state": "JSON DEFAULT '{}' NOT NULL",
         "game_clock_anchor_at": "TIMESTAMP",
     },
     "accounts": {
@@ -122,7 +123,7 @@ _ADDITIVE_COLUMNS = {
 
 
 def _column_definition(table: str, name: str, definition: str) -> str:
-    if table == "world_states" and name in ("door_states", "window_states", "npc_destinations") and engine.dialect.name == "postgresql":
+    if table == "world_states" and name in ("door_states", "window_states", "npc_destinations", "venue_npc_state") and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
     if table == "npc_friendships" and name == "memories" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"

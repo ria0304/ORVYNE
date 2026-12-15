@@ -495,6 +495,7 @@ class WorldStateBody(BaseModel):
     window_states: Optional[dict[str, bool]] = Field(default=None, max_length=100)
     vehicle_state: Optional[WorldVehicleStateBody] = None
     npc_destinations: Optional[dict[str, str]] = Field(default=None, max_length=40)
+    venue_npc_state: Optional[dict[str, Any]] = Field(default=None, max_length=200)
 
     @field_validator("npc_destinations")
     @classmethod

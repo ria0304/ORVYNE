@@ -40,6 +40,8 @@ export interface WorldGateway extends WorldServicePort {
   loadSessions(): Promise<{ sessions: DestinationSessionView[]; active: string | null }>
   loadActivityCompletions(destinationId?: string): Promise<WorldActivityCompletion[]>
   completeActivity(destinationId: string, activityId: string): Promise<{ activity: WorldActivityCompletion; newly_completed: boolean }>
+  loadWorldState(): Promise<{ venue_npc_state?: Record<string, unknown> } & Record<string, unknown>>
+  saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void>
 }
 
 export interface WorldActivityCompletion {
@@ -130,6 +132,17 @@ export function createWorldGateway(): WorldGateway {
       return api<{ activity: WorldActivityCompletion; newly_completed: boolean }>('/api/world/activities/complete', {
         method: 'POST',
         body: JSON.stringify({ destination_id: destinationId, activity_id: activityId }),
+      })
+    },
+
+    loadWorldState(): Promise<{ venue_npc_state?: Record<string, unknown> } & Record<string, unknown>> {
+      return api('/api/world/state')
+    },
+
+    async saveVenueNpcState(snapshot: Record<string, unknown>): Promise<void> {
+      await api('/api/world/state', {
+        method: 'PUT',
+        body: JSON.stringify({ venue_npc_state: snapshot }),
       })
     },
   }

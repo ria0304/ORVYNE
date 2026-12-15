@@ -172,6 +172,36 @@ describe('GameRuntime coordinator', () => {
     runtime.dispose()
   })
 
+  it('wearFromWardrobe dispatches the canonical server look after save', async () => {
+    const { runtime, raw } = makeRuntime()
+    raw.identity.loadAppearance.mockImplementation(async (): Promise<AppearanceSpec> => ({
+      user_id: 'u1',
+      avatar: { display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null },
+      items: [{ slot: 'top', source: 'wya', item_id: 'srv-1', name: 'Server Top', category: 'top', metadata: {} }],
+      slots: {},
+      saved: true,
+    }))
+    await runtime.wearFromWardrobe(look)
+    expect(runtime.getState().outfit.look?.items.some(item => item.item_id === 'srv-1')).toBe(true)
+    runtime.dispose()
+  })
+
+  it('refreshAfterLunaAction reloads via canonical appearance, not legacy outfit', async () => {
+    const { runtime, raw } = makeRuntime()
+    raw.identity.loadAppearance.mockImplementation(async (): Promise<AppearanceSpec> => ({
+      user_id: 'u1',
+      avatar: { display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null },
+      items: [{ slot: 'top', source: 'wya', item_id: 'luna-1', name: 'Luna Top', category: 'top', metadata: {} }],
+      slots: {},
+      saved: true,
+    }))
+    await runtime.refreshAfterLunaAction()
+    expect(raw.identity.loadAppearance).toHaveBeenCalled()
+    expect(raw.identity.loadOutfit).not.toHaveBeenCalled()
+    expect(runtime.getState().outfit.look?.items.some(item => item.item_id === 'luna-1')).toBe(true)
+    runtime.dispose()
+  })
+
   it('tryOnPiece previews without saving and bridges garment.tried', () => {
     const { runtime, raw } = makeRuntime()
     runtime.tryOnPiece(look.items[0])

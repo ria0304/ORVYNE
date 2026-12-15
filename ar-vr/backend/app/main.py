@@ -1639,6 +1639,42 @@ def _npc_destinations(value: Any) -> Dict[str, str]:
     return clean
 
 
+def _venue_npc_state(value: Any) -> Dict[str, Any]:
+    """Normalise per-user venue NPC snapshots: destination:npc -> agent state."""
+    if not isinstance(value, dict):
+        return {}
+    clean: Dict[str, Any] = {}
+
+    def _num(raw: Any) -> float | None:
+        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
+            return None
+        out = float(raw)
+        return round(out, 3) if math.isfinite(out) and abs(out) <= 10_000 else None
+
+    for key, entry in value.items():
+        key_text = str(key).strip()
+        if not key_text or len(key_text) > 120 or not isinstance(entry, dict):
+            continue
+        x_val, z_val = _num(entry.get("x")), _num(entry.get("z"))
+        if x_val is None or z_val is None:
+            continue
+        target_raw = entry.get("target")
+        target = None
+        if isinstance(target_raw, (list, tuple)) and len(target_raw) == 2:
+            tx, tz = _num(target_raw[0]), _num(target_raw[1])
+            if tx is not None and tz is not None:
+                target = [tx, tz]
+        memories_raw = entry.get("memories") if isinstance(entry.get("memories"), list) else []
+        memories = [str(m)[:160] for m in memories_raw[:6]]
+        clean[key_text] = {
+            "x": x_val, "z": z_val, "target": target,
+            "greeted": bool(entry.get("greeted")), "memories": memories,
+        }
+        if len(clean) >= 200:
+            break
+    return clean
+
+
 def _vehicle_state_payload(value: Any) -> Dict[str, Any] | None:
     if not isinstance(value, dict):
         return None
@@ -5531,7 +5567,7 @@ def world_state_get(request: Request, auth_user_id: str = Depends(get_current_us
                 "saved": False, "visited_rooms": [], "weather": "clear",
                 "time_of_day": 0.35, "season": "spring", "wind": 0.25,
                 "door_states": {}, "window_states": {}, "vehicle_state": None,
-                "npc_destinations": {},
+                "npc_destinations": {}, "venue_npc_state": {},
                 "visiting_host_id": visit.host_user_id if visit else None,
             }
         return {
@@ -5545,6 +5581,7 @@ def world_state_get(request: Request, auth_user_id: str = Depends(get_current_us
             "window_states": _bool_map(state.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(state, "vehicle_state", None)),
             "npc_destinations": _npc_destinations(getattr(state, "npc_destinations", None)),
+            "venue_npc_state": _venue_npc_state(getattr(state, "venue_npc_state", None)),
             "visiting_host_id": visit.host_user_id if visit else None,
         }
     finally:
@@ -5571,7 +5608,8 @@ def world_state_put(
                     "success": True, "visited_rooms": [], "weather": "clear",
                     "time_of_day": 0.35, "season": "spring", "wind": 0.25,
                     "door_states": {}, "window_states": {}, "vehicle_state": None,
-                    "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)), "ignored": True,
+                    "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)),
+                    "venue_npc_state": _venue_npc_state(getattr(row, "venue_npc_state", None) if row else {}), "ignored": True,
                 }
             return {
                 "success": True,
@@ -5584,6 +5622,7 @@ def world_state_put(
                 "window_states": _bool_map(row.window_states),
                 "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
                 "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)),
+                "venue_npc_state": _venue_npc_state(getattr(row, "venue_npc_state", None)),
                 "ignored": True,
             }
         finally:
@@ -5594,8 +5633,12 @@ def world_state_put(
     try:
         row = _world_row(db, auth_user_id)
         previous_rooms = set(row.visited_rooms or [])
-        row.visited_rooms = visited
-        row.weather = weather
+        # Partial PUTs (e.g. venue_npc_state-only saves) must not reset
+        # fields the caller did not send.
+        if state.visited_rooms is not None:
+            row.visited_rooms = visited
+        if state.weather is not None:
+            row.weather = weather
         if state.time_of_day is not None:
             row.time_of_day = state.time_of_day
         if state.season is not None:
@@ -5614,6 +5657,8 @@ def world_state_put(
             row.vehicle_state = payload
         if state.npc_destinations is not None:
             row.npc_destinations = _npc_destinations(state.npc_destinations)
+        if state.venue_npc_state is not None:
+            row.venue_npc_state = _venue_npc_state(state.venue_npc_state)
         db.commit()
         for room in visited:
             if room not in previous_rooms:
@@ -5625,11 +5670,14 @@ def world_state_put(
                     dedupe_key=f"room_discovered:{room}",
                 )
         return {
-            "success": True, "visited_rooms": visited, "weather": weather,
+            "success": True,
+            "visited_rooms": visited if state.visited_rooms is not None else [str(r) for r in (row.visited_rooms or [])],
+            "weather": weather if state.weather is not None else (row.weather or "clear"),
             "time_of_day": float(row.time_of_day), "season": row.season, "wind": float(row.wind),
             "door_states": _bool_map(row.door_states), "window_states": _bool_map(row.window_states),
             "vehicle_state": _vehicle_state_payload(getattr(row, "vehicle_state", None)),
             "npc_destinations": _npc_destinations(getattr(row, "npc_destinations", None)),
+            "venue_npc_state": _venue_npc_state(getattr(row, "venue_npc_state", None)),
         }
     except Exception as e:
         db.rollback()

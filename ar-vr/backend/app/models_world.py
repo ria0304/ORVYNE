@@ -168,6 +168,9 @@ class WorldStates(Base):
     # Per-user NPC postings (npc_id -> venue/destination id). Kept beside the
     # rest of the world state so inhabitants stay where the player left them.
     npc_destinations = Column(JSON, nullable=False, default=dict)
+    # Per-user venue NPC agent snapshots (destination:npc -> position/memory),
+    # so venue inhabitants survive reloads and devices, not just the session.
+    venue_npc_state = Column(JSON, nullable=False, default=dict)
     # Server-anchored game-clock start (240s/day); null until anchored.
     game_clock_anchor_at = Column(DateTime(timezone=True), nullable=True)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

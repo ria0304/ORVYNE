@@ -139,11 +139,20 @@ export class GameRuntime {
   async hydrate(): Promise<void> {
     this.dispatch({ type: 'ui.hydratingChanged', hydrating: true })
     try {
-      const [profile, outfit, game] = await Promise.all([
-        this.gateway.identity.loadAvatar(),
-        this.gateway.identity.loadOutfit(),
+      const appearanceTask = this.gateway.identity.loadAppearance()
+        .then(spec => ({ profile: spec.avatar, items: spec.items }))
+        .catch(async () => {
+          const [profile, outfit] = await Promise.all([
+            this.gateway.identity.loadAvatar(),
+            this.gateway.identity.loadOutfit(),
+          ])
+          return { profile, items: outfit.items }
+        })
+      const [appearance, game] = await Promise.all([
+        appearanceTask,
         this.gateway.progression.loadState(),
       ])
+      const profile = appearance.profile
       const props = profileToAvatar(profile)
       this.dispatch({
         type: 'avatar.saved',
@@ -152,12 +161,13 @@ export class GameRuntime {
         saved: Boolean(profile.saved && profile.display_name),
       })
       this.dispatch({ type: 'progression.loaded', state: game })
-      const worn = outfitToLook(outfit.items)
+      const worn = outfitToLook(appearance.items)
       if (worn) {
         this.dispatch({ type: 'outfit.worn', look: worn })
         this.dispatch({ type: 'outfit.draftChanged', look: worn })
       }
       this.dispatch({ type: 'luna.spoke', text: WELCOME_LINE })
+      void this.loadOwnedInventoryOnce(false)
     } catch (err) {
       this.dispatch({ type: 'ui.errorRaised', message: errText(err, 'Could not load your ORVYNE state.') })
     } finally {

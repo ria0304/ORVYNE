@@ -21,7 +21,11 @@ function fakeGateway() {
   const gateway = {
     identity: {
       loadAvatar: vi.fn(async () => ({ display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null })),
-      saveAvatar: vi.fn(async () => ({ display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null })),
+      loadAppearance: vi.fn(async () => ({
+        user_id: 'u1',
+        avatar: { display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null },
+        items: [], slots: {}, saved: false,
+      })),      saveAvatar: vi.fn(async () => ({ display_name: 'Rae', saved: true, avatar_type: 'human', primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null })),
       saveAvatarModel: vi.fn(async (spec: unknown) => spec),
       loadOutfit: vi.fn(async () => ({ saved: true, items: [] })),
       saveOutfit: vi.fn(async () => ({ saved: true, items: [] })),
@@ -90,6 +94,37 @@ function makeRuntime() {
 }
 
 describe('GameRuntime coordinator', () => {
+  it('hydrates from the canonical appearance spec and loads owned inventory', async () => {
+    const { runtime, raw } = makeRuntime()
+    raw.identity.loadAppearance.mockImplementationOnce(async () => ({
+      user_id: 'u1',
+      avatar: {
+        display_name: 'Mira', saved: true, avatar_type: 'human',
+        primary_color: '#6c5ce7', secondary_color: '#a29bfe', model_spec: null,
+      },
+      items: [{ slot: 'top', source: 'wya', item_id: 'w1', name: 'Tee', category: 'top', metadata: {} }],
+      slots: {},
+      saved: true,
+    }))
+    await runtime.hydrate()
+    expect(raw.identity.loadAvatar).not.toHaveBeenCalled()
+    expect(raw.identity.loadOutfit).not.toHaveBeenCalled()
+    expect(runtime.getState().avatar.name).toBe('Mira')
+    expect(runtime.getState().outfit.look?.items.some(item => item.item_id === 'w1')).toBe(true)
+    await vi.waitFor(() => expect(raw.inventory.loadOwned).toHaveBeenCalled())
+    runtime.dispose()
+  })
+
+  it('falls back to separate avatar + outfit reads when appearance is unavailable', async () => {
+    const { runtime, raw } = makeRuntime()
+    raw.identity.loadAppearance.mockRejectedValueOnce(new Error('missing'))
+    await runtime.hydrate()
+    expect(raw.identity.loadAvatar).toHaveBeenCalled()
+    expect(raw.identity.loadOutfit).toHaveBeenCalled()
+    expect(runtime.getState().avatar.name).toBe('Rae')
+    runtime.dispose()
+  })
+
   it('forwards destination enter/exit to the world runtime + gateway port', async () => {
     const { runtime, worldPort } = makeRuntime()
     const site = DESTINATION_SITES[0]

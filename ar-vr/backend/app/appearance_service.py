@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import database, inventory_service
+from . import avatar_generation, database, inventory_service
 
 SLOT_ATTACHMENT = {
     "top": "torso",
@@ -67,6 +67,32 @@ def _resolve_item(db: Any, user_id: str, row: database.AvatarEquippedItems) -> d
     }
 
 
+def _avatar_payload(profile: database.AvatarProfiles | None) -> dict[str, Any]:
+    """Same shape as ``GET /api/identity/avatar`` so the client parses one way."""
+    if profile is None:
+        return {
+            "saved": False, "display_name": "", "avatar_type": "human",
+            "primary_color": "#6c5ce7", "secondary_color": "#a29bfe",
+            "full_body_image": None, "has_full_body_image": False,
+            "model_spec": None, "generation_status": "none",
+            "model_format": avatar_generation.MODEL_FORMAT, "generated_at": None,
+        }
+    spec = avatar_generation.normalize_spec(profile.model_spec)
+    return {
+        "saved": True,
+        "display_name": profile.display_name,
+        "avatar_type": profile.avatar_type,
+        "primary_color": profile.primary_color,
+        "secondary_color": profile.secondary_color,
+        "full_body_image": profile.full_body_image,
+        "has_full_body_image": bool(profile.full_body_image),
+        "model_spec": spec,
+        "generation_status": profile.generation_status or ("ready" if spec else "none"),
+        "model_format": profile.model_format or avatar_generation.MODEL_FORMAT,
+        "generated_at": profile.generated_at.isoformat() if getattr(profile, "generated_at", None) else None,
+    }
+
+
 def resolve_appearance(db: Any, user_id: str) -> dict[str, Any]:
     """Return the canonical appearance spec for one user.
 
@@ -79,14 +105,7 @@ def resolve_appearance(db: Any, user_id: str) -> dict[str, Any]:
     items = [_resolve_item(db, user_id, row) for row in rows]
     return {
         "user_id": user_id,
-        "avatar": {
-            "display_name": getattr(profile, "display_name", "") or "",
-            "avatar_type": getattr(profile, "avatar_type", "human") or "human",
-            "primary_color": getattr(profile, "primary_color", "") or "",
-            "secondary_color": getattr(profile, "secondary_color", "") or "",
-            "model_spec": getattr(profile, "model_spec", None),
-            "model_format": getattr(profile, "model_format", None),
-        } if profile is not None else None,
+        "avatar": _avatar_payload(profile),
         "items": items,
         "slots": {item["slot"]: item for item in items},
         "saved": bool(items),

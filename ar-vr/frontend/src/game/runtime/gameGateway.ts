@@ -14,6 +14,7 @@ import {
   listLunaMemory, listLunaTools, setLunaMemoryOptOut, setLunaProactiveConfig, setLunaWorldZone,
 } from '../../lib/lunaChat'
 import * as gameApi from '../net/gameApi'
+import * as appearanceApi from '../net/appearanceApi'
 import * as fashionApi from '../net/fashionApi'
 import * as inventoryApi from '../net/inventoryApi'
 import * as homeApi from '../net/homeApi'
@@ -32,6 +33,7 @@ export interface LunaCompanionRow {
 export interface GameGateway {
   identity: {
     loadAvatar: typeof gameApi.loadAvatar
+    loadAppearance: typeof appearanceApi.loadAppearance
     saveAvatar: typeof gameApi.saveAvatar
     saveAvatarModel: (spec: AvatarModelSpec) => Promise<AvatarModelSpec | null>
     loadOutfit: typeof gameApi.loadOutfit
@@ -201,6 +203,7 @@ export function createGameGateway(): GameGateway {
   return {
     identity: {
       loadAvatar: gameApi.loadAvatar,
+      loadAppearance: appearanceApi.loadAppearance,
       saveAvatar: gameApi.saveAvatar,
       saveAvatarModel: saveAvatarModel,
       loadOutfit: gameApi.loadOutfit,

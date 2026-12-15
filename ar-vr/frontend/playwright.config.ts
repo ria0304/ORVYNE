@@ -1,5 +1,11 @@
 import { defineConfig } from '@playwright/test'
 
+// Specs call the gateway directly via E2E_GATEWAY (default :8001 in each
+// spec). When global-setup spawns the isolated gateway on an alternate
+// ORVYNE_E2E_GATEWAY_PORT, publish it here — config loads in the main
+// process before workers fork, so every worker inherits the right URL.
+process.env.E2E_GATEWAY ??= `http://127.0.0.1:${process.env.ORVYNE_E2E_GATEWAY_PORT || 8001}`
+
 export default defineConfig({
   testDir: './tests/e2e',
   globalSetup: './tests/e2e/global-setup.ts',

@@ -1,3 +1,5 @@
 # CHANGELOG_LOCAL — overnight autonomous run (uncommitted working tree only)
 
 - 2026-12-16: Created overnight tracking files: `report/OVERNIGHT_STATE.md`, `report/LOCAL_PROGRESS.md`, `report/MORNING_SUMMARY.md`, `DECISIONS.md`, this file. No code changes yet in this session.
+- 2026-12-16: Hardened E2E isolation (`ar-vr/frontend/tests/e2e/global-setup.ts`, `global-teardown.ts`): pid-keyed state files, reap only provably-orphaned gateways (dead parent + uvicorn cmdline + pid-reuse guard), never kill a concurrent run's gateway, publish E2E_GATEWAY for spec workers. Why: shared port-keyed state let one run SIGTERM another run's gateway mid-test (observed venue-presence Luna-speech failure during a concurrent full-suite run; clean reruns pass).
+- 2026-12-16: Venue-presence root cause: original failures came from reusing the accumulated dev DB/gateway (duplicate users/stale sessions); fresh-DB global setup (landed prior session in 0c5f1b3) fixes the baseline — verified dev x2 + preview x1 + alt-port x1 passes, no assertion loosened.

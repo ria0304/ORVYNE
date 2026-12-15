@@ -62,6 +62,15 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const [proposal, setProposal] = useState<MoodboardProposal | null>(null)
   const [boardBusy, setBoardBusy] = useState(false)
   const [guests, setGuests] = useState<{ name: string; line: string; kind: string }[]>([])
+  const [lotAddress, setLotAddress] = useState('')
+  useEffect(() => {
+    if (hostName) return
+    let active = true
+    runtime.services.batisse.loadAssignment()
+      .then(assignment => { if (active && assignment?.address) setLotAddress(assignment.address) })
+      .catch(() => undefined)
+    return () => { active = false }
+  }, [hostName, runtime])
   const [partyBusy, setPartyBusy] = useState(false)
   const svgRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<{ id: string; startX: number; startY: number; itemX: number; itemZ: number; moved: boolean } | null>(null)
@@ -369,10 +378,18 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
           This view is read-only; end the visit from Friends to go back to editing your own home.
         </p>
       )}
+      {!readOnly && hostName && (
+        <p className="ory-note" role="status">
+          You are helping edit <strong>{hostName}</strong>&rsquo;s home as a collaborator — saves go to their plan.
+        </p>
+      )}
       <p className="ory-lead">
         Your home, planned. Place or drag furniture on the plan and watch it appear in the rooms
         live; paint, floors and lighting preview the same way. Nothing persists until you press Save home.
       </p>
+      {!hostName && lotAddress && (
+        <p className="ory-note" role="status">Your lot — {lotAddress}</p>
+      )}
       {harmony && (
         <p className="ory-note" role="status">
           Interior harmony <strong>{harmony.score}/100</strong>

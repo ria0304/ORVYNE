@@ -96,6 +96,7 @@ export interface GameGateway {
     loadBuild: typeof homeApi.loadHomeBuild
     loadVisitedBuild: typeof homeApi.loadVisitedHomeBuild
     saveBuild: typeof homeApi.saveHomeBuild
+    loadAssignment: typeof homeApi.loadHouseAssignment
     proposeMoodboard: typeof homeApi.proposeMoodboard
     hostHousewarming: typeof homeApi.hostHousewarming
     uploadFloorPlan: typeof homeApi.uploadFloorPlan
@@ -273,6 +274,7 @@ export function createGameGateway(): GameGateway {
       loadBuild: homeApi.loadHomeBuild,
       loadVisitedBuild: homeApi.loadVisitedHomeBuild,
       saveBuild: homeApi.saveHomeBuild,
+      loadAssignment: homeApi.loadHouseAssignment,
       proposeMoodboard: homeApi.proposeMoodboard,
       hostHousewarming: homeApi.hostHousewarming,
       uploadFloorPlan: homeApi.uploadFloorPlan,

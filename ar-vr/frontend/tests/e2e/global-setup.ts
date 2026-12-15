@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
-import { mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -9,12 +9,19 @@ import { fileURLToPath } from 'node:url'
  * developer's accumulated dev DB (duplicate usernames, stale sessions, WAL
  * writes) can never change what the browser tests see. Set
  * ORVYNE_E2E_REUSE_GATEWAY=1 to attach to an already-running gateway.
+ *
+ * Concurrent runs (e.g. two agent sessions in one repo) must never kill
+ * each other's gateway: the state file is keyed by the Playwright main
+ * process PID, a live gateway owned by a live parent is left alone (the
+ * port check below then fails cleanly), and only orphaned gateways whose
+ * parent process is provably dead are reaped.
  */
 const PORT = Number(process.env.ORVYNE_E2E_GATEWAY_PORT || 8001)
 const HOST = '127.0.0.1'
-const STATE_FILE = join(tmpdir(), `orvyne-e2e-gateway-${PORT}.json`)
+const STATE_PREFIX = `orvyne-e2e-gateway-${PORT}-`
+const STATE_FILE = join(tmpdir(), `${STATE_PREFIX}${process.pid}.json`)
 
-interface GatewayState { pid: number; dir: string; log: string }
+interface GatewayState { pid: number; parentPid?: number; dir: string; log: string }
 
 export function gatewayUrl(): string {
   return `http://${HOST}:${PORT}`
@@ -29,10 +36,25 @@ async function healthy(): Promise<boolean> {
   }
 }
 
+function pidAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true } catch { return false }
+}
+
+/** True when the pid's cmdline looks like our uvicorn gateway (guards pid reuse). */
+function isOurGateway(pid: number): boolean {
+  try {
+    const cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
+    return cmdline.includes('uvicorn') && cmdline.includes('app.main')
+  } catch {
+    return false
+  }
+}
+
 function killExisting(state: GatewayState): void {
-  try { process.kill(state.pid, 'SIGTERM') } catch { /* already gone */ }
+  if (state.pid > 0 && isOurGateway(state.pid)) {
+    try { process.kill(state.pid, 'SIGTERM') } catch { /* already gone */ }
+  }
   try { rmSync(state.dir, { recursive: true, force: true }) } catch { /* best effort */ }
-  try { rmSync(STATE_FILE, { force: true }) } catch { /* best effort */ }
 }
 
 async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
@@ -43,18 +65,40 @@ async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
   }
 }
 
+/**
+ * Reap gateways left behind by interrupted runs: state files whose owning
+ * Playwright process is dead. A state file whose parent is still alive
+ * belongs to a concurrent run and is never touched.
+ */
+async function reapOrphanedGateways(): Promise<void> {
+  let entries: string[]
+  try { entries = readdirSync(tmpdir()) } catch { return }
+  for (const entry of entries) {
+    if (!entry.startsWith(STATE_PREFIX) || !entry.endsWith('.json')) continue
+    const file = join(tmpdir(), entry)
+    try {
+      const state = JSON.parse(readFileSync(file, 'utf8')) as GatewayState
+      const parentPid = state.parentPid ?? Number(entry.slice(STATE_PREFIX.length, -'.json'.length))
+      if (!parentPid || pidAlive(parentPid)) continue
+      killExisting(state)
+      await waitForExit(state.pid, 3000)
+      try { rmSync(file, { force: true }) } catch { /* best effort */ }
+    } catch { /* unreadable state: leave it */ }
+  }
+}
+
 export default async function globalSetup(): Promise<void> {
+  // Specs read E2E_GATEWAY for direct API calls; publish the isolated
+  // gateway's URL so an alternate ORVYNE_E2E_GATEWAY_PORT just works.
+  // (Browser traffic in dev follows VITE_API_URL; preview builds have
+  // their API origin baked in at build time — keep those on :8001.)
+  process.env.E2E_GATEWAY = gatewayUrl()
   if (process.env.ORVYNE_E2E_REUSE_GATEWAY === '1') {
     if (!(await healthy())) throw new Error(`ORVYNE_E2E_REUSE_GATEWAY=1 but no gateway answers at ${gatewayUrl()}`)
     return
   }
 
-  // A previous interrupted run may have left its gateway behind.
-  try {
-    const previous = JSON.parse(readFileSync(STATE_FILE, 'utf8')) as GatewayState
-    killExisting(previous)
-    await waitForExit(previous.pid, 3000)
-  } catch { /* no previous state */ }
+  await reapOrphanedGateways()
 
   if (await healthy()) {
     throw new Error(
@@ -84,7 +128,7 @@ export default async function globalSetup(): Promise<void> {
     },
   )
 
-  const state: GatewayState = { pid: child.pid ?? -1, dir, log: logPath }
+  const state: GatewayState = { pid: child.pid ?? -1, parentPid: process.pid, dir, log: logPath }
   writeFileSync(STATE_FILE, JSON.stringify(state))
 
   const deadline = Date.now() + 60000
@@ -92,6 +136,7 @@ export default async function globalSetup(): Promise<void> {
     if (child.exitCode != null) {
       const tail = readFileSync(logPath, 'utf8').split('\n').slice(-20).join('\n')
       killExisting(state)
+      try { rmSync(STATE_FILE, { force: true }) } catch { /* best effort */ }
       throw new Error(`E2E gateway exited early (code ${child.exitCode}). Log:\n${tail}`)
     }
     if (await healthy()) {
@@ -101,5 +146,6 @@ export default async function globalSetup(): Promise<void> {
     await new Promise(r => setTimeout(r, 250))
   }
   killExisting(state)
+  try { rmSync(STATE_FILE, { force: true }) } catch { /* best effort */ }
   throw new Error(`E2E gateway did not become healthy at ${gatewayUrl()} within 60s.`)
 }

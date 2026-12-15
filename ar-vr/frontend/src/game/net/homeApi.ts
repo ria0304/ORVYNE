@@ -9,6 +9,11 @@ export async function loadHomeBuild(): Promise<HomeBuildResponse> {
   return api<HomeBuildResponse>('/api/game/home/build')
 }
 
+/** The signed-in user's persistent residential lot assignment. */
+export async function loadHouseAssignment(): Promise<{ address?: string; source?: string; lot_index?: number }> {
+  return api('/api/home/assignment')
+}
+
 /**
  * Load a visited host's saved home (Priority 4): their rooms, furniture,
  * wall paint, floor style and lighting exactly as they saved them. The

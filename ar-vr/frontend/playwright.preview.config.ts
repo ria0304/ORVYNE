@@ -1,5 +1,11 @@
 import { defineConfig } from '@playwright/test'
 
+// Specs call the gateway directly via E2E_GATEWAY (default :8001 in each
+// spec). Publish the isolated gateway's URL (see playwright.config.ts).
+// Note: browser traffic still follows the API origin baked into the
+// preview build, so preview runs should keep the gateway on that port.
+process.env.E2E_GATEWAY ??= `http://127.0.0.1:${process.env.ORVYNE_E2E_GATEWAY_PORT || 8001}`
+
 /**
  * Production-build e2e (R2 A1/A4): same specs as playwright.config.ts but
  * served by `vite preview` — no dev-server HMR, so concurrent file saves

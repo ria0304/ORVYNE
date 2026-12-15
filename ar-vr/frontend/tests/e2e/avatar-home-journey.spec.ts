@@ -25,23 +25,41 @@ async function openSignedIn(page: Page, token: string, path: string) {
   await page.goto(path)
 }
 
-test('photo upload generates a persistent 3D humanoid avatar', async ({ page, request }) => {
-  const { token } = await createAccount(request)
+/** Game-shell entry: title -> create account -> avatar creator -> world. */
+async function enterWorldViaCreator(page: Page, opts: { photo?: boolean } = {}) {
   const pageErrors: string[] = []
   page.on('pageerror', error => pageErrors.push(error.message))
-  await openSignedIn(page, token, '/avatar')
+  const email = `avatar-home-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create an account' }).click()
+  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('Name').fill('Avatar Home')
+  await page.getByLabel('Password').fill('correct-horse-1')
+  await page.getByRole('button', { name: 'Create account' }).click()
 
-  await expect(page.getByRole('link', { name: 'Avatar' })).toBeVisible()
-  await page.locator('#avatar-studio-photo').setInputFiles(PHOTO)
-  await page.getByRole('img', { name: 'Uploaded avatar reference' }).waitFor()
-  await page.getByRole('button', { name: 'Generate 3D avatar' }).click()
+  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 20000 })
+  await page.getByRole('button', { name: 'New Game' }).click()
+  await expect(page.getByText('Who walks the Lane?')).toBeVisible()
+  if (opts.photo) {
+    await page.getByLabel('Full-body photo').setInputFiles(PHOTO)
+    await expect(page.getByText(/Photo body loaded/)).toBeVisible({ timeout: 30000 })
+  }
+  await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
+  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 20000 })
+  await page.getByRole('button', { name: 'Step inside' }).click()
+  await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
+  const exploreFirst = page.getByRole('button', { name: 'Explore first' })
+  if (await exploreFirst.isVisible().catch(() => false)) {
+    await exploreFirst.click()
+    await page.waitForTimeout(500)
+  }
+  const token = await page.evaluate(() => localStorage.getItem('orvyne_token') ?? '')
+  return { token, pageErrors }
+}
 
-  await expect(page.getByRole('status')).toContainText('Analysing silhouette', { timeout: 20000 })
-  await expect(page.getByText(/Method: photo-derived-parametric-v1/)).toBeVisible({ timeout: 30000 })
-  await expect(page.getByText(/format/)).toContainText('parametric-v1')
-  await expect(page.locator('canvas').first()).toBeVisible()
-  await page.getByText('Honest limitations').click()
-  await expect(page.getByText(/photogrammetric or biometric/i)).toBeVisible()
+test('photo upload generates a persistent 3D humanoid avatar', async ({ page, request }) => {
+  const { token, pageErrors } = await enterWorldViaCreator(page, { photo: true })
 
   const stored = await (await request.get(`${GATEWAY}/api/avatar/model`, { headers: auth(token) })).json()
   expect(stored.saved).toBe(true)
@@ -50,8 +68,16 @@ test('photo upload generates a persistent 3D humanoid avatar', async ({ page, re
   expect(stored.model_spec.method).toBe('photo-derived-parametric-v1')
   expect(stored.model_spec.palette.top).toMatch(/^#[0-9a-f]{6}$/i)
 
+  // Survives a full reload: Continue re-enters with the same saved body.
   await page.reload()
-  await expect(page.getByText(/Method: photo-derived-parametric-v1/)).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 20000 })
+  await page.getByRole('button', { name: 'Continue' }).click()
+  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 20000 })
+  await page.getByRole('button', { name: 'Step inside' }).click()
+  await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
+  const storedAgain = await (await request.get(`${GATEWAY}/api/avatar/model`, { headers: auth(token) })).json()
+  expect(storedAgain.generation_status).toBe('ready')
+  expect(storedAgain.model_spec.method).toBe('photo-derived-parametric-v1')
   expect(pageErrors).toEqual([])
 })
 
@@ -75,13 +101,10 @@ test('a user gets a stable lot and a walkable starter home', async ({ request })
 })
 
 test('the world shows the assigned residential address without page errors', async ({ page, request }) => {
-  const { token } = await createAccount(request)
+  const { token, pageErrors } = await enterWorldViaCreator(page)
   const assignment = await (await request.get(`${GATEWAY}/api/home/assignment`, { headers: auth(token) })).json()
-  const pageErrors: string[] = []
-  page.on('pageerror', error => pageErrors.push(error.message))
-  await openSignedIn(page, token, '/')
-  await expect(page.getByText(new RegExp(`Starter home · ${assignment.address}`))).toBeVisible({ timeout: 20000 })
-  await expect(page.getByText(/geometry derived · 3 rooms/)).toBeVisible({ timeout: 20000 })
+  await page.locator('button[title="Home Build"]').first().click()
+  await expect(page.getByText(new RegExp(`Your lot — ${assignment.address}`))).toBeVisible({ timeout: 20000 })
   await expect(page.locator('canvas').first()).toBeVisible()
   expect(pageErrors).toEqual([])
 })

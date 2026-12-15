@@ -1042,6 +1042,7 @@ export class GameRuntime {
       this.dispatch({ type: 'home.changed', build: saved })
       return saved
     },
+    loadAssignment: () => this.gateway.home.loadAssignment(),
     proposeMoodboard: (colours: string[]) => this.gateway.home.proposeMoodboard(colours),
     hostHousewarming: (dayIndex: number) => this.gateway.home.hostHousewarming(dayIndex),
     uploadFloorPlan: async (file: File) => {

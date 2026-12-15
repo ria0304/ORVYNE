@@ -654,6 +654,8 @@ async def world_presence(
         await hub.set_avatar(user_id, server_avatar)
         self_payload["avatar"] = server_avatar
     last_client_avatar_sig: str | None = None
+    last_chat_at = 0.0
+    last_emote_at = 0.0
 
     # Add friend information to welcome payloads. The pre-accept session was
     # already closed, so use a short-lived session here instead of reusing it
@@ -711,6 +713,9 @@ async def world_presence(
                 await websocket.send_json({"type": "pong"})
                 continue
             if kind == "chat":
+                if time.time() - last_chat_at < 0.5:
+                    continue
+                last_chat_at = time.time()
                 text = presence.sanitize_chat(message.get("text"))
                 if text is not None:
                     chat_msg = {"type": "chat", "user_id": user_id, "display_name": display_name or "Neighbour", "text": text, "at": time.time()}
@@ -734,6 +739,9 @@ async def world_presence(
                     await hub.publish_event("chat", safe_scope, chat_msg)
                 continue
             if kind == "emote":
+                if time.time() - last_emote_at < 0.3:
+                    continue
+                last_emote_at = time.time()
                 emote = presence.sanitize_emote(message.get("emote"))
                 if emote is not None:
                     emote_msg = {"type": "emote", "user_id": user_id, "display_name": display_name or "Neighbour", "emote": emote, "at": time.time()}
@@ -1401,7 +1409,8 @@ async def batisse_connect_rooms(body: RoomConnectBody, auth_user_id: str = Depen
         "id": f"door-{uuid.uuid4().hex[:8]}",
         "type": "door",
         "position": [(ax + bx) / 2, (ay + by) / 2],
-        "width": 0.9,
+        # Opening width is in plan units: ~0.9 m, or ~90 px on pixel plans.
+        "width": 0.9 if geometry.get("units") == "m" else 90.0,
         "height": 2.1,
         "source": "manual",
         "confidence": 1.0,

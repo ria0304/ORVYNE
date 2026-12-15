@@ -770,6 +770,15 @@ class PresenceHub:
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
             return updates
 
+    async def set_avatar(self, user_id: str, avatar: Any) -> None:
+        """Attach the server-resolved avatar; clients cannot set this."""
+        async with self._lock:
+            player = self._players.get(user_id)
+            if player is None:
+                return
+            player.avatar = sanitize_avatar(avatar)
+            self._persist_session(player)
+
     async def set_pets(self, user_id: str, pets: Any) -> None:
         """Attach the server-verified pet summaries; clients cannot set these."""
         async with self._lock:

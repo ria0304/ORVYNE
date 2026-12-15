@@ -505,6 +505,35 @@ def test_appearance_resolver_reports_prefixed_and_mirrored_ownership(db_session)
     assert slots["top"]["owned"] is True
 
 
+def test_presence_avatar_projects_canonical_appearance(db_session):
+    db_session.add(database.AvatarProfiles(
+        user_id="presence-user", display_name="Pres", avatar_type="elf",
+        primary_color="#112233", secondary_color="#445566", model_spec=None,
+    ))
+    db_session.add_all([
+        database.AvatarEquippedItems(
+            user_id="presence-user", slot="top", source="wya",
+            item_id="wya-tee", name="Tee", category="top", color="#ff0000",
+            preview_url="https://example.test/tee.png", detail={"fabric": "cotton"},
+        ),
+        database.AvatarEquippedItems(
+            user_id="presence-user", slot="necklace", source="mall",
+            item_id="mall:unowned-necklace", name="Necklace", category="necklace", detail={},
+        ),
+    ])
+    db_session.commit()
+
+    avatar = appearance_service.presence_avatar(db_session, "presence-user")
+    assert avatar["type"] == "elf"
+    assert avatar["primary"] == 0x112233
+    assert avatar["secondary"] == 0x445566
+    # The unowned gateway necklace is never rendered remotely.
+    assert [piece["name"] for piece in avatar["outfit"]] == ["Tee"]
+    assert avatar["outfit"][0]["kind"] == "top"
+    assert avatar["outfit"][0]["slot"] == "top"
+    assert avatar["outfit"][0]["fabric"] == "cotton"
+
+
 def test_backfill_seeds_crafting_hotbar_quantities(db_session):
     db_session.add(database.InventoryStates(
         user_id="hotbar-user",

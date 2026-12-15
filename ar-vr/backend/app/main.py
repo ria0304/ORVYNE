@@ -526,6 +526,25 @@ def presence_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, 
     }
 
 
+def _server_presence_avatar(user_id: str) -> Dict[str, Any] | None:
+    """The avatar other players see: resolved server-side from durable records.
+
+    Presence never trusts the client-sent avatar — the canonical appearance
+    resolver is the only source, exactly as for pets/companion visibility.
+    Returns None on failure so the caller can fall back to the sanitized
+    client payload rather than break the session.
+    """
+    db = database.get_db_session()
+    try:
+        raw = appearance_service.presence_avatar(db, user_id)
+        return presence.sanitize_avatar(raw)
+    except Exception:
+        logger.warning("Failed to resolve server presence avatar for %s", user_id, exc_info=True)
+        return None
+    finally:
+        db.close()
+
+
 @app.websocket("/api/world/presence")
 async def world_presence(
     websocket: WebSocket,
@@ -570,7 +589,13 @@ async def world_presence(
     db = database.get_db_session()
     companion_shared = True
     my_pets: list[Dict[str, Any]] = []
+    server_avatar: Dict[str, Any] | None = None
     try:
+        try:
+            server_avatar = presence.sanitize_avatar(appearance_service.presence_avatar(db, user_id))
+        except Exception:
+            logger.warning("Failed to resolve server presence avatar for %s", user_id, exc_info=True)
+            server_avatar = None
         account = db.query(database.Account).filter_by(id=user_id).first()
         pet_rows = db.query(database.Pets).filter_by(user_id=user_id).order_by(database.Pets.id.asc()).limit(2).all()
         my_pets = [
@@ -609,9 +634,14 @@ async def world_presence(
         return
 
     # Remote Luna/pet state is server-enriched: pets come from the owner's rows,
-    # never from the client payload.
+    # never from the client payload. The avatar is likewise server-resolved
+    # (and overrides any resumed client-asserted session avatar).
     await hub.set_pets(user_id, my_pets)
     self_payload["pets"] = my_pets
+    if server_avatar is not None:
+        await hub.set_avatar(user_id, server_avatar)
+        self_payload["avatar"] = server_avatar
+    last_client_avatar_sig: str | None = None
 
     # Add friend information to welcome payloads. The pre-accept session was
     # already closed, so use a short-lived session here instead of reusing it
@@ -785,6 +815,20 @@ async def world_presence(
             if not companion_shared:
                 # The owner's saved privacy setting decides what leaves the server.
                 message = {key: value for key, value in message.items() if key != "companion"}
+            # Remote avatar is server-resolved: ignore the client-sent avatar.
+            # Recompute only when the client avatar payload changes (an outfit
+            # or profile save), not on bare movement updates.
+            client_avatar_sig = (
+                json.dumps(message.get("avatar"), sort_keys=True, default=str)
+                if "avatar" in message else None
+            )
+            if client_avatar_sig is not None and client_avatar_sig != last_client_avatar_sig:
+                last_client_avatar_sig = client_avatar_sig
+                refreshed = _server_presence_avatar(user_id)
+                if refreshed is not None:
+                    server_avatar = refreshed
+            if server_avatar is not None:
+                message = {**message, "avatar": server_avatar}
             player = await hub.update(user_id, message)
             if player is not None:
                 friend_db = database.get_db_session()

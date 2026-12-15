@@ -129,7 +129,9 @@ def test_two_users_share_position_without_private_data(client):
     assert update["type"] == "update"
     assert update["player"]["position"] == {"x": 12.5, "y": 1.6, "z": -3}
     assert update["player"]["room"] == "mall"
-    assert update["player"]["avatar"] == {"type": "elf", "primary": 123, "secondary": 456}
+    # Remote avatars are server-resolved: Bob never saved a profile, so the
+    # canonical defaults are shared instead of his client-sent elf avatar.
+    assert update["player"]["avatar"] == {"type": "human", "primary": 0x6C5CE7, "secondary": 0xA29BFE}
     assert "email" not in update["player"]
     assert "full_body_image" not in update["player"]["avatar"]
 
@@ -433,3 +435,65 @@ def test_sanitize_studio_message_bounds_cursor_selection_and_transforms():
     }
     assert presence.sanitize_studio_message({"cursor": {"x": "nan"}}) is None
     assert presence.sanitize_studio_message({}) is None
+
+
+def _receive_until(ws, predicate, timeout=10.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        message = ws.receive_json(timeout=max(0.5, deadline - time.time()))
+        if predicate(message):
+            return message
+    raise AssertionError("timed out waiting for presence message")
+
+
+def test_presence_avatar_is_server_resolved_not_client_asserted(client):
+    """The avatar other players see comes from the durable canonical
+    profile/outfit, even when the connected client sends a forged avatar."""
+    token_a = _register(client, "Avatar Owner")
+    hdrs_a = {"Authorization": f"Bearer {token_a}"}
+    profile = client.put("/api/identity/avatar", headers=hdrs_a, json={
+        "display_name": "Avatar Owner", "avatar_type": "elf",
+        "primary_color": "#112233", "secondary_color": "#445566",
+    })
+    assert profile.status_code == 200, profile.text
+    outfit = client.put("/api/identity/outfit", headers=hdrs_a, json={"items": [{
+        "slot": "top", "source": "wya", "item_id": "wya-tee-1", "name": "Server Tee",
+        "category": "top", "color": "#ff0000",
+    }]})
+    assert outfit.status_code == 200, outfit.text
+
+    token_b = _register(client, "Avatar Viewer")
+    ws_a = _connect(client, token_a, scope="mall")
+    ws_b = None
+    try:
+        welcome_a = ws_a.receive_json()
+        assert welcome_a["type"] == "welcome"
+        assert welcome_a["self"]["avatar"]["type"] == "elf"
+        assert welcome_a["self"]["avatar"]["primary"] == 0x112233
+        assert welcome_a["self"]["avatar"]["outfit"][0]["name"] == "Server Tee"
+
+        ws_b = _connect(client, token_b, scope="mall")
+        welcome_b = ws_b.receive_json()
+        assert welcome_b["type"] == "welcome"
+        seen_a = next(p for p in welcome_b["players"] if p["display_name"] == "Avatar Owner")
+        assert seen_a["avatar"]["primary"] == 0x112233
+
+        # A forged client avatar on update must not reach the other player.
+        ws_a.send_text(json.dumps({
+            "type": "update",
+            "position": {"x": 1, "y": 0, "z": 1},
+            "yaw": 0,
+            "room": "mall",
+            "display_name": "Avatar Owner",
+            "avatar": {"type": "human", "primary": 1, "secondary": 2,
+                       "outfit": [{"kind": "top", "slot": "top", "name": "Forged"}]},
+        }))
+        update_b = _receive_until(ws_b, lambda m: m.get("type") == "update")
+        avatar_seen = update_b["player"]["avatar"]
+        assert avatar_seen["type"] == "elf"
+        assert avatar_seen["primary"] == 0x112233
+        assert avatar_seen["outfit"][0]["name"] == "Server Tee"
+    finally:
+        ws_a.close()
+        if ws_b is not None:
+            ws_b.close()

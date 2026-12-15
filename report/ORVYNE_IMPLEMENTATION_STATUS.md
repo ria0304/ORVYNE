@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (latest pass) — full re-run on the current tree: gateway pytest **734 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) across the passes, with gift/trade transfer call sites still uncommitted in the working tree at the latest verification (`mall.py`, `main.py`, `inventory_service.py`, `game.py`, `progression_service.py` + tests). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `ef84139`: gateway pytest **745 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below). A tests-only commit (`12632a8`) landed immediately after the gateway run.
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,26 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (late afternoon) — Reward/craft/gathered adapters, WYA browse-sync + scan compensation, expanded gate, gift idempotency
+
+Full re-verification this pass at HEAD `ef84139` (tests-only `12632a8` landed right after the gateway run; implementation still landing in parallel): gateway pytest **745 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** (`game-destinations.spec.ts` 1, `game-venue-presence.spec.ts` 1, `multiplayer.spec.ts` 5). This completes the adapter matrix: every `VALID_SOURCES` entry except the `legacy` backfill namespace now has a mirror writer.
+
+### What changed (`74fdc01`, `134c670`, `6b7fc16`, `ef84139`)
+- **Reward adapter**: `record_reward_unlock()` (source `reward`; `cosmetic:`/`blueprint:`/title identities) + `record_progression_rewards()` hooked into `progression_service.grant_rewards`/`award_xp` XP-threshold cosmetics, mission/invitation titles and garden/rooftop secret cosmetics; startup backfill back-copies reward + craft history.
+- **Craft/gather adapters**: `record_craft_item()` (sources `craft`/`gathered`) with FIFO `consume_items()` debiting recipe inputs, wired into gather/start/complete paths in `crafting_service`.
+- **Gift/trade landed + idempotent gifts**: transfer call sites committed (`mall.transfer_owned_item`, `execute_trade`); economy gifts derive `gift_id` from the client's idempotency key (`sha256(user:key)`) so retries return the same receipt with no duplicate transfer/notification.
+- **WYA mirror convergence**: `sync_wya_wardrobe()` runs best-effort after every successful browse (upserts edits/additions, revokes deletions); Luna `outfit_upload` now mirrors too.
+- **Scan compensation (no silent divergence)**: if recording ownership fails after WYA saved a scan (REST scan-add, Luna upload), the WYA garment is deleted and the caller gets an honest `503`/error result; mall-clothing purchases stay best-effort-logged (the paid purchase and its idempotency link row still commit).
+- **Expanded ownership gate**: gated identities widened to `mall:`/`thrift:`/`creation:`/`cosmetic:`/`blueprint:` prefixes plus real catalogue product ids (metadata, top-level, or bare); the same `assert_gateway_ownership` now guards outfit PUT, saved looks, and Luna `wear_outfit`. Bare WYA/custom ids remain permissive by design.
+- **Grant savepoint fix**: inserts run under `db.begin_nested()` — a lost insert race returns the winner's row without rolling back the caller's in-flight transaction (wallet/order rows included).
+- **Appearance resolver widened**: prefixed identities plus bare mirrored ids (e.g. WYA scans) resolve as `gateway`-owned; truly external items stay `external`/`owned: null`.
+
+### Remaining gaps after this entry (honest)
+- Ownership enforcement is identity-based: a bare id that was never mirrored (custom/starter) is still allowed, so "no gateway claim" ≠ "verified owned" for those.
+- WYA browse-sync is best-effort (logged on failure); the mirror converges on the next successful browse, not instantly.
+- Full Playwright suite and live downstream generation not run this pass (targeted specs only); physical-device checks remain open.
+- Counts are a dated snapshot at `ef84139` (+tests-only `12632a8`); the parallel session was still committing — re-run once settled.
 
 ## 2026-12-15 (afternoon, latest) — Marketplace/gift/trade mirroring, reconciling backfill, union reads
 

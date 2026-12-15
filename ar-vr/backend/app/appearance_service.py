@@ -101,6 +101,84 @@ def _avatar_payload(profile: database.AvatarProfiles | None) -> dict[str, Any]:
     }
 
 
+def _presence_kind(category: Any, slot: Any) -> str:
+    """Mirror the client's garmentKind() mapping for presence outfit pieces."""
+    text = f"{category or ''} {slot or ''}".lower()
+    if any(word in text for word in ("shoe", "sneaker", "boot", "heel", "sandal", "loafer")):
+        return "shoes"
+    if any(word in text for word in ("bag", "purse", "backpack", "clutch", "tote")):
+        return "bag"
+    if any(word in text for word in (
+        "necklace", "ring", "earring", "watch", "bracelet", "jewel", "accessor",
+        "scarf", "belt", "hat", "cap",
+    )):
+        return "accessory"
+    if any(word in text for word in ("dress", "gown", "jumpsuit", "romper")):
+        return "dress"
+    if "skirt" in text:
+        return "skirt"
+    if any(word in text for word in (
+        "pant", "jean", "trouser", "chino", "short", "legging", "bottom", "jogger",
+    )):
+        return "bottom"
+    if any(word in text for word in (
+        "jacket", "coat", "blazer", "outer", "cardigan", "hoodie", "parka",
+    )):
+        return "outer"
+    return "top"
+
+
+def _color_int(value: Any, default: int) -> int:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value & 0xFFFFFF
+    text = str(value or "").strip()
+    if text.startswith("#") and len(text) == 7:
+        try:
+            return int(text[1:], 16)
+        except ValueError:
+            return default
+    return default
+
+
+def presence_avatar(db: Any, user_id: str) -> dict[str, Any]:
+    """Project the canonical appearance into the presence wire shape.
+
+    Remote players must see the durable server-side identity — never a
+    client-asserted avatar. The result still passes through
+    ``presence.sanitize_avatar`` at the hub boundary.
+    """
+    spec = resolve_appearance(db, user_id)
+    avatar = spec["avatar"]
+    outfit = []
+    for item in spec["items"]:
+        # Unowned gateway items are not rendered on the remote rig either.
+        if item.get("ownership") == "gateway" and item.get("owned") is False:
+            continue
+        metadata = item.get("metadata") if isinstance(item.get("metadata"), dict) else {}
+        piece: dict[str, Any] = {
+            "kind": _presence_kind(item.get("category"), item.get("slot")),
+            "slot": item.get("slot"),
+            "name": item.get("name") or "",
+            "color": item.get("color") or "",
+            "image_url": item.get("preview_url") or "",
+            "asset_url": item.get("asset_url") or "",
+        }
+        fabric = metadata.get("fabric")
+        if fabric:
+            piece["fabric"] = fabric
+        ease = metadata.get("easeMetres", metadata.get("ease_metres", metadata.get("ease")))
+        if isinstance(ease, (int, float)) and not isinstance(ease, bool):
+            piece["easeMetres"] = ease
+        outfit.append(piece)
+    return {
+        "type": avatar.get("avatar_type") or "human",
+        "primary": _color_int(avatar.get("primary_color"), 0x6C5CE7),
+        "secondary": _color_int(avatar.get("secondary_color"), 0xA29BFE),
+        "modelSpec": avatar.get("model_spec"),
+        "outfit": outfit,
+    }
+
+
 def resolve_appearance(db: Any, user_id: str) -> dict[str, Any]:
     """Return the canonical appearance spec for one user.
 

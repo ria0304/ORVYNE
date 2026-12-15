@@ -98,6 +98,10 @@ _ADDITIVE_COLUMNS = {
         "material_impact": "JSON",
         "end_of_life_guidance": "JSON",
     },
+    "vehicle_sessions": {
+        "occupants": "JSON DEFAULT '[]' NOT NULL",
+        "status": "VARCHAR(16) DEFAULT 'parked' NOT NULL",
+    },
     "integration_metadata": {
         "material_overrides": "JSON",
     },

@@ -426,7 +426,10 @@ export function createLuna(initialAppearance?: Partial<LunaAppearance> | null) {
     })
     stuckSeconds = result.stuckSeconds
     if (result.recovered) navPath = null
-    else if (navPath && result.pathConsumed > 0) navPath = navPath.slice(result.pathConsumed)
+    else if (navPath && result.pathConsumed > 0) {
+      const remaining = navPath.slice(result.pathConsumed)
+      navPath = remaining.length ? remaining : null
+    }
     mesh.position.x = result.position.x
     mesh.position.z = result.position.z
     hoverBaseY = player.position.y + LUNA_HOVER

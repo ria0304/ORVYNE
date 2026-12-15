@@ -20,6 +20,21 @@ export interface GameSettings {
   textScale: number
   /** Primary interact key (lowercase KeyboardEvent.key). */
   interactKey: string
+  /** Full keyboard remapping (R2 E1): lowercase KeyboardEvent.key values.
+   *  Arrow keys always work as movement aliases on top of these. */
+  bindForward: string
+  bindBack: string
+  bindLeft: string
+  bindRight: string
+  bindJump: string
+  bindSprint: string
+  bindCrouch: string
+  bindPhoto: string
+  bindFirstPerson: string
+  bindAutopilot: string
+  bindResetLook: string
+  /** Captions for key sound events (chimes, weather changes). */
+  captions: boolean
   /** Southpaw gamepad layout: move with the right stick, look with the left. */
   southpaw: boolean
   /** Colour-vision simulation applied to the 3D canvas. */
@@ -41,6 +56,18 @@ export const DEFAULT_GAME_SETTINGS: GameSettings = {
   subtitles: true,
   textScale: 100,
   interactKey: 'e',
+  bindForward: 'w',
+  bindBack: 's',
+  bindLeft: 'a',
+  bindRight: 'd',
+  bindJump: ' ',
+  bindSprint: 'shift',
+  bindCrouch: 'c',
+  bindPhoto: 'p',
+  bindFirstPerson: 'v',
+  bindAutopilot: 't',
+  bindResetLook: 'r',
+  captions: true,
   southpaw: false,
   colourBlind: 'none',
   dyslexiaFont: false,
@@ -55,12 +82,47 @@ const clampNum = (value: unknown, min: number, max: number, fallback: number): n
   return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback
 }
 
+/** One remappable action's key: a single printable char, space, or a named
+ *  key (shift/enter/tab/backspace/arrows). Anything else falls back. */
+export function sanitiseBind(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') return fallback
+  const k = value.toLowerCase()
+  if (k === ' ') return ' '
+  if (/^[a-z0-9]$/.test(k)) return k
+  if (['shift', 'enter', 'tab', 'backspace', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) return k
+  return fallback
+}
+
+export interface KeyBindings {
+  forward: string; back: string; left: string; right: string
+  jump: string; sprint: string; crouch: string
+  photo: string; firstPerson: string; autopilot: string; resetLook: string
+}
+
+export function keyBindingsOf(settings: GameSettings): KeyBindings {
+  return {
+    forward: settings.bindForward, back: settings.bindBack,
+    left: settings.bindLeft, right: settings.bindRight,
+    jump: settings.bindJump, sprint: settings.bindSprint, crouch: settings.bindCrouch,
+    photo: settings.bindPhoto, firstPerson: settings.bindFirstPerson,
+    autopilot: settings.bindAutopilot, resetLook: settings.bindResetLook,
+  }
+}
+
+/** Human label for a bound key (" " → Space, "w" → W, "shift" → Shift). */
+export function bindLabel(key: string): string {
+  if (key === ' ') return 'Space'
+  if (key.length === 1) return key.toUpperCase()
+  return key.charAt(0).toUpperCase() + key.slice(1)
+}
+
 export function sanitiseGameSettings(value: unknown): GameSettings {
   const raw = (value ?? {}) as Partial<GameSettings>
   const res = clampNum(raw.resolutionScale, 1, 2, DEFAULT_GAME_SETTINGS.resolutionScale)
   const interactKey = typeof raw.interactKey === 'string' && /^[a-z]$/.test(raw.interactKey.toLowerCase())
     ? raw.interactKey.toLowerCase()
     : DEFAULT_GAME_SETTINGS.interactKey
+  const d = DEFAULT_GAME_SETTINGS
   return {
     resolutionScale: res === 1.25 ? 1.25 : res,
     baseFov: clampNum(raw.baseFov, 50, 75, DEFAULT_GAME_SETTINGS.baseFov),
@@ -68,6 +130,18 @@ export function sanitiseGameSettings(value: unknown): GameSettings {
     subtitles: raw.subtitles !== false,
     textScale: clampNum(raw.textScale, 90, 130, DEFAULT_GAME_SETTINGS.textScale),
     interactKey,
+    bindForward: sanitiseBind(raw.bindForward, d.bindForward),
+    bindBack: sanitiseBind(raw.bindBack, d.bindBack),
+    bindLeft: sanitiseBind(raw.bindLeft, d.bindLeft),
+    bindRight: sanitiseBind(raw.bindRight, d.bindRight),
+    bindJump: sanitiseBind(raw.bindJump, d.bindJump),
+    bindSprint: sanitiseBind(raw.bindSprint, d.bindSprint),
+    bindCrouch: sanitiseBind(raw.bindCrouch, d.bindCrouch),
+    bindPhoto: sanitiseBind(raw.bindPhoto, d.bindPhoto),
+    bindFirstPerson: sanitiseBind(raw.bindFirstPerson, d.bindFirstPerson),
+    bindAutopilot: sanitiseBind(raw.bindAutopilot, d.bindAutopilot),
+    bindResetLook: sanitiseBind(raw.bindResetLook, d.bindResetLook),
+    captions: raw.captions !== false,
     southpaw: raw.southpaw === true,
     colourBlind: raw.colourBlind === 'protan' || raw.colourBlind === 'deutan' || raw.colourBlind === 'tritan'
       ? raw.colourBlind : 'none',

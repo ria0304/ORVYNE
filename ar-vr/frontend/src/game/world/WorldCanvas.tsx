@@ -28,6 +28,8 @@ import { exposureForDaylight, resolveQuality, type EffectiveTier, type ResolvedQ
 import { RenderPipeline } from './rendererPipeline'
 import { backdropVisible, facadeVisible, lodRanges } from './lod'
 import { platformGroundAt } from './platforms'
+import { DebugOverlay } from './DebugOverlay'
+import { TouchControls } from './TouchControls'
 import { cullTinyPropShadows, loadHdriEnvironment } from './renderSetup'
 import {
   CITY_BOUNDS, insideLobby, localToWorld, siteForDestination, siteNearEntrance,
@@ -37,7 +39,13 @@ import { buildVenueScene, getVenueBlueprint, venueEntryYaw, type VenueBuild } fr
 import { VenueLifeLayer } from './venueLife'
 import { savedVenueStates, venueInteractionRequest } from './venueObjects'
 import { interactWorldObject, listWorldObjects } from '../net/worldObjectsApi'
-import type { ResumePlace } from '../settings'
+import type { KeyBindings, ResumePlace } from '../settings'
+
+const DEFAULT_BINDINGS: KeyBindings = {
+  forward: 'w', back: 's', left: 'a', right: 'd',
+  jump: ' ', sprint: 'shift', crouch: 'c',
+  photo: 'p', firstPerson: 'v', autopilot: 't', resetLook: 'r',
+}
 import {
   captureWorldSnapshot, compareWorldSnapshots, totalTransitionMs, transitionTiming,
   type WorldSnapshot,
@@ -54,6 +62,7 @@ interface ActiveVenueState {
 
 
 export type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from './worldTypes'
+import type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from './worldTypes'
 interface Props {
   avatar: AvatarProps
   look: Look | null
@@ -113,6 +122,8 @@ interface Props {
   baseFov?: number
   lookSensitivity?: number
   interactKey?: string
+  /** R2 E1 full key remap (movement + actions); arrows stay as aliases. */
+  keyBindings?: KeyBindings
   southpaw?: boolean
   /** Pack 11 resume/fast-travel teleport request. */
   teleportRequest?: { x: number; z: number; yaw: number; nonce: number } | null
@@ -174,7 +185,7 @@ function outfitPieces(look: Look | null): AvatarOutfitPiece[] {
   }))
 }
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -212,6 +223,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const baseFovRef = useRef(baseFov)
   const sensitivityRef = useRef(lookSensitivity)
   const interactKeyRef = useRef(interactKey)
+  const keyBindingsRef = useRef(keyBindings ?? DEFAULT_BINDINGS)
   const southpawRef = useRef(southpaw)
   const remotePlayersRef = useRef<PresencePlayer[]>(remotePlayers)
   const remoteEmotesRef = useRef(remoteEmotes)
@@ -276,6 +288,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   baseFovRef.current = baseFov
   sensitivityRef.current = lookSensitivity
   interactKeyRef.current = interactKey
+  keyBindingsRef.current = keyBindings ?? DEFAULT_BINDINGS
   southpawRef.current = southpaw
   remotePlayersRef.current = remotePlayers
   remoteEmotesRef.current = remoteEmotes
@@ -950,6 +963,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       isPhoto: () => cam.isPhoto,
       isDriving: () => driving,
       interactKey: () => interactKeyRef.current,
+      bindings: () => keyBindingsRef.current,
       sensitivity: () => sensitivityRef.current,
       southpaw: () => southpawRef.current,
       onInteract: () => triggerInteract(),
@@ -1485,31 +1499,13 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       <span ref={fpsRef} className="ory-fps" aria-label="frames per second">— fps</span>
       <div className={`ory-portal-fade${portalFade ? ' is-on' : ''}`} aria-hidden />
       {debugOn && (
-        <div className="ory-debug-overlay" role="status">
-          <span ref={debugRef}>measuring…</span>
-          <label>
-            Lane time scrub
-            <input
-              type="range" min={0} max={480} step={5} defaultValue={0} aria-label="Debug time scrubber"
-              onChange={event => seekRef.current?.(Number(event.target.value))}
-            />
-          </label>
-          <span className="ory-row">
-            <button type="button" onClick={() => teleportActionRef.current?.(0, 9, 0)}>Home</button>
-            <button type="button" onClick={() => teleportActionRef.current?.(0, -20, 0)}>Studio</button>
-            <button type="button" onClick={() => teleportActionRef.current?.(5.4, -12, 0)}>Café</button>
-          </span>
-        </div>
+        <DebugOverlay
+          statsRef={debugRef}
+          onSeek={seconds => seekRef.current?.(seconds)}
+          onTeleport={(x, z, yaw) => teleportActionRef.current?.(x, z, yaw)}
+        />
       )}
-      <div className="ory-touch-move" aria-label="Touch movement">
-        <button type="button" onPointerDown={() => touch('forward', true)} onPointerUp={() => touch('forward', false)} onPointerLeave={() => touch('forward', false)} aria-label="Move forward">▲</button>
-        <div>
-          <button type="button" onPointerDown={() => touch('left', true)} onPointerUp={() => touch('left', false)} onPointerLeave={() => touch('left', false)} aria-label="Move left">◀</button>
-          <button type="button" onClick={() => onInteract(interactionRef.current)} aria-label="Interact">E</button>
-          <button type="button" onPointerDown={() => touch('right', true)} onPointerUp={() => touch('right', false)} onPointerLeave={() => touch('right', false)} aria-label="Move right">▶</button>
-        </div>
-        <button type="button" onPointerDown={() => touch('backward', true)} onPointerUp={() => touch('backward', false)} onPointerLeave={() => touch('backward', false)} aria-label="Move backward">▼</button>
-      </div>
+      <TouchControls onTouch={touch} onInteractTap={() => onInteract(interactionRef.current)} />
     </div>
   )
 }

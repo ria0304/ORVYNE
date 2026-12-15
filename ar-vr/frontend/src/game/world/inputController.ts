@@ -1,4 +1,5 @@
 import type { InputState } from '../../lib/player'
+import type { KeyBindings } from '../settings'
 import {
   currentGamepadState, gamepadButtonPressed, gamepadFirstPersonIntent,
   type FirstPersonIntent,
@@ -18,6 +19,8 @@ export interface InputHooks {
   isPhoto: () => boolean
   isDriving: () => boolean
   interactKey: () => string
+  /** R2 E1 full remap: bound movement/action keys (lowercase key values). */
+  bindings: () => KeyBindings
   sensitivity: () => number
   southpaw: () => boolean
   onInteract: () => void
@@ -76,15 +79,16 @@ export class InputController {
   private key = (event: KeyboardEvent) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return
     const k = event.key.toLowerCase()
-    if (PREVENT.includes(k)) event.preventDefault()
+    const b = this.hooks.bindings()
+    if (PREVENT.includes(k) || [b.forward, b.back, b.left, b.right, b.jump, b.sprint, b.crouch].includes(k)) event.preventDefault()
     if (event.type === 'keydown') {
       this.pressed.add(k)
       const paused = this.hooks.isPaused()
       if (k === this.hooks.interactKey() && !paused) this.hooks.onInteract()
-      if (k === 'r' && !paused) this.hooks.onResetLook()
-      if (k === 'v' && !paused && this.hooks.isPlayMode() && !this.hooks.isDriving()) this.hooks.onToggleFirst()
-      if (k === 'p' && !paused && this.hooks.isPlayMode()) this.hooks.onTogglePhoto()
-      if (k === 't' && this.hooks.isDriving()) this.hooks.onToggleAutopilot()
+      if (k === b.resetLook && !paused) this.hooks.onResetLook()
+      if (k === b.firstPerson && !paused && this.hooks.isPlayMode() && !this.hooks.isDriving()) this.hooks.onToggleFirst()
+      if (k === b.photo && !paused && this.hooks.isPlayMode()) this.hooks.onTogglePhoto()
+      if (k === b.autopilot && this.hooks.isDriving()) this.hooks.onToggleAutopilot()
       if (k === 'escape') this.hooks.onEscapeCamera()
       if (event.key === 'F9') {
         event.preventDefault()
@@ -93,12 +97,12 @@ export class InputController {
     } else {
       this.pressed.delete(k)
     }
-    this.input.forward = this.pressed.has('w') || this.pressed.has('arrowup')
-    this.input.backward = this.pressed.has('s') || this.pressed.has('arrowdown')
-    this.input.left = this.pressed.has('a') || this.pressed.has('arrowleft')
-    this.input.right = this.pressed.has('d') || this.pressed.has('arrowright')
-    this.input.sprint = this.pressed.has('shift')
-    this.input.jump = this.pressed.has(' ')
+    this.input.forward = this.pressed.has(b.forward) || this.pressed.has('arrowup')
+    this.input.backward = this.pressed.has(b.back) || this.pressed.has('arrowdown')
+    this.input.left = this.pressed.has(b.left) || this.pressed.has('arrowleft')
+    this.input.right = this.pressed.has(b.right) || this.pressed.has('arrowright')
+    this.input.sprint = this.pressed.has(b.sprint)
+    this.input.jump = this.pressed.has(b.jump)
   }
 
   private down = (event: PointerEvent) => {
@@ -150,12 +154,13 @@ export class InputController {
     const touch = this.touchHeld
     const padMove = pad.connected ? pad.move : null
     const pressed = this.pressed
-    this.input.forward = pressed.has('w') || pressed.has('arrowup') || touch.has('forward') || (padMove !== null && padMove.y < -0.25)
-    this.input.backward = pressed.has('s') || pressed.has('arrowdown') || touch.has('backward') || (padMove !== null && padMove.y > 0.25)
-    this.input.left = pressed.has('a') || pressed.has('arrowleft') || touch.has('left') || (padMove !== null && padMove.x < -0.25)
-    this.input.right = pressed.has('d') || pressed.has('arrowright') || touch.has('right') || (padMove !== null && padMove.x > 0.25)
-    this.input.sprint = pressed.has('shift') || touch.has('sprint') || (pad.connected && pad.triggers.right > 0.2)
-    this.input.jump = pressed.has(' ')
-    this.input.crouch = pressed.has('c') || touch.has('crouch')
+    const b = this.hooks.bindings()
+    this.input.forward = pressed.has(b.forward) || pressed.has('arrowup') || touch.has('forward') || (padMove !== null && padMove.y < -0.25)
+    this.input.backward = pressed.has(b.back) || pressed.has('arrowdown') || touch.has('backward') || (padMove !== null && padMove.y > 0.25)
+    this.input.left = pressed.has(b.left) || pressed.has('arrowleft') || touch.has('left') || (padMove !== null && padMove.x < -0.25)
+    this.input.right = pressed.has(b.right) || pressed.has('arrowright') || touch.has('right') || (padMove !== null && padMove.x > 0.25)
+    this.input.sprint = pressed.has(b.sprint) || touch.has('sprint') || (pad.connected && pad.triggers.right > 0.2)
+    this.input.jump = pressed.has(b.jump)
+    this.input.crouch = pressed.has(b.crouch) || touch.has('crouch')
   }
 }

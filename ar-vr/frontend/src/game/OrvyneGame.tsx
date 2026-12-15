@@ -19,7 +19,7 @@ import { createWorldGateway } from '../world/worldGateway'
 import { loadHomeBuild, loadVisitedHomeBuild, saveHomeBuild } from './net/homeApi'
 import { usePresence } from './state/usePresence'
 import { garmentKind } from '../lib/garment'
-import { clearResumeSave, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
+import { clearResumeSave, keyBindingsOf, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
 import { generateMagazine, getForecast } from './net/styleApi'
@@ -829,6 +829,7 @@ function GameShell() {
             baseFov={gameSettings.baseFov}
             lookSensitivity={gameSettings.sensitivity}
             interactKey={gameSettings.interactKey}
+            keyBindings={keyBindingsOf(gameSettings)}
             southpaw={gameSettings.southpaw}
             teleportRequest={teleportRequest}
             resumeVehicle={initialResume?.vehicle ?? null}

@@ -344,7 +344,7 @@ def test_batisse_room_edits_mutate_project_geometry():
         assert abs((max(p[0] for p in poly) - min(p[0] for p in poly)) - 8.0) < 0.01
 
         fn = client.post(f"/api/batisse/rooms/{new_room_id}/function", headers=h,
-                         json={"function": "kitchen", "name": "Cooking"})
+                         json={"room_id": new_room_id, "function": "kitchen", "name": "Cooking"})
         assert fn.status_code == 200, fn.text
         assert fn.json()["function"] == "kitchen"
         assert fn.json()["name"] == "Cooking"

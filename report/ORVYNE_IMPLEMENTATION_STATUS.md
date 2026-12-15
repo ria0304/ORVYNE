@@ -22,6 +22,22 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 
 ---
 
+## 2026-12-15 (night, newest) — Shared nav grid, Luna routes, vehicle clamp; venue-presence E2E failure flagged
+
+Verification this pass: gateway pytest **778 passed, 9 skipped** and frontend Vitest **1002 passed in 130 files** (new `navGrid.test.ts`; previous rounds' failures cleared) with `tsc` + production build green, at HEAD `d47bb7d`. **Targeted Playwright: 6 passed, 1 failed** — `game-venue-presence.spec.ts` failed three attempts while the tree moved under it (commits `e10ba4a`/`6a84263`/`018a665` landed mid-run, frontend hot-reloading): (1) 300 s timeout stuck on the title screen, (2) Museum-door step: Luna speech "Welcome to ORVYNE Museum" never appeared, (3) on a settled tree (`018a665`, HEAD unchanged through the run): login form stuck, "New Game" button invisible after 20 s. `game-destinations` (Museum door walk-through, single client) and all 5 `multiplayer` specs passed in the combined run. This is recorded as a **current known failure** in the two-client venue-presence path (auth/session entry into the world is the third attempt's stage); dev-DB state pollution (~10 rounds of E2E users in one SQLite, duplicate-username index warning at gateway startup) is a possible contributor and a fresh-DB re-run is recommended before diagnosing further. New since the previous entry: `test_presence_distributed.py` now exists in the tree (two hubs sharing one DB, bridges pumped manually; Redis contract test still skipped without a broker) — correcting the previous entry's "absent" note.
+
+### What changed (`de60e68`, `6abd6e3`, `d47bb7d`, post-verification `e10ba4a`/`6a84263`/`018a665`)
+- **Shared navigation grid** (`lib/navGrid.ts`, +323 with tests): pure rasterise-colliders → A\* → leg-smoothing module (plan-space, caller-filtered vertical gating) now used by Lane neighbours, venue NPCs and Luna alike; `laneNpcs.ts` slimmed by extracting its detour code (grid A\* was added inline last round).
+- **Luna route following**: `planLunaPath` + waypoint skipping in `lunaFollow.ts` — a live route keeps Luna walking toward a distant owner instead of teleport-recovering; only lost/no-route states recover on range. Tests assert every leg clears blockers by Luna's radius (`segmentBlocker`).
+- **Vehicle clamp committed**: server `_clamp_vehicle` + `sanitize_vehicle` speed-clamp tests (`test_shared_cruiser_pose_is_sanitized_and_speed_clamped`); collaborator `can_edit` on visit builds committed (`home_build`, `homeApi`).
+- **Post-verification landings** (during/after the Playwright attempts, untested by this pass's suites): creation-studio expansion (`e10ba4a`, +169), presence/`models_world` tweaks (`6a84263`), and `vehicle_sessions.py` (+235, `018a665`) — vehicle session persistence whose interaction with the venue-presence failure is uninvestigated.
+
+### Remaining gaps after this entry (honest)
+- **Venue-presence E2E is red** (3 attempts, details above) — needs the parallel session's diagnosis + a clean re-run, ideally on a fresh database; do not quote Playwright as 7/7 until it is.
+- Redis presence transport remains unverified (contract test skips without broker/package); the new distributed test covers the DB store only.
+- Full Playwright suite not run (targeted specs only, one of which is failing); physical-device checks remain open.
+- Counts are a dated snapshot at `d47bb7d` for unit suites; commits kept landing (`018a665` at last check) — re-run once settled.
+
 ## 2026-12-15 (night) — DB-authoritative presence store, shared cruiser presence, A* detours
 
 Full re-verification this pass at HEAD `a8069c5` plus uncommitted presence edits (`6abd6e3` + untracked `navGrid.ts` landed right after): gateway pytest **777 passed, 9 skipped**; frontend Vitest **991 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** against a local gateway + dev server. Six commits (`a434ba6`…`a8069c5`, 21:14–22:06) since the previous entry.

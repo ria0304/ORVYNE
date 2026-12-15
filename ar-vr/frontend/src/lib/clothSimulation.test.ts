@@ -156,6 +156,49 @@ describe('cloth simulation', () => {
     const high = relaxCloth(vertices, indices, { quality: 'high' })
     expect(Array.from(low)).not.toEqual(Array.from(high))
   })
+
+  it('relaxes toward restVertices when warm-started from a stretched pose', () => {
+    const { vertices, indices } = grid(3)
+    // Stretched horizontally (x doubled) — pretending last frame's drape. The
+    // true rest pose is the original grid, so rest lengths must come from it.
+    const stretched = vertices.map((value, index) => (index % 3 === 0 ? value * 2 : value))
+    const warm = relaxCloth(stretched, indices, { restVertices: vertices, gravity: 0, steps: 40, iterations: 8 })
+    const cold = relaxCloth(stretched, indices, { gravity: 0, steps: 40, iterations: 8 })
+    const horizontalSpan = (result: Float32Array) => {
+      // Distance between the first two vertices of the top row (a horizontal edge).
+      return Math.hypot(result[3] - result[0], result[4] - result[1], result[5] - result[2])
+    }
+    // Warm-started relaxes the horizontal edge back toward the true 0.1m rest
+    // length; the cold solve treats the stretched 0.2m pose as its rest.
+    expect(horizontalSpan(warm)).toBeLessThan(horizontalSpan(cold))
+    expect(horizontalSpan(warm)).toBeCloseTo(0.1, 1)
+  })
+
+  it('stays bounded when repeatedly warm-started under motion', () => {
+    const { vertices, indices } = grid(4)
+    let previous: Float32Array = Float32Array.from(vertices)
+    let maxFrameStep = 0
+    for (let frame = 0; frame < 90; frame += 1) {
+      const next = relaxCloth(previous, indices, {
+        restVertices: vertices,
+        isPinned: (_index, point) => point.y === 0,
+        steps: 6,
+        iterations: 2,
+        selfCollision: true,
+        selfCollisionDistance: 0.012,
+        inertia: { x: 6 * Math.sin(frame * 0.3), y: 0, z: 4 * Math.cos(frame * 0.2) },
+      })
+      let step = 0
+      for (let i = 0; i < next.length; i += 1) {
+        expect(Number.isFinite(next[i])).toBe(true)
+        step = Math.max(step, Math.abs(next[i] - previous[i]))
+      }
+      maxFrameStep = Math.max(maxFrameStep, step)
+      previous = next
+    }
+    // No runaway: a frame's motion stays small relative to the 0.1m grid.
+    expect(maxFrameStep).toBeLessThan(0.25)
+  })
 })
 
 describe('inertiaFromMotion', () => {

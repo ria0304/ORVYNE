@@ -375,6 +375,13 @@ class AudioEngine {
     }
   }
 
+  /** R2 E1 captions: notified with the chime kind whenever a chime plays. */
+  chimeListener: ((kind: ChimeKind) => void) | null = null
+
+  setChimeListener(listener: ((kind: ChimeKind) => void) | null): void {
+    this.chimeListener = listener
+  }
+
   /** Chime through the SFX bus, optionally panned/gained (positional). */
   playChime(kind: ChimeKind, pan = 0, gainScale = 1): boolean {
     const ctx = this.ctx
@@ -408,6 +415,7 @@ class AudioEngine {
         osc.start(now + idx * 0.08)
         osc.stop(now + idx * 0.08 + 0.26)
       })
+      this.chimeListener?.(kind)
       return true
     } catch {
       return false

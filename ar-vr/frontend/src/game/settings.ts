@@ -109,6 +109,13 @@ export function keyBindingsOf(settings: GameSettings): KeyBindings {
   }
 }
 
+/** Caption text for a chime kind (R2 E1 SFX captions; pure + tested). */
+export function captionForChime(kind: string): string {
+  if (kind === 'mission') return '[bright chime — mission complete]'
+  if (kind === 'levelup') return '[rising chime — level up]'
+  return '[soft chime]'
+}
+
 /** Human label for a bound key (" " → Space, "w" → W, "shift" → Shift). */
 export function bindLabel(key: string): string {
   if (key === ' ') return 'Space'

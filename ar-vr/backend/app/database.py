@@ -1390,6 +1390,9 @@ class NpcFriendship(Base):
     talks = Column(Integer, nullable=False, default=0)
     topics = Column(JSON, nullable=False, default=list)
     seen_looks = Column(JSON, nullable=False, default=list)
+    # Meaningful shared moments (visits, purchases, home changes, festivals,
+    # conversations). Bounded in npc_friendship.py so rows stay small.
+    memories = Column(JSON, nullable=False, default=list)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
     __table_args__ = (
@@ -2136,6 +2139,9 @@ _ADDITIVE_COLUMNS = {
         "is_active": "BOOLEAN DEFAULT TRUE NOT NULL",
         "token_version": "INTEGER DEFAULT 0 NOT NULL",
     },
+    "npc_friendships": {
+        "memories": "TEXT DEFAULT '[]' NOT NULL",
+    },
     "npc_states": {
         "dialogue_history": "TEXT DEFAULT '[]' NOT NULL",
         "familiarity": "INTEGER DEFAULT 0 NOT NULL",
@@ -2181,6 +2187,8 @@ _ADDITIVE_COLUMNS = {
 def _column_definition(table: str, name: str, definition: str) -> str:
     if table == "world_states" and name in ("door_states", "window_states", "npc_destinations") and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '{}'::json NOT NULL"
+    if table == "npc_friendships" and name == "memories" and engine.dialect.name == "postgresql":
+        return "JSON DEFAULT '[]'::json NOT NULL"
     if table == "npc_states" and name == "dialogue_history" and engine.dialect.name == "postgresql":
         return "JSON DEFAULT '[]'::json NOT NULL"
     if table == "npc_states" and name == "topics" and engine.dialect.name == "postgresql":

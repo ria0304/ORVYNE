@@ -198,6 +198,30 @@ describe('createAvatar', () => {
     }
     expect(maxDelta).toBeGreaterThan(1e-4)
   })
+
+  it('keeps live torso cloth bounded and continuous under sustained motion', () => {
+    const avatar = createAvatar(props, outfit)
+    const mesh = avatar.mesh.getObjectByName('garment-top') as THREE.Mesh
+    let previous = Float32Array.from(mesh.geometry.getAttribute('position').array as Float32Array)
+    let maxFrameStep = 0
+    for (let frame = 0; frame < 120; frame += 1) {
+      avatar.animate(0.033, {
+        moving: true,
+        speed: 1,
+        onGround: true,
+        turnRate: Math.sin(frame * 0.2),
+      })
+      const current = Float32Array.from(mesh.geometry.getAttribute('position').array as Float32Array)
+      for (let i = 0; i < current.length; i += 1) {
+        expect(Number.isFinite(current[i])).toBe(true)
+        maxFrameStep = Math.max(maxFrameStep, Math.abs(current[i] - previous[i]))
+      }
+      previous = current
+    }
+    // Warm-starting from the previous drape must not fling the fabric: each
+    // frame's movement stays small relative to the garment.
+    expect(maxFrameStep).toBeLessThan(0.15)
+  })
 })
 
 describe('avatar asset loading', () => {

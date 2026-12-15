@@ -56,6 +56,9 @@ class NpcTalkBody(BaseModel):
     location_label: str = Field(default="", max_length=120)
     scheduled_line: str = Field(default="", max_length=400)
     activity: str = Field(default="", max_length=160)
+    # Meaningful world moments the neighbour should remember (purchases,
+    # furniture placed, venue/festival visits). Bounded and de-duplicated.
+    world_events: list[dict[str, Any]] = Field(default_factory=list, max_length=8)
 
 
 def _rank_for_xp(xp: int) -> tuple[str, int]:

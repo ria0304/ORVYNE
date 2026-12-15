@@ -350,6 +350,14 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 }
 .ory-luna-dot { width: 8px; height: 8px; margin-top: 6px; border-radius: 50%; background: var(--ory-luna); box-shadow: 0 0 12px var(--ory-luna); flex: none; }
 .ory-luna-speech p { font-size: var(--ory-text-sm); line-height: 1.55; color: var(--ory-text); }
+/* R2 E1 SFX captions: a slim bar above the Luna bubble for key sounds. */
+.ory-caption {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: 118px; z-index: 41;
+  background: rgba(10, 11, 16, 0.88); color: var(--ory-text, #f4efe7);
+  border: 1px solid rgba(216, 185, 138, 0.45); border-radius: 999px;
+  padding: 5px 14px; font-size: var(--ory-text-xs, 12px); letter-spacing: 0.02em;
+  pointer-events: none; max-width: min(92vw, 560px); text-align: center;
+}
 .ory-interact {
   position: absolute;
   left: 50%;

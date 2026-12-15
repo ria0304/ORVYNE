@@ -19,7 +19,7 @@ import { createWorldGateway } from '../world/worldGateway'
 import { loadHomeBuild, loadVisitedHomeBuild, saveHomeBuild } from './net/homeApi'
 import { usePresence } from './state/usePresence'
 import { garmentKind } from '../lib/garment'
-import { clearResumeSave, keyBindingsOf, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
+import { captionForChime, clearResumeSave, keyBindingsOf, loadGameSettings, readResumeSave, saveGameSettings, writeResumeSave, sanitiseGameSettings, type GameSettings, type ResumeSaveInput } from './settings'
 import { api as lunaApi } from '../lib/api'
 import { getLunaProactive, setLunaWorldZone } from '../lib/lunaChat'
 import { generateMagazine, getForecast } from './net/styleApi'
@@ -130,6 +130,16 @@ function GameShell() {
   const [emoteOpen, setEmoteOpen] = useState(false)
   const [emoteRequest, setEmoteRequest] = useState<{ emote: 'wave' | 'twirl' | 'pose' | 'dance'; nonce: number } | null>(null)
   const emoteNonceRef = useRef(0)
+  // R2 E1 captions for key sounds (chimes + weather turns).
+  const [caption, setCaption] = useState<{ text: string; key: number } | null>(null)
+  const captionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const captionsOnRef = useRef(true)
+  const showCaption = (text: string) => {
+    if (!captionsOnRef.current) return
+    setCaption({ text, key: Date.now() })
+    if (captionTimerRef.current) clearTimeout(captionTimerRef.current)
+    captionTimerRef.current = setTimeout(() => setCaption(null), 3500)
+  }
   // Pack 4 reward juice triggers.
   const [coinFlyKey, setCoinFlyKey] = useState(0)
   const [edgeGlowKey, setEdgeGlowKey] = useState(0)
@@ -354,6 +364,25 @@ function GameShell() {
     // Rain is muffled indoors: streamed venues are roofed spaces.
     audioEngine.setRain(laneTime?.weather === 'rain' && !place)
   }, [laneTime?.weather, place?.destinationId])
+
+  // R2 E1: caption listener for chimes + weather-turn captions.
+  captionsOnRef.current = gameSettings.captions
+  useEffect(() => {
+    audioEngine.setChimeListener(kind => showCaption(captionForChime(kind)))
+    return () => audioEngine.setChimeListener(null)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const prevWeatherRef = useRef<string | null>(null)
+  useEffect(() => {
+    const weather = laneTime?.weather
+    if (!weather) return
+    const prev = prevWeatherRef.current
+    prevWeatherRef.current = weather
+    if (prev === null || prev === weather) return
+    if (weather === 'rain') showCaption('[rain begins — patter on the Lane]')
+    else if (prev === 'rain') showCaption('[rain eases]')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [laneTime?.weather])
 
   useEffect(() => {
     if (!laneTime) return
@@ -899,6 +928,9 @@ function GameShell() {
             onPhotoSticker={setPhotoSticker}
           />
           <CoinArc flyKey={coinFlyKey} />
+          {caption && gameSettings.captions && (
+            <div key={caption.key} className="ory-caption" role="status" aria-live="polite">{caption.text}</div>
+          )}
           <IntroCards
             step={introStep}
             onNext={() => setIntroStep(step => step + 1)}

@@ -213,17 +213,28 @@ async def _tool_get_npc(user_id: str, db, args: dict[str, Any], wya_token: Optio
     if not npc_id or not isinstance(npc_id, str):
         return ToolResult(ok=False, tool="get_npc", error="npc_id is required")
     row = db.query(database.NpcStates).filter_by(user_id=user_id, npc_id=npc_id).first()
-    if row is None:
+    friendship = db.query(database.NpcFriendship).filter_by(user_id=user_id, npc_id=npc_id).first()
+    if row is None and friendship is None:
         return ToolResult(ok=True, tool="get_npc", data={"npc_id": npc_id, "found": False})
+    memories = [
+        {key: entry.get(key) for key in ("kind", "label", "day", "location")}
+        for entry in (getattr(friendship, "memories", None) or [])
+        if isinstance(entry, dict)
+    ]
     return ToolResult(
         ok=True,
         tool="get_npc",
         data={
-            "npc_id": row.npc_id,
-            "last_dialogue": row.last_dialogue,
-            "interaction_count": row.interaction_count,
-            "last_interaction": row.last_interaction.isoformat() if row.last_interaction else None,
-            "dialogue_history": row.dialogue_history or [],
+            "npc_id": npc_id,
+            "found": True,
+            "last_dialogue": getattr(row, "last_dialogue", None),
+            "interaction_count": getattr(row, "interaction_count", None),
+            "last_interaction": row.last_interaction.isoformat() if row is not None and row.last_interaction else None,
+            "dialogue_history": (row.dialogue_history or []) if row is not None else [],
+            "points": int(friendship.points or 0) if friendship is not None else 0,
+            "talks": int(friendship.talks or 0) if friendship is not None else 0,
+            "seen_looks": (friendship.seen_looks or []) if friendship is not None else [],
+            "memories": memories,
         },
     )
 
@@ -565,6 +576,236 @@ async def _tool_outfit_upload(
         data=result_data,
     )
 
+# ── Game-state action tools ─────────────────────────────────────────────
+
+_OUTFIT_SLOTS = {
+    "top", "outer", "dress", "bottom", "shoes", "bag",
+    "necklace", "ring", "earrings", "bracelet",
+}
+_SLOT_BY_CATEGORY = {
+    "top": "top", "shirt": "top", "blouse": "top", "knitwear": "top",
+    "outer": "outer", "outerwear": "outer", "jacket": "outer", "coat": "outer",
+    "dress": "dress", "bottom": "bottom", "trousers": "bottom", "skirt": "bottom",
+    "shoes": "shoes", "bag": "bag", "necklace": "necklace", "ring": "ring",
+    "earrings": "earrings", "bracelet": "bracelet",
+}
+
+
+def _saved_look_items(db, user_id: str, look_id: str) -> tuple[list[dict[str, Any]], str | None]:
+    """Read one saved complete look and return its raw item list."""
+    saves = db.query(database.OutfitSaves).filter_by(user_id=user_id).all()
+    for save in saves:
+        raw = getattr(save, "items_json", None)
+        parsed: Any = []
+        if raw:
+            try:
+                parsed = json.loads(raw)
+            except (TypeError, json.JSONDecodeError):
+                parsed = []
+        stored_id = parsed.get("look_id") if isinstance(parsed, dict) else None
+        name = getattr(save, "outfit_name", "") or ""
+        candidate = stored_id or (name[13:] if name.startswith("Saved Look - ") else f"legacy-{getattr(save, 'id', 0)}")
+        if candidate != look_id:
+            continue
+        items = parsed.get("items") if isinstance(parsed, dict) else parsed
+        return (items if isinstance(items, list) else []), candidate
+    return [], None
+
+
+def _equipped_rows(user_id: str, raw_items: Any, look_id: str | None) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    seen_slots: set[str] = set()
+    for raw in raw_items if isinstance(raw_items, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        kind = str(raw.get("kind") or "").strip().lower()
+        category = str(raw.get("category") or "").strip().lower()
+        slot = str(raw.get("slot") or "").strip().lower()
+        if slot not in _OUTFIT_SLOTS:
+            slot = _SLOT_BY_CATEGORY.get(category, "")
+        if slot not in _OUTFIT_SLOTS or slot in seen_slots:
+            continue
+        seen_slots.add(slot)
+        metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+        source = str(raw.get("source") or "").strip().lower()
+        if not source:
+            source = "velaris" if kind == "velaris_design" else "wya" if kind in ("wya_garment", "garment") else "custom"
+        item_id = raw.get("item_id") or raw.get("design_id") or raw.get("garment_id") or raw.get("id") or f"{slot}-{len(rows)}"
+        rows.append({
+            "slot": slot,
+            "source": source[:32],
+            "item_id": str(item_id)[:255],
+            "name": str(raw.get("name") or raw.get("title") or slot)[:255],
+            "category": str(raw.get("category") or slot)[:100],
+            "color": (str(raw.get("color") or raw.get("colour"))[:100] if raw.get("color") or raw.get("colour") else None),
+            "preview_url": raw.get("image_url") or raw.get("preview_url") or raw.get("url"),
+            "asset_url": raw.get("asset_url") or raw.get("glb_url"),
+            "metadata": {**metadata, "equipped_by": "luna", **({"look_id": look_id} if look_id else {})},
+        })
+    return rows
+
+
+async def _tool_wear_outfit(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Put a saved look (or explicit items) on the shared avatar."""
+    look_id = args.get("look_id") if isinstance(args.get("look_id"), str) else None
+    raw_items = args.get("items")
+    resolved_look = None
+    if not isinstance(raw_items, list) or not raw_items:
+        if not look_id:
+            return ToolResult(ok=False, tool="wear_outfit", error="Provide a saved look_id or a list of outfit items")
+        raw_items, resolved_look = _saved_look_items(db, user_id, look_id)
+        if not raw_items:
+            return ToolResult(ok=False, tool="wear_outfit", error="Saved look was not found")
+    rows = _equipped_rows(user_id, raw_items, resolved_look or look_id)
+    if not rows:
+        return ToolResult(ok=False, tool="wear_outfit", error="None of those items are wearable avatar slots")
+    try:
+        # Preserve the same ownership rule as PUT /api/identity/outfit: a
+        # VELARIS catalogue piece can only be worn by its owner.
+        from . import velaris_catalogue
+        velaris_catalogue.assert_catalogue_ownership(
+            db, user_id, [{**row, "metadata": row["metadata"]} for row in rows]
+        )
+    except Exception:
+        db.rollback()
+        return ToolResult(ok=False, tool="wear_outfit", error="That jewellery is not owned by this user")
+    try:
+        db.query(database.AvatarEquippedItems).filter_by(user_id=user_id).delete(synchronize_session=False)
+        for row in rows:
+            values = dict(row)
+            detail = values.pop("metadata")
+            db.add(database.AvatarEquippedItems(user_id=user_id, detail=detail, **values))
+        db.commit()
+        return ToolResult(
+            ok=True,
+            tool="wear_outfit",
+            data={"look_id": resolved_look or look_id, "items": rows, "worn_count": len(rows)},
+        )
+    except Exception as exc:
+        db.rollback()
+        return ToolResult(ok=False, tool="wear_outfit", error=str(exc)[:160])
+
+
+async def _tool_place_furniture(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Place validated furniture in the user's own home build."""
+    from . import home_build
+    raw = args.get("items")
+    if not isinstance(raw, list) or not raw:
+        single = {key: args.get(key) for key in ("id", "kind", "room_id", "x", "z", "rotation", "color") if key in args}
+        raw = [single] if single.get("kind") else []
+    cleaned = home_build._clean_furniture(raw)
+    if not cleaned:
+        return ToolResult(ok=False, tool="place_furniture", error="No valid furniture placement was supplied")
+    try:
+        row = home_build._state_row(db, user_id)
+        existing = list(row.furniture or [])
+        row.furniture = (existing + cleaned)[-60:]
+        payload = home_build._payload(row)
+        db.commit()
+        return ToolResult(
+            ok=True,
+            tool="place_furniture",
+            data={"placed": cleaned, "furniture": row.furniture, "harmony": payload.get("harmony")},
+        )
+    except Exception as exc:
+        db.rollback()
+        return ToolResult(ok=False, tool="place_furniture", error=str(exc)[:160])
+
+
+async def _tool_style_home(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Apply paint, floor or lighting choices to the user's home."""
+    from . import home_build
+    wall_colors = args.get("wall_colors") if isinstance(args.get("wall_colors"), dict) else None
+    floor_style = args.get("floor_style") if isinstance(args.get("floor_style"), str) else None
+    lighting = args.get("lighting") if isinstance(args.get("lighting"), str) else None
+    if wall_colors is None and floor_style is None and lighting is None:
+        return ToolResult(ok=False, tool="style_home", error="Provide wall_colors, floor_style or lighting")
+    try:
+        row = home_build._state_row(db, user_id)
+        if wall_colors:
+            row.wall_colors = {str(k)[:40]: str(v)[:16] for k, v in list(wall_colors.items())[:24]}
+            for room in row.rooms or []:
+                if room.get("id") in row.wall_colors:
+                    room["wallColor"] = row.wall_colors[room["id"]]
+            row.rooms = row.rooms
+        if floor_style:
+            row.floor_style = floor_style if floor_style in home_build.FLOOR_STYLES else "wood"
+        if lighting:
+            row.lighting = lighting if lighting in home_build.LIGHTING_PRESETS else "warm"
+        payload = home_build._payload(row)
+        db.commit()
+        return ToolResult(
+            ok=True,
+            tool="style_home",
+            data={
+                "wall_colors": row.wall_colors,
+                "floor_style": row.floor_style,
+                "lighting": row.lighting,
+                "harmony": payload.get("harmony"),
+            },
+        )
+    except Exception as exc:
+        db.rollback()
+        return ToolResult(ok=False, tool="style_home", error=str(exc)[:160])
+
+
+async def _tool_get_shop(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Read the mall catalogue and the user's credits/owned items."""
+    from . import mall
+    category = str(args.get("category") or "").strip().lower()
+    query = str(args.get("query") or "").strip().lower()
+    products = []
+    for product in mall.PRODUCTS.values():
+        if category and str(product.get("category") or "").lower() != category:
+            continue
+        if query and query not in product["name"].lower() and query not in product.get("description", "").lower():
+            continue
+        products.append({
+            "product_id": product["id"],
+            "store_id": product["storeId"],
+            "name": product["name"],
+            "price": product["price"],
+            "category": product.get("category"),
+            "subcategory": product.get("subcategory"),
+            "colors": product.get("colors", []),
+            "sizes": product.get("sizes", []),
+        })
+    wallet = mall.get_wallet(db, user_id)
+    db.commit()
+    return ToolResult(
+        ok=True,
+        tool="get_shop",
+        data={"products": products[:40], "total": len(products), "wallet": wallet},
+    )
+
+
+async def _tool_buy_item(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
+    """Buy catalogue items with in-world ORVYNE credits (never real money)."""
+    from . import mall
+    raw_items = args.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raw_items = [{
+            "product_id": args.get("product_id"),
+            "qty": args.get("qty", args.get("quantity", 1)),
+        }] if args.get("product_id") else []
+    if not raw_items:
+        return ToolResult(ok=False, tool="buy_item", error="Provide product_id/qty or an items list")
+    first = raw_items[0] if isinstance(raw_items[0], dict) else {}
+    product = mall.PRODUCTS.get(str(first.get("product_id") or ""))
+    if product is None:
+        return ToolResult(ok=False, tool="buy_item", error="That product is not sold in ORVYNE")
+    store_id = product["storeId"]
+    idempotency_key = args.get("idempotency_key") if isinstance(args.get("idempotency_key"), str) else None
+    try:
+        result = mall.purchase(db, user_id, store_id, raw_items, idempotency_key=idempotency_key)
+        return ToolResult(ok=True, tool="buy_item", data=result)
+    except mall.MallError as exc:
+        return ToolResult(ok=False, tool="buy_item", error=exc.detail)
+    except Exception as exc:
+        db.rollback()
+        return ToolResult(ok=False, tool="buy_item", error=str(exc)[:160])
+
+
 # ── Registry ───────────────────────────────────────────────────────────
 
 ToolHandler = Callable[[str, Any, dict[str, Any], Optional[str]], Any]
@@ -706,6 +947,24 @@ _read_only_tools = [
         _tool_get_looks,
     ),
     (
+        "get_shop",
+        ToolSpec(
+            name="get_shop",
+            description="Retrieve mall products plus the authenticated user's ORVYNE credits, stock and owned items for shopping advice.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string", "maxLength": 60},
+                    "query": {"type": "string", "maxLength": 80},
+                },
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.READ_ONLY,
+            category="inventory",
+        ),
+        _tool_get_shop,
+    ),
+    (
         "get_pets",
         ToolSpec(
             name="get_pets",
@@ -805,6 +1064,87 @@ _state_changing_tools = [
             category="memory",
         ),
         _tool_set_memory,
+    ),
+    (
+        "wear_outfit",
+        ToolSpec(
+            name="wear_outfit",
+            description="Put a saved complete look or explicit outfit items on the shared avatar. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "look_id": {"type": "string", "maxLength": 255},
+                    "items": {"type": "array", "maxItems": 20, "items": {"type": "object"}},
+                },
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="wardrobe",
+        ),
+        _tool_wear_outfit,
+    ),
+    (
+        "place_furniture",
+        ToolSpec(
+            name="place_furniture",
+            description="Place one or more validated furniture pieces in the user's home. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "items": {"type": "array", "maxItems": 20, "items": {"type": "object"}},
+                    "kind": {"type": "string", "maxLength": 30},
+                    "room_id": {"type": "string", "maxLength": 40},
+                    "x": {"type": "number"},
+                    "z": {"type": "number"},
+                    "rotation": {"type": "number"},
+                    "color": {"type": "string", "maxLength": 16},
+                },
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="home",
+        ),
+        _tool_place_furniture,
+    ),
+    (
+        "style_home",
+        ToolSpec(
+            name="style_home",
+            description="Apply paint, floor and lighting choices to the user's home. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "wall_colors": {"type": "object"},
+                    "floor_style": {"type": "string", "enum": ["wood", "tile", "carpet"]},
+                    "lighting": {"type": "string", "enum": ["warm", "bright", "romantic", "studio"]},
+                },
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="home",
+        ),
+        _tool_style_home,
+    ),
+    (
+        "buy_item",
+        ToolSpec(
+            name="buy_item",
+            description="Buy mall products with in-world ORVYNE credits. Never charges real money. Requires confirmation.",
+            input_schema={
+                "type": "object",
+                "properties": {
+                    "product_id": {"type": "string", "maxLength": 120},
+                    "qty": {"type": "integer", "minimum": 1, "maximum": 99},
+                    "quantity": {"type": "integer", "minimum": 1, "maximum": 99},
+                    "items": {"type": "array", "maxItems": 20, "items": {"type": "object"}},
+                    "idempotency_key": {"type": "string", "maxLength": 128},
+                },
+                "additionalProperties": False,
+            },
+            permission=ToolPermission.CONFIRMATION_REQUIRED,
+            category="inventory",
+        ),
+        _tool_buy_item,
     ),
     (
         "outfit_upload",

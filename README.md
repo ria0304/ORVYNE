@@ -81,7 +81,7 @@ venue/home NPC personas (Lumi, Orin, Mia, Sora, Noor, Juno) joined the one
 friendship table, venue staff became talkable through the same conversation
 path as Lane neighbours, and the wardrobe read path switched to the unified
 inventory first (legacy wallet as fallback until backfilled). Verified the
-same afternoon: gateway pytest 725 passed / 9 skipped, frontend Vitest 977
+same afternoon: gateway pytest 725 passed / 9 skipped, frontend Vitest 980
 passed in 129 files, `tsc` + production build green, and the targeted
 Playwright specs (destinations doorway walk, venue presence, multiplayer)
 7/7 — details in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
@@ -429,7 +429,7 @@ Latest verified local run (2026-12-15 afternoon, this workspace — gateway pyte
 | Check | Result |
 |---|---|
 | Gateway pytest | **725 passed, 9 skipped** |
-| Frontend Vitest | **977 passed in 129 files** |
+| Frontend Vitest | **980 passed in 129 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Playwright continuous doorway walk (E in, walk out, walk in) | **1 passed** (`game-destinations.spec.ts`) |

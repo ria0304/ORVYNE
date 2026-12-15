@@ -23,10 +23,11 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 The persistent ORVYNE game (`ar-vr/frontend/src/game/`) is playable end-to-end:
 title (live 3D Lane at dusk) → avatar creator (live rotating 3D preview) →
-arrival at home → walk/drive the Lane with 5 scheduled neighbours who talk,
-wave and remember your outfits → 10 data-driven missions across 4 seasons with
+arrival at home → walk/drive the Lane with 10 scheduled neighbours who talk,
+wave and remember your outfits (16 friendship personas in total, incl. the
+venue/home cast) → 12 data-driven missions across 4 seasons with
 cinematic rating reveals → Style Level + Reputation ranks (Newcomer → Icon) →
-44-achievement Codex → wardrobe/mirror/fitting room/shop drawers, all in **one
+54-achievement Codex (6 families) → wardrobe/mirror/fitting room/shop drawers, all in **one
 renderer that never unmounts**. Luna (AI companion) follows you, speaks in text
 always, and can speak aloud with device voices you choose in Settings.
 Pack 4 game feel (smooth/photo/first-person cameras, emote wheel, adaptive
@@ -70,6 +71,20 @@ fast-travel to unlocked places, intro + season title cards, weather events
 (colour-vision sim, dyslexia type, one-handed, high contrast), Daily Muse
 challenge (no streaks), and Icon Mode NG+ after the finale. Docs live in
 [`report/ar-vr/`](report/ar-vr/) — start with `HANDOFF.md`.
+
+**Afternoon of 2026-12-15** (after the overnight packs above): the gateway was
+split for maintainability — `database.py`'s models moved to 13 `models_*.py`
+modules over `db_base.py`, eight route groups moved to `routes_*.py`, and a
+unified inventory service (`inventory_service.py`) became the canonical
+ownership record (see [Current capabilities](#current-capabilities)). Six
+venue/home NPC personas (Lumi, Orin, Mia, Sora, Noor, Juno) joined the one
+friendship table, venue staff became talkable through the same conversation
+path as Lane neighbours, and the wardrobe read path switched to the unified
+inventory first (legacy wallet as fallback until backfilled). Verified the
+same afternoon: gateway pytest 725 passed / 9 skipped, frontend Vitest 977
+passed in 129 files, `tsc` + production build green, and the targeted
+Playwright specs (destinations doorway walk, venue presence, multiplayer)
+7/7 — details in [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
 **Run it:**
 
@@ -174,6 +189,7 @@ Design principles:
 - **Independent services.** Each project keeps its own API, storage, and business logic.
 - **One user boundary.** ORVYNE JWT identity scopes gateway state; downstream credentials are linked/coordinated through the gateway.
 - **Honest integration.** Downstream failures are surfaced as errors; missing previews/meshes are not faked.
+- **Gateway layout (2026-12-15).** The former monolithic model layer is split into `models_*.py` (13 modules: accounts, companion, core, creation, game, inventory, journey, luna_state, presence, social, style, world, world_objects) over a shared `db_base.py`; eight route groups (communities, creations, marketplace, memories, pets, photo albums, stories, world objects) live in `routes_*.py` with shared helpers in `gateway_helpers.py`. `database.py` remains as a compatibility re-export shim. `main.py` still mounts the remaining routes (~7.1k lines) — further extraction is tracked work, not hidden.
 
 ### System layers
 
@@ -236,10 +252,12 @@ flowchart TB
 - Wardrobe hangers and folded shelves: every owned WYA garment is placed on a real 3D wardrobe (hanging or on the shelf), follows the assigned room, and survives reloads.
 - Saved looks sync: save a complete look from your home or TryOn, then wear it from either place; the shared avatar updates in the home, street, mall, TryOn and avatar studio.
 - Inventory, room assignments, complete looks, gallery captures, and personal-space snapshots persisted in the gateway coordination DB.
+- **Unified inventory** (`ar-vr/backend/app/inventory_service.py`): every mall/VELARIS purchase writes a canonical `owned_items` record (idempotent per `transaction_id` + `item_id`, replay-safe) inside the purchase transaction, while the legacy wallet ownership stays written for compatibility. The wardrobe read path (`_mall_owned_wardrobe_items`) now serves the unified projection first and falls back to the legacy wallet only for wallets not yet mirrored; a startup backfill copies legacy wallets idempotently (deterministic transaction ids, safe to re-run). Thrift/reward/craft/WYA reads keep their existing paths until validated the same way — the migration is incremental by design.
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
 - Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, in-world Studio travel, and a companion that works the same way in every location: follow/stay/come-closer, navigation with city routing (and cruiser auto-drive/parking), outfit matching, and an `interact` action that uses whatever is in reach — on the street, at home, and inside venues via the in-venue Luna panel (contextual chat plus local interact/follow/stay actions executed against that room).
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, personal cruiser, and avatar/outfit persistence.
 - Social layer: friends, presence, chat/emotes, permissioned home visits, persistent communities with roles/moderation, and careers driven by real activity.
+- **One friendship table for every NPC:** 16 personas in total — the 10 scheduled Lane neighbours (Ines, Mara, Theo, Jun, Suki, Petra, Omar, Bea, Otto, Rhea) plus 6 venue/home identities (Lumi, Orin, Mia, Sora, Noor, Juno) — share the single durable friendship record, so a conversation started with venue staff continues on the street (and vice versa) with outfit memory and relationship notes intact.
 - ORVYNE Studio: a 24-destination discovery catalogue where **all 24 destinations have a real explorable 3D interior** with first-person controls, collision, ambient NPCs, persisted interactive state, and in-venue travel between destinations; plus a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 - One continuous world: walking to a street entrance opens the interior **in place over the still-mounted city, rendered in the city's own WebGL context** (single canvas, fade entry, spawn facing into the room). A shared world session preserves exact player position/yaw, cruiser state (including whether you were driving), avatar and companion identity through every transition — including reloads (last interior resumes; offline fallback restores position/vehicle when the server has nothing saved) and destination-to-destination travel. Venue interactions play positional audio (stereo pan + distance attenuation) and ambient NPCs pause to greet you. Inside a destination, presence is venue-scoped (you see, chat and share activities with people in the same room), venue lights/climate/doors persist per user through `/api/world/objects` and restore on reload/travel, and an environment change is broadcast to everyone in that venue so visitors see the same room state.
 - Real-time Studio collaboration: co-editors publish live mouse pointers projected in the viewport, their selection, and in-progress gizmo transforms over one authenticated presence socket (`studio:<creation>`), with reconnect/backoff and cross-gateway delivery via the presence outbox. Objects you have selected are protected during drags; durable saves still go through versioned documents with three-way merge on conflict.
@@ -262,6 +280,7 @@ ORVYNE/
 ├── TryOn-main/                                    # virtual try-on service
 ├── Velaris-From-Inspiration-to-Jewellery-Design-main/  # jewellery service
 ├── luna-stylist-main/                             # standalone Luna project
+├── report/                                        # all project documentation (see report/DOCUMENTS_INDEX.md)
 └── .github/workflows/ci.yml                       # CI (CD in progress)
 ```
 
@@ -405,12 +424,12 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-15, production preview + gateway):
+Latest verified local run (2026-12-15 afternoon, this workspace — gateway pytest/Vitest/tsc/build re-run on the current tree including the model/route split and unified inventory; Playwright targeted specs re-run against a local gateway + dev server):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **717 passed, 9 skipped** |
-| Frontend Vitest | **972 passed in 129 files** |
+| Gateway pytest | **725 passed, 9 skipped** |
+| Frontend Vitest | **977 passed in 129 files** |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Playwright continuous doorway walk (E in, walk out, walk in) | **1 passed** (`game-destinations.spec.ts`) |

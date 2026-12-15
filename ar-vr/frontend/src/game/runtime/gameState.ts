@@ -17,6 +17,7 @@ import type { AvatarProps } from '../avatar/types'
 import type { DrawerId, GameState, HomeBuildStateData, Look, Screen, StyleTab } from '../state/types'
 import type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from '../world/worldTypes'
 import type { MallProduct, VelarisCatalogue, WardrobeItem } from '../net/fashionApi'
+import type { OwnedItem, OwnedItemKind } from '../net/inventoryApi'
 import type { GameEvent, MissionResult, MorningForecast, PhotoState, SeatedSpot, VehicleSnapshot, EmoteKind } from './gameEvents'
 import { loadGameSettings, type GameSettings } from '../settings'
 import { loadLunaVoiceSettings, type LunaVoiceSettings } from '../luna/lunaVoice'
@@ -82,6 +83,11 @@ export interface InventorySlice {
   velarisSlot: string
   velarisLoading: boolean
   velarisError: string
+  /** Authoritative server-owned ownership projection (unified inventory). */
+  ownedItems: OwnedItem[]
+  ownedItemsLoading: boolean
+  ownedItemsLoaded: boolean
+  ownedItemsError: string
   version: number
 }
 export interface VisitInfo { hostId: string; sessionId: string; hostName: string }
@@ -166,6 +172,7 @@ export function createInitialCentralState(
       wardrobe: [], wardrobeLoading: false, wardrobeError: '', wardrobeLoaded: false,
       mallCatalog: [], ownedMall: {}, mallLoading: false, mallError: '', mallLoaded: false,
       velaris: null, velarisSlot: 'all', velarisLoading: false, velarisError: '',
+      ownedItems: [], ownedItemsLoading: false, ownedItemsLoaded: false, ownedItemsError: '',
       version: 0,
     },
     home: { build: null, visiting: null, visitingBuild: null },
@@ -229,7 +236,7 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
       return {
         ...state,
         outfit: { ...state.outfit, wardrobeVersion: state.outfit.wardrobeVersion + 1 },
-        inventory: { ...state.inventory, version: state.inventory.version + 1, wardrobeLoaded: false, mallLoaded: false },
+        inventory: { ...state.inventory, version: state.inventory.version + 1, wardrobeLoaded: false, mallLoaded: false, ownedItemsLoaded: false },
       }
     case 'player.moved':
       return { ...state, player: { ...state.player, x: event.x, z: event.z, yaw: event.yaw, pitch: event.pitch } }
@@ -270,6 +277,12 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
       return { ...state, inventory: { ...state.inventory, velaris: event.catalogue, velarisSlot: event.slot, velarisLoading: false, velarisError: '' } }
     case 'inventory.velarisFailed':
       return { ...state, inventory: { ...state.inventory, velarisError: event.error, velarisSlot: event.slot, velarisLoading: false } }
+    case 'inventory.ownedLoadingChanged':
+      return { ...state, inventory: { ...state.inventory, ownedItemsLoading: event.loading } }
+    case 'inventory.ownedLoaded':
+      return { ...state, inventory: { ...state.inventory, ownedItems: event.items, ownedItemsLoaded: true, ownedItemsLoading: false, ownedItemsError: '' } }
+    case 'inventory.ownedFailed':
+      return { ...state, inventory: { ...state.inventory, ownedItemsError: event.error, ownedItemsLoading: false } }
     case 'jewellery.created': return state
     case 'home.loaded': return { ...state, home: { ...state.home, build: event.build } }
     case 'home.changed': return { ...state, home: { ...state.home, build: event.build } }
@@ -332,3 +345,16 @@ export const selectActiveHomeBuild = (s: CentralGameState): HomeBuildStateData |
   s.home.visitingBuild ?? s.home.build
 export const selectUnlockedCount = (s: CentralGameState): number =>
   s.progression.server?.achievements?.filter(a => a.unlocked).length ?? 0
+
+/** Authoritative ownership views — derive, never store a second copy. */
+export const selectOwnedItems = (s: CentralGameState): OwnedItem[] => s.inventory.ownedItems
+export const selectOwnedItemsOfKind = (s: CentralGameState, kind: OwnedItemKind): OwnedItem[] =>
+  s.inventory.ownedItems.filter(item => item.kind === kind)
+export const selectOwnedItemIds = (s: CentralGameState): string[] =>
+  s.inventory.ownedItems.map(item => item.item_id)
+export const selectOwnedQuantity = (s: CentralGameState, itemId: string): number =>
+  s.inventory.ownedItems
+    .filter(item => item.item_id === itemId)
+    .reduce((total, item) => total + Math.max(0, item.quantity || 0), 0)
+export const selectOwnsItem = (s: CentralGameState, itemId: string): boolean =>
+  selectOwnedQuantity(s, itemId) > 0

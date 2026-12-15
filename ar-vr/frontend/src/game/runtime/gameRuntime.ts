@@ -60,6 +60,7 @@ export class GameRuntime {
   readonly world: WorldRuntime
   /** Service facades — the only panel-facing path to WYA/TryOn/VELARIS/BATISSE. */
   readonly services: {
+    inventory: GameRuntime['inventoryService']
     wya: GameRuntime['wyaService']
     tryon: GameRuntime['tryonService']
     velaris: GameRuntime['velarisService']
@@ -72,6 +73,7 @@ export class GameRuntime {
   private teleportNonce = 0
   private acceptedMissionRef = false
   private inventoryInflight: Promise<void> | null = null
+  private ownedItemsInflight: Promise<void> | null = null
   private mallInflight: Promise<void> | null = null
   private velarisInflight: { slot: string; promise: Promise<void> } | null = null
 
@@ -80,6 +82,7 @@ export class GameRuntime {
     this.store = options.store ?? new GameStore()
     this.world = options.world ?? createLaneWorldRuntime({ services: this.gateway.world })
     this.services = {
+      inventory: this.inventoryService,
       wya: this.wyaService,
       tryon: this.tryonService,
       velaris: this.velarisService,
@@ -842,6 +845,27 @@ export class GameRuntime {
       .finally(() => { if (this.velarisInflight?.slot === slot) this.velarisInflight = null })
     this.velarisInflight = { slot, promise }
     return promise
+  }
+
+  private async loadOwnedInventoryOnce(force: boolean): Promise<void> {
+    const inv = this.getState().inventory
+    if (inv.ownedItemsLoaded && !force && !this.ownedItemsInflight) return
+    if (this.ownedItemsInflight && !force) return this.ownedItemsInflight
+    this.dispatch({ type: 'inventory.ownedLoadingChanged', loading: true })
+    const run = this.gateway.inventory.loadOwned()
+      .then(items => { this.dispatch({ type: 'inventory.ownedLoaded', items }) })
+      .catch(err => { this.dispatch({ type: 'inventory.ownedFailed', error: errText(err, 'Your inventory could not be loaded.') }) })
+      .finally(() => { this.ownedItemsInflight = null })
+    this.ownedItemsInflight = run
+    return run
+  }
+
+  /** Server-owned ownership record + derived views. */
+  readonly inventoryService = {
+    loadOwned: (force = false) => this.loadOwnedInventoryOnce(force),
+    ownedItems: () => this.getState().inventory.ownedItems,
+    owns: (itemId: string) =>
+      this.getState().inventory.ownedItems.some(item => item.item_id === itemId && (item.quantity || 0) > 0),
   }
 
   readonly wyaService = {

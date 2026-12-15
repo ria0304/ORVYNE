@@ -15,6 +15,7 @@ import {
 } from '../../lib/lunaChat'
 import * as gameApi from '../net/gameApi'
 import * as fashionApi from '../net/fashionApi'
+import * as inventoryApi from '../net/inventoryApi'
 import * as homeApi from '../net/homeApi'
 import * as socialApi from '../net/socialApi'
 import * as eventsApi from '../net/eventsApi'
@@ -43,9 +44,12 @@ export interface GameGateway {
     talkToNpc: typeof gameApi.talkToNpc
     scorePreview: typeof fashionApi.scorePreview
   }
+  /** Unified, server-owned ownership record (authoritative projections). */
+  inventory: {
+    loadOwned: typeof inventoryApi.loadOwnedItems
+  }
   /** WYA wardrobe (the one wardrobe; TryOn/VELARIS purchases land here). */
-  wardrobe: {
-    load: typeof fashionApi.loadWardrobe
+  wardrobe: {    load: typeof fashionApi.loadWardrobe
     updateItem: typeof fashionApi.updateWardrobeItem
     deleteItem: typeof fashionApi.deleteWardrobeItem
     recordWear: typeof fashionApi.recordWardrobeWear
@@ -209,9 +213,11 @@ export function createGameGateway(): GameGateway {
       talkToNpc: gameApi.talkToNpc,
       scorePreview: fashionApi.scorePreview,
     },
+    inventory: {
+      loadOwned: inventoryApi.loadOwnedItems,
+    },
     wardrobe: {
-      load: fashionApi.loadWardrobe,
-      updateItem: fashionApi.updateWardrobeItem,
+      load: fashionApi.loadWardrobe,      updateItem: fashionApi.updateWardrobeItem,
       deleteItem: fashionApi.deleteWardrobeItem,
       recordWear: fashionApi.recordWardrobeWear,
       scanAdd: fashionApi.scanAddGarment,

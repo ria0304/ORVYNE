@@ -361,3 +361,27 @@ def test_wardrobe_still_requires_linking_when_wya_is_not_connected(client: TestC
     monkeypatch.setattr("app.main._wya_call", unlinked)
     res = client.get("/api/wardrobe", headers=hdrs(user))
     assert res.status_code == 424, res.text
+
+
+def test_wardrobe_browse_syncs_wya_items_into_unified_inventory(client: TestClient, monkeypatch):
+    user = "wya-sync-api-1"
+    wardrobe = [{"item_id": "wya-live-1", "name": "Live Blouse", "category": "top", "color": "ivory"}]
+
+    class FakeWya:
+        async def get_wardrobe(self, token):
+            return list(wardrobe)
+
+    monkeypatch.setattr("app.main.get_wya_service", lambda: FakeWya())
+    monkeypatch.setattr("app.main.get_wya_token", lambda uid: "tok", raising=True)
+
+    res = client.get("/api/wardrobe", headers=hdrs(user))
+    assert res.status_code == 200, res.text
+    owned = {row["item_id"]: row for row in client.get("/api/inventory", headers=hdrs(user)).json()["items"]}
+    assert owned["wya-live-1"]["source"] == "wya"
+    assert owned["wya-live-1"]["name"] == "Live Blouse"
+
+    wardrobe.clear()
+    res = client.get("/api/wardrobe", headers=hdrs(user))
+    assert res.status_code == 200, res.text
+    owned = {row["item_id"]: row for row in client.get("/api/inventory", headers=hdrs(user)).json()["items"]}
+    assert "wya-live-1" not in owned

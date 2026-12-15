@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import database, mall, progression_service
+from . import database, inventory_service, mall, progression_service
 from .auth import get_current_user
 from .game_scoring import classify_colour, score_outfit
 from .npc_friendship import PERSONAS
@@ -248,6 +248,11 @@ def attend_invitation(invitation_id: str, body: LookBody, auth_user_id: str = De
                     label="Winter Gala Guest", source=f"invitation:{invitation_id}",
                 ))
                 db.flush()
+                inventory_service.record_reward_unlock(
+                    db, auth_user_id, unlock_key, unlock_kind="title",
+                    label="Winter Gala Guest",
+                    details={"source": f"invitation:{invitation_id}"},
+                )
             unlock = unlock_key
         if row.status != "attended":
             row.status = "attended"
@@ -538,6 +543,11 @@ def claim_garden_secret(body: Pack10Body, auth_user_id: str = Depends(get_curren
                 user_id=auth_user_id, unlock_key=unlock_key, unlock_kind="cosmetic",
                 label="Garden scarf", source="secret:garden-nook",
             ))
+            db.flush()
+            inventory_service.record_reward_unlock(
+                db, auth_user_id, unlock_key, unlock_kind="cosmetic",
+                label="Garden scarf", details={"source": "secret:garden-nook"},
+            )
         db.commit()
         return {"success": True, "xp_awarded": xp_awarded, "unlock": unlock_key,
                 "replayed": xp_awarded == 0 and existing is not None}
@@ -559,6 +569,11 @@ def claim_rooftop_secret(body: Pack10Body, auth_user_id: str = Depends(get_curre
                 user_id=auth_user_id, unlock_key=unlock_key, unlock_kind="cosmetic",
                 label="Rooftop shawl", source="secret:rooftop",
             ))
+            db.flush()
+            inventory_service.record_reward_unlock(
+                db, auth_user_id, unlock_key, unlock_kind="cosmetic",
+                label="Rooftop shawl", details={"source": "secret:rooftop"},
+            )
         db.commit()
         return {"success": True, "xp_awarded": xp_awarded, "unlock": unlock_key,
                 "replayed": xp_awarded == 0 and existing is not None}

@@ -402,3 +402,32 @@ def test_backfill_seeds_crafting_hotbar_quantities(db_session):
 
     inventory_service.backfill_unified_inventory()
     assert len(inventory_service.list_owned(db_session, "hotbar-user")) == 2
+
+
+def test_sync_wya_wardrobe_upserts_updates_and_revokes(db_session):
+    items = [
+        {"item_id": "wya-1", "name": "Silk Blouse", "category": "top", "color": "ivory", "fabric": "silk"},
+        {"garment_id": "wya-2", "name": "Gold Ring", "category": "ring", "color": "gold"},
+    ]
+    result = inventory_service.sync_wya_wardrobe(db_session, "wya-sync", items)
+    db_session.commit()
+    assert result == {"seen": 2, "upserted": 2, "removed": 0}
+    rows = {row["item_id"]: row for row in inventory_service.list_owned(db_session, "wya-sync")}
+    assert rows["wya-1"]["kind"] == "garment"
+    assert rows["wya-2"]["kind"] == "jewellery"
+
+    # An edit in WYA is picked up; a deletion is revoked; other sources stay.
+    inventory_service.grant(
+        db_session, "wya-sync", item_id="mall:keep-1", source="mall",
+        kind="garment", name="Keep", transaction_id="keep-1",
+    )
+    result = inventory_service.sync_wya_wardrobe(db_session, "wya-sync", [
+        {"item_id": "wya-1", "name": "Ivory Silk Blouse", "category": "top", "color": "cream"},
+    ])
+    db_session.commit()
+    assert result["removed"] == 1
+    rows = {row["item_id"]: row for row in inventory_service.list_owned(db_session, "wya-sync")}
+    assert rows["wya-1"]["name"] == "Ivory Silk Blouse"
+    assert rows["wya-1"]["appearance"]["color"] == "cream"
+    assert "wya-2" not in rows
+    assert rows["mall:keep-1"]["name"] == "Keep"

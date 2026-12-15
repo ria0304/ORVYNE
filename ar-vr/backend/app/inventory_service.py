@@ -142,11 +142,14 @@ def grant(
         transaction_id=transaction,
         acquired_at=_now(),
     )
-    db.add(row)
     try:
-        db.flush()
+        # Savepoint, not a session rollback: a lost insert race must return the
+        # winner's row without discarding the caller's own uncommitted work
+        # (wallet/order rows written earlier in the same transaction).
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
     except IntegrityError:
-        db.rollback()
         if transaction:
             existing = find_by_transaction(db, user_id, transaction, cleaned_item)
             if existing is not None:
@@ -683,25 +686,51 @@ def owns(db: Any, user_id: str, item_id: str) -> bool:
     )
 
 
+_GATED_ITEM_PREFIXES = ("mall:", "thrift:", "creation:", "cosmetic:", "blueprint:")
+
+
 def _gateway_references(items: Any) -> list[tuple[str, str]]:
     """Resolve outfit items that explicitly reference a gateway-owned item.
 
-    Only unambiguous gateway ids are gated (the ``mall:`` projection prefix or
-    an explicit ``mall_product_id``). WYA-owned and custom/starter ids stay
-    outside this check until the WYA adapter migrates.
+    Gated references are the unambiguous unified-inventory identities: the
+    ``mall:``/``thrift:``/``creation:``/``cosmetic:``/``blueprint:`` prefixed
+    ids the adapters write, an explicit ``mall_product_id``/``product_id``
+    (metadata or top-level) naming a real mall catalogue row, or a bare
+    catalogue product id. Bare WYA/custom/starter ids stay outside this check
+    until the WYA adapter migrates — they carry no gateway ownership claim.
     """
+    try:
+        from . import mall as _mall
+
+        catalogue_ids = _mall.PRODUCTS
+    except Exception:  # pragma: no cover - catalogue unavailable in isolation
+        catalogue_ids = {}
     refs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(item_id_value: str, name: str) -> None:
+        cleaned = _clean(item_id_value)
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            refs.append((cleaned, name))
+
     for item in items or []:
         if not isinstance(item, dict):
             continue
         name = _clean(item.get("name")) or "That item"
         raw = _clean(item.get("item_id"))
         metadata = _coerce_dict(item.get("metadata"))
-        product_id = _clean(metadata.get("mall_product_id"))
-        if raw.startswith("mall:"):
-            refs.append((raw, name))
-        elif product_id:
-            refs.append((f"mall:{product_id}", name))
+        product_id = (
+            _clean(metadata.get("mall_product_id"))
+            or _clean(metadata.get("product_id"))
+            or _clean(item.get("product_id"))
+        )
+        if raw.startswith(_GATED_ITEM_PREFIXES):
+            _add(raw, name)
+        elif product_id and product_id in catalogue_ids:
+            _add(f"mall:{product_id}", name)
+        elif raw and raw in catalogue_ids:
+            _add(f"mall:{raw}", name)
     return refs
 
 

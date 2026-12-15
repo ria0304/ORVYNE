@@ -216,6 +216,12 @@ def award_xp(
     row.global_xp = total_xp
     row.global_level = global_level_for_xp(total_xp)
     unlocked = _recompute_unlocks(row)
+    # Mirror XP-threshold cosmetic unlocks into the unified inventory in the
+    # same transaction (the startup backfill used to be the only writer).
+    if unlocked.get("new_cosmetics"):
+        inventory_service.record_progression_rewards(
+            db, user_id, cosmetics=unlocked["new_cosmetics"],
+        )
     db.flush()
     return {
         "awarded": amount,

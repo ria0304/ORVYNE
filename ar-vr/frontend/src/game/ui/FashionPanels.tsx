@@ -108,6 +108,7 @@ export function WardrobePanel({
 
   useEffect(() => {
     void runtime.services.wya.loadWardrobe(true)
+    void runtime.services.inventory.loadOwned(true)
   }, [reloadKey, runtime])
 
   const grouped = useMemo(() => {
@@ -367,20 +368,31 @@ export function WardrobePanel({
               const worn = wornId === item.item_id || wornId === item.mall_product_id
               const editable = isWyaItem(item)
               const busy = manageBusyId === item.item_id
+              // Unified inventory is the ownership authority: a mall/velaris
+              // piece the record no longer holds (e.g. gifted away) cannot
+              // be worn even if a stale wardrobe row still lists it.
+              const unifiedRef = item.mall_product_id
+                ? `mall:${item.mall_product_id}`
+                : item.item_id.startsWith('mall:') ? item.item_id : null
+              const notOwnedUnified = Boolean(
+                inventory.ownedItemsLoaded && unifiedRef
+                && !inventory.ownedItems.some(row => row.item_id === unifiedRef && (row.quantity || 0) > 0),
+              )
               return (
                 <article key={item.item_id} className={`ory-garment-card${worn ? ' worn' : ''}`}>
                   <button
                     type="button"
                     className={`ory-garment${worn ? ' worn' : ''}`}
                     onClick={() => wear(item, rowSlot, color)}
-                    aria-label={`Wear ${item.name ?? rowSlot}`}
+                    disabled={notOwnedUnified}
+                    aria-label={notOwnedUnified ? `${item.name ?? rowSlot} is no longer owned` : `Wear ${item.name ?? rowSlot}`}
                   >
                     <GarmentTile color={color} name={item.name ?? SLOT_LABEL[rowSlot]} />
                     <span>
                       <strong>{item.name ?? SLOT_LABEL[rowSlot]}{isInPalette(color, paletteTags) && <i className="ory-garment-palette-dot" title="In your colour-season palette" aria-label="In your colour-season palette" />}</strong>
                       <small>{item.brand || (item.source === 'mall_purchase' ? 'ORVYNE Mall' : 'WYA wardrobe')}{item.fabric ? ` · ${item.fabric}` : ''}</small>
                     </span>
-                    <em>{worn ? 'Worn ✓' : 'Wear'}</em>
+                    <em>{worn ? 'Worn ✓' : notOwnedUnified ? 'Not owned' : 'Wear'}</em>
                   </button>
                   <span className="ory-row">
                     <button type="button" className="ory-btn ory-btn--ghost"

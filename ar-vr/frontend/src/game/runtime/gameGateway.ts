@@ -45,6 +45,8 @@ export interface GameGateway {
     submitLook: typeof gameApi.submitLook
     talkToNpc: typeof gameApi.talkToNpc
     scorePreview: typeof fashionApi.scorePreview
+    /** Idempotent server-clock anchor (optional for legacy test doubles). */
+    anchorClock?: () => Promise<unknown>
   }
   /** Unified, server-owned ownership record (authoritative projections). */
   inventory: {
@@ -215,6 +217,7 @@ export function createGameGateway(): GameGateway {
       submitLook: gameApi.submitLook,
       talkToNpc: gameApi.talkToNpc,
       scorePreview: fashionApi.scorePreview,
+      anchorClock: () => api('/api/game/clock', { method: 'POST' }),
     },
     inventory: {
       loadOwned: inventoryApi.loadOwnedItems,

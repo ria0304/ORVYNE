@@ -954,7 +954,20 @@ class PresenceHub:
                 activity.state = "active"
                 activity.started_at = now
             activity.updated_at = now
-            self._persist_activity(activity)
+            if not self._persist_activity(activity):
+                # CAS conflict: stored truth was reloaded — re-apply the join
+                # once against it (idempotent) unless it completed meanwhile.
+                reloaded = self._activities.get(safe_id)
+                if reloaded is not None and reloaded.state != "complete" and user_id not in reloaded.participants:
+                    reloaded.participants[user_id] = now
+                    if reloaded.state == "lobby" and len(reloaded.participants) >= reloaded.min_participants:
+                        reloaded.state = "active"
+                        reloaded.started_at = now
+                    reloaded.updated_at = time.time()
+                    if self._persist_activity(reloaded):
+                        activity = reloaded
+                else:
+                    activity = reloaded or activity
             return self._activity_payload(activity), None
 
     async def leave_activity(
@@ -995,7 +1008,18 @@ class PresenceHub:
                 activity.state = "lobby"
                 activity.started_at = None
             activity.updated_at = time.time()
-            self._persist_activity(activity)
+            if not self._persist_activity(activity):
+                reloaded = self._activities.get(safe_id)
+                if reloaded is not None and user_id in reloaded.participants:
+                    reloaded.participants.pop(user_id, None)
+                    if reloaded.state == "active" and len(reloaded.participants) < reloaded.min_participants:
+                        reloaded.state = "lobby"
+                        reloaded.started_at = None
+                    reloaded.updated_at = time.time()
+                    if self._persist_activity(reloaded):
+                        activity = reloaded
+                elif reloaded is not None:
+                    activity = reloaded
             return self._activity_payload(activity), "left"
 
     async def finish_activity(

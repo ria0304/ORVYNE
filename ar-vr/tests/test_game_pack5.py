@@ -102,3 +102,30 @@ def test_scan_add_service_down_is_honest_and_adds_nothing(client: TestClient, mo
     assert fake.added == []
     empty = client.post("/api/game/wardrobe/scan-add", json={"image": ""}, headers=headers(user))
     assert empty.status_code == 422
+
+
+def test_scan_add_mirror_failure_removes_garment_and_fails(client: TestClient, monkeypatch):
+    """If the unified-inventory mirror fails, the WYA garment is removed and
+    the scan reports failure — never a success WYA-only ownership hides."""
+    fake = FakeWya()
+    deleted = []
+
+    async def delete_wardrobe_item(token, item_id):
+        deleted.append(item_id)
+        return {"success": True}
+
+    fake.delete_wardrobe_item = delete_wardrobe_item
+    monkeypatch.setattr("app.services.wya_service.get_wya_service", lambda: fake)
+    monkeypatch.setattr("app.game.get_wya_token", lambda uid: "tok", raising=True)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("inventory db down")
+
+    monkeypatch.setattr("app.game.inventory_service.record_wya_garment", boom)
+    user = "pack5-scan-mirror-fail"
+    ensure_account(user)
+    res = client.post("/api/game/wardrobe/scan-add",
+                      json={"image": "data:image/jpeg;base64,AAAA"}, headers=headers(user))
+    assert res.status_code == 503, res.text
+    assert "removed again" in res.json()["detail"]
+    assert deleted == ["wya-123"]

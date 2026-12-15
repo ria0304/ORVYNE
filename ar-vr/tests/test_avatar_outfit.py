@@ -224,3 +224,30 @@ def test_garment_model_url_safety_direct():
         f"Expected model_url=None when filename present but file not found, "
         f"got {result2['model_url']}"
     )
+
+
+def test_save_look_refuses_unowned_gateway_item(isolated_client):
+    u1 = "look-gate-u1"
+    blocked = isolated_client.post(
+        "/api/integrate/save-look",
+        headers=auth_headers(u1),
+        json={
+            "look_id": "look-gate-1",
+            "name": "Gate Look",
+            "outfit": [{"slot": "bag", "source": "custom", "item_id": "mall:mall-bags-0", "name": "Bag"}],
+        },
+    )
+    assert blocked.status_code == 409, blocked.text
+    assert "item-not-owned" in blocked.text
+
+    # Bare WYA/custom ids are not gateway references and still save.
+    allowed = isolated_client.post(
+        "/api/integrate/save-look",
+        headers=auth_headers(u1),
+        json={
+            "look_id": "look-gate-2",
+            "name": "WYA Look",
+            "outfit": [{"slot": "top", "source": "wya", "item_id": "wya-1", "name": "Tee"}],
+        },
+    )
+    assert allowed.status_code == 200, allowed.text

@@ -196,6 +196,10 @@ def test_rooftop_secret_claim_is_once_ever(client: TestClient):
     garden = client.post("/api/game/events/secrets/garden/claim", json={"day_index": 5}, headers=headers(user))
     assert garden.json()["unlock"] == "cosmetic:garden-scarf"
     assert garden.json()["xp_awarded"] == 25
+    # Both secret unlocks mirror into the unified inventory in-tx.
+    owned = {row["item_id"]: row for row in client.get("/api/inventory", headers=headers(user)).json()["items"]}
+    assert owned["cosmetic:rooftop-shawl"]["source"] == "reward"
+    assert owned["cosmetic:garden-scarf"]["source"] == "reward"
 
 
 def test_birthday_bonus_in_talk(client: TestClient):

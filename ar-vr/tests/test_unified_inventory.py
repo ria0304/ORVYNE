@@ -378,6 +378,133 @@ def test_backfill_mirrors_reward_unlocks(db_session):
     assert len(inventory_service.list_owned(db_session, "legacy-reward")) == 3
 
 
+def test_grant_race_preserves_caller_uncommitted_work(db_session, monkeypatch):
+    """A lost insert race returns the winner without rolling back the
+    caller's own pending writes (savepoint, not session rollback)."""
+    inventory_service.grant(
+        db_session, "race-user", item_id="mall:race-1", source="mall",
+        kind="garment", name="Race", quantity=1, transaction_id="race-1", commit=True,
+    )
+    # The caller's own uncommitted work in the same transaction.
+    db_session.add(database.OwnedItems(
+        user_id="race-user", item_id="other:1", kind="item", source="reward",
+        name="Other", quantity=1, transaction_id="caller-1",
+    ))
+    real_find = inventory_service.find_by_transaction
+    calls = {"n": 0}
+
+    def blind_first(db, user_id, transaction_id, item_id):
+        calls["n"] += 1
+        return None if calls["n"] == 1 else real_find(db, user_id, transaction_id, item_id)
+
+    monkeypatch.setattr(inventory_service, "find_by_transaction", blind_first)
+    row = inventory_service.grant(
+        db_session, "race-user", item_id="mall:race-1", source="mall",
+        kind="garment", name="Race", quantity=1, transaction_id="race-1",
+    )
+    monkeypatch.undo()
+    db_session.commit()
+    assert row.item_id == "mall:race-1"
+    assert inventory_service.owns(db_session, "race-user", "other:1")
+    winners = db_session.query(database.OwnedItems).filter_by(
+        user_id="race-user", transaction_id="race-1",
+    ).all()
+    assert len(winners) == 1
+
+
+def test_assert_gateway_ownership_gates_prefixed_and_catalogue_refs(db_session):
+    product = _product()
+
+    def blocked(outfit):
+        try:
+            inventory_service.assert_gateway_ownership(db_session, "gate-user", outfit)
+        except mall.MallError as error:
+            assert error.reason == "item-not-owned"
+            return
+        raise AssertionError(f"unowned gateway reference must be refused: {outfit}")
+
+    # Prefixed unified ids from every adapter are gated.
+    blocked([{"slot": "outer", "item_id": "thrift:listing-9", "name": "Coat"}])
+    blocked([{"slot": "top", "item_id": "creation:c1", "name": "Piece"}])
+    blocked([{"slot": "bag", "item_id": "cosmetic:garden-scarf", "name": "Scarf"}])
+    # Bare catalogue product id and metadata product_id resolve to mall:{id}.
+    blocked([{"slot": "bag", "item_id": product["id"], "name": product["name"]}])
+    blocked([{"slot": "bag", "item_id": "custom-1", "name": "Bag",
+              "metadata": {"product_id": product["id"]}}])
+
+    inventory_service.record_thrift_purchase(
+        db_session, "gate-user", "listing-9",
+        {"name": "Coat", "slot": "outer"}, commit=True,
+    )
+    inventory_service.assert_gateway_ownership(
+        db_session, "gate-user",
+        [{"slot": "outer", "item_id": "thrift:listing-9", "name": "Coat"}],
+    )
+    # Bare WYA/custom ids remain permissive (no gateway ownership claim).
+    inventory_service.assert_gateway_ownership(
+        db_session, "gate-user",
+        [{"slot": "top", "item_id": "wya-1", "name": "Blouse"}],
+    )
+
+
+def test_award_xp_mirrors_threshold_cosmetics(db_session):
+    from app import progression_service
+
+    result = progression_service.award_xp(
+        db_session, "xp-user", "architect", 25, "test-event",
+        dedupe_key="xp-test-1",
+    )
+    db_session.commit()
+    assert "lamp-warm-amber" in result["new_cosmetics"]
+    assert inventory_service.owns(db_session, "xp-user", "cosmetic:lamp-warm-amber")
+
+    # Replaying the same XP event grants nothing twice.
+    replay = progression_service.award_xp(
+        db_session, "xp-user", "architect", 25, "test-event",
+        dedupe_key="xp-test-1",
+    )
+    db_session.commit()
+    assert replay["replayed"] is True
+    rows = db_session.query(database.OwnedItems).filter_by(
+        user_id="xp-user", item_id="cosmetic:lamp-warm-amber",
+    ).all()
+    assert len(rows) == 1
+
+
+def test_appearance_resolver_reports_prefixed_and_mirrored_ownership(db_session):
+    db_session.add_all([
+        database.AvatarEquippedItems(
+            user_id="resolver-user", slot="outer", source="thrift",
+            item_id="thrift:old-coat", name="Coat", category="outer", detail={},
+        ),
+        database.AvatarEquippedItems(
+            user_id="resolver-user", slot="bag", source="reward",
+            item_id="cosmetic:garden-scarf", name="Scarf", category="bag", detail={},
+        ),
+        database.AvatarEquippedItems(
+            user_id="resolver-user", slot="top", source="wya",
+            item_id="wya-scan-1", name="Scanned top", category="top", detail={},
+        ),
+    ])
+    inventory_service.record_thrift_purchase(
+        db_session, "resolver-user", "old-coat",
+        {"name": "Coat", "slot": "outer"}, commit=True,
+    )
+    inventory_service.record_wya_garment(
+        db_session, "resolver-user", {"item_id": "wya-scan-1", "name": "Scanned top"},
+        category="top", commit=True,
+    )
+
+    result = appearance_service.resolve_appearance(db_session, "resolver-user")
+    slots = result["slots"]
+    assert slots["outer"]["ownership"] == "gateway"
+    assert slots["outer"]["owned"] is True
+    assert slots["bag"]["ownership"] == "gateway"
+    assert slots["bag"]["owned"] is False
+    assert slots["top"]["ownership"] == "gateway"
+    assert slots["top"]["owned"] is True
+
+
 def test_backfill_seeds_crafting_hotbar_quantities(db_session):
     db_session.add(database.InventoryStates(
         user_id="hotbar-user",

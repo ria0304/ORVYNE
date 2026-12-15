@@ -483,3 +483,40 @@ def test_trade_moves_unified_inventory_both_ways():
     assert a_owned["mall:mall-denim-0"]["source"] == "trade"
     assert "mall:mall-denim-0" not in b_owned
     assert b_owned["mall:mall-bags-0"]["source"] == "trade"
+
+
+def test_item_gift_replay_with_client_key_moves_once():
+    a, b = "gift-replay-giver", "gift-replay-receiver"
+    ensure_account(a)
+    ensure_account(b)
+    _befriend(a, b)
+    client_a = TestClient(app, headers={"Authorization": f"Bearer {_make_token(a)}"})
+    client_b = TestClient(app, headers={"Authorization": f"Bearer {_make_token(b)}"})
+
+    buy = client_a.post(
+        "/api/mall/purchase",
+        json={"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]},
+    )
+    assert buy.status_code == 200, buy.text
+
+    payload = {
+        "receiver_user_id": b, "kind": "item", "product_id": "mall-bags-0",
+        "idempotency_key": "gift-replay-key-1",
+    }
+    first = client_a.post("/api/economy/gift", json=payload)
+    assert first.status_code == 200, first.text
+    # Ambiguous-failure retry with the same client key moves nothing twice.
+    second = client_a.post("/api/economy/gift", json=payload)
+    assert second.status_code == 200, second.text
+    assert second.json()["gift_id"] == first.json()["gift_id"]
+    assert second.json().get("replayed") is True
+
+    assert "mall:mall-bags-0" not in _owned_ids(client_a)
+    assert _owned_ids(client_b)["mall:mall-bags-0"]["quantity"] == 1
+
+    db = database.get_db_session()
+    try:
+        rows = db.query(database.GiftTransfer).filter_by(sender_id=a).all()
+        assert len(rows) == 1
+    finally:
+        db.close()

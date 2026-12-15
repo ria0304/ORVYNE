@@ -33,6 +33,29 @@ class PresenceSessions(Base):
     closed_epoch = Column(Float, nullable=True)
 
 
+class PresenceActivities(Base):
+    """DB-authoritative shared-activity state across gateway workers.
+
+    The hub mutates activity state locally and writes through to this table
+    on every transition; events still fan out via the outbox, but a worker
+    that missed events (or a restarted worker) reloads truth from here.
+    """
+
+    __tablename__ = "presence_activities"
+
+    id = Column(Integer, primary_key=True, index=True)
+    activity_id = Column(String(64), nullable=False, unique=True, index=True)
+    kind = Column(String(48), nullable=False, default="")
+    scope = Column(String(96), nullable=False, index=True)
+    host_user_id = Column(String(64), nullable=False, index=True)
+    state = Column(String(32), nullable=False, default="lobby")
+    participants = Column(JSON, nullable=False, default=dict)  # user_id -> joined_epoch
+    created_epoch = Column(Float, nullable=False, default=0.0)
+    started_epoch = Column(Float, nullable=True)
+    completed_epoch = Column(Float, nullable=True)
+    updated_epoch = Column(Float, nullable=False, default=0.0)
+
+
 class PresenceEvents(Base):
     """Append-only presence outbox for cross-process delivery.
 

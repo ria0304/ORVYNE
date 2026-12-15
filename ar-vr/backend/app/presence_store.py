@@ -92,6 +92,23 @@ class PresenceStore:
     def prune_events(self, now: Optional[float] = None) -> int:
         return 0
 
+    # ── Shared activities (default: no-op for transports without support) ──
+
+    def upsert_activity(self, record: Dict[str, Any]) -> None:
+        return None
+
+    def get_activity(self, activity_id: str) -> Optional[Dict[str, Any]]:
+        return None
+
+    def list_activities(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        return []
+
+    def delete_activity(self, activity_id: str) -> bool:
+        return False
+
+    def prune_activities(self, cutoff_epoch: float) -> int:
+        return 0
+
 
 class DatabasePresenceStore(PresenceStore):
     """Coordination-database backed presence store and outbox."""
@@ -315,6 +332,98 @@ class DatabasePresenceStore(PresenceStore):
         db = self._session()
         try:
             deleted = db.query(database.PresenceEvents).filter(database.PresenceEvents.created_epoch < cutoff).delete()
+            db.commit()
+            return int(deleted or 0)
+        finally:
+            db.close()
+
+    # ── Shared activities ──
+
+    @staticmethod
+    def _activity_record(row: Any) -> Dict[str, Any]:
+        return {
+            "activity_id": row.activity_id,
+            "kind": row.kind,
+            "scope": row.scope,
+            "host_user_id": row.host_user_id,
+            "state": row.state,
+            "participants": dict(row.participants or {}),
+            "created_epoch": float(row.created_epoch or 0),
+            "started_epoch": float(row.started_epoch) if row.started_epoch is not None else None,
+            "completed_epoch": float(row.completed_epoch) if row.completed_epoch is not None else None,
+            "updated_epoch": float(row.updated_epoch or 0),
+        }
+
+    def upsert_activity(self, record: Dict[str, Any]) -> None:
+        db = self._session()
+        try:
+            row = db.query(database.PresenceActivities).filter_by(activity_id=record["activity_id"]).first()
+            now = time.time()
+            if row is None:
+                row = database.PresenceActivities(
+                    activity_id=record["activity_id"], kind=record.get("kind", ""),
+                    scope=record.get("scope", ""), host_user_id=record.get("host_user_id", ""),
+                    state=record.get("state", "lobby"), participants=dict(record.get("participants") or {}),
+                    created_epoch=float(record.get("created_epoch") or now),
+                    started_epoch=record.get("started_epoch"), completed_epoch=record.get("completed_epoch"),
+                    updated_epoch=now,
+                )
+                db.add(row)
+            else:
+                row.kind = record.get("kind", row.kind)
+                row.scope = record.get("scope", row.scope)
+                row.host_user_id = record.get("host_user_id", row.host_user_id)
+                row.state = record.get("state", row.state)
+                row.participants = dict(record.get("participants") or {})
+                row.started_epoch = record.get("started_epoch")
+                row.completed_epoch = record.get("completed_epoch")
+                row.updated_epoch = now
+            db.commit()
+        finally:
+            db.close()
+
+    def get_activity(self, activity_id: str) -> Optional[Dict[str, Any]]:
+        db = self._session()
+        try:
+            row = db.query(database.PresenceActivities).filter_by(activity_id=activity_id).first()
+            return self._activity_record(row) if row is not None else None
+        finally:
+            db.close()
+
+    def list_activities(self, scope: str, now: Optional[float] = None) -> List[Dict[str, Any]]:
+        db = self._session()
+        try:
+            rows = (
+                db.query(database.PresenceActivities)
+                .filter(database.PresenceActivities.scope == scope)
+                .order_by(database.PresenceActivities.created_epoch.asc())
+                .all()
+            )
+            return [self._activity_record(row) for row in rows]
+        finally:
+            db.close()
+
+    def delete_activity(self, activity_id: str) -> bool:
+        db = self._session()
+        try:
+            deleted = (
+                db.query(database.PresenceActivities)
+                .filter_by(activity_id=activity_id)
+                .delete()
+            )
+            db.commit()
+            return bool(deleted)
+        finally:
+            db.close()
+
+    def prune_activities(self, cutoff_epoch: float) -> int:
+        db = self._session()
+        try:
+            deleted = (
+                db.query(database.PresenceActivities)
+                .filter(database.PresenceActivities.created_epoch < cutoff_epoch)
+                .delete()
+            )
             db.commit()
             return int(deleted or 0)
         finally:

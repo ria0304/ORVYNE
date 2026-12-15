@@ -256,6 +256,12 @@ export function registerDynamicSite(site: DestinationSite): DestinationSite {
   return site
 }
 
+/** Creator-registered sites (not part of the static catalogue streets). */
+export function dynamicSites(): DestinationSite[] {
+  const catalogue = new Set(DESTINATION_SITES.map(site => site.destinationId))
+  return [...SITE_INDEX.values()].filter(site => !catalogue.has(site.destinationId))
+}
+
 /** Every catalogue destination has a site (and vice versa). */
 export function sitesCoverCatalogue(): boolean {
   if (DESTINATION_SITES.length !== DESTINATIONS.length) return false

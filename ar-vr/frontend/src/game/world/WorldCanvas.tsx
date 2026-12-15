@@ -602,6 +602,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         remotePlayers: remotePlayersRef.current,
         remoteEmotes: remoteEmotesRef.current,
         isNight: clock.isNight,
+        colliders: streaming.colliders,
       })
       streaming.applyRemoteObjects(remoteObjectsRef.current)
       if (clock.label !== lastClockLabel) {

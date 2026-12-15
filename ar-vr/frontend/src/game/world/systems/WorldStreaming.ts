@@ -12,7 +12,7 @@ import type { PlayerState } from '../../../lib/player'
 import type { WorldLayout, SeatSpot } from '../scene'
 import {
   CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, VENUE_DISPOSE_RADIUS, VENUE_PREFETCH_RADIUS,
-  isInsideVenueRoom, localToWorld, siteForDestination, siteNearEntrance,
+  dynamicSites, isInsideVenueRoom, localToWorld, siteForDestination, siteNearEntrance,
   unionBounds, venuePlacement, venueWorldBounds, yawFacing,
   type DestinationSite,
 } from '../destinations'
@@ -336,8 +336,10 @@ export class WorldStreaming {
     if (this.deps.isDriving() || this.guidedMove) return
     const { player, layout } = this.deps
     const distTo = (site: DestinationSite) => Math.hypot(player.position.x - site.entrance.x, player.position.z - site.entrance.z)
+    // Catalogue streets plus runtime-registered creator venues (walk-up).
+    const allSites = [...layout.destinationSites, ...dynamicSites()]
     if (!this.activeVenue) {
-      const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, layout.destinationSites)
+      const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, allSites)
       if (nearest) this.buildVenueAtSite(nearest)
       return
     }
@@ -347,7 +349,7 @@ export class WorldStreaming {
       this.deactivateBuiltVenue()
       return
     }
-    const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, layout.destinationSites)
+    const nearest = siteNearEntrance(player.position.x, player.position.z, VENUE_PREFETCH_RADIUS, allSites)
     if (nearest && nearest.destinationId !== this.activeVenue.site.destinationId && distTo(nearest) < builtDist - 5) {
       this.deactivateBuiltVenue()
       this.buildVenueAtSite(nearest)

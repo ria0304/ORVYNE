@@ -263,8 +263,26 @@ export class LaneNpcLayer {
           if (best) target = best
         }
       }
-      const dx = target.x - walker.position.x
-      const dz = target.z - walker.position.z
+      // Collider detour: steer via a cached ring waypoint around the
+      // blocking collider until the direct line to the target clears.
+      let steer = target
+      if (colliders.length) {
+        if (walker.detour) {
+          const reached = Math.hypot(walker.detour.x - walker.position.x, walker.detour.z - walker.position.z) < 0.4
+          const clear = !segmentBlocked(walker.position.x, walker.position.z, target.x, target.z, colliders)
+          if (reached || clear) walker.detour = null
+          else steer = walker.detour
+        }
+        if (!walker.detour) {
+          const blocker = segmentBlocked(walker.position.x, walker.position.z, target.x, target.z, colliders)
+          if (blocker) {
+            const detour = findDetour(walker.position, target, colliders, blocker)
+            if (detour) { walker.detour = detour; steer = detour }
+          }
+        }
+      }
+      const dx = steer.x - walker.position.x
+      const dz = steer.z - walker.position.z
       const distance = Math.hypot(dx, dz)
       if (distance > 0.25 && step > 0) {
         const move = Math.min(distance, WALK_SPEED * step)

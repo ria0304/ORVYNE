@@ -12,6 +12,7 @@ import { clockState } from '../laneClock'
 import type { PresencePlayer } from '../../../lib/presence'
 import type { EffectiveTier } from '../quality'
 import type { RemoteEmoteEvent } from '../../state/usePresence'
+import type { WallCollider } from '../../../lib/collision'
 
 export interface NpcFrameContext {
   dt: number
@@ -26,6 +27,8 @@ export interface NpcFrameContext {
   remotePlayers: PresencePlayer[]
   remoteEmotes: Record<string, RemoteEmoteEvent>
   isNight: boolean
+  /** Live street+venue colliders for neighbour detour steering. */
+  colliders?: readonly WallCollider[]
 }
 
 export class NpcSimulation {
@@ -45,7 +48,7 @@ export class NpcSimulation {
   }
 
   update(ctx: NpcFrameContext): void {
-    this.lane.update(ctx.dt, ctx.hour, ctx.playerPosition, ctx.wind, ctx.tier, ctx.dayIndex, ctx.weather, ctx.playerHasOuter)
+    this.lane.update(ctx.dt, ctx.hour, ctx.playerPosition, ctx.wind, ctx.tier, ctx.dayIndex, ctx.weather, ctx.playerHasOuter, ctx.colliders ?? [])
     if (ctx.remotePlayers !== this.lastRemoteSync) {
       this.lastRemoteSync = ctx.remotePlayers
       this.remote.sync(this.lastRemoteSync)

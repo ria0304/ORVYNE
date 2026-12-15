@@ -23,7 +23,9 @@ import type { AvatarProps } from '../avatar/types'
 import type { AvatarModelSpec } from '../../lib/avatarModel'
 import type { HomeFurnitureItem, Look, LookItem } from '../state/types'
 import type { LunaAppearanceState } from '../ui/LunaPanel'
-import { DESTINATION_SITES } from '../world/destinations'
+import { DESTINATION_SITES, dynamicDestinationId, makeDynamicSite, registerDynamicSite } from '../world/destinations'
+import { blueprintFromCreationScene, registerDynamicBlueprint } from '../../lib/venues3d'
+import type { DestinationCategory } from '../../lib/worldDestinations'
 import { cityRouteTo } from '../world/cityNetworkBridge'
 import { createLaneWorldRuntime } from '../world/worldRuntimeBridge'
 import { clampPreviewScale } from '../world/characterLife'
@@ -159,10 +161,65 @@ export class GameRuntime {
     }
   }
 
+  /**
+   * Re-register creator venues (owned + active listings) as dynamic world
+   * destinations so they are visitable/walk-up every session, not only in
+   * the session that clicked Visit. Best-effort and bounded.
+   */
+  private async registerCreatorVenues(): Promise<void> {
+    const creator = this.gateway.creator as Partial<GameGateway['creator']> | undefined
+    if (!creator?.listCreations || !creator.getCreation) return
+    const eligible = new Set(['environment', 'building', 'experience'])
+    const byCategory = (category?: string): DestinationCategory => (
+      category === 'fashion' || category === 'jewellery' ? 'commercial'
+      : category === 'interior-design' || category === 'home-designs' || category === 'furniture' ? 'residential'
+      : category === 'artwork' || category === 'photography' ? 'cultural'
+      : 'recreational'
+    )
+    const byKind = (kind?: string): DestinationCategory => (
+      kind === 'building' ? 'commercial' : kind === 'experience' ? 'cultural' : 'recreational'
+    )
+    const seen = new Map<string, DestinationCategory>()
+    try {
+      const [creations, listings, owned] = await Promise.all([
+        creator.listCreations(true).catch(() => []),
+        creator.searchListings?.().catch(() => []) ?? [],
+        creator.listOwned?.().catch(() => []) ?? [],
+      ])
+      for (const creation of creations) {
+        if (eligible.has(String(creation.kind || ''))) seen.set(creation.creation_id, byKind(creation.kind))
+      }
+      for (const listing of listings) {
+        if (!seen.has(listing.creation_id)) seen.set(listing.creation_id, byCategory(listing.category))
+      }
+      for (const row of owned) {
+        if (!seen.has(row.creation_id)) seen.set(row.creation_id, 'recreational')
+      }
+    } catch {
+      return
+    }
+    let registered = 0
+    for (const [creationId, category] of seen) {
+      if (registered >= 12) break
+      try {
+        const detail = await creator.getCreation(creationId)
+        if (!eligible.has(String(detail.kind || '')) && !seen.get(creationId)) continue
+        const destinationId = dynamicDestinationId(creationId)
+        const title = detail.title || 'Creator venue'
+        registerDynamicBlueprint(blueprintFromCreationScene(destinationId, title, detail.data))
+        registerDynamicSite(makeDynamicSite(destinationId, title, category))
+        registered++
+      } catch {
+        // One broken creation must not block the rest of the world.
+      }
+    }
+  }
+
   async hydrate(): Promise<void> {
     this.dispatch({ type: 'ui.hydratingChanged', hydrating: true })
     // Anchor the server game clock once per session (idempotent server-side).
     void this.gateway.progression.anchorClock?.().catch(() => undefined)
+    void this.registerCreatorVenues().catch(() => undefined)
     try {
       const appearanceTask = this.gateway.identity.loadAppearance()
         .then(spec => ({ profile: spec.avatar, items: spec.items }))

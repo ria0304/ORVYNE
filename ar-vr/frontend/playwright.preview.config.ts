@@ -26,7 +26,13 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     launchOptions: {
-      args: ['--enable-gpu', '--use-angle=gl'],
+      args: [
+        '--enable-gpu',
+        '--use-angle=gl',
+        '--disable-background-timer-throttling',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+      ],
     },
   },
   webServer: {

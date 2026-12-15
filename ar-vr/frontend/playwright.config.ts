@@ -17,8 +17,16 @@ export default defineConfig({
     // CI images may ship Chrome but no Playwright browser download.
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     // Use the host GPU when available; SwiftShader makes the 3D world ~1 fps.
+    // Chromium throttles timers/renderers on backgrounded windows, which
+    // stalls a second account's sign-in while the first is in the world.
     launchOptions: {
-      args: ['--enable-gpu', '--use-angle=gl'],
+      args: [
+        '--enable-gpu',
+        '--use-angle=gl',
+        '--disable-background-timer-throttling',
+        '--disable-backgrounding-occluded-windows',
+        '--disable-renderer-backgrounding',
+      ],
     },
   },
   webServer: {

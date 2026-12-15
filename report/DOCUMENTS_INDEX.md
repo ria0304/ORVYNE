@@ -26,8 +26,9 @@ avatars, XP dedupe + journey bridge, exact transfers + reconciliation
 audit, cross-worker presence + home-visit roles, server game clock +
 BATISSE room editing + dynamic creation sites, DB presence store +
 shared cruiser presence, shared nav grid + Luna routes, creation
-discovery + vehicle sessions; latest dated check 787 gateway passed,
-frontend 1002 passed — venue-presence Playwright currently failing
+discovery + vehicle sessions, facade sharing + CI Redis service; latest
+dated check 787 gateway passed, frontend 1002 passed — venue-presence
+Playwright currently failing (×5, UI register→title stall)
 (UI register→title stall), see the status file)
 and its index table was corrected to files actually present in this
 workspace.

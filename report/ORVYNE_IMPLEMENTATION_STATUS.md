@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 evening (newest pass) — re-run at HEAD `2806892`: gateway pytest **787 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright: **6 passed, 1 failed** — `game-venue-presence.spec.ts` failed a **fourth** attempt, now precisely characterised: its UI create-account → title transition stalls ("New Game" button never visible within 20 s; two consecutive settled-tree attempts), while backend `POST /api/auth/register` works (the multiplayer spec registers via API and passes) and the destinations spec's entry flow passes. Treat venue-presence E2E as currently broken in the UI registration→title path pending the parallel session's fix (a fresh-DB re-run is still recommended: dev SQLite has accumulated ~11 rounds of E2E users — possible contributor, unverified).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `018a665` (22:26) → `e41ccdf`/`2806892` (22:58–22:59, docs sweeps) → `bef70d4` (23:08, db-only) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 evening (newest pass) — unit suites re-run at HEAD `a8be79e`: gateway pytest **787 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright: **6 passed, 1 failed** — `game-venue-presence.spec.ts` failed a **fifth** attempt at the same UI create-account → title stall (third consecutive settled-tree failure; the parallel session has added a `zz-diag-register.spec.ts` diagnostic spec to the tree and is investigating), while backend registration (multiplayer spec, API) and the destinations entry flow pass. Treat venue-presence E2E as currently broken in the UI registration→title path pending their fix (a fresh-DB re-run is still recommended: dev SQLite has accumulated ~12 rounds of E2E users — possible contributor, unverified; note the committed `-wal`/`-shm` sidecars were deleted from git in `88e128d`, the main `.db` file remains).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `bef70d4` (23:08, db-only) → `3f9951e`/`a8be79e` (23:21–23:22) → `88e128d` (23:28, CI redis + presence) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,20 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (night, newest-5) — Facade sharing/disposal, CI Redis service; venue-presence failure persists ×5
+
+Unit re-verification this pass at HEAD `a8be79e`: gateway pytest **787 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright **6 passed, 1 failed**: `game-venue-presence.spec.ts` failed its **fifth** attempt, third consecutive on a settled tree, at the identical step (UI create-account → "New Game" button invisible after 20 s, login form stuck). The parallel session added `tests/e2e/zz-diag-register.spec.ts` (dumps page errors/console/request failures/localStorage 25 s after UI register; note it is **not** matched by the config's `_diag-*.spec.ts` ignore pattern, so full-suite runs will execute it — assertion-free, ~25 s) and is actively debugging; no fix had landed by this pass's Playwright attempt (`88e128d` committed mid-run touched presence/CI only). Backend registration and single-client entry remain proven working by the passing specs.
+
+### What changed (`3f9951e`, `a8be79e`, `88e128d`)
+- **Facade hygiene + dynamic permanence** (`3f9951e`): shared facade builder with preserved shared geometries/materials and proper disposal (incl. freeing the sign's canvas texture when the plain LOD material is active); `WorldStreaming` now treats dynamic creator facades as permanent street geometry (colliders always union, distance LOD + sign-texture swap like catalogue facades).
+- **CI Redis verification path** (`88e128d`): the `backend-tests` job provisions a real `redis:7-alpine` service with `REDIS_URL`, so the Redis presence/activity contract and two-process suites run against a broker in CI. Locally still unverified (no broker/package here) — claim "verified" only after a green CI run.
+- **Repo hygiene** (`88e128d`): committed SQLite `-wal`/`-shm` sidecars deleted from git (main `.db` file remains tracked).
+
+### Remaining gaps after this entry (honest)
+- **Venue-presence E2E red ×5** at the UI register→title step (API registration proven; diagnostics spec in tree). Next step is theirs: read the diag spec's console/request dump, fix, re-run targeted spec, then a fresh-DB full targeted pass.
+- `zz-diag-register.spec.ts` evades the `_diag-` ignore pattern and will run in full-suite invocations until renamed/ignored/removed — flagging so its 25 s + log noise isn't mistaken for coverage.
+- Counts are a dated snapshot at `a8be79e` (`88e128d` landed mid-Playwright); re-run once settled.
 
 ## 2026-12-15 (night, newest-4) — Creation discovery/moderation, shared-vehicle sessions; venue-presence failure characterised
 

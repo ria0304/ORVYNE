@@ -5,7 +5,7 @@ import {
   listLunaVoices, lunaVoiceSupported, sanitiseLunaVoice, type LunaVoiceSettings,
 } from '../luna/lunaVoice'
 import { sanitiseAudioSettings, type AudioSettings } from '../../lib/audioEngine'
-import { sanitiseGameSettings, type GameSettings } from '../settings'
+import { bindLabel, sanitiseGameSettings, type GameSettings } from '../settings'
 import { STARTER_LOOKS } from '../state/mission'
 import type { Look, Mission } from '../state/types'
 import {
@@ -322,6 +322,46 @@ export function SettingsPanel({
   const voice = sanitiseLunaVoice(lunaVoice)
   const updateVoice = (patch: Partial<LunaVoiceSettings>) =>
     onLunaVoice?.(sanitiseLunaVoice({ ...voice, ...patch }))
+  // R2 E1 full remap: capture-next-key per action (Escape cancels, a key
+  // already bound elsewhere is refused with a note — never silently stolen).
+  const [capturingBind, setCapturingBind] = useState<string | null>(null)
+  const [bindNote, setBindNote] = useState('')
+  const BIND_ROWS: { field: keyof GameSettings; label: string }[] = [
+    { field: 'bindForward', label: 'Move forward' },
+    { field: 'bindBack', label: 'Move back' },
+    { field: 'bindLeft', label: 'Move left' },
+    { field: 'bindRight', label: 'Move right' },
+    { field: 'bindJump', label: 'Jump' },
+    { field: 'bindSprint', label: 'Sprint' },
+    { field: 'bindCrouch', label: 'Crouch' },
+    { field: 'bindPhoto', label: 'Photo mode' },
+    { field: 'bindFirstPerson', label: 'First-person camera' },
+    { field: 'bindAutopilot', label: 'Driving autopilot' },
+    { field: 'bindResetLook', label: 'Reset look' },
+  ]
+  useEffect(() => {
+    if (!capturingBind) return
+    const field = capturingBind as keyof GameSettings
+    const onKey = (event: KeyboardEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') { setCapturingBind(null); return }
+      if (['Control', 'Alt', 'Meta'].includes(event.key)) return
+      const key = event.key.toLowerCase()
+      const others = BIND_ROWS.filter(row => row.field !== field)
+      const clash = others.find(row => String(game[row.field]).toLowerCase() === key)
+      if (clash || key === game.interactKey) {
+        setBindNote(`${bindLabel(key)} is already used for ${clash ? clash.label : 'Interact'} — binding kept.`)
+      } else {
+        setGame({ [field]: key } as Partial<GameSettings>)
+        setBindNote('')
+      }
+      setCapturingBind(null)
+    }
+    globalThis.addEventListener('keydown', onKey, { capture: true })
+    return () => globalThis.removeEventListener('keydown', onKey, { capture: true })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capturingBind, game])
   return (
     <div className="ory-settings">
       <h3>Sound</h3>

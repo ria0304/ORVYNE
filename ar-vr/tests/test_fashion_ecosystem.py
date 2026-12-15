@@ -302,3 +302,28 @@ def test_mall_loader_preserves_velaris_fields():
     assert product["metal"] == "yellow gold"
     assert product["carat"] == 1.5
     assert mall.PRODUCTS["mall-denim-0"].get("slot") is None
+
+
+def test_gateway_owned_item_requires_purchase_and_appearance_reports_it(client: TestClient):
+    user = "mall-wear-guard-1"
+    item = {"slot": "bag", "source": "custom", "item_id": "mall:mall-bags-0",
+            "name": "Canvas Tote", "category": "bag"}
+    blocked = client.put("/api/identity/outfit", headers=hdrs(user), json={"items": [item]})
+    assert blocked.status_code == 409, blocked.text
+    assert "item-not-owned" in blocked.text
+
+    buy = client.post(
+        "/api/mall/purchase", headers=hdrs(user),
+        json={"store_id": "mall-bags", "items": [{"product_id": "mall-bags-0", "qty": 1}]},
+    )
+    assert buy.status_code == 200, buy.text
+
+    ok = client.put("/api/identity/outfit", headers=hdrs(user), json={"items": [item]})
+    assert ok.status_code == 200, ok.text
+
+    spec = client.get("/api/identity/appearance", headers=hdrs(user)).json()
+    assert spec["saved"] is True
+    bag = spec["slots"]["bag"]
+    assert bag["attachment"] == "hand"
+    assert bag["ownership"] == "gateway"
+    assert bag["owned"] is True

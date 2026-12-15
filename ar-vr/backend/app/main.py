@@ -76,6 +76,7 @@ from . import experience_ai
 from . import story_service
 from . import world_objects
 from . import world_sessions
+from . import vehicle_sessions
 from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
@@ -7129,9 +7130,13 @@ def _vehicle_session_for(db: Any, user_id: str, vehicle_id: str) -> Any:
 def vehicle_session_get(vehicle_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        vid = "personal-cruiser"
-        row = _vehicle_session_for(db, auth_user_id, vid)
-        return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
+        vid = vehicle_sessions.normalize_vehicle_id(vehicle_id)
+        if vid == "personal-cruiser":
+            row = _vehicle_session_for(db, auth_user_id, vid)
+            return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
+        return vehicle_sessions.get_session(db, vid, auth_user_id)
+    except vehicle_sessions.VehicleError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
     finally:
         db.close()
 
@@ -7140,7 +7145,13 @@ def vehicle_session_get(vehicle_id: str, auth_user_id: str = Depends(get_current
 def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        vid = "personal-cruiser"
+        vid = vehicle_sessions.normalize_vehicle_id(vehicle_id)
+        if vid != "personal-cruiser":
+            if body.action == "enter":
+                return vehicle_sessions.enter(db, vid, auth_user_id, position=body.position, yaw=body.yaw)
+            if body.action in ("exit", "release"):
+                return vehicle_sessions.exit_vehicle(db, vid, auth_user_id, position=body.position, yaw=body.yaw)
+            return vehicle_sessions.heartbeat(db, vid, auth_user_id, position=body.position, yaw=body.yaw)
         row = _vehicle_session_for(db, auth_user_id, vid)
         action = body.action
         if action == "enter":
@@ -7156,6 +7167,17 @@ def vehicle_session_post(vehicle_id: str, body: VehicleSessionBody, auth_user_id
             row.yaw = float(body.yaw)
         db.commit(); db.refresh(row)
         return {"success": True, "session": _vehicle_session_payload(row, vehicle_id=vid, user_id=auth_user_id)}
+    except vehicle_sessions.VehicleError as error:
+        raise HTTPException(status_code=error.status_code, detail=error.detail)
+    finally:
+        db.close()
+
+
+@app.get("/api/vehicles", tags=["world"], summary="List shared world vehicles and their occupants")
+def shared_vehicles_list(active_only: bool = False, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return vehicle_sessions.list_shared(db, auth_user_id, active_only=active_only)
     finally:
         db.close()
 

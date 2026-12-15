@@ -815,6 +815,7 @@ class PresenceHub:
         if payload.get("state") == "lobby" and len(participants) >= int(payload.get("min_participants") or 2):
             payload["state"] = "active"
             payload["started_at"] = now
+        payload["updated_at"] = now
         if self._store is not None:
             try:
                 self._store.upsert_activity({
@@ -928,6 +929,7 @@ class PresenceHub:
             if activity.state == "lobby" and len(activity.participants) >= activity.min_participants:
                 activity.state = "active"
                 activity.started_at = now
+            activity.updated_at = now
             self._persist_activity(activity)
             return self._activity_payload(activity), None
 
@@ -968,6 +970,7 @@ class PresenceHub:
             if activity.state == "active" and len(activity.participants) < activity.min_participants:
                 activity.state = "lobby"
                 activity.started_at = None
+            activity.updated_at = time.time()
             self._persist_activity(activity)
             return self._activity_payload(activity), "left"
 
@@ -994,6 +997,7 @@ class PresenceHub:
                 payload = dict(payload)
                 payload["state"] = "complete"
                 payload["completed_at"] = time.time()
+                payload["updated_at"] = payload["completed_at"]
                 self._remote_activities.pop(safe_id, None)
                 self._delete_stored_activity(safe_id)
                 return payload, None, True
@@ -1005,6 +1009,7 @@ class PresenceHub:
                 return None, "needs_participants", False
             activity.state = "complete"
             activity.completed_at = time.time()
+            activity.updated_at = activity.completed_at
             payload = self._activity_payload(activity)
             self._activities.pop(safe_id, None)
             self._delete_stored_activity(safe_id)
@@ -1027,6 +1032,7 @@ class PresenceHub:
                 if activity.state == "active" and len(activity.participants) < activity.min_participants:
                     activity.state = "lobby"
                     activity.started_at = None
+                activity.updated_at = time.time()
                 self._persist_activity(activity)
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
             for aid, mirror in list(self._remote_activities.items()):
@@ -1342,23 +1348,28 @@ class PresenceHub:
             "activities": len(self._activities),
         }
 
-    async def _apply_remote_activity(self, message: Dict[str, Any], scope: str) -> None:
+    async def _apply_remote_activity(self, message: Dict[str, Any], scope: str) -> bool:
         """Converge local state from another worker's activity event.
 
-        The payload is the publisher hub's full activity snapshot; applying
-        it wholesale keeps every worker's copy converged on event order.
+        The payload is the publisher hub's full activity snapshot with an
+        ``updated_at`` stamp; stale events (older than the local copy) are
+        dropped instead of overwriting newer state. Returns True when the
+        event was applied (and should be broadcast locally).
         """
         payload = message.get("activity")
         if not isinstance(payload, dict) or not isinstance(payload.get("activity_id"), str):
-            return
+            return False
         activity_id = payload["activity_id"]
         event_kind = str(message.get("event") or "")
+        payload_updated = float(payload.get("updated_at") or 0)
         async with self._lock:
             local = self._activities.get(activity_id)
             if local is not None:
+                if payload_updated and payload_updated < local.updated_at:
+                    return False
                 if payload.get("state") == "complete" or event_kind in ("completed", "ended"):
                     self._activities.pop(activity_id, None)
-                    return
+                    return True
                 participants = {}
                 for entry in payload.get("participants") or []:
                     uid = entry.get("user_id")
@@ -1370,14 +1381,22 @@ class PresenceHub:
                     local.state = payload["state"]
                 if payload.get("started_at") is not None:
                     local.started_at = payload.get("started_at")
-                return
+                if payload_updated:
+                    local.updated_at = payload_updated
+                return True
+            mirror = self._remote_activities.get(activity_id)
+            if mirror is not None:
+                current = mirror.get("activity") or {}
+                if payload_updated and payload_updated < float(current.get("updated_at") or 0):
+                    return False
             if event_kind in ("completed", "ended") or payload.get("state") == "complete":
                 self._remote_activities.pop(activity_id, None)
-                return
+                return True
             self._remote_activities[activity_id] = {
                 "scope": scope,
                 "activity": dict(payload),
             }
+            return True
 
     async def deliver_remote(self, event: Dict[str, Any]) -> None:
         """Apply one outbox event produced by another gateway instance."""
@@ -1412,8 +1431,8 @@ class PresenceHub:
         if not isinstance(message, dict) or not isinstance(scope, str):
             return
         if kind == "activity":
-            await self._apply_remote_activity(message, scope)
-            await self.broadcast(message, scope=scope)
+            if await self._apply_remote_activity(message, scope):
+                await self.broadcast(message, scope=scope)
             return
         if kind in ("chat", "emote") and self.delivery_filter is not None:
             sender_id = message.get("user_id")

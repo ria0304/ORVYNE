@@ -106,6 +106,7 @@ export class WorldStreaming {
     group: THREE.Group
     colliders: ActiveVenueState['colliders']
     dispose(): void
+    texture?: THREE.Texture
   }>()
   private venueNpcSaveClock = 0
   private pendingResume: ResumePlace | null = null
@@ -360,6 +361,7 @@ export class WorldStreaming {
         if (existing) {
           scene.remove(existing.group)
           existing.dispose()
+          existing.texture?.dispose()
           this.dynamicFacades.delete(site.destinationId)
           this.refreshWorldCollision()
         }
@@ -369,6 +371,46 @@ export class WorldStreaming {
       const blueprint = getVenueBlueprint(site.destinationId)
       if (!blueprint) continue
       const preview = buildVenueShellPreview(blueprint)
+      // Name sign above the entrance gap + a door leaf in it, so a creator
+      // lot reads as a place (not a bare shell) from the street.
+      let signTexture: THREE.Texture | undefined
+      {
+        const canvas = document.createElement('canvas')
+        canvas.width = 512
+        canvas.height = 128
+        const ctx = canvas.getContext('2d')
+        if (ctx) {
+          ctx.fillStyle = '#241a2e'
+          ctx.beginPath()
+          ctx.roundRect(6, 26, 500, 76, 18)
+          ctx.fill()
+          ctx.strokeStyle = '#d8b98a'
+          ctx.lineWidth = 4
+          ctx.stroke()
+          ctx.fillStyle = '#f5ead2'
+          ctx.font = '600 34px Georgia, serif'
+          ctx.textAlign = 'center'
+          ctx.textBaseline = 'middle'
+          const label = site.name.length > 26 ? `${site.name.slice(0, 25)}…` : site.name
+          ctx.fillText(label, 256, 66, 470)
+          signTexture = new THREE.CanvasTexture(canvas)
+          signTexture.colorSpace = THREE.SRGBColorSpace
+          const sign = new THREE.Mesh(
+            new THREE.PlaneGeometry(5.4, 1.35),
+            new THREE.MeshBasicMaterial({ map: signTexture, transparent: true }),
+          )
+          sign.position.set(0, blueprint.size.height - 1.15, blueprint.size.depth / 2 + 0.22)
+          sign.name = `dynamic-sign:${site.destinationId}`
+          preview.group.add(sign)
+        }
+        const doorLeaf = new THREE.Mesh(
+          new THREE.BoxGeometry(1.8, 2.1, 0.12),
+          new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 0.85 }),
+        )
+        doorLeaf.position.set(0, 1.05, blueprint.size.depth / 2 + 0.05)
+        doorLeaf.name = `dynamic-door:${site.destinationId}`
+        preview.group.add(doorLeaf)
+      }
       const placement = venuePlacement(site, blueprint.size)
       preview.group.position.set(placement.x, placement.y, placement.z)
       preview.group.rotation.y = placement.yaw
@@ -381,7 +423,7 @@ export class WorldStreaming {
         const b = toWorld(c.bx, c.bz)
         return { ax: a.x, az: a.z, bx: b.x, bz: b.z, r: c.r }
       })
-      this.dynamicFacades.set(site.destinationId, { group: preview.group, colliders, dispose: preview.dispose })
+      this.dynamicFacades.set(site.destinationId, { group: preview.group, colliders, dispose: preview.dispose, texture: signTexture })
       this.refreshWorldCollision()
     }
   }
@@ -731,6 +773,7 @@ export class WorldStreaming {
     for (const facade of this.dynamicFacades.values()) {
       this.deps.scene.remove(facade.group)
       facade.dispose()
+      facade.texture?.dispose()
     }
     this.dynamicFacades.clear()
     this.activeVenue = null

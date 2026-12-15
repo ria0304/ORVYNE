@@ -1,0 +1,235 @@
+"""Authoritative shared-vehicle sessions.
+
+The ``personal-cruiser`` is a per-user instance stored in
+``UserVehicleSessions``. Every other vehicle id is a shared world object: one
+driver may move it, other players may ride as passengers, and the server decides
+who holds which seat. That prevents the classic desync where two clients each
+believe they are driving the same car.
+
+Rules enforced here
+-------------------
+- The first entrant on a parked vehicle becomes the driver and controls it.
+- Later entrants become passengers until capacity is reached (409 when full).
+- Only the driver may update position/yaw; passengers get 403 on movement.
+- When the driver leaves, the next occupant is promoted, or the vehicle parks.
+- Stale state is repaired on read: a driver who is no longer an occupant is
+  cleared, and an empty vehicle is parked.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from . import database
+
+SHARED_VEHICLE_CAPACITY = 4
+DEFAULT_OWNER = "orvyne-fleet"
+MAX_SANITY_DISTANCE = 5000.0
+
+
+class VehicleError(Exception):
+    def __init__(self, status_code: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def normalize_vehicle_id(vehicle_id: str) -> str:
+    value = "".join(ch for ch in (vehicle_id or "").strip().lower() if ch.isalnum() or ch in "-_")
+    if not value:
+        raise VehicleError(422, "vehicle_id is required")
+    return value[:64]
+
+
+def _row(db: Session, vehicle_id: str, *, create: bool, owner_user_id: str = DEFAULT_OWNER) -> Optional[database.VehicleSessions]:
+    query = db.query(database.VehicleSessions).filter_by(vehicle_id=vehicle_id)
+    try:
+        query = query.with_for_update()
+    except Exception:
+        # SQLite and some backends ignore row locks; the unique index still
+        # serialises creation.
+        pass
+    row = query.first()
+    if row is None and create:
+        row = database.VehicleSessions(
+            vehicle_id=vehicle_id,
+            owner_user_id=owner_user_id,
+            driver_user_id=None,
+            parked=True,
+            position={},
+            yaw=0.0,
+            occupants=[],
+            status="parked",
+        )
+        db.add(row)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()
+            row = db.query(database.VehicleSessions).filter_by(vehicle_id=vehicle_id).first()
+    return row
+
+
+def _occupants(row: database.VehicleSessions) -> List[str]:
+    value = row.occupants if isinstance(row.occupants, list) else []
+    seen: List[str] = []
+    for user in value:
+        if isinstance(user, str) and user and user not in seen:
+            seen.append(user)
+    return seen
+
+
+def _repair(row: database.VehicleSessions) -> None:
+    occupants = _occupants(row)
+    driver = row.driver_user_id
+    if driver and driver not in occupants:
+        driver = None
+    # No occupants or no driver means the vehicle cannot be moving; parking it
+    # is the safe, conflict-free state. A live driver always implies in-use.
+    row.parked = driver is None
+    row.driver_user_id = driver
+    row.occupants = occupants
+    row.status = "parked" if row.parked else ("full" if len(occupants) >= SHARED_VEHICLE_CAPACITY else "driving")
+
+
+def _position(value: Any) -> Optional[List[float]]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        return None
+    try:
+        numbers = [float(value[0]), float(value[1]), float(value[2])]
+    except (TypeError, ValueError):
+        return None
+    if any(abs(n) > MAX_SANITY_DISTANCE for n in numbers):
+        return None
+    return numbers
+
+
+def payload(row: Optional[database.VehicleSessions], vehicle_id: str, user_id: Optional[str] = None) -> Dict[str, Any]:
+    if row is None:
+        return {
+            "vehicle_id": vehicle_id,
+            "owner_user_id": None,
+            "driver_user_id": None,
+            "parked": True,
+            "status": "parked",
+            "occupants": [],
+            "occupant_count": 0,
+            "role": None,
+            "position": None,
+            "yaw": 0.0,
+        }
+    occupants = _occupants(row)
+    role = None
+    if user_id in occupants:
+        role = "driver" if row.driver_user_id == user_id else "passenger"
+    return {
+        "vehicle_id": row.vehicle_id,
+        "owner_user_id": row.owner_user_id,
+        "driver_user_id": row.driver_user_id,
+        "parked": bool(row.parked),
+        "status": row.status or ("parked" if row.parked else "driving"),
+        "occupants": occupants,
+        "occupant_count": len(occupants),
+        "capacity": SHARED_VEHICLE_CAPACITY,
+        "role": role,
+        "position": row.position or None,
+        "yaw": float(row.yaw or 0.0),
+        "updated_at": row.updated_at.isoformat() if getattr(row, "updated_at", None) else None,
+    }
+
+
+def get_session(db: Session, vehicle_id: str, user_id: str) -> Dict[str, Any]:
+    vid = normalize_vehicle_id(vehicle_id)
+    row = _row(db, vid, create=True, owner_user_id=DEFAULT_OWNER)
+    _repair(row)
+    db.commit()
+    db.refresh(row)
+    return {"success": True, "session": payload(row, vid, user_id)}
+
+
+def enter(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, yaw: Optional[float] = None) -> Dict[str, Any]:
+    vid = normalize_vehicle_id(vehicle_id)
+    row = _row(db, vid, create=True, owner_user_id=user_id)
+    _repair(row)
+    occupants = _occupants(row)
+    if user_id not in occupants:
+        if len(occupants) >= SHARED_VEHICLE_CAPACITY:
+            raise VehicleError(409, "This vehicle is full")
+        occupants.append(user_id)
+        if row.driver_user_id is None:
+            row.driver_user_id = user_id
+            row.parked = False
+    # Entering implies sitting in the vehicle; only the driver's reported
+    # position is trusted as the vehicle's authoritative transform.
+    if row.driver_user_id == user_id:
+        if _position(position) is not None:
+            row.position = _position(position)
+        if yaw is not None:
+            row.yaw = float(yaw)
+    row.occupants = occupants
+    _repair(row)
+    db.commit()
+    db.refresh(row)
+    return {"success": True, "session": payload(row, vid, user_id)}
+
+
+def heartbeat(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, yaw: Optional[float] = None) -> Dict[str, Any]:
+    vid = normalize_vehicle_id(vehicle_id)
+    row = _row(db, vid, create=False)
+    if row is None:
+        raise VehicleError(404, "No active session for that vehicle")
+    _repair(row)
+    if user_id not in _occupants(row):
+        raise VehicleError(403, "You are not in this vehicle")
+    if position is not None or yaw is not None:
+        if row.driver_user_id != user_id:
+            raise VehicleError(403, "Only the driver can move this vehicle")
+        safe_position = _position(position)
+        if position is not None and safe_position is None:
+            raise VehicleError(422, "position must be three finite numbers")
+        if safe_position is not None:
+            row.position = safe_position
+        if yaw is not None:
+            row.yaw = float(yaw)
+    _repair(row)
+    db.commit()
+    db.refresh(row)
+    return {"success": True, "session": payload(row, vid, user_id)}
+
+
+def exit_vehicle(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, yaw: Optional[float] = None) -> Dict[str, Any]:
+    vid = normalize_vehicle_id(vehicle_id)
+    row = _row(db, vid, create=False)
+    if row is None:
+        raise VehicleError(404, "No active session for that vehicle")
+    _repair(row)
+    occupants = _occupants(row)
+    was_driver = row.driver_user_id == user_id
+    if user_id in occupants:
+        occupants.remove(user_id)
+    if was_driver:
+        # Persist the final transform where the driver stopped, then hand the
+        # wheel to the next occupant if there is one.
+        safe_position = _position(position)
+        if safe_position is not None:
+            row.position = safe_position
+        if yaw is not None:
+            row.yaw = float(yaw)
+        row.driver_user_id = occupants[0] if occupants else None
+        row.parked = not occupants
+    row.occupants = occupants
+    _repair(row)
+    db.commit()
+    db.refresh(row)
+    return {"success": True, "session": payload(row, vid, user_id)}
+
+
+def list_shared(db: Session, user_id: str, *, active_only: bool = False) -> Dict[str, Any]:
+    query = db.query(database.VehicleSessions)
+    if active_only:
+        query = query.filter(database.VehicleSessions.parked.is_(False))
+    rows = query.order_by(database.VehicleSessions.updated_at.desc()).limit(100).all()
+    return {"vehicles": [payload(row, row.vehicle_id, user_id) for row in rows]}

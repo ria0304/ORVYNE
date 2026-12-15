@@ -214,6 +214,21 @@ def test_redis_store_contract():
     assert any(event["id"] == event_id for event in events)
     assert store.close_session(user_id="redis-user", instance_id="i1") is True
 
+    # Activity records round-trip through the same broker.
+    store.upsert_activity({
+        "activity_id": "redis-act-1", "kind": "dance_circle", "scope": "mall",
+        "host_user_id": "redis-user", "state": "active",
+        "participants": {"redis-user": 1.0, "other": 2.0},
+        "created_epoch": 10.0, "started_epoch": 11.0, "completed_epoch": None,
+    })
+    loaded = store.get_activity("redis-act-1")
+    assert loaded is not None and loaded["state"] == "active"
+    assert loaded["participants"] == {"redis-user": 1.0, "other": 2.0}
+    assert any(r["activity_id"] == "redis-act-1" for r in store.list_activities("mall"))
+    assert store.delete_activity("redis-act-1") is True
+    assert store.get_activity("redis-act-1") is None
+    assert store.verified() is True
+
 
 def test_redis_store_reports_unavailable_without_broker():
     store = RedisPresenceStore()

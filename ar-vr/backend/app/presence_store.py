@@ -458,6 +458,15 @@ class RedisPresenceStore(PresenceStore):
             return False
         return True
 
+    def verified(self) -> bool:
+        """True only when the configured broker answers a ping right now."""
+        if not self.available():
+            return False
+        try:
+            return bool(self._require().ping())
+        except Exception:
+            return False
+
     def _require(self):
         if not self.available():
             raise PresenceStoreUnavailable("Redis presence requires the redis package and REDIS_URL")
@@ -690,11 +699,11 @@ def presence_store_status() -> Dict[str, Any]:
         "database": {"available": database_store.available(), "verified": True, "required": True, "role": "default transport and outbox"},
         "redis": {
             "available": redis_store.available(),
-            "verified": False,
+            "verified": redis_store.verified(),
             "required": False,
             "configured": bool(redis_store.url),
             "role": "optional lower-latency transport",
-            "note": "Optional; the database outbox is the verified default. Redis requires the redis package, a running broker and the skipped integration test to pass.",
+            "note": "Optional; the database outbox is the verified default. Redis is reported verified only while its broker answers pings.",
         },
         "session_ttl_seconds": SESSION_TTL_SECONDS,
         "event_retention_seconds": EVENT_RETENTION_SECONDS,

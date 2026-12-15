@@ -30,6 +30,21 @@ export interface LunaCompanionRow {
   shell_color: string; eye_color: string; accent_color: string; accessory: string; theme: string
 }
 
+/** Server-authoritative vehicle state, including shared-vehicle seating. */
+export interface VehicleSessionInfo {
+  parked?: boolean
+  position?: [number, number, number] | null
+  yaw?: number
+  vehicle_id?: string
+  driver_user_id?: string | null
+  owner_user_id?: string | null
+  occupants?: string[]
+  occupant_count?: number
+  capacity?: number
+  status?: string
+  role?: 'driver' | 'passenger' | null
+}
+
 export interface GameGateway {
   identity: {
     loadAvatar: typeof gameApi.loadAvatar
@@ -93,8 +108,12 @@ export interface GameGateway {
   }
   /** Personal cruiser driver session (server-persisted across devices). */
   vehicles: {
-    getSession(): Promise<{ parked?: boolean; position?: [number, number, number] | null; yaw?: number } | null>
-    postSession(action: 'enter' | 'exit' | 'heartbeat' | 'release', snap: { x: number; z: number; yaw: number }): Promise<unknown>
+    getSession(vehicleId?: string): Promise<VehicleSessionInfo | null>
+    postSession(
+      action: 'enter' | 'exit' | 'heartbeat' | 'release',
+      snap: { x: number; z: number; yaw: number },
+      vehicleId?: string,
+    ): Promise<unknown>
   }
   social: {
     listFriends: typeof socialApi.listFriends
@@ -264,12 +283,14 @@ export function createGameGateway(): GameGateway {
       interact: worldObjectsApi.interactWorldObject,
     },
     vehicles: {
-      async getSession() {
-        const raw = await api<{ session?: { parked?: boolean; position?: [number, number, number] | null; yaw?: number } }>('/api/vehicles/personal-cruiser/session')
+      async getSession(vehicleId = 'personal-cruiser') {
+        const raw = await api<{ session?: VehicleSessionInfo }>(
+          `/api/vehicles/${encodeURIComponent(vehicleId)}/session`,
+        )
         return raw.session ?? null
       },
-      postSession(action, snap) {
-        return api('/api/vehicles/personal-cruiser/session', {
+      postSession(action, snap, vehicleId = 'personal-cruiser') {
+        return api(`/api/vehicles/${encodeURIComponent(vehicleId)}/session`, {
           method: 'POST',
           body: JSON.stringify({ action, position: [snap.x, 0, snap.z], yaw: snap.yaw }),
         })

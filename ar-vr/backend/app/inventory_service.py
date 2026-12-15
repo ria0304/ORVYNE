@@ -28,7 +28,7 @@ from sqlalchemy.exc import IntegrityError
 from . import database
 
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
-VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gift", "legacy")
+VALID_SOURCES = ("mall", "velaris", "thrift", "wya", "reward", "creator", "craft", "gift", "trade", "legacy")
 
 _ITEM_KIND_BY_CATEGORY = {
     "clothing": "garment",
@@ -221,6 +221,41 @@ def record_mall_purchase(
         payload["transaction_id"] = f"mall:{order_id}:{product_id}"
         rows.append(grant(db, user_id, commit=False, **payload))
     return rows
+
+
+def transfer_mall_item(
+    db: Any,
+    sender_id: str,
+    receiver_id: str,
+    product: dict[str, Any],
+    quantity: int = 1,
+    *,
+    transaction_id: str,
+    source: str = "gift",
+    details: dict[str, Any] | None = None,
+) -> database.OwnedItems | None:
+    """Move mall ownership in the unified record (gift/trade adapter).
+
+    Called inside the wallet transfer transaction; does not commit. The
+    sender is debited when a unified row exists (a legacy-only wallet is
+    reconciled by the startup backfill), and the receiver is granted a row
+    under the transfer's deterministic transaction id so a retry is safe.
+    """
+    product_id = _clean(product.get("id"))
+    item_id = f"mall:{product_id}"
+    transaction = _clean(transaction_id)
+    if not product_id or not transaction:
+        return None
+    existing = find_by_transaction(db, receiver_id, transaction, item_id)
+    if existing is not None:
+        return existing
+    debit(db, sender_id, item_id, quantity)
+    payload = item_from_mall_product(product, quantity=quantity)
+    payload["source"] = _coerce_source(source)
+    payload["transaction_id"] = transaction
+    if details:
+        payload["details"] = {**payload["details"], **details}
+    return grant(db, receiver_id, commit=False, **payload)
 
 
 _JEWELLERY_CATEGORIES = {"necklace", "ring", "earrings", "earring", "bracelet", "jewellery", "jewelry"}

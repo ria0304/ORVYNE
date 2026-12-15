@@ -97,6 +97,26 @@ describe('vehicle + player controllers', () => {
     vehicle.dispose()
   })
 
+  it('VehicleController hydrates from the server session and posts enter/exit/release', async () => {
+    const scene = new THREE.Scene()
+    const player = createPlayer(new THREE.Vector3(0, 0, 8))
+    const posts: { action: string; snap: unknown }[] = []
+    const vehiclePort = {
+      postSession: async (action: string, snap: unknown) => { posts.push({ action, snap }); return {} },
+    }
+    const vehicle = new VehicleController(scene, new THREE.Vector3(2, 0, 8), player, {
+      setAvatarVisible: () => undefined,
+      vehiclePort,
+    })
+    vehicle.hydrateFromServer({ parked: false, position: [7, 0, -3], yaw: 0.7 })
+    expect(vehicle.driving).toBe(true)
+    expect(vehicle.snapshot()).toMatchObject({ driving: true, x: 7, z: -3, yaw: 0.7 })
+    vehicle.toggle(() => undefined) // park + exit
+    expect(posts.map(p => p.action)).toContain('exit')
+    vehicle.dispose()
+    expect(posts.map(p => p.action)).toContain('release')
+  })
+
   it('PlayerController sits, reports, and stands back up offset from the seat', () => {
     const scene = new THREE.Scene()
     const reported: ({ x: number; z: number; label: string } | null)[] = []

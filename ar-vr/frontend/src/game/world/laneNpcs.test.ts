@@ -207,4 +207,24 @@ describe('weather-living neighbours (R2 D8)', () => {
     // In clear weather she simply stays at her place.
     layer.dispose()
   })
+
+  it('grid detour routes around a wall between two street points', () => {
+    const wall = [{ ax: 0, az: -3, bx: 0, bz: 3, r: 0.16 }]
+    const path = findGridDetour({ x: -5, z: 0 }, { x: 5, z: 0 }, wall)
+    expect(path).toBeTruthy()
+    // The route must swing around a wall end (|z| beyond the wall span).
+    expect(Math.max(...(path ?? []).map(p => Math.abs(p.z)))).toBeGreaterThan(3.2)
+    // Every consecutive leg keeps clear of the wall segment.
+    const segDist = (px: number, pz: number) => Math.hypot(px - 0, pz - Math.max(-3, Math.min(3, pz)))
+    const chain = [{ x: -5, z: 0 }, ...(path ?? []), { x: 5, z: 0 }]
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i - 1], b = chain[i]
+      const steps = 24
+      for (let s = 0; s <= steps; s++) {
+        const x = a.x + (b.x - a.x) * (s / steps)
+        const z = a.z + (b.z - a.z) * (s / steps)
+        expect(segDist(x, z)).toBeGreaterThan(0.4)
+      }
+    }
+  })
 })

@@ -4848,6 +4848,16 @@ def furniture_save(
         save = db.query(database.FurnitureSaves).filter_by(user_id=owner_id, furniture_id=fid).first()
         created = save is None
         if created:
+            # Ownership gate for purchasable pieces (bare starter kinds and
+            # rearranges of existing placements stay free). Runs after world
+            # state validation so its 404/422/403 precedence is preserved.
+            refs = []
+            if furniture.product_id:
+                refs.append({"product_id": furniture.product_id, "kind": furniture.furniture_type})
+            for key in ("product_id", "mall_product_id"):
+                if validated_state.get(key):
+                    refs.append({"product_id": str(validated_state[key]), "kind": furniture.furniture_type})
+            inventory_service.assert_furniture_ownership(db, owner_id, refs)
             save = database.FurnitureSaves(user_id=owner_id, furniture_id=fid)
             db.add(save)
         save.furniture_type = furniture.furniture_type
@@ -4882,6 +4892,9 @@ def furniture_save(
         harmony = harmony_service.recompute_room(db, owner_id, furniture.room_id)
         db.commit()
         return {"success": True, "furniture_id": save.furniture_id, "harmony": harmony}
+    except mall.MallError as error:
+        db.rollback()
+        _raise_mall_error(error)
     except HTTPException:
         db.rollback()
         raise

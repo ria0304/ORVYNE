@@ -100,8 +100,9 @@ resolves the bridge's progression vocabulary; transfers are now
 exact-or-refused with a read-only reconciliation audit, trade offers
 expire, and appearance specs carry a content version. Latest verified
 counts (implementation still landing in parallel): gateway pytest
-**765 passed / 9 skipped**,
-frontend Vitest **983 passed in 129 files**, `tsc` + production build green,
+**766 passed / 9 skipped**,
+frontend Vitest **983 passed, 1 failed in 129 files** (the parallel
+session's in-flight `laneNpcs` schedule work), `tsc` + production build green,
 targeted Playwright specs 7/7 — details in
 [`report/ORVYNE_IMPLEMENTATION_STATUS.md`](report/ORVYNE_IMPLEMENTATION_STATUS.md).
 
@@ -275,7 +276,7 @@ flowchart TB
 - Wardrobe (WYA), fitting room (TryOn), and jewellery display (VELARIS) workspaces routed through authenticated gateway endpoints.
 - Luna HUD/chat state with explicit mock/live mode handling, reminders, a cross-system daily briefing, in-world Studio travel, and a companion that works the same way in every location: follow/stay/come-closer, navigation with city routing (and cruiser auto-drive/parking), outfit matching, and an `interact` action that uses whatever is in reach — on the street, at home, and inside venues via the in-venue Luna panel (contextual chat plus local interact/follow/stay actions executed against that room).
 - Simulated world state (time/season/weather/wind), scheduled NPC inhabitants, crafting/resource loop, personal cruiser, and avatar/outfit persistence.
-- Social layer: friends, presence, chat/emotes, permissioned home visits, persistent communities with roles/moderation, and careers driven by real activity. XP-bearing actions now carry material-derived dedupe keys (outfit scores/saves, scans, captures, furniture/space saves, TryOn/VELARIS generations, Luna chats, NPC talks): retries, replays and no-op re-saves award once, genuinely new actions still earn, the birthday friendship bonus rides the once-per-day grant instead of farming per call, and NPC conversation XP is once per NPC per day while friendship still progresses on every talk. Bridge-driven journey progress resolves the frontend's progression vocabulary to the same stages as world events (with destination-context rules), so in-world actions advance the journey they name.
+- Social layer: friends, presence, chat/emotes, permissioned home visits, persistent communities with roles/moderation, and careers driven by real activity. XP-bearing actions now carry material-derived dedupe keys (outfit scores/saves, scans, captures, furniture/space saves, TryOn/VELARIS generations, Luna chats, NPC talks): retries, replays and no-op re-saves award once, genuinely new actions still earn, the birthday friendship bonus rides the once-per-day grant instead of farming per call, and NPC conversation XP is once per NPC per day while friendship still progresses on every talk. Bridge-driven journey progress resolves the frontend's progression vocabulary to the same stages as world events (with destination-context rules), so in-world actions advance the journey they name. Presence fans chat/emotes/shared activities across gateway workers via the outbox (remote activities are mirrored locally and joinable cross-worker with the same scope/proximity/capacity rules, filtered by block/mute on remote delivery), home visits carry visitor/collaborator roles — collaborators edit the host's furniture, plain visitors cannot — sessions expire after 4 hours, and revocations force-close visitors across workers; WYA wears also mirror into the gateway wear log so shell wears count toward ORVYNE-side history.
 - **One friendship table for every NPC:** 16 personas in total — the 10 scheduled Lane neighbours (Ines, Mara, Theo, Jun, Suki, Petra, Omar, Bea, Otto, Rhea) plus 6 venue/home identities (Lumi, Orin, Mia, Sora, Noor, Juno) — share the single durable friendship record, so a conversation started with venue staff continues on the street (and vice versa) with outfit memory and relationship notes intact.
 - ORVYNE Studio: a 24-destination discovery catalogue where **all 24 destinations have a real explorable 3D interior** with first-person controls, collision, ambient NPCs, persisted interactive state, and in-venue travel between destinations; plus a Three.js world editor (translate/rotate/scale gizmos, snapping, click and marquee selection, hierarchy, inspector, undo/redo) with version history and collaborators, a virtual-credit experience marketplace with moderation, optional replayable stories, and private/friends/public photo albums.
 - One continuous world: walking to a street entrance opens the interior **in place over the still-mounted city, rendered in the city's own WebGL context** (single canvas, fade entry, spawn facing into the room). A shared world session preserves exact player position/yaw, cruiser state (including whether you were driving), avatar and companion identity through every transition — including reloads (last interior resumes; offline fallback restores position/vehicle when the server has nothing saved) and destination-to-destination travel. Venue interactions play positional audio (stereo pan + distance attenuation) and ambient NPCs pause to greet you. Inside a destination, presence is venue-scoped (you see, chat and share activities with people in the same room), venue lights/climate/doors persist per user through `/api/world/objects` and restore on reload/travel, and an environment change is broadcast to everyone in that venue so visitors see the same room state.
@@ -443,12 +444,12 @@ Playwright (from `ar-vr/frontend/`, with gateway/BATISSE reachable as required):
 PLAYWRIGHT_CHANNEL=chrome npx playwright test --workers=2
 ```
 
-Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — all checks re-run on the current tree this pass at HEAD `09f4c41`; re-run again once the parallel work settles):
+Latest verified local run (2026-12-15 afternoon, implementation continuing in parallel — all checks re-run on the current tree this pass around HEAD `845f222` with further uncommitted parallel edits in the tree; re-run again once the parallel work settles):
 
 | Check | Result |
 |---|---|
-| Gateway pytest | **765 passed, 9 skipped** |
-| Frontend Vitest | **983 passed in 129 files** |
+| Gateway pytest | **766 passed, 9 skipped** |
+| Frontend Vitest | **983 passed, 1 failed in 129 files** — `laneNpcs.test.ts` coat-comment cooldown, reproduced on re-run inside the parallel session's active `npcSchedule` edits |
 | TypeScript `tsc --noEmit` | **passed** |
 | Production build | **passed** |
 | Playwright continuous doorway walk (E in, walk out, walk in) | **1 passed** (`game-destinations.spec.ts`) |

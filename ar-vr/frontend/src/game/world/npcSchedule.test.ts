@@ -57,6 +57,21 @@ describe('npcSchedule', () => {
     expect(placeAt(mara, 23)).toBe(LANE_PLACES.westHome)
   })
 
+  it('the venue cast also walks the Lane on full schedules', () => {
+    for (const id of ['lumi', 'orin', 'mia', 'sora', 'noor', 'juno']) {
+      const npc = npcById(id)!
+      expect(npc, id).toBeDefined()
+      expect(scheduleIsComplete(npc), id).toBe(true)
+      if (npc.weekend) expect(scheduleIsComplete({ ...npc, schedule: npc.weekend }), `${id} weekend`).toBe(true)
+    }
+    expect(placeAt(npcById('lumi')!, 8)).toBe(LANE_PLACES.market)
+    expect(placeAt(npcById('orin')!, 10)).toBe(LANE_PLACES.cafeTables)
+    expect(placeAt(npcById('mia')!, 11)).toBe(LANE_PLACES.studio)
+    expect(placeAt(npcById('sora')!, 11)).toBe(LANE_PLACES.boutique)
+    expect(placeAt(npcById('noor')!, 14)).toBe(LANE_PLACES.cafe)
+    expect(placeAt(npcById('juno')!, 9)).toBe(LANE_PLACES.boutique)
+  })
+
   it('Jun runs at dawn and jogs at dusk', () => {
     const jun = npcById('jun')!
     expect(segmentAt(jun, 7).place).toBe('laneNorth')

@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — full re-run on the current tree at HEAD `09f4c41`: gateway pytest **765 passed, 9 skipped**; frontend Vitest **983 passed in 129 files**; `tsc --noEmit` + production build **passed**; targeted Playwright (destinations doorway walk, venue presence, multiplayer) **7/7** against a local gateway + dev server (see the newest entry below).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → `16e5250` (13:09) → `5e025d5` (13:46) → `5a192f7` (13:49) → `8f5c5c6` (14:53) → `ef84139` (15:05) → `12632a8` (15:09, tests-only) → `c538276` (15:14) → `f14e03b` (15:23) → `09f4c41` (15:35, tests on top of `b5bdaf3`) across the passes. Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 afternoon (newest pass) — re-run on the current tree around HEAD `845f222` with further uncommitted parallel edits in the tree: gateway pytest **766 passed, 9 skipped**; frontend Vitest **983 passed, 1 failed in 129 files** (`laneNpcs.test.ts` coat-comment cooldown, reproduced twice, inside the parallel session's active `npcSchedule` edits); `tsc --noEmit` + production build **passed**; targeted Playwright **7/7** against a local gateway + dev server (see the newest entry below).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `09f4c41` (15:35) → `5aa3099`/`9fe546f` (15:46–48) → `845f222` (15:49) across the passes, with steady uncommitted edits throughout (newest at verification: `npcSchedule.ts`, `home_build.py`, `luna_tools.py`, `main.py`, `database.py`, `game.py`, `models_world.py`, `inventory_service.py`). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,21 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (afternoon, newest-3) — Cross-worker presence, home-visit roles + expiry, wear mirroring
+
+Verification this pass on a heavily moving tree (HEAD `845f222` + uncommitted parallel edits in `npcSchedule.ts`/`home_build.py`/`luna_tools.py`/`main.py`/`database.py`/`game.py`/`models_world.py`/`inventory_service.py` at run time): gateway pytest **766 passed, 9 skipped**; frontend Vitest **983 passed, 1 failed in 129 files** — `laneNpcs.test.ts` "comments on the player coat once, then cools down" reproduced on a targeted re-run (12 passed, 1 failed in that file) inside the parallel session's active schedule edits; `tsc --noEmit` + production build **passed**; targeted Playwright **7 passed** against a local gateway + dev server. The frontend failure is the parallel session's to finish; gateway/Playwright are green.
+
+### What changed (`5aa3099`, `9fe546f`, `845f222`)
+- **Cross-worker presence fan-out**: chat/emote/activity lifecycle events now `publish_event` to the outbox after local broadcast; other workers mirror remote players **and activities** (`_remote_activities`) so `activities_in_scope` is complete everywhere. Remote activities are joinable cross-worker under the same scope/proximity (`ACTIVITY_JOIN_RADIUS`)/capacity rules (lobby→active at minimum participants; host leave ends the mirror; dropping below minimum returns active→lobby), and starts dedupe against mirrors. Remote chat/emote delivery passes a gateway-installed block/mute `delivery_filter`.
+- **Home-visit roles + expiry**: invites/sessions carry `role` (`visitor`|`collaborator`, additive columns); `VisitContext.can_edit` gates furniture writes — collaborators edit the host's home (rows + harmony recomputed under the host id, delete parity landed in `845f222`), plain visitors get `403`. Sessions expire 4h after acceptance (lazily marked `expired` on lookup). Revocation now also publishes a cross-worker `force_close`.
+- **Wear mirroring**: `POST /api/wardrobe/items/{id}/wear` best-effort increments the gateway `GarmentWears` log so shell wears count toward ORVYNE-side history (`test_wya_wear_mirrors_into_gateway_wear_log`, landed in `845f222`).
+
+### Remaining gaps after this entry (honest)
+- One reproduced frontend failure (`laneNpcs` coat-cooldown) in the parallel session's in-flight `npcSchedule` rewrite; do not treat the frontend suite as green until it settles and the file is re-run.
+- Cross-worker activity mirroring is event-snapshot based (owner's full payload replaces the mirror); concurrent joins from two workers converge via the owner's authoritative copy, but no conflict UI exists if payloads race.
+- Full Playwright suite and live downstream generation not run this pass (targeted specs only); physical-device checks remain open.
+- Counts are a dated snapshot around `845f222` on a moving tree — re-run once settled.
 
 ## 2026-12-15 (afternoon, latest-2) — Exact transfers, reconciliation audit, trade expiry, appearance versioning
 

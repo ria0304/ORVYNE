@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
-from . import database, progression_service
+from . import database, inventory_service, mall, progression_service
 from .auth import get_current_user
 from .game_scoring import classify_colour
 from .npc_friendship import PERSONAS, level_for_points
@@ -363,7 +363,22 @@ def put_build(body: BuildPutBody, auth_user_id: str = Depends(get_current_user))
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         if body.furniture is not None:
-            row.furniture = _clean_furniture(body.furniture)
+            cleaned = _clean_furniture(body.furniture)
+            # Ownership gate: newly placed purchasable pieces must be owned;
+            # pieces already placed in the saved build are grandfathered.
+            existing_ids = {
+                str(item.get("id") or "")
+                for item in (row.furniture or [])
+                if isinstance(item, dict)
+            }
+            try:
+                inventory_service.assert_furniture_ownership(
+                    db, auth_user_id,
+                    [item for item in cleaned if str(item.get("id") or "") not in existing_ids],
+                )
+            except mall.MallError as error:
+                raise HTTPException(status_code=error.status_code, detail=error.detail) from error
+            row.furniture = cleaned
         if body.wall_colors is not None:
             row.wall_colors = {str(k)[:40]: str(v)[:16] for k, v in list(body.wall_colors.items())[:24]}
             for room in row.rooms or []:

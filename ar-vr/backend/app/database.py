@@ -59,6 +59,7 @@ _ADDITIVE_COLUMNS = {
         "window_states": "TEXT DEFAULT '{}' NOT NULL",
         "vehicle_state": "JSON DEFAULT '{}' NOT NULL",
         "npc_destinations": "JSON DEFAULT '{}' NOT NULL",
+        "game_clock_anchor_at": "TIMESTAMP",
     },
     "accounts": {
         "username": "VARCHAR(64) DEFAULT '' NOT NULL",

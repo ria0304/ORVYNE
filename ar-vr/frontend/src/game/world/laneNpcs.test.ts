@@ -152,13 +152,15 @@ describe('weather-living neighbours (R2 D8)', () => {
   it('comments on the player coat once, then cools down', () => {
     const layer = new LaneNpcLayer(10)
     const seen: string[] = []
-    layer.onWeatherComment = (_name, line) => { seen.push(line) }
+    const seenNames: string[] = []
+    layer.onWeatherComment = (name, line) => { seenNames.push(name); seen.push(line) }
     const walker = walkersOf(layer)[0]
     const near = { x: walker.position.x + 1, z: walker.position.z }
     layer.update(0.1, 10, near, 0, 'medium', 0, 'rain', true)
     expect(seen).toContain('Good coat for this weather — the Lane approves.')
     layer.update(0.1, 10, near, 0, 'medium', 0, 'rain', true)
-    expect(seen).toHaveLength(1)
+    // The cooldown is per neighbour: other walkers may chime in, this one won't repeat.
+    expect(seenNames.filter(name => name === walker.npc.name)).toHaveLength(1)
     layer.dispose()
 
     const soaked = new LaneNpcLayer(10)

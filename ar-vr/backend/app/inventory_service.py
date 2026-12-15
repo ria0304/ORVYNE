@@ -28,6 +28,7 @@ from collections.abc import Iterable
 from datetime import datetime, timezone
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from . import database
@@ -650,8 +651,12 @@ def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[data
 
 def total_quantity(db: Any, user_id: str) -> int:
     """How many items the user owns across every source (unified record)."""
-    rows = db.query(database.OwnedItems.quantity).filter_by(user_id=user_id).all()
-    return sum(int(row[0] or 0) for row in rows)
+    total = (
+        db.query(func.coalesce(func.sum(database.OwnedItems.quantity), 0))
+        .filter_by(user_id=user_id)
+        .scalar()
+    )
+    return int(total or 0)
 
 
 def quantity_of(db: Any, user_id: str, item_id: str) -> int:
@@ -659,12 +664,12 @@ def quantity_of(db: Any, user_id: str, item_id: str) -> int:
     cleaned = _clean(item_id)
     if not cleaned:
         return 0
-    rows = (
-        db.query(database.OwnedItems.quantity)
+    total = (
+        db.query(func.coalesce(func.sum(database.OwnedItems.quantity), 0))
         .filter_by(user_id=user_id, item_id=cleaned)
-        .all()
+        .scalar()
     )
-    return sum(int(row[0] or 0) for row in rows)
+    return int(total or 0)
 
 
 def debit(db: Any, user_id: str, item_id: str, quantity: int = 1) -> bool:

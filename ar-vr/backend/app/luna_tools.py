@@ -741,7 +741,7 @@ async def _tool_place_furniture(user_id: str, db, args: dict[str, Any], wya_toke
     from . import home_build
     raw = args.get("items")
     if not isinstance(raw, list) or not raw:
-        single = {key: args.get(key) for key in ("id", "kind", "room_id", "x", "z", "rotation", "color") if key in args}
+        single = {key: args.get(key) for key in ("id", "kind", "room_id", "x", "z", "rotation", "color", "product_id", "item_id") if key in args}
         raw = [single] if single.get("kind") else []
     cleaned = home_build._clean_furniture(raw)
     if not cleaned:
@@ -749,6 +749,13 @@ async def _tool_place_furniture(user_id: str, db, args: dict[str, Any], wya_toke
     try:
         row = home_build._state_row(db, user_id)
         existing = list(row.furniture or [])
+        # Same ownership gate as HTTP furniture saves for purchasable pieces.
+        from . import inventory_service
+        existing_ids = {str(item.get("id") or "") for item in existing if isinstance(item, dict)}
+        inventory_service.assert_furniture_ownership(
+            db, user_id,
+            [item for item in cleaned if str(item.get("id") or "") not in existing_ids],
+        )
         row.furniture = (existing + cleaned)[-60:]
         payload = home_build._payload(row)
         db.commit()

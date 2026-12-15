@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 
-from . import database, inventory_service, mall, npc_friendship, progression_service
+from . import database, game_clock, inventory_service, mall, npc_friendship, progression_service
 from .game_achievements import evaluate_achievements
 from . import home_build as _home_build_module
 from .game_missions import MISSIONS
@@ -427,6 +427,31 @@ async def wardrobe_scan_add(body: ScanAddBody, auth_user_id: str = Depends(get_c
         "needs_review": needs_review,
         "normalised_category": category,
     }
+
+
+@router.post("/clock", summary="Anchor the server game clock (idempotent)")
+def game_clock_anchor(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """First contact anchors the per-user clock; later calls just report it.
+
+    Once anchored, per-day rewards derive the day server-side and ignore
+    any client-supplied day_index (see game_clock.resolve_day).
+    """
+    db = database.get_db_session()
+    try:
+        payload = game_clock.anchor_clock(db, auth_user_id)
+        db.commit()
+        return {"success": True, **payload}
+    finally:
+        db.close()
+
+
+@router.get("/clock", summary="Read the server game clock (never anchors)")
+def game_clock_read(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"success": True, **game_clock.clock_payload(db, auth_user_id)}
+    finally:
+        db.close()
 
 
 @router.get("/state", summary="Load the persistent ORVYNE game state")

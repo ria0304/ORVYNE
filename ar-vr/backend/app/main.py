@@ -1526,19 +1526,34 @@ def _home_visit_allowed(db: Any, host_user_id: str, visitor_user_id: str, *, has
     return _are_friends(db, host_user_id, visitor_user_id)
 
 class VisitContext:
-    __slots__ = ("host_user_id", "visitor_user_id", "session_id")
-    def __init__(self, host_user_id: str, visitor_user_id: str, session_id: str = ""):
+    __slots__ = ("host_user_id", "visitor_user_id", "session_id", "role")
+    def __init__(self, host_user_id: str, visitor_user_id: str, session_id: str = "", role: str = "visitor"):
         self.host_user_id = host_user_id
         self.visitor_user_id = visitor_user_id
         self.session_id = session_id
+        self.role = role or "visitor"
+
+    @property
+    def can_edit(self) -> bool:
+        """Collaborators may modify the host's home (furniture); plain visitors may not."""
+        return self.role == "collaborator"
 
 
 def _active_home_visit_session(db: Any, host_user_id: str, visitor_user_id: str):
-    return db.query(database.HomeVisitSession).filter(
+    row = db.query(database.HomeVisitSession).filter(
         database.HomeVisitSession.host_user_id == host_user_id,
         database.HomeVisitSession.visitor_user_id == visitor_user_id,
         database.HomeVisitSession.status == "active",
     ).order_by(database.HomeVisitSession.id.desc()).first()
+    if row is not None and getattr(row, "expires_at", None) is not None:
+        expires_at = row.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        if expires_at < datetime.now(timezone.utc):
+            row.status = "expired"
+            db.flush()
+            return None
+    return row
 
 
 def get_visit_context(request: Request, auth_user_id: str, db: Any = None) -> VisitContext | None:
@@ -1559,7 +1574,10 @@ def get_visit_context(request: Request, auth_user_id: str, db: Any = None) -> Vi
             raise HTTPException(status_code=403, detail="Access denied")
         sess = _active_home_visit_session(db, host, auth_user_id)
         if sess is not None:
-            return VisitContext(host_user_id=host, visitor_user_id=auth_user_id, session_id=sess.session_id)
+            return VisitContext(
+                host_user_id=host, visitor_user_id=auth_user_id, session_id=sess.session_id,
+                role=str(getattr(sess, "role", "") or "visitor"),
+            )
         prof = db.query(database.UserProfile).filter_by(user_id=host).first()
         policy = (prof.home_visit_policy if prof else "friends") or "friends"
         # Invite-accepted is not enough; invite policy requires an active session.
@@ -2275,6 +2293,7 @@ def social_create_home_invite(body: InviteCreateBody, auth_user_id: str = Depend
             host_user_id=auth_user_id,
             invitee_user_id=body.invitee_user_id,
             status="pending",
+            role=body.role or "visitor",
             expires_at=expires,
         )
         db.add(inv)
@@ -2282,7 +2301,7 @@ def social_create_home_invite(body: InviteCreateBody, auth_user_id: str = Depend
         _create_notification(db, body.invitee_user_id, "home_invite", "Home visit invite", "A friend invited you to visit their home.", {"invite_id": inv.invite_id, "host_user_id": auth_user_id})
         db.commit()
         _advance_story_for_activity(auth_user_id, "social", text="friend-invite")
-        return {"success": True, "invite_id": inv.invite_id, "expires_at": expires.isoformat()}
+        return {"success": True, "invite_id": inv.invite_id, "expires_at": expires.isoformat(), "role": inv.role}
     except HTTPException:
         db.rollback()
         raise
@@ -2304,7 +2323,8 @@ def social_list_home_invites(auth_user_id: str = Depends(get_current_user)) -> D
             pub = _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id}
             return {
                 "invite_id": inv.invite_id, "host_user_id": inv.host_user_id, "invitee_user_id": inv.invitee_user_id,
-                "status": inv.status, "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
+                "status": inv.status, "role": getattr(inv, "role", None) or "visitor",
+                "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
                 "created_at": inv.created_at.isoformat() if inv.created_at else None, "user": pub,
             }
         return {"incoming": [pack(i) for i in incoming], "outgoing": [pack(i) for i in outgoing]}
@@ -2330,17 +2350,23 @@ def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depend
         if _is_blocked(db, auth_user_id, inv.host_user_id):
             raise HTTPException(status_code=403, detail="Blocked")
         inv.status = "accepted"
+        session_expires_at = now + timedelta(hours=4)
         session = database.HomeVisitSession(
             session_id=uuid.uuid4().hex,
             invite_id=inv.invite_id,
             host_user_id=inv.host_user_id,
             visitor_user_id=auth_user_id,
             status="active",
+            role=str(getattr(inv, "role", "") or "visitor"),
+            expires_at=session_expires_at,
         )
         db.add(session)
         _create_notification(db, inv.host_user_id, "home_invite_accepted", "Home invite accepted", "", {"invite_id": inv.invite_id, "visitor_id": auth_user_id, "session_id": session.session_id})
         db.commit()
-        return {"success": True, "session_id": session.session_id, "host_user_id": inv.host_user_id}
+        return {
+            "success": True, "session_id": session.session_id, "host_user_id": inv.host_user_id,
+            "role": session.role, "expires_at": session_expires_at.isoformat(),
+        }
     except HTTPException:
         db.rollback()
         raise
@@ -2400,7 +2426,9 @@ def social_active_home_visits(auth_user_id: str = Depends(get_current_user)) -> 
             out.append({
                 "session_id": r.session_id, "invite_id": r.invite_id,
                 "host_user_id": r.host_user_id, "visitor_user_id": r.visitor_user_id,
-                "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
+                "status": r.status, "role": getattr(r, "role", None) or "visitor",
+                "expires_at": r.expires_at.isoformat() if getattr(r, "expires_at", None) else None,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
                 "other_user": _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id},
             })
         return {"sessions": out}
@@ -2435,6 +2463,10 @@ async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str 
     try:
         hub = presence.get_presence_hub()
         await hub.close_user(visitor_id, code=1008, scope=f'home:{host_id}')
+        await hub.publish_event(
+            "force_close", f"home:{host_id}",
+            {"type": "force_close", "user_id": visitor_id},
+        )
     except Exception:
         pass
     return {"success": True}
@@ -2986,6 +3018,23 @@ async def wardrobe_item_wear(item_id: str, body: WardrobeWearBody | None = None,
     target = _wya_owned_item_id(item_id)
     payload = body.model_dump(exclude_none=True) if body else {}
     result = await _wya_call(auth_user_id, lambda t: get_wya_service().record_wear(t, target, payload))
+    # Mirror into the gateway's durable wear log so ORVYNE-side history
+    # (most-worn insights, progress) sees shell wears too, not just direct
+    # /api/identity/wear posts. Best-effort: WYA already recorded the wear.
+    db = database.get_db_session()
+    try:
+        row = db.query(database.GarmentWears).filter_by(user_id=auth_user_id, item_id=target).first()
+        if row is None:
+            row = database.GarmentWears(user_id=auth_user_id, item_id=target, count=0)
+            db.add(row)
+        row.count = int(row.count or 0) + 1
+        row.last_worn_at = datetime.now(timezone.utc).isoformat()
+        db.commit()
+    except Exception:
+        db.rollback()
+        logger.warning("Failed to mirror a WYA wear into the gateway wear log", exc_info=True)
+    finally:
+        db.close()
     return {"success": True, "item_id": target, "wya": result}
 
 
@@ -4785,19 +4834,21 @@ def furniture_save(
     auth_user_id: str = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """Save a furniture placement (type, room_id, position, rotation)."""
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
+    visit_ctx = get_visit_context(request, auth_user_id)
+    if visit_ctx is not None and not visit_ctx.can_edit:
         raise HTTPException(status_code=403, detail="Cannot modify a visited home")
+    # Collaborators edit the host's home; owners edit their own.
+    owner_id = visit_ctx.host_user_id if visit_ctx is not None else auth_user_id
     db = database.get_db_session()
     try:
         fid = furniture.furniture_id or f"furn-{int(time.time() * 1000)}"
         validated_state = _validate_furniture_world_state(
-            db, auth_user_id, furniture.furniture_type, furniture.world_state
+            db, owner_id, furniture.furniture_type, furniture.world_state
         )
-        save = db.query(database.FurnitureSaves).filter_by(user_id=auth_user_id, furniture_id=fid).first()
+        save = db.query(database.FurnitureSaves).filter_by(user_id=owner_id, furniture_id=fid).first()
         created = save is None
         if created:
-            save = database.FurnitureSaves(user_id=auth_user_id, furniture_id=fid)
+            save = database.FurnitureSaves(user_id=owner_id, furniture_id=fid)
             db.add(save)
         save.furniture_type = furniture.furniture_type
         save.room_id = furniture.room_id
@@ -4828,7 +4879,7 @@ def furniture_save(
                 detail={"furniture_id": fid},
                 dedupe_key=f"jewellery_displayed:{fid}",
             )
-        harmony = harmony_service.recompute_room(db, auth_user_id, furniture.room_id)
+        harmony = harmony_service.recompute_room(db, owner_id, furniture.room_id)
         db.commit()
         return {"success": True, "furniture_id": save.furniture_id, "harmony": harmony}
     except HTTPException:

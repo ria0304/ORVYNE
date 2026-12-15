@@ -234,6 +234,7 @@ class HomeVisitInvite(Base):
     host_user_id = Column(String(64), nullable=False, index=True)
     invitee_user_id = Column(String(64), nullable=False, index=True)
     status = Column(String(32), nullable=False, default="pending")  # pending|accepted|declined|cancelled|expired|revoked
+    role = Column(String(32), nullable=False, default="visitor")  # visitor|collaborator
     expires_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -252,7 +253,9 @@ class HomeVisitSession(Base):
     invite_id = Column(String(64), nullable=True, index=True)
     host_user_id = Column(String(64), nullable=False, index=True)
     visitor_user_id = Column(String(64), nullable=False, index=True)
-    status = Column(String(32), nullable=False, default="active")  # active|ended|revoked
+    status = Column(String(32), nullable=False, default="active")  # active|ended|revoked|expired
+    role = Column(String(32), nullable=False, default="visitor")  # visitor|collaborator
+    expires_at = Column(DateTime(timezone=True), nullable=True)
     ended_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)

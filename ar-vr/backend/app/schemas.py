@@ -852,6 +852,7 @@ class InviteCreateBody(BaseModel):
 
     invitee_user_id: str = Field(min_length=1, max_length=64)
     expires_in_minutes: int = Field(default=60, ge=5, le=1440)
+    role: Literal["visitor", "collaborator"] = "visitor"
 
 
 class InviteActionBody(BaseModel):

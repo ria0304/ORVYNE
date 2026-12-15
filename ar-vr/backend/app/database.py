@@ -110,6 +110,13 @@ _ADDITIVE_COLUMNS = {
     "trade_offers": {
         "expires_at": "TIMESTAMP",
     },
+    "home_visit_invites": {
+        "role": "VARCHAR(32) DEFAULT 'visitor' NOT NULL",
+    },
+    "home_visit_sessions": {
+        "role": "VARCHAR(32) DEFAULT 'visitor' NOT NULL",
+        "expires_at": "TIMESTAMP",
+    },
 }
 
 

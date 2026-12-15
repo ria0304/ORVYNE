@@ -231,7 +231,8 @@ def list_owned(db: Any, user_id: str, kind: str | None = None) -> list[dict[str,
     return [_payload(row) for row in rows]
 
 
-def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[database.OwnedItems]:    query = db.query(database.OwnedItems).filter_by(user_id=user_id)
+def list_owned_rows(db: Any, user_id: str, kind: str | None = None) -> list[database.OwnedItems]:
+    query = db.query(database.OwnedItems).filter_by(user_id=user_id)
     if kind:
         query = query.filter_by(kind=_clean(kind, 32).lower())
     return query.order_by(database.OwnedItems.acquired_at.asc(), database.OwnedItems.id.asc()).all()

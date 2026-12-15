@@ -55,6 +55,7 @@ from . import luna_reminders
 from . import luna_briefing
 from . import mall
 from . import inventory_service
+from . import appearance_service
 from . import velaris_catalogue
 from . import velaris_image_classifier
 from . import fitting_service
@@ -6339,6 +6340,20 @@ def _equipped_item_payload(row: Any) -> Dict[str, Any]:
         "asset_url": row.asset_url,
         "metadata": row.detail or {},
     }
+
+
+@app.get("/api/identity/appearance", tags=["identity"], summary="Canonical avatar appearance (avatar + equipped items, one render model)")
+def avatar_appearance_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    """The single appearance spec used by the local avatar, remote players and presence.
+
+    Reads the durable avatar profile and equipped records; it never rebuilds
+    ownership from separate wardrobe/catalogue copies.
+    """
+    db = database.get_db_session()
+    try:
+        return appearance_service.resolve_appearance(db, auth_user_id)
+    finally:
+        db.close()
 
 
 @app.get("/api/identity/outfit", response_model=AvatarOutfitResponse, tags=["identity"], summary="Restore the signed-in user's worn clothing and jewellery")

@@ -72,6 +72,29 @@ def test_replayed_purchase_does_not_duplicate_ownership(db_session):
     assert len(rows) == 1
 
 
+def test_assert_gateway_ownership_blocks_unowned_and_allows_owned(db_session):
+    outfit = [{"slot": "top", "item_id": "mall:knit-1", "name": "Knit"}]
+    try:
+        inventory_service.assert_gateway_ownership(db_session, "wearer", outfit)
+    except mall.MallError as error:
+        assert error.reason == "item-not-owned"
+    else:  # pragma: no cover - explicit failure message
+        raise AssertionError("wearing an unowned gateway item must be refused")
+
+    inventory_service.grant(
+        db_session, "wearer",
+        item_id="mall:knit-1", source="mall", kind="garment",
+        name="Knit", quantity=1, transaction_id="owned-1",
+    )
+    db_session.commit()
+    inventory_service.assert_gateway_ownership(db_session, "wearer", outfit)
+
+    # WYA/custom ids remain permissive until that path migrates.
+    inventory_service.assert_gateway_ownership(
+        db_session, "wearer", [{"slot": "top", "item_id": "wya-1", "name": "Blouse"}],
+    )
+
+
 def test_wardrobe_projection_uses_unified_record_then_legacy_fallback(db_session):
     from app.main import _mall_owned_wardrobe_items
 

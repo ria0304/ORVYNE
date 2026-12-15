@@ -12,6 +12,9 @@ import {
 } from '../net/creatorApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeFurnitureItem } from '../state/types'
+import { blueprintFromCreationScene, registerDynamicBlueprint } from '../../lib/venues3d'
+import { dynamicDestinationId, makeDynamicSite, registerDynamicSite } from '../world/destinations'
+import type { DestinationCategory } from '../../lib/worldDestinations'
 
 /**
  * Creator hub for the Studio drawer (Pack 9 → Priority 6): career profiles
@@ -298,7 +301,8 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   /** True while visiting someone else's home. */
   importDisabled?: boolean
 }) {
-  const gw = useGameRuntime().gateway
+  const runtime = useGameRuntime()
+  const gw = runtime.gateway
   const [careers, setCareers] = useState<CareerRow[]>([])
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [communities, setCommunities] = useState<CommunityRow[]>([])
@@ -390,6 +394,24 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
       .finally(() => setBusy(false))
   }
 
+  const visitCreation = (creationId: string, fallbackTitle: string, category?: string) => {
+    void run(async () => {
+      const detail = await gw.creator.getCreation(creationId)
+      const title = detail.title || fallbackTitle
+      const destinationId = dynamicDestinationId(creationId)
+      const blueprint = blueprintFromCreationScene(destinationId, title, detail.data)
+      registerDynamicBlueprint(blueprint)
+      const destCategory: DestinationCategory =
+        category === 'fashion' || category === 'jewellery' ? 'commercial'
+        : category === 'interior-design' || category === 'home-designs' || category === 'furniture' ? 'residential'
+        : category === 'artwork' || category === 'photography' ? 'cultural'
+        : 'recreational'
+      registerDynamicSite(makeDynamicSite(destinationId, title, destCategory))
+      runtime.travelToDestination(destinationId)
+      setNote(`Taking you to “${title}” — a resident-built place on North Avenue.`)
+    }, '')
+  }
+
   const placeInHome = (creationId: string, fallbackTitle: string) => {
     if (!onImportToHome) return
     void run(async () => {
@@ -459,6 +481,12 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
                   Place in my home
                 </button>
               )}
+              {!importDisabled && (
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => visitCreation(creation.creation_id, creation.title)}>
+                  Visit
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -504,6 +532,12 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
                 Place in my home
               </button>
             )}
+            {!importDisabled && (
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                onClick={() => visitCreation(listing.creation_id, listing.title, listing.category)}>
+                Visit
+              </button>
+            )}
           </div>
         </div>
       )) : <p className="ory-note">No active listings match — approved creations from residents will appear here.</p>}
@@ -522,6 +556,12 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
                 <button type="button" className="ory-btn ory-btn--ghost" disabled={busy || importDisabled}
                   onClick={() => placeInHome(row.creation_id, title ?? 'Purchased creation')}>
                   Place in my home
+                </button>
+              )}
+              {!importDisabled && (
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => visitCreation(row.creation_id, title ?? 'Purchased creation')}>
+                  Visit
                 </button>
               )}
             </div>

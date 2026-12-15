@@ -297,13 +297,29 @@ export class VenueLifeLayer {
     return Math.hypot(px - (ax + dx * t), pz - (az + dz * t))
   }
 
+  /** Minimum distance between two segments (0 when they intersect). */
+  private static segmentSegmentDistance(
+    ax: number, az: number, bx: number, bz: number,
+    cx: number, cz: number, dx: number, dz: number,
+  ): number {
+    const orient = (px: number, pz: number, qx: number, qz: number, rx: number, rz: number) =>
+      (qx - px) * (rz - pz) - (qz - pz) * (rx - px)
+    const d1 = orient(cx, cz, dx, dz, ax, az)
+    const d2 = orient(cx, cz, dx, dz, bx, bz)
+    const d3 = orient(ax, az, bx, bz, cx, cz)
+    const d4 = orient(ax, az, bx, bz, dx, dz)
+    if (((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0))) return 0
+    return Math.min(
+      VenueLifeLayer.pointSegmentDistance(ax, az, cx, cz, dx, dz),
+      VenueLifeLayer.pointSegmentDistance(bx, bz, cx, cz, dx, dz),
+      VenueLifeLayer.pointSegmentDistance(cx, cz, ax, az, bx, bz),
+      VenueLifeLayer.pointSegmentDistance(dx, dz, ax, az, bx, bz),
+    )
+  }
+
   private segmentBlocked(ax: number, az: number, bx: number, bz: number): boolean {
     for (const c of this.colliders) {
-      if (VenueLifeLayer.pointSegmentDistance(c.ax, c.az, ax, az, bx, bz) <= c.r + 0.35) return true
-      if (VenueLifeLayer.pointSegmentDistance(c.bx, c.bz, ax, az, bx, bz) <= c.r + 0.35) return true
-      // Segment-segment proximity via sampled midpoint checks on long walls:
-      if (VenueLifeLayer.pointSegmentDistance(ax, az, c.ax, c.az, c.bx, c.bz) <= c.r + 0.35) return true
-      if (VenueLifeLayer.pointSegmentDistance(bx, bz, c.ax, c.az, c.bx, c.bz) <= c.r + 0.35) return true
+      if (VenueLifeLayer.segmentSegmentDistance(ax, az, bx, bz, c.ax, c.az, c.bx, c.bz) <= c.r + 0.35) return true
     }
     return false
   }

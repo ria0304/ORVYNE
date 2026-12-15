@@ -262,6 +262,8 @@ function GameShell() {
         travelRequest={destination.travelRequest}
         venueToggle={interaction.venueToggle}
         worldObjectPort={worldObjectPort}
+        vehiclePort={vehiclePort}
+        venueNpcPort={venueNpcPort}
         onPlace={info => runtime.dispatch(info ? { type: 'destination.entered', place: info } : { type: 'destination.exited' })}
         onNotice={message => runtime.dispatch({ type: 'luna.spoke', text: message })}
         onVenueNear={info => runtime.dispatch({ type: 'interaction.venueNearChanged', info })}

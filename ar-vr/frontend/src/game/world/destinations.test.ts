@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DESTINATIONS } from '../../lib/worldDestinations'
-import { getVenueBlueprint } from '../../lib/venues3d'
+import { blueprintFromCreationScene, getVenueBlueprint, registerDynamicBlueprint } from '../../lib/venues3d'
 import * as THREE from 'three'
 import type { WallCollider } from '../../lib/collision'
 import { buildDistrict } from './district'
@@ -8,7 +8,8 @@ import { buildNeighbourhood } from './neighbourhood'
 import { buildStreetProps } from './props'
 import {
   CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, FACADE_WIDTH, LOBBY_DEPTH,
-  VENUE_LOT_FRONT_GAP, insideLobby, isInsideVenueRoom, localToWorld, siteForDestination,
+  VENUE_LOT_FRONT_GAP, dynamicDestinationId, insideLobby, isInsideVenueRoom, localToWorld, makeDynamicSite,
+  registerDynamicSite, siteForDestination,
   siteNearEntrance, sitesCoverCatalogue, unionBounds, venuePlacement, venueWorldBounds,
   worldToLocal, yawFacing,
 } from './destinations'
@@ -183,6 +184,33 @@ describe('destination sites (persistent world layout)', () => {
       const offenders = colliders.filter(seg => !ownFacade(seg) && segHitsRect(seg, rect))
       expect(offenders, `${site.destinationId} crossed by ${JSON.stringify(offenders[0] ?? null)}`).toHaveLength(0)
     }
+  })
+
+  it('registers creator venues as dynamic destinations with synthesized blueprints', () => {
+    const destinationId = dynamicDestinationId('cr_abc123def456')
+    expect(destinationId).toBe('cr-abc123def456')
+    const blueprint = blueprintFromCreationScene(destinationId, 'Mira’s Café', {
+      theme: 'cafe',
+      objects: [
+        { asset_id: 'table-round', position: { x: 2, y: 0, z: 3 }, rotation: { x: 0, y: 0.5, z: 0 }, scale: { x: 1, y: 1, z: 1 } },
+        { asset_id: 'counter', position: { x: 8, y: 0, z: 3 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1.5, y: 1, z: 1 } },
+      ],
+    })
+    expect(blueprint.props).toHaveLength(2)
+    expect(blueprint.interactives.some(i => i.kind === 'door')).toBe(true)
+    for (const prop of blueprint.props) {
+      expect(Math.abs(prop.position.x)).toBeLessThanOrEqual(blueprint.size.width / 2)
+      expect(Math.abs(prop.position.z)).toBeLessThanOrEqual(blueprint.size.depth / 2)
+    }
+    registerDynamicBlueprint(blueprint)
+    expect(getVenueBlueprint(destinationId)).toBe(blueprint)
+
+    const site = registerDynamicSite(makeDynamicSite(destinationId, 'Mira’s Café', 'recreational'))
+    expect(siteForDestination(destinationId)).toBe(site)
+    expect(site.entrance.z).toBe(-89.4)
+    expect(site.outward).toEqual({ x: 0, z: 1 })
+    // Catalogue coverage is unchanged by dynamic registrations.
+    expect(sitesCoverCatalogue()).toBe(true)
   })
 
   it('faces return spots out to the street', () => {

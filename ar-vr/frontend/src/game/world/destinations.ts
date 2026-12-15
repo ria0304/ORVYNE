@@ -210,6 +210,52 @@ export function siteForDestination(destinationId: string): DestinationSite | und
   return SITE_INDEX.get(destinationId)
 }
 
+/** Stable dynamic id for a creator venue (registry-safe slug). */
+export function dynamicDestinationId(creationId: string): string {
+  const slug = creationId.toLowerCase().replace(/^cr[_-]/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+  return `cr-${slug || 'venue'}`
+}
+
+const DYNAMIC_SLOTS_X = [30, 42, 54, -30, -42, -54]
+
+/**
+ * A street site for a creator venue, on a spare North Avenue lot (no facade
+ * is built for dynamic sites — travel is portal-only in this slice). The
+ * interior stands behind the entrance like every catalogue venue.
+ */
+export function makeDynamicSite(
+  destinationId: string,
+  name: string,
+  category: DestinationCategory,
+): DestinationSite {
+  let hash = 0
+  for (let i = 0; i < destinationId.length; i++) hash = (hash * 31 + destinationId.charCodeAt(i)) >>> 0
+  const entrance = { x: DYNAMIC_SLOTS_X[hash % DYNAMIC_SLOTS_X.length], z: -89.4 }
+  const outward = { ...SOUTH }
+  const into = { x: -outward.x, z: -outward.z }
+  return {
+    destinationId,
+    name,
+    category,
+    entrance,
+    outward,
+    returnSpot: {
+      x: entrance.x + outward.x * 1.7,
+      z: entrance.z + outward.z * 1.7,
+      yaw: yawFacing(outward),
+    },
+    lobbyPoint: {
+      x: entrance.x + into.x * (VENUE_LOT_FRONT_GAP - 0.5),
+      z: entrance.z + into.z * (VENUE_LOT_FRONT_GAP - 0.5),
+    },
+  }
+}
+
+export function registerDynamicSite(site: DestinationSite): DestinationSite {
+  SITE_INDEX.set(site.destinationId, site)
+  return site
+}
+
 /** Every catalogue destination has a site (and vice versa). */
 export function sitesCoverCatalogue(): boolean {
   if (DESTINATION_SITES.length !== DESTINATIONS.length) return false

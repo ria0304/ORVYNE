@@ -210,3 +210,92 @@ def test_visitor_mutation_guards_cover_sensitive_endpoints(client):
     assert client.put('/api/identity/avatar', headers={**_headers(visitor), **vh}, json={'display_name':'x','avatar_type':'human','primary_color':'#6c5ce7','secondary_color':'#a29bfe'}).status_code == 403
     assert client.put('/api/identity/outfit', headers={**_headers(visitor), **vh}, json={'items':[]}).status_code == 403
     assert client.post('/api/collections', headers={**_headers(visitor), **vh}, json={'name':'x','kind':'room-layout','payload':{}}).status_code == 403
+
+
+def _invite_session(client, host, visitor, role="visitor"):
+    for uid in (host, visitor):
+        assert client.get('/api/social/me/profile', headers=_headers(uid)).status_code == 200
+    req = client.post('/api/social/friend-requests', headers=_headers(visitor), json={'user_id': host})
+    rid = req.json()['request_id']
+    assert client.post('/api/social/friend-requests/accept', headers=_headers(host), json={'request_id': rid}).status_code == 200
+    inv = client.post('/api/social/home-invites', headers=_headers(host),
+                      json={'invitee_user_id': visitor, 'role': role})
+    assert inv.status_code == 200, inv.text
+    acc = client.post('/api/social/home-invites/accept', headers=_headers(visitor),
+                      json={'invite_id': inv.json()['invite_id']})
+    assert acc.status_code == 200, acc.text
+    return acc.json()
+
+
+def test_collaborator_can_edit_host_furniture_visitor_cannot(client):
+    host, collab = "host-collab", "visitor-collab"
+    accepted = _invite_session(client, host, collab, role="collaborator")
+    assert accepted["role"] == "collaborator"
+    assert accepted["expires_at"]
+    vh = {**_headers(collab), 'X-Visit-Host-Id': host}
+    placed = client.post('/api/furniture/save', headers=vh, json={
+        'furniture_type': 'sofa', 'room_id': 'living', 'position_x': 1, 'position_y': 0,
+        'position_z': 2, 'rotation_y': 0,
+    })
+    assert placed.status_code == 200, placed.text
+    # The row landed in the HOST's home, not the collaborator's.
+    host_view = client.get('/api/furniture/restore', headers=_headers(host))
+    assert any(f['furniture_id'] == placed.json()['furniture_id'] for f in host_view.json()['furniture'])
+    own_view = client.get('/api/furniture/restore', headers=_headers(collab))
+    assert not any(f['furniture_id'] == placed.json()['furniture_id'] for f in own_view.json()['furniture'])
+
+    removed = client.post('/api/furniture/delete', headers=vh,
+                          json={'furniture_id': placed.json()['furniture_id']})
+    assert removed.status_code == 200 and removed.json()['deleted'] is True
+
+
+def test_expired_home_session_blocks_access(client):
+    from datetime import datetime, timedelta, timezone
+
+    host, visitor = "host-expiry", "visitor-expiry"
+    accepted = _invite_session(client, host, visitor)
+    db = database.get_db_session()
+    try:
+        row = db.query(database.HomeVisitSession).filter_by(session_id=accepted['session_id']).one()
+        row.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        db.commit()
+    finally:
+        db.close()
+    # Invite-only policy would fall back to session; use friends policy home
+    # starter access via visit header on furniture restore: expired session
+    # is ignored, but friends policy still admits. Force invite policy:
+    assert client.put('/api/social/me/profile', headers=_headers(host),
+                      json={'home_visit_policy': 'invite'}).status_code == 200
+    viewed = client.get('/api/furniture/restore',
+                        headers={**_headers(visitor), 'X-Visit-Host-Id': host})
+    assert viewed.status_code == 403
+
+
+def test_furniture_save_gates_unowned_mall_piece(client):
+    from app import mall as mall_module
+
+    product = next(p for p in mall_module.PRODUCTS.values() if p.get('category') == 'home_decor')
+    owner, other = "furn-owner", "furn-other"
+    for uid in (owner, other):
+        assert client.get('/api/social/me/profile', headers=_headers(uid)).status_code == 200
+    buy = client.post('/api/mall/purchase', headers=_headers(owner), json={
+        'store_id': product['storeId'],
+        'items': [{'product_id': product['id'], 'qty': 1}],
+    })
+    assert buy.status_code == 200, buy.text
+
+    body = {
+        'furniture_type': 'plant', 'room_id': 'living', 'position_x': 1, 'position_y': 0,
+        'position_z': 1, 'rotation_y': 0, 'product_id': product['id'],
+    }
+    blocked = client.post('/api/furniture/save', headers=_headers(other), json=body)
+    assert blocked.status_code == 409, blocked.text
+    assert 'item-not-owned' in blocked.text
+    allowed = client.post('/api/furniture/save', headers=_headers(owner), json=body)
+    assert allowed.status_code == 200, allowed.text
+    # Starter kinds without a product reference stay free.
+    free = client.post('/api/furniture/save', headers=_headers(other), json={
+        'furniture_type': 'sofa', 'room_id': 'living', 'position_x': 0, 'position_y': 0,
+        'position_z': 0, 'rotation_y': 0,
+    })
+    assert free.status_code == 200, free.text

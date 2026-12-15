@@ -138,6 +138,40 @@ def test_presence_crosses_two_real_gateway_processes():
         assert update_one["player"]["position"]["x"] == -2
         assert update_one["player"]["companion"] is None
 
+        # Chat crosses the process boundary via the shared outbox.
+        ws_one.send_json({"type": "chat", "text": "hello across workers"})
+        chat_two = _receive_until(ws_two, lambda m: m.get("type") == "chat")
+        assert chat_two["text"] == "hello across workers"
+        assert chat_two["user_id"] == user_one
+
+        # Shared activities are mirrored across workers: B sees A's start,
+        # joins the mirrored activity, and finishing it completes A's copy.
+        ws_one.send_json({"type": "activity_start", "activity": "dance_circle"})
+        started_two = _receive_until(
+            ws_two,
+            lambda m: m.get("type") == "activity" and m.get("event") in ("started", "joined"),
+        )
+        activity_id = started_two["activity"]["activity_id"]
+        assert started_two["activity"]["host_user_id"] == user_one
+        # Drain A's own local started broadcast.
+        _receive_until(ws_one, lambda m: m.get("type") == "activity" and m.get("activity", {}).get("activity_id") == activity_id)
+
+        ws_two.send_json({"type": "activity_join", "activity_id": activity_id})
+        joined_one = _receive_until(
+            ws_one,
+            lambda m: m.get("type") == "activity" and m.get("activity", {}).get("activity_id") == activity_id
+            and len(m.get("activity", {}).get("participants") or []) >= 2,
+        )
+        assert joined_one["activity"]["state"] == "active"
+
+        ws_two.send_json({"type": "activity_finish", "activity_id": activity_id})
+        completed_one = _receive_until(
+            ws_one,
+            lambda m: m.get("type") == "activity" and m.get("event") == "completed"
+            and m.get("activity", {}).get("activity_id") == activity_id,
+        )
+        assert completed_one["activity"]["state"] == "complete"
+
         # A second connection for the same user on the other process replaces the first.
         ws_replacement = open_socket(bases[1], f"/api/world/presence?token={token_one}&scope=mall")
         sockets.append(ws_replacement)

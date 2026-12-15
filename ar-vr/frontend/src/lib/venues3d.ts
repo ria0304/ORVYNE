@@ -630,8 +630,75 @@ export const VENUE_BLUEPRINTS: readonly VenueBlueprint[] = [
 
 const VENUE_INDEX = new Map(VENUE_BLUEPRINTS.map(venue => [venue.destinationId, venue]))
 
+/** Creator-published venues registered at runtime (session-scoped). */
+const DYNAMIC_BLUEPRINTS = new Map<string, VenueBlueprint>()
+
+export function registerDynamicBlueprint(blueprint: VenueBlueprint): void {
+  DYNAMIC_BLUEPRINTS.set(blueprint.destinationId, blueprint)
+}
+
+export interface CreationSceneLike {
+  theme?: string
+  objects?: Array<{
+    asset_id?: string
+    position?: { x?: number; y?: number; z?: number }
+    rotation?: { x?: number; y?: number; z?: number }
+    scale?: { x?: number; y?: number; z?: number }
+  }>
+}
+
+/**
+ * Synthesize an explorable blueprint from a Studio creation scene: objects
+ * become props (centred on their bounds, clamped inside the room), with a
+ * standard entrance door and spawn. Unknown asset ids get the labelled
+ * stand-in from createAssetMesh, matching editor rendering.
+ */
+export function blueprintFromCreationScene(
+  destinationId: string,
+  name: string,
+  data: CreationSceneLike | undefined | null,
+): VenueBlueprint {
+  const objects = Array.isArray(data?.objects) ? data.objects : []
+  const num = (v: unknown, fallback = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+  const xs = objects.map(o => num(o.position?.x))
+  const zs = objects.map(o => num(o.position?.z))
+  const width = objects.length
+    ? Math.max(10, Math.min(24, Math.ceil((Math.max(...xs) - Math.min(...xs)) + 8)))
+    : 14
+  const depth = objects.length
+    ? Math.max(10, Math.min(24, Math.ceil((Math.max(...zs) - Math.min(...zs)) + 8)))
+    : 16
+  const cx = objects.length ? (Math.max(...xs) + Math.min(...xs)) / 2 : 0
+  const cz = objects.length ? (Math.max(...zs) + Math.min(...zs)) / 2 : 0
+  const clampX = (x: number) => Math.max(-width / 2 + 1, Math.min(width / 2 - 1, x))
+  const clampZ = (z: number) => Math.max(-depth / 2 + 1, Math.min(depth / 2 - 1, z))
+  const props: VenueProp[] = objects.map(o => ({
+    assetId: String(o.asset_id || 'object'),
+    position: {
+      x: clampX(num(o.position?.x) - cx),
+      y: 0,
+      z: clampZ(num(o.position?.z) - cz),
+    },
+    rotationY: num(o.rotation?.y),
+    scale: Math.max(0.4, Math.min(2.5, num(o.scale?.x, 1) || 1)),
+  }))
+  return {
+    destinationId,
+    name: name || 'Creator venue',
+    style: 'gallery',
+    description: 'A resident-created space, published from the Studio.',
+    size: { width, depth, height: 5.5 },
+    palette: { floor: 0xd8d2c6, wall: 0xe9e3d8, ceiling: 0xf2eee7, accent: 0xb08d57, light: 0xfff2d8 },
+    props,
+    interactives: [
+      { key: `${destinationId}:entrance-door`, kind: 'door', action: 'open', label: 'Entrance doors', position: { x: 0, y: 0, z: depth / 2 - 0.3 }, assetId: 'door-oak' },
+    ],
+    spawn: { x: 0, y: 1.6, z: depth / 2 - 2.5 },
+  }
+}
+
 export function getVenueBlueprint(destinationId: string): VenueBlueprint | undefined {
-  return VENUE_INDEX.get(destinationId)
+  return DYNAMIC_BLUEPRINTS.get(destinationId) ?? VENUE_INDEX.get(destinationId)
 }
 
 /**

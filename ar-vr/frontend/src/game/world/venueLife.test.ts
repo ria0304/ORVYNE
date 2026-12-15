@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { resetVenueAgentState, VenueLifeLayer, venueDoorway } from './venueLife'
+import { hydrateVenueAgents, resetVenueAgentState, snapshotVenueAgents, VenueLifeLayer, venueDoorway } from './venueLife'
 import { siteForDestination } from './destinations'
 import { getVenueBlueprint } from '../../lib/venues3d'
 
@@ -69,6 +69,55 @@ describe('venue life inhabitants (Priority 4)', () => {
     expect(near?.line).toContain('window display')
     expect(layer.nearest(9999, 9999, 3)).toBeNull()
     layer.dispose(scene)
+  })
+
+  it('detours around a wall collider instead of walking through it', () => {
+    const scene = new THREE.Scene()
+    const { width, depth } = blueprint.size
+    const rx = Math.max(2, width / 4 - 1)
+    const rz = Math.max(2, depth / 4 - 1)
+    // Partial wall across the walking loop's west-east legs.
+    const wall = { ax: 0, az: -rz, bx: 0, bz: 0, r: 0.16 }
+    const layer = new VenueLifeLayer(scene, site, blueprint, 12, [wall])
+    const segDist = (px: number, pz: number) => {
+      const dx = wall.bx - wall.ax, dz = wall.bz - wall.az
+      const t = Math.max(0, Math.min(1, ((px - wall.ax) * dx + (pz - wall.az) * dz) / (dx * dx + dz * dz)))
+      return Math.hypot(px - (wall.ax + dx * t), pz - (wall.az + dz * t))
+    }
+    const start = layer.inhabitantPositions()[2]
+    let minDist = Infinity
+    let maxTravel = 0
+    for (let step = 0; step < 900; step++) {
+      layer.update(0.1, step * 0.1, { x: 9999, z: 9999 })
+      const theo = layer.inhabitantPositions()[2]
+      minDist = Math.min(minDist, segDist(theo.x, theo.z))
+      maxTravel = Math.max(maxTravel, Math.hypot(theo.x - start.x, theo.z - start.z))
+    }
+    expect(maxTravel).toBeGreaterThan(3)
+    expect(minDist).toBeGreaterThan(0.4)
+    layer.dispose(scene)
+  })
+
+  it('snapshots agents for server persistence and rehydrates them', () => {
+    const scene = new THREE.Scene()
+    const first = new VenueLifeLayer(scene, site, blueprint, 12)
+    first.update(0.5, 1, { x: 9999, z: 9999 })
+    const moved = first.inhabitantPositions()[2]
+    first.remember('theo', 'admired the new display')
+    const snapshot = snapshotVenueAgents()
+    const key = 'luxury-shopping-avenue:theo'
+    expect(snapshot[key]?.memories).toContain('admired the new display')
+    expect(snapshot[key]?.x).toBeCloseTo(moved.x, 3)
+    first.dispose(scene)
+
+    resetVenueAgentState()
+    hydrateVenueAgents(snapshot)
+    const second = new VenueLifeLayer(scene, site, blueprint, 12)
+    const resumed = second.inhabitantPositions()[2]
+    expect(resumed.x).toBeCloseTo(moved.x, 3)
+    expect(resumed.z).toBeCloseTo(moved.z, 3)
+    expect(second.memoryFor('theo')).toContain('admired the new display')
+    second.dispose(scene)
   })
 
   it('carries position and memories across stream-out/stream-in', () => {

@@ -1,0 +1,128 @@
+"""Server-anchored game clock + venue NPC state persistence."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import sqlalchemy
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
+
+from app import auth, database, game_clock
+from app.main import app
+from auth_support import ensure_account
+
+
+@pytest.fixture
+def isolated_client(tmp_path, monkeypatch):
+    engine = sqlalchemy.create_engine(
+        f"sqlite:///{tmp_path / 'game_clock.db'}",
+        future=True,
+        connect_args={"check_same_thread": False},
+    )
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine, future=True)
+    monkeypatch.setattr(database, "engine", engine, raising=True)
+    monkeypatch.setattr(database, "SessionLocal", session_factory, raising=True)
+    monkeypatch.setattr(database, "_schema_ready", False, raising=True)
+    database.init_db()
+    client = TestClient(app)
+    yield client
+    client.close()
+    engine.dispose()
+
+
+def headers(user_id: str) -> dict[str, str]:
+    ensure_account(user_id)
+    return {"Authorization": f"Bearer {auth.create_access_token(user_id)}"}
+
+
+def _set_anchor(user_id: str, anchor: datetime) -> None:
+    db = database.get_db_session()
+    try:
+        row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
+        if row is None:
+            row = database.WorldStates(user_id=user_id)
+            db.add(row)
+        row.game_clock_anchor_at = anchor
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_clock_anchor_is_idempotent_and_derives_day(isolated_client):
+    user = "clock-user"
+    first = isolated_client.post("/api/game/clock", headers=headers(user))
+    assert first.status_code == 200, first.text
+    assert first.json()["anchored"] is True
+    assert first.json()["day_index"] == 0
+    again = isolated_client.post("/api/game/clock", headers=headers(user))
+    assert again.json()["anchor_at"] == first.json()["anchor_at"]
+
+    # Backdate the anchor by 2400s+84 -> derived day 10 regardless of body day.
+    _set_anchor(user, datetime.now(timezone.utc) - timedelta(seconds=2400))
+    db = database.get_db_session()
+    try:
+        assert game_clock.resolve_day(db, user, 9999) == 10
+        db.commit()
+    finally:
+        db.close()
+    payload = isolated_client.get("/api/game/clock", headers=headers(user)).json()
+    assert payload["day_index"] == 10
+
+
+def test_unanchored_user_keeps_body_day(isolated_client):
+    user = "clock-legacy-user"
+    payload = isolated_client.get("/api/game/clock", headers=headers(user)).json()
+    assert payload["anchored"] is False
+    # GET never anchors.
+    payload2 = isolated_client.get("/api/game/clock", headers=headers(user)).json()
+    assert payload2["anchored"] is False
+    db = database.get_db_session()
+    try:
+        assert game_clock.resolve_day(db, user, 7) == 7
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_anchored_runway_ignores_client_day(isolated_client):
+    user = "clock-runway-user"
+    hdrs = headers(user)
+    assert isolated_client.post("/api/game/clock", headers=hdrs).status_code == 200
+    body = {"items": [], "day_index": 9999, "rhythm_score": 90}
+    first = isolated_client.post("/api/game/events/runway/submit", headers=hdrs, json=body)
+    assert first.status_code == 200, first.text
+    assert first.json()["replayed"] is False
+    # A different invented day still maps to the same derived day -> replay.
+    second = isolated_client.post(
+        "/api/game/events/runway/submit", headers=hdrs,
+        json={"items": [], "day_index": 424242, "rhythm_score": 90},
+    )
+    assert second.json()["replayed"] is True
+
+
+def test_venue_npc_state_roundtrip_and_partial_put_preserves_weather(isolated_client):
+    user = "npc-state-user"
+    hdrs = headers(user)
+    put = isolated_client.put("/api/world/state", headers=hdrs, json={"weather": "rain"})
+    assert put.status_code == 200, put.text
+
+    snapshot = {
+        "orvyne-museum:lumi": {
+            "x": 1.25, "z": -2.5, "target": [3.0, 4.0],
+            "greeted": True, "memories": ["likes tea"] * 10,
+        },
+        "bad-key": {"x": "nope", "z": 1},
+    }
+    saved = isolated_client.put("/api/world/state", headers=hdrs, json={"venue_npc_state": snapshot})
+    assert saved.status_code == 200, saved.text
+
+    state = isolated_client.get("/api/world/state", headers=hdrs).json()
+    assert state["weather"] == "rain"  # partial PUT preserved it
+    entry = state["venue_npc_state"]["orvyne-museum:lumi"]
+    assert entry["x"] == 1.25 and entry["z"] == -2.5
+    assert entry["target"] == [3.0, 4.0]
+    assert entry["greeted"] is True
+    assert len(entry["memories"]) == 6  # sanitizer caps at 6
+    assert "bad-key" not in state["venue_npc_state"]

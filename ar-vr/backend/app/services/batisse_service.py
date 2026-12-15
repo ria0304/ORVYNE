@@ -99,6 +99,19 @@ class BatisseService:
         response.raise_for_status()
         return response.json()
 
+    async def put_geometry(self, project_id: int, geometry: Dict[str, Any]) -> Dict[str, Any]:
+        """Replace a project's geometry wholesale (BATISSE rebuilds/validates).
+
+        Used by the gateway's room-editing endpoints: load, mutate rooms,
+        put back. Downstream raises 422 on invalid rebuilt geometry.
+        """
+        response = await self.client.put(
+            f"{self.base_url}/api/projects/{project_id}/geometry",
+            json={"geometry": geometry},
+        )
+        response.raise_for_status()
+        return response.json()
+
     async def export_glb(self, project_id: int) -> Dict[str, Any]:
         """Export BATISSE geometry as GLB/glTF.
 

@@ -1092,33 +1092,76 @@ class RoomUpdateBody(BaseModel):
     name: str | None = None
 
 
+_BATISSE_ROOM_TYPES = {
+    "living", "bedroom", "kitchen", "bathroom", "dining", "hallway",
+    "balcony", "utility", "storage", "other",
+}
+
+
+async def _batisse_load_geometry(auth_user_id: str) -> tuple[int, Dict[str, Any]]:
+    project_id = _require_project(auth_user_id)
+    try:
+        raw = await get_batisse_service().get_geometry(project_id)
+    except httpx.HTTPStatusError as exc:
+        raise downstream_error("BATISSE", exc) from exc
+    except Exception as exc:
+        raise downstream_error("BATISSE", exc) from exc
+    geometry = raw.get("geometry") if isinstance(raw, dict) else None
+    if not isinstance(geometry, dict) or not isinstance(geometry.get("floors"), list):
+        raise HTTPException(status_code=502, detail="BATISSE returned geometry without floors")
+    return project_id, geometry
+
+
+async def _batisse_save_geometry(project_id: int, geometry: Dict[str, Any]) -> Dict[str, Any]:
+    try:
+        raw = await get_batisse_service().put_geometry(project_id, geometry)
+    except httpx.HTTPStatusError as exc:
+        raise downstream_error("BATISSE", exc) from exc
+    except Exception as exc:
+        raise downstream_error("BATISSE", exc) from exc
+    saved = raw.get("geometry") if isinstance(raw, dict) else None
+    return saved if isinstance(saved, dict) else geometry
+
+
+def _batisse_find_room(geometry: Dict[str, Any], room_id: str) -> tuple[Dict[str, Any] | None, Dict[str, Any] | None]:
+    for floor in geometry.get("floors", []):
+        for room in floor.get("rooms", []):
+            if room.get("id") == room_id:
+                return floor, room
+    return None, None
+
+
+def _batisse_room_centroid(room: Dict[str, Any]) -> tuple[float, float]:
+    points = [p for p in (room.get("polygon") or []) if isinstance(p, (list, tuple)) and len(p) == 2]
+    if not points:
+        return 0.0, 0.0
+    return (
+        sum(float(p[0]) for p in points) / len(points),
+        sum(float(p[1]) for p in points) / len(points),
+    )
+
+
 @app.post("/api/batisse/rooms/{room_id}/function", tags=["batisse"], summary="Set room function for navigation")
 async def batisse_set_room_function(room_id: str, body: RoomUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        project_id = _linked_project_id(auth_user_id)
-        if project_id is None:
-            raise HTTPException(status_code=404, detail="No BATISSE home yet")
-        geometry = await get_batisse_service().get_geometry(project_id)
-        floors = geometry.get("geometry", {}).get("floors", [])
-        for floor in floors:
-            for room in floor.get("rooms", []):
-                if room.get("id") == room_id:
-                    if body.function:
-                        room["function"] = body.function
-                    if body.name:
-                        room["name"] = body.name
-        # Save updated geometry back
-        await get_batisse_service().set_scale_reference(project_id, [0, 0], [1, 0], 1.0)  # dummy call to trigger save
-        return {"success": True, "room_id": room_id, "function": geometry.get("geometry", {}).get("floors", [{}])[0].get("rooms", [{}])[0].get("function") if geometry.get("geometry", {}).get("floors") else None}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to set room function: {str(e)[:120]}")
-    finally:
-        db.close()
+    project_id, geometry = await _batisse_load_geometry(auth_user_id)
+    _floor, room = _batisse_find_room(geometry, room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="Room not found")
+    if body.name:
+        room["name"] = body.name
+    # BATISSE rooms carry room_type (no free-form function): map known values.
+    function = str(body.function or "").strip().lower()
+    if function:
+        room["room_type"] = function if function in _BATISSE_ROOM_TYPES else "other"
+        room["function"] = function
+    saved = await _batisse_save_geometry(project_id, geometry)
+    _f, saved_room = _batisse_find_room(saved, room_id)
+    return {
+        "success": True, "room_id": room_id,
+        "function": (saved_room or {}).get("room_type") or function or None,
+        "name": (saved_room or {}).get("name"),
+        "room": saved_room,
+    }
 
 
 # ── Enhanced home navigation with room awareness ────────────────────────────
@@ -1236,27 +1279,142 @@ async def batisse_export_glb(project_id: int, auth_user_id: str = Depends(get_cu
     return _glb_response(glb, report)
 
 
-_ROOM_EDIT_501 = "Room editing is not implemented in the gateway; BATISSE edits geometry as a whole (PUT /geometry)."
+class RoomCreateBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str | None = Field(default=None, max_length=120)
+    room_type: str | None = Field(default=None, max_length=32)
+    polygon: list[list[float]] = Field(..., min_length=3, max_length=64)
 
 
-@app.post("/api/batisse/rooms", tags=["batisse"], summary="Not implemented")
-async def batisse_create_room(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_EDIT_501)
+class RoomDimensionsBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    width: float | None = Field(default=None, gt=0, le=1000)
+    depth: float | None = Field(default=None, gt=0, le=1000)
+    polygon: list[list[float]] | None = Field(default=None, min_length=3, max_length=64)
 
 
-@app.delete("/api/batisse/rooms/{room_id}", tags=["batisse"], summary="Not implemented")
+class RoomConnectBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    room_a_id: str | None = Field(default=None, max_length=255)
+    room_b_id: str | None = Field(default=None, max_length=255)
+    from_room_id: str | None = Field(default=None, max_length=255)
+    to_room_id: str | None = Field(default=None, max_length=255)
+    a: str | None = Field(default=None, max_length=255)
+    b: str | None = Field(default=None, max_length=255)
+
+
+def _batisse_valid_polygon(raw: Any) -> list[list[float]]:
+    points: list[list[float]] = []
+    for point in raw or []:
+        if not isinstance(point, (list, tuple)) or len(point) != 2:
+            raise HTTPException(status_code=422, detail="Polygon points must be [x, y] pairs")
+        x, y = float(point[0]), float(point[1])
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise HTTPException(status_code=422, detail="Polygon coordinates must be finite")
+        points.append([x, y])
+    if len(points) < 3:
+        raise HTTPException(status_code=422, detail="A room polygon needs at least 3 points")
+    return points
+
+
+@app.post("/api/batisse/rooms", tags=["batisse"], summary="Add a room to the first floor of the linked plan")
+async def batisse_create_room(body: RoomCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    project_id, geometry = await _batisse_load_geometry(auth_user_id)
+    floors = geometry.setdefault("floors", [])
+    if not floors:
+        floors.append({"id": "floor-0", "name": "Ground floor", "rooms": [], "walls": [], "openings": []})
+    floor = floors[0]
+    room_id = f"room-{uuid.uuid4().hex[:8]}"
+    room_type = str(body.room_type or "").strip().lower()
+    room = {
+        "id": room_id,
+        "name": (body.name or "Room").strip() or "Room",
+        "room_type": room_type if room_type in _BATISSE_ROOM_TYPES else "other",
+        "polygon": _batisse_valid_polygon(body.polygon),
+        "source": "manual",
+        "confidence": 1.0,
+    }
+    floor.setdefault("rooms", []).append(room)
+    saved = await _batisse_save_geometry(project_id, geometry)
+    _f, saved_room = _batisse_find_room(saved, room_id)
+    return {"success": True, "room_id": room_id, "room": saved_room or room}
+
+
+@app.delete("/api/batisse/rooms/{room_id}", tags=["batisse"], summary="Remove a room from the linked plan")
 async def batisse_delete_room(room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_EDIT_501)
+    project_id, geometry = await _batisse_load_geometry(auth_user_id)
+    floor, room = _batisse_find_room(geometry, room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="Room not found")
+    floor["rooms"] = [r for r in floor.get("rooms", []) if r.get("id") != room_id]
+    await _batisse_save_geometry(project_id, geometry)
+    return {"success": True, "room_id": room_id, "deleted": True}
 
 
-@app.put("/api/batisse/rooms/{room_id}/dimensions", tags=["batisse"], summary="Not implemented")
-async def batisse_update_room_dimensions(room_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_EDIT_501)
+@app.put("/api/batisse/rooms/{room_id}/dimensions", tags=["batisse"], summary="Resize a room (polygon or width/depth scaling)")
+async def batisse_update_room_dimensions(room_id: str, body: RoomDimensionsBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    project_id, geometry = await _batisse_load_geometry(auth_user_id)
+    _floor, room = _batisse_find_room(geometry, room_id)
+    if room is None:
+        raise HTTPException(status_code=404, detail="Room not found")
+    if body.polygon is not None:
+        room["polygon"] = _batisse_valid_polygon(body.polygon)
+    else:
+        if body.width is None and body.depth is None:
+            raise HTTPException(status_code=422, detail="Provide polygon, width, or depth")
+        points = _batisse_valid_polygon(room.get("polygon"))
+        xs = [p[0] for p in points]
+        zs = [p[1] for p in points]
+        cur_w = max(xs) - min(xs)
+        cur_d = max(zs) - min(zs)
+        if cur_w <= 0 or cur_d <= 0:
+            raise HTTPException(status_code=422, detail="Current room has no measurable width/depth")
+        cx, cz = _batisse_room_centroid(room)
+        fx = (body.width / cur_w) if body.width else 1.0
+        fz = (body.depth / cur_d) if body.depth else 1.0
+        room["polygon"] = [[cx + (x - cx) * fx, cz + (y - cz) * fz] for x, y in points]
+    saved = await _batisse_save_geometry(project_id, geometry)
+    _f, saved_room = _batisse_find_room(saved, room_id)
+    return {"success": True, "room_id": room_id, "room": saved_room}
 
 
-@app.post("/api/batisse/rooms/connect", tags=["batisse"], summary="Not implemented")
-async def batisse_connect_rooms(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    raise HTTPException(status_code=501, detail=_ROOM_EDIT_501)
+@app.post("/api/batisse/rooms/connect", tags=["batisse"], summary="Open a doorway between two rooms")
+async def batisse_connect_rooms(body: RoomConnectBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    room_a_id = body.room_a_id or body.from_room_id or body.a or ""
+    room_b_id = body.room_b_id or body.to_room_id or body.b or ""
+    if not room_a_id or not room_b_id:
+        raise HTTPException(status_code=422, detail="Two room ids are required (room_a_id and room_b_id)")
+    if room_a_id == room_b_id:
+        raise HTTPException(status_code=422, detail="Cannot connect a room to itself")
+    project_id, geometry = await _batisse_load_geometry(auth_user_id)
+    floor_a, room_a = _batisse_find_room(geometry, room_a_id)
+    _floor_b, room_b = _batisse_find_room(geometry, room_b_id)
+    if room_a is None or room_b is None:
+        raise HTTPException(status_code=404, detail="Room not found")
+    ax, ay = _batisse_room_centroid(room_a)
+    bx, by = _batisse_room_centroid(room_b)
+    opening = {
+        "id": f"door-{uuid.uuid4().hex[:8]}",
+        "type": "door",
+        "position": [(ax + bx) / 2, (ay + by) / 2],
+        "width": 0.9,
+        "height": 2.1,
+        "source": "manual",
+        "confidence": 1.0,
+    }
+    floor_a.setdefault("openings", []).append(opening)
+    saved = await _batisse_save_geometry(project_id, geometry)
+    _f, saved_floor = _batisse_find_room(saved, room_a_id)
+    saved_opening = opening
+    if saved_floor is not None:
+        for candidate in saved_floor.get("openings", []):
+            if candidate.get("id") == opening["id"]:
+                saved_opening = candidate
+                break
+    return {"success": True, "opening": saved_opening, "room_a_id": room_a_id, "room_b_id": room_b_id}
 
 
 # ── Navigation (persisted per user in player_state) ───────────────────────────

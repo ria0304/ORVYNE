@@ -460,6 +460,38 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
         ))}
       </div>
       {error && <p className="ory-error" role="alert">{error}</p>}
+      {pendingAction && (
+        <div className="ory-codex-item ory-codex-item--unlocked" role="alertdialog" aria-label="Confirm Luna action">
+          <div>
+            <strong>Confirm with Luna</strong>
+            <p>{pendingAction.prompt}</p>
+          </div>
+          <button
+            type="button" className="ory-btn ory-btn--primary" disabled={busy}
+            onClick={() => {
+              const action = pendingAction
+              setPendingAction(null)
+              setBusy(true)
+              setError('')
+              executeLunaTool(action.tool, action.args, action.token)
+                .then(result => {
+                  if (!result.ok) setError(result.error || 'That action could not be completed.')
+                  else {
+                    respond(action.success)
+                    void onWorldChanged?.()
+                  }
+                })
+                .catch(err => setError(err instanceof Error ? err.message : 'That action could not be completed.'))
+                .finally(() => setBusy(false))
+            }}
+          >
+            Confirm
+          </button>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setPendingAction(null)}>
+            Cancel
+          </button>
+        </div>
+      )}
       <form
         className="ory-luna-input"
         onSubmit={event => { event.preventDefault(); void send(input) }}

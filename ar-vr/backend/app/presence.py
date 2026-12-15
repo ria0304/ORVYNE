@@ -31,6 +31,13 @@ WORLD_LIMIT = 1000.0
 MIN_POSITION_Y = -5.0
 MAX_POSITION_Y = 200.0
 MAX_YAW = math.pi * 4
+# Server-authoritative movement sanity (R3 multiplayer): within one room a
+# client may legitimately sprint (~7 m/s) or drive (~15 m/s); anything far
+# beyond that in a short window is clamped back toward the last accepted
+# position. Room changes (portals) and long silences (reconnects) are exempt.
+MAX_PLAYER_SPEED = 25.0
+SPEED_SLACK_M = 6.0
+SPEED_GUARD_WINDOW_S = 2.0
 AVATAR_TYPES = frozenset({"human", "elf", "cat", "dog"})
 COMPANION_ACCESSORIES = frozenset({"none", "antenna", "visor", "halo"})
 COMPANION_MODES = frozenset({"following", "waiting", "docked"})
@@ -829,6 +836,28 @@ class PresenceHub:
             return None
         return sanitize_update(entry.get("state") or {})
 
+    def _clamp_speed(self, player: PresencePlayer, update: Dict[str, Any]) -> Dict[str, float]:
+        """Clamp implausible same-room movement; portals/reconnects pass through."""
+        position = update["position"]
+        if update.get("room") != player.room:
+            return position
+        now = time.time()
+        elapsed = now - player.updated_at
+        if elapsed <= 0 or elapsed > SPEED_GUARD_WINDOW_S:
+            return position
+        dx = float(position["x"]) - float(player.position["x"])
+        dz = float(position["z"]) - float(player.position["z"])
+        distance = math.hypot(dx, dz)
+        allowed = MAX_PLAYER_SPEED * elapsed + SPEED_SLACK_M
+        if distance <= allowed or distance == 0:
+            return position
+        scale = allowed / distance
+        return {
+            "x": float(player.position["x"]) + dx * scale,
+            "y": float(position["y"]),
+            "z": float(player.position["z"]) + dz * scale,
+        }
+
     async def update(self, user_id: str, raw: Any) -> Optional[Dict[str, Any]]:
         update = sanitize_update(raw)
         if update is None:
@@ -838,6 +867,7 @@ class PresenceHub:
             player = self._players.get(user_id)
             if player is None or user_id not in self._sockets:
                 return None
+            update["position"] = self._clamp_speed(player, update)
             player.position = update["position"]
             player.yaw = update["yaw"]
             player.room = update["room"]

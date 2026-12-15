@@ -52,6 +52,29 @@ describe('RemotePlayerLayer', () => {
     layer.dispose()
   })
 
+  it('snaps to a far reported position (portal/teleport) instead of sliding', () => {
+    const layer = new RemotePlayerLayer()
+    layer.sync([player()])
+    layer.update(0.1, 0)
+    layer.sync([player({ position: { x: 60, y: 0, z: -40 } })])
+    layer.update(0.016, 0.1)
+    const [pos] = layer.positions()
+    expect(pos.x).toBeCloseTo(60, 3)
+    expect(pos.z).toBeCloseTo(-40, 3)
+    layer.dispose()
+  })
+
+  it('still eases (does not snap) for ordinary nearby movement', () => {
+    const layer = new RemotePlayerLayer()
+    layer.sync([player()])
+    layer.sync([player({ position: { x: 2, y: 0, z: 0 } })])
+    layer.update(0.016, 0.1)
+    const [pos] = layer.positions()
+    expect(pos.x).toBeGreaterThan(0)
+    expect(pos.x).toBeLessThan(1)
+    layer.dispose()
+  })
+
   it('applies a remote emote exactly once per nonce', () => {
     const layer = new RemotePlayerLayer()
     layer.sync([player()])

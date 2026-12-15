@@ -15,6 +15,9 @@ import type { EffectiveTier } from './quality'
 
 const EMOTE_DURATIONS: Record<string, number> = { wave: 1.4, twirl: 0.9, pose: 1.8, dance: 4 }
 
+/** Beyond this reported-vs-rendered gap a rig snaps instead of easing. */
+export const TELEPORT_SNAP_M = 12
+
 /** Map a wire emote onto a rig emote the parametric avatar can perform. */
 export function presenceEmoteToAvatar(emote: PresenceEmote | string): Exclude<AvatarEmote, 'none'> {
   switch (emote) {
@@ -152,6 +155,14 @@ export class RemotePlayerLayer {
       }
       const beforeX = rig.position.x
       const beforeZ = rig.position.z
+      // Teleport/portal/reconnect snap (R3 multiplayer): a rig reported far
+      // from where it renders must reappear there, not slide across the
+      // world through walls. Ordinary walking stays smoothly eased.
+      const targetDistance = Math.hypot(rig.target.x - rig.position.x, rig.target.z - rig.position.z)
+      if (targetDistance > TELEPORT_SNAP_M) {
+        rig.position.copy(rig.target)
+        rig.yaw = rig.targetYaw
+      }
       const ease = Math.min(1, step * 8)
       rig.position.lerp(rig.target, ease)
       const moved = Math.hypot(rig.position.x - beforeX, rig.position.z - beforeZ)

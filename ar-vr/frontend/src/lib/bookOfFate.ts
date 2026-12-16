@@ -51,6 +51,8 @@ export interface BookSignals {
   storiesTotal?: number
   /** Destination activities completed and recorded on the gateway. */
   activitiesCompleted?: number
+  /** Distinct other accounts whose look your echoes really inspired. */
+  echoInspirations?: number
 }
 
 export interface BookChapter {
@@ -246,13 +248,18 @@ function progressFor(id: BookChapterId, signals: BookSignals, complete: Record<B
       const lived = nonNegative(signals.storiesLived)
       const total = nonNegative(signals.storiesTotal)
       const storyDepth = total > 0 ? clamp01(lived / total) : 0
-      const progress = lived > 0 && total > 0
+      const inspired = nonNegative(signals.echoInspirations)
+      const storyLine = lived > 0 && total > 0
         ? `You have lived ${lived} of ${total} stories to their end.`
         : lived > 0
           ? `You have lived ${lived} ${lived === 1 ? 'story' : 'stories'} to their end.`
           : ''
+      const echoLine = inspired > 0
+        ? `Your echoes inspired ${inspired} resident${inspired === 1 ? '' : 's'}.`
+        : ''
+      const progress = [storyLine, echoLine].filter(Boolean).join(' ')
       return {
-        depth: complete.epilogue ? 1 : Math.max(clamp01(stages.filter(Boolean).length / stages.length), storyDepth),
+        depth: complete.epilogue ? 1 : Math.max(clamp01(stages.filter(Boolean).length / stages.length), storyDepth, clamp01(inspired / 3)),
         progress,
       }
     }

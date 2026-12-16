@@ -22,6 +22,7 @@ import * as socialApi from '../net/socialApi'
 import * as eventsApi from '../net/eventsApi'
 import * as styleApi from '../net/styleApi'
 import * as worldObjectsApi from '../net/worldObjectsApi'
+import * as echoesApi from '../net/echoesApi'
 import * as creatorApi from '../net/creatorApi'
 import { saveAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
 import { createWorldGateway, type WorldGateway } from '../../world/worldGateway'
@@ -106,6 +107,19 @@ export interface GameGateway {
   worldObjects: {
     list: typeof worldObjectsApi.listWorldObjects
     interact: typeof worldObjectsApi.interactWorldObject
+  }
+  /** ECHOES — "The Lane Remembers" (capture, inspect, privacy, trends). */
+  echoes: {
+    anchors: typeof echoesApi.loadEchoAnchors
+    list: typeof echoesApi.listEchoes
+    capture: typeof echoesApi.captureEcho
+    inspect: typeof echoesApi.inspectEcho
+    save: typeof echoesApi.saveEchoToInspiration
+    forget: typeof echoesApi.forgetMyEchoes
+    settings: typeof echoesApi.loadEchoSettings
+    updateSettings: typeof echoesApi.updateEchoSettings
+    trends: typeof echoesApi.loadEchoTrends
+    report: typeof echoesApi.reportEcho
   }
   /** Personal cruiser driver session (server-persisted across devices). */
   vehicles: {
@@ -302,6 +316,18 @@ export function createGameGateway(): GameGateway {
     worldObjects: {
       list: worldObjectsApi.listWorldObjects,
       interact: worldObjectsApi.interactWorldObject,
+    },
+    echoes: {
+      anchors: echoesApi.loadEchoAnchors,
+      list: echoesApi.listEchoes,
+      capture: echoesApi.captureEcho,
+      inspect: echoesApi.inspectEcho,
+      save: echoesApi.saveEchoToInspiration,
+      forget: echoesApi.forgetMyEchoes,
+      settings: echoesApi.loadEchoSettings,
+      updateSettings: echoesApi.updateEchoSettings,
+      trends: echoesApi.loadEchoTrends,
+      report: echoesApi.reportEcho,
     },
     vehicles: {
       async getSession(vehicleId = 'personal-cruiser') {

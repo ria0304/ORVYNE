@@ -8,7 +8,7 @@
  * This file wires the shell (screens, HUD, drawers, presence transport)
  * and the WorldCanvas port — it owns no feature state of its own.
  */
-import { useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AuthProvider, useAuth } from '../lib/auth'
 import { audioEngine, playChime } from '../lib/audioEngine'
 import { garmentKind } from '../lib/garment'
@@ -33,6 +33,8 @@ import { useShellEffects } from './runtime/useShellEffects'
 import { selectActiveHomeBuild, selectActiveMission, selectSoundOn } from './runtime/gameState'
 import { recordNpcWorldEvent } from '../lib/npcWorldEvents'
 import { setLunaWorldActivity } from '../lib/lunaChat'
+import { EchoPanel } from './ui/EchoPanel'
+import { EchoSampler, type EchoAnchor, type EchoInspect, type EchoView } from './world/echoes'
 
 const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
 const BUMP_LINES = [
@@ -67,6 +69,124 @@ function GameShell() {
   const preVisitPosRef = useRef<{ x: number; z: number; yaw: number } | null>(null)
   const bumpCount = useRef(0)
   const initialResume = runtime.initialResume
+
+  const [echoAnchors, setEchoAnchors] = useState<EchoAnchor[]>([])
+  const [echoViews, setEchoViews] = useState<EchoView[]>([])
+  const [echoNear, setEchoNear] = useState<EchoView | null>(null)
+  const [echoInspect, setEchoInspect] = useState<EchoInspect | null>(null)
+  const [echoEnabled, setEchoEnabled] = useState(true)
+  const [echoHomeEnabled, setEchoHomeEnabled] = useState(false)
+  const [echoReducedMotion, setEchoReducedMotion] = useState(false)
+  const [echoPrivacyOpen, setEchoPrivacyOpen] = useState(false)
+  const echoSamplerRef = useRef(new EchoSampler())
+  const echoDwellRef = useRef<{ anchorId: string; startedAt: number } | null>(null)
+  const echoCapturedRef = useRef(new Set<string>())
+  const echoCaptureBusyRef = useRef(false)
+
+  const refreshEchoes = useCallback(async () => {
+    try {
+      const rows = await runtime.gateway.echoes.list({ limit: 30 })
+      setEchoViews(rows)
+    } catch {
+      // Offline: the world stays playable without echoes.
+    }
+  }, [runtime])
+
+  useEffect(() => {
+    let cancelled = false
+    void runtime.gateway.echoes.anchors().then(rows => { if (!cancelled) setEchoAnchors(rows) }).catch(() => undefined)
+    void runtime.gateway.echoes.settings().then(settings => {
+      if (cancelled) return
+      setEchoEnabled(settings.enabled)
+      setEchoHomeEnabled(settings.home_enabled)
+      setEchoReducedMotion(settings.reduced_motion)
+    }).catch(() => undefined)
+    void refreshEchoes()
+    const timer = globalThis.setInterval(() => { void refreshEchoes() }, 20000)
+    return () => { cancelled = true; globalThis.clearInterval(timer) }
+  }, [refreshEchoes, runtime])
+
+  const nearestEchoAnchor = useCallback((x: number, z: number): EchoAnchor | null => {
+    let best: EchoAnchor | null = null
+    let bestDistance = 3.2
+    for (const anchor of echoAnchors) {
+      const distance = Math.hypot(anchor.x - x, anchor.z - z)
+      if (distance < bestDistance) {
+        bestDistance = distance
+        best = anchor
+      }
+    }
+    return best
+  }, [echoAnchors])
+
+  const notePlayerAt = useCallback((x: number, z: number, yaw: number) => {
+    const uiNow = runtime.getState().ui
+    if (uiNow.screen !== 'play' || uiNow.drawer !== null) return
+    const now = performance.now() / 1000
+    echoSamplerRef.current.sample(now, { x, y: 0, z, yaw })
+    const anchor = nearestEchoAnchor(x, z)
+    if (!anchor) {
+      echoDwellRef.current = null
+      return
+    }
+    if (echoDwellRef.current?.anchorId !== anchor.anchor_id) {
+      echoDwellRef.current = { anchorId: anchor.anchor_id, startedAt: now }
+      echoSamplerRef.current.start(now)
+      echoSamplerRef.current.sample(now, { x, y: 0, z, yaw })
+      return
+    }
+    if (!echoEnabled || echoCaptureBusyRef.current) return
+    if (now - echoDwellRef.current.startedAt < 4) return
+    if (echoCapturedRef.current.has(anchor.anchor_id)) return
+    const frames = echoSamplerRef.current.framesForUpload()
+    if (frames.length < 2) return
+    echoCapturedRef.current.add(anchor.anchor_id)
+    echoCaptureBusyRef.current = true
+    const activity = anchor.kind === 'venue' ? 'boutique_stage' : 'linger'
+    void runtime.gateway.echoes.capture({ anchorId: anchor.anchor_id, activityId: activity, keyframes: frames })
+      .then(() => {
+        runtime.dispatch({ type: 'luna.spoke', text: 'The Lane will remember this moment. A faint echo of you stays here.' })
+        return refreshEchoes()
+      })
+      .catch(() => { echoCapturedRef.current.delete(anchor.anchor_id) })
+      .finally(() => { echoCaptureBusyRef.current = false })
+  }, [echoEnabled, nearestEchoAnchor, refreshEchoes, runtime])
+
+  const inspectEcho = useCallback((echo: EchoView) => {
+    void runtime.gateway.echoes.inspect(echo.echo_id)
+      .then(row => setEchoInspect(row))
+      .catch(err => runtime.dispatch({ type: 'luna.spoke', text: `That echo slipped away: ${err instanceof Error ? err.message : 'unknown error'}` }))
+  }, [runtime])
+
+  const tryEchoLook = useCallback((inspect: EchoInspect) => {
+    for (const item of inspect.try_on) {
+      runtime.tryOnPiece({
+        slot: (item.slot || 'top') as Look['items'][number]['slot'],
+        category: item.category || 'clothing',
+        item_id: item.item_id,
+        name: item.name || item.item_id,
+        color: item.color || '#6c5ce7',
+      })
+    }
+    runtime.openDrawer('fitting')
+    runtime.dispatch({ type: 'luna.spoke', text: 'I put the pieces you already own into the fitting room. The rest are listed with their real shops.' })
+  }, [runtime])
+
+  const saveEcho = useCallback((echoId: string) => {
+    void runtime.gateway.echoes.save(echoId, true)
+      .then(() => setEchoInspect(current => current && current.echo_id === echoId ? { ...current, saved_to_inspiration: true } : current))
+      .catch(() => undefined)
+  }, [runtime])
+
+  const reportEcho = useCallback((echoId: string) => {
+    void runtime.gateway.echoes.report(echoId)
+      .then(() => {
+        setEchoInspect(null)
+        setEchoViews(rows => rows.filter(row => row.echo_id !== echoId))
+        runtime.dispatch({ type: 'luna.spoke', text: 'Reported to the moderators. Thank you for keeping the Lane kind.' })
+      })
+      .catch(() => undefined)
+  }, [runtime])
 
   const resolvedQuality = useMemo(() => {
     const base = resolveQuality(settings.qualityTier, globalThis.devicePixelRatio || 1, settings.reducedMotion)
@@ -236,6 +356,7 @@ function GameShell() {
         onPosition={(x, z, yaw, pitch) => {
           playerPosRef.current = { x, z, yaw }
           runtime.dispatch({ type: 'player.moved', x, z, yaw, pitch })
+          notePlayerAt(x, z, yaw)
         }}
         onClock={info => runtime.dispatch({ type: 'clock.changed', clock: info })}
         onNpcNear={npc => runtime.dispatch({ type: 'interaction.npcNearChanged', npc })}
@@ -289,6 +410,10 @@ function GameShell() {
             try { globalThis.localStorage?.setItem('ory-drove', '1') } catch { /* session only */ }
           }
         }}
+        echoes={echoViews}
+        echoReducedMotion={echoReducedMotion || settings.reducedMotion}
+        onEchoNear={setEchoNear}
+        onEchoInspect={inspectEcho}
         furniture={activeHome?.furniture ?? []}
         wallPaint={activeHome?.wallColors}
         floorStyle={activeHome?.floorStyle}
@@ -325,6 +450,97 @@ function GameShell() {
             onPhotoSticker={sticker => runtime.dispatch({ type: 'ui.photoChanged', patch: { sticker } })}
           />
           <CoinArc flyKey={ui.coinFlyKey} />
+          {echoNear && !echoInspect && (
+            <button
+              type="button"
+              data-testid="echo-near-prompt"
+              onClick={() => inspectEcho(echoNear)}
+              style={{
+                position: 'absolute', bottom: 96, left: '50%', transform: 'translateX(-50%)',
+                zIndex: 38, border: '1px solid rgba(159,232,255,0.55)', borderRadius: 999,
+                background: 'rgba(12,18,28,0.9)', color: '#dff6ff', padding: '8px 16px',
+                cursor: 'pointer', fontSize: 13, boxShadow: '0 8px 26px rgba(0,0,0,0.4)',
+              }}
+            >
+              ✦ Inspect Echo · {echoNear.age_label}
+            </button>
+          )}
+          {!echoInspect && (
+            <button
+              type="button"
+              data-testid="echo-privacy-toggle"
+              onClick={() => setEchoPrivacyOpen(open => !open)}
+              style={{
+                position: 'absolute', right: 18, bottom: 18, zIndex: 38,
+                border: '1px solid rgba(159,232,255,0.3)', borderRadius: 999,
+                background: 'rgba(12,18,28,0.82)', color: '#bfe9f7', padding: '6px 12px',
+                cursor: 'pointer', fontSize: 11,
+              }}
+            >
+              Echoes {echoEnabled ? 'on' : 'off'}
+            </button>
+          )}
+          {echoPrivacyOpen && !echoInspect && (
+            <div
+              data-testid="echo-privacy-panel"
+              style={{
+                position: 'absolute', right: 18, bottom: 54, width: 280, zIndex: 39,
+                background: 'rgba(12,18,28,0.95)', border: '1px solid rgba(159,232,255,0.35)',
+                borderRadius: 12, padding: 14, color: '#e6f4ff', fontSize: 12,
+              }}
+            >
+              <strong>Echo privacy</strong>
+              <p style={{ opacity: 0.75, margin: '6px 0 10px' }}>
+                Places you linger keep an anonymous echo of your outfit and activity. No names or photos.
+              </p>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                <input type="checkbox" checked={echoEnabled} onChange={event => {
+                  const enabled = event.target.checked
+                  setEchoEnabled(enabled)
+                  void runtime.gateway.echoes.updateSettings({ enabled }).catch(() => setEchoEnabled(!enabled))
+                }} />
+                Record my echoes
+              </label>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                <input type="checkbox" checked={echoHomeEnabled} onChange={event => {
+                  const homeEnabled = event.target.checked
+                  setEchoHomeEnabled(homeEnabled)
+                  void runtime.gateway.echoes.updateSettings({ home_enabled: homeEnabled }).catch(() => setEchoHomeEnabled(!homeEnabled))
+                }} />
+                Allow echoes inside my home
+              </label>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+                <input type="checkbox" checked={echoReducedMotion} onChange={event => {
+                  const reduced = event.target.checked
+                  setEchoReducedMotion(reduced)
+                  void runtime.gateway.echoes.updateSettings({ reduced_motion: reduced }).catch(() => setEchoReducedMotion(!reduced))
+                }} />
+                Hold echo ghosts still (reduced motion)
+              </label>
+              <button
+                type="button"
+                data-testid="echo-forget"
+                style={{ border: '1px solid rgba(255,160,160,0.5)', background: 'rgba(255,120,120,0.12)', color: '#ffd7d7', borderRadius: 8, padding: '6px 10px', cursor: 'pointer' }}
+                onClick={() => {
+                  void runtime.gateway.echoes.forget().then(result => {
+                    setEchoViews(rows => rows.filter(row => !row.mine))
+                    runtime.dispatch({ type: 'luna.spoke', text: `Forgotten. ${result.forgotten} echo${result.forgotten === 1 ? '' : 's'} of yours left the Lane.` })
+                  }).catch(() => undefined)
+                }}
+              >
+                Forget my echoes
+              </button>
+            </div>
+          )}
+          {echoInspect && (
+            <EchoPanel
+              inspect={echoInspect}
+              onClose={() => setEchoInspect(null)}
+              onTryLook={tryEchoLook}
+              onSave={saveEcho}
+              onReport={reportEcho}
+            />
+          )}
           {ui.caption && gameSettings.captions && (
             <div key={ui.caption.key} className="ory-caption" role="status" aria-live="polite">{ui.caption.text}</div>
           )}

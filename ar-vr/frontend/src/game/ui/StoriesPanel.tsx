@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { evaluateBook, type BookEvaluation } from '../../lib/bookOfFate'
 import { listDestinationVisits } from '../../lib/studio'
+import { loadEchoInspirations } from '../net/echoesApi'
 import type { GameState } from '../state/types'
 
 /**
@@ -20,11 +21,12 @@ const CHAPTER_ART: Record<string, string> = {
   'open-road': 'linear-gradient(120deg, #c68b59, #8d3f3a)',
   neighbours: 'linear-gradient(120deg, #6e3c34, #e0a86a)',
   chronicle: 'linear-gradient(120deg, #23202a, #33524f)',
+  echoes: 'linear-gradient(120deg, #0e2b3a, #9fe8ff)',
   epilogue: 'linear-gradient(120deg, #d8b98a, #f4efe7)',
 }
 const CHAPTER_ICONS: Record<string, string> = {
   prologue: '🚪', threshold: '⌂', mirror: '🪞', galleria: '🛍️',
-  'wider-world': '🧭', 'open-road': '🛣️', neighbours: '❋', chronicle: '📖', epilogue: '✨',
+  'wider-world': '🧭', 'open-road': '🛣️', neighbours: '❋', chronicle: '📖', echoes: '✦', epilogue: '✨',
 }
 
 export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose }: {
@@ -41,6 +43,7 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
   // (world sessions) — the wider-world chapter counts doors actually walked
   // through, not just mission stages.
   const [serverVisits, setServerVisits] = useState(0)
+  const [echoInspirations, setEchoInspirations] = useState(0)
   useEffect(() => {
     let active = true
     listDestinationVisits()
@@ -50,6 +53,7 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
         setServerVisits(ids.size)
       })
       .catch(() => undefined)
+    loadEchoInspirations().then(result => { if (active) setEchoInspirations(result.count) }).catch(() => undefined)
     return () => { active = false }
   }, [])
   const evaluation: BookEvaluation = evaluateBook({
@@ -72,6 +76,7 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
     storiesLived: completed.length,
     storiesTotal: missions.length,
     activitiesCompleted: completed.length + (state?.achievements?.filter(a => a.unlocked).length ?? 0),
+    echoInspirations,
   })
 
   const [turnCard, setTurnCard] = useState<string | null>(null)

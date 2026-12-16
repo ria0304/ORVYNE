@@ -35,6 +35,7 @@ import { PlayerController, outfitPieces } from './systems/PlayerController'
 import { VehicleController } from './systems/VehicleController'
 import { WorldStreaming, type WorldObjectPort } from './systems/WorldStreaming'
 import { InteractionSystem, resolveInteract } from './systems/InteractionSystem'
+import { EchoLayer, type EchoView } from './echoes'
 
 const DEFAULT_BINDINGS: KeyBindings = {
   forward: 'w', back: 's', left: 'a', right: 'd',
@@ -117,11 +118,17 @@ export interface WorldCanvasProps {
   } | null
   /** Server game-clock anchor port (display day sync on mount). */
   clockPort?: { anchor(): Promise<{ day_index?: number | null }> } | null
+  /** Anonymised echoes to render near the player. */
+  echoes?: EchoView[]
+  /** Honour reduced-motion: echoes stop replaying and hold a still pose. */
+  echoReducedMotion?: boolean
+  onEchoNear?: (echo: EchoView | null) => void
+  onEchoInspect?: (echo: EchoView) => void
 }
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -186,6 +193,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const carActionRef = useRef<(() => void) | null>(null)
   const carToggleSeenRef = useRef(carToggle)
   const interactionRef = useRef<NearTarget>(null)
+  const echoNearRef = useRef<EchoView | null>(null)
+  const echoNearIdRef = useRef<string | null>(null)
+  const echoRef = useRef<EchoView[]>(echoes)
+  const onEchoNearRef = useRef(onEchoNear)
+  const onEchoInspectRef = useRef(onEchoInspect)
+  const echoReducedMotionRef = useRef(echoReducedMotion)
   const inputControllerRef = useRef<InputController | null>(null)
   const avatarPresenceRef = useRef<ReturnType<typeof import('../../lib/avatar').createAvatar> | null>(null)
   const layoutRef = useRef<ReturnType<typeof buildWorld> | null>(null)
@@ -230,6 +243,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   remoteEmotesRef.current = remoteEmotes
   remoteObjectsRef.current = remoteObjects
   onVenueObjectChangeRef.current = onVenueObjectChange
+  echoRef.current = echoes
+  onEchoNearRef.current = onEchoNear
+  onEchoInspectRef.current = onEchoInspect
+  echoReducedMotionRef.current = echoReducedMotion
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -351,6 +368,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const ambientFx = new AmbientFx(scene)
     const waypointBeacon = new WaypointBeacon()
     scene.add(waypointBeacon.group)
+    const echoLayer = new EchoLayer()
+    scene.add(echoLayer.group)
 
     const resumeClock = resumeClockRef.current
     let elapsed = typeof resumeClock === 'number' && Number.isFinite(resumeClock) && resumeClock > 0 ? resumeClock : 0
@@ -463,6 +482,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
     const triggerInteract = () => {
       if (!cam) return
+      if (echoNearRef.current && !vehicleController.driving && modeRef.current === 'play') {
+        onEchoInspectRef.current?.(echoNearRef.current)
+        return
+      }
       const action = resolveInteract({
         isPhoto: cam.isPhoto,
         venueNear: interaction.venueNearInfo,
@@ -608,6 +631,19 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       waypointBeacon.update(modeRef.current === 'play', waypointRef.current, player.position, elapsed)
       vehicleController.updateVisual(input, dt, clock.isNight)
       petFollower.update(dt, elapsed, player.position, player.yaw, moving, player.onGround)
+      echoLayer.sync(echoRef.current)
+      echoLayer.update(dt, elapsed, player.position, qualityRef.current.tier, echoReducedMotionRef.current)
+      {
+        const nearEcho = modeRef.current === 'play' && !vehicleController.driving
+          ? echoLayer.nearest(player.position)
+          : null
+        const nextId = nearEcho?.echo_id ?? null
+        if (nextId !== echoNearIdRef.current) {
+          echoNearIdRef.current = nextId
+          echoNearRef.current = nearEcho
+          onEchoNearRef.current?.(nearEcho)
+        }
+      }
       npcSim.update({
         dt,
         elapsed,
@@ -730,6 +766,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       inputControllerRef.current = null
       worldRenderer.dispose()
       npcSim.dispose()
+      echoLayer.dispose()
       waypointBeacon.dispose()
       laneEnv.dispose()
       delete (globalThis as unknown as { __oryPlayer?: typeof player }).__oryPlayer

@@ -149,13 +149,17 @@ for (const cmd of COMMANDS) {
     await box.fill(cmd)
     await box.press('Enter')
 
-    // Known commands are handled locally: a Luna reply appears in the
-    // transcript and the LLM chat endpoint is never contacted.
+    // Known commands are handled locally: a Luna reply appears and the LLM
+    // chat endpoint is never contacted. Some commands (wardrobe/shop/mirror)
+    // then switch the drawer away, unmounting the transcript — the same
+    // reply is spoken as a Luna speech bubble in the world, so poll both.
     const log = page.getByLabel('Conversation with Luna')
     await expect.poll(async () => {
       const text = await log.innerText().catch(() => '')
       const lunaLines = text.split('\n').filter(line => line.startsWith('Luna:') && line.trim().length > 'Luna:'.length)
-      return lunaLines.length
+      if (lunaLines.length) return lunaLines.length
+      const speech = await page.locator('.ory-luna-speech p').innerText().catch(() => '')
+      return speech.trim().length > 0 ? 1 : 0
     }, { timeout: 30000 }).toBeGreaterThan(0)
     expect(chatCalls).toBe(0)
   })

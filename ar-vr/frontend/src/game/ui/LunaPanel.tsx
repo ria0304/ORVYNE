@@ -412,6 +412,20 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
       await runCommandTool(commandIntent)
       return
     }
+    // Companion/presence commands are answered locally (no provider call):
+    // follow/stay/closer steer Luna's drone behaviour conversationally,
+    // come_home/studio reuse the same guidance navigation as "take me to…".
+    if (['follow', 'stay', 'closer', 'come_home', 'studio', 'help', 'status'].includes(commandIntent)) {
+      if (commandIntent === 'come_home' && onNavigate) respond(onNavigate('home'))
+      else if (commandIntent === 'studio' && onNavigate) respond(onNavigate('neighbour-studio'))
+      else if (commandIntent === 'follow') respond('Following you — I will keep close.')
+      else if (commandIntent === 'stay') respond('Staying right here — call me when you need me.')
+      else if (commandIntent === 'closer') respond('Coming closer.')
+      else if (commandIntent === 'help') respond('I can guide you ("take me to the café"), open your wardrobe, shop or mirror, brief your day, set reminders ("remind me to stretch in 10 minutes"), and chat about outfits and the Lane. Try "status" for where we are.')
+      else if (commandIntent === 'status') respond(`Bond level ${bond}/5. I am with you here in the Lane — ask me to guide you somewhere, open your wardrobe, or brief your day.`)
+      else respond('Of course.')
+      return
+    }
 
     // Multi-step errands first: execute the (resolved) navigation step for
     // real and narrate the remaining steps in order, instead of losing the

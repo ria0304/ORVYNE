@@ -65,6 +65,7 @@ export type GameEvent =
   | { type: 'ui.emoteOpenChanged'; open: boolean }
   | { type: 'ui.emoteRequested'; emote: EmoteKind; nonce: number }
   | { type: 'ui.seatToggled' }
+  | { type: 'ui.carToggled' }
   | { type: 'ui.venueToggled' }
   // luna line (source 'chat' bridges to a luna.chatted world event)
   | { type: 'luna.spoke'; text: string; source?: 'chat' | 'system' }

@@ -28,10 +28,9 @@ BATISSE room editing + dynamic creation sites, DB presence store +
 shared cruiser presence, shared nav grid + Luna routes, creation
 discovery + vehicle sessions, facade sharing + CI Redis service,
 isolated-gateway E2E harness, agents/memories drawers, subprotocol
-presence auth (in flight); latest dated check 788 gateway passed,
-frontend 1004 passed + 1 stale-test failure since fixed — targeted
-Playwright venue-presence red again under active repair, see the
-status file)
+presence auth; latest dated check 789 gateway passed, frontend 1005
+passed — targeted Playwright green on a settled tree (venue-presence
+fails only when commits land mid-run), see the status file)
 and its index table was corrected to files actually present in this
 workspace.
 

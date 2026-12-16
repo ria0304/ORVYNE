@@ -578,6 +578,7 @@ class PresenceHub:
         self._speed_armed: set[str] = set()
         self._lock = _CrossThreadLock()
         self._mute_cache: Dict[str, Dict[Tuple[str, str], set[str]]] = {}
+        self._last_shared_write: Dict[str, Tuple[float, Optional[str]]] = {}
 
     def attach_store(self, store: Any) -> None:
         self._store = store
@@ -608,10 +609,19 @@ class PresenceHub:
             except Exception:
                 logger.warning("Presence replacement event could not be published", exc_info=True)
 
+    # Shared-session writes are throttled per player (~1/s + scope changes);
+    # the bridge heartbeat (10s) keeps rows fresh regardless.
+    _SHARED_WRITE_INTERVAL_S = 1.0
+
     def _update_shared(self, player: PresencePlayer) -> None:
         store = self._store
         if store is None or player.scope is None:
             return
+        now = time.time()
+        last_write, last_scope = self._last_shared_write.get(player.user_id, (0.0, None))
+        if last_scope == player.scope and now - last_write < self._SHARED_WRITE_INTERVAL_S:
+            return
+        self._last_shared_write[player.user_id] = (now, player.scope)
         try:
             store.update_session(
                 user_id=player.user_id,
@@ -1403,9 +1413,12 @@ class PresenceHub:
             except Exception:
                 dead.append((user_id, player.scope if player is not None else None))
         for user_id, dead_scope in dead:
-            removed, _, _ = await self.leave(user_id)
+            removed, _, shared_closed = await self.leave(user_id)
             if removed and dead_scope is not None:
                 await self.broadcast({"type": "leave", "user_id": user_id}, scope=dead_scope)
+                if shared_closed:
+                    # Other workers learn immediately instead of at prune time.
+                    await self.publish_event("leave", dead_scope, {"type": "leave", "user_id": user_id})
 
     async def publish(
         self,

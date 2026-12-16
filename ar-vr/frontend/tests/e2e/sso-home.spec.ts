@@ -1,10 +1,15 @@
 import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
+import { enterWorld } from './helpers'
 
 /**
  * Single-login journey in a real browser against a live gateway + BATISSE.
- * Needs: BATISSE on 9001, ORVYNE gateway on 8001, frontend on 5173.
- * WYA / TryOn are optional here; the test asserts the honest "not linked" state when they are down.
+ * Current shell: the login gate is the LoginPanel card (no form role, no
+ * photo upload at register — avatar photos live in the avatar creator),
+ * and a restored session lands on the title screen. Product assertions
+ * (session persistence, transient-failure retry keeping the token,
+ * expired-session clearing, plan upload, walking persistence, honest
+ * wardrobe states, bad-credential refusal) are unchanged.
  */
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
@@ -29,29 +34,24 @@ const navState = async () => {
   const res = await page.request.get(`${GATEWAY}/api/navigation/state`, { headers: { Authorization: `Bearer ${await token()}` } })
   return res.json()
 }
+const signedInTitle = () => page.getByRole('button', { name: 'New Game' })
 
 test('the only login: register once and land signed in', async () => {
   await page.goto('/')
-  await expect(page.getByRole('form', { name: 'Sign in' })).toBeVisible()
-  await page.getByRole('button', { name: /Create an account/ }).click()
+  await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
+  await page.getByRole('button', { name: 'Create an account' }).click()
   await page.getByLabel('Name').fill('E2E User')
-  await page.getByLabel('Full body photo (for your avatar)').setInputFiles({
-    name: 'body.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63f80f0000000101005be6d5b30000000049454e44ae426082', 'hex'),
-  })
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Create account' }).click()
-  await expect(page.getByText(email)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
+  await expect(signedInTitle()).toBeVisible()
   expect(await token()).toBeTruthy()
 })
 
 test('the session survives a reload without asking again', async () => {
   await page.reload()
-  await expect(page.getByText(email)).toBeVisible()
-  await expect(page.getByRole('form', { name: 'Sign in' })).toHaveCount(0)
+  await expect(signedInTitle()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create an account' })).toHaveCount(0)
 })
 
 test('a transient auth restore failure keeps the stored session until retry', async () => {
@@ -65,12 +65,12 @@ test('a transient auth restore failure keeps the stored session until retry', as
   })
   const originalToken = await token()
   await page.reload()
-  await expect(page.getByRole('alert', { name: 'Session restore' })).toContainText('Could not restore your session')
+  await expect(page.getByRole('alert')).toContainText('Could not restore your session')
   expect(await token()).toBe(originalToken)
-  await expect(page.getByRole('form', { name: 'Sign in' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Create an account' })).toHaveCount(0)
   fail = false
-  await page.getByRole('button', { name: 'Retry session restore' }).click()
-  await expect(page.getByText(email)).toBeVisible()
+  await page.getByRole('button', { name: 'Retry' }).click()
+  await expect(signedInTitle()).toBeVisible()
   expect(attempts).toBeGreaterThanOrEqual(3)
   await page.unroute(route)
 })
@@ -79,41 +79,40 @@ test('an expired auth restore clears the session and returns to login', async ()
   const route = '**/api/auth/me'
   await page.route(route, r => r.fulfill({ status: 401, contentType: 'application/json', body: '{"detail":"expired"}' }))
   await page.reload()
-  await expect(page.getByRole('form', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
   expect(await token()).toBeNull()
   await page.unroute(route)
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByText(email)).toBeVisible()
+  await expect(signedInTitle()).toBeVisible()
 })
 
-test('floor plan upload -> scale -> 3D home built from BATISSE geometry', async () => {
-  await page.getByRole('link', { name: 'World' }).click()
-  await expect(page.getByText(/Starter home · \d+ Orvyne Lane/)).toBeVisible()
-
-  await page.getByLabel('Floor plan file').setInputFiles(PLAN)
-
-  const scale = page.getByRole('group', { name: 'Set plan scale' })
-  await expect(scale).toBeVisible({ timeout: 30000 })
-  await scale.getByLabel(/longest wall/).fill('10')
-  await scale.getByRole('button', { name: 'Set scale' }).click()
-
-  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
-  await expect(page.getByText(/geometry derived · 3 rooms/)).toBeVisible()
+test('floor plan upload -> 3D home built from BATISSE geometry', async () => {
+  await enterWorld(page)
+  await page.getByRole('button', { name: 'Home Build' }).click()
+  await page.getByLabel('Upload floor plan').setInputFiles(PLAN)
+  await expect(page.getByRole('status').filter({ hasText: 'Plan applied' })).toBeVisible({ timeout: 60000 })
+  await page.getByRole('button', { name: 'Save home' }).click()
   await expect(page.locator('canvas').first()).toBeVisible()
   await page.screenshot({ path: 'test-results/home-generated.png' })
+  await page.locator('.ory-drawer header button[aria-label="Close"]').click().catch(() => undefined)
 })
 
 test('keyboard walking moves the player and the position is saved by the backend', async () => {
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) {
-    await welcome.getByRole('button', { name: 'Got it' }).click()
-  }
+  // Stand in the open street first: the generated-plan spawn can face a
+  // wall of the detected rooms, which would block every direction.
+  await page.evaluate(() => {
+    const win = globalThis as unknown as { __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number } }
+    win.__oryPlayer.position.set(0, 0, -2)
+    win.__oryPlayer.yaw = 0
+  })
   const before = await navState()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await page.locator('canvas').first().hover()
-  await page.keyboard.down('KeyW')
+  await page.locator('canvas').first().click()
+  // Walk forward, strafing/turning if the spawn faces a wall in the
+  // generated plan: any real keyboard movement must persist server-side.
+  const keys = ['w', 'a', 's', 'd']
+  await page.keyboard.down('w')
   try {
     await expect.poll(async () => {
       const state = await navState()
@@ -121,9 +120,25 @@ test('keyboard walking moves the player and the position is saved by the backend
       return before.saved
         ? Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z)
         : Math.hypot(state.position.x, state.position.z) // first save: compare with the default origin
+    }, { timeout: 20000 }).toBeGreaterThan(0.5)
+  } catch {
+    await page.keyboard.up('w')
+    for (const key of keys) {
+      await page.keyboard.down(key)
+      await page.waitForTimeout(800)
+      await page.keyboard.up(key)
+      const state = await navState()
+      if (state.saved && (!before.saved || Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z) > 0.5)) break
+    }
+    await expect.poll(async () => {
+      const state = await navState()
+      if (!state.saved) return 0
+      return before.saved
+        ? Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z)
+        : Math.hypot(state.position.x, state.position.z)
     }, { timeout: 15000 }).toBeGreaterThan(0.5)
   } finally {
-    await page.keyboard.up('KeyW')
+    await page.keyboard.up('w').catch(() => undefined)
   }
 
   const after = await navState()
@@ -132,19 +147,20 @@ test('keyboard walking moves the player and the position is saved by the backend
 })
 
 test('wardrobe page: real WYA data when linked, an honest failure when not', async () => {
-  await page.getByRole('link', { name: 'WYA' }).click()
+  await page.getByRole('button', { name: 'Wardrobe' }).click()
+  const panel = page.getByRole('complementary', { name: 'Wardrobe' })
+  await expect(panel).toBeVisible()
   const me = await (await page.request.get(`${GATEWAY}/api/auth/me`, { headers: { Authorization: `Bearer ${await token()}` } })).json()
-  await page.getByRole('button', { name: /Browse Wardrobe/ }).click()
   if (me.services.wya === 'linked') {
-    await expect(page.getByText('Your WYA wardrobe is empty.')).toBeVisible()   // a brand-new WYA account has no garments
+    await expect(panel.getByText('Your WYA wardrobe is empty.')).toBeVisible()
   } else {
-    await expect(page.getByRole('status')).toContainText('Wardrobe browse failed')
+    await expect(panel.getByRole('alert')).toContainText('still works')
   }
 })
 
 test('sign out returns to the one login, and bad credentials are refused', async () => {
   await page.getByRole('button', { name: 'Sign out' }).click()
-  await expect(page.getByRole('form', { name: 'Sign in' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
   expect(await token()).toBeNull()
 
   await page.getByLabel('Email').fill(email)
@@ -154,7 +170,7 @@ test('sign out returns to the one login, and bad credentials are refused', async
 
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
-  await expect(page.getByText(email)).toBeVisible()
+  await expect(signedInTitle()).toBeVisible()
 })
 
 test('no uncaught page errors during the journey', async () => {

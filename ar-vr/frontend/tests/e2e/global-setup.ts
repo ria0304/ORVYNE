@@ -137,6 +137,12 @@ async function spawnWya(dir: string, python: string): Promise<number> {
         ...process.env,
         DB_PATH: join(dir, 'wya-e2e.db'),
         FAISS_DIR: join(dir, 'faiss'),
+        // WYA refuses to mint tokens without JWT_SECRET, and its
+        // per-route register/login rate limits (3/min) would break a
+        // suite that links hundreds of fresh users — both documented
+        // test-only switches, never used outside e2e.
+        JWT_SECRET: process.env.JWT_SECRET || 'orvyne-e2e-secret',
+        RATE_LIMIT_ENABLED: 'false',
       },
       stdio: ['ignore', logFd, logFd],
     },
@@ -225,6 +231,7 @@ export default async function globalSetup(): Promise<void> {
         WYA_BASE_URL: process.env.WYA_BASE_URL || `http://${HOST}:${WYA_PORT}`,
         INTEGRATION_JWT_SECRET: process.env.INTEGRATION_JWT_SECRET || 'orvyne-e2e-secret',
         ORVYNE_E2E: '1',
+        ORVYNE_ADMIN_EMAILS: process.env.ORVYNE_ADMIN_EMAILS || 'orvyne-e2e-admin@example.test',
       },
       stdio: ['ignore', logFd, logFd],
     },

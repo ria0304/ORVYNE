@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { LaneNpcLayer, finalePlaceFor, finaleWindow, findGridDetour, isColdHour } from './laneNpcs'
-import { LANE_PLACES, segmentAt } from './npcSchedule'
+import { LaneNpcLayer, finalePlaceFor, finaleWindow, findGridDetour, isColdHour, lanePlaceTargets } from './laneNpcs'
+import { LANE_NPCS, LANE_PLACES, segmentAt } from './npcSchedule'
 
 const step = (layer: LaneNpcLayer, hour: number, times: number) => {
   for (let i = 0; i < times; i++) layer.update(0.1, hour)
@@ -46,6 +46,37 @@ describe('LaneNpcLayer', () => {
     expect(distAfter).toBeLessThan(distBefore)
     expect(distAfter).toBeLessThan(1)
     layer.dispose()
+  })
+
+  it('fans neighbours sharing a scheduled place onto distinct spots', () => {
+    let sharedGroups = 0
+    for (let hour = 0; hour < 24; hour++) {
+      const targets = lanePlaceTargets(hour, 0)
+      const byPlace = new Map<string, Array<{ id: string; x: number; z: number }>>()
+      for (const npc of LANE_NPCS) {
+        const place = segmentAt(npc, hour, 0).place
+        const target = targets.get(npc.id)!
+        const group = byPlace.get(place) ?? []
+        group.push({ id: npc.id, x: target.x, z: target.z })
+        byPlace.set(place, group)
+      }
+      for (const [place, group] of byPlace) {
+        if (group.length < 2) continue
+        sharedGroups += 1
+        // First neighbour keeps the exact anchor; everyone else is distinct.
+        expect(group[0].x, `${group[0].id} anchor x`).toBeCloseTo(LANE_PLACES[place as keyof typeof LANE_PLACES].x, 6)
+        expect(group[0].z, `${group[0].id} anchor z`).toBeCloseTo(LANE_PLACES[place as keyof typeof LANE_PLACES].z, 6)
+        for (let i = 1; i < group.length; i++) {
+          for (let j = 0; j < i; j++) {
+            expect(
+              Math.hypot(group[i].x - group[j].x, group[i].z - group[j].z),
+              `${group[i].id} vs ${group[j].id} at ${place} @${hour}`,
+            ).toBeGreaterThan(0.2)
+          }
+        }
+      }
+    }
+    expect(sharedGroups).toBeGreaterThan(0)
   })
 
   it('finds the nearest neighbour within talking range only', () => {

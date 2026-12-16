@@ -33,7 +33,24 @@ def _advance_story_for_activity(user_id: str, activity: str, **kwargs: Any) -> N
 
 def _is_admin_user(user_id: str) -> bool:
     admins = {x.strip() for x in str(getattr(config, "ADMIN_USER_IDS", "") or os.getenv("ORVYNE_ADMIN_USER_IDS", "")).split(",") if x.strip()}
-    return user_id in admins
+    if user_id in admins:
+        return True
+    email_admins = {
+        x.strip().lower()
+        for x in str(getattr(config, "ADMIN_EMAILS", "") or os.getenv("ORVYNE_ADMIN_EMAILS", "")).split(",")
+        if x.strip()
+    }
+    if not email_admins:
+        return False
+    db = database.get_db_session()
+    try:
+        account = db.query(database.Account).filter_by(id=user_id).first()
+        email = str(getattr(account, "email", "") or "").strip().lower()
+        return bool(email and email in email_admins)
+    except Exception:
+        return False
+    finally:
+        db.close()
 
 
 def _require_admin(user_id: str) -> None:

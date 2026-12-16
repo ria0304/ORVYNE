@@ -575,6 +575,11 @@ export class GameRuntime {
       this.dispatch({ type: 'ui.seatToggled' })
       return
     }
+    if (target === 'car') {
+      playChime('interact', !soundOn, 0.6)
+      this.dispatch({ type: 'ui.carToggled' })
+      return
+    }
     if (target === 'boutique') {
       playChime('interact', !soundOn, 0.6)
       if (mission?.status === 'accepted' && mission.location_id === 'lane-boutique') this.openDrawer('challenge')

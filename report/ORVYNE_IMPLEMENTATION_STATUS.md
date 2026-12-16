@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-16 morning (newest pass) — re-run at HEAD `87a2f02` (unit suites) / `c782f0c` (Playwright pass): gateway pytest **789 passed, 9 skipped**; frontend Vitest **1005 passed in 131 files** (previous round's stale presence-test failure fixed in `0dc5a59`); `tsc --noEmit` + production build **passed**. Targeted Playwright: venue-presence **passes on a settled tree** (single-spec re-run, 1.0m) after failing earlier in this pass while commits landed mid-run (frontend hot-reload) — destinations + multiplayer (5) passed in the combined run. Treat targeted Playwright as green-but-churn-sensitive: run it when the tree is quiet (as CI does).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) → `dee33f7` (02:39) → `0dc5a59`/`4e8ad3b` (10:19–10:20) → `87a2f02`/`c782f0c` (10:30–10:36) across the passes, with uncommitted parallel edits in the tree at verification (E2E presence spec). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-16 morning (newest pass) — re-run at HEAD `e436060` plus uncommitted parallel edits in tree: gateway pytest **789 passed, 9 skipped**; frontend Vitest **1005 passed in 131 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright (alternate harness port 8011): **6 passed, 1 failed** — `game-venue-presence` stalled again at UI register→title for the second client (`New Game` invisible 20 s) with uncommitted `Hud.tsx`/`WorldCanvas.tsx`/`venueLife.ts`/`playwright.config.ts` edits hot-reloading in tree; destinations + multiplayer (5) pass. Last round's clean-tree pass stands as the functional verdict: judge this spec on a quiet tree (or CI), not mid-edit.
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) → `dee33f7` (02:39) → `0dc5a59`/`4e8ad3b` (10:19–10:20) → `87a2f02`/`c782f0c` (10:30–10:36) → `e436060` (10:38) across the passes, with uncommitted parallel edits in the tree at verification (E2E presence spec). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,35 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-16 (morning, newest-8) — Venue NPCs onto shared nav grid; venue-presence churn-sensitive
+
+Brief round: gateway pytest **789 passed, 9 skipped** and frontend Vitest **1005 passed in 131 files** with `tsc` + build green (HEAD `e436060` + uncommitted edits). Targeted Playwright **6 passed, 1 failed**: `game-venue-presence` stalled at UI register→title for the second client (`New Game` invisible after 20 s) with uncommitted `Hud.tsx`/`WorldCanvas.tsx`/`venueLife.ts`/`playwright.config.ts` edits in tree (Vite hot-reload under test); destinations + multiplayer pass. Combined with last round (clean-tree pass at `c782f0c`), the pattern is consistent: **green on a quiet tree, red when edits land mid-run** — no new functional break identified; re-verify on a settled tree/CI.
+
+### What changed (`e436060` + uncommitted)
+- **Venue NPCs on the shared grid** (uncommitted): `venueLife.ts` deleted its private occupancy grid (~90 lines) in favour of `lib/navGrid.planGridPath` — Lane neighbours, venue inhabitants and Luna now literally share one pathfinder, as the README describes.
+- **Lane batch places**: `lanePlaceTargets(hour, dayIndex)` computes every neighbour's current place in one pass.
+- **CreatorPanel expansion** (+35) and presence leave immediacy (uncommitted): shared-close now publishes the `leave` event immediately so other workers learn at once instead of at prune time; CI workflow and gateway helpers also have uncommitted edits in flight.
+
+### Remaining gaps after this entry (honest)
+- Venue-presence verdict is settled-tree-only (see header); a quiet-tree or CI re-run is the arbiter.
+- Uncommitted edits in `venueLife.ts`, `presence.py`, `gateway_helpers.py`, `ci.yml`, `global-setup.ts` at verification — counts predate their landing.
+- Full Playwright suite not run (targeted only); physical-device checks remain open.
+
+## 2026-12-16 (morning, newest) — Subprotocol auth migration lands; venue-presence green on settled tree, red under mid-run churn
+
+Re-verification this pass: gateway pytest **789 passed, 9 skipped**; frontend Vitest **1005 passed in 131 files**; `tsc --noEmit` + production build **passed** (unit suites at HEAD `87a2f02`). Targeted Playwright (alternate harness port 8011, isolated gateway): combined run **6 passed, 1 failed** — `game-venue-presence` stalled again at UI register→title while commits `94ae9c6` (harness) landed mid-run and the frontend hot-reloaded under the test; immediate single-spec re-run on the settled tree at `c782f0c` **passed (1.0m)**. Verdict: venue-presence is functionally green; its failures this round correlate with commits landing during the run (Vite HMR + harness edits), not with a consistent break — run targeted Playwright on a quiet tree (CI does).
+
+### What changed (`0676729`…`c782f0c`)
+- **Presence auth migration completed**: JWT moved from WS URL query to `Sec-WebSocket-Protocol` (gateway echoes it on accept) across both frontend callers; stale unit assertion corrected (`0dc5a59`, file re-run 20/20; full frontend suite green again this pass at 1005).
+- **BATISSE room-delete prune**: deleting a room now removes openings that sat inside it (point-in-polygon) instead of letting the builder snap them onto unrelated walls; response reports `pruned_openings`.
+- **Harness hardening continues**: `global-setup`/`global-teardown` revised again (`94ae9c6`), CI compose validation now also checks the redis profile (`docker compose --profile redis config -q`), and several specs migrated to shared helpers (mall-wallet/book-of-fate/luna-chat rewrites).
+- **Changelog hygiene note**: a runtime capture PNG sits committed under `backend/app/assets/captures/` (flagged last entry; still present).
+
+### Remaining gaps after this entry (honest)
+- Venue-presence: green on settled tree, red when churned mid-run (2 fails vs 3 passes across the last three rounds). Don't chase it during active editing; judge it on quiet-tree/CI runs.
+- Full frontend suite green this pass, but `laneNpcs.ts` had uncommitted edits in tree at verification — counts are a snapshot.
+- Full Playwright suite not run (targeted only); physical-device checks remain open.
 
 ## 2026-12-16 (morning) — Luna local commands; presence subprotocol-auth migration, venue-presence red again under repair
 

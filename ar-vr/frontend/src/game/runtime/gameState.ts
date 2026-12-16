@@ -63,6 +63,7 @@ export interface InteractionSlice {
   npcNear: NpcNear | null
   seatPrompt: string | null
   seatToggle: number
+  carToggle: number
   venueToggle: number
 }
 export interface ProgressionSlice {
@@ -166,7 +167,7 @@ export function createInitialCentralState(
     avatar: { props: DEFAULT_AVATAR, name: '', saved: false, previewScale: initialPreviewScale(), starterPreview: null },
     outfit: { look: null, draftLook: null, previewLook: null, wardrobeVersion: 0 },
     destination: { place: null, navigationTarget: null, guidanceDestinationId: null, travelRequest: null, teleportRequest: null },
-    interaction: { near: null, venueNear: null, npcNear: null, seatPrompt: null, seatToggle: 0, venueToggle: 0 },
+    interaction: { near: null, venueNear: null, npcNear: null, seatPrompt: null, seatToggle: 0, carToggle: 0, venueToggle: 0 },
     progression: { server: null, result: null },
     inventory: {
       wardrobe: [], wardrobeLoading: false, wardrobeError: '', wardrobeLoaded: false,
@@ -222,6 +223,7 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
     case 'ui.emoteOpenChanged': return { ...state, ui: { ...state.ui, emoteOpen: event.open } }
     case 'ui.emoteRequested': return { ...state, ui: { ...state.ui, emoteRequest: { emote: event.emote, nonce: event.nonce }, emoteOpen: false } }
     case 'ui.seatToggled': return { ...state, interaction: { ...state.interaction, seatToggle: state.interaction.seatToggle + 1 } }
+    case 'ui.carToggled': return { ...state, interaction: { ...state.interaction, carToggle: state.interaction.carToggle + 1 } }
     case 'ui.venueToggled': return { ...state, interaction: { ...state.interaction, venueToggle: state.interaction.venueToggle + 1 } }
     case 'luna.spoke': return { ...state, companion: { ...state.companion, lunaLine: event.text } }
     case 'avatar.changed': return { ...state, avatar: { ...state.avatar, props: event.avatar } }

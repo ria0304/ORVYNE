@@ -243,6 +243,7 @@ function GameShell() {
         onSeatPrompt={prompt => runtime.dispatch({ type: 'interaction.seatPromptChanged', prompt })}
         onBump={bumpInto}
         seatToggle={interaction.seatToggle}
+        carToggle={interaction.carToggle}
         quality={resolvedQuality}
         onQualityEffective={onQualityEffective}
         photoFov={ui.photo.fov}

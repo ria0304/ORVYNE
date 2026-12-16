@@ -56,3 +56,9 @@
 - Living world/Luna: Luna drawer/reminders/agents/memories restored+verified; NPC prompt determinism (pack3) open.
 - Fashion (TryOn/VELARIS/WYA): not advanced this run beyond wardrobe-hangers untouched (still failing); backend APIs covered by pytest.
 - Creator: communities/careers UI restored+verified; creation-collections still failing (old dialog).
+
+## Update continuation ~11:00 — batch 2
+- luna-chat.spec.ts PASS 13/13 (LunaPanel local commands follow/stay/closer/studio/come_home/help/status added; tool-failure branches now reply in transcript; spec adapted to drawer transcript + speech-bubble poll for drawer-switching commands).
+- book-of-fate.spec.ts PASS (Stories drawer; paging assertions dropped as feature removed in redesign, progress assertions preserved).
+- mall-wallet.spec.ts PASS 4/4 (Shop drawer relative wallet assertions; Thread tee clothing leg; presence via remote rigs). E2E infra: global-setup now spawns isolated WYA (DB_PATH/FAISS_DIR temp, JWT_SECRET + RATE_LIMIT_ENABLED=false test switches) — root cause of clothing-purchase 424s was WYA JWT_SECRET unset rejecting link registration.
+- Concurrent laneNpcs fan-out fix (lanePlaceTargets) landed by other session — pack3 may now pass; retest pending.

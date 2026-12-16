@@ -13,7 +13,10 @@ export default defineConfig({
   // Temporary diagnostics live beside the suite but are not part of it.
   // Legacy /studio specs are retired (route removed in the game-shell
   // redesign); see tests/e2e/legacy-studio/README.md.
-  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/legacy-studio/**'],
+  // doors.spec.ts targeted the removed legacy /batisse viewer page (its
+  // room-restore behaviour went with it); doorway traversal in the current
+  // shell is covered by game-destinations.spec.ts + home-visit.spec.ts.
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/legacy-studio/**', '**/doors.spec.ts'],
   timeout: 90000,
   expect: {
     timeout: 15000,

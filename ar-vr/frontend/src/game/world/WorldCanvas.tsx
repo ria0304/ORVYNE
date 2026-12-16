@@ -472,6 +472,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         near: interaction.near,
         npcNearId: interaction.npcNearId,
       })
+      if (action.type === 'target' && action.target === 'car') {
+        vehicleController.toggle(() => playerController.clearSeat())
+        return
+      }
       switch (action.type) {
         case 'venue':
           if (interaction.venueNearInfo) streaming.useVenueInteractive(interaction.venueNearInfo)

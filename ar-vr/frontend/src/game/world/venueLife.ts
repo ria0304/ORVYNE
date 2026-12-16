@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
 import { LOBBY_DEPTH, localToWorld, venuePlacement, worldToLocal, type DestinationSite } from './destinations'
 import { venueLocalColliders, type VenueBlueprint } from '../../lib/venues3d'
+import { planGridPath } from '../../lib/navGrid'
 import type { WallCollider } from '../../lib/collision'
 import { venueNpcPlan, type VenueNpcPlanEntry } from '../../lib/venueNpcs'
 
@@ -139,7 +140,6 @@ export class VenueLifeLayer {
   private readonly placement: ReturnType<typeof venuePlacement>
 
   private readonly colliders: WallCollider[]
-  private navGrid: { cols: number; rows: number; blocked: Uint8Array } | null = null
 
   constructor(
     scene: THREE.Scene,
@@ -324,93 +324,9 @@ export class VenueLifeLayer {
     return false
   }
 
-  private buildNavGrid() {
-    const cell = 1
-    const cols = Math.max(2, Math.ceil(this.size.width / cell))
-    const rows = Math.max(2, Math.ceil(this.size.depth / cell))
-    const blocked = new Uint8Array(cols * rows)
-    for (let j = 0; j < rows; j++) {
-      for (let i = 0; i < cols; i++) {
-        const x = -this.size.width / 2 + (i + 0.5) * cell
-        const z = -this.size.depth / 2 + (j + 0.5) * cell
-        for (const c of this.colliders) {
-          if (VenueLifeLayer.pointSegmentDistance(x, z, c.ax, c.az, c.bx, c.bz) <= c.r + 0.35) {
-            blocked[j * cols + i] = 1
-            break
-          }
-        }
-      }
-    }
-    this.navGrid = { cols, rows, blocked }
-    return this.navGrid
-  }
-
-  /** A* over the 1 m venue grid; returns smoothed points or null when unreachable. */
+  /** Shared-grid A* detour (lib/navGrid) when the straight line is blocked. */
   private findGridRoute(from: { x: number; z: number }, to: { x: number; z: number }): { x: number; z: number }[] | null {
-    const grid = this.navGrid ?? this.buildNavGrid()
-    const { cols, rows, blocked } = grid
-    const cellOf = (p: { x: number; z: number }) => ({
-      i: Math.max(0, Math.min(cols - 1, Math.floor((p.x + this.size.width / 2) / 1))),
-      j: Math.max(0, Math.min(rows - 1, Math.floor((p.z + this.size.depth / 2) / 1))),
-    })
-    const centre = (i: number, j: number) => ({
-      x: -this.size.width / 2 + (i + 0.5),
-      z: -this.size.depth / 2 + (j + 0.5),
-    })
-    const start = cellOf(from), goal = cellOf(to)
-    const startIdx = start.j * cols + start.i
-    const goalIdx = goal.j * cols + goal.i
-    if (blocked[goalIdx]) return null
-    const came = new Map<number, number>()
-    const gScore = new Map<number, number>([[startIdx, 0]])
-    const open = new Map<number, number>([[startIdx, 0]])
-    const heuristic = (idx: number) => {
-      const i = idx % cols, j = Math.floor(idx / cols)
-      return Math.abs(i - goal.i) + Math.abs(j - goal.j)
-    }
-    let found = false
-    while (open.size > 0) {
-      let current = -1, bestF = Infinity
-      for (const [idx, f] of open) if (f < bestF) { bestF = f; current = idx }
-      open.delete(current)
-      if (current === goalIdx) { found = true; break }
-      const ci = current % cols, cj = Math.floor(current / cols)
-      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const ni = ci + di, nj = cj + dj
-        if (ni < 0 || nj < 0 || ni >= cols || nj >= rows) continue
-        const nIdx = nj * cols + ni
-        if (blocked[nIdx]) continue
-        // Centre-to-centre legs must be clear too (walls between centres).
-        if (this.segmentBlocked(centre(ci, cj).x, centre(ci, cj).z, centre(ni, nj).x, centre(ni, nj).z)) continue
-        const tentative = (gScore.get(current) ?? Infinity) + 1
-        if (tentative < (gScore.get(nIdx) ?? Infinity)) {
-          came.set(nIdx, current)
-          gScore.set(nIdx, tentative)
-          open.set(nIdx, tentative + heuristic(nIdx))
-        }
-      }
-    }
-    if (!found) return null
-    const cells: number[] = []
-    let cursor: number | undefined = goalIdx
-    while (cursor !== undefined) {
-      cells.push(cursor)
-      if (cursor === startIdx) break
-      cursor = came.get(cursor)
-    }
-    cells.reverse()
-    const points = cells.map(idx => centre(idx % cols, Math.floor(idx / cols)))
-    points.push({ x: to.x, z: to.z })
-    // Smooth: skip points reachable in a straight line.
-    const smoothed: { x: number; z: number }[] = []
-    let anchor = { x: from.x, z: from.z }
-    for (let k = 1; k < points.length; k++) {
-      if (k === points.length - 1 || this.segmentBlocked(anchor.x, anchor.z, points[k + 1].x, points[k + 1].z)) {
-        smoothed.push(points[k])
-        anchor = points[k]
-      }
-    }
-    return smoothed
+    return planGridPath(from, to, this.colliders, { cell: 1, pad: 3, clearance: 0.35 })
   }
 
   update(dt: number, elapsed: number, playerWorld: { x: number; z: number }) {

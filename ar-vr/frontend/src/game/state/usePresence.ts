@@ -7,6 +7,7 @@ import {
   describeActivityError,
   normalizePresenceObject,
   normalizePresenceSocial,
+  presenceWebSocketProtocols,
   presenceWebSocketUrl,
   reducePresence,
   reducePresenceActivity,

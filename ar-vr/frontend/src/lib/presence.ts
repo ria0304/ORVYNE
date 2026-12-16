@@ -591,8 +591,11 @@ export function appendPresenceSocial(
 }
 
 /**
- * Convert the gateway HTTP base URL into an authenticated presence WebSocket URL.
+ * Convert the gateway HTTP base URL into a scoped presence WebSocket URL.
  * A scope is mandatory: only public spaces (currently the mall) are shared.
+ * The JWT deliberately does NOT travel in the URL (URLs land in logs);
+ * callers pass it as the WebSocket subprotocol instead
+ * (see presenceWebSocketProtocols).
  */
 export function presenceWebSocketUrl(
   baseUrl: string,
@@ -606,10 +609,14 @@ export function presenceWebSocketUrl(
     url.pathname = '/api/world/presence'
     url.search = ''
     url.hash = ''
-    url.searchParams.set('token', token)
     url.searchParams.set('scope', scope)
     return url.toString()
   } catch {
     return null
   }
+}
+
+/** Subprotocols carrying the session JWT (echoed back by the gateway on accept). */
+export function presenceWebSocketProtocols(token: string | null | undefined): string[] | undefined {
+  return token ? [token] : undefined
 }

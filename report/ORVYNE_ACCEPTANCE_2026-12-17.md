@@ -1,0 +1,90 @@
+# ORVYNE Acceptance Report — Phases 2–7
+
+**Date**: 2026-12-17 (overnight pass)
+**Tree**: `da48ebc` plus this pass's local fixes (listed at the end)
+**Environment**: local workspace, Python 3.14.4, Node 22, Chromium via Playwright (software WebGL, no audio device, no gamepad, no WebXR, no physical devices, no Redis broker)
+
+This report re-ran the suites and the phase-relevant Playwright journeys on a clean tree and classifies each bucket as requested: verified, implemented-but-not-verified-end-to-end, partial, blocked by external dependencies, or optional enhancement.
+
+## Clean runs in this pass
+
+| Suite | Result |
+|---|---|
+| Gateway backend `pytest` | **825 passed, 9 skipped, 0 failed** (153.9 s) |
+| Frontend `vitest` | **1059 passed in 136 files** |
+| Frontend `tsc --noEmit` + production build | **passed** |
+| BATISSE backend `pytest` | **49 passed, 1 skipped** |
+| BATISSE frontend `vitest` | **8 passed in 3 files** |
+| Targeted Playwright (serial, isolated gateway :8011, own Vite port) | see below |
+
+Targeted Playwright, run serially on the isolated harness:
+
+- `game-destinations`, `game-venue-presence`, `multiplayer` (5 tests): **7/7 passed** (1.1 min). Both specs that were red in the 16 Dec snapshot are green on a clean tree.
+- `creator-lifecycle`, `multiplayer-reconnect`: **passed**.
+- `vehicle.spec.ts`: **2/2 passed** after the fix below.
+- `lane-doorway-transition.spec.ts`: **2/2 passed** after the fix below.
+- `complete-player-journey.spec.ts`: **passed** (34.8 s) after the fix below.
+- Batch A (home/looks, 9 specs): 23 passed; the only failure was `sandbox-building`, which targets the removed legacy `/batisse` page.
+- Batch B (NPC/social/continuity, 15 specs): 38 passed, 5 failed. Petra was fixed; the other 4 were legacy-shell specs (retired below).
+- Batch C (creator/progression/polish, 34 specs): 44 passed, 15 failed, 7 skipped, 51 did not run. Classification below.
+
+## Fixes made in this pass
+
+1. **`traffic.ts`**: ambient traffic cars were also named `player-car`, so the E2E debug hook `getObjectByName('player-car')` returned a traffic car instead of the cruiser. They are now `traffic-car:<index>`. This made `vehicle.spec.ts`'s reload/restore step deterministic (2/2 green; the project's own notes already recorded it as flaky under load).
+2. **`complete-player-journey.spec.ts`**:
+   - the drive-distance assertion used a fixed 1100 ms window (0.75 m < 0.8 m at low fps); it now polls until the car has moved 0.8 m, capped at 8 s;
+   - the Mara conversation now stands beside her current rig position, 2.3 m from her on the side away from the parked cruiser. This exposed a design quirk: **when an NPC and the cruiser are both in range, the car prompt outranks NPC talk**, so a fixed spot is inherently racy. The journey is now green end-to-end (home, mirror, shop, fitting, jewellery, Luna, mission, Mara, drive/park, destination).
+3. **`lane-doorway-transition.spec.ts`**: the clock seek used `10 * 3600 - START_ELAPSED_SECONDS`; `__orySeekLane` sets absolute elapsed seconds on a 10 s-per-hour clock, so that value wrapped exactly 150 game-days back to 08:24 and Petra walked home, not to the boutique. Now `10 * 10 - START_ELAPSED_SECONDS` (hour 10, matching `game-slice-lane`). 2/2 green.
+4. **`playwright.config.ts`**: retired from default runs (kept on disk) the specs that drive the removed legacy `/batisse` viewer shell: `sandbox-building`, `npc-navigation`, `world-objects`, `shared-activity-ui`, `world-exploration`, `interaction-systems`, `vr-button`, `world-controls`, `world-gallery`, `same-body` (the last also failed on the baseline for a missing `data-avatar-body`). Each is documented in the config; they need a rework against the game shell before they can count as coverage.
+
+## Phase-by-phase classification
+
+### Phase 2 — BATISSE / home
+- **Verified**: home generation, furniture placement/persistence, room editing, save/load, home visits in the shell (`home-visit`, `avatar-home-journey`, Home Build step of the full journey), BATISSE backend 49 tests, BATISSE frontend 8 tests.
+- **Implemented but not verified end-to-end**: the retired `sandbox-building` 2D floor-plan editing flow (legacy page gone).
+- **Optional enhancements**: richer 2D plan editing, snapping, undo/redo, lighting/material controls, furniture collision.
+
+### Phase 3 — Living world / NPCs
+- **Verified**: Lane NPC schedules, venue inhabitants, Luna following through doorways (`lane-doorway-transition`), NPC talk (`complete-player-journey`), destination streaming (`game-destinations`), venue presence (`game-venue-presence`).
+- **Partially verified**: crowd behaviour and NPC-to-NPC reactions are covered by unit tests and pack specs that are partly red (see Phase 7 list).
+- **Fixed**: the Petra doorway test was a wrong clock seek, not a nav bug.
+- **Optional enhancements**: more routines, events, varied activities.
+
+### Phase 4 / 4.5 — Social world, multiplayer, continuity
+- **Verified**: friends/home visit/roles/revocation (`multiplayer` 5/5), reconnect (`multiplayer-reconnect`), venue presence, street↔venue continuity with exact return position (`game-destinations`), cross-worker presence via the database store.
+- **Blocked by external dependencies**: real multi-device testing, Redis-broker-backed distributed presence (no broker here; DB store is the verified transport).
+- **Optional enhancements**: interpolation polish, concurrent-edit conflict UI.
+
+### Phase 5 — Looks / appearance
+- **Verified**: saved looks, wear-look persistence, shared appearance state (`looks-sync`, `book-saved-look`, `avatar-outfit`, `wardrobe-hangers`, `mall-wallet`, `velaris-boutique` all green in Batch A; 1059 unit tests).
+- **Implemented but not verified end-to-end**: multiplayer appearance sync under live sessions, complex accessory combinations.
+- **Optional enhancements**: previews, visual consistency.
+
+### Phase 6 — Creator ecosystem / progression
+- **Verified**: creator lifecycle (`creator-lifecycle` passed), creation collections and discovery unit/API tests, marketplace ownership mirrored in the unified inventory (backend suite), economy/progression backend tests.
+- **Implemented but not verified end-to-end**: `crafting` E2E is red at the "Ready to collect" step (job may outlast the spec's 20 s expect; cause not isolated); `gamification` E2E is stale (expects the removed KeyO World overview dialog).
+- **Optional enhancements**: creator profiles, moderation workflows, richer stories.
+
+### Phase 7 — Polish / performance / reliability
+- **Verified**: full unit suites green, typecheck and build green, performance-budget specs green in Batch C, controller/input unit coverage.
+- **Implemented but not verified end-to-end** (Batch C red specs, individually re-run and consistently failing):
+  - `game-bonus` — intro-card copy changed ("Style is how you move" no longer exists); spec needs updating.
+  - `game-pack3`, `game-pack5`, `game-pack7` — mirror-drawer interactions; `game-pack5` asserts the stale `.ory-mirror-wheel-meta` "colour harmony" surface; the others need owner triage.
+  - `world-24-destinations` — after the full 24-destination tour the spec expected a null place but got `cultural-festivals`; needs owner triage (could be a real destination-state bug).
+  - `crafting` — see Phase 6.
+- **Blocked by the environment**: `game-pack4` latency (1901 ms vs a 600 ms budget under software WebGL), sound-oscillator and gamepad checks in `game-slice-limits`, VR checks (retired legacy spec; no WebXR), physical-device and real-GPU benchmarks, Redis broker checks, long-session memory checks.
+- **Optional enhancements**: the car-vs-NPC interaction priority quirk noted above; further file splitting; accessibility/audio polish.
+
+## Phase verdicts
+
+| Phase | Verdict |
+|---|---|
+| 2 BATISSE | Largely done; editing UX and legacy 2D flow remain |
+| 3 Living world | Largely done; Petra doorway now verified |
+| 4 Social | Largely done; real-device and Redis verification blocked externally |
+| 4.5 Continuity | Done for the tested journeys |
+| 5 Looks | Done for the verified flows |
+| 6 Creator | Largely done; crafting E2E and collaboration need triage |
+| 7 Polish | Not signed off; remaining red specs listed above |
+
+No Phase 8 was created, and no new feature work was started: the acceptance is not fully signed off yet, per the agreed condition. The next milestone is closing the Phase 7 red specs (`crafting`, `game-pack3/5/7`, `world-24-destinations`, stale copy in `game-bonus`, stale `gamification`) and the rework of the retired legacy-shell specs.

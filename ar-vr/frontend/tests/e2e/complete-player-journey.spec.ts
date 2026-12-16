@@ -145,30 +145,36 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
   await page.waitForTimeout(1800)
   await closeDrawer(page)
 
-  // NPC: Mara keeps the café counter in the morning; talking is a real
-  // gateway conversation, so Luna's speech line carries Mara's name.
-  // Poll her actual rig position (shared counter point with other staff)
-  // and stand beside her, exactly as game-pack3 does.
-  await seekLane(page, 0) // 08:24
+  // NPC: talking to Mara is a real gateway conversation, so Luna's speech
+  // line carries Mara's name. The Lane clock keeps running during the
+  // earlier steps, so Mara may be anywhere on her route back to the café:
+  // stand beside her current rig position each attempt instead of assuming
+  // a fixed spot, and require the prompt to resolve to her.
   const maraIndex = LANE_NPCS.findIndex(npc => npc.id === 'mara')
   await expect.poll(async () => page.evaluate((idx: number) => {
-    const win = globalThis as unknown as {
-      __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
-    }
-    const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
-    return rig ? Math.hypot(rig.position.x - 6.9, rig.position.z + 12) : 999
-  }, maraIndex), { timeout: 60000 }).toBeLessThan(1.2)
-  await page.evaluate((idx: number) => {
     const win = globalThis as unknown as {
       __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
       __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
     }
     const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
-    if (!rig) throw new Error('Mara rig not found in lane-npcs group')
-    win.__oryPlayer.position.set(rig.position.x - 1.2, 0, rig.position.z)
+    if (!rig) return 'no-rig'
+    // Stand 2.3 m from her on the side away from the cruiser: inside her
+    // 2.6 m talk radius but outside the car's 3.2 m prompt radius (the car
+    // prompt outranks NPC talk when both are in range).
+    const car = win.__oryScene?.getObjectByName('player-car')
+    let ox = -1.2
+    let oz = 0
+    if (car) {
+      const dx = rig.position.x - car.position.x
+      const dz = rig.position.z - car.position.z
+      const d = Math.hypot(dx, dz) || 1
+      ox = (dx / d) * 2.3
+      oz = (dz / d) * 2.3
+    }
+    win.__oryPlayer.position.set(rig.position.x + ox, 0, rig.position.z + oz)
     win.__oryPlayer.yaw = 0
-  }, maraIndex)
-  await expect(page.locator('.ory-interact')).toContainText('Talk to Mara', { timeout: 20000 })
+    return document.querySelector('.ory-interact')?.textContent ?? null
+  }, maraIndex), { timeout: 45000 }).toBe('E · Talk to Mara')
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Mara:', { timeout: 20000 })
 
@@ -183,13 +189,14 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
     return { x: p.x, z: p.z }
   })
   await page.keyboard.down('KeyW')
-  await page.waitForTimeout(1100)
+  await expect.poll(async () => {
+    const p = await page.evaluate(() => {
+      const pos = (globalThis as unknown as Hooks).__oryPlayer.position
+      return { x: pos.x, z: pos.z }
+    })
+    return Math.hypot(p.x - before.x, p.z - before.z)
+  }, { timeout: 8000 }).toBeGreaterThan(0.8)
   await page.keyboard.up('KeyW')
-  const after = await page.evaluate(() => {
-    const p = (globalThis as unknown as Hooks).__oryPlayer.position
-    return { x: p.x, z: p.z }
-  })
-  expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.8)
   await page.keyboard.press('KeyE')
   await expect(interact).not.toContainText('Park the car', { timeout: 15000 })
   await expect.poll(async () => {

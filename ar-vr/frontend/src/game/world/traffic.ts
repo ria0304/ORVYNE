@@ -125,6 +125,7 @@ export class AmbientTrafficLayer {
     for (const [index, color] of [[0, 0x33524f], [2, 0x7a4a2b]] as const) {
       const state = createTrafficCar(index, color)
       const model = createCarModel(color)
+      model.group.name = `traffic-car:${index}`
       model.group.position.set(state.x, 0, state.z)
       model.group.rotation.y = state.yaw
       this.group.add(model.group)

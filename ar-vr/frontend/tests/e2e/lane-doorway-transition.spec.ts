@@ -94,10 +94,12 @@ test('Scheduled NPC Petra crosses the boutique door and is not duplicated', asyn
   test.setTimeout(240_000)
   await enterWorld(page)
   // Seek to world hour 10 (Petra: "running the Lane Boutique floor" 09-18).
+  // __orySeekLane sets absolute elapsed seconds on a 10 s-per-hour clock, so
+  // hour 10 is 10 * 10 s from day start, minus the 08:24 start offset.
   await page.evaluate((s: number) => {
     const win = globalThis as any
     win.__orySeekLane(s)
-  }, 10 * 3600 - START_ELAPSED_SECONDS)
+  }, 10 * 10 - START_ELAPSED_SECONDS)
   await teleport(page, 0, 0)
   // She must pass within the door threshold while walking to the interior.
   await expect.poll(async () => {

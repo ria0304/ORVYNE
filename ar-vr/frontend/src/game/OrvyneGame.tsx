@@ -871,6 +871,8 @@ function GameShell() {
         onCraftCancel={jobId => void cancelCraftJob(jobId)}
         onCraftComplete={jobId => void completeCraftJob(jobId)}
         onPlaceInventoryItem={placeInventoryItem}
+        ownedItems={state.inventory.ownedItems}
+        mallProducts={state.inventory.mallCatalog}
         onLunaWorldChanged={() => runtime.refreshAfterLunaAction()}
         onLunaAppearance={appearance => runtime.dispatch({ type: 'companion.lunaAppearanceChanged', appearance })}
         onNavigate={locationId => runtime.navigateGuidance(locationId)}

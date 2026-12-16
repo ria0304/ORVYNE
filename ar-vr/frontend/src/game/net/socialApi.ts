@@ -549,3 +549,30 @@ export async function claimRooftopSecret(dayIndex: number): Promise<{ xp_awarded
     body: JSON.stringify({ day_index: dayIndex }),
   })
 }
+
+export interface DailyClaimResult {
+  success: boolean
+  amount: number
+  /** Present on the daily claim ("date") and the weekly claim ("week"). */
+  date?: string
+  week?: string
+  replayed?: boolean
+  transaction_id?: number
+  wallet?: { credits?: number }
+}
+
+/** Claim the once-per-day social/visit credit reward (server derives the key). */
+export async function dailyClaim(): Promise<DailyClaimResult> {
+  return api<DailyClaimResult>('/api/economy/daily-claim', {
+    method: 'POST',
+    body: '{}',
+  })
+}
+
+/** Claim the once-per-week social/visit credit reward (server derives the key). */
+export async function weeklyClaim(): Promise<DailyClaimResult> {
+  return api<DailyClaimResult>('/api/economy/weekly-claim', {
+    method: 'POST',
+    body: '{}',
+  })
+}

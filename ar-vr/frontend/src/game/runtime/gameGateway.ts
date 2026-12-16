@@ -185,6 +185,8 @@ export interface GameGateway {
     packTravel: typeof socialApi.packTravel
     claimGardenSecret: typeof socialApi.claimGardenSecret
     claimRooftopSecret: typeof socialApi.claimRooftopSecret
+    dailyClaim: typeof socialApi.dailyClaim
+    weeklyClaim: typeof socialApi.weeklyClaim
   }
   events: {
     listInvitations: typeof eventsApi.listInvitations
@@ -400,6 +402,8 @@ export function createGameGateway(): GameGateway {
       packTravel: socialApi.packTravel,
       claimGardenSecret: socialApi.claimGardenSecret,
       claimRooftopSecret: socialApi.claimRooftopSecret,
+      dailyClaim: socialApi.dailyClaim,
+      weeklyClaim: socialApi.weeklyClaim,
     },
     events: {
       listInvitations: eventsApi.listInvitations,

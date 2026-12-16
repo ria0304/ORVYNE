@@ -13,7 +13,7 @@ import { MemoriesTimeline } from './MemoriesTimeline'
 import { CreatorPanel } from './CreatorPanel'
 import { CoopStudioPanel } from './CoopStudioPanel'
 import { StoriesPanel } from './StoriesPanel'
-import { CommissionsSection, DailyMuseSection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
+import { CommissionsSection, DailyMuseSection, DailyWeeklySection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
 import { PetSection } from './SocialPanel'
 import { MISSION_LOCATIONS, metersBetween } from '../state/mission'
 import { trendForDay } from '../world/trend'
@@ -24,6 +24,7 @@ import type { GameSettings } from '../settings'
 import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 import { DESTINATION_SITES } from '../world/destinations'
+import { destinationActivityProgress, loadCompletions } from '../../lib/destinationActivities'
 import { CraftingPanel } from './CraftingPanel'
 import { InventoryPanel } from './InventoryPanel'
 import { emptyCraftingState, type CraftingState } from '../../lib/crafting'
@@ -107,6 +108,9 @@ interface Props {
   onCraftComplete?: (jobId: string) => void
   /** Place an inventory furniture piece into the signed-in user's home. */
   onPlaceInventoryItem?: (kind: string, label: string) => void
+  /** Unified ownership record + mall catalogue, so purchased furniture is placeable. */
+  ownedItems?: { item_id: string; quantity?: number }[]
+  mallProducts?: { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }[]
 }
 
 const TITLES: Record<string, string> = {
@@ -473,11 +477,13 @@ export function Drawers(props: Props) {
                 ? metersBetween(props.playerPos.x, props.playerPos.z, site.returnSpot.x, site.returnSpot.z)
                 : null
               const here = props.placeId === site.destinationId
+              const activityProgress = destinationActivityProgress(site.destinationId, loadCompletions())
               return (
                 <div key={site.destinationId} className="ory-codex-item">
                   <div>
                     <strong>{site.name}</strong>
                     <p>{here ? 'You are inside' : metres === null ? site.category : metres < 4 ? 'At the door' : `About ${metres} metres to the door`}</p>
+                    {activityProgress.total > 0 && <p className="ory-note">{activityProgress.completed}/{activityProgress.total} activities · {activityProgress.percent}% complete</p>}
                   </div>
                   <span className="ory-row">
                     {!here && (
@@ -520,7 +526,11 @@ export function Drawers(props: Props) {
               onBought={() => onFashionChanged?.()}
               onOpenWardrobe={() => onOpen('wardrobe')}
             />
-            <InventoryPanel onPlaceItem={props.onPlaceInventoryItem} />
+            <InventoryPanel
+              onPlaceItem={props.onPlaceInventoryItem}
+              ownedItems={props.ownedItems}
+              mallProducts={props.mallProducts}
+            />
           </>
         )}
         {drawer === 'crafting' && (
@@ -641,6 +651,7 @@ export function Drawers(props: Props) {
           <TravelSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
           <MiniGamesSection dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
           <DailyMuseSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
+          <DailyWeeklySection />
           </>
         )}
         {drawer === 'style' && (

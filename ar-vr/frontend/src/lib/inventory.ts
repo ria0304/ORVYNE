@@ -282,3 +282,46 @@ export function placeableFurnitureType(item: InventorySlot): FurnitureType | nul
   if (item.id in FURNITURE_SPECS) return item.id as FurnitureType
   return null
 }
+
+/** One owned mall product that can be placed in the home, resolved from ownership. */
+export interface OwnedPlaceable {
+  productId: string
+  /** The player-facing product name ("Fern in pot"). */
+  name: string
+  /** Sandbox inventory id the placement slot uses ("mall-plant"). */
+  inventoryId: string
+  quantity: number
+}
+
+/**
+ * Owned furniture-like pieces, derived from the unified ownership record
+ * (``ownedItems`` rows are ``mall:<productId>``) joined with the mall
+ * catalogue. This is what makes a mall purchase actually appear in the
+ * player's inventory/BATISSE flow: the ownership record is the source of
+ * truth, not a separate copy. Rows without a matching catalogue product or
+ * that are not placeable (clothing, jewellery) are skipped.
+ */
+export function ownedPlaceableItems(
+  ownedItems: readonly { item_id: string; quantity?: number }[],
+  products: readonly { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }[],
+): OwnedPlaceable[] {
+  const byId = new Map(products.map(product => [product.id, product]))
+  const out = new Map<string, OwnedPlaceable>()
+  for (const row of ownedItems) {
+    const match = /^mall:(.+)$/.exec(String(row.item_id ?? ''))
+    if (!match) continue
+    const product = byId.get(match[1])
+    if (!product) continue
+    const item = mallProductToInventory(product)
+    if (!item || !item.placeable) continue
+    const quantity = Math.max(0, Math.floor(Number(row.quantity) || 0))
+    if (quantity <= 0) continue
+    const existing = out.get(item.id)
+    if (existing) {
+      existing.quantity += quantity
+      continue
+    }
+    out.set(item.id, { productId: product.id, name: product.name, inventoryId: item.id, quantity })
+  }
+  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name))
+}

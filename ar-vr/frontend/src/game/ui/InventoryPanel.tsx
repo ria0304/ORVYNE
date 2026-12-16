@@ -3,13 +3,17 @@ import { api } from '../../lib/api'
 import {
   HOTBAR_SIZE, INVENTORY_CATEGORIES, STORAGE_SIZE,
   assignToSlot, catalogItems, consumeSlot, createInventoryItem, emptySlots,
-  matchesInventoryFilter, normalizeInventorySlots, placeableFurnitureType, transferSlot,
+  matchesInventoryFilter, normalizeInventorySlots, ownedPlaceableItems, placeableFurnitureType, transferSlot,
   type InventoryCategory, type InventorySlot,
 } from '../../lib/inventory'
 
 interface Props {
   /** Place a placeable stack into the home build (kind is a furniture type). */
   onPlaceItem?: (kind: string, label: string) => void
+  /** Unified ownership record: purchased pieces appear here for placement. */
+  ownedItems?: { item_id: string; quantity?: number }[]
+  /** Mall catalogue, joined with ownership to resolve product names/kinds. */
+  mallProducts?: { id: string; name: string; category?: string; subcategory?: string; destination?: string; image?: string; price?: number; storeId?: string }[]
 }
 
 type Zone = 'slots' | 'storage'
@@ -21,7 +25,7 @@ type Zone = 'slots' | 'storage'
  * mutation saves immediately and says so; failures reload server truth
  * instead of pretending the edit landed.
  */
-export function InventoryPanel({ onPlaceItem }: Props) {
+export function InventoryPanel({ onPlaceItem, ownedItems = [], mallProducts = [] }: Props) {
   const [slots, setSlots] = useState<InventorySlot[]>(() => emptySlots(HOTBAR_SIZE))
   const [storage, setStorage] = useState<InventorySlot[]>(() => emptySlots(STORAGE_SIZE))
   const [loading, setLoading] = useState(true)
@@ -69,6 +73,17 @@ export function InventoryPanel({ onPlaceItem }: Props) {
   const catalogue = useMemo(
     () => catalogItems().filter(item => matchesInventoryFilter(createInventoryItem(item.id), category, query)),
     [category, query],
+  )
+
+  // Pieces the player actually owns (mall purchases mirrored into the unified
+  // ownership record) joined with the catalogue, so buying furniture at the
+  // shops really puts it in your hands for the home build.
+  const ownedPlaceables = useMemo(
+    () => ownedPlaceableItems(ownedItems, mallProducts).filter(entry => {
+      const item = createInventoryItem(entry.inventoryId)
+      return matchesInventoryFilter(item, category, query) || entry.name.toLowerCase().includes(query.trim().toLowerCase())
+    }),
+    [ownedItems, mallProducts, category, query],
   )
 
   const selectedItem = selected.zone === 'slots' ? slots[selected.index] : storage[selected.index]
@@ -161,6 +176,14 @@ export function InventoryPanel({ onPlaceItem }: Props) {
               {INVENTORY_CATEGORIES.map(name => <option key={name} value={name}>{name}</option>)}
             </select>
           </label>
+        </div>
+        <div className="ory-inv-catalogue" role="group" aria-label="Owned pieces">
+          {ownedPlaceables.map(entry => (
+            <button key={entry.inventoryId} type="button" className="ory-btn" onClick={() => addToSlot(entry.inventoryId)}>
+              Add owned {entry.name} ×{entry.quantity} to slot
+            </button>
+          ))}
+          {!ownedPlaceables.length && <p className="ory-note">Nothing owned matches yet — buy furniture at the shops and it appears here.</p>}
         </div>
         <div className="ory-inv-catalogue" role="group" aria-label="Catalogue">
           {catalogue.map(item => (

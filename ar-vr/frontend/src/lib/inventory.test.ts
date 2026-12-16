@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   assignToSlot, consumeSlot, createInventoryItem, HOTBAR_SIZE,
-  matchesInventoryFilter, nextInventoryRevision, normalizeInventorySlots, returnItemToSlots,
+  matchesInventoryFilter, nextInventoryRevision, normalizeInventorySlots, ownedPlaceableItems, returnItemToSlots,
   shouldApplyServerInventory, starterInventory, STORAGE_SIZE, transferSlot,
 } from './inventory'
 
@@ -81,5 +81,39 @@ describe('initial inventory load', () => {
 
   it('keeps a local edit made while the first response was in flight', () => {
     expect(shouldApplyServerInventory({ requestRevision: 3, currentRevision: 4 })).toBe(false)
+  })
+})
+
+describe('owned placeables (purchased furniture reaches the home build)', () => {
+  const products = [
+    { id: 'mall-flora-0', name: 'Fern in pot', category: 'home_decor', subcategory: 'decor', destination: 'batisse' },
+    { id: 'mall-home-0', name: 'Linen throw', category: 'home_decor', subcategory: 'decor', destination: 'batisse' },
+    { id: 'mall-denim-2', name: 'Thread tee', category: 'clothing', subcategory: 'top', destination: 'tryon' },
+  ]
+
+  it('resolves owned mall rows into placeable inventory ids', () => {
+    const owned = ownedPlaceableItems(
+      [{ item_id: 'mall:mall-flora-0', quantity: 1 }, { item_id: 'mall:mall-denim-2', quantity: 2 }],
+      products,
+    )
+    // Clothing is not placeable; only the owned plant is listed.
+    expect(owned).toHaveLength(1)
+    expect(owned[0]).toMatchObject({ productId: 'mall-flora-0', name: 'Fern in pot', inventoryId: 'mall-plant', quantity: 1 })
+  })
+
+  it('merges duplicates, skips unknown products and zero quantities', () => {
+    const owned = ownedPlaceableItems(
+      [
+        { item_id: 'mall:mall-flora-0', quantity: 2 },
+        { item_id: 'mall:mall-flora-0', quantity: 1 },
+        { item_id: 'mall:mall-home-0', quantity: 0 },
+        { item_id: 'mall:never-sold', quantity: 4 },
+        { item_id: 'wya:custom-garment', quantity: 1 },
+      ],
+      products,
+    )
+    expect(owned).toHaveLength(1)
+    expect(owned[0].inventoryId).toBe('mall-plant')
+    expect(owned[0].quantity).toBe(3)
   })
 })

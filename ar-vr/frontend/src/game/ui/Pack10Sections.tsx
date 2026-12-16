@@ -368,3 +368,48 @@ export function DailyMuseSection({ look, dayIndex, onSay }: {
     </section>
   )
 }
+
+/**
+ * Phase 3 daily/weekly credit rewards. The gateway derives the idempotency
+ * key server-side, so each claim pays once per day/week no matter what the
+ * client sends; a replay just reports the existing wallet.
+ */
+export function DailyWeeklySection() {
+  const gw = useGameRuntime().gateway
+  const [busy, setBusy] = useState<'daily' | 'weekly' | ''>('')
+  const [note, setNote] = useState('')
+
+  const claim = async (kind: 'daily' | 'weekly') => {
+    setBusy(kind)
+    setNote('')
+    try {
+      const result = kind === 'daily' ? await gw.social.dailyClaim() : await gw.social.weeklyClaim()
+      if (result.replayed) {
+        setNote(`${kind === 'daily' ? 'Daily' : 'Weekly'} reward already claimed — nothing new. Wallet: ${result.wallet?.credits ?? '?'} credits.`)
+        return
+      }
+      const when = kind === 'daily' ? result.date : result.week
+      setNote(`${kind === 'daily' ? 'Daily' : 'Weekly'} reward claimed: +${result.amount} credits${when ? ` (${when})` : ''}. Wallet: ${result.wallet?.credits ?? '?'} credits.`)
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'The credit reward could not be claimed right now.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  return (
+    <section>
+      <h3 className="ory-mission-season">Daily / Weekly rewards</h3>
+      <p className="ory-note">Once per day and once per week the visit credit is added. Claims are idempotent — replaying returns the existing wallet.</p>
+      <span className="ory-row">
+        <button type="button" className="ory-btn ory-btn--primary" disabled={busy !== ''} onClick={() => void claim('daily')}>
+          {busy === 'daily' ? 'Claiming…' : 'Claim daily reward'}
+        </button>
+        <button type="button" className="ory-btn ory-btn--primary" disabled={busy !== ''} onClick={() => void claim('weekly')}>
+          {busy === 'weekly' ? 'Claiming…' : 'Claim weekly reward'}
+        </button>
+      </span>
+      {note && <p className="ory-note" role="status">{note}</p>}
+    </section>
+  )
+}

@@ -59,27 +59,27 @@ test('buying mall goods debits the server wallet', async ({ page }) => {
   const shop = await openShop(page)
   await expect(shop.locator('.ory-wallet-big strong')).toContainText(String(before.credits))
 
-  await buyProduct(page, shop, 'Fern in pot')
-  await expect.poll(async () => (await walletOf(page, auth)).owned['mall-flora-0'] ?? 0, { timeout: 20000 }).toBe(1)
+  await buyProduct(page, shop, 'Thread tee')
+  await expect.poll(async () => (await walletOf(page, auth)).owned['mall-denim-2'] ?? 0, { timeout: 20000 }).toBe(1)
 
   const wallet = await walletOf(page, auth)
-  expect(wallet.credits).toBe(before.credits - 18)
-  expect(wallet.stock['mall-flora-0']).toBe(before.stock['mall-flora-0'] - 1)
-  expect(wallet.owned['mall-flora-0']).toBe(1)
-  await expect(shop.locator('.ory-wallet-big strong')).toContainText(String(before.credits - 18))
+  expect(wallet.credits).toBe(before.credits - 25)
+  expect(wallet.stock['mall-denim-2']).toBe(before.stock['mall-denim-2'] - 1)
+  expect(wallet.owned['mall-denim-2']).toBe(1)
+  await expect(shop.locator('.ory-wallet-big strong')).toContainText(String(before.credits - 25))
 
   const ledgerResponse = await page.request.get(`${GATEWAY}/api/mall/transactions`, { headers: auth })
   expect(ledgerResponse.ok()).toBe(true)
   const ledger = await ledgerResponse.json()
   expect(ledger.pagination.total).toBe(2)
-  expect(ledger.transactions[0]).toMatchObject({ type: 'purchase', amount: -18, balance_after: before.credits - 18 })
+  expect(ledger.transactions[0]).toMatchObject({ type: 'purchase', amount: -25, balance_after: before.credits - 25 })
 
   const ordersResponse = await page.request.get(`${GATEWAY}/api/mall/purchases`, { headers: auth })
   expect(ordersResponse.ok()).toBe(true)
   const orders = await ordersResponse.json()
   expect(orders.pagination.total).toBe(1)
-  expect(orders.purchases[0].total).toBe(18)
-  expect(orders.purchases[0].lines[0]).toMatchObject({ product_id: 'mall-flora-0', name: 'Fern in pot', qty: 1, unit_price: 18 })
+  expect(orders.purchases[0].total).toBe(25)
+  expect(orders.purchases[0].lines[0]).toMatchObject({ product_id: 'mall-denim-2', name: 'Thread tee', qty: 1, unit_price: 25 })
 })
 
 test('buying from another shop keeps stock and quantity server-side', async ({ page }) => {
@@ -104,19 +104,19 @@ test('two shoppers keep separate wallets, stock and purchase history', async ({ 
     const { auth: aliceAuth } = await seedShopper(alice, 'Mall Alice')
     const aliceBefore = await walletOf(alice, aliceAuth)
     const aliceShop = await openShop(alice)
-    await buyProduct(alice, aliceShop, 'Fern in pot')
-    await expect.poll(async () => (await walletOf(alice, aliceAuth)).owned['mall-flora-0'] ?? 0, { timeout: 20000 }).toBe(1)
+    await buyProduct(alice, aliceShop, 'Thread tee')
+    await expect.poll(async () => (await walletOf(alice, aliceAuth)).owned['mall-denim-2'] ?? 0, { timeout: 20000 }).toBe(1)
 
     const bob = await bobContext.newPage()
     const { auth: bobAuth } = await seedShopper(bob, 'Mall Bob')
     await openShop(bob)
 
     const [aliceWallet, bobWallet] = await Promise.all([walletOf(alice, aliceAuth), walletOf(bob, bobAuth)])
-    expect(aliceWallet.credits).toBe(aliceBefore.credits - 18)
-    expect(aliceWallet.owned['mall-flora-0']).toBe(1)
+    expect(aliceWallet.credits).toBe(aliceBefore.credits - 25)
+    expect(aliceWallet.owned['mall-denim-2']).toBe(1)
     expect(bobWallet.credits).toBe(aliceBefore.credits)
-    expect(bobWallet.owned['mall-flora-0']).toBeUndefined()
-    expect(bobWallet.stock['mall-flora-0']).toBe(aliceBefore.stock['mall-flora-0'])
+    expect(bobWallet.owned['mall-denim-2']).toBeUndefined()
+    expect(bobWallet.stock['mall-denim-2']).toBe(aliceBefore.stock['mall-denim-2'])
 
     const [aliceOrdersResponse, bobOrdersResponse] = await Promise.all([
       alice.request.get(`${GATEWAY}/api/mall/purchases`, { headers: aliceAuth }),

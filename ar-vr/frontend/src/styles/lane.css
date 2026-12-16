@@ -574,12 +574,12 @@
 /* Bonus intro/season cards + phone + daily muse */
 .ory-intro-card {
   position: fixed;
-  left: 50%;
+  right: max(24px, env(safe-area-inset-right));
   bottom: max(24px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
+  transform: none;
   z-index: 48;
-  width: min(560px, calc(100vw - 32px));
-  text-align: center;
+  width: min(380px, calc(100vw - 32px));
+  text-align: left;
   padding: 18px 24px;
   border-radius: var(--ory-radius-xl);
   border: 1px solid var(--ory-line-strong);
@@ -624,3 +624,11 @@
 }
 .ory-intro-card { pointer-events: none; }
 .ory-intro-card button { pointer-events: auto; }
+@media (max-width: 720px) {
+  .ory-intro-card {
+    right: 12px;
+    bottom: calc(68px + env(safe-area-inset-bottom));
+    width: min(320px, calc(100vw - 24px));
+    padding: 14px 16px;
+  }
+}

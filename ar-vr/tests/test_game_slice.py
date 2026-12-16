@@ -54,7 +54,7 @@ def test_slice_state_accept_complete_and_reload(client):
     initial = _wallet(client, user)
     assert initial["missions"][0]["id"] == "lane-welcome"
     assert initial["missions"][0]["status"] == "available"
-    assert initial["wallet"]["credits"] == 10000
+    assert initial["wallet"]["credits"] == 300
     assert initial["player"]["style_xp"] == 0
 
     blocked = client.post(
@@ -86,7 +86,7 @@ def test_slice_state_accept_complete_and_reload(client):
     mission = reloaded["missions"][0]
     assert mission["status"] == "completed"
     assert mission["stars"] == body["rating"]["stars"]
-    assert reloaded["wallet"]["credits"] == 10000 + body["rewards"]["coins"]
+    assert reloaded["wallet"]["credits"] == 300 + body["rewards"]["coins"]
     assert reloaded["player"]["style_xp"] == body["rewards"]["xp"]
     assert any(u["key"] == "furniture:amber-floor-lamp" for u in reloaded["unlocks"])
 
@@ -144,7 +144,7 @@ def test_mission_requires_the_real_location(client):
     assert response.status_code == 409
     state = _wallet(client, user)
     assert state["missions"][0]["status"] == "accepted"
-    assert state["wallet"]["credits"] == 10000
+    assert state["wallet"]["credits"] == 300
 
 
 class FakeWya:
@@ -186,7 +186,7 @@ def test_mall_clothing_buy_adds_to_wya_and_charges_once(client, fake_wya):
     assert body["success"] is True
     assert body["replayed"] is False
     assert body["wardrobe_item_id"] == "wya-item-1"
-    assert body["wallet"]["credits"] == 10000 - 60
+    assert body["wallet"]["credits"] == 300 - 60
     assert len(fake_wya.added) == 1
     assert fake_wya.added[0]["name"] == "Indigo straight jeans"
 
@@ -198,7 +198,7 @@ def test_mall_clothing_buy_adds_to_wya_and_charges_once(client, fake_wya):
     assert replay.status_code == 200, replay.text
     assert replay.json()["replayed"] is True
     assert replay.json()["wardrobe_item_id"] == "wya-item-1"
-    assert replay.json()["wallet"]["credits"] == 10000 - 60
+    assert replay.json()["wallet"]["credits"] == 300 - 60
     assert len(fake_wya.added) == 1
 
 
@@ -212,5 +212,5 @@ def test_mall_clothing_failure_does_not_charge(client, fake_wya):
     )
     assert response.status_code >= 400
     state = _wallet(client, user)
-    assert state["wallet"]["credits"] == 10000
+    assert state["wallet"]["credits"] == 300
     assert fake_wya.added == []

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { SideQuest } from '../net/socialApi'
+import type { DailyCommission, SideQuest } from '../net/socialApi'
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import { danceJudgement } from '../../lib/styleFeatures'
 import { trendForDay, trendMatchPercent } from '../world/trend'
@@ -32,7 +32,7 @@ export function QuestSection({ look, dayIndex, onSay }: {
       const result = await gw.social.completeQuest(look.items, dayIndex)
       setNote(result.replayed
         ? 'Today\'s errand is already counted once — same time tomorrow.'
-        : `Errand done (${result.rating.total}/100): +${result.rewards.coins} coins, +${result.rewards.xp} XP. Mara sends thanks.`)
+        : `Errand done (${result.rating.total}/100): +${result.rewards.coins} ORV, +${result.rewards.xp} XP · ${result.rewards.multiplier.toFixed(1)}× rank bonus.`)
       onSay?.('Luna: “Errand complete. The Lane runs on small kindnesses like that.”')
     } catch (err) {
       setNote(err instanceof Error ? err.message : 'The errand could not be completed right now.')
@@ -51,6 +51,69 @@ export function QuestSection({ look, dayIndex, onSay }: {
         </button>
         {note && <p className="ory-note" role="status">{note}</p>}
       </div>
+    </section>
+  )
+}
+
+export function CommissionsSection({ look, dayIndex, onSay }: {
+  look: Look | null
+  dayIndex: number
+  onSay?: (line: string) => void
+}) {
+  const gw = useGameRuntime().gateway
+  const [commissions, setCommissions] = useState<DailyCommission[]>([])
+  const [busyId, setBusyId] = useState('')
+  const [note, setNote] = useState('')
+
+  useEffect(() => {
+    let active = true
+    gw.social.rollCommissions(dayIndex)
+      .then(rows => { if (active) setCommissions(rows) })
+      .catch(err => { if (active) setNote(err instanceof Error ? err.message : 'Daily commissions are unavailable right now.') })
+    return () => { active = false }
+  }, [dayIndex])
+
+  const complete = async (commission: DailyCommission) => {
+    if (!look) { setNote('Pick a look at the mirror before presenting a commission.'); return }
+    setBusyId(commission.commission_id)
+    setNote('')
+    try {
+      const result = await gw.social.completeCommission(commission.commission_id, look.items, dayIndex)
+      setCommissions(previous => previous.map(item =>
+        item.commission_id === commission.commission_id ? { ...item, completed: true } : item,
+      ))
+      setNote(result.replayed
+        ? 'This commission has already paid today. Its reward cannot be claimed twice.'
+        : `Judged ${result.rating.total}/100 · +${result.rewards.coins} ORV · +${result.rewards.xp} XP · ${result.rewards.multiplier.toFixed(1)}× rank bonus.`)
+      if (!result.replayed) onSay?.('Luna: “Commission delivered. Your reputation is opening better briefs.”')
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'That commission could not be completed right now.')
+    } finally {
+      setBusyId('')
+    }
+  }
+
+  return (
+    <section>
+      <h3 className="ory-mission-season">Daily commissions</h3>
+      <p className="ory-note">Three fresh style briefs each day. Better reputation raises the ORV and XP payout; each brief pays once.</p>
+      {commissions.map(commission => (
+        <div key={commission.commission_id} className="ory-event-card">
+          <p className="ory-eyebrow">{commission.venue_label}</p>
+          <strong>{commission.title}</strong>
+          <p className="ory-note">{commission.prompt}</p>
+          <button
+            type="button"
+            className={commission.completed ? 'ory-btn ory-btn--ghost' : 'ory-btn ory-btn--primary'}
+            disabled={commission.completed || busyId !== '' || !look}
+            onClick={() => void complete(commission)}
+          >
+            {commission.completed ? 'Completed today' : busyId === commission.commission_id ? 'Submitting look…' : 'Present this look'}
+          </button>
+        </div>
+      ))}
+      {!commissions.length && !note && <p className="ory-note">Today's briefs are being prepared…</p>}
+      {note && <p className="ory-note" role="status">{note}</p>}
     </section>
   )
 }

@@ -26,7 +26,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import database, inventory_service
 
-INITIAL_CREDITS = 10000
+INITIAL_CREDITS = 300
 MAX_CREDITS = 1_000_000
 MAX_LINES = 20
 MAX_QTY = 99

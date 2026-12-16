@@ -73,12 +73,12 @@ def test_buy_item_uses_orvyne_credits_and_shop_reads_wallet(monkeypatch, tmp_pat
         product = next(iter(mall.PRODUCTS.values()))
         shop = asyncio.run(execute_tool("get_shop", "u", db, {"query": product["name"]}))
         assert shop.ok is True
-        assert shop.data["wallet"]["credits"] == 10000
+        assert shop.data["wallet"]["credits"] == 300
         assert any(row["product_id"] == product["id"] for row in shop.data["products"])
 
         bought = _confirmed("buy_item", "u", db, {"product_id": product["id"], "qty": 1})
         assert bought.ok is True, bought.error
-        assert bought.data["wallet"]["credits"] < 10000
+        assert bought.data["wallet"]["credits"] < 300
     finally:
         db.close()
 

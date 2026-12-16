@@ -281,7 +281,7 @@ export function usePresence(input: {
 
     const connect = () => {
       if (disposed || revoked) return
-      socket = new WebSocket(url)
+      socket = new WebSocket(url, presenceWebSocketProtocols(token))
       socketRef.current = socket
       socket.onopen = () => {
         if (disposed) return

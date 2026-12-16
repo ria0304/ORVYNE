@@ -47,4 +47,23 @@ describe('realism helpers', () => {
     const gov = createPerfGovernor(1 / 24, 30)
     for (let i = 0; i < 300; i++) expect(gov.sample(i % 50 === 0 ? 2 : 1 / 60)).toBe('ok')
   })
+
+  it('recovers quality after a sustained healthy run: restore, then recover', () => {
+    // Small recover window so the test stays fast; degradation first.
+    const gov = createPerfGovernor(1 / 24, 30, 1 / 55, 60)
+    for (let i = 0; i < 200; i++) gov.sample(0.12)
+    const verdicts: string[] = []
+    for (let i = 0; i < 400; i++) verdicts.push(gov.sample(1 / 60))
+    const restore = verdicts.indexOf('restore')
+    const recover = verdicts.indexOf('recover')
+    expect(restore).toBeGreaterThan(-1)
+    expect(recover).toBeGreaterThan(restore)
+    // Recovery is hysteretic: it needs a sustained healthy run, not one frame.
+    expect(restore).toBeGreaterThanOrEqual(59)
+  })
+
+  it('does not emit recovery verdicts at full quality', () => {
+    const gov = createPerfGovernor(1 / 24, 30, 1 / 55, 10)
+    for (let i = 0; i < 400; i++) expect(gov.sample(1 / 60)).toBe('ok')
+  })
 })

@@ -26,6 +26,7 @@ import * as echoesApi from '../net/echoesApi'
 import * as creatorApi from '../net/creatorApi'
 import { saveAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
 import { createWorldGateway, type WorldGateway } from '../../world/worldGateway'
+import * as studio from '../../lib/studio'
 
 export interface LunaCompanionRow {
   shell_color: string; eye_color: string; accent_color: string; accessory: string; theme: string
@@ -212,6 +213,28 @@ export interface GameGateway {
     submitCreationForPublication: typeof creatorApi.submitCreationForPublication
     reportCreation: typeof creatorApi.reportCreation
     moderateCreation: typeof creatorApi.moderateCreation
+  }
+  creative: {
+    listStories: typeof studio.listStories
+    getStory: typeof studio.getStory
+    startStory: typeof studio.startStory
+    advanceStory: typeof studio.advanceStory
+    resetStory: typeof studio.resetStory
+    listStoryAchievements: typeof studio.listStoryAchievements
+    listAlbums: typeof studio.listAlbums
+    createAlbum: typeof studio.createAlbum
+    getAlbum: typeof studio.getAlbum
+    updateAlbum: typeof studio.updateAlbum
+    deleteAlbum: typeof studio.deleteAlbum
+    addAlbumItem: typeof studio.addAlbumItem
+    removeAlbumItem: typeof studio.removeAlbumItem
+    exportAlbum: typeof studio.exportAlbum
+    listDestinationVisits: typeof studio.listDestinationVisits
+    visitDestination: typeof studio.visitDestination
+    listInteractiveObjects: typeof studio.listInteractiveObjects
+    interactWithObject: typeof studio.interactWithObject
+    getCreatorProfile: typeof studio.getCreatorProfile
+    updateCreatorProfile: typeof studio.updateCreatorProfile
   }
   captures: {
     list: typeof eventsApi.listCaptures
@@ -429,6 +452,28 @@ export function createGameGateway(): GameGateway {
       submitCreationForPublication: creatorApi.submitCreationForPublication,
       reportCreation: creatorApi.reportCreation,
       moderateCreation: creatorApi.moderateCreation,
+    },
+    creative: {
+      listStories: studio.listStories,
+      getStory: studio.getStory,
+      startStory: studio.startStory,
+      advanceStory: studio.advanceStory,
+      resetStory: studio.resetStory,
+      listStoryAchievements: studio.listStoryAchievements,
+      listAlbums: studio.listAlbums,
+      createAlbum: studio.createAlbum,
+      getAlbum: studio.getAlbum,
+      updateAlbum: studio.updateAlbum,
+      deleteAlbum: studio.deleteAlbum,
+      addAlbumItem: studio.addAlbumItem,
+      removeAlbumItem: studio.removeAlbumItem,
+      exportAlbum: studio.exportAlbum,
+      listDestinationVisits: studio.listDestinationVisits,
+      visitDestination: studio.visitDestination,
+      listInteractiveObjects: studio.listInteractiveObjects,
+      interactWithObject: studio.interactWithObject,
+      getCreatorProfile: studio.getCreatorProfile,
+      updateCreatorProfile: studio.updateCreatorProfile,
     },
     captures: {
       list: eventsApi.listCaptures,

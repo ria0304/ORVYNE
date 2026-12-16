@@ -60,26 +60,45 @@ export function horizonColor(daylight: number, golden: number, weather: Weather,
   return out.lerp(HORIZON_NIGHT, 1 - daylight)
 }
 
-export interface PerfGovernor { sample(dt: number): 'ok' | 'reduce' | 'disable' }
+export type PerfVerdict = 'ok' | 'reduce' | 'disable' | 'restore' | 'recover'
+
+export interface PerfGovernor { sample(dt: number): PerfVerdict }
 
 /**
- * Watches frame time. A sustained run of slow frames first drops resolution, then switches post-processing off, so
- * software-rendered or low-end GPUs stay playable instead of stuttering.
+ * Watches frame time. A sustained run of slow frames first drops resolution,
+ * then switches post-processing off, so software-rendered or low-end GPUs
+ * stay playable instead of stuttering.
+ *
+ * Recovery is hysteretic: after a sustained run of healthy frames the
+ * governor walks back up one stage at a time ('restore' re-enables
+ * post-processing, 'recover' restores the pixel ratio), so a one-off hitch
+ * no longer degrades the session until reload. The recovery window is longer
+ * than the degrade window on purpose: dropping quality must be quick, while
+ * climbing back is slow enough not to flap between states.
  */
-export function createPerfGovernor(slowDt = 1 / 24, window = 90): PerfGovernor {
+export function createPerfGovernor(slowDt = 1 / 24, window = 90, fastDt = 1 / 55, recoverWindow = 420): PerfGovernor {
   let ema = 1 / 60
   let slow = 0
+  let fast = 0
   let stage = 0
   return {
     sample(dt) {
       if (!Number.isFinite(dt) || dt <= 0 || dt > 0.5) return 'ok'
       ema += (dt - ema) * 0.1
       slow = ema > slowDt ? slow + 1 : Math.max(0, slow - 2)
+      fast = ema < fastDt ? fast + 1 : Math.max(0, fast - 4)
       if (slow >= window) {
         slow = 0
-        stage += 1
+        fast = 0
+        stage = Math.min(2, stage + 1)
         if (stage === 1) return 'reduce'
         if (stage === 2) return 'disable'
+      }
+      if (stage > 0 && fast >= recoverWindow) {
+        fast = 0
+        slow = 0
+        stage -= 1
+        return stage === 1 ? 'restore' : 'recover'
       }
       return 'ok'
     },
@@ -321,6 +340,13 @@ export function createRealism(options: RealismOptions): Realism {
         enabled = false
         renderer.render(scene, camera)
         return
+      } else if (verdict === 'restore') {
+        // Post-processing comes back at the reduced pixel ratio first.
+        enabled = true
+      } else if (verdict === 'recover' && currentPr < pr) {
+        currentPr = pr
+        composer.setPixelRatio(pr)
+        composer.setSize(sizeW, sizeH)
       }
       composer.render(dt)
     },

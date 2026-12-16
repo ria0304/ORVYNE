@@ -4,7 +4,7 @@ import { bondLineAt, LANE_NPCS, LANE_PLACES, placeAt, segmentAt, waypointFor, ty
 import { siteForDestination } from './destinations'
 import { lookAngles } from './characterLife'
 import { seasonForDay } from './laneClock'
-import { lodFor, lodRanges, wantsDetail } from './lod'
+import { lodRanges, lodWithHysteresis, wantsDetail, type LodLevel } from './lod'
 import type { EffectiveTier } from './quality'
 import type { WallCollider } from '../../lib/collision'
 import { planGridPath } from '../../lib/navGrid'
@@ -128,6 +128,8 @@ export interface NpcWalker {
   detour: { x: number; z: number } | null
   /** Cached grid-A* path points while detouring around an obstacle. */
   detourPath: { x: number; z: number }[] | null
+  /** Sticky LOD level: hysteretic so pacing at a boundary does not thrash. */
+  lod: LodLevel
 }
 
 export interface NearestNpc {
@@ -278,7 +280,7 @@ export class LaneNpcLayer {
       coat.castShadow = true
       coat.visible = false
       ;(presence.mesh.getObjectByName('avatar-body') ?? presence.mesh).add(coat)
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0, detour: null, detourPath: null })
+      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0, detour: null, detourPath: null, lod: 'full' })
     }
   }
 
@@ -382,7 +384,10 @@ export class LaneNpcLayer {
       const playerDistance = player
         ? Math.hypot(player.x - walker.position.x, player.z - walker.position.z)
         : 0
-      const level = lodFor(playerDistance, tier)
+      // Hysteretic LOD: a neighbour pacing the full/reduced line keeps one
+      // level instead of toggling details, shadows and gaze every frame.
+      walker.lod = lodWithHysteresis(playerDistance, tier, walker.lod)
+      const level = walker.lod
       // R2 A2: rigs hide 10 m before the animation-cull range (a full rig is
       // ~35 draw calls; at 30-40 m on Medium the Lane fog masks the swap).
       const withinRenderRange = playerDistance <= Math.max(18, lodRanges(tier).reduced - 10)

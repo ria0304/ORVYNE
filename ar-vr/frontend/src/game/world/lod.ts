@@ -36,6 +36,37 @@ export function lodFor(distance: number, tier: EffectiveTier): LodLevel {
   return 'culled'
 }
 
+/** Extra metres an actor must travel past a boundary before its LOD changes. */
+export const LOD_HYSTERESIS_M = 2
+
+const ORDER: Record<LodLevel, number> = { culled: 0, reduced: 1, full: 2 }
+
+/**
+ * Sticky LOD: the same thresholds as `lodFor`, but a level only changes once
+ * the actor is `margin` metres past the boundary. Without this, someone
+ * pacing near the full/reduced line toggles face detail, shadows and gaze
+ * every frame. Upgrades need the tighter (closer) distance, downgrades the
+ * looser one, so the previous level is always a valid anchor.
+ */
+export function lodWithHysteresis(
+  distance: number,
+  tier: EffectiveTier,
+  previous: LodLevel = 'full',
+  margin = LOD_HYSTERESIS_M,
+): LodLevel {
+  if (!Number.isFinite(distance) || distance < 0) return 'culled'
+  const fresh = lodFor(distance, tier)
+  if (fresh === previous) return previous
+  const ranges = lodRanges(tier)
+  const m = Math.max(0, margin)
+  // Widened band in the direction we are leaving: upgrades must happen
+  // `margin` metres *inside* the new level, downgrades `margin` past it.
+  const widened = ORDER[fresh] > ORDER[previous]
+    ? lodFor(distance + m, tier)
+    : lodFor(Math.max(0, distance - m), tier)
+  return widened === fresh ? fresh : previous
+}
+
 /** Whether an actor at this distance should update its skeletal animation. */
 export function shouldAnimate(distance: number, tier: EffectiveTier): boolean {
   return lodFor(distance, tier) !== 'culled'

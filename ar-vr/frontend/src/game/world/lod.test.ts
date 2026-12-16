@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { backdropVisible, facadeVisible, lodFor, lodRanges, shouldAnimate, wantsDetail } from './lod'
+import { backdropVisible, facadeVisible, lodFor, lodRanges, lodWithHysteresis, shouldAnimate, wantsDetail } from './lod'
 
 describe('world LOD budgets', () => {
   it('keeps nearer actors at higher detail and culls the far field', () => {
@@ -48,5 +48,34 @@ describe('world LOD budgets', () => {
     expect(wantsDetail(15, 'medium')).toBe(true)
     expect(shouldAnimate(30, 'medium')).toBe(true)
     expect(wantsDetail(30, 'medium')).toBe(false)
+  })
+})
+
+describe('world LOD hysteresis', () => {
+  it('holds a level until the actor is past the boundary', () => {
+    // Medium: full <= 20, reduced <= 40.
+    expect(lodFor(20.5, 'medium')).toBe('reduced')
+    // Still full just past the line...
+    expect(lodWithHysteresis(20.5, 'medium', 'full')).toBe('full')
+    // ...until margin (2 m) is exceeded.
+    expect(lodWithHysteresis(22.1, 'medium', 'full')).toBe('reduced')
+  })
+
+  it('needs to come meaningfully closer before upgrading again', () => {
+    expect(lodFor(19.5, 'medium')).toBe('full')
+    expect(lodWithHysteresis(19.5, 'medium', 'reduced')).toBe('reduced')
+    expect(lodWithHysteresis(17.9, 'medium', 'reduced')).toBe('full')
+  })
+
+  it('does not thrash when pacing across a boundary', () => {
+    let level: ReturnType<typeof lodWithHysteresis> = 'full'
+    for (const distance of [19.8, 20.2, 19.9, 20.1, 19.7, 20.3]) {
+      level = lodWithHysteresis(distance, 'medium', level)
+      expect(level).toBe('full')
+    }
+  })
+
+  it('keeps culling honest for invalid distances', () => {
+    expect(lodWithHysteresis(Number.NaN, 'high', 'full')).toBe('culled')
   })
 })

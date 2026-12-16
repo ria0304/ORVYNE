@@ -1,4 +1,4 @@
-# ORVYNE — Morning Report (overnight autonomous run, 2026-12-13 23:18 → 2026-12-14 13:00)
+# ORVYNE — Morning Report (extended-session autonomous run, 2026-12-13 23:18 → 2026-12-14 13:00)
 
 ## 10-line summary
 
@@ -59,7 +59,7 @@ Full suites at last full run: frontend **827 unit tests**, backend
 (lane, limits, pack2–11, bonus) passing standalone; parallel sweeps
 occasionally flake when the concurrent writer saves files mid-run
 (HMR reloads) — every flake re-passed standalone, evidence in
-OVERNIGHT_LOG.md.
+SESSION_LOG.md.
 
 ## BLOCKED / partial, and suggested next steps
 

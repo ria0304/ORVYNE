@@ -216,22 +216,54 @@ export function dynamicDestinationId(creationId: string): string {
   return `cr-${slug || 'venue'}`
 }
 
-const DYNAMIC_SLOTS_X = [30, 42, 54, -30, -42, -54]
+/**
+ * Street slots for creator venues: the six spare south-avenue lots plus
+ * the six spare avenue gaps between catalogue entrances (z=-16/-28/-40
+ * on both avenues), all inside CITY_BOUNDS and clear of authored doors.
+ * Registration assigns slots by order (see registerDynamicSite callers)
+ * so the first twelve venues never collide; beyond capacity the caller
+ * stops registering instead of overlapping facades.
+ */
+export const DYNAMIC_SLOTS: ReadonlyArray<{ x: number; z: number; outward: Outward }> = [
+  { x: 30, z: -89.4, outward: SOUTH },
+  { x: 42, z: -89.4, outward: SOUTH },
+  { x: 54, z: -89.4, outward: SOUTH },
+  { x: -30, z: -89.4, outward: SOUTH },
+  { x: -42, z: -89.4, outward: SOUTH },
+  { x: -54, z: -89.4, outward: SOUTH },
+  { x: 53.4, z: -16, outward: WEST },
+  { x: 53.4, z: -28, outward: WEST },
+  { x: 53.4, z: -40, outward: WEST },
+  { x: -53.4, z: -16, outward: EAST },
+  { x: -53.4, z: -28, outward: EAST },
+  { x: -53.4, z: -40, outward: EAST },
+]
+
+export const DYNAMIC_SLOT_COUNT = DYNAMIC_SLOTS.length
 
 /**
- * A street site for a creator venue, on a spare North Avenue lot (no facade
- * is built for dynamic sites — travel is portal-only in this slice). The
+ * A street site for a creator venue, on a spare street lot (no facade is
+ * built for dynamic sites — travel is portal-only in this slice). The
  * interior stands behind the entrance like every catalogue venue.
+ * `slotIndex` (registration order) deterministically claims a free slot;
+ * without it the slot is hash-derived from the destination id.
  */
 export function makeDynamicSite(
   destinationId: string,
   name: string,
   category: DestinationCategory,
+  slotIndex?: number,
 ): DestinationSite {
-  let hash = 0
-  for (let i = 0; i < destinationId.length; i++) hash = (hash * 31 + destinationId.charCodeAt(i)) >>> 0
-  const entrance = { x: DYNAMIC_SLOTS_X[hash % DYNAMIC_SLOTS_X.length], z: -89.4 }
-  const outward = { ...SOUTH }
+  let slot = DYNAMIC_SLOTS[0]
+  if (slotIndex != null && Number.isFinite(slotIndex) && slotIndex >= 0) {
+    slot = DYNAMIC_SLOTS[Math.floor(slotIndex) % DYNAMIC_SLOTS.length]
+  } else {
+    let hash = 0
+    for (let i = 0; i < destinationId.length; i++) hash = (hash * 31 + destinationId.charCodeAt(i)) >>> 0
+    slot = DYNAMIC_SLOTS[hash % DYNAMIC_SLOTS.length]
+  }
+  const entrance = { x: slot.x, z: slot.z }
+  const outward = { ...slot.outward }
   const into = { x: -outward.x, z: -outward.z }
   return {
     destinationId,

@@ -23,7 +23,7 @@ import type { AvatarProps } from '../avatar/types'
 import type { AvatarModelSpec } from '../../lib/avatarModel'
 import type { HomeFurnitureItem, Look, LookItem } from '../state/types'
 import type { LunaAppearanceState } from '../ui/LunaPanel'
-import { DESTINATION_SITES, dynamicDestinationId, makeDynamicSite, registerDynamicSite } from '../world/destinations'
+import { DESTINATION_SITES, DYNAMIC_SLOT_COUNT, dynamicDestinationId, dynamicSites, makeDynamicSite, registerDynamicSite } from '../world/destinations'
 import { blueprintFromCreationScene, registerDynamicBlueprint } from '../../lib/venues3d'
 import type { DestinationCategory } from '../../lib/worldDestinations'
 import { cityRouteTo } from '../world/cityNetworkBridge'
@@ -200,14 +200,16 @@ export class GameRuntime {
     }
     let registered = 0
     for (const [creationId, category] of seen) {
-      if (registered >= 12) break
+      // Street-slot capacity: claim distinct slots in registration order
+      // (already-registered dynamic sites count against the same budget).
+      if (dynamicSites().length + registered >= DYNAMIC_SLOT_COUNT) break
       try {
         const detail = await creator.getCreation(creationId)
         if (!eligible.has(String(detail.kind || '')) && !seen.get(creationId)) continue
         const destinationId = dynamicDestinationId(creationId)
         const title = detail.title || 'Creator venue'
         registerDynamicBlueprint(blueprintFromCreationScene(destinationId, title, detail.data))
-        registerDynamicSite(makeDynamicSite(destinationId, title, category))
+        registerDynamicSite(makeDynamicSite(destinationId, title, category, dynamicSites().length + registered))
         registered++
       } catch {
         // One broken creation must not block the rest of the world.

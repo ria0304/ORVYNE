@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database
+from . import vehicle_rules
 
 SHARED_VEHICLE_CAPACITY = 4
 DEFAULT_OWNER = "orvyne-fleet"
@@ -134,6 +135,10 @@ def payload(row: Optional[database.VehicleSessions], vehicle_id: str, user_id: O
         "occupants": occupants,
         "occupant_count": len(occupants),
         "capacity": SHARED_VEHICLE_CAPACITY,
+        "seats": vehicle_rules.seat_assignment(occupants, row.driver_user_id),
+        "seat": vehicle_rules.seat_assignment(occupants, row.driver_user_id).get(user_id) if user_id else None,
+        "parking_zone": vehicle_rules.parking_zone_at(row.position) if row.position else None,
+        "park_valid": vehicle_rules.is_valid_parking(row.position) if row.position else True,
         "role": role,
         "position": row.position or None,
         "yaw": float(row.yaw or 0.0),
@@ -190,6 +195,18 @@ def heartbeat(db: Session, vehicle_id: str, user_id: str, *, position: Any = Non
         safe_position = _position(position)
         if position is not None and safe_position is None:
             raise VehicleError(422, "position must be three finite numbers")
+        if safe_position is not None and row.position:
+            from datetime import datetime, timezone
+            updated = getattr(row, "updated_at", None)
+            elapsed = 0.0
+            if updated is not None:
+                try:
+                    aware = updated if updated.tzinfo is not None else updated.replace(tzinfo=timezone.utc)
+                    elapsed = max(0.0, (datetime.now(timezone.utc) - aware).total_seconds())
+                except Exception:
+                    elapsed = 0.0
+            if vehicle_rules.implies_teleport(row.position, safe_position, elapsed):
+                raise VehicleError(422, "position jump implies impossible speed; vehicle movement rejected")
         if safe_position is not None:
             row.position = safe_position
         if yaw is not None:
@@ -220,11 +237,53 @@ def exit_vehicle(db: Session, vehicle_id: str, user_id: str, *, position: Any = 
             row.yaw = float(yaw)
         row.driver_user_id = occupants[0] if occupants else None
         row.parked = not occupants
+        if not occupants and row.position:
+            # Auto-park: an emptied vehicle rests in a valid parking zone.
+            snapped = vehicle_rules.nearest_parking(row.position)
+            if snapped is not None:
+                row.position = snapped
     row.occupants = occupants
     _repair(row)
     db.commit()
     db.refresh(row)
     return {"success": True, "session": payload(row, vid, user_id)}
+
+
+def disconnect(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, yaw: Optional[float] = None) -> Dict[str, Any]:
+    """Disconnect recovery: identical server rules to a clean exit."""
+    return exit_vehicle(db, vehicle_id, user_id, position=position, yaw=yaw)
+
+
+def sweep_stale(db: Session, *, stale_seconds: float = vehicle_rules.STALE_HEARTBEAT_SECONDS) -> int:
+    """Auto-park vehicles whose heartbeat went stale (driver disconnect/crash).
+
+    A stale unparked row means nobody heartbeated recently: occupants are
+    released and the vehicle parks where it stands (snapped to a valid zone).
+    Returns how many vehicles were parked.
+    """
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    parked_count = 0
+    rows = db.query(database.VehicleSessions).filter_by(parked=False).all()
+    for row in rows:
+        updated = getattr(row, "updated_at", None)
+        if updated is None:
+            continue
+        aware = updated if updated.tzinfo is not None else updated.replace(tzinfo=timezone.utc)
+        if (now - aware).total_seconds() < stale_seconds:
+            continue
+        row.occupants = []
+        row.driver_user_id = None
+        row.parked = True
+        if row.position:
+            snapped = vehicle_rules.nearest_parking(row.position)
+            if snapped is not None:
+                row.position = snapped
+        _repair(row)
+        parked_count += 1
+    if parked_count:
+        db.commit()
+    return parked_count
 
 
 def list_shared(db: Session, user_id: str, *, active_only: bool = False) -> Dict[str, Any]:

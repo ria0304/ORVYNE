@@ -5,6 +5,8 @@ import { defineConfig } from '@playwright/test'
 // ORVYNE_E2E_GATEWAY_PORT, publish it here — config loads in the main
 // process before workers fork, so every worker inherits the right URL.
 process.env.E2E_GATEWAY ??= `http://127.0.0.1:${process.env.ORVYNE_E2E_GATEWAY_PORT || 8001}`
+const FRONTEND_PORT = Number(process.env.ORVYNE_E2E_FRONTEND_PORT || 5173)
+process.env.VITE_API_URL ??= process.env.E2E_GATEWAY
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -22,7 +24,7 @@ export default defineConfig({
     timeout: 15000,
   },
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: `http://127.0.0.1:${FRONTEND_PORT}`,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     // CI images may ship Chrome but no Playwright browser download.
@@ -41,9 +43,9 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: 'npm run dev -- --host 127.0.0.1',
-    url: 'http://127.0.0.1:5173',
-    reuseExistingServer: !process.env.CI,
+    command: `npm run dev -- --host 127.0.0.1 --port ${FRONTEND_PORT}`,
+    url: `http://127.0.0.1:${FRONTEND_PORT}`,
+    reuseExistingServer: false,
     timeout: 120000,
     env: process.env,
   },

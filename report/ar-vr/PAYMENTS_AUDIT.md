@@ -11,7 +11,7 @@ already-running local gateway (127.0.0.1:8001) that returned 404s.
 **There is no real-money payment code in the current tree.** The Razorpay
 point-pack flow that earlier sessions flagged as an open owner decision was
 **removed wholesale on 2026-12-13 21:36** (local commit `af12b49`, by the
-parallel session / environment auto-commit, not by the overnight runs — R1
+parallel session / environment auto-commit, not by the extended-session runs — R1
 verified it untouched because it was already gone from `mall.py` routes).
 Today the only "payments" surface is the virtual-credit mall wallet
 (ORV credits, server-authoritative, no currency conversion).

@@ -536,7 +536,7 @@ stays at 2 entries.
 
 ---
 
-## Pack 4 session (master prompt v2) — 2026-12-13 late, autonomous overnight
+## Pack 4 session (master prompt v2) — 2026-12-13 late, autonomous extended-session
 
 Plan (5 lines): pure cameraRig.ts (smoothing/speed-FOV/FP/photo math +
 tests) → WorldCanvas wiring (lerped follow, V first-person with bob, P photo
@@ -625,7 +625,7 @@ extend rather than duplicate. Its backend test file
 
 ---
 
-## Pack 5 session (master prompt v2) — 2026-12-14 00:00, autonomous overnight
+## Pack 5 session (master prompt v2) — 2026-12-14 00:00, autonomous extended-session
 
 Plan (missed logging at start, recorded here): audit concurrent
 `style_features` landing first, fill only gaps (backend score-preview +
@@ -700,7 +700,7 @@ StylePanels 901, style_features.py 1,721 — split debt for Pack 11).
 
 ---
 
-## Pack 6 session (master prompt v2) — 2026-12-14 00:12, autonomous overnight
+## Pack 6 session (master prompt v2) — 2026-12-14 00:12, autonomous extended-session
 
 Plan (5 lines): backend `home_build.py` router (plan validation, harmony,
 mood-board proposal, housewarming with per-day XP dedupe) + HomeBuildState
@@ -762,7 +762,7 @@ usability at 1280px, concurrent-writer edits to Drawers. Verified below.
 
 ---
 
-## Pack 7 session (master prompt v2) — 2026-12-14 00:19, autonomous overnight
+## Pack 7 session (master prompt v2) — 2026-12-14 00:19, autonomous extended-session
 
 Plan (missed logging at start, recorded here): audit inherited
 Costume/Dance/Magazine surfaces, then backend `game_events.py` (trend
@@ -820,7 +820,7 @@ photo capture into the existing captures album → spec + sweep.
 
 ---
 
-## Pack 8 session (master prompt v2) — 2026-12-14 00:26, autonomous overnight
+## Pack 8 session (master prompt v2) — 2026-12-14 00:26, autonomous extended-session
 
 Plan (missed logging at start, recorded here): audit Luna backend layers
 (all six exist as gateway modules/endpoints) → LunaPanel drawer (chat via
@@ -885,7 +885,7 @@ with real distance/bearing guidance → speech input button where supported
 
 ---
 
-## Pack 9 session (master prompt v2) — 2026-12-14 00:41, autonomous overnight
+## Pack 9 session (master prompt v2) — 2026-12-14 00:41, autonomous extended-session
 
 Plan (missed logging at start, recorded here): audit existing social
 backend (friends/blocks/visits/communities/careers/commissions all live
@@ -940,7 +940,7 @@ commissions, communities) → DiaryList under the Codex → spec + sweep.
 
 ---
 
-## Pack 10 session (master prompt v2) — 2026-12-14 00:57, autonomous overnight
+## Pack 10 session (master prompt v2) — 2026-12-14 00:57, autonomous extended-session
 
 Plan (missed logging at start, recorded here): audit inherited surfaces
 (driving already landed, pets backend + lib ready, Book of Fate pure
@@ -1009,7 +1009,7 @@ photo filters/stickers/frame in capture compositing → Stories panel from
 
 ---
 
-## Pack 11 session (master prompt v2) — 2026-12-14 01:03, autonomous overnight
+## Pack 11 session (master prompt v2) — 2026-12-14 01:03, autonomous extended-session
 
 Plan (missed logging at start, recorded here): settings module (resolution
 cap, base FOV, sensitivity, subtitles, text scale, interact remap, southpaw)
@@ -1063,7 +1063,7 @@ AmbientFx extraction from WorldCanvas → spec + sweep.
 
 ---
 
-## Bonus backlog session — 2026-12-14 01:25, autonomous overnight
+## Bonus backlog session — 2026-12-14 01:25, autonomous extended-session
 
 Done in order (see DECISIONS.md in this folder for the autonomous overrides):
 1. **Phone UI**: Lane Phone widget (weekly trend) + Camera shortcut (opens
@@ -1097,7 +1097,7 @@ Verification: bonus spec passes (intro click-through, phone, fast-travel
 position check {0,11}, daily muse/events surfaces, colour-blind setting
 persists); pack11 spec re-passed after gating intro cards behind the
 mission briefing (they previously stacked). Full sweeps: see
-OVERNIGHT_LOG.md.
+SESSION_LOG.md.
 
 **Errata (01:42):** the Pack 8 section above mentions a labelled local
 fallback in `POST /api/luna/chat`. That fallback was reverted the same
@@ -1139,7 +1139,7 @@ and all other Pack 8 features are unaffected. See DECISIONS D-OV-7.
 
 ## Round 2 addendum — 2026-12-14 13:14→16:05 (autonomous, STOP_AT was 07:00 next day; wrapped voluntarily with tree green)
 
-Full detail: `MORNING_REPORT_R2.md`, `OVERNIGHT_LOG.md` (R2 lines),
+Full detail: `MORNING_REPORT_R2.md`, `SESSION_LOG.md` (R2 lines),
 `DECISIONS.md` (D-R2-1..7), `PERFORMANCE.md` (R2 section),
 `PAYMENTS_AUDIT.md`, `ACCESSIBILITY.md`.
 
@@ -1173,7 +1173,7 @@ Full detail: `MORNING_REPORT_R2.md`, `OVERNIGHT_LOG.md` (R2 lines),
   weather NPCs: umbrellas/coats/shelter/comments (rain-night screenshot).
 - **E**: intro cards teach controls + Skip; ACCESSIBILITY.md audit
   (photosensitivity table; gaps: SFX captions, full remap).
-- **F polish 1**: scores in OVERNIGHT_LOG; door-glow softened, garden
+- **F polish 1**: scores in SESSION_LOG; door-glow softened, garden
   fireflies delight, museum content verified present (framing).
 - **Deferred**: A3 splits (D-R2-6), full key remap, SFX caption track.
 - Suites at wrap: unit 926/123 files, backend 696+9 skipped, preview

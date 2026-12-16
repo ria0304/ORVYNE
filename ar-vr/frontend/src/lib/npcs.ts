@@ -467,7 +467,7 @@ function roleBadgeColor(role: string) {
 
 function shopHoursIsOpen(nowHour: number, opens: number, closes: number): boolean {
   if (opens < closes) return nowHour >= opens && nowHour < closes
-  // Overnight shift (e.g. 22 to 06): open now OR now before close
+  // Night shift (e.g. 22 to 06): open now OR now before close
   return nowHour >= opens || nowHour < closes
 }
 

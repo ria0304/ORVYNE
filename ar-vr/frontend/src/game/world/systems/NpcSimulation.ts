@@ -61,6 +61,11 @@ export class NpcSimulation {
     return this.lane.nearest(x, z, maxDistance)
   }
 
+  /** Live NPC positions for vehicle pedestrian avoidance. */
+  pedestrianPositions(): { x: number; z: number }[] {
+    return this.lane.positions()
+  }
+
   requestWave(npcId: string): void {
     this.lane.requestWave(npcId)
   }

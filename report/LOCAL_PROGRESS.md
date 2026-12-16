@@ -1,8 +1,8 @@
-# LOCAL PROGRESS — overnight run (updated after every task group)
+# LOCAL PROGRESS — extended-session run (updated after every task group)
 
 ## Done (with evidence)
-- Setup: overnight state/decision/changelog/progress files created (this run). Evidence: files exist; `git status` read-only checks performed.
-- Baseline observation (not this session's work): isolated-DB E2E already landed in commit `0c5f1b3` (2026-12-15 23:34) — `global-setup.ts` spawns gateway on fresh temp SQLite, `global-teardown.ts` cleans up; both playwright configs reference them. `.gitignore` already covers `*.db*`. Prior-session check: `tests/test_agents.py` 7 passed (seen earlier this session before overnight instructions).
+- Setup: extended-session state/decision/changelog/progress files created (this run). Evidence: files exist; `git status` read-only checks performed.
+- Baseline observation (not this session's work): isolated-DB E2E already landed in commit `0c5f1b3` (2026-12-15 23:34) — `global-setup.ts` spawns gateway on fresh temp SQLite, `global-teardown.ts` cleans up; both playwright configs reference them. `.gitignore` already covers `*.db*`. Prior-session check: `tests/test_agents.py` 7 passed (seen earlier this session before extended-session instructions).
 - Concurrent-session hazard identified: 3 other opencode sessions live; root `README.md` modified by them (+111 lines, uncommitted). I will not touch it.
 
 ## In progress
@@ -23,7 +23,7 @@
 ## Update 2026-12-16 ~01:25 — Task 1 evidence
 - Backend: `PYTHONPATH=backend pytest -q` (timeout 900) → 788 passed, 9 skipped.
 - Frontend: `npm test` → 130 files / 1002 passed. `npm run typecheck` → pass. `VITE_API_URL=http://127.0.0.1:8001 npm run build` → pass.
-- Playwright full (run #2, dev config alt-port 8003, workers=2, 45.9m): 45 passed, 66 failed, 12 skipped, 78 did-not-run (serial-file aborts). Log: /tmp/opencode/orvyne-overnight/pw-full2.log; parsed failures: failures2.txt.
+- Playwright full (run #2, dev config alt-port 8003, workers=2, 45.9m): 45 passed, 66 failed, 12 skipped, 78 did-not-run (serial-file aborts). Log: /tmp/opencode/orvyne-session/pw-full2.log; parsed failures: failures2.txt.
 - venue-presence (task-named spec): PASS x4 evidence (dev fresh-DB x2, preview x1, alt-port new-setup x1). Root cause of original report = reused polluted dev DB; isolated-DB global setup is the fix (landed prior session); my hardening stops cross-run gateway kills.
 - Dominant failure root cause: ~25 specs use pre-redesign shell entry (token-seeded `/batisse`, 'Walk inside', floor-plan wizard, email-in-header) — current shell is title→avatar→'Step inside' (Screens.tsx:604) with drawers. Graded fix per spec: migrate entry to current flow (keep product assertions); restore missing agents panel; investigate current-shell failures (game-pack3/7, presence, world-24) individually.
 - Perf specs (performance, world-city-performance, world-long-session, world-multiplayer-performance, world-shell-performance): failed under workers=2 + other sessions' load — reclassify solo/preview before claiming bugs.
@@ -36,7 +36,7 @@
 - Blocked (UI removed in redesign a02ce97; backend intact + pytest-covered; spec kept, not skipped/deleted):
   - crafting.spec.ts — no crafting prompt/workspace/nodes UI in src (no 'Station prompt'); preamble migration + plan fixes done, fails at station prompt. Needs owner/future: restore crafting world UI.
   - vehicle.spec.ts — 'Cruiser (W accelerate' prompt + F3 Coordinates HUD gone (VehicleController exists; prompt wording changed); needs rework against current prompt/hook-based position. Needs owner/future.
-- Blocked (3 attempts each, evidence in /tmp/opencode/orvyne-overnight/*.log):
+- Blocked (3 attempts each, evidence in /tmp/opencode/orvyne-session/*.log):
   - game-pack3.spec.ts — 'Talk to Mara' prompt never wins nearest-NPC at café (Mara/Noor co-located counter point; prompt shows Noor/Ines or absent after seek/teleport-to-rig attempts). Needs owner: deterministic NPC addressing (e.g. named interact) or spawn-offset separation.
   - crafting.spec.ts — crafting world UI removed in redesign (see above).
   - vehicle.spec.ts — prompt/coordinates HUD changed (see above).
@@ -68,3 +68,6 @@
 - Continuation batch 2: creation-collections PASS (Collections section restored in Studio drawer; backend sync fix lounge->living_room for assignments vocabulary); orvyne-journeys PASS 8/8; world-hosted-resume PASS (resume-save mechanism); wardrobe-hangers PASS 11/11.
 - Blocked this batch: sandbox-building (placement UI gone), world-controls/world-exploration/world-gallery (HUD/dialog contracts gone), doors (HUD room indicator + navigation persistence gone), npc-navigation (traveler UI gone), vr-button (Enter VR button gone), same-body (data-avatar-body DOM contract gone), shared-activity-ui (mall activity UI gone; socket covered by presence.spec), gamification + interaction-systems + inventory-ecosystem (World overview / Inventory manager UIs gone), perf specs (GPU close-hang + load thresholds under concurrent sessions; solo still fails).
 - Final unit verification: pytest 789 passed/9 skipped; Vitest 131 files/1006 passed; tsc pass; build pass. Final Playwright full run in progress (pw-final2.log).
+- Final full-run attempts: (1) pw-final2 aborted when the reused concurrent-session vite died mid-run (mass title timeouts, invalid); killed by me, restarted CI=1 own-vite (pw-final3): 32 passed/14 failed by test ~93 then main process died under memory pressure (3.1G swap, 3 concurrent sessions + their preview run) with no summary — environment contention, not a code signal. Solo-verified passes today: agents, avatar-outfit, pets(2), luna-reminders, careers, communities, memories, presence(3), luna-chat(13), book-of-fate, mall-wallet(4), sso-home(9), luna-companion(3), looks-sync, wardrobe-hangers(11), creation-collections, orvyne-journeys(8), world-hosted-resume, venue-presence. Previous clean-ish full run (pw-full2): 45 passed/66 failed/12 skipped/78 did-not-run; pw-final (first final): 53/58/12/78. Unit: pytest 789p/9s, Vitest 1006p, tsc+build pass.
+- Note: a WYA process on :9002 from my final3 setup leaked when its main died; the concurrent session's preview run reuses it (healthy-reuse by design). Not killed (would break their run).
+- Continuation batch 3: velaris-boutique.spec.ts PASS (catalogue buy debits wallet, wear lands on shared avatar identity outfit). TryOn backend verified honest: /api/tryon/status reports photoreal:false, generate returns photoreal:false (parametric warp, no CatVTON weights involved). Task 6 assessment: dynamic street slots were 6 hash slots with silent cap 12 (collisions >6); expanded to 12 slots (south row + avenue gaps z=-16/-28/-40 both sides, all inside CITY_BOUNDS, >=5m from authored entrances) with registration-order assignment in runtime + CreatorPanel; unit tests in destinations.test.ts (11 pass).

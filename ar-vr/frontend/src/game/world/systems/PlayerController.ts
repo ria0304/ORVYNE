@@ -249,6 +249,7 @@ export class PlayerController {
     this.avatar.animate(ctx.dt, {
       moving: ctx.moving, speed: ctx.sprint ? 7 : 4, onGround: player.onGround,
       crouching: player.crouching && !ctx.driving, sitting: Boolean(ctx.sitting),
+      drivePose: ctx.driving ? 'driver' : false,
       lookYaw, lookPitch,
       emote: this.currentEmote(ctx.elapsed),
       wind: ctx.wind,

@@ -77,7 +77,7 @@ build with `VITE_API_URL=http://127.0.0.1:8002 npm run build`, serve
 | E1 subtitles/captions/remap/motion/photosensitivity | PARTIAL | ACCESSIBILITY.md audit: subtitles surface, reduced-motion, photosensitivity table (no flash >3/s). Gaps: SFX caption track, full key remap |
 | E2 controller/touch pass | VERIFIED | Pre-existing gamepad + touch specs pass in A4 runs; new panels use native buttons |
 | E3 onboarding | VERIFIED | Intro cards teach move/interact/mirror/mission/photo + Skip tour; bonus spec PASS |
-| F polish round 1 | VERIFIED | 6 screenshots scored in OVERNIGHT_LOG; fixes: door-glow, fireflies delight, interior framing understood (content exists) |
+| F polish round 1 | VERIFIED | 6 screenshots scored in SESSION_LOG; fixes: door-glow, fireflies delight, interior framing understood (content exists) |
 
 Full suites at wrap: frontend **926 unit tests / 123 files**, backend
 **696 passed + 9 skipped**, browser **23/23 game tests ×2 sequential runs**
@@ -101,7 +101,7 @@ destinations, bonus, and the D1/D2/D5/D7/rooftop-claim scripts.
   a browser run; two-client presence/emote/look sync were.
 - **Snapshot directory wiped repeatedly by the environment** — several
   Round-2 snapshots were deleted externally mid-run; the newest were
-  recreated each time (see OVERNIGHT_LOG). Last fully green below.
+  recreated each time (see SESSION_LOG). Last fully green below.
 
 ## Performance before/after (with machine load)
 
@@ -140,7 +140,7 @@ B4/C/D1/D8 ahead of the B3 drawer (substrate first, drawer second).
 - The concurrent writer was active again in bursts (13:25 buildMath,
   parallel sessions + ollama loaded the machine to ~5 mid-run). Nothing of
   theirs was reverted; their files were only read or built upon. Epub
-  flakes under that load are documented in OVERNIGHT_LOG, not hidden.
+  flakes under that load are documented in SESSION_LOG, not hidden.
 - The environment periodically wipes `../orvyne_snapshots/`; recreate it if
   missing before relying on rollback.
 

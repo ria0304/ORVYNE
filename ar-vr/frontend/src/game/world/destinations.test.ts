@@ -7,7 +7,7 @@ import { buildDistrict, buildFacade, destroyFacadeGroup } from './district'
 import { buildNeighbourhood } from './neighbourhood'
 import { buildStreetProps } from './props'
 import {
-  CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, FACADE_WIDTH, LOBBY_DEPTH,
+  CITY_BOUNDS, DESTINATION_SITES, DOOR_GAP, DYNAMIC_SLOT_COUNT, DYNAMIC_SLOTS, FACADE_WIDTH, LOBBY_DEPTH,
   VENUE_LOT_FRONT_GAP, dynamicDestinationId, insideLobby, isInsideVenueRoom, localToWorld, makeDynamicSite,
   registerDynamicSite, siteForDestination,
   siteNearEntrance, sitesCoverCatalogue, unionBounds, venuePlacement, venueWorldBounds,
@@ -207,8 +207,12 @@ describe('destination sites (persistent world layout)', () => {
 
     const site =     registerDynamicSite(makeDynamicSite(destinationId, 'Mira’s Café', 'recreational'))
     expect(siteForDestination(destinationId)).toBe(site)
-    expect(site.entrance.z).toBe(-89.4)
-    expect(site.outward).toEqual({ x: 0, z: 1 })
+    // Hash-derived slot: one of the declared street slots, inside city bounds.
+    expect(DYNAMIC_SLOTS.some(slot => slot.x === site.entrance.x && slot.z === site.entrance.z)).toBe(true)
+    expect(site.entrance.x).toBeGreaterThanOrEqual(CITY_BOUNDS.minX)
+    expect(site.entrance.x).toBeLessThanOrEqual(CITY_BOUNDS.maxX)
+    expect(site.entrance.z).toBeGreaterThanOrEqual(CITY_BOUNDS.minZ)
+    expect(site.entrance.z).toBeLessThanOrEqual(CITY_BOUNDS.maxZ)
     // Catalogue coverage is unchanged by dynamic registrations.
     expect(sitesCoverCatalogue()).toBe(true)
 
@@ -228,6 +232,25 @@ describe('destination sites (persistent world layout)', () => {
     // Shared district geometry survives facade destruction.
     expect(() => sign?.geometry.dispose()).not.toThrow()
     void sharedGeometry
+  })
+
+  it('assigns distinct in-bounds street slots by registration order', () => {
+    expect(DYNAMIC_SLOT_COUNT).toBe(12)
+    const entrances: string[] = []
+    for (let i = 0; i < DYNAMIC_SLOT_COUNT; i++) {
+      const site = makeDynamicSite(`cr-slot-${i}`, `Slot ${i}`, 'recreational', i)
+      entrances.push(`${site.entrance.x},${site.entrance.z}`)
+      expect(site.entrance.x).toBeGreaterThanOrEqual(CITY_BOUNDS.minX)
+      expect(site.entrance.x).toBeLessThanOrEqual(CITY_BOUNDS.maxX)
+      expect(site.entrance.z).toBeGreaterThanOrEqual(CITY_BOUNDS.minZ)
+      expect(site.entrance.z).toBeLessThanOrEqual(CITY_BOUNDS.maxZ)
+      // No authored catalogue entrance within 5m of a dynamic slot.
+      for (const authored of DESTINATION_SITES) {
+        const d = Math.hypot(site.entrance.x - authored.entrance.x, site.entrance.z - authored.entrance.z)
+        expect(d, `${site.destinationId} too close to ${authored.destinationId}`).toBeGreaterThanOrEqual(5)
+      }
+    }
+    expect(new Set(entrances).size).toBe(DYNAMIC_SLOT_COUNT)
   })
 
   it('faces return spots out to the street', () => {

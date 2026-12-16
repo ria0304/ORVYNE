@@ -10,7 +10,7 @@ unambiguous (moved with `git mv`, history preserved):
 
 | Former location | Now |
 |---|---|
-| `ar-vr/ART_DIRECTION.md`, `ASSETS.md`, `DECISIONS.md`, `HANDOFF.md`, `IMPLEMENTATION_MATRIX.md`, `ORVYNE_GAME_REDESIGN.md`, `OVERNIGHT_LOG.md` | `report/ar-vr/` |
+| `ar-vr/ART_DIRECTION.md`, `ASSETS.md`, `DECISIONS.md`, `HANDOFF.md`, `IMPLEMENTATION_MATRIX.md`, `ORVYNE_GAME_REDESIGN.md`, `SESSION_LOG.md` | `report/ar-vr/` |
 | `batisse/DEVLOG.md` | `report/batisse/DEVLOG.md` |
 | `TryOn-main/3D Decal QA Report.md`, `CANONICAL_GARMENT_MESH_API.md`, `PHASE_2_CONSTRAINTS_COMPLIANCE.md`, `PHASE_2_SUMMARY.md` | `report/TryOn-main/` |
 | `TryOn-main/backend/evaluation/eval_README.md`, `results/ablation_table.md`, `results/summary_table.md` | `report/TryOn-main/backend/evaluation/` (scripts now write results here) |

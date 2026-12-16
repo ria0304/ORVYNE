@@ -29,6 +29,7 @@ export function EchoPanel({
   onReport: (echoId: string) => void
 }) {
   const all = [...inspect.outfit, ...(inspect.jewellery ?? [])]
+  const missingById = new Map(inspect.missing.map(item => [item.item_id, item]))
   return (
     <div style={overlay} role="dialog" aria-label="Echo details" data-testid="echo-panel">
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -40,14 +41,17 @@ export function EchoPanel({
       </p>
       <div style={{ margin: '8px 0' }}>
         {all.length === 0 && <p style={{ fontSize: 12, opacity: 0.7 }}>This echo left no outfit record.</p>}
-        {all.map(item => (
+        {all.map(item => {
+          const resolved = missingById.get(item.item_id) ?? item
+          return (
           <div key={`${item.slot}:${item.item_id}`} style={rowStyle}>
             <span style={{ fontSize: 12 }}>{item.name || item.item_id}</span>
             <span style={{ fontSize: 11, opacity: 0.75 }}>
-              {item.owned ? 'owned' : item.shop ? `${item.shop.price ?? '—'} ${item.shop.currency} · ${item.shop.location}` : 'not sold here'}
+              {resolved.owned ? 'owned' : resolved.shop ? `${resolved.shop.price ?? '—'} ${resolved.shop.currency} · ${resolved.shop.location}` : 'not sold here'}
             </span>
           </div>
-        ))}
+          )
+        })}
       </div>
       {inspect.missing.length > 0 && (
         <p style={{ fontSize: 11, color: '#ffd18a', margin: '4px 0 10px' }}>

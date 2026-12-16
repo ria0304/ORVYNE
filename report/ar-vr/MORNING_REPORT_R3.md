@@ -69,7 +69,7 @@ Nothing on this list was rebuilt in Round 3.
 |---|---|---|
 | Anti-collision guard + read-only audit | VERIFIED | Polled 13:56–14:26 (30 min): R2 writer (started 13:14) active throughout; logged, then proceeded in new files only |
 | README verification (owner note) | VERIFIED | Table above; 24 ids counted in code; style routes enumerated from the live OpenAPI (23 `/api/style/*` paths) |
-| `.gitignore` db-wal/db-shm check (owner ask) | VERIFIED (finding) | `.gitignore` covers `*.db`, `*.db-journal` but **not** `*.db-wal` / `*.db-shm` (both files exist under `ar-vr/backend/`). Reported here + in OVERNIGHT_LOG; not changed (owner decision, git untouched) |
+| `.gitignore` db-wal/db-shm check (owner ask) | VERIFIED (finding) | `.gitignore` covers `*.db`, `*.db-journal` but **not** `*.db-wal` / `*.db-shm` (both files exist under `ar-vr/backend/`). Reported here + in SESSION_LOG; not changed (owner decision, git untouched) |
 | ForecastPanel `Swatches` import bug | VERIFIED (fixed) | Build failed `TS2304`; added `import { Swatches } from './shared'`; duplicate-import slip removed; build green |
 | `style_features.py` split (Priority 1) | VERIFIED | New: `style_core.py` 412, `style_colour.py` 294, `style_thrift.py` 225, `style_showcase.py` 302, `style_dance.py` 210, `style_costume.py` 239, `style_photo.py` 245; aggregator 21 lines re-exports `_award_xp/_profile/_slot_of/_rgb_of/grade_dance_hits/weather_for_day` so `capsule.py` + tests import unchanged. 18 style tests + full backend 696 passed; OpenAPI route list identical (23 paths) |
 | `WorldCanvas` renderSetup extraction | VERIFIED | `world/renderSetup.ts` (46 lines): tiny-prop shadow cull + HDRI loader moved verbatim; typecheck + build + 926 unit green. WorldCanvas 1,575 → ~1,500 |
@@ -164,7 +164,7 @@ catalogue). Two real gaps were fixed and tested:
 Backend presence suites after the guard: 30 passed, 1 skipped
 (test_presence + distributed + speed guard). Frontend: typecheck clean,
 939 unit, build green. Snapshot: `r3-multi-start-1007.tgz` (start);
-final snapshot taken at wrap (see OVERNIGHT_STATE). Still NOT TESTED
+final snapshot taken at wrap (see SESSION_STATE). Still NOT TESTED
 headless: physical gamepad/touch, audio audibility, speech.
 
 ## Addendum 2 (2026-12-15 10:46–10:54): in-shell venue presence for two real clients

@@ -5,6 +5,8 @@ import { defineConfig } from '@playwright/test'
 // Note: browser traffic still follows the API origin baked into the
 // preview build, so preview runs should keep the gateway on that port.
 process.env.E2E_GATEWAY ??= `http://127.0.0.1:${process.env.ORVYNE_E2E_GATEWAY_PORT || 8001}`
+const PREVIEW_PORT = Number(process.env.ORVYNE_E2E_PREVIEW_PORT || 4173)
+process.env.VITE_API_URL ??= process.env.E2E_GATEWAY
 
 /**
  * Production-build e2e (R2 A1/A4): same specs as playwright.config.ts but
@@ -13,10 +15,9 @@ process.env.E2E_GATEWAY ??= `http://127.0.0.1:${process.env.ORVYNE_E2E_GATEWAY_P
  *
  * Prereqs: a gateway must be listening on the API origin baked into the
  * build. Build+serve manually, e.g.:
- *   VITE_API_URL=http://127.0.0.1:8002 npm run build
- *   npx vite preview --host 127.0.0.1 --port 4173
- * Rebuild + restart the preview server after code changes (an already
- * running server on 4173 is reused).
+ *   VITE_API_URL=http://127.0.0.1:8021 npm run build   (use your gateway port)
+ *   npx vite preview --host 127.0.0.1 --port 4173   (default; ORVYNE_E2E_PREVIEW_PORT overrides)
+ * Rebuild + restart the preview server after code changes. reuseExistingServer is false.
  */
 export default defineConfig({
   testDir: './tests/e2e',
@@ -29,7 +30,7 @@ export default defineConfig({
     timeout: 15000,
   },
   use: {
-    baseURL: 'http://127.0.0.1:4173',
+    baseURL: `http://127.0.0.1:${PREVIEW_PORT}`,
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
@@ -44,9 +45,9 @@ export default defineConfig({
     },
   },
   webServer: {
-    command: 'npx vite preview --host 127.0.0.1 --port 4173',
-    url: 'http://127.0.0.1:4173',
-    reuseExistingServer: true,
+    command: `npx vite preview --host 127.0.0.1 --port ${PREVIEW_PORT}`,
+    url: `http://127.0.0.1:${PREVIEW_PORT}`,
+    reuseExistingServer: false,
     timeout: 120000,
     env: process.env,
   },

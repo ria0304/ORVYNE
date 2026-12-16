@@ -350,6 +350,9 @@ app.include_router(albums_router.router)
 app.include_router(stories_router.router)
 app.include_router(world_objects_router.router)
 app.include_router(echoes_router.router)
+from . import routes_npc_luna as npc_luna_router  # NPC depth + Luna autonomy
+
+app.include_router(npc_luna_router.router)
 
 
 def _json_safe(value: Any) -> Any:

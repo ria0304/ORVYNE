@@ -1,0 +1,85 @@
+/**
+ * Unified avatar animation state machine.
+ *
+ * One resolver used by every context (Lane, venues, home, TryOn, VELARIS,
+ * remote players): raw motion in, a named state + limb targets out. States
+ * are idle / walk / run / sit / dance / emote / driver / passenger, plus
+ * airborne. There is deliberately no T-pose state: unknown/idle motion
+ * resolves to a relaxed idle (arms hang), never arms-out flashes.
+ *
+ * Stride speed is matched to locomotion speed (strideLength = speed / freq)
+ * so feet do not slide at the presets' supported speeds.
+ */
+export type AvatarAnimState =
+  | 'idle' | 'walk' | 'run' | 'sit' | 'dance' | 'emote' | 'driver' | 'passenger' | 'airborne'
+
+export interface AnimMotionInput {
+  speed?: number
+  moving?: boolean
+  sitting?: boolean
+  airborne?: boolean
+  crouching?: boolean
+  emote?: string
+  /** 'driver' | 'passenger' when seated in a vehicle. */
+  drivePose?: 'driver' | 'passenger' | false
+}
+
+export interface AnimPose {
+  state: AvatarAnimState
+  armSwingAmp: number
+  legSwingAmp: number
+  /** Stride frequency Hz matched to speed (anti foot-slide). */
+  strideFreqHz: number
+  bodyDropM: number
+  armForwardRad: number
+  armSideRad: number
+}
+
+const RUN_SPEED = 5.5
+const WALK_SPEED = 0.4
+
+export function resolveAnimState(motion: AnimMotionInput): AvatarAnimState {
+  if (motion.drivePose === 'driver') return 'driver'
+  if (motion.drivePose === 'passenger') return 'passenger'
+  if (motion.airborne) return 'airborne'
+  if (motion.emote === 'dance') return 'dance'
+  if (motion.emote && motion.emote !== 'none') return 'emote'
+  if (motion.sitting) return 'sit'
+  const speed = Math.max(0, Number.isFinite(motion.speed as number) ? (motion.speed as number) : 0)
+  const moving = Boolean(motion.moving) || speed > 0.05
+  if (!moving) return 'idle'
+  return speed >= RUN_SPEED ? 'run' : 'walk'
+}
+
+export function poseForState(state: AvatarAnimState, motion: AnimMotionInput): AnimPose {
+  const speed = Math.max(0, Math.min(12, Number.isFinite(motion.speed as number) ? (motion.speed as number) : 0))
+  switch (state) {
+    case 'driver':
+      return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: -0.42, armForwardRad: -0.85, armSideRad: 0.18 }
+    case 'passenger':
+      return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: -0.42, armForwardRad: -0.25, armSideRad: 0.05 }
+    case 'sit':
+      return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: -0.38, armForwardRad: -0.3, armSideRad: 0 }
+    case 'run': {
+      const freq = Math.max(1.6, speed / 1.2)
+      return { state, armSwingAmp: Math.min(0.95, 0.55 + speed * 0.05), legSwingAmp: 0.85, strideFreqHz: freq, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
+    }
+    case 'walk': {
+      const stride = speed >= WALK_SPEED ? speed : 2.2
+      const freq = Math.max(0.9, stride / 0.75)
+      return { state, armSwingAmp: 0.5, legSwingAmp: 0.55, strideFreqHz: freq, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
+    }
+    case 'airborne':
+      return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: -0.45, armSideRad: 0.3 }
+    case 'dance':
+      return { state, armSwingAmp: 0.9, legSwingAmp: 0.2, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0.5 }
+    case 'emote':
+      return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
+    default:
+      return { state: 'idle', armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
+  }
+}
+
+export function resolvePose(motion: AnimMotionInput): AnimPose {
+  return poseForState(resolveAnimState(motion), motion)
+}

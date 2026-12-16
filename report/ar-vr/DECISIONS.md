@@ -1,4 +1,4 @@
-# Autonomous decisions (overnight run, started 2026-12-13 23:18 IST)
+# Autonomous decisions (extended-session run, started 2026-12-13 23:18 IST)
 
 ## D-OV-1: Driving kept, not removed (supersedes prompt default)
 - Decision: Keep the parallel session's finished driving implementation
@@ -6,13 +6,13 @@
 - Alternatives: (a) remove wholesale per Pack 10 deferral — rejected: owner
   explicitly chose "let driving finish" earlier tonight after being asked;
   (b) keep as-is. 
-- Reason: Owner decision this evening outranks the generic overnight
+- Reason: Owner decision this evening outranks the generic extended-session
   default; work is complete and green. Pack 10 will extend (radio,
   autopilot already partly in lib).
 
 ## D-OV-2: Height/build stays preview-only
 - Decision: Keep device-local preview sliders from Pack 2; no backend
-  fields added overnight (prompt allows additive optional fields, but
+  fields added extended-session (prompt allows additive optional fields, but
   preview-only already ships and works; avoid churn).
 - Alternatives: additive backend height/build fields with round-trip test.
 - Reason: Simpler, testable, already verified live in Pack 2.
@@ -40,8 +40,8 @@
 ## D-OV-6: Canonical docs live in report/ar-vr/
 - Decision: All non-README markdown canonical location is now
   `report/ar-vr/` (HANDOFF, ASSETS, ART_DIRECTION, DECISIONS,
-  OVERNIGHT_LOG, IMPLEMENTATION_MATRIX, ORVYNE_GAME_REDESIGN) plus
-  OVERNIGHT_STATE.json. README.md files stay at repo root and ar-vr/.
+  SESSION_LOG, IMPLEMENTATION_MATRIX, ORVYNE_GAME_REDESIGN) plus
+  SESSION_STATE.json. README.md files stay at repo root and ar-vr/.
   The move was performed by the concurrent writer at ~23:28 into
   report/<original-path> (downstream docs under report/TryOn-main/ etc);
   Pack 4 agent verified presence and adopted it rather than moving back.
@@ -96,8 +96,8 @@
   the documented v2 format and added a position check.
 
 ## D-OV-11: Canonical docs restored from snapshot after disappearance
-- Decision: HANDOFF/DECISIONS/OVERNIGHT_LOG/IMPLEMENTATION_MATRIX/
-  OVERNIGHT_STATE vanished from report/ar-vr/ at ~10:29 while a
+- Decision: HANDOFF/DECISIONS/SESSION_LOG/IMPLEMENTATION_MATRIX/
+  SESSION_STATE vanished from report/ar-vr/ at ~10:29 while a
   concurrent writer edited frontend settings files. Restored at 10:54
   from `polish3-1025.tgz` and continued appending.
 - Reason: They are the run's memory; the environment cleaned them, not us.

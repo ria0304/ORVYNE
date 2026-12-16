@@ -617,7 +617,16 @@ export function buildLuna(appearance?: LunaAppearanceSpec): LunaPresence {
       desired.y = offset.y + Math.sin(elapsed * 2.2) * 0.08
       desired.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
       desired.add(target)
-      group.position.lerp(desired, Math.min(1, dt * (appearance?.drone ? 5 : 3.2)))
+      // Stuck/portal recovery — when Luna is far behind (e.g.
+      // after a threshold or venue transition the snap missed), catch up
+      // fast instead of lerping slowly across the world; beyond 25m, snap.
+      const gap = group.position.distanceTo(desired)
+      if (gap > 25) {
+        group.position.copy(desired)
+      } else {
+        const rate = gap > 8 ? 8 : appearance?.drone ? 5 : 3.2
+        group.position.lerp(desired, Math.min(1, dt * rate))
+      }
       // Luna's eye sits at local -Z; face along the player's forward (-Z rotated by yaw).
       group.rotation.y = yaw
       ring.rotation.z += dt * 0.9

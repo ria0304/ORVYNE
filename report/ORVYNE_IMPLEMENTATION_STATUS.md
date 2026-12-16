@@ -11,7 +11,7 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 | `ORVYNE_IMPLEMENTATION_STATUS.md` (this file) | dated status entries, newest first; latest verified regression |
 | `report/ar-vr/HANDOFF.md` | handoff notes for the game shell |
 | `report/ar-vr/IMPLEMENTATION_MATRIX.md` | subsystem audit |
-| `report/ar-vr/OVERNIGHT_LOG.md`, `MORNING_REPORT*.md` | overnight-session logs (2026-12-13 → 15) |
+| `report/ar-vr/SESSION_LOG.md`, `MORNING_REPORT*.md` | extended-session-session logs (2026-12-13 → 15) |
 | `report/ar-vr/DECISIONS.md`, `ASSETS.md`, `ACCESSIBILITY.md`, `PERFORMANCE.md`, `PAYMENTS_AUDIT.md`, `PRIORITY3_LIVE_VERIFICATION.md`, `ART_DIRECTION.md`, `ORVYNE_GAME_REDESIGN.md` | topic reports |
 | `ORVYNE_MASTER_ACCEPTANCE.md` / `.json` | weighted acceptance matrix (earlier full regression) |
 | `ORVYNE_CURRENT_ARCHITECTURE.md`, `ORVYNE_FINAL_VISION_GAP_REPORT.md`, `ORVYNE_VISION_CHECKLIST_AUDIT_2026-12-13.md`, `ORVYNE_STAGE_PROGRESS_2026-12-13.md`, `LEVEL0_BASELINE.md` | architecture / vision audits |

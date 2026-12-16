@@ -48,6 +48,8 @@ export function fitGarmentGlb(root: THREE.Object3D, kind: GarmentKind, slot?: st
   return placement
 }
 import { captureRestPose, fitGlbToHeight, isSafeGlbUrl, poseSkinnedRig, verifyRig, type RigReport } from './avatarRig'
+import { resolvePose } from '../game/avatar/animationState'
+import { easeForBuild, presetById } from '../game/avatar/bodyPresets'
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js'
 
 const MAX_TEXTURE_BYTES = 10 * 1024 * 1024
@@ -106,6 +108,8 @@ export interface AvatarMotion {
   wind?: number
   /** LOD gate (Priority 1 streaming): false freezes cloth relaxation for far/reduced rigs. */
   cloth?: boolean
+  /** vehicle seating pose — driver hands-forward, passenger relaxed seated. */
+  drivePose?: 'driver' | 'passenger' | false
 }
 
 export type AvatarEmote = 'wave' | 'twirl' | 'pose' | 'dance' | 'none'
@@ -116,6 +120,8 @@ export interface AvatarRigStatus {
   ok: boolean
   reason: string | null
   report: RigReport
+  /** True when a requested GLB failed and the honest parametric placeholder is shown. */
+  placeholder?: boolean
 }
 
 export interface AvatarPresence {
@@ -322,6 +328,17 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x12151d, roughness: 0.35, metalness: 0.05 })
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.8 })
 
+  // honest placeholder marker — shown only when a requested
+  // GLB body failed verification/load, so a missing model never reads as an
+  // empty scene; the parametric body underneath stays fully visible.
+  const placeholderGroup = new THREE.Group()
+  placeholderGroup.name = 'avatar-placeholder'
+  placeholderGroup.visible = false
+  const placeholderDisc = mesh(geoSphere(0.42, 20, 8, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), new THREE.MeshStandardMaterial({ color: 0x8a93a6, roughness: 0.9, transparent: true, opacity: 0.55 }), 0, 0.02, 0)
+  placeholderDisc.name = 'avatar-placeholder-disc'
+  placeholderGroup.add(placeholderDisc)
+  meshRoot.add(placeholderGroup)
+
   const torso = mesh(geoCapsule(0.19, 0.42, 6, 14), primary, 0, 0.95, 0)
   torso.name = 'avatar-torso'
   const head = mesh(geoSphere(0.17, 20, 16), skin, 0, 0, 0)
@@ -398,7 +415,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   let glbGeneration = 0
   const setProceduralBodyVisible = (visible: boolean) => {
     const walk = (node: THREE.Object3D) => {
-      if (node === outfitGroup || node === accessories || node === glbRoot || node.name.startsWith('garment-')) return
+      if (node === outfitGroup || node === accessories || node === glbRoot || node === placeholderGroup || node.name.startsWith('garment-')) return
       if ((node as THREE.Mesh).isMesh) node.visible = visible
       node.children.forEach(walk)
     }
@@ -414,17 +431,22 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     if (wanted === glbUrl) return
     glbUrl = wanted
     glbRejected = null
+    placeholderGroup.visible = false
     dropGlb()
     const generation = ++glbGeneration
     if (!wanted) return
     void loadGLB(wanted).then(result => {
       if (generation !== glbGeneration || !result.scene) {
-        if (!result.scene && generation === glbGeneration) glbRejected = result.error ?? 'The GLB could not be loaded.'
+        if (!result.scene && generation === glbGeneration) {
+          glbRejected = result.error ?? 'The GLB could not be loaded.'
+          placeholderGroup.visible = true
+        }
         return
       }
       const candidate = cloneSkinned(result.scene) as THREE.Object3D
       const report = verifyRig(candidate)
-      if (!report.ok) { glbRejected = report.reason; disposeObject(candidate); return }
+      if (!report.ok) { glbRejected = report.reason; placeholderGroup.visible = true; disposeObject(candidate); return }
+      placeholderGroup.visible = false
       fitGlbToHeight(candidate, nextSpec?.body.height_m ?? 1.72)
       candidate.name = 'avatar-glb-body'
       candidate.traverse(object => {
@@ -525,11 +547,15 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // Pack 2 preview scale (device-local sliders) multiplies the spec scale.
     const previewH = Number.isFinite(props.heightScale) ? Math.max(0.9, Math.min(1.1, props.heightScale as number)) : 1
     const previewB = Number.isFinite(props.buildScale) ? Math.max(0.85, Math.min(1.25, props.buildScale as number)) : 1
-    const height = (nextSpec ? nextSpec.body.height_m / 1.72 : 1) * previewH
-    const build = (nextSpec ? nextSpec.body.build : 1) * previewB
-    const shoulder = (nextSpec ? nextSpec.body.shoulder_width : 1) * previewB
-    const headScale = nextSpec ? nextSpec.body.head_scale : 1
-    const legScale = nextSpec ? nextSpec.body.leg_length : 1
+    // a named preset fills proportions only when no saved spec
+    // exists; a spec always wins so photo-derived/manual bodies stay identical
+    // in every context.
+    const preset = nextSpec ? null : presetById(props.bodyPreset)
+    const height = (nextSpec ? nextSpec.body.height_m / 1.72 : preset ? preset.heightM / 1.72 : 1) * previewH
+    const build = (nextSpec ? nextSpec.body.build : preset ? preset.build : 1) * previewB
+    const shoulder = (nextSpec ? nextSpec.body.shoulder_width : preset ? preset.shoulderWidth : 1) * previewB
+    const headScale = nextSpec ? nextSpec.body.head_scale : preset ? preset.headScale : 1
+    const legScale = nextSpec ? nextSpec.body.leg_length : preset ? preset.legLength : 1
     body.scale.set(shoulder, height, build)
     head.scale.setScalar(headScale)
     // Face/hair/head-gear scale WITH the head sphere (pivot-relative children).
@@ -612,11 +638,11 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           const texMaterial = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.88, transparent: true, opacity: 0.9 })
           texMaterial.map = texture
           texMaterial.needsUpdate = true
-          for (const part of buildGarmentMeshes(kind, texMaterial, layer, piece.slot, { fabric: piece.fabric, easeMetres: piece.easeMetres })) addOutfitPart(part)
+          for (const part of buildGarmentMeshes(kind, texMaterial, layer, piece.slot, { fabric: piece.fabric, easeMetres: (piece.easeMetres ?? 0) + easeForBuild(build) })) addOutfitPart(part)
         })
       } else {
         // No image or asset: layer-aware kind-based geometry with solid colour.
-        for (const part of buildGarmentMeshes(kind, material, layer, piece.slot, { fabric: piece.fabric, easeMetres: piece.easeMetres })) addOutfitPart(part)
+        for (const part of buildGarmentMeshes(kind, material, layer, piece.slot, { fabric: piece.fabric, easeMetres: (piece.easeMetres ?? 0) + easeForBuild(build) })) addOutfitPart(part)
       }
     }
   }
@@ -626,10 +652,21 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const speed = Math.max(0, Math.min(1.5, Number.isFinite(motion.speed) ? Number(motion.speed) : 0))
     const moving = !!motion.moving
     const onGround = motion.onGround !== false
-    if (moving && onGround) phase += safeDt * (5.5 + speed * 4)
+    // unified animation state — driver/passenger poses and
+    // speed-matched stride come from game/avatar/animationState.
+    const animPose = resolvePose({ speed, moving, sitting: motion.sitting, airborne: !onGround && moving, emote: motion.emote, drivePose: motion.drivePose })
+    if (moving && onGround && animPose.strideFreqHz > 0) phase += safeDt * animPose.strideFreqHz * 4
+    else if (moving && onGround) phase += safeDt * (5.5 + speed * 4)
     const sitting = !!motion.sitting
-    const swing = moving && onGround && !sitting ? Math.sin(phase) * 0.55 * Math.min(1, 0.4 + speed) : 0
-    if (sitting) {
+    const swing = moving && onGround && !sitting && !motion.drivePose ? Math.sin(phase) * 0.55 * Math.min(1, 0.4 + speed) : 0
+    if (motion.drivePose) {
+      arms[0].rotation.x = animPose.armForwardRad
+      arms[1].rotation.x = animPose.armForwardRad
+      arms[0].rotation.z = animPose.armSideRad
+      arms[1].rotation.z = -animPose.armSideRad
+      legs[0].rotation.x = -1.35
+      legs[1].rotation.x = -1.35
+    } else if (sitting) {
       arms[0].rotation.x = -0.3
       arms[1].rotation.x = -0.3
       legs[0].rotation.x = -1.35
@@ -775,7 +812,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // Breathing: a slow idle bob (full at rest, damped while moving/sitting).
     breathPhase += safeDt
     const breath = Math.sin(breathPhase * 1.7) * 0.01 * (sitting ? 0.3 : moving ? 0.4 : 1)
-    body.position.y = (sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0) + breath + danceBounce
+    body.position.y = (motion.drivePose ? animPose.bodyDropM : sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0) + breath + danceBounce
     body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean + (danceRemaining > 0 ? Math.sin(danceAge * 5) * 0.07 : 0)
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
     hairGroup.rotation.x = windStrength * 0.3 * Math.sin(breathPhase * 2.6)
@@ -803,9 +840,9 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   }
 
   const rigStatus = (): AvatarRigStatus => {
-    if (glbRoot && glbReport) return { source: 'glb', ok: true, reason: null, report: glbReport }
+    if (glbRoot && glbReport) return { source: 'glb', ok: true, reason: null, report: glbReport, placeholder: false }
     const report = verifyRig(meshRoot)
-    return { source: 'parametric', ok: report.ok, reason: glbRejected ?? report.reason, report }
+    return { source: 'parametric', ok: report.ok, reason: glbRejected ?? report.reason, report, placeholder: placeholderGroup.visible }
   }
 
   setAppearance(initial, initialOutfit)

@@ -13,7 +13,7 @@ import {
 import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeFurnitureItem } from '../state/types'
 import { blueprintFromCreationScene, registerDynamicBlueprint } from '../../lib/venues3d'
-import { dynamicDestinationId, makeDynamicSite, registerDynamicSite } from '../world/destinations'
+import { dynamicDestinationId, dynamicSites, makeDynamicSite, registerDynamicSite } from '../world/destinations'
 import type { DestinationCategory } from '../../lib/worldDestinations'
 
 /**
@@ -527,7 +527,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
         : category === 'interior-design' || category === 'home-designs' || category === 'furniture' ? 'residential'
         : category === 'artwork' || category === 'photography' ? 'cultural'
         : 'recreational'
-      registerDynamicSite(makeDynamicSite(destinationId, title, destCategory))
+      registerDynamicSite(makeDynamicSite(destinationId, title, destCategory, dynamicSites().length))
       runtime.travelToDestination(destinationId)
       setNote(`Taking you to “${title}” — a resident-built place on North Avenue.`)
     }, '')

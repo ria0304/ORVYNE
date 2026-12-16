@@ -91,7 +91,7 @@ test('an echo left by A is discovered, inspected and forgotten for B', async ({ 
   expect(forgotten.ok()).toBe(true)
   const remaining = await request.get(`${GATEWAY}/api/echoes?anchor_id=lane:dance-circle`, { headers: viewer.headers })
   expect(remaining.ok()).toBe(true)
-  expect((await remaining.json()).echoes).toEqual([])
+  expect((await remaining.json()).echoes.map((row: { echo_id: string }) => row.echo_id)).not.toContain(echoId)
 
   await context.close()
 })

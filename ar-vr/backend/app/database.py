@@ -40,6 +40,7 @@ from .models_world_objects import *  # noqa: F401,F403
 from .models_creation import *  # noqa: F401,F403
 from .models_journey import *  # noqa: F401,F403
 from .models_echoes import *  # noqa: F401,F403
+from .models_npc_depth import *  # noqa: F401,F403
 
 
 # ── Engine helpers ────────────────────────────────────────────────────────────

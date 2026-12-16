@@ -11,6 +11,7 @@ import {
 import { createCarModel, type CarModel } from '../../../lib/vehicleModel'
 import { cruiserAutopilotInput } from '../../../lib/cruiserAutopilot'
 import type { WallCollider } from '../../../lib/collision'
+import { nearestParking, pedestrianAhead } from '../../../lib/parkingZones'
 import { CITY_BOUNDS } from '../destinations'
 
 export interface VehicleSnapshot { driving: boolean; x: number; z: number; yaw: number }
@@ -112,14 +113,18 @@ export class VehicleController {
     this.carNear = !this.driving && d < 3.2
   }
 
-  /** Park wherever the car stands and step out (shared by E and portal entry). */
+  /** Park wherever the car stands and step out (shared by E and portal entry).
+   *  Auto-park snaps an invalid stop into the nearest valid zone. */
   parkCar(): void {
     this.driving = false
     this.autopilotOn = false
     this.deps.onDrivingChange?.(false)
     this.vehicle.speed = 0
-    this.parkX = this.player.position.x
-    this.parkZ = this.player.position.z
+    const snapped = nearestParking(this.player.position.x, this.player.position.z)
+    this.parkX = snapped.x
+    this.parkZ = snapped.z
+    this.player.position.x = snapped.x
+    this.player.position.z = snapped.z
     this.parkYaw = this.player.yaw
     this.car.group.position.set(this.parkX, 0, this.parkZ)
     this.car.group.rotation.y = this.parkYaw
@@ -157,7 +162,14 @@ export class VehicleController {
     colliders: readonly WallCollider[],
     waypoint: { x: number; z: number } | null,
     elapsed: number,
+    pedestrians: readonly { x: number; z: number }[] = [],
   ): void {
+    // Never drive into a pedestrian/NPC in the corridor ahead.
+    if (pedestrians.length > 0 && this.vehicle.speed > 0.5 && pedestrianAhead(
+      { x: this.player.position.x, z: this.player.position.z, yaw: this.player.yaw }, pedestrians, 4.5,
+    )) {
+      input.forward = false
+    }
     if (this.autopilotOn && waypoint) {
       const auto = cruiserAutopilotInput(
         { x: this.player.position.x, z: this.player.position.z }, this.player.yaw, waypoint, this.vehicle.speed,

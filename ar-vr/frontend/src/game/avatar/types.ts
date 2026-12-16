@@ -16,4 +16,6 @@ export interface AvatarProps {
   /** Pack 2 preview-only scale multipliers (device-local; clamped in characterLife). */
   heightScale?: number
   buildScale?: number
+  /** Parametric body preset id (see game/avatar/bodyPresets); spec wins when present. */
+  bodyPreset?: string
 }

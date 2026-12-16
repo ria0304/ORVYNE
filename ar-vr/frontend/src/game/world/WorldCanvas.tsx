@@ -331,6 +331,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     ;(globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene = scene
     ;(globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera = camera
     ;(globalThis as unknown as { __oryTHREE?: typeof THREE }).__oryTHREE = THREE
+    // Perf harness hook — draw calls/geometries/textures per frame.
+    ;(globalThis as unknown as { __oryPerfStats?: () => ReturnType<WorldRenderer['stats']> }).__oryPerfStats = () => worldRenderer.stats()
 
     let luna = buildLuna(lunaAppearanceRef.current)
     luna.group.position.set(1.2, 1.4, 8)
@@ -595,7 +597,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       if (!pausedRef.current && streaming.guidedActive && !photoActive) {
         streaming.stepGuidedMove(dt)
       } else if (!pausedRef.current && !streaming.transitioning && vehicleController.driving && !photoActive) {
-        vehicleController.step(dt, input, streaming.vehicleColliders, waypointRef.current, elapsed)
+        vehicleController.step(dt, input, streaming.vehicleColliders, waypointRef.current, elapsed, npcSim.pedestrianPositions())
       } else if (!pausedRef.current && !streaming.transitioning && !playerController.sittingSeat && !photoActive) {
         playerController.stepOnFoot(input, dt, {
           elapsed,
@@ -773,6 +775,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       delete (globalThis as unknown as { __oryScene?: THREE.Scene }).__oryScene
       delete (globalThis as unknown as { __oryCamera?: THREE.Camera }).__oryCamera
       delete (globalThis as unknown as { __oryTHREE?: typeof THREE }).__oryTHREE
+      delete (globalThis as unknown as { __oryPerfStats?: unknown }).__oryPerfStats
       delete (globalThis as unknown as { __orySeekLane?: (seconds: number) => void }).__orySeekLane
       avatarPresenceRef.current = null
       inputRef.current = null

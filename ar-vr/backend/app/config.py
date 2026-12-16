@@ -103,6 +103,15 @@ CORS_ORIGINS = os.getenv(
     "CORS_ORIGINS",
     "http://localhost:2000,http://127.0.0.1:2000,http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173",
 ).split(",")
+# Port isolation: allow the env-configured dev/preview frontend origins
+# (defaults unchanged when the env vars are unset).
+for _port_var in ("ORVYNE_E2E_FRONTEND_PORT", "ORVYNE_E2E_PREVIEW_PORT"):
+    _p = os.getenv(_port_var)
+    if _p:
+        for _host in ("127.0.0.1", "localhost"):
+            _origin = f"http://{_host}:{_p}"
+            if _origin not in CORS_ORIGINS:
+                CORS_ORIGINS.append(_origin)
 
 # ─── Model Fallback Chain (for Velaris LLM calls) ───────────────────────────
 

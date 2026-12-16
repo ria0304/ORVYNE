@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 night (newest pass) — re-run at HEAD `952c19c`: gateway pytest **788 passed, 9 skipped**; frontend Vitest **1002 passed in 130 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright **7/7 passed** — `game-venue-presence.spec.ts` is **fixed**: root cause was Chromium throttling timers/renderers on backgrounded windows, stalling Bob's sign-in while Alice was in-world; the harness now disables background throttling and spawns an isolated throwaway-DB gateway per run (`global-setup.ts`/`global-teardown.ts`, PID-keyed state). This pass ran on an alternate port (8011) because the parallel session's dev gateway held 8001; the harness cleaned up after itself.
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) across the passes, with uncommitted parallel edits in the tree at verification (game UI screens/panels). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 night (newest pass) — re-run at HEAD `dee33f7`: gateway pytest **788 passed, 9 skipped** (backend untouched this round); frontend Vitest **1005 passed in 131 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright **7/7 passed** again (second consecutive harness run; venue-presence stable green at 51 s). This pass again used an alternate harness port (8011) because the parallel session's dev gateway held 8001; teardown cleaned up. An uncommitted `presence.spec.ts` E2E edit was in the tree at verification (not counted).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) → `dee33f7` (02:39) across the passes, with uncommitted parallel edits in the tree at verification (E2E presence spec). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,21 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-15 (night, newest-7) — Agents/Luna/Memories drawers, social API client, E2E helper migration; venue-presence stable green
+
+Re-verification this pass at HEAD `dee33f7`: gateway pytest **788 passed, 9 skipped** (backend untouched this round); frontend Vitest **1005 passed in 131 files**; `tsc --noEmit` + production build **passed**; targeted Playwright **7/7 passed** (second consecutive harness run; venue-presence 51 s) on the alternate harness port 8011 with clean teardown. An uncommitted `presence.spec.ts` E2E edit was in the tree (not counted).
+
+### What changed (`dee33f7`, frontend-only)
+- **New drawers**: AgentsPanel (five coordinated agents — fashion, architecture, jewellery, world, organiser — with server-assembled authorised briefs; unavailable data shown as unavailable, never invented), LunaPanel (companion drawer wiring), MemoriesTimeline (unified memories surface), plus expanded CreatorPanel. Wired through `Drawers.tsx`/`SideBar`.
+- **Social API client** (`net/socialApi.ts`): friends list/requests/send/accept/suggestions, block/mute/report, home invites — consumed via `gameGateway` (+30) and `homeApi` updates.
+- **E2E entry migration**: shared `tests/e2e/helpers.ts` (`openSignedIn` seeds the token in localStorage; `enterWorld` handles Continue-vs-New-Game → avatar creator or arrival card) replaces the pre-redesign wizard entry across ~12 specs (agents, avatar-outfit, careers, communities, crafting, creation-collections, gamification, inventory-ecosystem, luna-reminders, memories, pets, world-exploration); `global-setup`/`global-teardown` expanded. Frontend suite grew 130 → 131 files / 1002 → 1005 tests.
+
+### Remaining gaps after this entry (honest)
+- Venue-presence green twice via the new harness; still young — re-run after the parallel session's in-flight E2E edits settle.
+- `zz-diag-*` specs still evade the `_diag-` ignore pattern and run in full-suite invocations (untracked `zz-dbg.spec.ts` also present earlier).
+- Full Playwright suite not run (targeted 7 only); physical-device checks remain open.
+- Counts are a dated snapshot at `dee33f7` + the uncommitted spec edit — re-run once settled.
 
 ## 2026-12-15 (night, newest-6) — Venue-presence E2E fixed (Chromium throttling + isolated gateway harness)
 

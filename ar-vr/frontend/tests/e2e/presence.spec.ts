@@ -20,6 +20,14 @@ async function createAccount(request: APIRequestContext, name: string): Promise<
 test('two users in the mall exchange coarse presence, never private data', async ({ page, request }) => {
   const a = await createAccount(request, 'Presence Alice')
   const b = await createAccount(request, 'Presence Bob')
+  // Presence avatars are server-resolved from the saved profile (clients
+  // render them, they don't assert them): seed Bob's saved avatar, then
+  // prove the socket carries that canonical spec — not the client-sent one.
+  const seeded = await request.put(`${GATEWAY}/api/identity/avatar`, {
+    headers: { Authorization: `Bearer ${b.token}` },
+    data: { display_name: 'Presence Bob', avatar_type: 'elf', primary_color: '#00007b', secondary_color: '#0001c8' },
+  })
+  expect(seeded.status()).toBe(200)
   await page.goto('/')
 
   const result = await page.evaluate(async ({ gateway, tokenA, tokenB }) => {
@@ -96,7 +104,10 @@ test('two users in the mall exchange coarse presence, never private data', async
   expect(result.update.type).toBe('update')
   expect(result.update.player.position).toEqual({ x: 4, y: 0, z: -2 })
   expect(result.update.player.room).toBe('mall-ground')
-  expect(result.update.player.avatar).toEqual({ type: 'elf', primary: 123, secondary: 456 })
+  // Server-resolved from Bob's saved profile (#00007b/#0001c8 as ints),
+  // carrying the canonical appearance version — never the raw client claim.
+  expect(result.update.player.avatar).toMatchObject({ type: 'elf', primary: 123, secondary: 456 })
+  expect(typeof result.update.player.avatar.appearance_version).toBe('string')
   expect(result.update.player).not.toHaveProperty('email')
   expect(result.update.player.avatar).not.toHaveProperty('full_body_image')
 })

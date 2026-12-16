@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { LANE_NPCS } from '../../src/game/world/npcSchedule'
 
 /**
  * Pack 3 (Missions, Characters & Progression) browser coverage.
@@ -93,9 +94,26 @@ test('pack3 mission loop: reveal, next chapter, friendship, codex', async ({ pag
   await expect(page.locator('.ory-drawer')).toContainText('accepted', { timeout: 20000 })
   await closeDrawer(page)
 
-  // Talk to Mara at the café (10:00 segment; the Café Colours mission is
-  // accepted, but standing west of her keeps the talk prompt, as in Pack 1).
-  await teleport(page, 5.4, -12)
+  // Talk to Mara at the café. Both Mara (07:00-15:00) and Noor (10:00-18:00)
+  // staff the same counter point, so a fixed teleport spot races the
+  // nearest-NPC prompt. Instead seek to ~08:24 (elapsed 0 + 84s start
+  // offset; Noor is still at home until 10:00) and teleport beside Mara's
+  // actual rig position — lane-npcs children follow LANE_NPCS order.
+  await page.evaluate(() => {
+    const win = globalThis as unknown as { __orySeekLane: (s: number) => void }
+    win.__orySeekLane(0)
+  })
+  const maraIndex = LANE_NPCS.findIndex(npc => npc.id === 'mara')
+  await page.evaluate((idx: number) => {
+    const win = globalThis as unknown as {
+      __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
+      __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
+    }
+    const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
+    if (!rig) throw new Error('Mara rig not found in lane-npcs group')
+    win.__oryPlayer.position.set(rig.position.x - 1.2, 0, rig.position.z)
+    win.__oryPlayer.yaw = 0
+  }, maraIndex)
   await expect(page.locator('.ory-interact')).toContainText('Talk to Mara', { timeout: 20000 })
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Mara:', { timeout: 20000 })

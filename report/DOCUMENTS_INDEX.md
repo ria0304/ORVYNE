@@ -27,9 +27,9 @@ audit, cross-worker presence + home-visit roles, server game clock +
 BATISSE room editing + dynamic creation sites, DB presence store +
 shared cruiser presence, shared nav grid + Luna routes, creation
 discovery + vehicle sessions, facade sharing + CI Redis service,
-isolated-gateway E2E harness; latest dated check 788 gateway passed,
-frontend 1002 passed — targeted Playwright 7/7 (venue-presence fixed:
-Chromium background-throttling root cause), see the status file)
+isolated-gateway E2E harness, agents/memories drawers; latest dated
+check 788 gateway passed, frontend 1005 passed — targeted Playwright
+7/7 stable (venue-presence fixed), see the status file)
 and its index table was corrected to files actually present in this
 workspace.
 

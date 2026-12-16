@@ -3,7 +3,7 @@
 Started: 2026-12-16 (this session). Rules: no GitHub, no git mutations (no commit/add/reset/checkout/stash/etc). Read-only git only. Leave changes uncommitted. Snapshots to `../orvyne-snapshots/` (outside repo), keep last 5. Timeout every long command. Kill only PIDs I started.
 
 ## Current task
-Task 1 fixes from full-run triage (see LOCAL_PROGRESS update ~01:25): (a) app Continue-enable for token-signed-in users without saved avatar; (b) migrate stale /batisse spec entries to current title flow; (c) restore agents panel; (d) individual current-shell failures (pack3/7, presence, world-24, luna-chat/mall-wallet helpers).
+WRAP-UP (2026-12-16 ~03:35). Task 1 done (venue-presence root-caused+fixed, isolated DB hardened incl. BATISSE spawn, full suite run x2 with fixes, .gitignore verified). Next session: migrate remaining stale specs via helpers.enterWorldWithPlan (pattern proven), restore/decide removed UIs (crafting, vehicle prompt, world overview, inventory manager), pack3 Mara prompt determinism.
 
 ## Completed items
 - [x] Session setup: read AGENTS/task, README, agents/playwright configs. Created this state file + DECISIONS.md + CHANGELOG_LOCAL.md + LOCAL_PROGRESS.md + MORNING_SUMMARY.md (root for DECISIONS/CHANGELOG per literal instruction).

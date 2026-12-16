@@ -483,10 +483,40 @@ export async function rollQuest(dayIndex: number): Promise<SideQuest> {
   return response.quest
 }
 
-export async function completeQuest(items: LookItem[], dayIndex: number): Promise<{ rewards: { coins: number; xp: number }; replayed: boolean; rating: { total: number } }> {
+export async function completeQuest(items: LookItem[], dayIndex: number): Promise<{ rewards: { coins: number; xp: number; multiplier: number }; replayed: boolean; rating: { total: number } }> {
   return api('/api/game/events/quests/complete', {
     method: 'POST',
     body: JSON.stringify({ items, day_index: dayIndex }),
+  })
+}
+
+export interface DailyCommission {
+  commission_id: string
+  title: string
+  venue_id: string
+  venue_label: string
+  theme_tags: string[]
+  prompt: string
+  day_index: number
+  completed: boolean
+}
+
+export async function rollCommissions(dayIndex: number): Promise<DailyCommission[]> {
+  const response = await api<{ commissions: DailyCommission[] }>('/api/game/events/commissions/roll', {
+    method: 'POST',
+    body: JSON.stringify({ day_index: dayIndex }),
+  })
+  return response.commissions ?? []
+}
+
+export async function completeCommission(
+  commissionId: string,
+  items: LookItem[],
+  dayIndex: number,
+): Promise<{ commission: DailyCommission; rewards: { coins: number; xp: number; multiplier: number }; replayed: boolean; rating: { total: number } }> {
+  return api('/api/game/events/commissions/complete', {
+    method: 'POST',
+    body: JSON.stringify({ commission_id: commissionId, items, day_index: dayIndex }),
   })
 }
 

@@ -180,6 +180,8 @@ export interface GameGateway {
     submitMinigame: typeof socialApi.submitMinigame
     rollQuest: typeof socialApi.rollQuest
     completeQuest: typeof socialApi.completeQuest
+    rollCommissions: typeof socialApi.rollCommissions
+    completeCommission: typeof socialApi.completeCommission
     packTravel: typeof socialApi.packTravel
     claimGardenSecret: typeof socialApi.claimGardenSecret
     claimRooftopSecret: typeof socialApi.claimRooftopSecret
@@ -393,6 +395,8 @@ export function createGameGateway(): GameGateway {
       submitMinigame: socialApi.submitMinigame,
       rollQuest: socialApi.rollQuest,
       completeQuest: socialApi.completeQuest,
+      rollCommissions: socialApi.rollCommissions,
+      completeCommission: socialApi.completeCommission,
       packTravel: socialApi.packTravel,
       claimGardenSecret: socialApi.claimGardenSecret,
       claimRooftopSecret: socialApi.claimRooftopSecret,

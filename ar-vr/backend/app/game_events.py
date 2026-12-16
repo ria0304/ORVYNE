@@ -23,6 +23,7 @@ router = APIRouter(prefix="/events", tags=["game-events"])
 
 SEASONS = ("spring", "summer", "autumn", "winter")
 SEASON_DAYS = 28
+RANK_THRESHOLDS = (0, 300, 900, 1800, 3000)
 
 
 def season_for_day(day_index: int) -> str:
@@ -155,6 +156,13 @@ def _grant_xp(db, user_id, xp, key, detail):
         detail=detail, dedupe_key=key,
     )
     return int(result.get("awarded") or 0)
+
+
+def _reward_multiplier(db, user_id: str) -> float:
+    mastery = progression_service.mastery_payload(db, user_id)
+    xp = max(0, int(mastery.get("global_xp") or 0))
+    rank_index = max(index for index, threshold in enumerate(RANK_THRESHOLDS) if xp >= threshold)
+    return 1 + rank_index * 0.2
 
 
 def _invitation_row(db, user_id, invitation_id):
@@ -417,6 +425,20 @@ QUEST_TEMPLATES: List[Dict[str, Any]] = [
 ]
 
 
+def _commissions_for_day(user_id: str, day_index: int) -> List[Dict[str, Any]]:
+    day = max(0, int(day_index))
+    seed = sum((index + 1) * ord(char) for index, char in enumerate(f"{user_id}:{day}"))
+    start = seed % len(QUEST_TEMPLATES)
+    return [
+        {
+            **QUEST_TEMPLATES[(start + index * 3) % len(QUEST_TEMPLATES)],
+            "commission_id": f"commission-day{day}-offer{(start + index * 3) % len(QUEST_TEMPLATES)}",
+            "day_index": day,
+        }
+        for index in range(3)
+    ]
+
+
 def _quest_for_day(user_id: str, day_index: int) -> Dict[str, Any]:
     day = max(0, int(day_index))
     # Bonus story chain: on an NPC's birthday the errand becomes theirs.
@@ -446,6 +468,80 @@ class Pack10Body(BaseModel):
     game: str = ""
     score: int = 0
     climate: str = ""
+
+
+class CommissionCompleteBody(Pack10Body):
+    commission_id: str = Field(default="", min_length=1, max_length=120)
+
+
+@router.post("/commissions/roll", summary="Today's three generated style commissions")
+def commission_roll(body: Pack10Body, auth_user_id: str = Depends(get_current_user)):
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        commissions = _commissions_for_day(auth_user_id, day)
+        paid_keys = {
+            row.dedupe_key
+            for row in db.query(database.ProgressionEvent)
+            .filter_by(user_id=auth_user_id)
+            .filter(database.ProgressionEvent.dedupe_key.in_([
+                f"game:{commission['commission_id']}:xp" for commission in commissions
+            ]))
+            .all()
+        }
+        for commission in commissions:
+            commission["completed"] = f"game:{commission['commission_id']}:xp" in paid_keys
+        return {"success": True, "day_index": day, "commissions": commissions}
+    finally:
+        db.close()
+
+
+@router.post("/commissions/complete", summary="Submit a look for a generated commission")
+def commission_complete(body: CommissionCompleteBody, auth_user_id: str = Depends(get_current_user)):
+    db = database.get_db_session()
+    try:
+        day = game_clock.resolve_day(db, auth_user_id, body.day_index)
+        commission = next(
+            (row for row in _commissions_for_day(auth_user_id, day)
+             if row["commission_id"] == body.commission_id),
+            None,
+        )
+        if commission is None:
+            raise HTTPException(status_code=409, detail="That commission is not on today's board.")
+
+        rating = score_outfit(body.items, commission["title"], theme_tags=commission["theme_tags"])
+        multiplier = _reward_multiplier(db, auth_user_id)
+        stars = int(rating["stars"])
+        base_coins = 20 + stars * 15
+        base_xp = 10 + stars * 5
+        coins = round(base_coins * multiplier)
+        xp = round(base_xp * multiplier)
+        xp_awarded = _grant_xp(
+            db, auth_user_id, xp, f"game:{commission['commission_id']}:xp",
+            {"commission_id": commission["commission_id"], "stars": stars, "total": rating["total"]},
+        )
+        coins_awarded = _grant_coins(
+            db, auth_user_id, coins, f"game:{commission['commission_id']}:coins",
+            f"Daily commission · {commission['title']}",
+        )
+        replayed = xp_awarded == 0
+        db.commit()
+        return {
+            "success": True,
+            "commission": {**commission, "completed": True},
+            "rating": rating,
+            "replayed": replayed,
+            "rewards": {
+                "coins": 0 if replayed else coins_awarded,
+                "xp": 0 if replayed else xp_awarded,
+                "multiplier": multiplier,
+            },
+        }
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
 
 
 @router.post("/minigame", summary="Mini-game score (once per game per day)")
@@ -484,9 +580,10 @@ def quest_complete(body: Pack10Body, auth_user_id: str = Depends(get_current_use
         day = game_clock.resolve_day(db, auth_user_id, body.day_index)
         quest = _quest_for_day(auth_user_id, day)
         rating = score_outfit(body.items, quest["title"], theme_tags=quest["theme_tags"])
-        xp_awarded = _grant_xp(db, auth_user_id, 12, f"game:quest-day{day}:xp",
+        multiplier = _reward_multiplier(db, auth_user_id)
+        xp_awarded = _grant_xp(db, auth_user_id, round(12 * multiplier), f"game:quest-day{day}:xp",
                                {"quest_id": quest["quest_id"], "total": rating["total"]})
-        coins = _grant_coins(db, auth_user_id, 15 + int(rating["stars"]) * 10, f"game:quest-day{day}:coins",
+        coins = _grant_coins(db, auth_user_id, round((15 + int(rating["stars"]) * 10) * multiplier), f"game:quest-day{day}:coins",
                              f"Side quest · day {day}")
         # Birthday friendship is part of the reward: only the first completion
         # of the day grants it (a replay must not farm +3 points per call).
@@ -504,7 +601,8 @@ def quest_complete(body: Pack10Body, auth_user_id: str = Depends(get_current_use
             rel.points = int(rel.points or 0) + 3
         db.commit()
         return {"success": True, "quest": quest, "rating": rating,
-                "rewards": {"coins": coins, "xp": xp_awarded}, "replayed": xp_awarded == 0}
+                "rewards": {"coins": coins if xp_awarded else 0, "xp": xp_awarded,
+                            "multiplier": multiplier}, "replayed": xp_awarded == 0}
     finally:
         db.close()
 

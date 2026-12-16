@@ -13,7 +13,7 @@ import { MemoriesTimeline } from './MemoriesTimeline'
 import { CreatorPanel } from './CreatorPanel'
 import { CoopStudioPanel } from './CoopStudioPanel'
 import { StoriesPanel } from './StoriesPanel'
-import { DailyMuseSection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
+import { CommissionsSection, DailyMuseSection, MiniGamesSection, QuestSection, TravelSection } from './Pack10Sections'
 import { PetSection } from './SocialPanel'
 import { MISSION_LOCATIONS, metersBetween } from '../state/mission'
 import { trendForDay } from '../world/trend'
@@ -636,6 +636,7 @@ export function Drawers(props: Props) {
             onEmote={props.onEmote}
             onOpenPhoto={props.onOpenPhoto}
           />
+          <CommissionsSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
           <QuestSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
           <TravelSection look={look} dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />
           <MiniGamesSection dayIndex={props.laneDayIndex ?? 0} onSay={onSay} />

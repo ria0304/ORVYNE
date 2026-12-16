@@ -179,6 +179,62 @@ def test_minigame_quest_travel_secret_once_only(client: TestClient):
     assert second.json()["xp_awarded"] == 0
 
 
+def test_daily_commissions_rotate_pay_once_and_scale_with_rank(client: TestClient):
+    user = "pack7-commissions"
+    response = client.post(
+        "/api/game/events/commissions/roll",
+        json={"day_index": 5},
+        headers=headers(user),
+    )
+    assert response.status_code == 200, response.text
+    commissions = response.json()["commissions"]
+    assert len(commissions) == 3
+    assert len({commission["commission_id"] for commission in commissions}) == 3
+    assert all(commission["completed"] is False for commission in commissions)
+    repeat = client.post(
+        "/api/game/events/commissions/roll",
+        json={"day_index": 5},
+        headers=headers(user),
+    ).json()["commissions"]
+    assert [row["commission_id"] for row in repeat] == [row["commission_id"] for row in commissions]
+
+    db = database.get_db_session()
+    try:
+        db.add(database.MasteryProgress(user_id=user, pillar_xp={"stylist": 900}))
+        db.commit()
+    finally:
+        db.close()
+
+    commission_id = commissions[0]["commission_id"]
+    payload = {"commission_id": commission_id, "items": PALE, "day_index": 5}
+    submitted = client.post(
+        "/api/game/events/commissions/complete",
+        json=payload,
+        headers=headers(user),
+    )
+    assert submitted.status_code == 200, submitted.text
+    result = submitted.json()
+    assert result["replayed"] is False
+    assert result["rewards"]["multiplier"] == 1.4
+    assert result["rewards"]["coins"] > 0
+    assert result["rewards"]["xp"] > 0
+
+    replay = client.post(
+        "/api/game/events/commissions/complete",
+        json=payload,
+        headers=headers(user),
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["replayed"] is True
+    assert replay.json()["rewards"]["coins"] == replay.json()["rewards"]["xp"] == 0
+    refreshed = client.post(
+        "/api/game/events/commissions/roll",
+        json={"day_index": 5},
+        headers=headers(user),
+    ).json()["commissions"]
+    assert next(row for row in refreshed if row["commission_id"] == commission_id)["completed"] is True
+
+
 def test_rooftop_secret_claim_is_once_ever(client: TestClient):
     """R2 B1: rooftop chest pays once (own reward key), replay pays 0 XP and
     does not re-grant the unlock; garden secret stays independent."""

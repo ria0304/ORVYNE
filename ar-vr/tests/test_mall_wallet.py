@@ -39,10 +39,10 @@ def wallet(client: TestClient, user_id: str) -> dict:
     return response.json()["wallet"]
 
 
-def test_wallet_starts_at_10000_and_purchase_persists(isolated_client):
+def test_wallet_starts_at_300_and_purchase_persists(isolated_client):
     client = isolated_client
     before = wallet(client, "mall-buyer")
-    assert before["credits"] == 10000
+    assert before["credits"] == 300
     assert before["stock"]["mall-bags-0"] == 4
     assert before["owned"] == {}
 
@@ -55,7 +55,7 @@ def test_wallet_starts_at_10000_and_purchase_persists(isolated_client):
     body = response.json()
     assert body["success"] is True
     assert body["total"] == 280
-    assert body["wallet"]["credits"] == 9720
+    assert body["wallet"]["credits"] == 20
     assert body["wallet"]["stock"]["mall-bags-0"] == 2
     assert body["wallet"]["owned"]["mall-bags-0"] == 2
 
@@ -74,9 +74,9 @@ def test_wallet_is_isolated_per_user(isolated_client):
 
     alice = wallet(client, "mall-alice")
     bob = wallet(client, "mall-bob")
-    assert alice["credits"] == 9860
+    assert alice["credits"] == 160
     assert alice["stock"]["mall-bags-0"] == 3
-    assert bob["credits"] == 10000
+    assert bob["credits"] == 300
     assert bob["stock"]["mall-bags-0"] == 4
     assert bob["owned"] == {}
 
@@ -95,7 +95,7 @@ def test_failed_purchases_are_atomic(isolated_client, items, status, reason):
     client = isolated_client
     before = wallet(client, "mall-atomic")
     if reason == "insufficient-credits":
-        # A fresh 10000-credit wallet can afford any single-store cart;
+        # A fresh 300-credit wallet cannot afford every single-store cart;
         # drain it directly so the credit check itself is exercised.
         session = database.SessionLocal()
         try:
@@ -162,11 +162,11 @@ def test_purchase_writes_an_append_only_ledger_and_order_snapshot(isolated_clien
     purchase_entry, opening_entry = ledger_body["transactions"]
     assert purchase_entry["type"] == "purchase"
     assert purchase_entry["amount"] == -280
-    assert purchase_entry["balance_after"] == 9720
+    assert purchase_entry["balance_after"] == 20
     assert purchase_entry["order_id"] == body["order_id"]
     assert opening_entry["type"] == "initial_allocation"
-    assert opening_entry["amount"] == 10000
-    assert opening_entry["balance_after"] == 10000
+    assert opening_entry["amount"] == 300
+    assert opening_entry["balance_after"] == 300
 
     purchases = client.get("/api/mall/purchases", headers=headers("mall-ledger"))
     assert purchases.status_code == 200, purchases.text
@@ -210,7 +210,7 @@ def test_purchase_is_idempotent_per_user_and_key(isolated_client):
     assert replay.json()["replayed"] is True
     assert replay.json()["order_id"] == first_body["order_id"]
 
-    assert wallet(client, "mall-replay")["credits"] == 9720
+    assert wallet(client, "mall-replay")["credits"] == 20
     ledger = client.get("/api/mall/transactions", headers=headers("mall-replay")).json()
     assert ledger["pagination"]["total"] == 2
     purchases = client.get("/api/mall/purchases", headers=headers("mall-replay")).json()
@@ -221,7 +221,7 @@ def test_purchase_is_idempotent_per_user_and_key(isolated_client):
     assert other.status_code == 200, other.text
     assert other.json()["replayed"] is False
     assert other.json()["order_id"] != first_body["order_id"]
-    assert wallet(client, "mall-replay-other")["credits"] == 9720
+    assert wallet(client, "mall-replay-other")["credits"] == 20
 
 
 def test_purchase_history_and_ledger_are_isolated_per_user(isolated_client):
@@ -255,6 +255,13 @@ def test_concurrent_purchases_cannot_oversell_or_overdraw(isolated_client):
 
     client = isolated_client
     assert wallet(client, "mall-race")["stock"]["mall-bags-0"] == 4
+    db = database.SessionLocal()
+    try:
+        row = db.query(database.MallWallets).filter_by(user_id="mall-race").one()
+        row.credits = 600
+        db.commit()
+    finally:
+        db.close()
 
     def buy():
         db = database.SessionLocal()
@@ -279,7 +286,7 @@ def test_concurrent_purchases_cannot_oversell_or_overdraw(isolated_client):
     assert len(failures) == 1
     assert failures[0].status_code == 409
     after = wallet(client, "mall-race")
-    assert after["credits"] == 10000 - 3 * 140
+    assert after["credits"] == 180
     assert after["stock"]["mall-bags-0"] == 1
     assert after["owned"]["mall-bags-0"] == 3
     assert client.get("/api/mall/purchases", headers=headers("mall-race")).json()["pagination"]["total"] == 1
@@ -289,7 +296,7 @@ def test_concurrent_replay_with_same_key_debits_once(isolated_client):
     from concurrent.futures import ThreadPoolExecutor
 
     client = isolated_client
-    assert wallet(client, "mall-replay-race")["credits"] == 10000
+    assert wallet(client, "mall-replay-race")["credits"] == 300
 
     def buy():
         db = database.SessionLocal()
@@ -309,7 +316,7 @@ def test_concurrent_replay_with_same_key_debits_once(isolated_client):
 
     assert {result["replayed"] for result in results} == {False, True}
     assert len({result["order_id"] for result in results}) == 1
-    assert wallet(client, "mall-replay-race")["credits"] == 9860
+    assert wallet(client, "mall-replay-race")["credits"] == 160
     purchases = client.get("/api/mall/purchases", headers=headers("mall-replay-race")).json()
     assert purchases["pagination"]["total"] == 1
     ledger = client.get("/api/mall/transactions", headers=headers("mall-replay-race")).json()
@@ -374,7 +381,7 @@ def test_existing_wallet_is_migrated_without_losing_balance(tmp_path, monkeypatc
 def test_wallet_reads_do_not_duplicate_the_initial_ledger(isolated_client):
     client = isolated_client
     for _ in range(3):
-        assert wallet(client, "mall-idempotent-read")["credits"] == 10000
+        assert wallet(client, "mall-idempotent-read")["credits"] == 300
     ledger = client.get("/api/mall/transactions", headers=headers("mall-idempotent-read")).json()
     assert ledger["pagination"]["total"] == 1
     assert ledger["transactions"][0]["type"] == "initial_allocation"
@@ -447,7 +454,7 @@ def test_idempotency_key_is_bounded_and_blank_keys_are_independent(isolated_clie
         },
     )
     assert too_long.status_code == 422, too_long.text
-    assert wallet(client, "mall-key-validation")["credits"] == 10000
+    assert wallet(client, "mall-key-validation")["credits"] == 300
 
     for _ in range(2):
         response = client.post(
@@ -476,4 +483,4 @@ def test_idempotency_key_can_be_sent_as_a_header(isolated_client):
     assert first.json()["replayed"] is False
     assert second.json()["replayed"] is True
     assert first.json()["order_id"] == second.json()["order_id"]
-    assert wallet(client, "mall-header-key")["credits"] == 9860
+    assert wallet(client, "mall-header-key")["credits"] == 160

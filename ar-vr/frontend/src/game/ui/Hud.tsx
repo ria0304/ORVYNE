@@ -283,7 +283,7 @@ export function EdgeGlow({ glowKey }: { glowKey: number }) {
 // with the working knowledge written into the bodies and a Skip on each card.
 const INTRO_CARDS = [
   { icon: '⌂', title: 'Welcome to ORVYNE Lane', body: 'One home, one Lane, one persistent you. Move with WASD or the arrows, drag to look around, Shift to hurry — your home is right here.' },
-  { icon: '▣', title: 'Style is how you move through it', body: 'Start at the mirror on your left wall, then head down the Lane to Studio 12. Press E near gold rings, doors and neighbours to interact. Missions, neighbours who remember your outfits, and a Codex that fills as you live.' },
+  { icon: '▣', title: 'Your first reward is close', body: 'Head to Studio 12, find Ines and present any look to earn your first ORV and XP. Press E near gold rings, doors and neighbours to interact; the mirror is on your left wall.' },
   { icon: '❋', title: 'Luna walks with you', body: 'She talks, remembers, speaks aloud if you like — and never guilt-trips you for a day off. Press P for photo mode whenever the light is right.' },
 ]
 

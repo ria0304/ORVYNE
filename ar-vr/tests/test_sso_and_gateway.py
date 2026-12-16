@@ -357,6 +357,9 @@ def test_batisse_room_edits_mutate_project_geometry():
 
         deleted = client.delete(f"/api/batisse/rooms/{new_room_id}", headers=h)
         assert deleted.status_code == 200 and deleted.json()["deleted"] is True
+        # The doorway opened into the deleted room is pruned with it.
+        assert deleted.json()["pruned_openings"] >= 1
+        assert saved["floors"][0]["openings"] == []
         assert [r["id"] for r in saved["floors"][0]["rooms"]] == ["room-1"]
 
 

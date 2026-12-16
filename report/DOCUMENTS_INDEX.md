@@ -27,9 +27,11 @@ audit, cross-worker presence + home-visit roles, server game clock +
 BATISSE room editing + dynamic creation sites, DB presence store +
 shared cruiser presence, shared nav grid + Luna routes, creation
 discovery + vehicle sessions, facade sharing + CI Redis service,
-isolated-gateway E2E harness, agents/memories drawers; latest dated
-check 788 gateway passed, frontend 1005 passed — targeted Playwright
-7/7 stable (venue-presence fixed), see the status file)
+isolated-gateway E2E harness, agents/memories drawers, subprotocol
+presence auth (in flight); latest dated check 788 gateway passed,
+frontend 1004 passed + 1 stale-test failure since fixed — targeted
+Playwright venue-presence red again under active repair, see the
+status file)
 and its index table was corrected to files actually present in this
 workspace.
 

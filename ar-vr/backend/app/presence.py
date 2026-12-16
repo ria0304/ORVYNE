@@ -1079,6 +1079,11 @@ class PresenceHub:
                 self._remote_activities.pop(safe_id, None)
                 self._delete_stored_activity(safe_id)
                 return payload, None, True
+            # Refresh from the store first: a concurrent join/leave on another
+            # worker may have changed participants since our copy was loaded.
+            refreshed = self._load_activity(safe_id)
+            if refreshed is not None:
+                activity = refreshed
             if user_id not in activity.participants:
                 return None, "not_a_participant", False
             if activity.state != "active":

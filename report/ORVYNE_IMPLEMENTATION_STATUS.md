@@ -1,8 +1,8 @@
 # ORVYNE Implementation Status
 
 **Environment**: local workspace, Python 3.14.4, Node 22.22.1 (npm 9.2.0), Chrome (Playwright channel) + Playwright, gateway :8001, frontend :5173 (dev) / :4173 (preview), BATISSE :9001, WYA :9002, TryOn :9003, VELARIS :9004
-**Last verification in this workspace**: 2026-12-15 night (newest pass) — re-run at HEAD `dee33f7`: gateway pytest **788 passed, 9 skipped** (backend untouched this round); frontend Vitest **1005 passed in 131 files**; `tsc --noEmit` + production build **passed**. Targeted Playwright **7/7 passed** again (second consecutive harness run; venue-presence stable green at 51 s). This pass again used an alternate harness port (8011) because the parallel session's dev gateway held 8001; teardown cleaned up. An uncommitted `presence.spec.ts` E2E edit was in the tree at verification (not counted).
-**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) → `dee33f7` (02:39) across the passes, with uncommitted parallel edits in the tree at verification (E2E presence spec). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
+**Last verification in this workspace**: 2026-12-15 night (newest pass) — re-run around HEAD `dee33f7`/`0dc5a59`: gateway pytest **788 passed, 9 skipped** (backend untouched this round); frontend Vitest **1004 passed, 1 failed in 131 files** at run time (stale `presence.test.ts` URL assertion after the subprotocol-auth migration; fixed in `0dc5a59` minutes later — file re-run 20/20, full suite not re-run); `tsc --noEmit` + production build **passed**. Targeted Playwright: **6 passed, 1 failed** — `game-venue-presence.spec.ts` is red again (two attempts this pass: UI register→title stall, then, after `0dc5a59`, progressed to the arrival "Step inside" stall) while the parallel session mid-flight migrates presence auth from URL token to WebSocket subprotocol; destinations + multiplayer (5) pass. Treat venue-presence as under active repair — re-run once their presence/auth edits settle (this pass again used alternate harness port 8011; teardown cleaned up).
+**Repository**: local monorepo only; no remote services, deployments or GitHub operations. Implementation continues in parallel during these docs passes: HEAD advanced `c655b89` (13:00) → … → `88e128d` (23:28) → harness/presence commits → `952c19c` (2026-12-16 01:24) → `dee33f7` (02:39) → `0dc5a59`/`4e8ad3b` (10:19–10:20) across the passes, with uncommitted parallel edits in the tree at verification (E2E presence spec). Re-run all suites again once the parallel implementation settles; expect the counts below to move.
 
 This is the project-wide status index. Detailed evidence lives in the reports below; where counts disagree, the newest dated entry wins.
 
@@ -21,6 +21,22 @@ This is the project-wide status index. Detailed evidence lives in the reports be
 > The Phase 1–4/6 roadmap and implementation files previously listed in this index (`ORVYNE_PHASE*_...`, `ORVYNE_NEW_FEATURE_...`, `ORVYNE_AUTONOMOUS_PROGRESS.md`, `ORVYNE_DEPENDENCY_READINESS.md`) are **not present in this workspace** (checked 2026-12-15); their history is carried by the dated entries below and the reports above. No Phase 5 report exists either.
 
 ---
+
+## 2026-12-16 (morning) — Luna local commands; presence subprotocol-auth migration, venue-presence red again under repair
+
+Verification this pass on a fast-moving tree (HEAD `dee33f7` → `0dc5a59` → `4e8ad3b` during the runs): gateway pytest **788 passed, 9 skipped** (unchanged); frontend Vitest **1004 passed, 1 failed in 131 files** at run time — the failure was the stale `presence.test.ts` URL assertion (expected `?token=…`, implementation now carries the JWT as a WebSocket subprotocol), fixed in `0dc5a59` minutes later (file re-run 20/20; full suite not re-run after the fix); `tsc` + build **passed**. Targeted Playwright **6 passed, 1 failed**: `game-venue-presence.spec.ts` failed twice — attempt 1 stall at UI register→title ("New Game" invisible), attempt 2 (after `0dc5a59`, settled-ish tree) progressed past registration and stalled at the arrival card ("Step inside" invisible). Destinations + multiplayer (5) pass throughout. The parallel session is actively committing presence/auth fixes (commits every few minutes at verification); this spec is **under active repair**, not yet re-verified green.
+
+### What changed (`7d5b76a`, `617d27d`, `0676729`, `3766a03`, `0dc5a59`)
+- **Luna local companion commands**: follow/stay/closer/come_home/studio/help/status answered locally in `LunaPanel` with no provider call (status reports bond level; come_home/studio reuse guidance navigation).
+- **Presence auth transport migration**: the JWT moved from the WebSocket URL query (`?token=`) to the `Sec-WebSocket-Protocol` value (`presenceWebSocketProtocols`, echoed by the gateway on accept) in both socket callers (game `usePresence`, CreatorPanel studio socket); the URL builder now sets scope only. Gateway-side handling landed with follow-up `main.py` changes (`0dc5a59`, plus uncommitted `presence.py`/`test_presence.py` edits at verification). The stale unit assertion was corrected in `0dc5a59`.
+- **Spec strengthening**: `presence.spec.ts` now asserts server-resolved avatar shape (`type`, colour ints, `appearance_version` string) on seeded payloads; `game-pack3.spec.ts` extended.
+- **Hygiene note**: a runtime capture PNG (447 KB) was committed under `backend/app/assets/captures/…` — flagged for the parallel session to consider gitignoring runtime captures.
+
+### Remaining gaps after this entry (honest)
+- **Venue-presence red again** (post-throttle-fix): registration→title now passes, arrival→world entry stalls; presence/auth tree in flux (commits at 10:14/10:19/10:20 + uncommitted edits). Re-run targeted Playwright once their edits settle before quoting any green.
+- Full frontend suite not re-run after the `0dc5a59` test fix (file-level re-run only: 20/20).
+- Full Playwright suite not run (targeted 7 only); physical-device checks remain open.
+- Counts are a dated snapshot mid-migration — expect movement.
 
 ## 2026-12-15 (night, newest-7) — Agents/Luna/Memories drawers, social API client, E2E helper migration; venue-presence stable green
 

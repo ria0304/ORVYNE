@@ -533,3 +533,30 @@ def test_presence_avatar_is_server_resolved_not_client_asserted(client):
         ws_a.close()
         if ws_b is not None:
             ws_b.close()
+
+
+def test_presence_auth_via_subprotocol_without_query_token(client):
+    """Browsers send the JWT as Sec-WebSocket-Protocol (not ?token=, which
+    leaks into logs); the gateway echoes it on accept. Query fallback and
+    bad-token rejection are covered by neighbouring tests."""
+    import json as _json
+
+    from websockets.sync.client import connect as ws_connect
+
+    token = _register(client, "Subprotocol User")
+    base = str(client.base_url).replace("http://", "ws://").replace("https://", "wss://")
+    ws = ws_connect(f"{base}/api/world/presence?scope=mall", subprotocols=[token])
+    try:
+        assert ws.subprotocol == token
+        welcome = _json.loads(ws.recv(timeout=10))
+        assert welcome["type"] == "welcome"
+    finally:
+        ws.close()
+
+    rejected = False
+    try:
+        bad = ws_connect(f"{base}/api/world/presence?scope=mall", subprotocols=["not-a-token"])
+        bad.close()
+    except Exception:
+        rejected = True
+    assert rejected

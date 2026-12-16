@@ -1377,8 +1377,31 @@ async def batisse_delete_room(room_id: str, auth_user_id: str = Depends(get_curr
     if room is None:
         raise HTTPException(status_code=404, detail="Room not found")
     floor["rooms"] = [r for r in floor.get("rooms", []) if r.get("id") != room_id]
+    # Prune door/window openings that sat inside the deleted room: the
+    # builder would otherwise snap them onto unrelated walls.
+    polygon = [p for p in (room.get("polygon") or []) if isinstance(p, (list, tuple)) and len(p) == 2]
+
+    def _inside(px: float, py: float) -> bool:
+        inside = False
+        count = len(polygon)
+        for i in range(count):
+            x1, y1 = float(polygon[i][0]), float(polygon[i][1])
+            x2, y2 = float(polygon[(i + 1) % count][0]), float(polygon[(i + 1) % count][1])
+            if (y1 > py) != (y2 > py) and px < (x2 - x1) * (py - y1) / (y2 - y1) + x1:
+                inside = not inside
+        return inside
+
+    pruned_openings = 0
+    kept_openings = []
+    for opening in floor.get("openings", []):
+        pos = opening.get("position") if isinstance(opening, dict) else None
+        if isinstance(pos, (list, tuple)) and len(pos) == 2 and polygon and _inside(float(pos[0]), float(pos[1])):
+            pruned_openings += 1
+            continue
+        kept_openings.append(opening)
+    floor["openings"] = kept_openings
     await _batisse_save_geometry(project_id, geometry)
-    return {"success": True, "room_id": room_id, "deleted": True}
+    return {"success": True, "room_id": room_id, "deleted": True, "pruned_openings": pruned_openings}
 
 
 @app.put("/api/batisse/rooms/{room_id}/dimensions", tags=["batisse"], summary="Resize a room (polygon or width/depth scaling)")

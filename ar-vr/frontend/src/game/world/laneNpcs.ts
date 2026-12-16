@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
 import { bondLineAt, LANE_NPCS, LANE_PLACES, placeAt, segmentAt, waypointFor, type LaneNpc, type LanePlace, type PlaceId } from './npcSchedule'
+import { siteForDestination } from './destinations'
 import { lookAngles } from './characterLife'
 import { seasonForDay } from './laneClock'
 import { lodFor, lodRanges, wantsDetail } from './lod'
@@ -235,51 +236,85 @@ export class LaneNpcLayer {
   /** R2 D8: neighbour weather comments ("Good coat!" / "You'll catch cold…"). */
   onWeatherComment: ((npcName: string, line: string) => void) | null = null
 
+  /** Places that live inside a venue (not on the street). */
+  static readonly INTERIOR_PLACES: ReadonlySet<PlaceId> = new Set(['cafeTables', 'boutique', 'studio'])
+
   constructor(startHour: number) {
     this.group.name = 'lane-npcs'
     for (const npc of LANE_NPCS) {
-      const presence = createAvatar(
-        { type: npc.avatarType, primary: npc.primary, secondary: npc.secondary },
-        npc.outfit.map(item => ({
-          kind: item.kind,
-          slot: item.slot,
-          color: item.color,
-          name: item.name,
-        })),
-      )
-      const place = lanePlaceTargets(startHour).get(npc.id) ?? placeAt(npc, startHour)
-      const position = new THREE.Vector3(place.x, 0, place.z)
-      presence.mesh.position.copy(position)
-      this.group.add(presence.mesh)
-      const parts: THREE.Mesh[] = []
-      presence.mesh.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
-      const faceParts = parts.filter(part =>
-        /eye|brow|nose|mouth|blush/.test(part.name))
-      // R2 D8 weather kit: umbrella on the head pivot, coat shell on the body.
-      const umbrella = new THREE.Group()
-      const canopy = new THREE.Mesh(
-        UMBRELLA_GEO,
-        new THREE.MeshStandardMaterial({ color: UMBRELLA_COLOURS[hashWalker(npc.id, UMBRELLA_COLOURS.length)], roughness: 0.85 }),
-      )
-      canopy.castShadow = true
-      const pole = new THREE.Mesh(POLE_GEO, new THREE.MeshStandardMaterial({ color: 0x2b2e37, roughness: 0.6, metalness: 0.4 }))
-      pole.position.set(0.09, -0.45, 0.05)
-      pole.rotation.z = -0.16
-      umbrella.add(canopy, pole)
-      umbrella.position.set(0.1, 0.48, 0.12)
-      umbrella.visible = false
-      const headPivot = presence.mesh.getObjectByName('avatar-head-pivot') ?? presence.mesh
-      headPivot.add(umbrella)
-      const coat = new THREE.Mesh(
-        COAT_GEO,
-        new THREE.MeshStandardMaterial({ color: COAT_COLOURS[hashWalker(npc.id, COAT_COLOURS.length)], roughness: 0.95 }),
-      )
-      coat.position.set(0, 0.98, 0)
-      coat.castShadow = true
-      coat.visible = false
-      ;(presence.mesh.getObjectByName('avatar-body') ?? presence.mesh).add(coat)
-      this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0, detour: null, detourPath: null })
+      this.addWalker(npc, undefined, startHour)
     }
+  }
+
+  /** Build a walker for `npc` at `startHour`, optionally overriding start position. */
+  private addWalker(npc: LaneNpc, overridePos?: { x: number; z: number } | null, startHour: number = 0): void {
+    const presence = createAvatar(
+      { type: npc.avatarType, primary: npc.primary, secondary: npc.secondary },
+      npc.outfit.map(item => ({
+        kind: item.kind,
+        slot: item.slot,
+        color: item.color,
+        name: item.name,
+      })),
+    )
+    const place = overridePos
+      ? { x: overridePos.x, z: overridePos.z, label: npc.id }
+      : (lanePlaceTargets(startHour).get(npc.id) ?? placeAt(npc, startHour))
+    const position = new THREE.Vector3(place.x, 0, place.z)
+    presence.mesh.position.copy(position)
+    this.group.add(presence.mesh)
+    const parts: THREE.Mesh[] = []
+    presence.mesh.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
+    const faceParts = parts.filter(part =>
+      /eye|brow|nose|mouth|blush/.test(part.name))
+    // R2 D8 weather kit: umbrella on the head pivot, coat shell on the body.
+    const umbrella = new THREE.Group()
+    const canopy = new THREE.Mesh(
+      UMBRELLA_GEO,
+      new THREE.MeshStandardMaterial({ color: UMBRELLA_COLOURS[hashWalker(npc.id, UMBRELLA_COLOURS.length)], roughness: 0.85 }),
+    )
+    canopy.castShadow = true
+    const pole = new THREE.Mesh(POLE_GEO, new THREE.MeshStandardMaterial({ color: 0x2b2e37, roughness: 0.6, metalness: 0.4 }))
+    pole.position.set(0.09, -0.45, 0.05)
+    pole.rotation.z = -0.16
+    umbrella.add(canopy, pole)
+    umbrella.position.set(0.1, 0.48, 0.12)
+    umbrella.visible = false
+    const headPivot = presence.mesh.getObjectByName('avatar-head-pivot') ?? presence.mesh
+    headPivot.add(umbrella)
+    const coat = new THREE.Mesh(
+      COAT_GEO,
+      new THREE.MeshStandardMaterial({ color: COAT_COLOURS[hashWalker(npc.id, COAT_COLOURS.length)], roughness: 0.95 }),
+    )
+    coat.position.set(0, 0.98, 0)
+    coat.castShadow = true
+    coat.visible = false
+    ;(presence.mesh.getObjectByName('avatar-body') ?? presence.mesh).add(coat)
+    this.walkers.push({ npc, presence, position: position.clone(), moving: false, waveRemaining: 0, parts, casting: true, faceParts, faceVisible: true, umbrella, coat, weatherCd: 0, detour: null, detourPath: null })
+  }
+
+  /** Remove the walker for `npcId` (e.g. they entered a venue). */
+  removeWalker(npcId: string): void {
+    const idx = this.walkers.findIndex(w => w.npc.id === npcId)
+    if (idx < 0) return
+    const walker = this.walkers[idx]
+    this.group.remove(walker.presence.mesh)
+    walker.presence.dispose()
+    this.walkers.splice(idx, 1)
+  }
+
+  /** Re-add `npcId` to the street at `pos` (e.g. they exited a venue). */
+  addWalkerAt(npcId: string, pos: { x: number; z: number }, startHour: number): void {
+    if (this.walkers.some(w => w.npc.id === npcId)) return
+    const npc = LANE_NPCS.find(n => n.id === npcId)
+    if (!npc) return
+    this.addWalker(npc, pos, startHour)
+  }
+
+  /** Is `placeId` an interior venue place (not a street spot)? */
+  static isInteriorPlace(placeId: PlaceId): boolean {
+    return LaneNpcLayer.INTERIOR_PLACES.has(placeId)
+  }
   }
 
   /** Ask a neighbour to wave (called when the player talks to them). */
@@ -303,6 +338,25 @@ export class LaneNpcLayer {
     const raining = weather === 'rain'
     const cold = isColdHour(hour, dayIndex)
     const targets = lanePlaceTargets(hour, dayIndex)
+    // Phase 2: neighbours who reach a venue door while the room is streamed
+    // in hand off to the venue's VenueLifeLayer (enterVenue). Collected here
+    // so we don't mutate walkers mid-loop.
+    const toRemove: string[] = []
+    // Phase 2: bring neighbours back to the street when their schedule flips
+    // from an interior place to a street place. They exit at the venue door.
+    if (activeVenueId) {
+      const site = siteForDestination(activeVenueId)
+      const door = site ? site.returnSpot : null
+      for (const npc of LANE_NPCS) {
+        const seg = segmentAt(npc, hour, dayIndex)
+        const placeIsInterior = LaneNpcLayer.isInteriorPlace(seg.place)
+        const inside = npcIsInside(npc.id)
+        if (!placeIsInterior && inside && door) {
+          exitVenue(npc.id)
+          this.addWalkerAt(npc.id, { x: door.x, z: door.z }, hour)
+        }
+      }
+    }
     for (const walker of this.walkers) {
       // Priority 5: weekend routines + door-aware steering so neighbours
       // enter the boutique/café through their doorways, never the walls.
@@ -323,6 +377,17 @@ export class LaneNpcLayer {
             if (d < bestD) { bestD = d; best = anchor }
           }
           if (best) target = best
+        }
+      }
+      // Phase 2: when the neighbour reaches their venue's door and the room
+      // is streamed in, they hand off to the VenueLifeLayer (enterVenue).
+      const isInterior = LaneNpcLayer.isInteriorPlace(segmentAt(walker.npc, hour, dayIndex).place)
+      if (isInterior && activeVenueId && !npcIsInside(walker.npc.id)) {
+        const toDoor = Math.hypot(target.x - walker.position.x, target.z - walker.position.z)
+        if (toDoor < 1.0) {
+          if (enterVenue(walker.npc.id, activeVenueId)) {
+            toRemove.push(walker.npc.id)
+          }
         }
       }
       // Collider detour: grid-A* path first, ring waypoint as fallback,
@@ -448,6 +513,8 @@ export class LaneNpcLayer {
         cloth: false,
       })
     }
+    // Phase 2: remove neighbours who entered a venue (handed off to VenueLifeLayer).
+    for (const npcId of toRemove) this.removeWalker(npcId)
   }
 
   nearest(x: number, z: number, maxDistance: number): NearestNpc | null {

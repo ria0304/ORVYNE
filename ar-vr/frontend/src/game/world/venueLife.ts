@@ -5,6 +5,8 @@ import { venueLocalColliders, type VenueBlueprint } from '../../lib/venues3d'
 import { NavigationGrid } from '../../lib/navGrid'
 import type { WallCollider } from '../../lib/collision'
 import { venueNpcPlan, type VenueNpcPlanEntry } from '../../lib/venueNpcs'
+import { LANE_NPCS } from './npcSchedule'
+import { npcsInside, npcIsInside } from './npcHandoff'
 
 /**
  * Ambient life inside a streamed destination (Priority 1 + 4): the venue is
@@ -223,6 +225,63 @@ export class VenueLifeLayer {
       })
     })
     scene.add(this.group)
+  }
+
+  /**
+   * Phase 2: add a Lane neighbour who just walked through this venue's door
+   * as an inhabitant. They patrol the room like other visitors and exit
+   * back to the street when their schedule flips to a street place.
+   */
+  addStreetNPC(npcId: string, localPos: { x: number; z: number }): void {
+    if (this.walkers.some(w => w.plan.npcId === npcId)) return
+    const npc = LANE_NPCS.find(n => n.id === npcId)
+    if (!npc) return
+    const hour = Math.floor(this.placement.yaw * 0) // placeholder; hour is set per-frame by update
+    const activity = `visiting ${this.site.name}`
+    const entry: VenueNpcPlanEntry = {
+      npcId: npc.id,
+      name: npc.name,
+      role: 'visitor',
+      catalogueRole: npc.role,
+      color: npc.primary,
+      traits: [],
+      interests: [],
+      activity,
+      stationed: false,
+      staffedNow: true,
+      lines: Object.values(npc.lines),
+      relationships: {},
+    }
+    const presence = createAvatar(
+      { type: npc.avatarType, primary: npc.primary, secondary: npc.secondary },
+      npc.outfit.map(item => ({
+        kind: item.kind as any,
+        slot: item.slot as any,
+        color: item.color,
+        name: item.name,
+      })),
+    )
+    presence.mesh.position.set(localPos.x, 0, localPos.z)
+    presence.mesh.rotation.y = this.placement.yaw
+    this.group.add(presence.mesh)
+    const parts: THREE.Mesh[] = []
+    presence.mesh.traverse(obj => { if ((obj as THREE.Mesh).isMesh) parts.push(obj as THREE.Mesh) })
+    const faceParts = parts.filter(part =>
+      /eye|brow|nose|mouth|blush/.test(part.name))
+    const walker: Walker = {
+      presence,
+      plan: entry,
+      local: new THREE.Vector3(localPos.x, 0, localPos.z),
+      waypoints: [{ x: localPos.x, z: localPos.z }, { x: 0, z: 0 }],
+      target: 1,
+      pauseUntil: 0,
+      greeted: false,
+      waveUntil: -1,
+      streetIndex: -1,
+      route: null,
+      routeTarget: -1,
+    }
+    this.walkers.push(walker)
   }
 
   /** Current world positions of the inhabitants, for tests/HUD/debug. */

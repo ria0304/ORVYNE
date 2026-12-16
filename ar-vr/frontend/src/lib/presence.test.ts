@@ -172,6 +172,20 @@ describe('reducePresence', () => {
     const afterDressing = reducePresence(afterUpdate, { type: 'update', player: dressed })
     expect(afterDressing.find(p => p.userId === 'b')?.avatar.outfit).toEqual(dressed.avatar.outfit)
 
+    // A moved update must also keep the coexisting cruiser snapshot.
+    const driving = {
+      ...player('b', 24),
+      vehicle: { x: 24, z: 0, yaw: 0.5, speed: 8, driving: true },
+    }
+    const afterDriving = reducePresence(afterDressing, {
+      type: 'update',
+      player: {
+        ...driving,
+        vehicle: { x: 24, z: 0, yaw: 0.5, speed: 8, driving: true },
+      },
+    })
+    expect(afterDriving.find(p => p.userId === 'b')?.vehicle).toEqual({ x: 24, z: 0, yaw: 0.5, speed: 8, driving: true })
+
     const afterLeave = reducePresence(afterUpdate, { type: 'leave', user_id: 'a' })
     expect(afterLeave.map(p => p.userId)).toEqual(['b'])
   })

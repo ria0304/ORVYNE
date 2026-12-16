@@ -397,6 +397,39 @@ export async function removeMemoryFavourite(memoryId: string): Promise<unknown> 
   return api(`/api/memories/favourites/${encodeURIComponent(memoryId)}`, { method: 'DELETE' })
 }
 
+export interface CollectionSummaryRow {
+  collection_id: string
+  name: string
+  kind: string
+  updated_at: string | null
+  item_count: number
+  room_count: number
+  [key: string]: unknown
+}
+
+export async function listCollections(): Promise<CollectionSummaryRow[]> {
+  const response = await api<{ collections: CollectionSummaryRow[] }>('/api/collections')
+  return response.collections ?? []
+}
+
+export async function saveCollection(name: string, payload: Record<string, unknown>): Promise<unknown> {
+  return api('/api/collections', {
+    method: 'POST',
+    body: JSON.stringify({ name, kind: 'room-layout', payload }),
+  })
+}
+
+export async function restoreCollection(collectionId: string): Promise<unknown> {
+  return api(`/api/collections/${encodeURIComponent(collectionId)}/restore`, {
+    method: 'POST',
+    body: '{}',
+  })
+}
+
+export async function deleteCollection(collectionId: string): Promise<unknown> {
+  return api(`/api/collections/${encodeURIComponent(collectionId)}`, { method: 'DELETE' })
+}
+
 export interface ReminderRow {
   reminder_id: string
   text: string

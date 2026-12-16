@@ -39,6 +39,35 @@ DEFAULT_ROOMS: List[Dict[str, Any]] = [
 FURNITURE_KINDS = ("sofa", "table", "chair", "lamp", "plant", "frame", "desk", "shelf", "rug", "wardrobe")
 
 
+def _sync_room_assignments(db, owner_id: str, room_functions: Dict[str, str]) -> None:
+    """Mirror home-build room functions into IntegrationMetadata assignments.
+
+    Harmony scoring and Luna context read room functions from
+    IntegrationMetadata.room_assignments (written by the assign-room-function
+    endpoint and collections restore). Home saves carried functions only in
+    the build row, so those consumers saw stale assignments. Merging on
+    every build save keeps one convergent record.
+    """
+    # Home-build vocabulary (lounge/bedroom/...) differs from the schemas
+    # RoomFunction literal (living_room/...): harmony + collections
+    # validation expect the latter, so translate at this boundary.
+    translate = {"lounge": "living_room"}
+    valid = {
+        str(k)[:40]: translate.get(v, v)
+        for k, v in list((room_functions or {}).items())[:24]
+        if v in ROOM_FUNCTIONS
+    }
+    if not valid:
+        return
+    meta = db.query(database.IntegrationMetadata).filter_by(user_id=owner_id).first()
+    if meta is None:
+        meta = database.IntegrationMetadata(user_id=owner_id, room_assignments={})
+        db.add(meta)
+    merged = dict(meta.room_assignments or {})
+    merged.update(valid)
+    meta.room_assignments = merged
+
+
 def validate_plan(rooms: Any) -> List[Dict[str, Any]]:
     """Validate authored room rectangles in plan units (10 x 8)."""
     if not isinstance(rooms, list) or not (1 <= len(rooms) <= 12):
@@ -416,6 +445,7 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
                 str(k)[:40]: (v if v in ROOM_FUNCTIONS else "lounge")
                 for k, v in list(body.room_functions.items())[:24]
             }
+            _sync_room_assignments(db, owner_id, row.room_functions)
         if body.palette is not None:
             row.palette = [str(c)[:16] for c in body.palette[:8]]
         payload = _payload(row)
@@ -440,6 +470,7 @@ def apply_plan(body: PlanBody, auth_user_id: str = Depends(get_current_user)) ->
         row.rooms = rooms
         row.plan = {"source": "applied", "room_count": len(rooms)}
         row.room_functions = {r["id"]: r["function"] for r in rooms}
+        _sync_room_assignments(db, auth_user_id, row.room_functions)
         for room in rooms:
             row.wall_colors = {**(row.wall_colors or {}), room["id"]: room.get("wallColor", "#5b4c63")}
         payload = _payload(row)

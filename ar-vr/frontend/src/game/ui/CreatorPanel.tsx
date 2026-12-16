@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, BASE_URL, getToken } from '../../lib/api'
+import { ApiError, BASE_URL, api, getToken } from '../../lib/api'
 import { normalizePresenceStudio, presenceWebSocketProtocols, presenceWebSocketUrl } from '../../lib/presence'
 import {
   applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
@@ -347,6 +347,15 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
   const [communityDetail, setCommunityDetail] = useState<CommunityDetail | null>(null)
   const [communityPosts, setCommunityPosts] = useState<CommunityPostRow[]>([])
   const [communityPostBody, setCommunityPostBody] = useState('')
+  const [collections, setCollections] = useState<Array<{ collection_id: string; name: string; item_count: number }>>([])
+  const [collectionName, setCollectionName] = useState('')
+  const [pendingCollection, setPendingCollection] = useState<{ id: string; action: 'restore' | 'delete' } | null>(null)
+
+  const loadCollections = () => {
+    gw.social.listCollections()
+      .then(rows => setCollections(rows.map(row => ({ collection_id: row.collection_id, name: row.name, item_count: row.item_count }))))
+      .catch(() => setCollections([]))
+  }
   const [commissions, setCommissions] = useState<CommissionRow[]>([])
   const [communities, setCommunities] = useState<CommunityRow[]>([])
   const [creations, setCreations] = useState<CreationRow[]>([])
@@ -375,6 +384,38 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     gw.social.listCareerProjects().then(setCareerProjects).catch(() => setCareerProjects([]))
   }
 
+  const saveCurrentSpace = async () => {
+    const [inv, world, assignments, furnitureRes] = await Promise.all([
+      api<{ slots?: unknown[]; storage?: unknown[] }>('/api/inventory/state'),
+      api<{ visited_rooms?: string[]; weather?: string }>('/api/world/state'),
+      api<{ assignments?: Record<string, string> }>('/api/integrate/room-assignments'),
+      api<{ furniture?: Array<Record<string, unknown>> }>('/api/furniture/restore'),
+    ])
+    const furniture = (furnitureRes.furniture ?? []).map(item => {
+      const pos = (item.position && typeof item.position === 'object' ? item.position : {}) as Record<string, unknown>
+      return {
+        furniture_id: String(item.furniture_id ?? ''),
+        furniture_type: String(item.furniture_type ?? 'lamp'),
+        room_id: String(item.room_id ?? 'free'),
+        position_x: Number(pos.x ?? item.position_x ?? 0),
+        position_y: Number(pos.y ?? item.position_y ?? 0),
+        position_z: Number(pos.z ?? item.position_z ?? 0),
+        rotation_y: Number(item.rotation_y ?? 0),
+      }
+    })
+    const weather = world.weather === 'cloudy' || world.weather === 'rain' ? world.weather : 'clear'
+    await gw.social.saveCollection(collectionName.trim(), {
+      slots: inv.slots ?? [],
+      storage: inv.storage ?? [],
+      furniture,
+      room_assignments: assignments.assignments ?? {},
+      visited_rooms: world.visited_rooms ?? [],
+      weather,
+    })
+    setCollectionName('')
+    loadCollections()
+  }
+
   const openCommunity = (id: string) => {
     setSelectedCommunityId(id)
     gw.social.getCommunity(id).then(setCommunityDetail).catch(() => setCommunityDetail(null))
@@ -392,7 +433,7 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
     gw.creator.listOwned().then(setOwned).catch(() => setOwned([]))
     gw.creator.discoverCreations('', undefined, 'featured').then(result => setDiscover(result.creations)).catch(() => setDiscover([]))
   }
-  useEffect(load, [])
+  useEffect(() => { load(); loadCollections() }, [])
 
   const run = async (action: () => Promise<unknown>, success: string) => {
     setBusy(true)
@@ -892,6 +933,65 @@ export function CreatorPanel({ onSay, onImportToHome, importDisabled }: {
           ))}
         </section>
       )}
+
+      <section aria-label="Saved spaces">
+        <h3 className="ory-mission-season">Saved spaces</h3>
+        <p className="ory-note">Snapshots of this home — furniture, inventory slots, room functions and weather. Restoring replaces the current layout with the snapshot.</p>
+        <div className="ory-row">
+          <label className="ory-settings-row"><span>Collection name</span>
+            <input value={collectionName} onChange={event => setCollectionName(event.target.value)} maxLength={120} />
+          </label>
+          <button
+            type="button" className="ory-btn ory-btn--primary" disabled={busy || !collectionName.trim()}
+            onClick={() => void run(saveCurrentSpace, 'Space saved.')}
+          >
+            Save current space
+          </button>
+        </div>
+        {collections.length ? (
+          <ul>
+            {collections.map(collection => (
+              <li key={collection.collection_id} aria-label={`Saved space ${collection.name}`}>
+                <span>{collection.name} · {collection.item_count} object{collection.item_count === 1 ? '' : 's'}</span>{' '}
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => setPendingCollection({ id: collection.collection_id, action: 'restore' })}>
+                  Restore {collection.name}
+                </button>{' '}
+                <button type="button" className="ory-btn ory-btn--ghost" disabled={busy}
+                  onClick={() => setPendingCollection({ id: collection.collection_id, action: 'delete' })}>
+                  Delete {collection.name}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="ory-note">No saved spaces yet — arrange the room, name it above, and save it here.</p>
+        )}
+        {pendingCollection && (
+          <div role="group" aria-label="Confirm collection action" className="ory-event-card">
+            <p>{pendingCollection.action === 'restore'
+              ? 'Restore this snapshot? Your current furniture, inventory slots and room functions will be replaced.'
+              : 'Delete this saved space permanently?'}</p>
+            <div className="ory-row">
+              <button
+                type="button" className="ory-btn ory-btn--primary" disabled={busy}
+                onClick={() => void run(async () => {
+                  if (pendingCollection.action === 'restore') {
+                    await gw.social.restoreCollection(pendingCollection.id)
+                  } else {
+                    await gw.social.deleteCollection(pendingCollection.id)
+                  }
+                  setPendingCollection(null)
+                  loadCollections()
+                }, pendingCollection.action === 'restore' ? 'Space restored.' : 'Space deleted.')}
+              >
+                {pendingCollection.action === 'restore' ? 'Confirm replace' : 'Confirm delete'}
+              </button>
+              <button type="button" className="ory-btn ory-btn--ghost" onClick={() => setPendingCollection(null)}>Cancel</button>
+            </div>
+          </div>
+        )}
+      </section>
 
       <p className="ory-note">
         Open “Co-edit live” on any creation you own or edit with: partners&rsquo; cursors,

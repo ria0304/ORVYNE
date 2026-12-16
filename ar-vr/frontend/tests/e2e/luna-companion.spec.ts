@@ -1,5 +1,14 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
+/**
+ * Luna appearance (current shell): Dress Luna section of the Luna drawer.
+ * Themes bundle shell/eye/accent colours (no per-colour swatches), the
+ * selected theme/accessory is marked with the `active` class, and
+ * accessories are bond-gated — a fresh account (bond 1) can pick Plain or
+ * Antenna; Halo unlocks at bond 3. Failed saves surface an alert and
+ * leave the previous selection untouched (state only updates on success).
+ */
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
 async function createAccount(request: APIRequestContext): Promise<string> {
@@ -11,9 +20,13 @@ async function createAccount(request: APIRequestContext): Promise<string> {
   return (await response.json()).access_token
 }
 
-async function openSignedIn(page: Page, token: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
+async function openLuna(page: Page, token: string) {
+  await openSignedIn(page, token)
+  await enterWorld(page)
+  await page.getByRole('button', { name: 'Luna' }).click()
+  const themes = page.getByLabel('Luna themes')
+  await expect(themes).toBeVisible({ timeout: 30000 })
+  return themes
 }
 
 const companion = async (request: APIRequestContext, token: string) => {
@@ -22,37 +35,30 @@ const companion = async (request: APIRequestContext, token: string) => {
   return response.json()
 }
 
-test('Luna appearance can be customised in the home studio and persists', async ({ page, request }) => {
+test('Luna appearance can be customised in the Luna drawer and persists', async ({ page, request }) => {
   const token = await createAccount(request)
-  await openSignedIn(page, token)
+  const themes = await openLuna(page, token)
 
-  const themes = page.getByRole('group', { name: 'Luna theme' })
-  await expect(themes).toBeVisible({ timeout: 30000 })
   await themes.getByRole('button', { name: 'Aurora', exact: true }).click()
-  await expect(themes.getByRole('button', { name: 'Aurora', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(themes.getByRole('button', { name: 'Aurora', exact: true })).toHaveClass(/active/)
 
-  const accessories = page.getByRole('group', { name: 'Luna accessory' })
-  await accessories.getByRole('button', { name: 'halo', exact: true }).click()
-  await expect(accessories.getByRole('button', { name: 'halo', exact: true })).toHaveAttribute('aria-pressed', 'true')
-
-  await page.getByRole('button', { name: 'Shell colour #3d6755' }).click()
-
+  const accessories = page.getByLabel('Luna accessories')
+  await accessories.getByRole('button', { name: 'Antenna', exact: true }).click()
   await expect.poll(async () => {
     const saved = await companion(request, token)
-    return `${saved.theme}:${saved.accessory}:${saved.shell_color}`
-  }).toBe('aurora:halo:#3d6755')
+    return `${saved.theme}:${saved.accessory}`
+  }).toBe('aurora:antenna')
 
   await page.reload()
-  await expect(page.getByRole('group', { name: 'Luna theme' }).getByRole('button', { name: 'Aurora', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('group', { name: 'Luna accessory' }).getByRole('button', { name: 'halo', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByRole('button', { name: 'Shell colour #3d6755' })).toHaveAttribute('aria-pressed', 'true')
+  await enterWorld(page)
+  await page.getByRole('button', { name: 'Luna' }).click()
+  await expect(page.getByLabel('Luna themes').getByRole('button', { name: 'Aurora', exact: true })).toHaveClass(/active/)
+  await expect(page.getByLabel('Luna accessories').getByRole('button', { name: 'Antenna', exact: true })).toHaveClass(/active/)
 })
 
 test('a failed appearance save rolls back and says so', async ({ page, request }) => {
   const token = await createAccount(request)
-  await openSignedIn(page, token)
-  const themes = page.getByRole('group', { name: 'Luna theme' })
-  await expect(themes).toBeVisible({ timeout: 30000 })
+  const themes = await openLuna(page, token)
 
   await page.route('**/api/luna/companion', async route => {
     if (route.request().method() === 'PUT') {
@@ -62,9 +68,9 @@ test('a failed appearance save rolls back and says so', async ({ page, request }
     }
   })
   await themes.getByRole('button', { name: 'Ember', exact: true }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'could not be saved' })).toBeVisible()
-  await expect(themes.getByRole('button', { name: 'Ember', exact: true })).toHaveAttribute('aria-pressed', 'false')
-  await expect(themes.getByRole('button', { name: 'Companion', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('alert')).toContainText('storage offline')
+  await expect(themes.getByRole('button', { name: 'Ember', exact: true })).not.toHaveClass(/active/)
+  await expect(themes.getByRole('button', { name: 'Companion', exact: true })).toHaveClass(/active/)
 })
 
 test('each account has its own Luna', async ({ request }) => {

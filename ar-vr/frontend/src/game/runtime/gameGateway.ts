@@ -153,6 +153,10 @@ export interface GameGateway {
     carePet: typeof socialApi.carePet
     updatePet: typeof socialApi.updatePet
     listReminders: typeof socialApi.listReminders
+    listCollections: typeof socialApi.listCollections
+    saveCollection: typeof socialApi.saveCollection
+    restoreCollection: typeof socialApi.restoreCollection
+    deleteCollection: typeof socialApi.deleteCollection
     loadTimeline: typeof socialApi.loadTimeline
     listMemoryFavourites: typeof socialApi.listMemoryFavourites
     addMemoryFavourite: typeof socialApi.addMemoryFavourite
@@ -350,6 +354,10 @@ export function createGameGateway(): GameGateway {
       carePet: socialApi.carePet,
       updatePet: socialApi.updatePet,
       listReminders: socialApi.listReminders,
+      listCollections: socialApi.listCollections,
+      saveCollection: socialApi.saveCollection,
+      restoreCollection: socialApi.restoreCollection,
+      deleteCollection: socialApi.deleteCollection,
       loadTimeline: socialApi.loadTimeline,
       listMemoryFavourites: socialApi.listMemoryFavourites,
       addMemoryFavourite: socialApi.addMemoryFavourite,

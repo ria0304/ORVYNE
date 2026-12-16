@@ -49,10 +49,11 @@ const enterWorld = async () => {
 }
 
 const openCreations = async () => {
-  await page.keyboard.press('KeyP')
-  const creations = page.getByRole('dialog', { name: 'Creations' })
+  // Current shell: saved spaces live in the Studio drawer (CreatorPanel
+  // "Saved spaces" section), replacing the old KeyP Creations dialog.
+  await page.getByRole('button', { name: 'Studio' }).click()
+  const creations = page.getByRole('complementary', { name: 'Studio' })
   await expect(creations).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Luna companion' })).toHaveCount(0)
   return creations
 }
 

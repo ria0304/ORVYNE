@@ -42,13 +42,27 @@ const remoteRigPositions = (page: Page) => page.evaluate(() => {
 
 test.describe.configure({ timeout: 180_000 })
 
-test('a peer reconnects after going offline and movement resumes', async ({ browser, request }) => {
+test('a peer reconnects after losing its presence socket and movement resumes', async ({ browser, request }) => {
   const aliceToken = await register(request, 'Reconnect Alice')
   const bobToken = await register(request, 'Reconnect Bob')
   const aliceContext = await browser.newContext()
   const bobContext = await browser.newContext()
   const alice = await aliceContext.newPage()
   const bob = await bobContext.newPage()
+
+  let blockReconnect = false
+  let connections = 0
+  let dropFirst: (() => void) | null = null
+  await bobContext.routeWebSocket(/\/api\/world\/presence/, ws => {
+    connections += 1
+    if (blockReconnect) {
+      void ws.close({ code: 1012, reason: 'simulated offline' })
+      return
+    }
+    ws.connectToServer()
+    if (connections === 1) dropFirst = () => { void ws.close({ code: 1012, reason: 'simulated drop' }) }
+  })
+
   try {
     await openSignedIn(alice, aliceToken)
     await enterWorld(alice)
@@ -63,24 +77,25 @@ test('a peer reconnects after going offline and movement resumes', async ({ brow
       const rigs = await remoteRigPositions(alice)
       return rigs.some(rig => Math.hypot(rig.x - 0.8, rig.z + 2.2) < 2.5)
     }, { timeout: 30000 }).toBe(true)
+    expect(dropFirst).not.toBeNull()
 
-    // Bob loses connectivity; Alice's scene drops the stale rig.
-    await bobContext.setOffline(true)
+    // Simulate losing the socket; the next reconnect attempt also fails while
+    // offline, so Alice's scene drops the stale rig.
+    blockReconnect = true
+    dropFirst!()
     await expect.poll(async () => {
       const rigs = await remoteRigPositions(alice)
       return rigs.filter(rig => Math.hypot(rig.x - 0.8, rig.z + 2.2) < 3).length
-    }, { timeout: 40000 }).toBe(0)
+    }, { timeout: 20000 }).toBe(0)
 
-    // Bob comes back; the automatic reconnect re-announces him.
-    await bobContext.setOffline(false)
-    await expect.poll(async () => {
-      const rigs = await remoteRigPositions(alice)
-      return rigs.length
-    }, { timeout: 45000 }).toBeGreaterThanOrEqual(1)
+    // Back online: usePresence's exponential retry reconnects and re-announces.
+    const beforeReconnect = connections
+    blockReconnect = false
+    await expect.poll(() => connections, { timeout: 30000 }).toBeGreaterThan(beforeReconnect)
     await expect.poll(async () => {
       const rigs = await remoteRigPositions(alice)
       return rigs.some(rig => Math.hypot(rig.x - 0.8, rig.z + 2.2) < 3)
-    }, { timeout: 45000 }).toBe(true)
+    }, { timeout: 30000 }).toBe(true)
 
     // Movement after reconnect propagates again.
     await setPlayer(bob, 6.5, -5)

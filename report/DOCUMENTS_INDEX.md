@@ -29,8 +29,9 @@ shared cruiser presence, shared nav grid + Luna routes, creation
 discovery + vehicle sessions, facade sharing + CI Redis service,
 isolated-gateway E2E harness, agents/memories drawers, subprotocol
 presence auth; latest dated check 789 gateway passed, frontend 1005
-passed — targeted Playwright green on a settled tree (venue-presence
-fails only when commits land mid-run), see the status file)
+passed — targeted Playwright: destinations + venue-presence stall at
+UI register→title on the isolated harness (under investigation), see
+the status file)
 and its index table was corrected to files actually present in this
 workspace.
 

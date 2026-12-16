@@ -7,16 +7,17 @@ import { isInPalette } from '../../lib/styleFeatures'
 import type { Look, LookItem } from '../state/types'
 import { STARTER_LOOKS } from '../state/mission'
 import { LANE_NPCS, lineAt, placeAt } from '../world/npcSchedule'
+import { api } from '../../lib/api'
 
 type Slot = LookItem['slot']
 
 const SLOT_FOR: Record<string, Slot> = {
-  top: 'top', shirt: 'top', blouse: 'top', sweater: 'top', knit: 'top', knitwear: 'top', tshirt: 'top', 't-shirt': 'top',
-  bottom: 'bottom', pants: 'bottom', trousers: 'bottom', jeans: 'bottom', skirt: 'bottom', shorts: 'bottom',
-  outer: 'outer', jacket: 'outer', coat: 'outer', blazer: 'outer', cardigan: 'outer',
-  dress: 'dress', gown: 'dress', jumpsuit: 'dress',
+  top: 'top', tops: 'top', shirt: 'top', shirts: 'top', blouse: 'top', sweater: 'top', knit: 'top', knitwear: 'top', tshirt: 'top', 't-shirt': 'top',
+  bottom: 'bottom', bottoms: 'bottom', pants: 'bottom', trousers: 'bottom', jeans: 'bottom', skirt: 'bottom', skirts: 'bottom', shorts: 'bottom',
+  outer: 'outer', outerwear: 'outer', jacket: 'outer', jackets: 'outer', coat: 'outer', coats: 'outer', blazer: 'outer', cardigan: 'outer',
+  dress: 'dress', dresses: 'dress', gown: 'dress', jumpsuit: 'dress',
   shoes: 'shoes', footwear: 'shoes', boots: 'shoes', heels: 'shoes', sneakers: 'shoes', loafers: 'shoes',
-  bag: 'bag', handbag: 'bag',
+  bag: 'bag', bags: 'bag', handbag: 'bag',
   necklace: 'necklace', earrings: 'earrings', ring: 'ring', bracelet: 'bracelet', jewellery: 'necklace', jewelry: 'necklace',
   accessories: 'bag',
 }
@@ -91,6 +92,18 @@ export function WardrobePanel({
   const [editDraft, setEditDraft] = useState({ name: '', category: '', color: '', fabric: '' })
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [manageBusyId, setManageBusyId] = useState<string | null>(null)
+  const [savedLooks, setSavedLooks] = useState<Array<{ look_id: string; name: string; items: Array<Record<string, unknown>> }>>([])
+  const [savedLookName, setSavedLookName] = useState('')
+  const [savedLookNote, setSavedLookNote] = useState('')
+  const [savingLook, setSavingLook] = useState(false)
+
+  const loadSavedLooks = () => {
+    api<{ looks?: Array<{ look_id: string; name: string; items?: Array<Record<string, unknown>> }> }>('/api/integrate/looks')
+      .then(res => setSavedLooks((res.looks ?? []).map(entry => ({ look_id: entry.look_id, name: entry.name, items: entry.items ?? [] }))))
+      .catch(() => setSavedLooks([]))
+  }
+
+  useEffect(() => { loadSavedLooks() }, [reloadKey])
 
   // Colour Season tint: Luna marks wardrobe pieces inside your palette.
   useEffect(() => {
@@ -245,6 +258,72 @@ export function WardrobePanel({
     }
   }
 
+  const lookFromSaved = (saved: { look_id: string; name: string; items: Array<Record<string, unknown>> }): Look => ({
+    id: saved.look_id,
+    name: saved.name,
+    note: 'Saved look',
+    items: saved.items.flatMap(raw => {
+      const slot = String(raw.slot ?? '') as Slot
+      const itemId = String(raw.item_id ?? '')
+      if (!itemId || !(slot in SLOT_LABEL)) return []
+      const source = raw.source
+      return [{
+        slot,
+        category: String(raw.category ?? slot),
+        item_id: itemId,
+        name: String(raw.name ?? itemId),
+        color: String(raw.color ?? '#888888'),
+        fabric: typeof raw.fabric === 'string' ? raw.fabric : undefined,
+        image_url: typeof raw.image_url === 'string' ? raw.image_url : undefined,
+        source: source === 'wya' || source === 'tryon' || source === 'velaris' || source === 'crafted' || source === 'custom' ? source : undefined,
+        metadata: (raw.metadata && typeof raw.metadata === 'object' ? raw.metadata : undefined) as LookItem['metadata'],
+      }]
+    }),
+  })
+
+  const saveCurrentLook = async () => {
+    if (!look?.items.length || !savedLookName.trim()) return
+    setSavingLook(true)
+    setSavedLookNote('')
+    try {
+      await api('/api/integrate/save-look', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: savedLookName.trim(),
+          garment_type: 'outfit',
+          items: look.items.map(piece => ({
+            kind: piece.source === 'velaris' ? 'velaris_design' : 'avatar_outfit',
+            slot: piece.slot,
+            source: piece.source ?? 'wya',
+            item_id: piece.item_id,
+            name: piece.name,
+            category: piece.category,
+            color: piece.color,
+            fabric: piece.fabric,
+            image_url: piece.image_url,
+            metadata: piece.metadata ?? {},
+          })),
+        }),
+      })
+      setSavedLookName('')
+      setSavedLookNote(`Saved “${look.name}” as a look.`)
+      loadSavedLooks()
+    } catch (err) {
+      setSavedLookNote(err instanceof Error ? err.message : 'That look could not be saved.')
+    } finally {
+      setSavingLook(false)
+    }
+  }
+
+  const deleteSavedLook = async (lookId: string) => {
+    try {
+      await api(`/api/integrate/looks/${encodeURIComponent(lookId)}`, { method: 'DELETE' })
+      loadSavedLooks()
+    } catch {
+      setSavedLookNote('That look could not be deleted right now.')
+    }
+  }
+
   return (
     <div className="ory-wardrobe-panel">
       {paletteLabel && (
@@ -303,6 +382,63 @@ export function WardrobePanel({
             )
           })}
         </div>
+      </section>
+
+      <section className="ory-wardrobe-group" aria-label="Saved looks">
+        <div className="ory-starter-head">
+          <h3>Saved looks</h3>
+          <small>Complete looks you saved — wearing one updates your shared avatar everywhere</small>
+        </div>
+        {savedLookNote && <p className="ory-note" role="status">{savedLookNote}</p>}
+        <div className="ory-row">
+          <label className="ory-settings-row"><span>Look name</span>
+            <input value={savedLookName} onChange={event => setSavedLookName(event.target.value)} maxLength={60} disabled={!look?.items.length} />
+          </label>
+          <button
+            type="button" className="ory-btn ory-btn--ghost"
+            disabled={savingLook || !look?.items.length || !savedLookName.trim()}
+            onClick={() => void saveCurrentLook()}
+          >
+            {savingLook ? 'Saving…' : 'Save current look'}
+          </button>
+        </div>
+        {!look?.items.length && (
+          <p className="ory-note">Select a garment to save a look.</p>
+        )}
+        {savedLooks.length ? (
+          <div className="ory-look-grid">
+            {savedLooks.map(saved => {
+              const candidate = lookFromSaved(saved)
+              const worn = candidate.items.length > 0 && candidate.items.every(piece => wornFor(look, piece.slot)?.item_id === piece.item_id)
+              return (
+                <div key={saved.look_id} role="group" aria-label={`Saved look ${saved.name}`} className={`ory-look-card${worn ? ' worn' : ''}`}>
+                  <span className="ory-look-copy">
+                    <strong>{saved.name}</strong>
+                    <small>{candidate.items.length} piece{candidate.items.length === 1 ? '' : 's'} · Garment: {candidate.items.map(piece => piece.name).slice(0, 3).join(', ')}</small>
+                  </span>
+                  <span className="ory-row">
+                    <button
+                      type="button" className="ory-btn ory-btn--primary"
+                      aria-label={`Wear the ${saved.name} look`}
+                      onClick={() => onWearLook(candidate)}
+                    >
+                      {worn ? 'Worn ✓' : 'Wear look'}
+                    </button>
+                    <button
+                      type="button" className="ory-btn ory-btn--ghost"
+                      aria-label={`Delete look ${saved.name}`}
+                      onClick={() => void deleteSavedLook(saved.look_id)}
+                    >
+                      Delete
+                    </button>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <p className="ory-note">No saved looks yet — wear something you love, name it above, and save it here.</p>
+        )}
       </section>
 
       <div className="ory-chip-row ory-filter-row">

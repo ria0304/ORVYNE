@@ -1332,6 +1332,7 @@ class PresenceHub:
             player = self._players.pop(user_id, None)
             self._sockets.pop(user_id, None)
             self._speed_armed.discard(user_id)
+            self._last_shared_write.pop(user_id, None)
             shared_closed = False
             if player is not None and self._store is not None:
                 try:

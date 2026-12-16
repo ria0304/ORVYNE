@@ -168,6 +168,7 @@ def test_shared_cruiser_pose_is_sanitized_and_speed_clamped(client):
 
         first = send_vehicle(0)
         assert first["player"]["vehicle"] == {"x": 0, "z": 0, "yaw": 0.5, "speed": 30, "driving": True}
+        time.sleep(0.06)  # respect the handler's flood guard like a real client
         # An impossible teleport is clamped toward the last reported pose.
         teleported = send_vehicle(500)
         assert teleported["player"]["vehicle"]["x"] < 100

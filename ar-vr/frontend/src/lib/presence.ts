@@ -508,6 +508,7 @@ export function reducePresence(
         avatar: player.avatar,
         companion: player.companion,
         pets: player.pets,
+        vehicle: player.vehicle,
       }
       const next = [...players]
       next[index] = merged

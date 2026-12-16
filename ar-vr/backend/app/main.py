@@ -670,6 +670,7 @@ async def world_presence(
     last_client_avatar_sig: str | None = None
     last_chat_at = 0.0
     last_emote_at = 0.0
+    last_update_at = 0.0
 
     # Add friend information to welcome payloads. The pre-accept session was
     # already closed, so use a short-lived session here instead of reusing it
@@ -850,6 +851,11 @@ async def world_presence(
                 continue
             if kind != "update":
                 continue
+            # Flood guard: legitimate clients report at ~150 ms cadence;
+            # faster than 20 ms per socket is dropped (first frame passes).
+            if time.time() - last_update_at < 0.02:
+                continue
+            last_update_at = time.time()
             if not companion_shared:
                 # The owner's saved privacy setting decides what leaves the server.
                 message = {key: value for key, value in message.items() if key != "companion"}

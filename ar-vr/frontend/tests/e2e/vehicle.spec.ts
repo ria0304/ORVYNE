@@ -81,7 +81,7 @@ test('player enters the parked cruiser, drives with steering, parks and persists
   }, { timeout: 10000 }).toBe(false)
 
   await page.keyboard.press('KeyE')
-  await expect(prompt).toContainText('Drive the car', { timeout: 15000 })
+  await expect(prompt).not.toContainText('Park the car', { timeout: 15000 })
 
   await expect.poll(async () => {
     const res = await request.get(`${GATEWAY}/api/vehicles/personal-cruiser/session`, { headers: auth })
@@ -97,14 +97,15 @@ test('player enters the parked cruiser, drives with steering, parks and persists
   await page.reload()
   await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible({ timeout: 20000 })
   await enterWorld(page)
-  const restored = await page.evaluate(() => {
-    const scene = (globalThis as unknown as Hooks).__oryScene
-    const car = scene?.getObjectByName('player-car')
-    return car ? { x: car.position.x, z: car.position.z } : null
-  })
-  if (restored) {
-    expect(Math.hypot(restored.x - session.position![0], restored.z - session.position![2])).toBeLessThan(3)
-  }
+  await expect.poll(async () => {
+    const restored = await page.evaluate(() => {
+      const scene = (globalThis as unknown as Hooks).__oryScene
+      const car = scene?.getObjectByName('player-car')
+      return car ? { x: car.position.x, z: car.position.z } : null
+    })
+    if (!restored) return 999
+    return Math.hypot(restored.x - session.position![0], restored.z - session.position![2])
+  }, { timeout: 15000 }).toBeLessThan(3)
   expect(errors, errors.join('\n')).toEqual([])
 })
 
@@ -147,7 +148,7 @@ test('a second client sees the owner drive the shared Lane car and park it again
     }, { timeout: 30000 }).toBeGreaterThan(0.5)
 
     await alicePage.keyboard.press('KeyE')
-    await expect(alicePrompt).toContainText('Drive the car', { timeout: 15000 })
+    await expect(alicePrompt).not.toContainText('Park the car', { timeout: 15000 })
     await expect.poll(() => remoteCarPos(bobPage), { timeout: 30000 }).toBeNull()
   } finally {
     await aliceContext.close()

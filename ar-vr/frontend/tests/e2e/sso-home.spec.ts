@@ -99,51 +99,50 @@ test('floor plan upload -> 3D home built from BATISSE geometry', async () => {
   await page.locator('.ory-drawer header button[aria-label="Close"]').click().catch(() => undefined)
 })
 
-test('keyboard walking moves the player and the position is saved by the backend', async () => {
-  // Stand in the open street first: the generated-plan spawn can face a
-  // wall of the detected rooms, which would block every direction.
+test('keyboard walking moves the player and the position is saved for resume', async () => {
+  // Current persistence contract (Pack 11): walking updates the live player
+  // and the resume save in localStorage (flushed every 8s in play), which
+  // restores the position after a reload. (The pre-redesign shell autosaved
+  // to /api/navigation/state from the client; the backend endpoints remain
+  // for legacy callers.)
   await page.evaluate(() => {
     const win = globalThis as unknown as { __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number } }
     win.__oryPlayer.position.set(0, 0, -2)
     win.__oryPlayer.yaw = 0
   })
-  const before = await navState()
+  const livePos = () => page.evaluate(() => {
+    const win = globalThis as unknown as { __oryPlayer: { position: { x: number; z: number } } }
+    return { x: win.__oryPlayer.position.x, z: win.__oryPlayer.position.z }
+  })
+  const start = await livePos()
   await page.locator('canvas').first().click()
-  // Walk forward, strafing/turning if the spawn faces a wall in the
-  // generated plan: any real keyboard movement must persist server-side.
-  const keys = ['w', 'a', 's', 'd']
   await page.keyboard.down('w')
   try {
     await expect.poll(async () => {
-      const state = await navState()
-      if (!state.saved) return 0
-      return before.saved
-        ? Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z)
-        : Math.hypot(state.position.x, state.position.z) // first save: compare with the default origin
-    }, { timeout: 20000 }).toBeGreaterThan(0.5)
-  } catch {
-    await page.keyboard.up('w')
-    for (const key of keys) {
-      await page.keyboard.down(key)
-      await page.waitForTimeout(800)
-      await page.keyboard.up(key)
-      const state = await navState()
-      if (state.saved && (!before.saved || Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z) > 0.5)) break
-    }
-    await expect.poll(async () => {
-      const state = await navState()
-      if (!state.saved) return 0
-      return before.saved
-        ? Math.hypot(state.position.x - before.position.x, state.position.z - before.position.z)
-        : Math.hypot(state.position.x, state.position.z)
-    }, { timeout: 15000 }).toBeGreaterThan(0.5)
+      const now = await livePos()
+      return Math.hypot(now.x - start.x, now.z - start.z)
+    }, { timeout: 30000 }).toBeGreaterThan(1.5)
   } finally {
     await page.keyboard.up('w').catch(() => undefined)
   }
-
-  const after = await navState()
-  expect(after.saved).toBe(true)
+  const walked = await livePos()
+  await expect.poll(async () => {
+    const raw = await page.evaluate(() => localStorage.getItem('ory-save-v1'))
+    if (!raw) return 0
+    try {
+      const parsed = JSON.parse(raw) as { x?: number; z?: number }
+      if (typeof parsed.x !== 'number' || typeof parsed.z !== 'number') return 0
+      return Math.hypot(parsed.x - start.x, parsed.z - start.z)
+    } catch {
+      return 0
+    }
+  }, { timeout: 20000 }).toBeGreaterThan(1.0)
   await page.screenshot({ path: 'test-results/walking.png' })
+
+  await page.reload()
+  await enterWorld(page)
+  const restored = await livePos()
+  expect(Math.hypot(restored.x - walked.x, restored.z - walked.z)).toBeLessThan(2.5)
 })
 
 test('wardrobe page: real WYA data when linked, an honest failure when not', async () => {
@@ -159,6 +158,7 @@ test('wardrobe page: real WYA data when linked, an honest failure when not', asy
 })
 
 test('sign out returns to the one login, and bad credentials are refused', async () => {
+  await page.locator('.ory-drawer header button[aria-label="Close"]').click().catch(() => undefined)
   await page.getByRole('button', { name: 'Sign out' }).click()
   await expect(page.getByRole('button', { name: 'Create an account' })).toBeVisible()
   expect(await token()).toBeNull()

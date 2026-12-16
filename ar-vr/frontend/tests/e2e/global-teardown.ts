@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-interface GatewayState { pid: number; batissePid?: number; parentPid?: number; dir: string; log: string }
+interface GatewayState { pid: number; batissePid?: number; wyaPid?: number; parentPid?: number; dir: string; log: string }
 
 const PORT = Number(process.env.ORVYNE_E2E_GATEWAY_PORT || 8001)
 const STATE_PREFIX = `orvyne-e2e-gateway-${PORT}-`
@@ -12,7 +12,7 @@ const STATE_FILE = join(tmpdir(), `${STATE_PREFIX}${process.pid}.json`)
 function isOurGateway(pid: number): boolean {
   try {
     const cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf8')
-    return cmdline.includes('uvicorn') && cmdline.includes('app.main')
+    return cmdline.includes('uvicorn') && (cmdline.includes('app.main') || cmdline.includes('main:app'))
   } catch {
     return false
   }
@@ -51,7 +51,7 @@ export default async function globalTeardown(): Promise<void> {
     } catch { /* no state files */ }
   }
   if (!state) return
-  for (const pid of [state.pid, state.batissePid ?? -1]) {
+  for (const pid of [state.pid, state.batissePid ?? -1, state.wyaPid ?? -1]) {
     if (pid > 0 && isOurGateway(pid)) {
       try { process.kill(pid, 'SIGTERM') } catch { /* already gone */ }
       if (!(await waitForExit(pid, 5000))) {

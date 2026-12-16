@@ -265,6 +265,9 @@ export const photoMatchTags = (tags: PhotoTagsPayload, wardrobeItems: unknown[])
     body: JSON.stringify({ ...tags, wardrobe_items: wardrobeItems }),
   })
 
+export const listStyleLooks = () =>
+  api<{ success: boolean; looks: Array<{ look_id: string }> }>('/api/integrate/looks')
+
 /** Save any style-feature look (photo recreation, costume, …) to the lookbook. */
 export const saveStyleLook = (name: string, items: LookItem[]) =>
   api<{ success: boolean; look_id: string; note: string }>('/api/integrate/save-look', {

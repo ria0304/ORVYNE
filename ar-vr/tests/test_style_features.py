@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app import auth, config, database
+from app import auth, config, database, mall
 from app.main import app
 from app.style_features import grade_dance_hits, weather_for_day
 from auth_support import ensure_account
@@ -452,6 +452,25 @@ def test_photo_match_tags_only_no_image(client):
 
 def test_style_activity_unlocks_codex_achievements(client):
     user = "style-codex-user"
+    session = database.SessionLocal()
+    try:
+        row = session.query(database.MallWallets).filter_by(user_id=user).first()
+        if row is None:
+            row = database.MallWallets(user_id=user, credits=5000, currency="ORV", stock=dict(mall.INITIAL_STOCK), owned={}, version=0)
+            session.add(row)
+            session.flush()
+            session.add(database.MallTransactions(
+                user_id=user, wallet_id=row.id, type="initial_allocation",
+                amount=5000, balance_after=5000, currency="ORV",
+                description="Test seed",
+                created_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            ))
+        else:
+            row.credits = 5000
+            row.version = int(row.version or 0) + 1
+        session.commit()
+    finally:
+        session.close()
     market_day = 5  # day 6 of the Lane week — Thrift Market open
 
     quiz = client.post("/api/style/colour-season/quiz", headers=headers(user), json={"answers": SPRING_ANSWERS})

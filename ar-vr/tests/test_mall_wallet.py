@@ -118,6 +118,25 @@ def test_failed_purchases_are_atomic(isolated_client, items, status, reason):
 
 def test_server_computes_prices_and_ignores_client_fields(isolated_client):
     client = isolated_client
+    session = database.SessionLocal()
+    try:
+        row = session.query(database.MallWallets).filter_by(user_id="mall-price").first()
+        if row is None:
+            row = database.MallWallets(user_id="mall-price", credits=10000, currency="ORV", stock=dict(mall.INITIAL_STOCK), owned={}, version=0)
+            session.add(row)
+            session.flush()
+            session.add(database.MallTransactions(
+                user_id="mall-price", wallet_id=row.id, type="initial_allocation",
+                amount=10000, balance_after=10000, currency="ORV",
+                description="Test seed",
+                created_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            ))
+        else:
+            row.credits = 10000
+            row.version = int(row.version or 0) + 1
+        session.commit()
+    finally:
+        session.close()
     response = client.post(
         "/api/mall/purchase",
         headers=headers("mall-price"),

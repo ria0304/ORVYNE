@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { evaluateBook, type BookEvaluation } from '../../lib/bookOfFate'
 import { listDestinationVisits } from '../../lib/studio'
 import { loadEchoInspirations } from '../net/echoesApi'
+import { listStyleLooks } from '../net/styleApi'
 import type { GameState } from '../state/types'
 
 /**
@@ -44,6 +45,7 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
   // through, not just mission stages.
   const [serverVisits, setServerVisits] = useState(0)
   const [echoInspirations, setEchoInspirations] = useState(0)
+  const [savedLooksCount, setSavedLooksCount] = useState(0)
   useEffect(() => {
     let active = true
     listDestinationVisits()
@@ -54,6 +56,9 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
       })
       .catch(() => undefined)
     loadEchoInspirations().then(result => { if (active) setEchoInspirations(result.count) }).catch(() => undefined)
+    listStyleLooks()
+      .then(response => { if (active) setSavedLooksCount((response.looks ?? []).length) })
+      .catch(() => undefined)
     return () => { active = false }
   }, [])
   const evaluation: BookEvaluation = evaluateBook({
@@ -68,8 +73,8 @@ export function StoriesPanel({ state, petsCount = 0, capturesCount = 0, onClose 
     hasHome: true,
     styled: Boolean(state?.player.avatar_saved),
     venuesVisited: Math.max(new Set(completed.map(m => m.location_id)).size, serverVisits),
-    keepsake: capturesCount > 0 || (state?.achievements?.some(a => a.unlocked) ?? false),
-    keepsakes: capturesCount + (state?.achievements?.filter(a => a.unlocked).length ?? 0),
+    keepsake: capturesCount > 0 || savedLooksCount > 0 || (state?.achievements?.some(a => a.unlocked) ?? false),
+    keepsakes: capturesCount + savedLooksCount + (state?.achievements?.filter(a => a.unlocked).length ?? 0),
     wears,
     npcConversations: conversations,
     pets: petsCount,

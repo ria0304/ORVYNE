@@ -57,8 +57,30 @@ def test_catalogue_is_authored_priced_and_owned_aware(client: TestClient):
     assert rings and all(p["slot"] == "ring" for p in rings)
 
 
+def _fund_wallet(client: TestClient, user_id: str, credits: int) -> None:
+    session = database.SessionLocal()
+    try:
+        row = session.query(database.MallWallets).filter_by(user_id=user_id).first()
+        if row is None:
+            row = database.MallWallets(user_id=user_id, credits=credits, currency="ORV", stock=dict(mall.INITIAL_STOCK), owned={}, version=0)
+            session.add(row)
+            session.flush()
+            session.add(database.MallTransactions(
+                user_id=user_id, wallet_id=row.id, type="initial_allocation",
+                amount=credits, balance_after=credits, currency="ORV",
+                description="Test seed", created_at=__import__("datetime").datetime.now(__import__("datetime").timezone.utc),
+            ))
+        else:
+            row.credits = credits
+            row.version = int(row.version or 0) + 1
+        session.commit()
+    finally:
+        session.close()
+
+
 def test_catalogue_purchase_charges_once_and_grants_ownership(client: TestClient):
     user = "velaris-buy-1"
+    _fund_wallet(client, user, 2000)
     headers = {**hdrs(user), "Idempotency-Key": "buy-sol-1"}
     before = client.get("/api/mall/wallet", headers=hdrs(user)).json()["wallet"]["credits"]
     res = client.post("/api/velaris/catalogue/velaris-solitaire-ring/purchase", headers=headers)
@@ -96,6 +118,7 @@ def test_catalogue_purchase_rejects_unknown_and_missing_key(client: TestClient):
 
 def test_outfit_ownership_enforced_for_catalogue_pieces(client: TestClient):
     user = "velaris-wear-1"
+    _fund_wallet(client, user, 2000)
     piece = {"slot": "ring", "source": "velaris", "item_id": "velaris-solitaire-ring",
              "name": "Solitaire diamond ring", "category": "ring"}
     blocked = client.put("/api/identity/outfit", headers=hdrs(user), json={"items": [piece]})

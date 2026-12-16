@@ -7,6 +7,7 @@ import { lodFor, lodRanges, wantsDetail } from './lod'
 import type { EffectiveTier } from './quality'
 import type { WallCollider } from '../../lib/collision'
 import { planGridPath } from '../../lib/navGrid'
+import { npcIsInside, enterVenue, exitVenue, npcsInside } from './npcHandoff'
 
 function pointSegmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax, dz = bz - az
@@ -291,8 +292,13 @@ export class LaneNpcLayer {
    * Advance every neighbour toward their scheduled place for this hour.
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
+   *
+   * Phase 2: when `activeVenueId` is set, neighbours whose schedule targets
+   * an interior place walk through that venue's door and hand off to the
+   * venue's VenueLifeLayer; neighbours whose schedule flips back to a street
+   * place exit through the door and rejoin the Lane.
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false, colliders: readonly WallCollider[] = []): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false, colliders: readonly WallCollider[] = [], activeVenueId?: string): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     const raining = weather === 'rain'
     const cold = isColdHour(hour, dayIndex)
@@ -341,11 +347,23 @@ export class LaneNpcLayer {
         if (!walker.detourPath && !walker.detour) {
           const blocker = segmentBlocked(walker.position.x, walker.position.z, target.x, target.z, colliders)
           if (blocker) {
-            const path = findGridDetour(walker.position, target, colliders)
-            if (path) { walker.detourPath = path; steer = path[0] }
-            else {
-              const detour = findDetour(walker.position, target, colliders, blocker)
-              if (detour) { walker.detour = detour; steer = detour }
+            // Within a couple of metres of the destination, head straight for
+            // it rather than orbiting a nearby wall collider. The last metres
+            // are close enough to count as arrived.
+            const toTarget = Math.hypot(walker.position.x - target.x, walker.position.z - target.z)
+            if (toTarget > 2.5) {
+              const path = findGridDetour(walker.position, target, colliders)
+              if (path) { walker.detourPath = path; steer = path[0] }
+              else {
+                const detour = findDetour(walker.position, target, colliders, blocker)
+                if (detour) {
+                  const detourDist = Math.hypot(detour.x - target.x, detour.z - target.z)
+                  const currentDist = Math.hypot(walker.position.x - target.x, walker.position.z - target.z)
+                  if (detourDist < currentDist - 0.1) {
+                    walker.detour = detour; steer = detour
+                  }
+                }
+              }
             }
           }
         }

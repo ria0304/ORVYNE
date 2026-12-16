@@ -3,7 +3,7 @@
 Started: 2026-12-16 (this session). Rules: no GitHub, no git mutations (no commit/add/reset/checkout/stash/etc). Read-only git only. Leave changes uncommitted. Snapshots to `../orvyne-snapshots/` (outside repo), keep last 5. Timeout every long command. Kill only PIDs I started.
 
 ## Current task
-WRAP-UP (2026-12-16 ~03:35). Task 1 done (venue-presence root-caused+fixed, isolated DB hardened incl. BATISSE spawn, full suite run x2 with fixes, .gitignore verified). Next session: migrate remaining stale specs via helpers.enterWorldWithPlan (pattern proven), restore/decide removed UIs (crafting, vehicle prompt, world overview, inventory manager), pack3 Mara prompt determinism.
+CONTINUED 2026-12-16 ~03:45 (user said CONTINUE). Task 1 done. Now migrating remaining stale specs in batches (luna-chat, book-of-fate, mall-wallet, sso-home, doors, sandbox/world-*, wardrobe-hangers, creation-collections, gamification), each solo-verified on alt-port 8003. Blocked: crafting/vehicle/pack3-Mara (UI/prompt semantics), inventory manager + world overview UIs removed. Regression guard before each batch.
 
 ## Completed items
 - [x] Session setup: read AGENTS/task, README, agents/playwright configs. Created this state file + DECISIONS.md + CHANGELOG_LOCAL.md + LOCAL_PROGRESS.md + MORNING_SUMMARY.md (root for DECISIONS/CHANGELOG per literal instruction).

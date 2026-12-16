@@ -6,11 +6,15 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
-from . import database, echoes, game_clock
+from . import database, echoes, game_clock, world_signals
 from .auth import get_current_user
 from .gateway_helpers import _record_activity
 
 router = APIRouter(tags=["echoes"])
+
+# NPC mood/outfit and Luna briefing bias off the district mood computed here
+# (neutral default when no echoes exist yet).
+world_signals.register_echoes_provider()
 
 
 class EchoCaptureBody(BaseModel):

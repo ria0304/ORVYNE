@@ -138,6 +138,11 @@ def test_parking_zones_and_nearest():
     assert vehicle_rules.is_valid_parking([3, 0, -7])  # cruiser-home
     assert vehicle_rules.parking_zone_at([3, 0, -7]) == "cruiser-home"
     assert vehicle_rules.is_valid_parking([20, 0, 0])  # lane-streets fallback
+    # Avenue stretch of the seamless street network stays parkable in place
+    # (no snap back into the Lane square).
+    assert vehicle_rules.is_valid_parking([0, 0, -80])
+    assert vehicle_rules.parking_zone_at([0, 0, -80]) == "avenues"
+    assert vehicle_rules.nearest_parking([0, 0, -80]) == [0.0, 0.0, -80.0]
     assert not vehicle_rules.is_valid_parking([200, 0, 200])
     snapped = vehicle_rules.nearest_parking([200, 0, 200])
     assert vehicle_rules.is_valid_parking(snapped)

@@ -108,7 +108,7 @@ export interface AvatarMotion {
   wind?: number
   /** LOD gate (Priority 1 streaming): false freezes cloth relaxation for far/reduced rigs. */
   cloth?: boolean
-  /** vehicle seating pose — driver hands-forward, passenger relaxed seated. */
+  /** Vehicle seating pose — driver hands-forward, passenger relaxed seated. */
   drivePose?: 'driver' | 'passenger' | false
 }
 
@@ -328,7 +328,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x12151d, roughness: 0.35, metalness: 0.05 })
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x1b1f2a, roughness: 0.8 })
 
-  // honest placeholder marker — shown only when a requested
+  // Honest placeholder marker — shown only when a requested
   // GLB body failed verification/load, so a missing model never reads as an
   // empty scene; the parametric body underneath stays fully visible.
   const placeholderGroup = new THREE.Group()
@@ -547,7 +547,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // Pack 2 preview scale (device-local sliders) multiplies the spec scale.
     const previewH = Number.isFinite(props.heightScale) ? Math.max(0.9, Math.min(1.1, props.heightScale as number)) : 1
     const previewB = Number.isFinite(props.buildScale) ? Math.max(0.85, Math.min(1.25, props.buildScale as number)) : 1
-    // a named preset fills proportions only when no saved spec
+    // A named preset fills proportions only when no saved spec
     // exists; a spec always wins so photo-derived/manual bodies stay identical
     // in every context.
     const preset = nextSpec ? null : presetById(props.bodyPreset)
@@ -652,7 +652,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const speed = Math.max(0, Math.min(1.5, Number.isFinite(motion.speed) ? Number(motion.speed) : 0))
     const moving = !!motion.moving
     const onGround = motion.onGround !== false
-    // unified animation state — driver/passenger poses and
+    // Unified animation state — driver/passenger poses and
     // speed-matched stride come from game/avatar/animationState.
     const animPose = resolvePose({ speed, moving, sitting: motion.sitting, airborne: !onGround && moving, emote: motion.emote, drivePose: motion.drivePose })
     if (moving && onGround && animPose.strideFreqHz > 0) phase += safeDt * animPose.strideFreqHz * 4

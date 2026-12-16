@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from . import careers, database, memory_service, pet_service
+from . import careers, database, memory_service, pet_service, world_signals
 
 MAX_LINES = 5
 
@@ -158,10 +158,31 @@ def build_briefing(db: Session, user_id: str, hour: Optional[int] = None) -> Dic
         "lines": style_lines[:MAX_LINES] or ["Take the Colour Season Quiz in the Style Daybook (sidebar) to start your palette."],
     })
 
+    # District mood from echoes: bias only, neutral when no echoes exist yet.
+    try:
+        signals = world_signals.get_world_signals(db, user_id, "lane")
+    except Exception:
+        signals = world_signals.neutral_signals("lane")
+    sample_size = int(signals.get("sample_size") or 0)
+    if signals.get("source") == "echoes-district-trends" and sample_size > 0:
+        mood_line = f"Lane mood from echoes: {signals.get('district_mood')} ({sample_size} echo(es) counted)."
+        if signals.get("mood_family"):
+            mood_line += f" Palette leaning {signals['mood_family']}."
+        if signals.get("silhouette"):
+            mood_line += f" Silhouette trend: {signals['silhouette']}."
+        district_lines = [mood_line]
+    else:
+        district_lines = ["No echoes in the Lane yet — district mood is neutral."]
+    sections.append({
+        "key": "district_mood", "title": "District mood", "count": 0,
+        "lines": district_lines[:MAX_LINES],
+    })
+
     attention = sum(section["count"] for section in sections[:4])
     return {
         "greeting": _hour_bucket(local_hour),
         "headline": "Everything is quiet." if attention == 0 else f"{attention} thing(s) could use your attention.",
         "sections": sections,
+        "world_signals": signals,
         "generated_at": _iso(current),
     }

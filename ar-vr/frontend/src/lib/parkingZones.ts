@@ -15,6 +15,10 @@ export const PARKING_ZONES: ParkingZone[] = [
   { name: 'cruiser-home', minX: 0, maxX: 8, minZ: -10, maxZ: -4 },
   // Fallback road network: outdoor Lane streets are parkable; named bays above win by order.
   { name: 'lane-streets', minX: -58, maxX: 58, minZ: -58, maxZ: 58 },
+  // Avenue stretch of the seamless street network (CITY_BOUNDS extends to
+  // z=-96): parking on the avenues between the Lane and the city must not
+  // snap back into the Lane square.
+  { name: 'avenues', minX: -62, maxX: 62, minZ: -96, maxZ: 21.5 },
 ]
 
 export function parkingZoneAt(x: number, z: number): string | null {

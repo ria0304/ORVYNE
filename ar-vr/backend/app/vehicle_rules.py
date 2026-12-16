@@ -26,6 +26,10 @@ PARKING_ZONES: List[Dict[str, Any]] = [
     {"name": "cruiser-home", "min_x": 0.0, "max_x": 8.0, "min_z": -10.0, "max_z": -4.0},
     # Fallback road network: outdoor Lane streets are parkable; named bays above win by order.
     {"name": "lane-streets", "min_x": -58.0, "max_x": 58.0, "min_z": -58.0, "max_z": 58.0},
+    # Avenue stretch of the seamless street network (CITY_BOUNDS extends to
+    # z=-96): parking on the avenues between the Lane and the city must not
+    # snap back into the Lane square.
+    {"name": "avenues", "min_x": -62.0, "max_x": 62.0, "min_z": -96.0, "max_z": 21.5},
 ]
 
 

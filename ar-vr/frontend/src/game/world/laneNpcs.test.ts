@@ -2,6 +2,10 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { LaneNpcLayer, finalePlaceFor, finaleWindow, findGridDetour, isColdHour, lanePlaceTargets } from './laneNpcs'
 import { LANE_NPCS, LANE_PLACES, segmentAt } from './npcSchedule'
+import { buildNeighbourhood } from './neighbourhood'
+import { buildDistrict } from './district'
+import { buildStreetProps } from './props'
+import type { WallCollider } from '../../lib/collision'
 
 const step = (layer: LaneNpcLayer, hour: number, times: number) => {
   for (let i = 0; i < times; i++) layer.update(0.1, hour)
@@ -129,6 +133,30 @@ describe('LaneNpcLayer', () => {
     mara.position.x = 5.2; mara.position.z = -6
     const bond = layer.heardBond('ines', 4.6, -6)
     expect(bond).toContain('Mara')
+    layer.dispose()
+  })
+
+  it('Mara reaches the café counter with real city colliders (pack3 regression)', () => {
+    const colliders: WallCollider[] = []
+    const scene = new THREE.Scene()
+    buildNeighbourhood(scene, colliders)
+    buildDistrict(scene, colliders, {
+      roadMaterial: new THREE.MeshStandardMaterial(),
+      litWindowMaterial: new THREE.MeshStandardMaterial(),
+    })
+    buildStreetProps(scene, colliders)
+    // Spawn at midnight (Mara at westHome), then run the morning: she must
+    // actually arrive at the café counter, not stall short of it.
+    const layer = new LaneNpcLayer(0)
+    const mara = (layer as unknown as { walkers: { npc: { id: string }; position: { x: number; z: number } }[] })
+      .walkers.find(w => w.npc.id === 'mara')!
+    let minDist = Infinity
+    for (let i = 0; i < 900; i++) {
+      layer.update(0.1, 8.4, { x: 0, z: 9 }, 0, 'high', 0, 'clear', false, colliders)
+      minDist = Math.min(minDist, Math.hypot(mara.position.x - LANE_PLACES.cafe.x, mara.position.z - LANE_PLACES.cafe.z))
+    }
+    const finalDist = Math.hypot(mara.position.x - LANE_PLACES.cafe.x, mara.position.z - LANE_PLACES.cafe.z)
+    expect(finalDist, `Mara ended at ${mara.position.x},${mara.position.z}; closest ${minDist}`).toBeLessThan(1.2)
     layer.dispose()
   })
 

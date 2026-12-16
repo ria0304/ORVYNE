@@ -1,4 +1,4 @@
-"""Persistent NPC-depth state, one row per (user, npc).
+"""Agent 2 (A3): persistent NPC-depth state, one row per (user, npc).
 
 Separate from the legacy ``npc_states``/``npc_friendships`` tables, which
 keep working untouched: this table carries the richer depth state (mood,

@@ -25,6 +25,7 @@ import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 import { DESTINATION_SITES } from '../world/destinations'
 import { CraftingPanel } from './CraftingPanel'
+import { InventoryPanel } from './InventoryPanel'
 import { emptyCraftingState, type CraftingState } from '../../lib/crafting'
 
 interface Props {
@@ -104,6 +105,8 @@ interface Props {
   onCraftStart?: (recipeId: string, stationId: string) => void
   onCraftCancel?: (jobId: string) => void
   onCraftComplete?: (jobId: string) => void
+  /** Place an inventory furniture piece into the signed-in user's home. */
+  onPlaceInventoryItem?: (kind: string, label: string) => void
 }
 
 const TITLES: Record<string, string> = {
@@ -510,12 +513,15 @@ export function Drawers(props: Props) {
           />
         )}
         {drawer === 'shop' && (
-          <ShopPanel
-            wallet={state?.wallet ?? null}
-            reloadKey={wardrobeVersion}
-            onBought={() => onFashionChanged?.()}
-            onOpenWardrobe={() => onOpen('wardrobe')}
-          />
+          <>
+            <ShopPanel
+              wallet={state?.wallet ?? null}
+              reloadKey={wardrobeVersion}
+              onBought={() => onFashionChanged?.()}
+              onOpenWardrobe={() => onOpen('wardrobe')}
+            />
+            <InventoryPanel onPlaceItem={props.onPlaceInventoryItem} />
+          </>
         )}
         {drawer === 'crafting' && (
           <>

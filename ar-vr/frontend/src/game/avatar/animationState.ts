@@ -1,5 +1,5 @@
 /**
- * Unified avatar animation state machine.
+ * Unified avatar animation state machine (Agent 2 / A1).
  *
  * One resolver used by every context (Lane, venues, home, TryOn, VELARIS,
  * remote players): raw motion in, a named state + limb targets out. States

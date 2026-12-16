@@ -1,5 +1,5 @@
 /**
- * Low-end performance budgets.
+ * Low-end performance budgets (Agent 2 / A5).
  *
  * Hard budgets for the low quality tier on constrained devices. Samples come
  * from the renderer (fps via rAF deltas, draw calls + geometries/textures

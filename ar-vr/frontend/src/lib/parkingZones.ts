@@ -1,5 +1,5 @@
 /**
- * Parking zones — frontend mirror of backend
+ * Parking zones (Agent 2 / A2) — frontend mirror of backend
  * ``app/vehicle_rules.py`` PARKING_ZONES. Keep the two in sync: the server
  * validates/snaps to the same rectangles this module uses locally.
  */

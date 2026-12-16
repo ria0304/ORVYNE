@@ -538,3 +538,19 @@ h1, h2, h3 { font-family: var(--ory-font-display); font-weight: 500; letter-spac
 .ory-craft-card h3 { font-size: 1.05rem; }
 .ory-craft-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .ory-craft-missing { color: var(--ory-danger); }
+
+/* Inventory manager (shop drawer): slot grids + catalogue picker. */
+.ory-inv-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 8px; }
+.ory-inv-grid button {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 8px 4px; border-radius: var(--ory-radius-sm, 8px);
+  border: 1px solid var(--ory-line); background: var(--ory-glass);
+  color: var(--ory-text); cursor: pointer; font-size: 10px; min-height: 52px;
+  overflow: hidden;
+}
+.ory-inv-grid button strong { font-size: 10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ory-inv-grid button.active { border-color: var(--ory-gold); background: var(--ory-gold-soft); }
+.ory-inv-catalogue {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px;
+  max-height: 180px; overflow-y: auto;
+}

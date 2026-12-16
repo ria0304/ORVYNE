@@ -1,5 +1,5 @@
 /**
- * Parametric body presets + one resolver for every avatar context.
+ * Parametric body presets + one resolver for every avatar context (A1).
  *
  * Capability label is honest by construction: bodies are parametric or
  * photo-derived-parametric, never photogrammetry. `resolveForContext`

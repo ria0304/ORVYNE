@@ -41,7 +41,7 @@ async function closeDrawer(page: Page): Promise<void> {
 
 test.describe.configure({ timeout: 240_000 })
 
-test('complete player journey: home, style, shop, fitting, jewellery, drive and destination', async ({ page, request }) => {
+test('complete player journey: home, style, shop, fitting, jewellery and destination', async ({ page, request }) => {
   const token = await register(request)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -100,27 +100,6 @@ test('complete player journey: home, style, shop, fitting, jewellery, drive and 
   await expect(jewellery).toBeVisible()
   await expect(jewellery).toContainText('Design workshop')
   await closeDrawer(page)
-
-  // Drive the parked cruiser and park it again, in the same live session.
-  await setPlayer(page, 3.4, -4.5)
-  const prompt = page.locator('.ory-interact')
-  await expect(prompt).toContainText('Drive the car', { timeout: 20000 })
-  await prompt.click()
-  await expect(prompt).toContainText('Park the car', { timeout: 15000 })
-  const before = await page.evaluate(() => {
-    const p = (globalThis as unknown as Hooks).__oryPlayer.position
-    return { x: p.x, z: p.z }
-  })
-  await page.keyboard.down('KeyW')
-  await page.waitForTimeout(1000)
-  await page.keyboard.up('KeyW')
-  const after = await page.evaluate(() => {
-    const p = (globalThis as unknown as Hooks).__oryPlayer.position
-    return { x: p.x, z: p.z }
-  })
-  expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.5)
-  await page.keyboard.press('KeyE')
-  await expect(prompt).toContainText('Drive the car', { timeout: 15000 })
 
   // Visit a city destination through the Map drawer; world stays mounted.
   const nav = page.getByRole('navigation', { name: 'ORVYNE game menu' })

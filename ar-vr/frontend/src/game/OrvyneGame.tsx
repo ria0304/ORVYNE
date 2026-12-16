@@ -250,6 +250,16 @@ function GameShell() {
     runtime.interact(target)
   }, [collectNearestResource, stationNear, runtime])
 
+  const placeInventoryItem = useCallback((kind: string, label: string) => {
+    void runtime.importCreationToHome(
+      [{ id: `${kind}-${Date.now()}`, kind, room_id: 'living', x: 5, z: 4, rotation: 0, color: '#8f6448' }],
+      label,
+    ).catch(err => runtime.dispatch({
+      type: 'ui.errorRaised',
+      message: `Could not place ${label} in your home: ${err instanceof Error ? err.message : 'unknown error'}`,
+    }))
+  }, [runtime])
+
   const refreshEchoes = useCallback(async () => {
     try {
       const rows = await runtime.gateway.echoes.list({ limit: 30 })
@@ -859,6 +869,7 @@ function GameShell() {
         onCraftStart={(recipeId, stationId) => void startCraftJob(recipeId, stationId)}
         onCraftCancel={jobId => void cancelCraftJob(jobId)}
         onCraftComplete={jobId => void completeCraftJob(jobId)}
+        onPlaceInventoryItem={placeInventoryItem}
         onLunaWorldChanged={() => runtime.refreshAfterLunaAction()}
         onLunaAppearance={appearance => runtime.dispatch({ type: 'companion.lunaAppearanceChanged', appearance })}
         onNavigate={locationId => runtime.navigateGuidance(locationId)}

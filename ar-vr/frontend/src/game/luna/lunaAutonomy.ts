@@ -1,5 +1,5 @@
 /**
- * Luna physical autonomy client helpers.
+ * Luna physical autonomy client helpers (Agent 2 / A4).
  *
  * Pure decisions mirroring backend ``luna_autonomy``: follow / wait / ride /
  * approach through doors, portals and while driving, plus stuck recovery.

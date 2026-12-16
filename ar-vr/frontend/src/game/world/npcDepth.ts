@@ -1,5 +1,5 @@
 /**
- * Client-side NPC-depth helpers.
+ * Client-side NPC-depth helpers (Agent 2 / A3).
  *
  * Mirrors the server ``npc_depth`` contract: archetype behaviour intents,
  * stuck detection with recovery targets, and outfit hints from world

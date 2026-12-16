@@ -1,4 +1,4 @@
-"""NPC depth — personas, archetypes, schedules, memory.
+"""Agent 2 (A3): NPC depth — personas, archetypes, schedules, memory.
 
 Every Lane/venue NPC has deterministic traits, goals, needs/mood, a daily
 schedule on the server game clock, a per-player memory (outfits seen, gifts,
@@ -155,10 +155,6 @@ def mood_need(p: Dict[str, Any], state: Any, hour: float, weather: str, signals:
         mood += 0.05
     if signals.get("district_mood") in ("festive", "celebratory"):
         mood += 0.1
-    elif signals.get("mood_family") in ("warm", "bright"):
-        mood += 0.05
-    elif signals.get("mood_family") == "dark":
-        mood -= 0.03
     return {"mood": max(0.0, min(1.0, mood)), "energy": max(0.0, min(1.0, energy))}
 
 
@@ -195,12 +191,7 @@ def _outfit_hint(p: Dict[str, Any], signals: Dict[str, Any], weather: str, hour:
     if weather == "rain":
         palette = "rainproof"
     layer = "light" if 10 <= hour < 17 else "warm"
-    hint = {"palette": palette, "layer": layer, "source": signals.get("source", "neutral-default")}
-    if signals.get("mood_family"):
-        hint["mood_family"] = signals["mood_family"]
-    if signals.get("district_mood"):
-        hint["district_mood"] = signals["district_mood"]
-    return hint
+    return {"palette": palette, "layer": layer, "source": signals.get("source", "neutral-default")}
 
 
 def _relationship_for(affinity: float, interactions: int) -> str:

@@ -1,4 +1,4 @@
-"""NPC depth and Luna autonomy routes.
+"""Agent 2 routes: NPC depth (A3) + Luna autonomy context (A4).
 
 All state is server-authoritative and persisted in ``npc_depth_states`` /
 existing Luna tables. Dialogue is deterministic local composition from real
@@ -37,12 +37,12 @@ class LunaContextBody(BaseModel):
     mission_title: Optional[str] = Field(default=None, max_length=200)
 
 
-@router.get("/api/npc-depth/personas", summary="24 NPC personas with traits/goals")
+@router.get("/api/npc-depth/personas", summary="Agent2: 24 NPC personas with traits/goals")
 async def npc_personas(auth_user_id: str = Depends(get_current_user)) -> dict[str, Any]:
     return {"personas": npc_depth.personas(), "count": len(npc_depth.personas())}
 
 
-@router.get("/api/npc-depth/state", summary="NPC depth state for one persona")
+@router.get("/api/npc-depth/state", summary="Agent2: NPC depth state for one persona")
 async def npc_state(npc_id: str = Query(...), hour: float = 12.0, weather: str = "clear",
                     district: str = "lane", auth_user_id: str = Depends(get_current_user)) -> dict[str, Any]:
     db = database.get_db_session()
@@ -55,7 +55,7 @@ async def npc_state(npc_id: str = Query(...), hour: float = 12.0, weather: str =
         db.close()
 
 
-@router.post("/api/npc-depth/interact", summary="record an interaction; dialogue from real state")
+@router.post("/api/npc-depth/interact", summary="Agent2: record an interaction; dialogue from real state")
 async def npc_interact(body: NpcInteractBody, npc_id: str = Query(...),
                        auth_user_id: str = Depends(get_current_user)) -> dict[str, Any]:
     db = database.get_db_session()
@@ -70,7 +70,7 @@ async def npc_interact(body: NpcInteractBody, npc_id: str = Query(...),
         db.close()
 
 
-@router.post("/api/luna/autonomy/context", summary="Luna behaviour+speech from real context")
+@router.post("/api/luna/autonomy/context", summary="Agent2: Luna behaviour+speech from real context")
 async def luna_autonomy_context(body: LunaContextBody, auth_user_id: str = Depends(get_current_user)) -> dict[str, Any]:
     db = database.get_db_session()
     try:

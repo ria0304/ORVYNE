@@ -232,6 +232,7 @@ export default async function globalSetup(): Promise<void> {
         INTEGRATION_JWT_SECRET: process.env.INTEGRATION_JWT_SECRET || 'orvyne-e2e-secret',
         ORVYNE_E2E: '1',
         ORVYNE_ADMIN_EMAILS: process.env.ORVYNE_ADMIN_EMAILS || 'orvyne-e2e-admin@example.test',
+        RATE_LIMIT_ENABLED: 'false',
       },
       stdio: ['ignore', logFd, logFd],
     },

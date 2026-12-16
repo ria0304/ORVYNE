@@ -38,9 +38,19 @@ const enterWorld = async () => {
   }
 }
 
+// Current shell: the inventory manager lives in the Shop & Inventory
+// drawer (below the mall catalogue), opened from the sidebar.
 const openInventory = async () => {
-  await page.keyboard.press('KeyI')
-  return page.getByRole('dialog', { name: 'Inventory' })
+  const skipTour = page.getByRole('button', { name: 'Skip tour' })
+  if (await skipTour.isVisible().catch(() => false)) await skipTour.click()
+  await page.getByRole('button', { name: 'Shop & Inventory' }).click()
+  const inv = page.locator('.ory-drawer')
+  await expect(inv.getByRole('region', { name: 'Inventory manager' })).toBeVisible({ timeout: 30000 })
+  return inv
+}
+
+const closeInventory = async () => {
+  await page.locator('.ory-drawer header button[aria-label="Close"]').click()
 }
 
 test('inventory exposes searchable categories, quantities and storage', async () => {
@@ -65,15 +75,12 @@ test('inventory exposes searchable categories, quantities and storage', async ()
   await inv.getByRole('button', { name: 'Move to storage' }).click()
   await expect(inv.getByRole('button', { name: 'Storage slot 1: wya-garment' })).toContainText('×2')
   await expect(inv.getByRole('status', { name: 'Selected item' })).toContainText('Saved')
-  await page.keyboard.press('Escape')
+  await closeInventory()
 })
 
 test('inventory stacks survive a reload and can be taken back from storage', async () => {
   await page.reload()
-  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
+  await enterWorld()
   const inv = await openInventory()
   await expect(inv.getByRole('button', { name: 'Storage slot 1: wya-garment' })).toContainText('×2')
   await inv.getByRole('button', { name: 'Storage slot 1: wya-garment' }).click()
@@ -82,5 +89,5 @@ test('inventory stacks survive a reload and can be taken back from storage', asy
   await expect(inv.getByRole('button', { name: 'Storage slot 1: empty' })).toBeVisible()
   await inv.getByRole('button', { name: 'Remove one' }).click()
   await expect(inv.getByRole('button', { name: 'Inventory slot 1: wya-garment' })).not.toContainText('×2')
-  await page.keyboard.press('Escape')
+  await closeInventory()
 })

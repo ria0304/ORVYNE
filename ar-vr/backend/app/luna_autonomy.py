@@ -1,4 +1,4 @@
-"""Luna autonomy decisions from real server-side context.
+"""Agent 2 (A4): Luna autonomy decisions from real server-side context.
 
 Pure, deterministic helpers: given what is actually known (location, activity,
 time of day, weather, active mission) decide how Luna should behave physically

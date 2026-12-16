@@ -220,13 +220,16 @@ describe('social presence', () => {
 })
 
 describe('presenceWebSocketUrl', () => {
-  it('maps HTTP bases to authenticated, scoped WS URLs', () => {
+  it('maps HTTP bases to scoped WS URLs without putting the JWT in the URL', () => {
     expect(presenceWebSocketUrl('http://127.0.0.1:8001', 'a b')).toBe(
-      'ws://127.0.0.1:8001/api/world/presence?token=a+b&scope=mall',
+      'ws://127.0.0.1:8001/api/world/presence?scope=mall',
     )
     expect(presenceWebSocketUrl('https://orvyne.example', 'token', 'mall')).toBe(
-      'wss://orvyne.example/api/world/presence?token=token&scope=mall',
+      'wss://orvyne.example/api/world/presence?scope=mall',
     )
+    // The JWT rides the subprotocol instead (echoed by the gateway).
+    expect(presenceWebSocketProtocols('token')).toEqual(['token'])
+    expect(presenceWebSocketProtocols(null)).toBeUndefined()
   })
 
   it('returns null without a base, token or scope', () => {

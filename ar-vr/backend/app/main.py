@@ -566,20 +566,34 @@ async def world_presence(
     """Share coarse avatar position/heading with users in the same public space.
 
     The browser cannot attach an Authorization header to a WebSocket handshake,
-    so the ORVYNE JWT travels as a query parameter and is validated exactly like
-    an HTTP request. Only allowed public scopes (currently the mall) are shared:
+    so the ORVYNE JWT travels as the Sec-WebSocket-Protocol value (echoed on
+    accept) and is validated exactly like an HTTP request. The legacy
+    ``?token=`` query parameter is still accepted for non-browser clients.
+    Only allowed public scopes (currently the mall) are shared:
     private homes never enter presence, so home data cannot leak to other users.
     """
-    if not token:
+    header_protocols = [
+        part.strip()
+        for part in (websocket.headers.get("sec-websocket-protocol") or "").split(",")
+        if part.strip()
+    ]
+    header_token = header_protocols[0] if header_protocols else None
+    user_id = None
+    subprotocol_echo: str | None = None
+    for candidate, from_header in ((header_token, True), (token, False)):
+        if not candidate:
+            continue
+        try:
+            user_id = user_id_from_token(candidate)
+            subprotocol_echo = candidate if from_header else None
+            break
+        except HTTPException:
+            continue
+    if user_id is None:
         await websocket.close(code=1008)
         return
     safe_scope = presence.sanitize_scope(scope)
     if safe_scope is None:
-        await websocket.close(code=1008)
-        return
-    try:
-        user_id = user_id_from_token(token)
-    except HTTPException:
         await websocket.close(code=1008)
         return
 
@@ -631,7 +645,7 @@ async def world_presence(
     finally:
         db.close()
 
-    await websocket.accept()
+    await websocket.accept(subprotocol=subprotocol_echo)
     hub = presence.get_presence_hub()
     try:
         self_payload, others = await hub.join(

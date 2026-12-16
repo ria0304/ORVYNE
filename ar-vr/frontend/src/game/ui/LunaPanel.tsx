@@ -324,7 +324,7 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
       if (intent === 'wardrobe') {
         const result = await gw.luna.executeTool('get_wardrobe', {})
         if (!result.ok) {
-          setError(result.error || 'Your wardrobe is unavailable right now.')
+          respond(result.error || 'Your wardrobe is unavailable right now.')
           return
         }
         const garments = ((result.data as { garments?: unknown[] })?.garments ?? []) as unknown[]
@@ -337,6 +337,10 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
         const [looks, wardrobe] = await Promise.all([
           gw.luna.executeTool('get_looks', {}), gw.luna.executeTool('get_wardrobe', {}),
         ])
+        if (!looks.ok || !wardrobe.ok) {
+          respond(looks.error || wardrobe.error || 'I cannot reach your looks and wardrobe right now — try again in a moment.')
+          return
+        }
         const saved = ((looks.data as { looks?: unknown[] })?.looks ?? []) as { name?: string }[]
         const garments = ((wardrobe.data as { garments?: unknown[] })?.garments ?? []) as { name?: string }[]
         const named = saved.map(entry => entry.name).filter(Boolean).slice(0, 3)
@@ -351,6 +355,10 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
       }
       if (intent === 'go_shopping') {
         const result = await gw.luna.executeTool('get_shop', {})
+        if (!result.ok) {
+          respond(result.error || 'The shop catalogue is unavailable right now.')
+          return
+        }
         const products = ((result.data as { products?: unknown[] })?.products ?? []) as { name?: string; price?: number }[]
         const wallet = (result.data as { wallet?: { credits?: number; currency?: string } })?.wallet
         const picks = products.slice(0, 3).map(product => `${product.name} (${product.price} ORV)`)
@@ -367,9 +375,11 @@ export function LunaPanel({ lunaVoice, onSay, onNavigate, onOpen, onAppearanceCh
           respond(`${data.greeting ?? 'Here is your day.'} ${data.headline ?? ''}${extra}`.trim())
           return
         }
+        respond(result.error || 'I could not gather your briefing right now — try again in a moment.')
+        return
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Luna could not reach that service.')
+      respond(err instanceof Error ? err.message : 'Luna could not reach that service.')
     } finally {
       setBusy(false)
     }

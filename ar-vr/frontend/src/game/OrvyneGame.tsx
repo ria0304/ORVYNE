@@ -606,6 +606,7 @@ function GameShell() {
             luna={companion.lunaLine}
             near={interaction.near}
             player={player}
+            waypoint={destination.navigationTarget ?? missionLocation}
             distance={completed || place ? 0 : distance}
             completed={completed}
             nearLabel={interaction.venueNear ? interaction.venueNear.label : null}

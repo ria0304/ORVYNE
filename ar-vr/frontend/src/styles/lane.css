@@ -575,12 +575,12 @@
 .ory-intro-card {
   position: fixed;
   left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
+  bottom: max(24px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
   z-index: 48;
-  width: min(440px, 90vw);
+  width: min(560px, calc(100vw - 32px));
   text-align: center;
-  padding: 28px 30px;
+  padding: 18px 24px;
   border-radius: var(--ory-radius-xl);
   border: 1px solid var(--ory-line-strong);
   background: rgba(10, 11, 16, 0.92);

@@ -1,4 +1,4 @@
-import type * as THREE from 'three'
+import * as THREE from 'three'
 
 /**
  * House appearance application (extracted from WorldCanvas, Priority 7):
@@ -22,6 +22,43 @@ export interface HomeAppearance {
 
 export const FLOOR_COLORS: Record<string, number> = {
   wood: 0x54402f, tile: 0x8a939e, carpet: 0x6e3c34,
+}
+
+const FLOOR_FINISH: Record<string, { roughness: number; metalness: number }> = {
+  wood: { roughness: 0.68, metalness: 0.02 },
+  tile: { roughness: 0.3, metalness: 0.04 },
+  carpet: { roughness: 0.98, metalness: 0 },
+}
+
+const floorTextures = new Map<string, THREE.DataTexture>()
+
+/** Small deterministic tiling detail keeps home finishes readable without external assets. */
+function floorTexture(style: string): THREE.DataTexture {
+  const cached = floorTextures.get(style)
+  if (cached) return cached
+  const size = 64
+  const pixels = new Uint8Array(size * size * 4)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    let value: number
+    if (style === 'tile') {
+      value = x % 32 < 2 || y % 32 < 2 ? 142 : 224 + ((x * 13 + y * 7) % 18)
+    } else if (style === 'carpet') {
+      value = 206 + ((x * 17 + y * 29 + x * y) % 35) - 17
+    } else {
+      const seam = y % 32 === 0 || (x % 32 === 0 && Math.floor(y / 32) % 2 === 0)
+      value = seam ? 128 : 204 + Math.round(Math.sin(x * 1.7 + y * 0.13) * 18)
+    }
+    const i = (y * size + x) * 4
+    pixels[i] = pixels[i + 1] = pixels[i + 2] = value
+    pixels[i + 3] = 255
+  }
+  const texture = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat)
+  texture.colorSpace = THREE.SRGBColorSpace
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping
+  texture.repeat.set(style === 'wood' ? 2 : 3, 4)
+  texture.needsUpdate = true
+  floorTextures.set(style, texture)
+  return texture
 }
 
 export const LIGHTING_PRESETS: Record<string, {
@@ -48,6 +85,10 @@ export function applyHomeAppearance(layout: HomeAppearanceLayout, appearance: Ho
   const floorStyle = appearance.floorStyle ?? ''
   if (FLOOR_COLORS[floorStyle] !== undefined) {
     layout.floorMaterial.color.setHex(FLOOR_COLORS[floorStyle])
+    layout.floorMaterial.map = floorTexture(floorStyle)
+    layout.floorMaterial.roughness = FLOOR_FINISH[floorStyle].roughness
+    layout.floorMaterial.metalness = FLOOR_FINISH[floorStyle].metalness
+    layout.floorMaterial.needsUpdate = true
   }
   const preset = LIGHTING_PRESETS[appearance.lightingPreset ?? 'warm'] ?? LIGHTING_PRESETS.warm
   layout.houseLights.hemi.intensity = preset.hemi

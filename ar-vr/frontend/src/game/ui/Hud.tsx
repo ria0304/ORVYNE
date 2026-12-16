@@ -7,6 +7,8 @@ interface Props {
   luna: string
   near: NearTarget
   player: { x: number; z: number; yaw: number }
+  /** Current mission or navigation destination, in world coordinates. */
+  waypoint?: { x: number; z: number }
   distance: number
   completed: boolean
   onInteract: () => void
@@ -55,7 +57,7 @@ function clockLine(laneTime?: LaneTimeInfo | null): string {
   return `${icon} ${laneTime.label} · ${weather} · Day ${laneTime.dayIndex + 1}`
 }
 
-function Minimap({ player, distance, completed }: { player: Props['player']; distance: number; completed: boolean }) {
+function Minimap({ player, distance, completed, waypoint }: { player: Props['player']; distance: number; completed: boolean; waypoint: Props['waypoint'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
     const canvas = ref.current
@@ -91,11 +93,13 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
     ctx.lineWidth = 1
     const toMap = (x: number, z: number) => minimapPoint(x, z, width, height)
     const playerPoint = toMap(player.x, player.z)
-    const target = toMap(0, -22)
+    const target = waypoint ? toMap(waypoint.x, waypoint.z) : null
     ctx.fillStyle = completed ? 'rgba(134,200,168,0.9)' : 'rgba(240,217,181,0.95)'
-    ctx.beginPath()
-    ctx.arc(target.x, target.y, 4.5, 0, Math.PI * 2)
-    ctx.fill()
+    if (target) {
+      ctx.beginPath()
+      ctx.arc(target.x, target.y, 4.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
     ctx.save()
     ctx.translate(playerPoint.x, playerPoint.y)
     ctx.rotate(-player.yaw)
@@ -111,11 +115,11 @@ function Minimap({ player, distance, completed }: { player: Props['player']; dis
     ctx.fillStyle = 'rgba(244,239,231,0.7)'
     ctx.font = '10px Inter, sans-serif'
     ctx.fillText(distance > 0 ? `${distance} m` : 'here', 8, height - 9)
-  }, [player, distance, completed])
+  }, [player, distance, completed, waypoint])
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker }: Props) {
   const prompt = nearLabel
     ? 'E · ' + nearLabel
     : near === 'mirror'
@@ -152,7 +156,7 @@ export function Hud({ objective, luna, near, player, distance, completed, onInte
         <strong>{objective}</strong>
         <span className="ory-clock" aria-label="Lane time and weather">{clockLine(laneTime)}</span>
       </div>
-      <Minimap player={player} distance={distance} completed={completed} />
+      <Minimap player={player} distance={distance} completed={completed} waypoint={waypoint} />
       <div className="ory-luna-speech" role="status">
         <span className="ory-luna-dot" aria-hidden />
         <p>{luna}</p>

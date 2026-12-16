@@ -61,3 +61,54 @@ export async function enterWorldWithPlan(page: Page, planPath: string): Promise<
   await page.locator('.ory-drawer header button[aria-label="Close"]').click().catch(() => undefined)
   await page.waitForTimeout(400)
 }
+
+export interface WorldStatsSample {
+  fps: number
+  averageFrameMs: number
+  p95FrameMs: number
+  drawCalls: number
+  heapBytes: number | null
+}
+
+/** Poll until the renderer stats hook reports a live frame. */
+export async function waitForWorldStats(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => {
+    const stats = (globalThis as unknown as { __oryPerfStats?: () => { calls: number } }).__oryPerfStats?.()
+    return stats ? stats.calls : 0
+  }), { timeout: 30000 }).toBeGreaterThan(0)
+}
+
+/**
+ * Measure live frame stats over a short in-page window: fps/avg/p95 from rAF
+ * timestamps, draw calls from the renderer stats hook, heap from
+ * performance.memory when available. Current-shell replacement for the
+ * retired world-performance probe element.
+ */
+export async function sampleWorldStats(page: Page, windowMs = 1000): Promise<WorldStatsSample> {
+  return page.evaluate(async (ms) => {
+    const g = globalThis as unknown as {
+      __oryPerfStats?: () => { calls: number }
+      performance: Performance & { memory?: { usedJSHeapSize: number } }
+    }
+    const stamps: number[] = []
+    await new Promise<void>(resolve => {
+      const step = (t: number) => {
+        stamps.push(t)
+        if (t - stamps[0] >= ms) resolve()
+        else requestAnimationFrame(step)
+      }
+      requestAnimationFrame(step)
+    })
+    const diffs = stamps.slice(1).map((t, i) => t - stamps[i]).filter(v => v > 0)
+    const sorted = [...diffs].sort((a, b) => a - b)
+    const p95 = sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] : 0
+    const duration = stamps.length > 1 ? stamps[stamps.length - 1] - stamps[0] : 0
+    return {
+      fps: duration > 0 ? Math.round(((stamps.length - 1) / duration) * 1000 * 100) / 100 : 0,
+      averageFrameMs: diffs.length ? Math.round((diffs.reduce((a, b) => a + b, 0) / diffs.length) * 100) / 100 : 0,
+      p95FrameMs: Math.round(p95 * 100) / 100,
+      drawCalls: g.__oryPerfStats?.().calls ?? 0,
+      heapBytes: g.performance.memory ? g.performance.memory.usedJSHeapSize : null,
+    }
+  }, windowMs)
+}

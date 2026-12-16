@@ -34,8 +34,11 @@ import { NpcSimulation } from './systems/NpcSimulation'
 import { PlayerController, outfitPieces } from './systems/PlayerController'
 import { VehicleController } from './systems/VehicleController'
 import { WorldStreaming, type WorldObjectPort } from './systems/WorldStreaming'
-import { InteractionSystem, resolveInteract } from './systems/InteractionSystem'
+import { InteractionSystem, craftingNearFor, resolveInteract } from './systems/InteractionSystem'
 import { EchoLayer, type EchoView } from './echoes'
+import { createResourceNodeMesh, type CraftingStation, type ResourceNode } from '../../lib/crafting'
+import { clearGroup } from './entities'
+import type { StationNearInfo } from './worldTypes'
 
 const DEFAULT_BINDINGS: KeyBindings = {
   forward: 'w', back: 's', left: 'a', right: 'd',
@@ -118,6 +121,10 @@ export interface WorldCanvasProps {
   } | null
   /** Server game-clock anchor port (display day sync on mount). */
   clockPort?: { anchor(): Promise<{ day_index?: number | null }> } | null
+  /** Crafting resource nodes/stations (server state) for prompts + meshes. */
+  craftingNodes?: ResourceNode[]
+  craftingStations?: CraftingStation[]
+  onStationNear?: (info: StationNearInfo | null) => void
   /** Anonymised echoes to render near the player. */
   echoes?: EchoView[]
   /** Honour reduced-motion: echoes stop replaying and hold a still pose. */
@@ -128,7 +135,7 @@ export interface WorldCanvasProps {
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -199,6 +206,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onEchoNearRef = useRef(onEchoNear)
   const onEchoInspectRef = useRef(onEchoInspect)
   const echoReducedMotionRef = useRef(echoReducedMotion)
+  const craftingNodesRef = useRef<ResourceNode[]>(craftingNodes)
+  const craftingStationsRef = useRef<CraftingStation[]>(craftingStations)
+  const craftingRebuildRef = useRef<(() => void) | null>(null)
+  const onStationNearRef = useRef(onStationNear)
   const inputControllerRef = useRef<InputController | null>(null)
   const avatarPresenceRef = useRef<ReturnType<typeof import('../../lib/avatar').createAvatar> | null>(null)
   const layoutRef = useRef<ReturnType<typeof buildWorld> | null>(null)
@@ -247,6 +258,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onEchoNearRef.current = onEchoNear
   onEchoInspectRef.current = onEchoInspect
   echoReducedMotionRef.current = echoReducedMotion
+  craftingNodesRef.current = craftingNodes
+  craftingStationsRef.current = craftingStations
+  onStationNearRef.current = onStationNear
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -269,6 +283,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   useEffect(() => {
     furnitureRebuildRef.current?.()
   }, [furniture])
+
+  useEffect(() => {
+    craftingRebuildRef.current?.()
+  }, [craftingNodes])
 
   useEffect(() => {
     lunaRebuildRef.current?.()
@@ -362,6 +380,20 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     petRebuildRef.current = () => petFollower.rebuild(petRef.current)
     petFollower.rebuild(petRef.current)
 
+    // Crafting resource nodes (server-synced positions; meshes rebuild when
+    // the shell reloads crafting state, e.g. after a collect).
+    const craftingGroup = new THREE.Group()
+    craftingGroup.name = 'crafting-nodes'
+    scene.add(craftingGroup)
+    const rebuildCraftingNodes = () => {
+      clearGroup(craftingGroup)
+      for (const node of craftingNodesRef.current) {
+        craftingGroup.add(createResourceNodeMesh(node))
+      }
+    }
+    craftingRebuildRef.current = rebuildCraftingNodes
+    rebuildCraftingNodes()
+
     const snapFollowers = () => playerController.snapFollowers(luna.group, petFollower.group)
     snapFollowers()
 
@@ -418,6 +450,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       onVenueNear: info => onVenueNearRef.current?.(info),
       onSeatPrompt: prompt => onSeatPromptRef.current?.(prompt),
       onNpcNear: info => onNpcNearRef.current?.(info),
+      onStationNear: info => onStationNearRef.current?.(info),
     })
 
     let cam: CameraController | null = null
@@ -724,6 +757,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           rooftopSecret: player.position.distanceTo(layout.secretRooftop),
         },
         insideVenue,
+        craftingNear: craftingNearFor(player.position, craftingNodesRef.current, craftingStationsRef.current),
         npcNear: npcSim.nearest(player.position.x, player.position.z, 2.6),
         venueNpcNear: (() => {
           const venueNpc = streaming.nearestVenueNpc(player.position.x, player.position.z, 2.6)
@@ -788,6 +822,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       furnitureRebuildRef.current = null
       lunaRebuildRef.current = null
       petRebuildRef.current = null
+      craftingRebuildRef.current = null
+      clearGroup(craftingGroup)
       teleportActionRef.current = null
       seekRef.current = null
       ambientFx.dispose()

@@ -8,8 +8,8 @@ import { enterWorld, openSignedIn } from './helpers'
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
 async function register(request: APIRequestContext): Promise<string> {
-  const email = `a2perf-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`
-  const res = await request.post(`${GATEWAY}/api/auth/register`, { data: { email, password: 'correct-horse-1', full_name: 'A2 Perf' } })
+  const email = `perfbudget-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.test`
+  const res = await request.post(`${GATEWAY}/api/auth/register`, { data: { email, password: 'correct-horse-1', full_name: 'Perf Budget' } })
   expect(res.status()).toBe(201)
   return (await res.json()).access_token
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import {
-  computeNearTarget, InteractionSystem, nearestVenueInteractiveInfo, npcNearInfo, resolveInteract, seatPromptFor,
+  computeNearTarget, craftingNearFor, InteractionSystem, nearestVenueInteractiveInfo, npcNearInfo, resolveInteract, seatPromptFor,
 } from './InteractionSystem'
 import { DESTINATION_SITES, localToWorld } from '../destinations'
 import { vehicleCrashed, VehicleController } from './VehicleController'
@@ -30,6 +30,39 @@ describe('interaction system (pure proximity)', () => {
     const seat = { id: 's', label: 'Sofa', x: 0, z: 0, yaw: 0, surfaceY: 0.5 }
     expect(computeNearTarget({ ...nearBase, seatNear: seat })).toBe('seat')
     expect(computeNearTarget(nearBase)).toBeNull()
+  })
+
+  it('crafting targets sit after wardrobe and before secrets/destination/car', () => {
+    const resource = { target: 'resource' as const, id: 'n1', label: 'Collect Forest wood', distance: 1, x: 0, z: 0 }
+    const station = { target: 'station' as const, id: 'b1', label: 'Crafting Workbench', station: 'workbench', distance: 1, x: 0, z: 0 }
+    expect(computeNearTarget({ ...nearBase, craftingNear: resource })).toBe('resource')
+    expect(computeNearTarget({ ...nearBase, craftingNear: station })).toBe('station')
+    expect(computeNearTarget({ ...nearBase, craftingNear: resource, wardrobeDistance: 1 })).toBe('wardrobe')
+    expect(computeNearTarget({ ...nearBase, craftingNear: resource, sitting: true })).toBe('seat')
+    expect(computeNearTarget({ ...nearBase, craftingNear: resource, driving: true })).toBe('car')
+    expect(computeNearTarget({ ...nearBase, craftingNear: resource, secretDistance: 1 })).toBe('resource')
+  })
+
+  it('craftingNearFor picks the nearer of node vs station and gates by range', () => {
+    const node = {
+      node_id: 'wood-1', resource_id: 'wood' as const, room_id: 'kitchen',
+      position: { x: 1, y: 0.28, z: 0 }, available: true, ready_at: null, seconds_remaining: 0, generation: 0,
+    }
+    const bench = {
+      station_id: 'bench-1', station: 'workbench' as const, room_id: 'kitchen',
+      position: { x: 2.5, y: 0.45, z: 0 },
+    }
+    expect(craftingNearFor({ x: 0, z: 0 }, [node], [bench])).toMatchObject({
+      target: 'resource', id: 'wood-1', label: 'Collect Forest wood', x: 0, z: 0,
+    })
+    expect(craftingNearFor({ x: 2.4, z: 0 }, [node], [bench])).toMatchObject({
+      target: 'station', id: 'bench-1', label: 'Crafting Workbench', station: 'workbench',
+    })
+    // Unavailable (regrowing) nodes are never prompted.
+    expect(craftingNearFor({ x: 0, z: 0 }, [{ ...node, available: false }], [])).toBeNull()
+    // Out of reach entirely.
+    expect(craftingNearFor({ x: 40, z: 40 }, [node], [bench])).toBeNull()
+    expect(craftingNearFor({ x: 0, z: 0 }, [], [])).toBeNull()
   })
 
   it('seat prompts follow driving/sitting/car/seat state', () => {

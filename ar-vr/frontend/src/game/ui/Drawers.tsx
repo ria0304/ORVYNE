@@ -24,6 +24,8 @@ import type { GameSettings } from '../settings'
 import { NAV_ITEMS } from './SideBar'
 import { FriendsPanel, ShopPanel, TryOnPanel, WardrobePanel } from './FashionPanels'
 import { DESTINATION_SITES } from '../world/destinations'
+import { CraftingPanel } from './CraftingPanel'
+import { emptyCraftingState, type CraftingState } from '../../lib/crafting'
 
 interface Props {
   drawer: DrawerId
@@ -96,6 +98,12 @@ interface Props {
   /** Priority 6: merge purchased/owned creation furniture into my home. */
   onImportCreationToHome?: (items: import('../state/types').HomeFurnitureItem[], title: string) => Promise<number>
   homeImportDisabled?: boolean
+  /** Crafting drawer: server state + job actions (owned by the shell). */
+  craftingState?: CraftingState | null
+  craftingMessage?: string
+  onCraftStart?: (recipeId: string, stationId: string) => void
+  onCraftCancel?: (jobId: string) => void
+  onCraftComplete?: (jobId: string) => void
 }
 
 const TITLES: Record<string, string> = {
@@ -106,6 +114,7 @@ const TITLES: Record<string, string> = {
   jewellery: 'Jewellery boutique',
   home: 'Home build',
   shop: 'Shop & inventory',
+  crafting: 'Crafting',
   friends: 'Friends',
   stories: 'Stories',
   memories: 'Memories',
@@ -507,6 +516,19 @@ export function Drawers(props: Props) {
             onBought={() => onFashionChanged?.()}
             onOpenWardrobe={() => onOpen('wardrobe')}
           />
+        )}
+        {drawer === 'crafting' && (
+          <>
+            <p className="ory-lead">Gather at the glowing resource nodes around your home, then craft at a workbench you have placed in Home Build. Starting a job needs the matching bench in reach; collecting a finished job works from here too.</p>
+            <CraftingPanel
+              state={props.craftingState ?? emptyCraftingState()}
+              message={props.craftingMessage}
+              playerPos={props.playerPos ?? null}
+              onStart={props.onCraftStart ?? (() => undefined)}
+              onCancel={props.onCraftCancel ?? (() => undefined)}
+              onComplete={props.onCraftComplete ?? (() => undefined)}
+            />
+          </>
         )}
         {drawer === 'phone' && <Phone onOpen={onOpen} onOpenPhoto={props.onOpenPhoto} dayIndex={props.laneDayIndex ?? 0} />}
         {drawer === 'more' && <Phone onOpen={onOpen} onOpenPhoto={props.onOpenPhoto} dayIndex={props.laneDayIndex ?? 0} />}

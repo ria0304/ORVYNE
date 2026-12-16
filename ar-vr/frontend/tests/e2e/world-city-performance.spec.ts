@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
+import { enterWorldWithPlan, sampleWorldStats, waitForWorldStats } from './helpers'
 import {
   DEFAULT_WORLD_BUDGET,
   evaluateWorldPerformance,
@@ -46,23 +47,11 @@ test('whole city sustains a frame rate and bounded memory', async ({ browser, re
   await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
 
   try {
-    await page.goto('/batisse')
-    await page.getByLabel('Floor plan file').setInputFiles(PLAN)
-    const scale = page.getByRole('group', { name: 'Set plan scale' })
-    await expect(scale).toBeVisible({ timeout: 30000 })
-    await scale.getByLabel(/longest wall/).fill('10')
-    await scale.getByRole('button', { name: 'Set scale' }).click()
-    await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
-    const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-    if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-    await page.getByRole('button', { name: 'Walk inside' }).click()
-    await expect(page.getByRole('button', { name: 'Exit walk mode' })).toBeVisible()
+    await page.goto('/')
+    await enterWorldWithPlan(page, PLAN)
 
     // The whole city scene is mounted with the home, so its draw calls are live here.
-    await expect.poll(
-      () => page.evaluate(() => Boolean((window as unknown as { __ORVYNE_WORLD_STATS__?: unknown }).__ORVYNE_WORLD_STATS__)),
-      { timeout: 30000 },
-    ).toBe(true)
+    await waitForWorldStats(page)
 
     // Drive the new city route guide so the session exercises streaming/LOD, not a static frame.
     const guide = page.locator('#city-guide-destination')
@@ -78,20 +67,7 @@ test('whole city sustains a frame rate and bounded memory', async ({ browser, re
     const startedAt = Date.now()
     await page.keyboard.down('KeyW')
     while (Date.now() - startedAt < 12000) {
-      const raw = await page.evaluate(() => {
-        const stats = (window as unknown as { __ORVYNE_WORLD_STATS__?: {
-          fps?: number; averageFrameMs?: number; p95FrameMs?: number; heapBytes?: number | null
-          counters?: { drawCalls?: number } | null
-        } }).__ORVYNE_WORLD_STATS__
-        if (!stats) return null
-        return {
-          fps: stats.fps ?? 0,
-          averageFrameMs: stats.averageFrameMs ?? 0,
-          p95FrameMs: stats.p95FrameMs ?? 0,
-          drawCalls: stats.counters?.drawCalls ?? 0,
-          heapBytes: typeof stats.heapBytes === 'number' ? stats.heapBytes : null,
-        }
-      })
+      const raw = await sampleWorldStats(page, 500)
       if (raw) samples.push({ atMs: Date.now() - startedAt, ...raw })
       await page.waitForTimeout(400)
     }

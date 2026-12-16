@@ -36,7 +36,7 @@ DEFAULT_ROOMS: List[Dict[str, Any]] = [
     {"id": "bath", "label": "Bathroom", "x": 5, "z": 6.2, "w": 5, "d": 1.8, "function": "bathroom", "wallColor": "#7fb4a8"},
 ]
 
-FURNITURE_KINDS = ("sofa", "table", "chair", "lamp", "plant", "frame", "desk", "shelf", "rug", "wardrobe")
+FURNITURE_KINDS = ("sofa", "table", "chair", "lamp", "plant", "frame", "desk", "shelf", "rug", "wardrobe", "workbench", "decorative workshop")
 
 
 def _sync_room_assignments(db, owner_id: str, room_functions: Dict[str, str]) -> None:

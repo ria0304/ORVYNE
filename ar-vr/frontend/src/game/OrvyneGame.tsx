@@ -35,6 +35,15 @@ import { recordNpcWorldEvent } from '../lib/npcWorldEvents'
 import { setLunaWorldActivity } from '../lib/lunaChat'
 import { EchoPanel } from './ui/EchoPanel'
 import { EchoSampler, type EchoAnchor, type EchoInspect, type EchoView } from './world/echoes'
+import { CraftingPanel } from './ui/CraftingPanel'
+import { StationWorkspace } from './ui/StationWorkspace'
+import * as craftingApi from './net/craftingApi'
+import {
+  buildResourceNodePayloads, emptyCraftingState, RESOURCE_DEFINITIONS, resourceLabel, type CraftingState,
+} from '../lib/crafting'
+import { planToWorld } from './world/props'
+import type { NearTarget, StationNearInfo } from './world/worldTypes'
+import type { StationKind } from '../lib/furniture'
 
 const hex = (value: number) => `#${value.toString(16).padStart(6, '0')}`
 const BUMP_LINES = [
@@ -82,6 +91,164 @@ function GameShell() {
   const echoDwellRef = useRef<{ anchorId: string; startedAt: number } | null>(null)
   const echoCapturedRef = useRef(new Set<string>())
   const echoCaptureBusyRef = useRef(false)
+
+  // Crafting (restored shell UI): server state owns nodes/stations/jobs;
+  // the shell only renders prompts/dialog and relays E/touch/gamepad targets.
+  const [craftingState, setCraftingState] = useState<CraftingState | null>(null)
+  const [craftingMessage, setCraftingMessage] = useState<string | undefined>(undefined)
+  const [stationNear, setStationNear] = useState<StationNearInfo | null>(null)
+  const [craftingStationOpen, setCraftingStationOpen] = useState<{ stationId: string; station: StationKind } | null>(null)
+  const craftingSyncKeyRef = useRef('')
+
+  const sayCrafting = useCallback((text: string) => {
+    runtime.dispatch({ type: 'luna.spoke', text })
+  }, [runtime])
+
+  const refreshCrafting = useCallback(async () => {
+    try {
+      setCraftingState(await craftingApi.loadCraftingState())
+    } catch {
+      // Offline: the world stays playable without crafting state.
+    }
+  }, [])
+
+  useEffect(() => {
+    if (screen === 'play') void refreshCrafting()
+  }, [screen, refreshCrafting])
+
+  // Keep job timers live while a station dialog is open ('Ready to collect').
+  useEffect(() => {
+    if (!craftingStationOpen) return
+    const timer = globalThis.setInterval(() => { void refreshCrafting() }, 1500)
+    return () => globalThis.clearInterval(timer)
+  }, [craftingStationOpen, refreshCrafting])
+
+  // Register this home's resource nodes + workbench stations with the
+  // server (positions in world space), once per distinct home layout.
+  useEffect(() => {
+    if (screen !== 'play' || !activeHome || visiting) return
+    const spatialRooms = (activeHome.rooms ?? []).map(room => {
+      const centre = planToWorld(room.x + room.w / 2, room.z + room.d / 2)
+      return {
+        room_id: room.id,
+        room_name: room.label,
+        room_function: room.function,
+        polygon: [[0, 0]] as [number, number][],
+        center: { x: centre.x, z: centre.z },
+        width: room.w,
+        depth: room.d,
+        floorId: 'home',
+        elevation: 0,
+      }
+    })
+    const nodes = buildResourceNodePayloads(spatialRooms)
+    const stations = (activeHome.furniture ?? [])
+      .filter(item => item.kind === 'workbench' || item.kind === 'decorative workshop')
+      .map(item => {
+        const world = planToWorld(item.x, item.z)
+        return {
+          stationId: item.id,
+          station: item.kind as StationKind,
+          roomId: item.room_id || 'home',
+          positionX: Number(world.x.toFixed(3)),
+          positionY: 0.45,
+          positionZ: Number(world.z.toFixed(3)),
+        }
+      })
+    const key = JSON.stringify({ nodes, stations })
+    if (key === craftingSyncKeyRef.current) return
+    craftingSyncKeyRef.current = key
+    void (async () => {
+      try {
+        await craftingApi.syncCraftingNodes(nodes)
+        await craftingApi.syncCraftingStations(stations)
+        await refreshCrafting()
+      } catch {
+        craftingSyncKeyRef.current = ''
+      }
+    })()
+  }, [activeHome, visiting, screen, refreshCrafting])
+
+  const collectNearestResource = useCallback(async () => {
+    const near = stationNear
+    if (near?.target !== 'resource') return
+    const node = craftingState?.nodes.find(entry => entry.node_id === near.id)
+    if (!node) return
+    try {
+      // Save the position from the same frame that produced the prompt —
+      // the shell's throttled position mirror can lag a teleport by a beat.
+      await craftingApi.saveNavigationPosition(near.x, near.z)
+      const result = await craftingApi.collectResource(
+        node.node_id,
+        RESOURCE_DEFINITIONS[node.resource_id]?.yield ?? 1,
+      )
+      setCraftingMessage(undefined)
+      sayCrafting(`Gathered ${result.quantity} × ${resourceLabel(node.resource_id)}.`)
+      await refreshCrafting()
+    } catch (err) {
+      const text = `Could not gather: ${err instanceof Error ? err.message : 'unknown error'}`
+      setCraftingMessage(text)
+      sayCrafting(text)
+    }
+  }, [stationNear, craftingState, refreshCrafting, sayCrafting])
+
+  const startCraftJob = useCallback(async (recipeId: string, stationId: string) => {
+    try {
+      await craftingApi.saveNavigationPosition(playerPosRef.current.x, playerPosRef.current.z)
+      await craftingApi.startCraft(recipeId, stationId)
+      setCraftingMessage(undefined)
+      sayCrafting('Crafting started — inputs were reserved safely.')
+      await refreshCrafting()
+    } catch (err) {
+      const text = `Crafting failed: ${err instanceof Error ? err.message : 'unknown error'}`
+      setCraftingMessage(text)
+      sayCrafting(text)
+    }
+  }, [refreshCrafting, sayCrafting])
+
+  const cancelCraftJob = useCallback(async (jobId: string) => {
+    try {
+      await craftingApi.cancelCraft(jobId)
+      setCraftingMessage(undefined)
+      sayCrafting('Crafting cancelled and materials refunded.')
+      await refreshCrafting()
+    } catch (err) {
+      const text = `Cancellation failed: ${err instanceof Error ? err.message : 'unknown error'}`
+      setCraftingMessage(text)
+      sayCrafting(text)
+    }
+  }, [refreshCrafting, sayCrafting])
+
+  const completeCraftJob = useCallback(async (jobId: string) => {
+    try {
+      await craftingApi.completeCraft(jobId)
+      setCraftingMessage(undefined)
+      sayCrafting('Crafted item added to your inventory.')
+      await refreshCrafting()
+    } catch (err) {
+      const text = `Collection failed: ${err instanceof Error ? err.message : 'unknown error'}`
+      setCraftingMessage(text)
+      sayCrafting(text)
+    }
+  }, [refreshCrafting, sayCrafting])
+
+  /** E / touch / HUD interact: crafting targets stay in the shell, the rest delegates to the runtime. */
+  const handleWorldInteract = useCallback((target: NearTarget) => {
+    if (target === 'resource') {
+      void collectNearestResource()
+      return
+    }
+    if (target === 'station') {
+      if (stationNear?.target === 'station') {
+        setCraftingStationOpen({
+          stationId: stationNear.id,
+          station: (stationNear.station as StationKind | undefined) ?? 'workbench',
+        })
+      }
+      return
+    }
+    runtime.interact(target)
+  }, [collectNearestResource, stationNear, runtime])
 
   const refreshEchoes = useCallback(async () => {
     try {
@@ -144,10 +311,7 @@ function GameShell() {
     echoCaptureBusyRef.current = true
     const activity = anchor.kind === 'venue' ? 'boutique_stage' : 'linger'
     void runtime.gateway.echoes.capture({ anchorId: anchor.anchor_id, activityId: activity, keyframes: frames })
-      .then(() => {
-        runtime.dispatch({ type: 'luna.spoke', text: 'The Lane will remember this moment. A faint echo of you stays here.' })
-        return refreshEchoes()
-      })
+      .then(() => refreshEchoes())
       .catch(() => { echoCapturedRef.current.delete(anchor.anchor_id) })
       .finally(() => { echoCaptureBusyRef.current = false })
   }, [echoEnabled, nearestEchoAnchor, refreshEchoes, runtime])
@@ -290,7 +454,7 @@ function GameShell() {
   }, [screen, player.x, player.z, place, presence.activity])
 
   const drawerActive = drawer !== null
-  const paused = screen !== 'play' || drawerActive
+  const paused = screen !== 'play' || drawerActive || craftingStationOpen !== null
   const titleResumeHint = useMemo(() => {
     if (screen !== 'title') return ''
     const saved = readResumeSave()
@@ -352,7 +516,10 @@ function GameShell() {
         mode={screen === 'play' ? (drawer === 'fitting' ? 'fitting' : state.progression.result && drawer === 'challenge' ? 'reveal' : 'play') : screen}
         paused={paused}
         onNear={target => runtime.dispatch({ type: 'interaction.nearChanged', near: target })}
-        onInteract={target => runtime.interact(target)}
+        onInteract={handleWorldInteract}
+        craftingNodes={craftingState?.nodes ?? []}
+        craftingStations={craftingState?.stations ?? []}
+        onStationNear={setStationNear}
         onPosition={(x, z, yaw, pitch) => {
           playerPosRef.current = { x, z, yaw }
           runtime.dispatch({ type: 'player.moved', x, z, yaw, pitch })
@@ -432,7 +599,8 @@ function GameShell() {
             distance={completed || place ? 0 : distance}
             completed={completed}
             nearLabel={interaction.venueNear ? interaction.venueNear.label : null}
-            onInteract={() => runtime.interact(interaction.near)}
+            stationPrompt={stationNear && (interaction.near === 'resource' || interaction.near === 'station') ? stationNear.label : null}
+            onInteract={() => handleWorldInteract(interaction.near)}
             laneTime={clock}
             npcPrompt={interaction.npcNear && !interaction.near ? interaction.npcNear.name : null}
             seatPrompt={interaction.seatPrompt}
@@ -450,6 +618,11 @@ function GameShell() {
             onPhotoSticker={sticker => runtime.dispatch({ type: 'ui.photoChanged', patch: { sticker } })}
           />
           <CoinArc flyKey={ui.coinFlyKey} />
+          {stationNear && !craftingStationOpen && (
+            <div role="status" aria-label="Station prompt" className="ory-station-prompt">
+              E · {stationNear.label}
+            </div>
+          )}
           {echoNear && !echoInspect && (
             <button
               type="button"
@@ -599,6 +772,20 @@ function GameShell() {
         />
       )}
 
+      {craftingStationOpen && (
+        <StationWorkspace station={craftingStationOpen.station} onClose={() => setCraftingStationOpen(null)}>
+          <CraftingPanel
+            station={craftingStationOpen.station}
+            stationId={craftingStationOpen.stationId}
+            state={craftingState ?? emptyCraftingState()}
+            message={craftingMessage}
+            onStart={(recipeId, stationId) => void startCraftJob(recipeId, stationId)}
+            onCancel={jobId => void cancelCraftJob(jobId)}
+            onComplete={jobId => void completeCraftJob(jobId)}
+          />
+        </StationWorkspace>
+      )}
+
       <Drawers
         drawer={drawer}
         state={server}
@@ -667,6 +854,11 @@ function GameShell() {
         }}
         onImportCreationToHome={(items, title) => runtime.importCreationToHome(items, title)}
         homeImportDisabled={Boolean(home.visitingBuild)}
+        craftingState={craftingState}
+        craftingMessage={craftingMessage}
+        onCraftStart={(recipeId, stationId) => void startCraftJob(recipeId, stationId)}
+        onCraftCancel={jobId => void cancelCraftJob(jobId)}
+        onCraftComplete={jobId => void completeCraftJob(jobId)}
         onLunaWorldChanged={() => runtime.refreshAfterLunaAction()}
         onLunaAppearance={appearance => runtime.dispatch({ type: 'companion.lunaAppearanceChanged', appearance })}
         onNavigate={locationId => runtime.navigateGuidance(locationId)}

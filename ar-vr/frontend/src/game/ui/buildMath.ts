@@ -84,6 +84,8 @@ export const FURNITURE_CATALOGUE: { kind: string; label: string; color: string }
   { kind: 'shelf', label: 'Shelf', color: '#5a4133' },
   { kind: 'rug', label: 'Rug', color: '#6e3c34' },
   { kind: 'wardrobe', label: 'Wardrobe', color: '#5a4133' },
+  { kind: 'workbench', label: 'Crafting Workbench', color: '#8b5a2b' },
+  { kind: 'decorative workshop', label: 'Decorative Workshop', color: '#6d7f65' },
 ]
 
 export const ZONE_LABELS: Record<string, string> = {

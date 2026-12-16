@@ -153,9 +153,9 @@ export class WorldStreaming {
   }
 
   private publishPlace(destinationId: string | null): void {
-    if (import.meta.env.DEV) {
-      ;(globalThis as unknown as { __oryPlace?: string | null }).__oryPlace = destinationId
-    }
+    // Test/debug hook, like __oryPlayer/__oryScene: published in every
+    // build so preview-config e2e can assert venue residency too.
+    ;(globalThis as unknown as { __oryPlace?: string | null }).__oryPlace = destinationId
   }
 
   private captureTransitionState(destinationId: string | null): WorldSnapshot {

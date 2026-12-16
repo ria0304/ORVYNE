@@ -3,7 +3,21 @@
  * WorldCanvas re-exports these so existing imports stay valid.
  */
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'rooftop-secret' | 'destination' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'rooftop-secret' | 'destination' | 'resource' | 'station' | null
+
+/** Nearest crafting resource node or station to the player (E prompt + HUD label). */
+export interface StationNearInfo {
+  target: 'resource' | 'station'
+  /** Resource node_id for 'resource'; crafting station_id for 'station'. */
+  id: string
+  label: string
+  /** Crafting station kind ('workbench' | 'decorative workshop') for 'station'. */
+  station?: string
+  distance: number
+  /** Player position when this prompt was computed (same frame as the prompt). */
+  x: number
+  z: number
+}
 
 /** A destination door or venue interactive the player can use with E. */
 

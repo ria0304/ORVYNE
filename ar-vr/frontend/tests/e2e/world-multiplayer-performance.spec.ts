@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { enterWorldWithPlan, sampleWorldStats } from './helpers'
 import {
   DEFAULT_WORLD_BUDGET,
   evaluateWorldPerformance,
@@ -45,17 +46,11 @@ async function register(request: APIRequestContext, name: string): Promise<strin
 
 async function openWorld(page: Page, token: string): Promise<void> {
   await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto('/batisse')
-  await page.getByLabel('Floor plan file').setInputFiles(PLAN)
-  const scale = page.getByRole('group', { name: 'Set plan scale' })
-  await expect(scale).toBeVisible({ timeout: 30000 })
-  await scale.getByLabel(/longest wall/).fill('10')
-  await scale.getByRole('button', { name: 'Set scale' }).click()
-  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 60000 })
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
-  await expect(page.locator('[data-testid="world-performance"]')).toHaveAttribute('data-fps', /\d+/, { timeout: 60000 })
+  await page.goto('/')
+  await enterWorldWithPlan(page, PLAN)
+  const stats = await sampleWorldStats(page, 1000)
+  expect(stats.fps).toBeGreaterThan(0)
+  expect(stats.drawCalls).toBeGreaterThan(0)
 }
 
 async function moveAround(page: Page, ms: number): Promise<void> {
@@ -70,14 +65,13 @@ async function moveAround(page: Page, ms: number): Promise<void> {
 }
 
 async function worldStats(page: Page) {
-  const node = page.locator('[data-testid="world-performance"]')
-  const dataset = await node.evaluate((element: HTMLElement) => ({ ...element.dataset }))
+  const stats = await sampleWorldStats(page, 1000)
   return {
-    fps: Number(dataset.fps ?? 0),
-    frameMs: Number(dataset.frameMs ?? 0),
-    p95Ms: Number(dataset.p95Ms ?? 0),
-    drawCalls: Number(dataset.drawCalls ?? 0),
-    heapBytes: Number(dataset.heapBytes ?? 0),
+    fps: stats.fps,
+    frameMs: stats.averageFrameMs,
+    p95Ms: stats.p95FrameMs,
+    drawCalls: stats.drawCalls,
+    heapBytes: stats.heapBytes ?? 0,
   }
 }
 

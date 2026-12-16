@@ -17,6 +17,7 @@ export const NAV_ITEMS: NavItem[] = [
   { id: 'jewellery', label: 'Jewellery', icon: '◇', accent: 'var(--ory-velaris)' },
   { id: 'home', label: 'Home Build', icon: '▤', accent: 'var(--ory-gold)' },
   { id: 'shop', label: 'Shop & Inventory', icon: '▦', accent: 'var(--ory-gold)' },
+  { id: 'crafting', label: 'Crafting', icon: '🛠', accent: 'var(--ory-gold)' },
   { id: 'friends', label: 'Friends', icon: '♡', accent: 'var(--ory-luna)' },
   { id: 'stories', label: 'Stories', icon: '❖', accent: 'var(--ory-gold)' },
   { id: 'memories', label: 'Memories', icon: '▧', accent: 'var(--ory-gold)' },

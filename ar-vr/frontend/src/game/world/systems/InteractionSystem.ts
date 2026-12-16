@@ -5,13 +5,56 @@
  * (`computeNearTarget`, `resolveInteract`, `nearestVenueInteractiveInfo`) are
  * unit-tested; the class only dedupes + reports through shell callbacks.
  */
+import * as THREE from 'three'
 import { localToWorld, siteNearEntrance, type DestinationSite } from '../destinations'
 import { lineAt, segmentAt } from '../npcSchedule'
 import type { NearestNpc } from '../laneNpcs'
 import { trendForDay } from '../trend'
 import type { LaneClockState } from '../laneClock'
 import type { SeatSpot } from '../scene'
-import type { NearTarget, NpcNear, VenueNearInfo } from '../worldTypes'
+import type { NearTarget, NpcNear, StationNearInfo, VenueNearInfo } from '../worldTypes'
+import {
+  nearestCraftingStation, nearestResourceNode, resourceLabel,
+  type CraftingStation, type ResourceNode,
+} from '../../../lib/crafting'
+import { STATION_DEFINITIONS } from '../../../lib/furniture'
+
+/**
+ * Nearest interactable crafting target (resource node vs station by
+ * distance), or null. Pure: unit-tested with plain position objects.
+ */
+export function craftingNearFor(
+  position: { x: number; z: number },
+  nodes: readonly ResourceNode[],
+  stations: readonly CraftingStation[],
+): StationNearInfo | null {
+  const point = new THREE.Vector3(position.x, 0, position.z)
+  const resource = nearestResourceNode(point, [...nodes])
+  const station = nearestCraftingStation(point, [...stations])
+  const resourceInfo: StationNearInfo | null = resource
+    ? {
+      target: 'resource',
+      id: resource.node_id,
+      label: `Collect ${resourceLabel(resource.resource_id)}`,
+      distance: Math.hypot(resource.position.x - position.x, resource.position.z - position.z),
+      x: position.x,
+      z: position.z,
+    }
+    : null
+  const stationInfo: StationNearInfo | null = station
+    ? {
+      target: 'station',
+      id: station.station.station_id,
+      label: STATION_DEFINITIONS[station.station.station]?.label ?? station.station.station,
+      station: station.station.station,
+      distance: station.distance,
+      x: position.x,
+      z: position.z,
+    }
+    : null
+  if (resourceInfo && stationInfo) return resourceInfo.distance <= stationInfo.distance ? resourceInfo : stationInfo
+  return resourceInfo ?? stationInfo
+}
 
 export interface NearTargetContext {
   sitting: boolean
@@ -28,6 +71,8 @@ export interface NearTargetContext {
   venueNearKind: string | null
   carDistance: number
   seatNear: SeatSpot | null
+  /** Nearest crafting resource/station (already distance-gated by craftingNearFor). */
+  craftingNear?: StationNearInfo | null
 }
 
 /** Priority chain for the HUD interact pill (mirrors the original WorldCanvas order). */
@@ -40,6 +85,7 @@ export function computeNearTarget(ctx: NearTargetContext): NearTarget {
   if (ctx.boutiqueDistance < 2.6) return 'boutique'
   if (ctx.cafeDistance < 2.6) return 'cafe'
   if (ctx.wardrobeDistance < 2.4) return 'wardrobe'
+  if (ctx.craftingNear) return ctx.craftingNear.target
   if (ctx.rooftopSecretDistance < 2.8) return 'rooftop-secret'
   if (ctx.secretDistance < 2.8) return 'secret'
   if (ctx.streetSiteNear || ctx.venueNearKind === 'door') return 'destination'
@@ -146,6 +192,7 @@ export interface InteractionCallbacks {
   onVenueNear(info: VenueNearInfo | null): void
   onSeatPrompt(prompt: string | null): void
   onNpcNear(info: NpcNear | null): void
+  onStationNear?(info: StationNearInfo | null): void
 }
 
 export interface InteractionFrameContext {
@@ -172,6 +219,8 @@ export interface InteractionFrameContext {
     atExitGap: boolean
   } | null
   npcNear: NearestNpc | null
+  /** Nearest crafting resource/station for this frame (ground level only). */
+  craftingNear?: StationNearInfo | null
   /** Venue interior inhabitant (staff/guide/visitor), already formatted. */
   venueNpcNear?: NpcNear | null
   clock: LaneClockState
@@ -186,8 +235,10 @@ export class InteractionSystem {
   npcNearId: string | null = null
   npcNearSource: 'lane' | 'venue' | null = null
   npcNearInfo: NpcNear | null = null
+  craftingNear: StationNearInfo | null = null
   private lastVenueNearKey: string | null = null
   private lastSeatPrompt: string | null = null
+  private lastStationNearKey: string | null = null
 
   constructor(private readonly callbacks: InteractionCallbacks) {}
 
@@ -224,9 +275,22 @@ export class InteractionSystem {
       this.reportVenueNear(null)
     }
 
+    // Crafting prompts are ground-level only (no talks from ledges/roofs).
+    const craftingNear = !ctx.paused && ctx.isPlayMode && !ctx.isPhoto && !ctx.driving
+      && !ctx.sitting && ctx.player.y < 1.5
+      ? (ctx.craftingNear ?? null)
+      : null
+    this.craftingNear = craftingNear
+    const stationKey = craftingNear ? `${craftingNear.target}:${craftingNear.id}` : null
+    if (stationKey !== this.lastStationNearKey) {
+      this.lastStationNearKey = stationKey
+      this.callbacks.onStationNear?.(craftingNear)
+    }
+
     const next = computeNearTarget({
       sitting: Boolean(ctx.sitting),
       driving: ctx.driving,
+      craftingNear,
       mirrorDistance: ctx.distances.mirror,
       studioDistance: ctx.distances.studio,
       trialDistance: ctx.distances.trial,
@@ -271,5 +335,10 @@ export class InteractionSystem {
   clear(): void {
     this.streetSiteNear = null
     this.reportVenueNear(null)
+    this.craftingNear = null
+    if (this.lastStationNearKey !== null) {
+      this.lastStationNearKey = null
+      this.callbacks.onStationNear?.(null)
+    }
   }
 }

@@ -476,6 +476,18 @@ export function buildFurnitureMesh(kind: string, colorHex: string): THREE.Group 
       group.add(box(0.95, 1.9, 0.5, body, 0, 0.95, 0))
       group.add(box(0.03, 1.7, 0.03, dark, 0, 0.95, 0.26))
       break
+    case 'workbench':
+      group.add(box(1.5, 0.08, 0.75, body, 0, 0.82, 0))
+      group.add(box(0.1, 0.8, 0.65, dark, -0.62, 0.4, 0))
+      group.add(box(0.1, 0.8, 0.65, dark, 0.62, 0.4, 0))
+      group.add(box(0.34, 0.22, 0.3, dark, -0.35, 0.97, 0))
+      break
+    case 'decorative workshop':
+      group.add(box(1.3, 0.08, 0.7, body, 0, 0.8, 0))
+      group.add(box(0.09, 0.78, 0.6, dark, -0.52, 0.39, 0))
+      group.add(box(0.09, 0.78, 0.6, dark, 0.52, 0.39, 0))
+      group.add(box(0.5, 0.35, 0.08, body, 0, 1.15, -0.28))
+      break
     default:
       group.add(box(0.5, 0.5, 0.5, body, 0, 0.25, 0))
   }

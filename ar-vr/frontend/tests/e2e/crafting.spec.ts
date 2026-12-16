@@ -43,11 +43,18 @@ const enterWorld = async () => {
 }
 
 const setPosition = async (x: number, z: number) => {
+  // Server truth (distance validation for API collects) + client truth
+  // (the current shell spawns from its local resume save, not the server
+  // navigation row, so stand the player there via the world hook).
   const response = await page.request.put(`${GATEWAY}/api/navigation/state`, {
     headers: auth,
     data: { position: { x, y: 1.6, z } },
   })
   expect(response.ok()).toBeTruthy()
+  await page.evaluate(([px, pz]: [number, number]) => {
+    const win = globalThis as unknown as { __oryPlayer: { position: { set: (x: number, y: number, z: number) => void } } }
+    win.__oryPlayer.position.set(px, 0, pz)
+  }, [x, z])
 }
 
 const craftingState = async () => {
@@ -62,14 +69,14 @@ test('resource nodes are collected in place and persisted', async () => {
     headers: auth,
     data: {
       nodes: [
-        { node_id: `e2e-wood-${runId}`, resource_id: 'wood', room_id: 'kitchen', position_x: 45, position_y: 0.28, position_z: 45 },
+        { node_id: `e2e-wood-${runId}`, resource_id: 'wood', room_id: 'kitchen', position_x: 3.8, position_y: 0.28, position_z: 13.5 },
       ],
     },
   })
   expect(sync.ok()).toBeTruthy()
-  await setPosition(45, 45)
   await page.reload()
   await enterWorld()
+  await setPosition(3.8, 13.5)
 
   const prompt = page.getByRole('status', { name: 'Station prompt' })
   await expect(prompt).toContainText('Collect Forest wood', { timeout: 30000 })
@@ -88,12 +95,13 @@ test('resource nodes are collected in place and persisted', async () => {
 
 test('crafting station consumes materials and yields a placeable result', async () => {
   await enterWorld()
+  await setPosition(3.8, 13.5)
   const seeded = await page.request.post(`${GATEWAY}/api/crafting/nodes/sync`, {
     headers: auth,
     data: {
       nodes: [
-        { node_id: `e2e-fabric-${runId}`, resource_id: 'fabric', room_id: 'kitchen', position_x: 45, position_y: 0.28, position_z: 45 },
-        { node_id: `e2e-herb-${runId}`, resource_id: 'herb', room_id: 'kitchen', position_x: 45.5, position_y: 0.28, position_z: 45.5 },
+        { node_id: `e2e-fabric-${runId}`, resource_id: 'fabric', room_id: 'kitchen', position_x: 3.8, position_y: 0.28, position_z: 13.5 },
+        { node_id: `e2e-herb-${runId}`, resource_id: 'herb', room_id: 'kitchen', position_x: 4.1, position_y: 0.28, position_z: 13.9 },
       ],
     },
   })
@@ -120,14 +128,14 @@ test('crafting station consumes materials and yields a placeable result', async 
     headers: auth,
     data: {
       stations: [
-        { station_id: `e2e-workbench-${runId}`, station: 'workbench', room_id: 'kitchen', position_x: 45, position_y: 0.45, position_z: 45 },
+        { station_id: `e2e-workbench-${runId}`, station: 'workbench', room_id: 'kitchen', position_x: 3.8, position_y: 0.45, position_z: 13.5 },
       ],
     },
   })
   expect(station.ok()).toBeTruthy()
-  await setPosition(45, 45)
   await page.reload()
   await enterWorld()
+  await setPosition(3.8, 13.5)
 
   const prompt = page.getByRole('status', { name: 'Station prompt' })
   await expect(prompt).toContainText('Crafting Workbench', { timeout: 30000 })

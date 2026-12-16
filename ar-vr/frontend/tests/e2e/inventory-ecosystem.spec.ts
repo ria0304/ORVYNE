@@ -43,6 +43,10 @@ const enterWorld = async () => {
 const openInventory = async () => {
   const skipTour = page.getByRole('button', { name: 'Skip tour' })
   if (await skipTour.isVisible().catch(() => false)) await skipTour.click()
+  const briefing = page.getByRole('dialog', { name: 'New mission' })
+  if (await briefing.isVisible().catch(() => false)) {
+    await briefing.getByRole('button', { name: 'Explore first' }).click()
+  }
   await page.getByRole('button', { name: 'Shop & Inventory' }).click()
   const inv = page.locator('.ory-drawer')
   await expect(inv.getByRole('region', { name: 'Inventory manager' })).toBeVisible({ timeout: 30000 })

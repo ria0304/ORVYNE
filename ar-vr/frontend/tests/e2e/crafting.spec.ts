@@ -55,6 +55,14 @@ const setPosition = async (x: number, z: number) => {
     const win = globalThis as unknown as { __oryPlayer: { position: { set: (x: number, y: number, z: number) => void } } }
     win.__oryPlayer.position.set(px, 0, pz)
   }, [x, z])
+  // Wait for the server-tracked position to catch up; interaction
+  // validation reads the server position.
+  await expect.poll(async () => {
+    const res = await page.request.get(`${GATEWAY}/api/navigation/state`, { headers: auth })
+    expect(res.ok()).toBeTruthy()
+    const body = await res.json() as { position?: { x?: number; z?: number } }
+    return Math.abs((body.position?.x ?? 0) - x) < 0.01 && Math.abs((body.position?.z ?? 0) - z) < 0.01
+  }, { timeout: 5000 }).toBe(true)
 }
 
 const craftingState = async () => {

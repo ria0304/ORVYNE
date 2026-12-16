@@ -143,9 +143,9 @@ describe('A3 client NPC helpers', () => {
 })
 
 describe('A4 Luna client autonomy', () => {
-  it('modes: ride while driving, wait at threshold across places, follow otherwise', () => {
+  it('modes: ride while driving, follow through doors across places, follow otherwise', () => {
     expect(resolveLunaMode({ activity: 'driving', distance: 0, samePlace: true })).toBe('ride')
-    expect(resolveLunaMode({ activity: 'venue', distance: 0, samePlace: false })).toBe('wait_at_threshold')
+    expect(resolveLunaMode({ activity: 'venue', distance: 0, samePlace: false })).toBe('approach')
     expect(resolveLunaMode({ activity: 'on_foot', distance: 9, samePlace: true })).toBe('approach')
     expect(resolveLunaMode({ activity: 'on_foot', distance: 1, samePlace: true })).toBe('follow')
   })

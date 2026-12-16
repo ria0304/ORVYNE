@@ -16,8 +16,11 @@ export interface LunaContextView {
 
 export function resolveLunaMode(ctx: LunaContextView): LunaMode {
   if (ctx.activity === 'driving') return 'ride'
+  // Phase 2: follow through doors instead of waiting outside. Luna keeps
+  // approaching the owner's threshold and regroups once inside (the scene
+  // lerp + snapFollowers handle the doorway crossing).
   if ((ctx.activity === 'venue' || ctx.activity === 'home_visit' || ctx.activity === 'shopping') && !ctx.samePlace) {
-    return 'wait_at_threshold'
+    return 'approach'
   }
   if (ctx.activity === 'home') return ctx.distance > 1.2 ? 'follow' : 'stay'
   return ctx.distance > 4 ? 'approach' : 'follow'

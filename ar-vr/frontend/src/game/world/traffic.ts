@@ -46,11 +46,30 @@ export function createTrafficCar(waypointIndex: number, color: number): TrafficC
   }
 }
 
-/** Advance one ambient car; `player` brakes it when stepped in front. */
+/** Speed cap from anyone standing in the driving cone (player or pedestrian). */
+function desiredSpeedFor(car: TrafficCarState, points: readonly TrafficPoint[]): number {
+  let desired = TRAFFIC_CRUISE_MS
+  const forwardX = -Math.sin(car.yaw)
+  const forwardZ = -Math.cos(car.yaw)
+  for (const point of points) {
+    const px = point.x - car.x
+    const pz = point.z - car.z
+    const distance = Math.hypot(px, pz)
+    if (distance < 0.01) continue
+    const ahead = (px * forwardX + pz * forwardZ) / distance
+    // Hard brake when right beside, firm brake when ahead in the cone.
+    // Never brake for someone behind the car.
+    if (distance < BRAKE_NEAR_M || (distance < BRAKE_AHEAD_M && ahead > 0.35)) desired = 0
+  }
+  return desired
+}
+
+/** Advance one ambient car; `player` and pedestrians brake it when in the way. */
 export function stepTrafficCar(
   car: TrafficCarState,
   dt: number,
   player: TrafficPoint | null,
+  pedestrians: readonly TrafficPoint[] = [],
 ): TrafficCarState {
   const step = Math.max(0, Math.min(dt, 0.1))
   const target = TRAFFIC_LOOP[car.waypointIndex]
@@ -68,22 +87,10 @@ export function stepTrafficCar(
   const ndz = nextTarget.z - car.z
   const headingYaw = Math.atan2(-ndx, -ndz)
 
-  // Brake for the player: hard ahead in the driving cone, gentle when a
-  // pedestrian is simply close beside the lane. Never brake for someone
-  // behind the car — traffic keeps flowing past parked moments.
-  let desiredSpeed = TRAFFIC_CRUISE_MS
-  if (player && step > 0) {
-    const px = player.x - car.x
-    const pz = player.z - car.z
-    const playerDistance = Math.hypot(px, pz)
-    const forwardX = -Math.sin(car.yaw)
-    const forwardZ = -Math.cos(car.yaw)
-    const ahead = playerDistance > 0.01
-      ? (px * forwardX + pz * forwardZ) / playerDistance
-      : 0
-    if (playerDistance < BRAKE_NEAR_M) desiredSpeed = 0
-    else if (playerDistance < BRAKE_AHEAD_M && ahead > 0.35) desiredSpeed = 0
-  }
+  // Brake for the player and for pedestrians (Lane neighbours) in the way.
+  const desiredSpeed = step > 0
+    ? desiredSpeedFor(car, player ? [player, ...pedestrians] : pedestrians)
+    : TRAFFIC_CRUISE_MS
 
   const accel = desiredSpeed > car.speed ? 2.2 : 6.5
   const speed = car.speed + Math.max(-accel * step, Math.min(accel * step, desiredSpeed - car.speed))
@@ -127,10 +134,10 @@ export class AmbientTrafficLayer {
     }
   }
 
-  update(dt: number, player: TrafficPoint, isNight: boolean): void {
+  update(dt: number, player: TrafficPoint, isNight: boolean, pedestrians: readonly TrafficPoint[] = []): void {
     for (const entry of this.cars) {
       const before = entry.state.speed
-      entry.state = stepTrafficCar(entry.state, dt, player)
+      entry.state = stepTrafficCar(entry.state, dt, player, pedestrians)
       // R2 A2: distant traffic does not pay into the shadow pass.
       const wantCast = Math.hypot(player.x - entry.state.x, player.z - entry.state.z) <= 22
       if (wantCast !== entry.casting) {

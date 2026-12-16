@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { createTrafficCar, stepTrafficCar, TRAFFIC_LOOP } from './traffic'
 
-const run = (car: ReturnType<typeof createTrafficCar>, seconds: number, player = null as null | { x: number; z: number }) => {
+const run = (
+  car: ReturnType<typeof createTrafficCar>,
+  seconds: number,
+  player = null as null | { x: number; z: number },
+  pedestrians: { x: number; z: number }[] = [],
+) => {
   let state = car
   const steps = Math.round(seconds / 0.05)
-  for (let i = 0; i < steps; i++) state = stepTrafficCar(state, 0.05, player)
+  for (let i = 0; i < steps; i++) state = stepTrafficCar(state, 0.05, player, pedestrians)
   return state
 }
 
@@ -44,6 +49,15 @@ describe('ambient traffic', () => {
     const flowing = run(car, 1, { x: 2.2, z: -1 }) // 3m behind
     expect(flowing.speed).toBeGreaterThan(3)
     expect(flowing.z).toBeLessThan(-4)
+  })
+
+  it('brakes for a pedestrian ahead and flows past one behind', () => {
+    const car = { ...createTrafficCar(0, 0x33524f), x: 2.2, z: -4, yaw: 0, speed: 4.2, waypointIndex: 1 }
+    const stopped = run(car, 2, null, [{ x: 2.2, z: -7 }])
+    expect(stopped.speed).toBeLessThan(0.6)
+    expect(stopped.z).toBeGreaterThan(-7.2)
+    const flowing = run(car, 1, null, [{ x: 2.2, z: -1 }])
+    expect(flowing.speed).toBeGreaterThan(3)
   })
 
   it('accelerates back to cruise once the way is clear', () => {

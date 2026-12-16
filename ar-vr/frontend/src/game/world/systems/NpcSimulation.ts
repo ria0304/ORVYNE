@@ -54,7 +54,8 @@ export class NpcSimulation {
       this.remote.sync(this.lastRemoteSync)
     }
     this.remote.update(ctx.dt, ctx.elapsed, ctx.remoteEmotes, ctx.playerPosition, ctx.tier)
-    this.traffic.update(ctx.dt, ctx.playerPosition, ctx.isNight)
+    // Traffic brakes for the player and for Lane pedestrians alike.
+    this.traffic.update(ctx.dt, ctx.playerPosition, ctx.isNight, this.lane.positions())
   }
 
   nearest(x: number, z: number, maxDistance: number): NearestNpc | null {

@@ -1,8 +1,15 @@
-import { fileURLToPath } from 'node:url'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext } from '@playwright/test'
+import { enterWorld, openSignedIn } from './helpers'
 
+/**
+ * Luna chat (current shell): the Luna drawer with labelled transcript.
+ * The pre-redesign /luna page (intent picker, structured fixture panels,
+ * "Source: Mock fixture" chrome) was replaced by the drawer; the product
+ * assertions preserved here are transcript labelling, history rendering,
+ * provider payload forwarding, and local command handling without any
+ * chat-provider call.
+ */
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
-const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
 
 async function createAccount(request: APIRequestContext): Promise<string> {
   const email = `luna-chat-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`
@@ -13,12 +20,16 @@ async function createAccount(request: APIRequestContext): Promise<string> {
   return (await response.json()).access_token
 }
 
-async function openSignedIn(page: Page, token: string, path: string) {
-  await page.addInitScript((value: string) => localStorage.setItem('orvyne_token', value), token)
-  await page.goto(path)
+async function openLunaDrawer(page: import('@playwright/test').Page) {
+  const box = page.getByLabel('Message Luna')
+  if (!(await box.isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: 'Luna' }).click()
+  }
+  await expect(box).toBeVisible()
+  return box
 }
 
-test('Luna page renders a labelled transcript and structured fixture data', async ({ page, request }) => {
+test('Luna drawer renders a labelled transcript from history and provider replies', async ({ page, request }) => {
   const token = await createAccount(request)
   let chatBody: { message: string; intent?: string } | null = null
 
@@ -65,21 +76,23 @@ test('Luna page renders a labelled transcript and structured fixture data', asyn
     })
   })
 
-  await openSignedIn(page, token, '/luna')
-  await expect(page.getByText('Source: Mock fixture')).toBeVisible()
-  await page.getByLabel('Message for Luna').fill('What is missing from my wardrobe?')
-  await page.getByLabel('Luna intent').selectOption('gap-analysis')
-  await page.getByRole('button', { name: 'Ask Luna' }).click()
+  await openSignedIn(page, token)
+  await enterWorld(page)
+  const box = await openLunaDrawer(page)
+  await expect(page.getByText('Mock mode — local replies, nothing leaves the gateway')).toBeVisible()
 
-  const log = page.getByRole('log', { name: 'Luna conversation' })
-  await expect(log).toContainText('You')
+  const log = page.getByLabel('Conversation with Luna')
+  await expect(log).toContainText('You:')
   await expect(log).toContainText('Earlier question')
   await expect(log).toContainText('Earlier answer')
+
+  await box.fill('What is missing from my wardrobe?')
+  await page.getByRole('button', { name: 'Send' }).click()
+
   await expect(log).toContainText('What is missing from my wardrobe?')
-  await expect(log).toContainText('Luna · Mock fixture')
+  await expect(log).toContainText('Luna:')
   await expect(log).toContainText('Mock fixture: a wardrobe gap analysis was not generated from a live service.')
-  await expect(log).toContainText('light jacket')
-  expect(chatBody?.intent).toBe('gap-analysis')
+  expect(chatBody?.message).toBe('What is missing from my wardrobe?')
 })
 
 test('free-form in-world questions use the configured Luna chat provider', async ({ page, request }) => {
@@ -102,25 +115,13 @@ test('free-form in-world questions use the configured Luna chat provider', async
     })
   })
 
-  await openSignedIn(page, token, '/batisse')
-  await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
-  await page.getByLabel('Floor plan file').setInputFiles(PLAN)
-  const scale = page.getByRole('group', { name: 'Set plan scale' })
-  await expect(scale).toBeVisible({ timeout: 30000 })
-  await scale.getByLabel(/longest wall/).fill('10')
-  await scale.getByRole('button', { name: 'Set scale' }).click()
-  await expect(page.getByText('Home generated from your floor plan')).toBeVisible({ timeout: 30000 })
-  const welcome = page.getByRole('dialog', { name: 'Welcome to ORVYNE' })
-  if (await welcome.isVisible().catch(() => false)) await welcome.getByRole('button', { name: 'Got it' }).click()
-  await page.getByRole('button', { name: 'Walk inside' }).click()
+  await openSignedIn(page, token)
+  await enterWorld(page)
+  const box = await openLunaDrawer(page)
+  await box.fill('What should I wear to dinner?')
+  await box.press('Enter')
 
-  await page.keyboard.press('KeyL')
-  const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
-  await expect(prompt).toBeVisible()
-  await prompt.getByRole('textbox').fill('What should I wear to dinner?')
-  await prompt.getByRole('textbox').press('Enter')
-
-  await expect(page.getByText('[Mock fixture] Mock fixture: no live stylist was contacted.')).toBeVisible({ timeout: 30000 })
+  await expect(page.getByLabel('Conversation with Luna')).toContainText('Mock fixture: no live stylist was contacted.', { timeout: 30000 })
   expect(chatBody?.message).toBe('What should I wear to dinner?')
   expect(chatBody?.intent).toBeUndefined()
 })
@@ -141,22 +142,21 @@ for (const cmd of COMMANDS) {
       })
     })
 
-    await openSignedIn(page, token, '/batisse')
-    await expect(page.getByRole('status', { name: 'Furniture count' })).toBeVisible({ timeout: 30000 })
-    await page.getByRole('button', { name: 'Walk inside' }).click()
+    await openSignedIn(page, token)
+    await enterWorld(page)
+    const box = await openLunaDrawer(page)
 
-    await page.keyboard.press('KeyL')
-    const prompt = page.getByRole('dialog', { name: 'Talk to Luna' })
-    await expect(prompt).toBeVisible()
+    await box.fill(cmd)
+    await box.press('Enter')
 
-    await prompt.getByRole('textbox').fill(cmd)
-    await prompt.getByRole('textbox').press('Enter')
-
-    // Known commands are handled locally by the controller: real feedback appears
-    // and the LLM chat endpoint is never contacted.
-    const feedback = page.getByRole('status', { name: 'Luna feedback' })
-    await expect(feedback).toBeVisible({ timeout: 30000 })
-    await expect(feedback).not.toHaveText('')
+    // Known commands are handled locally: a Luna reply appears in the
+    // transcript and the LLM chat endpoint is never contacted.
+    const log = page.getByLabel('Conversation with Luna')
+    await expect.poll(async () => {
+      const text = await log.innerText().catch(() => '')
+      const lunaLines = text.split('\n').filter(line => line.startsWith('Luna:') && line.trim().length > 'Luna:'.length)
+      return lunaLines.length
+    }, { timeout: 30000 }).toBeGreaterThan(0)
     expect(chatCalls).toBe(0)
   })
 }

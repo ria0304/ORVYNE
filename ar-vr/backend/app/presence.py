@@ -698,6 +698,22 @@ class PresenceHub:
         activity.version = int(new_version)
         return True
 
+    def _persist_with_retry(self, activity: SharedActivity, reapply) -> SharedActivity:
+        """Persist, reloading stored truth on CAS conflict and re-applying
+        the idempotent mutation up to 2 more times. ``reapply`` returns
+        False when the mutation no longer applies to the reloaded copy."""
+        current = activity
+        for _attempt in range(3):
+            if self._persist_activity(current):
+                return current
+            reloaded = self._activities.get(current.activity_id)
+            if reloaded is None:
+                return current
+            if not reapply(reloaded):
+                return reloaded
+            current = reloaded
+        return current
+
     def _delete_stored_activity(self, activity_id: str) -> None:
         if self._store is None:
             return
@@ -859,38 +875,39 @@ class PresenceHub:
                     "completed_epoch": payload.get("completed_at"),
                     "updated_epoch": payload.get("updated_at") or now,
                 }, expected_version=int(payload.get("version") or 0) or None)
-                if new_version is not None:
-                    payload["version"] = int(new_version)
-                else:
+                for _attempt in range(3):
+                    if new_version is not None:
+                        payload["version"] = int(new_version)
+                        break
                     # CAS conflict: reload stored truth and re-apply the join.
                     fresh = self._store.get_activity(str(payload.get("activity_id") or ""))
-                    if fresh is not None and fresh.get("state") != "complete":
-                        payload = self._payload_from_record(fresh)
-                        current = payload.get("participants") or []
-                        if not any(p.get("user_id") == user_id for p in current):
-                            current.append({
-                                "user_id": user_id,
-                                "display_name": player.display_name or "Neighbour",
-                                "joined_at": now,
-                            })
-                            payload["participants"] = current
-                            if payload.get("state") == "lobby" and len(current) >= int(payload.get("min_participants") or 2):
-                                payload["state"] = "active"
-                                payload["started_at"] = now
-                            payload["updated_at"] = now
-                            retry_version = self._store.upsert_activity({
-                                "activity_id": payload.get("activity_id"),
-                                "kind": payload.get("kind"), "scope": mirror.get("scope"),
-                                "host_user_id": payload.get("host_user_id"), "state": payload.get("state"),
-                                "participants": {str(p.get("user_id")): float(p.get("joined_at") or now) for p in current},
-                                "created_epoch": float(payload.get("created_at") or now),
-                                "started_epoch": payload.get("started_at"),
-                                "completed_epoch": payload.get("completed_at"),
-                                "updated_epoch": now,
-                            }, expected_version=int(fresh.get("version") or 0) or None)
-                            if retry_version is not None:
-                                payload["version"] = int(retry_version)
-                        mirror["activity"] = dict(payload)
+                    if fresh is None or fresh.get("state") == "complete":
+                        break
+                    payload = self._payload_from_record(fresh)
+                    current = payload.get("participants") or []
+                    if any(p.get("user_id") == user_id for p in current):
+                        break
+                    current.append({
+                        "user_id": user_id,
+                        "display_name": player.display_name or "Neighbour",
+                        "joined_at": now,
+                    })
+                    payload["participants"] = current
+                    if payload.get("state") == "lobby" and len(current) >= int(payload.get("min_participants") or 2):
+                        payload["state"] = "active"
+                        payload["started_at"] = now
+                    payload["updated_at"] = now
+                    new_version = self._store.upsert_activity({
+                        "activity_id": payload.get("activity_id"),
+                        "kind": payload.get("kind"), "scope": mirror.get("scope"),
+                        "host_user_id": payload.get("host_user_id"), "state": payload.get("state"),
+                        "participants": {str(p.get("user_id")): float(p.get("joined_at") or now) for p in current},
+                        "created_epoch": float(payload.get("created_at") or now),
+                        "started_epoch": payload.get("started_at"),
+                        "completed_epoch": payload.get("completed_at"),
+                        "updated_epoch": now,
+                    }, expected_version=int(fresh.get("version") or 0) or None)
+                mirror["activity"] = dict(payload)
             except Exception:
                 logger.warning("Mirrored presence activity could not be persisted", exc_info=True)
         return dict(payload), None
@@ -994,20 +1011,18 @@ class PresenceHub:
                 activity.state = "active"
                 activity.started_at = now
             activity.updated_at = now
-            if not self._persist_activity(activity):
-                # CAS conflict: stored truth was reloaded — re-apply the join
-                # once against it (idempotent) unless it completed meanwhile.
-                reloaded = self._activities.get(safe_id)
-                if reloaded is not None and reloaded.state != "complete" and user_id not in reloaded.participants:
-                    reloaded.participants[user_id] = now
-                    if reloaded.state == "lobby" and len(reloaded.participants) >= reloaded.min_participants:
-                        reloaded.state = "active"
-                        reloaded.started_at = now
-                    reloaded.updated_at = time.time()
-                    if self._persist_activity(reloaded):
-                        activity = reloaded
-                else:
-                    activity = reloaded or activity
+
+            def _reapply_join(target: SharedActivity) -> bool:
+                if target.state == "complete" or user_id in target.participants:
+                    return False
+                target.participants[user_id] = now
+                if target.state == "lobby" and len(target.participants) >= target.min_participants:
+                    target.state = "active"
+                    target.started_at = now
+                target.updated_at = time.time()
+                return True
+
+            activity = self._persist_with_retry(activity, _reapply_join)
             return self._activity_payload(activity), None
 
     async def leave_activity(
@@ -1048,18 +1063,18 @@ class PresenceHub:
                 activity.state = "lobby"
                 activity.started_at = None
             activity.updated_at = time.time()
-            if not self._persist_activity(activity):
-                reloaded = self._activities.get(safe_id)
-                if reloaded is not None and user_id in reloaded.participants:
-                    reloaded.participants.pop(user_id, None)
-                    if reloaded.state == "active" and len(reloaded.participants) < reloaded.min_participants:
-                        reloaded.state = "lobby"
-                        reloaded.started_at = None
-                    reloaded.updated_at = time.time()
-                    if self._persist_activity(reloaded):
-                        activity = reloaded
-                elif reloaded is not None:
-                    activity = reloaded
+
+            def _reapply_leave(target: SharedActivity) -> bool:
+                if user_id not in target.participants:
+                    return False
+                target.participants.pop(user_id, None)
+                if target.state == "active" and len(target.participants) < target.min_participants:
+                    target.state = "lobby"
+                    target.started_at = None
+                target.updated_at = time.time()
+                return True
+
+            activity = self._persist_with_retry(activity, _reapply_leave)
             return self._activity_payload(activity), "left"
 
     async def finish_activity(
@@ -1126,18 +1141,18 @@ class PresenceHub:
                     activity.state = "lobby"
                     activity.started_at = None
                 activity.updated_at = time.time()
-                if not self._persist_activity(activity):
-                    # CAS conflict on disconnect: re-apply the removal once
-                    # against the reloaded copy so the departure sticks.
-                    reloaded = self._activities.get(aid)
-                    if reloaded is not None and user_id in reloaded.participants:
-                        reloaded.participants.pop(user_id, None)
-                        if reloaded.state == "active" and len(reloaded.participants) < reloaded.min_participants:
-                            reloaded.state = "lobby"
-                            reloaded.started_at = None
-                        reloaded.updated_at = time.time()
-                        self._persist_activity(reloaded)
-                        activity = reloaded
+
+                def _reapply_detach(target: SharedActivity) -> bool:
+                    if user_id not in target.participants:
+                        return False
+                    target.participants.pop(user_id, None)
+                    if target.state == "active" and len(target.participants) < target.min_participants:
+                        target.state = "lobby"
+                        target.started_at = None
+                    target.updated_at = time.time()
+                    return True
+
+                activity = self._persist_with_retry(activity, _reapply_detach)
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
             for aid, mirror in list(self._remote_activities.items()):
                 payload = mirror.get("activity") or {}

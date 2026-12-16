@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
 import { LOBBY_DEPTH, localToWorld, venuePlacement, worldToLocal, type DestinationSite } from './destinations'
 import { venueLocalColliders, type VenueBlueprint } from '../../lib/venues3d'
-import { planGridPath } from '../../lib/navGrid'
+import { NavigationGrid } from '../../lib/navGrid'
 import type { WallCollider } from '../../lib/collision'
 import { venueNpcPlan, type VenueNpcPlanEntry } from '../../lib/venueNpcs'
 
@@ -324,9 +324,23 @@ export class VenueLifeLayer {
     return false
   }
 
-  /** Shared-grid A* detour (lib/navGrid) when the straight line is blocked. */
+  private venueNavGrid: NavigationGrid | null = null
+
+  /**
+   * Shared-grid A* detour (lib/navGrid) bounded to the venue rect, so
+   * detours never escape through the door gap mid-loop; the street leg of
+   * the walking loop keeps its straight-line door crossing.
+   */
   private findGridRoute(from: { x: number; z: number }, to: { x: number; z: number }): { x: number; z: number }[] | null {
-    return planGridPath(from, to, this.colliders, { cell: 1, pad: 3, clearance: 0.35 })
+    if (!this.venueNavGrid) {
+      this.venueNavGrid = new NavigationGrid(this.colliders, {
+        minX: -this.size.width / 2,
+        maxX: this.size.width / 2,
+        minZ: -this.size.depth / 2,
+        maxZ: this.size.depth / 2,
+      }, { cell: 1, clearance: 0.35 })
+    }
+    return this.venueNavGrid.findPath(from, to)
   }
 
   update(dt: number, elapsed: number, playerWorld: { x: number; z: number }) {

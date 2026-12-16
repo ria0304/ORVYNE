@@ -104,6 +104,16 @@ test('pack3 mission loop: reveal, next chapter, friendship, codex', async ({ pag
     win.__orySeekLane(0)
   })
   const maraIndex = LANE_NPCS.findIndex(npc => npc.id === 'mara')
+  // Seek first, then let Mara actually walk to the counter (she is en
+  // route from her spawn place; teleporting beside her mid-route lands
+  // near the parked car instead). Poll her rig position until arrival.
+  await expect.poll(async () => page.evaluate((idx: number) => {
+    const win = globalThis as unknown as {
+      __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
+    }
+    const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
+    return rig ? Math.hypot(rig.position.x - 6.9, rig.position.z + 12) : 999
+  }, maraIndex), { timeout: 60000 }).toBeLessThan(1.2)
   await page.evaluate((idx: number) => {
     const win = globalThis as unknown as {
       __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }

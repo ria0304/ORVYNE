@@ -78,6 +78,12 @@ function toSceneData(objects: CoEditObject[]): CreationSceneData {
   }
 }
 
+/** Placeable ORVYNE asset ids offered by the in-drawer scene editor. */
+const CREATION_ASSET_CHOICES = [
+  'furniture.sofa', 'furniture.table', 'furniture.chair', 'furniture.lamp',
+  'furniture.plant', 'decor.frame', 'decor.rug', 'decor.shelf',
+] as const
+
 /**
  * Live co-editing session for one creation (Priority 4): cursors, selection
  * and in-progress transforms stream over the authenticated
@@ -97,6 +103,8 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
   const [connected, setConnected] = useState(false)
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
+  const [assetToAdd, setAssetToAdd] = useState<string>(CREATION_ASSET_CHOICES[0])
+  const objectCounterRef = useRef(0)
   const socketRef = useRef<WebSocket | null>(null)
   const sessionIdsRef = useRef<string[]>([])
   const publishRef = useRef<() => void>(() => undefined)
@@ -185,6 +193,23 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
       rotation: { ...selected.rotation, y: round2(selected.rotation.y + dRotY) },
       scale: { ...selected.scale, x: clampScale(selected.scale.x + dScale), z: clampScale(selected.scale.z + dScale) },
     })
+  }
+
+  const addObject = () => {
+    objectCounterRef.current += 1
+    const index = objects.length + objectCounterRef.current
+    const id = `obj-${Date.now().toString(36)}-${objectCounterRef.current}`
+    const next: CoEditObject = {
+      id,
+      asset_id: assetToAdd,
+      position: { x: round2((index % 4) * 0.9 - 1.35), y: 0, z: round2(1 + Math.floor(index / 4) * 0.9) },
+      rotation: { x: 0, y: 0, z: 0 },
+      scale: { x: 1, y: 1, z: 1 },
+      extras: {},
+    }
+    setObjects(prev => [...prev, next])
+    setSelectedId(id)
+    setNote(`Added ${assetToAdd}. Move it into place, then save a shared version.`)
   }
 
   const adoptRemote = (data: CreationSceneData) => {
@@ -282,8 +307,16 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
           )}
         </>
       ) : (
-        <p className="ory-note">This creation has no placed objects yet — it saves as an empty scene until the full Studio editor adds pieces.</p>
+        <p className="ory-note">This creation has no placed objects yet — add a piece below to start building the scene.</p>
       )}
+      <div className="ory-row" aria-label="Add an object">
+        <select value={assetToAdd} onChange={event => setAssetToAdd(event.target.value)} aria-label="Object to add">
+          {CREATION_ASSET_CHOICES.map(asset => <option key={asset} value={asset}>{asset}</option>)}
+        </select>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={busy} onClick={addObject}>
+          Add piece
+        </button>
+      </div>
       {note && <p className="ory-note" role="status">{note}</p>}
       <div className="ory-drawer-actions">
         <button type="button" className="ory-btn ory-btn--primary" disabled={busy || !objects.length} onClick={() => void save()}>

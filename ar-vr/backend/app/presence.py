@@ -1116,7 +1116,18 @@ class PresenceHub:
                     activity.state = "lobby"
                     activity.started_at = None
                 activity.updated_at = time.time()
-                self._persist_activity(activity)
+                if not self._persist_activity(activity):
+                    # CAS conflict on disconnect: re-apply the removal once
+                    # against the reloaded copy so the departure sticks.
+                    reloaded = self._activities.get(aid)
+                    if reloaded is not None and user_id in reloaded.participants:
+                        reloaded.participants.pop(user_id, None)
+                        if reloaded.state == "active" and len(reloaded.participants) < reloaded.min_participants:
+                            reloaded.state = "lobby"
+                            reloaded.started_at = None
+                        reloaded.updated_at = time.time()
+                        self._persist_activity(reloaded)
+                        activity = reloaded
                 updates.append((activity.scope, self._activity_payload(activity), "left"))
             for aid, mirror in list(self._remote_activities.items()):
                 payload = mirror.get("activity") or {}

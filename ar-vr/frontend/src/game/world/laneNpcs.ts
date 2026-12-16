@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { createAvatar, type AvatarPresence } from '../../lib/avatar'
-import { bondLineAt, LANE_NPCS, placeAt, segmentAt, waypointFor, type LaneNpc, type PlaceId } from './npcSchedule'
+import { bondLineAt, LANE_NPCS, LANE_PLACES, placeAt, segmentAt, waypointFor, type LaneNpc, type LanePlace, type PlaceId } from './npcSchedule'
 import { lookAngles } from './characterLife'
 import { seasonForDay } from './laneClock'
 import { lodFor, lodRanges, wantsDetail } from './lod'
@@ -180,6 +180,43 @@ export function finaleWindow(dayIndex: number): boolean {
 
 const FINALE_CENTRE = { x: 1.9, z: -22.3 }
 
+/** Radius of the standing ring when several neighbours share one place. */
+const SHARED_PLACE_RADIUS = 0.6
+
+/**
+ * Spots for every neighbour at this hour, fanned out around shared places.
+ * The first neighbour (in LANE_NPCS order) keeps the exact place anchor so
+ * existing single-occupant/first-arrival prompts stay stable; later arrivals
+ * stand on distinct deterministic points around it instead of overlapping.
+ */
+export function lanePlaceTargets(hour: number, dayIndex = 0): Map<string, ReturnType<typeof placeAt>> {
+  const byPlace = new Map<string, string[]>()
+  for (const npc of LANE_NPCS) {
+    const segment = segmentAt(npc, hour, dayIndex)
+    const ids = byPlace.get(segment.place) ?? []
+    ids.push(npc.id)
+    byPlace.set(segment.place, ids)
+  }
+  const targets = new Map<string, ReturnType<typeof placeAt>>()
+  for (const npc of LANE_NPCS) {
+    const segment = segmentAt(npc, hour, dayIndex)
+    const base = LANE_PLACES[segment.place]
+    const group = byPlace.get(segment.place) ?? [npc.id]
+    const ordinal = group.indexOf(npc.id)
+    if (ordinal <= 0) {
+      targets.set(npc.id, base)
+      continue
+    }
+    const angle = (ordinal / group.length) * Math.PI * 2
+    targets.set(npc.id, {
+      ...base,
+      x: base.x + Math.cos(angle) * SHARED_PLACE_RADIUS,
+      z: base.z + Math.sin(angle) * SHARED_PLACE_RADIUS,
+    })
+  }
+  return targets
+}
+
 /** Deterministic plaza gathering spot per neighbour (ring around Studio 12). */
 export function finalePlaceFor(npcId: string): { x: number; z: number; label: string } {
   const angle = (hashWalker(npcId, 628) / 100) * Math.PI * 2
@@ -209,7 +246,7 @@ export class LaneNpcLayer {
           name: item.name,
         })),
       )
-      const place = placeAt(npc, startHour)
+      const place = lanePlaceTargets(startHour).get(npc.id) ?? placeAt(npc, startHour)
       const position = new THREE.Vector3(place.x, 0, place.z)
       presence.mesh.position.copy(position)
       this.group.add(presence.mesh)
@@ -259,11 +296,14 @@ export class LaneNpcLayer {
     const step = Math.max(0, Math.min(dt, 0.1))
     const raining = weather === 'rain'
     const cold = isColdHour(hour, dayIndex)
+    const targets = lanePlaceTargets(hour, dayIndex)
     for (const walker of this.walkers) {
       // Priority 5: weekend routines + door-aware steering so neighbours
       // enter the boutique/café through their doorways, never the walls.
       const finale = finaleWindow(dayIndex)
-      const place = finale ? finalePlaceFor(walker.npc.id) : placeAt(walker.npc, hour, dayIndex)
+      const place: LanePlace = finale
+        ? finalePlaceFor(walker.npc.id)
+        : (targets.get(walker.npc.id) ?? placeAt(walker.npc, hour, dayIndex))
       const sheltered = finale ? false : SHELTERED_PLACES.has(segmentAt(walker.npc, hour, dayIndex).place)
       let target = waypointFor(place, walker.position)
       // R2 D8: caught outdoors in the rain -> drift to the nearest awning.

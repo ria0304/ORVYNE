@@ -316,7 +316,7 @@ export class InteractionSystem {
 
     // No ground-level talks from ledges/roof (nearest is XZ-only).
     const laneNpcId = ctx.player.y < 1.5 ? (ctx.npcNear?.npc.id ?? null) : null
-    const venueNpc = ctx.playerInsideVenue && ctx.player.y < 1.5 ? (ctx.venueNpcNear ?? null) : null
+    const venueNpc = ctx.player.y < 1.5 ? (ctx.venueNpcNear ?? null) : null
     const npcId = venueNpc?.id ?? laneNpcId
     const npcSource: 'lane' | 'venue' | null = venueNpc ? 'venue' : npcId ? 'lane' : null
     if (npcId !== this.npcNearId || npcSource !== this.npcNearSource) {

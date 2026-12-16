@@ -197,4 +197,35 @@ describe('unified npc proximity (lane + venue sources)', () => {
     expect(seen.at(-1)).toMatchObject({ id: 'juno', source: 'venue' })
     expect(system.npcNearInfo?.name).toBe('Juno')
   })
+
+  it('keeps a venue inhabitant talkable while they are on the street outside', () => {
+    const seen: unknown[] = []
+    const system = new InteractionSystem({
+      onNear: () => undefined,
+      onVenueNear: () => undefined,
+      onSeatPrompt: () => undefined,
+      onNpcNear: info => seen.push(info),
+    })
+    const venueNpc = { id: 'juno', name: 'Juno', line: 'Welcome in.', activity: 'shopkeeping', x: 1, z: 1, source: 'venue' as const }
+    const laneNpc = {
+      npc: { id: 'ines', name: 'Ines' } as never,
+      distance: 1,
+      x: 1.2,
+      z: 1,
+    }
+    const baseCtx = {
+      paused: false, isPlayMode: true, transitioning: false, isPhoto: false, driving: false,
+      playerInsideVenue: false, player: { x: 0, y: 0, z: 0 }, destinationSites: [],
+      carDistance: 99, sitting: null, seatNear: null,
+      distances: { mirror: 99, studio: 99, trial: 99, boutique: 99, cafe: 99, wardrobe: 99, secret: 99, rooftopSecret: 99 },
+      insideVenue: null, npcNear: laneNpc, venueNpcNear: venueNpc,
+      clock: { hour: 12, label: '12:00', weather: 'clear', isNight: false, dayIndex: 0, elapsed: 0, season: 'spring', timeOfDay: 0.5, wind: 0 },
+      lunaAccessory: null, heardBond: null,
+    }
+
+    system.update(baseCtx as never)
+
+    expect(system.npcNearSource).toBe('venue')
+    expect(seen.at(-1)).toMatchObject({ id: 'juno', source: 'venue' })
+  })
 })

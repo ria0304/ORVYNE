@@ -698,7 +698,7 @@ export class WorldStreaming {
 
   /** Nearest talkable venue inhabitant (staff, guide or visitor). */
   nearestVenueNpc(x: number, z: number, maxDistance: number): VenueNpcNear | null {
-    if (!this.activeVenue || !this.playerInsideVenue) return null
+    if (!this.activeVenue) return null
     return this.activeVenue.life.nearest(x, z, maxDistance)
   }
 

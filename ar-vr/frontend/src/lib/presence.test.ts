@@ -6,6 +6,7 @@ import {
   normalizePresenceObject,
   normalizePresencePlayer,
   normalizePresenceSocial,
+  presenceWebSocketProtocols,
   presenceWebSocketUrl,
   reducePresence,
   reducePresenceActivity,

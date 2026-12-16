@@ -1,0 +1,17 @@
+# Build context is ar-vr/ for the frontend image (needs shared/).
+# Never send runtime data, caches or installed deps to the daemon.
+frontend/node_modules
+frontend/dist
+frontend/dist-agent1
+frontend/test-results
+frontend/.probe.mjs
+backend/__pycache__
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+.dev-runtime
+logs
+orvyne_snapshots
+*.db
+*.db-shm
+*.db-wal

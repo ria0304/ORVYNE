@@ -1,12 +1,15 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { enterWorld, openSignedIn } from './helpers'
+import { LANE_NPCS } from '../../src/game/world/npcSchedule'
 
 /**
  * One resident, one continuous session: enter the living Lane, keep the
  * starter home, wear a saved look at the mirror, buy from the shop, open
  * the TryOn fitting room (honest preview wording, no fake photoreal claim),
- * open VELARIS jewellery, drive and park the cruiser, then visit a city
- * destination — without reloading or remounting the world.
+ * open VELARIS jewellery, chat with Luna, present the look at Studio 12 and
+ * collect the stars, talk to a scheduled neighbour, drive and park the
+ * cruiser, then visit a city destination — without reloading or remounting
+ * the world.
  */
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
@@ -32,6 +35,12 @@ const setPlayer = (page: Page, x: number, z: number) => page.evaluate(
     player.yaw = 0
   },
   [x, z],
+)
+
+/** Dev-only Lane clock scrubber (same hook game-slice-lane/pack3 use). */
+const seekLane = (page: Page, seconds: number) => page.evaluate(
+  value => (globalThis as unknown as { __orySeekLane: (s: number) => void }).__orySeekLane(value),
+  seconds,
 )
 
 async function closeDrawer(page: Page): Promise<void> {
@@ -100,6 +109,93 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
   await expect(jewellery).toBeVisible()
   await expect(jewellery).toContainText('Design workshop')
   await closeDrawer(page)
+
+  // Luna: the companion answers in the drawer (provider mocked to its
+  // documented contract so no live model is needed).
+  await page.route('**/api/luna/chat', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      reply: 'Mock fixture: Luna answers inside the journey.',
+      mode: 'mock',
+      source: 'mock-fixture',
+      intent: 'outfit-help',
+      warnings: [],
+    }),
+  }))
+  const lunaBox = page.getByLabel('Message Luna')
+  if (!(await lunaBox.isVisible().catch(() => false))) {
+    await page.getByRole('button', { name: 'Luna' }).first().click()
+  }
+  await lunaBox.fill('Anything to fix before Studio 12?')
+  await page.getByRole('button', { name: 'Send' }).click()
+  const lunaLog = page.getByLabel('Conversation with Luna')
+  await expect(lunaLog).toContainText('Anything to fix before Studio 12?')
+  await expect(lunaLog).toContainText('Mock fixture: Luna answers inside the journey.')
+  await closeDrawer(page)
+
+  // Mission: present the worn look at Studio 12 and collect the stars.
+  await seekLane(page, 16) // 10:00
+  await setPlayer(page, 0, -20)
+  await expect(page.locator('.ory-interact')).toContainText(/Studio 12|Ines/, { timeout: 20000 })
+  await page.keyboard.press('KeyE')
+  await expect(page.locator('.ory-drawer')).toContainText(/Warm neutrals/, { timeout: 15000 })
+  await page.getByRole('button', { name: /Show .* the look/ }).click()
+  await expect(page.locator('.ory-star-pop--on')).toHaveCount(3, { timeout: 30000 })
+  await page.waitForTimeout(1800)
+  await closeDrawer(page)
+
+  // NPC: Mara keeps the café counter in the morning; talking is a real
+  // gateway conversation, so Luna's speech line carries Mara's name.
+  // Poll her actual rig position (shared counter point with other staff)
+  // and stand beside her, exactly as game-pack3 does.
+  await seekLane(page, 0) // 08:24
+  const maraIndex = LANE_NPCS.findIndex(npc => npc.id === 'mara')
+  await expect.poll(async () => page.evaluate((idx: number) => {
+    const win = globalThis as unknown as {
+      __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
+    }
+    const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
+    return rig ? Math.hypot(rig.position.x - 6.9, rig.position.z + 12) : 999
+  }, maraIndex), { timeout: 60000 }).toBeLessThan(1.2)
+  await page.evaluate((idx: number) => {
+    const win = globalThis as unknown as {
+      __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
+      __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
+    }
+    const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
+    if (!rig) throw new Error('Mara rig not found in lane-npcs group')
+    win.__oryPlayer.position.set(rig.position.x - 1.2, 0, rig.position.z)
+    win.__oryPlayer.yaw = 0
+  }, maraIndex)
+  await expect(page.locator('.ory-interact')).toContainText('Talk to Mara', { timeout: 20000 })
+  await page.keyboard.press('KeyE')
+  await expect(page.locator('.ory-luna-speech p')).toContainText('Mara:', { timeout: 20000 })
+
+  // Vehicle: enter, drive and park; the server session must agree.
+  await setPlayer(page, 3.4, -4.5)
+  const interact = page.locator('.ory-interact')
+  await expect(interact).toContainText('Drive the car', { timeout: 20000 })
+  await interact.click()
+  await expect(interact).toContainText('Park the car', { timeout: 15000 })
+  const before = await page.evaluate(() => {
+    const p = (globalThis as unknown as Hooks).__oryPlayer.position
+    return { x: p.x, z: p.z }
+  })
+  await page.keyboard.down('KeyW')
+  await page.waitForTimeout(1100)
+  await page.keyboard.up('KeyW')
+  const after = await page.evaluate(() => {
+    const p = (globalThis as unknown as Hooks).__oryPlayer.position
+    return { x: p.x, z: p.z }
+  })
+  expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.8)
+  await page.keyboard.press('KeyE')
+  await expect(interact).not.toContainText('Park the car', { timeout: 15000 })
+  await expect.poll(async () => {
+    const res = await request.get(`${GATEWAY}/api/vehicles/personal-cruiser/session`, { headers: auth(token) })
+    return (await res.json()).session?.parked
+  }, { timeout: 10000 }).toBe(true)
 
   // Visit a city destination through the Map drawer; world stays mounted.
   const nav = page.getByRole('navigation', { name: 'ORVYNE game menu' })

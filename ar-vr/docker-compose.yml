@@ -49,7 +49,9 @@ services:
 
   frontend:
     build:
-      context: ./frontend
+      # ar-vr/ context: the frontend imports shared/mall_products.json.
+      context: .
+      dockerfile: frontend/Dockerfile
       args:
         VITE_API_URL: ${VITE_API_URL:-}
     restart: unless-stopped

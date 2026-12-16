@@ -18,7 +18,9 @@ export default defineConfig({
   // doors.spec.ts targeted the removed legacy /batisse viewer page (its
   // room-restore behaviour went with it); doorway traversal in the current
   // shell is covered by game-destinations.spec.ts + home-visit.spec.ts.
-  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/legacy-studio/**', '**/doors.spec.ts'],
+  // zz-diag-* are assertion-free console dumps left by past debugging
+  // rounds; they must never count as coverage in CI.
+  testIgnore: ['**/_diag-*.spec.ts', '**/_debug-*.spec.ts', '**/zz-diag-*.spec.ts', '**/zz-dbg*.spec.ts', '**/legacy-studio/**', '**/doors.spec.ts'],
   timeout: 90000,
   expect: {
     timeout: 15000,

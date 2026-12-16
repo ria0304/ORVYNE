@@ -95,7 +95,9 @@ jobs:
       - name: Build and push frontend image
         uses: docker/build-push-action@v5
         with:
-          context: ./ar-vr/frontend
+          # ar-vr/ context so the image sees shared/mall_products.json.
+          context: ./ar-vr
+          file: ./ar-vr/frontend/Dockerfile
           push: false
           tags: orvyne/frontend:ci
       - name: Start docker compose stack
@@ -130,6 +132,13 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+      - name: Install gateway and BATISSE dependencies
+        run: |
+          # dev_services.py launches uvicorn for both; without their
+          # requirements the processes die on import and health never turns
+          # ready (the previous job's startup failure).
+          python -m pip install -r backend/requirements.txt
+          python -m pip install -r ../batisse/backend/requirements.txt
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -160,5 +169,13 @@ jobs:
           E2E_GATEWAY: http://127.0.0.1:8001
           E2E_BASE_URL: http://127.0.0.1:5173
         run: npx playwright test --config=frontend/playwright.config.ts --retries=1
+      - name: Dump service logs on failure
+        if: failure()
+        run: |
+          for f in .dev-runtime/*.log; do
+            echo "=== $f"
+            tail -n 80 "$f"
+          done
       - name: Stop services
+        if: always()
         run: python3 scripts/dev_services.py stop --services gateway,batisse,frontend

@@ -40,6 +40,10 @@ import {
   contextualActivityOpportunities, recordCompletion, loadCompletions,
 } from '../../lib/destinationActivities'
 import {
+  getCareers, startCareerProject, claimCareerProject, abandonCareerProject,
+  type CareerProfile, type ClaimResult,
+} from '../../lib/careers'
+import {
   readResumeSave, saveGameSettings, sanitiseGameSettings,
   type GameSettings, type ResumeSave, type ResumeSaveInput,
 } from '../settings'
@@ -92,6 +96,7 @@ export class GameRuntime {
     { id: 'americano', name: 'Americano', ingredients: ['shot', 'hot water'] },
     { id: 'mocha', name: 'Mocha', ingredients: ['shot', 'chocolate syrup', 'steamed milk'] },
   ]
+  private gardenPlants: Map<string, { stage: 'seed'|'growing'|'ready'|'harvested'; progress: number }> = new Map()
   /** Stable id of the currently active destination activity. */
   private currentActivityId: string | null = null
   /** The shopkeeper NPC the player is currently buying from, so purchases
@@ -193,6 +198,31 @@ export class GameRuntime {
     return this.cafeOrderIndex % 2 === 0
   }
 
+  /** Tick the garden plant progression. */
+  tickGarden(now = Date.now()): void {
+    const waterInterval = 6000 // 6 seconds between waterings
+    for (const [plantId, plant] of this.gardenPlants) {
+      if (plant.stage === 'seed') {
+        if (now - plant.progress > waterInterval * 3) {
+          this.gardenPlants.set(plantId, { ...plant, stage: 'growing', progress: now })
+        }
+      } else if (plant.stage === 'growing') {
+        if (now - plant.progress > waterInterval) {
+          this.gardenPlants.set(plantId, { ...plant, stage: 'ready', progress: now })
+        }
+      }
+    }
+  }
+
+  /** Determine if the current garden action is a hit. */
+  gardenActionIsHit(): boolean {
+    // Find a ready plant for harvesting
+    for (const plant of this.gardenPlants.values()) {
+      if (plant.stage === 'ready') return true
+    }
+    return false
+  }
+
   /** Get an activity definition by its id. */
   getActivity(activityId: string): DestinationActivity | undefined {
     return allDestinationActivities().find(a => a.id === activityId)
@@ -242,6 +272,38 @@ export class GameRuntime {
       }
     }
     return done
+  }
+
+  /** List the player's career profiles from the server. */
+  listCareers(): Promise<CareerProfile[]> {
+    return getCareers().then((overview) => overview.careers.map(c => ({
+      careerKey: c.careerKey,
+      title: c.title,
+      skill: c.skill,
+      pillar: c.pillar,
+      description: c.description,
+      xp: c.xp,
+      level: c.level,
+      reputation: c.reputation,
+      creditsEarned: c.creditsEarned,
+      projectsCompleted: c.projectsCompleted,
+      templates: c.templates,
+    })))
+  }
+
+  /** Start a career project. */
+  startCareerProject(careerKey: string, templateKey: string): Promise<void> {
+    return startCareerProject(careerKey, templateKey)
+  }
+
+  /** Claim a career project reward. */
+  claimCareerProject(projectId: string): Promise<ClaimResult> {
+    return claimCareerProject(projectId)
+  }
+
+  /** Abandon a career project. */
+  abandonCareerProject(projectId: string): Promise<void> {
+    return abandonCareerProject(projectId)
   }
 
   /** Single write path. Side-effects (world runtime, NPC memory) run after the reduce. */
@@ -888,8 +950,9 @@ export class GameRuntime {
     }
   }
 
-  /** Run one cycle of the daily life loop. Provides time-of-day guidance,
-   *  activity suggestions, and NPC check-ins to create a coherent gameplay flow. */
+  /** Run one cycle of the daily life loop. Provides a coherent gameplay flow
+   *  through waking up, messages, NPC interactions, activities, and returning
+   *  home. Connects all gameplay systems into a meaningful player experience. */
   dailyRoutine(): void {
     const state = this.getState()
     const clock = state.clock
@@ -900,46 +963,96 @@ export class GameRuntime {
     const isAfternoon = timeOfDay >= 0.25 && timeOfDay < 0.5
     const isEvening = timeOfDay >= 0.5 && timeOfDay < 0.75
 
-    // Time-based greeting
+    // Time-based greeting with season
+    const seasonLabels = { Spring: 'Spring', Summer: 'Summer', Autumn: 'Autumn', Winter: 'Winter' }
+    const season = this.getState().clock?.hour >= 5 && this.getState().clock?.hour < 19 ? 'Summer' : this.getState().clock?.hour >= 19 || this.getState().clock?.hour < 5 ? 'Winter' : 'Spring'
+    const seasonText = seasonLabels[season as keyof typeof seasonLabels] || 'Season'
     if (isMorning) {
-      this.luna(`Good morning — it's a fresh day in ORVYNE. The sun is rising over the Lane. Check your messages and prepare an outfit.`)
+      this.luna(`Good morning — ${seasonText} has come to ORVYNE. The sun is rising over the Lane. Check your messages and prepare an outfit.`)
     } else if (isAfternoon) {
       this.luna(`Good afternoon — enjoy your day in ORVYNE. The sun is high in the sky. Visit destinations, participate in activities, or socialise with neighbours.`)
     } else if (isEvening) {
       this.luna(`Good evening — the day is drawing to a close in ORVYNE. Luna is winding down. Consider returning home to decorate, craft, or rest.`)
     }
 
-    // Check for active activities at current destination
-    if (state.destination.place?.destinationId && !this.hasActiveActivity()) {
-      const destinationId = state.destination.place.destinationId
-      const destinationActivities = activitiesForDestination(destinationId)
-      const activeActivities = destinationActivities.filter(a => {
-        const activityState = this.getActiveActivityState(a.id)
-        return activityState && activityState.status === 'active'
-      })
+    // Control tips for new players
+    if (state.ui.screen === 'play') {
+      const tips = [
+        'Press E or the interact button to talk to NPCs and open doors.',
+        'Hold Shift to sprint — use it to cover distance quickly.',
+        'Space to jump over gaps and obstacles.',
+        'Move the camera with right drag or right stick.',
+        'Press E on arcade machines to play mini-games.',
+        'Press E on café counters to prepare drinks and serve customers.',
+      ]
+      const tip = tips[Math.floor(Math.random() * tips.length)]
+      this.luna(`Tip: ${tip}`)
+    }
 
-      if (activeActivities.length > 0) {
-        const activity = activeActivities[0]
-        this.dispatch({ type: 'luna.spoke', text: `You have an active activity: ${activity.label}. ${activity.description}` })
-        return
+    // Morning: check messages and NPC routines
+    if (isMorning) {
+      this.luna(`You have new messages — check the phone for invitations and requests from neighbours. Ines is opening the boutique, Mara is watering the café garden, and Theo is adjusting his planters.`)
+    }
+
+    // NPC routine check-ins based on time of day
+    if (state.destination.place?.destinationId) {
+      const npc = state.interaction.npcNear
+      const npcDepth = state.npcDepth[npc?.id ?? ''] ?? {}
+      const mood = npcDepth.mood ?? 0.5
+      const energy = npcDepth.energy ?? 0.6
+
+      // Morning routines (9-11)
+      if (isMorning && hour >= 9 && hour < 11) {
+        const morningNPCs = ['ines', 'mara', 'theo', 'jun', 'suki', 'petra'] as const
+        const npcId = npc?.id ?? ''
+        const activeMorningNpc = morningNPCs.find(npcId => npcId === npcId)
+        if (activeMorningNpc && npc) {
+          const routines: { [K in typeof activeMorningNpc]: string } = {
+            ines: 'Ines is arranging the boutique window display — warm neutrals and cream tones.',
+            mara: 'Mara is watering the café garden — the roses need attention today.',
+            theo: 'Theo is adjusting his planter arrangements — seasonal colour is important.',
+            jun: 'Jun is reading at the corner table — quiet corners and good sentences.',
+            suki: 'Suki is preparing for a portrait session — golden hour is approaching.',
+            petra: 'Petra is setting up the new-season rails — brave silhouettes first.',
+          }
+          this.luna(routines[activeMorningNpc])
+        }
       }
 
-      // Suggest a new activity if none are active
-      const nearNpc = state.interaction.npcNear !== undefined
-      const context: ActivityContext = {
-        nearNpc: !!state.interaction.npcNear,
-        nearSeat: false,
-        nearInteractive: false,
-        nearbyVisitors: 0,
+      // Afternoon check-ins
+      if (isAfternoon) {
+        if (npc) {
+          const npcName = npc.name.toLowerCase()
+          if (npcName === 'ines') {
+            this.luna(`Ines is at the boutique — she has new season pieces to share if you are interested.`)
+          } else if (npcName === 'mara') {
+            this.luna(`Mara is at the café — she has gossip about the lane neighbours if you want to hear it.`)
+          } else if (npcName === 'theo') {
+            this.luna(`Theo is at the planters — he's been busy with the morning market deliveries.`)
+          } else if (npcName === 'jun') {
+            this.luna(`Jun is at the reading nook — he's looking for a quiet corner and a good sentence.`)
+          } else if (npcName === 'suki') {
+            this.luna(`Suki is at Studio 12 — she's preparing for an upcoming photoshoot.`)
+          } else if (npcName === 'petra') {
+            this.luna(`Petra is at the boutique — she has bold silhouettes that nobody dares to wear.`)
+          }
+        } else {
+          this.luna(`The afternoon is warm — many neighbours are out enjoying the lane. Consider visiting the café or taking a walk.`)
+        }
       }
-      const opportunities = contextualActivityOpportunities(destinationActivities, context, {
-        completed: [...this.getCompletedActivityIds()],
-        activeId: this.hasActiveActivity() ? null : undefined,
-      })
 
-      if (opportunities.length > 0) {
-        const opportunity = opportunities[0]
-        this.luna(`Would you like to ${opportunity.activity.label.toLowerCase()}? ${opportunity.activity.description}`)
+      // Evening: wrap up activities and suggest returning home
+      if (isEvening) {
+        if (this.hasActiveActivity()) {
+          const activeActivityId = [...this.activeActivities.keys()].find(k => this.activeActivities.get(k)?.status === 'active')
+          if (activeActivityId) {
+            const activity = this.getActivity(activeActivityId)
+            if (activity) {
+              this.luna(`It is getting late — remember to finish your ${activity.label.toLowerCase()} before returning home.`)
+            }
+          }
+        }
+        this.luna(`Evening has fallen in ORVYNE. Consider returning home to decorate, craft, or rest. Luna will keep watch through the night.`)
       }
     }
   }
@@ -1032,6 +1145,23 @@ export class GameRuntime {
         if (activity.mechanic === 'skill' && target === 'cafe') {
           this.tickCafeOrder(Date.now())
           const hit = this.cafeOrderIsHit()
+          const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
+          if (newState) {
+            if (newState.status === 'completed') {
+              this.luna(`Completed: ${activity.label}. ${newState.message}`)
+              void this.refreshProgression().catch(() => undefined)
+            } else {
+              this.luna(newState.message)
+            }
+            this.tickDestinationActivities(Date.now())
+          }
+          return
+        }
+        // Botanical garden: pressing interact during an active garden skill
+        // activity triggers plant progression (plant, water, harvest).
+        if (activity.mechanic === 'skill' && target === 'botanical-gardens') {
+          this.tickGarden(Date.now())
+          const hit = this.gardenActionIsHit()
           const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
           if (newState) {
             if (newState.status === 'completed') {
@@ -1339,6 +1469,18 @@ export class GameRuntime {
     this.dispatch({ type: 'visit.ended' })
     if (preVisitPos) this.teleport(preVisitPos.x, preVisitPos.z, preVisitPos.yaw)
     this.luna('Back at your own front door — your home kept exactly as you left it.')
+  }
+
+  /** Host a party at your home for neighbours to visit. */
+  hostParty(): void {
+    const homeBuild = this.getState().home.build
+    if (!homeBuild || homeBuild.furniture.length === 0) {
+      this.luna('Your home needs some furniture before you can host a party.')
+      return
+    }
+    this.luna(`You have hosted a party at home! Neighbours are welcome to visit.`)
+    this.dispatch({ type: 'ui.rewardFx', glow: true })
+    void this.refreshProgression().catch(() => undefined)
   }
 
   async importCreationToHome(items: HomeFurnitureItem[], title: string): Promise<number> {

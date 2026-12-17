@@ -10,6 +10,7 @@ export type WorldObjectKind =
   | 'door' | 'elevator' | 'escalator' | 'furniture' | 'info_display'
   | 'vending_machine' | 'atm' | 'bench' | 'sign' | 'streetlight'
   | 'decoration' | 'transit_interface' | 'environmental_control'
+  | 'bookshelf' | 'stage' | 'photospot' | 'crafting_table'
 
 export interface InteractionDefinition {
   kind: WorldObjectKind
@@ -32,6 +33,10 @@ export const OBJECT_INTERACTIONS: Record<WorldObjectKind, InteractionDefinition>
   decoration: { kind: 'decoration', label: 'Decoration', actions: ['rotate', 'inspect'], defaults: { rotation: 0 } },
   transit_interface: { kind: 'transit_interface', label: 'Transit interface', actions: ['routes', 'depart', 'inspect'], defaults: { route: 'orvyne-loop' } },
   environmental_control: { kind: 'environmental_control', label: 'Environmental controls', actions: ['cycle', 'inspect'], defaults: { preset: 'day' } },
+  bookshelf: { kind: 'bookshelf', label: 'Bookshelf', actions: ['read', 'collect', 'inspect'], defaults: { reads: 0 as number, collected: 0 as number } },
+  stage: { kind: 'stage', label: 'Stage', actions: ['dance', 'perform', 'inspect'], defaults: { occupied: false as boolean } },
+  photospot: { kind: 'photospot', label: 'Photography spot', actions: ['capture', 'challenge', 'inspect'], defaults: { captures: 0 as number } },
+  crafting_table: { kind: 'crafting_table', label: 'Crafting table', actions: ['craft', 'inspect'], defaults: { progress: 0 as number } },
 }
 
 export const ENVIRONMENT_PRESETS = ['day', 'evening', 'night', 'rain', 'clear'] as const

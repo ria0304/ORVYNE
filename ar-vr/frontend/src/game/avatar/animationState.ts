@@ -11,7 +11,7 @@
  * so feet do not slide at the presets' supported speeds.
  */
 export type AvatarAnimState =
-  | 'idle' | 'walk' | 'run' | 'sit' | 'dance' | 'emote' | 'driver' | 'passenger' | 'airborne'
+  | 'idle' | 'walk' | 'run' | 'sit' | 'dance' | 'emote' | 'driver' | 'passenger' | 'airborne' | 'converse'
 
 export interface AnimMotionInput {
   speed?: number
@@ -45,6 +45,7 @@ export function resolveAnimState(motion: AnimMotionInput): AvatarAnimState {
   if (motion.emote === 'dance') return 'dance'
   if (motion.emote && motion.emote !== 'none') return 'emote'
   if (motion.sitting) return 'sit'
+  if (motion.emote === 'converse') return 'converse'
   const speed = Math.max(0, Number.isFinite(motion.speed as number) ? (motion.speed as number) : 0)
   const moving = Boolean(motion.moving) || speed > 0.05
   if (!moving) return 'idle'
@@ -75,6 +76,8 @@ export function poseForState(state: AvatarAnimState, motion: AnimMotionInput): A
       return { state, armSwingAmp: 0.9, legSwingAmp: 0.2, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0.5 }
     case 'emote':
       return { state, armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
+    case 'converse':
+      return { state, armSwingAmp: 0.1, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: -0.2, armSideRad: 0.1 }
     default:
       return { state: 'idle', armSwingAmp: 0, legSwingAmp: 0, strideFreqHz: 0, bodyDropM: 0, armForwardRad: 0, armSideRad: 0 }
   }

@@ -20,3 +20,28 @@ describe('validateFurniture', () => {
     expect(issues.some((i) => i.code === 'furniture_overlap')).toBe(true)
   })
 })
+describe('validateFurniture rotated footprints', () => {
+  const geometry = {
+    version: 1, units: 'm', scale: { meters_per_pixel: 1, source: 'manual', confidence: 1 },
+    image_size: null, floors: [{ id: 'floor-0', name: 'g', level: 0, elevation: 0, wall_height: 2.7, wall_thickness: 0.15, slab_thickness: 0.15, rooms: [], walls: [], openings: [], footprint: [] }], issues: [],
+  } as unknown as FloorPlanGeometry
+  const asset = {
+    id: 1, name: 'a', category: 'chair', description: '', image_refs: [], model_path: null,
+    width: 2, height: 1, depth: 0.4, units: 'm', pivot_x: 0, pivot_y: 0, pivot_z: 0,
+    bbox_min_x: null, bbox_min_y: null, bbox_min_z: null, bbox_max_x: null, bbox_max_y: null, bbox_max_z: null,
+    materials: {}, textures: {}, reconstruction_method: 'manual', reconstruction_confidence: null,
+    dimensions_confirmed: true, source_type: 'manual', created_at: '', updated_at: '',
+  } as FurnitureAsset
+  const instance = (id: number, x: number, z: number, rot: number): FurnitureInstance =>
+    ({ id, asset_id: 1, project_id: 1, floor_id: 'floor-0', room_id: null, pos_x: x, pos_y: 0, pos_z: z, rot_x: 0, rot_y: rot, rot_z: 0, scale_x: 1, scale_y: 1, scale_z: 1, material_overrides: null, created_at: '', updated_at: '' })
+
+  it('detects a collision that only exists because of rotation', () => {
+    const assets = new Map<number, FurnitureAsset>([[1, asset]])
+    // Two long-thin pieces side by side: no overlap when unrotated...
+    expect(validateFurniture({ instances: [instance(1, 0, 0, 0), instance(2, 0, 0.5, 0)], assets, geometry })
+      .some(i => i.code === 'furniture_overlap')).toBe(false)
+    // ...but rotating one 90° sweeps its long side across the other.
+    expect(validateFurniture({ instances: [instance(1, 0, 0, 0), instance(2, 0, 0.5, Math.PI / 2)], assets, geometry })
+      .some(i => i.code === 'furniture_overlap')).toBe(true)
+  })
+})

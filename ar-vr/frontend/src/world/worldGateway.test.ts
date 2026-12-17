@@ -18,6 +18,18 @@ describe('world gateway adapter', () => {
     expect(result).toEqual({ state: { open: true }, message: 'door: open', changed: true })
   })
 
+  it('shares object state in public destinations but never at home or in a studio', async () => {
+    api.mockResolvedValue({ state: {} })
+    const gateway = createWorldGateway()
+    await gateway.interact({ objectKey: 'venue:bench', kind: 'bench', action: 'sit' }, 'waterfront-residences')
+    await gateway.interact({ objectKey: 'home:door', kind: 'door', action: 'open' }, 'orvyne-home')
+    await gateway.interact({ objectKey: 'studio:light', kind: 'streetlight', action: 'toggle' }, 'studio:abc')
+    const bodies = api.mock.calls.map(call => JSON.parse((call[1] as { body: string }).body))
+    expect(bodies[0].shared).toBe(true)
+    expect(bodies[1].shared).toBe(false)
+    expect(bodies[2].shared).toBe(false)
+  })
+
   it('marks inspect as non-changing and keeps a server message', async () => {
     api.mockResolvedValue({ state: { locked: false }, message: 'Door inspected' })
     const result = await createWorldGateway().interact({ objectKey: 'k', kind: 'door', action: 'inspect' }, null)

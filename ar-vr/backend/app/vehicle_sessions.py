@@ -217,16 +217,24 @@ def heartbeat(db: Session, vehicle_id: str, user_id: str, *, position: Any = Non
     return {"success": True, "session": payload(row, vid, user_id)}
 
 
-def exit_vehicle(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, yaw: Optional[float] = None) -> Dict[str, Any]:
+def exit_vehicle(
+    db: Session, vehicle_id: str, user_id: str, *,
+    position: Any = None, yaw: Optional[float] = None, strict: bool = True,
+) -> Dict[str, Any]:
     vid = normalize_vehicle_id(vehicle_id)
     row = _row(db, vid, create=False)
     if row is None:
         raise VehicleError(404, "No active session for that vehicle")
     _repair(row)
     occupants = _occupants(row)
+    if user_id not in occupants:
+        # A non-occupant cannot affect seats or the driver. Idempotent callers
+        # (a disconnect after the seat was already swept) just read the state.
+        if strict:
+            raise VehicleError(403, "You are not in this vehicle")
+        return {"success": True, "session": payload(row, vid, user_id)}
     was_driver = row.driver_user_id == user_id
-    if user_id in occupants:
-        occupants.remove(user_id)
+    occupants.remove(user_id)
     if was_driver:
         # Persist the final transform where the driver stopped, then hand the
         # wheel to the next occupant if there is one.
@@ -250,8 +258,12 @@ def exit_vehicle(db: Session, vehicle_id: str, user_id: str, *, position: Any = 
 
 
 def disconnect(db: Session, vehicle_id: str, user_id: str, *, position: Any = None, yaw: Optional[float] = None) -> Dict[str, Any]:
-    """Disconnect recovery: identical server rules to a clean exit."""
-    return exit_vehicle(db, vehicle_id, user_id, position=position, yaw=yaw)
+    """Disconnect recovery: same seat rules as a clean exit, but idempotent.
+
+    A reconnect can arrive after the seat was already released (stale sweep or
+    a second tab): that must restore the readable state, not raise.
+    """
+    return exit_vehicle(db, vehicle_id, user_id, position=position, yaw=yaw, strict=False)
 
 
 def sweep_stale(db: Session, *, stale_seconds: float = vehicle_rules.STALE_HEARTBEAT_SECONDS) -> int:

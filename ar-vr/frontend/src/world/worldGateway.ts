@@ -61,6 +61,16 @@ interface RawObjectResult {
 const isRecord = (value: unknown): value is Record<string, string | number | boolean | null> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/**
+ * Public world spaces share interactive-object state between visitors; a
+ * home or a studio is private and always stays per-user.
+ */
+export function isSharedLocation(destinationId: string | null): boolean {
+  if (!destinationId) return false
+  if (destinationId === 'orvyne-home') return false
+  return !destinationId.startsWith('home') && !destinationId.startsWith('studio')
+}
+
 export function createWorldGateway(): WorldGateway {
   return {
     async interact(request: InteractionRequest, destinationId: string | null): Promise<InteractionResult> {
@@ -72,6 +82,7 @@ export function createWorldGateway(): WorldGateway {
           action: request.action,
           location_id: destinationId ?? 'home',
           payload: request.payload ?? {},
+          shared: isSharedLocation(destinationId),
         }),
       })
       const state = isRecord(raw?.state) ? raw.state : {}

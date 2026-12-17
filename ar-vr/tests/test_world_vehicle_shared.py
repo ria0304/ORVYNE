@@ -147,3 +147,40 @@ def test_personal_cruiser_remains_per_user(client: TestClient):
     a_session = client.get("/api/vehicles/personal-cruiser/session", headers=headers(a)).json()["session"]
     assert a_session["driver_user_id"] == a
     assert b_session["driver_user_id"] == b
+
+
+def test_passenger_exit_keeps_driver_and_non_occupant_cannot_exit(client: TestClient):
+    a, b = "seat-a", "seat-b"
+    act(client, a, "seat-van", "enter", position=[2, 0, 4])
+    act(client, b, "seat-van", "enter")
+
+    left = act(client, b, "seat-van", "exit")
+    assert left["driver_user_id"] == a
+    assert left["occupants"] == [a]
+    assert left["status"] == "driving"
+
+    outsider = client.post(
+        "/api/vehicles/seat-van/session", headers=headers("seat-outsider"),
+        json={"action": "exit"},
+    )
+    assert outsider.status_code == 403, outsider.text
+
+    # A non-occupant disconnect is idempotent: it reads the session instead.
+    db = database.get_db_session()
+    try:
+        from app import vehicle_sessions
+        state = vehicle_sessions.disconnect(db, "seat-van", "seat-outsider")
+        assert state["session"]["driver_user_id"] == a
+    finally:
+        db.close()
+
+
+def test_driver_exit_without_transform_keeps_last_position(client: TestClient):
+    a, b = "handover-a", "handover-b"
+    act(client, a, "handover-car", "enter", position=[6, 0, -3], yaw=0.5)
+    act(client, b, "handover-car", "enter")
+
+    handed = act(client, a, "handover-car", "exit")
+    assert handed["driver_user_id"] == b
+    assert handed["position"] == [6.0, 0.0, -3.0]
+    assert handed["yaw"] == 0.5

@@ -121,14 +121,16 @@ function boxMat(width: number, height: number, depth: number, material: THREE.Ma
 function collider(ax: number, az: number, bx: number, bz: number, r = 0.16): WallCollider {
   return { ax, az, bx, bz, r }
 }
-function pointSegmentDistance2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+/** Shortest distance from point (px,pz) to the line segment (ax,az)->(bx,bz). */
+function pointSegmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax, dz = bz - az
   const lenSq = dx * dx + dz * dz
   const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq)) : 0
   return Math.hypot(px - (ax + dx * t), pz - (az + dz * t))
 }
-function pointSegmentDistance2D(px: number, pz: number, ax: number, az: number, c: WallCollider): number {
-  return pointSegmentDistance2D(px, pz, c.ax, c.az, c.bx, c.bz)
+/** Shortest distance from point (px,pz) to a wall collider treated as a segment. */
+function colliderDistance(px: number, pz: number, c: WallCollider): number {
+  return pointSegmentDistance(px, pz, c.ax, c.az, c.bx, c.bz)
 }
 
 function textTexture(text: string, sub = ''): THREE.CanvasTexture {
@@ -654,32 +656,27 @@ export function buildLuna(appearance?: LunaAppearanceSpec): LunaPresence {
       desired.y = off.y + Math.sin(elapsed * 2.2) * 0.08
       desired.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
       desired.add(target)
-      // Collision-aware target: if a collider blocks the direct line to the
-      // desired shoulder point, detour around it so Luna doesn't walk through
-      // walls, furniture or vehicles.
+      // Collision-aware target: if a collider blocks the desired shoulder
+      // point, detour around it so Luna doesn't walk through walls,
+      // furniture or vehicles.
       let steer = desired.clone()
       if (opts.colliders && opts.colliders.length) {
-        const dir = new THREE.Vector3().subVectors(steer, group.position)
-        const dist = dir.length()
-        if (dist > 0.15) {
-          dir.normalize()
-          let hit = false
+        let hit = false
+        for (const c of opts.colliders) {
+          const d = colliderDistance(steer.x, steer.z, c)
+          if (d < c.r + 0.35) { hit = true; break }
+        }
+        if (hit) {
+          // Detour: step sideways around the blocker while keeping forward
+          // progress toward the desired point.
+          const dir = new THREE.Vector3().subVectors(desired, group.position).normalize()
+          const step = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.9)
+          const detour = group.position.clone().add(step)
+          let detourClear = true
           for (const c of opts.colliders) {
-            // Point-segment distance from Luna's current position to the
-            // desired point, inflated by Luna's radius.
-            const d = pointSegmentDistance2D(group.position.x, group.position.z, steer.x, steer.z, c)
-            if (d < c.r + 0.3) { hit = true; break }
+            if (colliderDistance(detour.x, detour.z, c) < c.r + 0.35) { detourClear = false; break }
           }
-          if (hit) {
-            // Detour: step sideways around the blocker while keeping forward
-            // progress toward the desired point.
-            const step = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.9)
-            const detour = group.position.clone().add(step)
-            const detourD = pointSegmentDistance2D(detour.x, detour.z, steer.x, steer.z, opts.colliders[0])
-            if (detourD >= opts.colliders[0].r + 0.3) {
-              steer = detour
-            }
-          }
+          if (detourClear) steer = detour
         }
       }
       // Stuck/portal recovery — when Luna is far behind (e.g. after a

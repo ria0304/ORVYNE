@@ -21,7 +21,7 @@ import type {
   FloorPlanGeometry, Wall, Room, Opening, Floor, Pt, RoomType,
 } from '../../api/types'
 import {
-  dist, pointSegmentDist, polygonAreaAbs, polygonCentroid, snapToGrid,
+  dist, pointSegmentDist, polygonAreaAbs, polygonBounds, polygonCentroid, snapToGrid,
 } from '../../utils/geometry'
 import { Button } from '../common/Button'
 import { Input } from '../common/Input'
@@ -373,6 +373,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
               room={room}
               mpp={mpp}
               toScreen={toScreen}
+              fromScreen={fromScreen}
               selected={selectedElement?.type === 'room' && selectedElement.id === room.id}
               hovered={hoverElement?.type === 'room' && hoverElement.id === room.id}
               onUpdate={updateRoom}
@@ -483,19 +484,57 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
 
 /** ---------- Sub-components ---------- */
 
-function RoomShape({ room, mpp, toScreen, selected, hovered, onUpdate, onSelect }: {
-  room: Room; mpp: number | null; toScreen: (p: Pt) => [number, number];
+function RoomShape({ room, mpp, toScreen, fromScreen, selected, hovered, onUpdate, onSelect }: {
+  room: Room; mpp: number | null; toScreen: (p: Pt) => [number, number]; fromScreen: (x: number, y: number) => Pt;
   selected: boolean; hovered: boolean;
   onUpdate: (id: string, updates: Partial<Room>) => void;
   onSelect: () => void;
 }) {
   const [editName, setEditName] = useState(room.name)
   const [isEditing, setIsEditing] = useState(false)
+  // Vertex drag: move a room corner with grid snapping, committed on release.
+  const dragRef = useRef<{ index: number; point: Pt } | null>(null)
+  const [dragPoint, setDragPoint] = useState<{ index: number; point: Pt } | null>(null)
+  const setDrag = (next: { index: number; point: Pt } | null) => {
+    dragRef.current = next
+    setDragPoint(next)
+  }
+  const polygon = dragPoint
+    ? room.polygon.map((v, i) => (i === dragPoint.index ? dragPoint.point : v))
+    : room.polygon
+
+  const startVertexDrag = (event: React.PointerEvent, index: number, svg: SVGSVGElement) => {
+    event.stopPropagation()
+    if (!selected) onSelect()
+    const move = (ev: PointerEvent) => {
+      const rect = svg.getBoundingClientRect()
+      const pt = fromScreen(ev.clientX - rect.left, ev.clientY - rect.top)
+      setDrag({ index, point: snapToGrid(pt, GRID_SIZE / 2) })
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      const current = dragRef.current
+      if (current) {
+        const nextPolygon = room.polygon.map((v, i) => (i === current.index ? current.point : v))
+        const bounds = polygonBounds(nextPolygon)
+        onUpdate(room.id, {
+          polygon: nextPolygon,
+          area: polygonAreaAbs(nextPolygon),
+          width: bounds ? bounds.maxX - bounds.minX : room.width,
+          depth: bounds ? bounds.maxY - bounds.minY : room.depth,
+        })
+      }
+      setDrag(null)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
 
   const [screenPts, setScreenPts] = useState<[number, number][]>([])
   useEffect(() => {
-    setScreenPts(room.polygon.map(toScreen))
-  }, [room.polygon, toScreen])
+    setScreenPts(polygon.map(toScreen))
+  }, [polygon, toScreen])
 
   const fill = selected ? '#e2ecf1' : hovered ? '#f0f0ea' : '#fbfaf7'
   const stroke = selected ? '#2c5f7c' : hovered ? '#6c6b63' : '#dcd9cf'
@@ -536,14 +575,17 @@ function RoomShape({ room, mpp, toScreen, selected, hovered, onUpdate, onSelect 
           {areaM2.toFixed(2)} m²
         </text>
       )}
-      {room.polygon.map((p, i) => {
+      {polygon.map((p, i) => {
         const [x, y] = toScreen(p)
         return (
           <circle
             key={i}
             cx={x} cy={y} r={HANDLE_R} fill="#1c1c1a" stroke={fill} stroke-width={2}
-            style={{ cursor: 'pointer' }}
-            onMouseDown={(e) => { e.stopPropagation() }}
+            style={{ cursor: 'grab' }}
+            onPointerDown={(e) => {
+              const svg = (e.currentTarget as SVGElement).ownerSVGElement
+              if (svg) startVertexDrag(e, i, svg)
+            }}
           />
         )
       })}

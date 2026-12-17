@@ -161,6 +161,8 @@ export class GameRuntime {
 
   /** Tick all active activities (advance timers, check expirations). */
   tickDestinationActivities(now = Date.now()): ActivityState[] {
+    // Advance arcade minigame timing zone.
+    this.tickArcadeMinigame(16)
     const results: ActivityState[] = []
     for (const [activityId, state] of this.activeActivities) {
       const activity = this.getActivity(activityId)
@@ -172,10 +174,20 @@ export class GameRuntime {
     return results
   }
 
-  /** Tick the arcade minigame zone oscillation. */
-  tickArcadeMinigame(now = Date.now()): void {
-    const zoneCycle = (now % (1000 * 15)) / (1000 * 15) // 15-second cycle
-    this.arcadeZonePhase = zoneCycle
+  /** Arcade zone state: oscillates through a 15-second cycle, gold zone window. */
+  private arcadeZonePhase = 0
+  private arcadeAccumulator = 0
+
+  /** Advance the arcade zone phase one step. */
+  tickArcadeMinigame(dt = 16): void {
+    this.arcadeAccumulator += dt
+    const cycle = this.arcadeAccumulator % (1000 * 15)
+    // Oscillate 0→1→0 over the first 7.5s, then 1→0→1 over the next 7.5s
+    if (cycle < 7500) {
+      this.arcadeZonePhase = cycle / 7500
+    } else {
+      this.arcadeZonePhase = 1 - (cycle - 7500) / 7500
+    }
   }
 
   /** Determine if the current arcade zone position is a hit. */
@@ -183,19 +195,33 @@ export class GameRuntime {
     return this.arcadeZonePhase > 0.5
   }
 
-  /** Tick the café order progression. */
+  /** Café order state: tracks steps through a multi-step drink preparation. */
+  private cafeStep = 0
+  private cafeStepStart = 0
+
+  /** Advance the café order to the next step. */
   tickCafeOrder(now = Date.now()): void {
-    const orderDuration = 8000 // 8 seconds per step
-    const elapsed = now - (this.cafeOrderIndex > 0 ? this.cafeOrderIndex : now)
-    if (elapsed > orderDuration) {
-      this.cafeOrderIndex = now
+    if (this.cafeStep <= 0) return
+    const stepDuration = 8000 // 8 seconds per step
+    const elapsed = now - this.cafeStepStart
+    if (elapsed > stepDuration) {
+      this.cafeStep--
+      this.cafeStepStart = now
+      if (this.cafeStep <= 0) {
+        this.cafeStep = 0
+        this.cafeStepStart = now
+      }
     }
   }
 
   /** Determine if the current café order position is a hit. */
   cafeOrderIsHit(): boolean {
-    // Simple: a hit when the order index is even (player gets it right)
-    return this.cafeOrderIndex % 2 === 0
+    // A hit when we are in the first half of the current step window.
+    // The player must time their press within the step's active window.
+    if (this.cafeStep <= 0) return false
+    const stepDuration = 8000
+    const elapsed = Date.now() - this.cafeStepStart
+    return elapsed < stepDuration / 2
   }
 
   /** Tick the garden plant progression. */
@@ -1120,22 +1146,6 @@ export class GameRuntime {
               this.luna(newState.message)
             }
             // Re-tick activities after action
-            this.tickDestinationActivities(Date.now())
-          }
-          return
-        }
-        // Arcade minigame: pressing interact during an active arcade skill
-        // activity triggers a hit/miss based on the current zone state.
-        if (activity.mechanic === 'skill' && target === 'arcade') {
-          const hit = this.arcadeZoneIsHit()
-          const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
-          if (newState) {
-            if (newState.status === 'completed') {
-              this.luna(`Completed: ${activity.label}. ${newState.message}`)
-              void this.refreshProgression().catch(() => undefined)
-            } else {
-              this.luna(newState.message)
-            }
             this.tickDestinationActivities(Date.now())
           }
           return

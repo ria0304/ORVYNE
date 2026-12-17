@@ -14,7 +14,7 @@ SKIPPED=0
 # Run all backend tests
 echo "--- Backend Tests ---"
 cd "$PROJECT"
-for test_file in backend/tests/test_*.py; do
+for test_file in tests/test_*.py; do
     if [ -f "$test_file" ]; then
         result=$(PYTHONPATH=backend python -m pytest "$test_file" -q --tb=line 2>&1 || true)
         # Parse counts from output

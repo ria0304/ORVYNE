@@ -169,6 +169,24 @@ def test_target_matches_text_is_token_based():
     assert story_service.target_matches_text("", "anything") is False
 
 
+def test_target_matches_text_strict_interaction_mode():
+    from app import story_service
+
+    strict = lambda target, *texts: story_service.target_matches_text(target, *texts, strict=True)
+    # Structured venue:object id match (primary mechanism).
+    assert strict("gallery:triptych", "gallery:triptych-plaque") is True
+    assert strict("gallery:triptych", "gallery:triptych") is True
+    # One-word target matches on its single token.
+    assert strict("bench", "mountain:bench") is True
+    assert strict("bench", "mountain:summit-shelter") is False
+    # Multi-word stays strict: one shared token is not enough.
+    assert strict("gallery:triptych", "gallery:portrait") is False
+    assert strict("market:cooking-stall", "cafe:market-stall", "Market stall") is False
+    assert strict("market:stall", "cafe:market-stall", "Market stall") is True
+    # len(default) venue synonym behaviour is unchanged.
+    assert story_service.target_matches_text("gallery-opening", "art-galleries") is True
+
+
 def test_talking_with_a_neighbour_advances_an_npc_story(db_session):
     from app import story_service
 

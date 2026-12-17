@@ -31,11 +31,99 @@ ROOM_LIGHTING_PRESETS = ("warm", "bright", "romantic", "studio", "off")
 ROOM_FUNCTIONS = ("lounge", "bedroom", "kitchen", "studio", "wardrobe", "bathroom")
 
 DEFAULT_ROOMS: List[Dict[str, Any]] = [
-    {"id": "living", "label": "Living room", "x": 0, "z": 0, "w": 10, "d": 4, "function": "lounge", "wallColor": "#5b4c63"},
-    {"id": "bedroom", "label": "Bedroom", "x": 0, "z": 4, "w": 5, "d": 4, "function": "bedroom", "wallColor": "#4a4157"},
-    {"id": "kitchen", "label": "Kitchen", "x": 5, "z": 4, "w": 5, "d": 2.2, "function": "kitchen", "wallColor": "#33524f"},
-    {"id": "bath", "label": "Bathroom", "x": 5, "z": 6.2, "w": 5, "d": 1.8, "function": "bathroom", "wallColor": "#7fb4a8"},
+    {"id": "living", "label": "Living room", "x": 0, "z": 0, "w": 10, "d": 4, "function": "lounge", "wallColor": "#5b4c63", "floor_id": "floor-0"},
+    {"id": "bedroom", "label": "Bedroom", "x": 0, "z": 4, "w": 5, "d": 4, "function": "bedroom", "wallColor": "#4a4157", "floor_id": "floor-0"},
+    {"id": "kitchen", "label": "Kitchen", "x": 5, "z": 4, "w": 5, "d": 2.2, "function": "kitchen", "wallColor": "#33524f", "floor_id": "floor-0"},
+    {"id": "bath", "label": "Bathroom", "x": 5, "z": 6.2, "w": 5, "d": 1.8, "function": "bathroom", "wallColor": "#7fb4a8", "floor_id": "floor-0"},
 ]
+
+# Multi-floor model (single source of truth): floors + vertical links live
+# in the plan JSON beside the rooms, every room/furniture carries a
+# floor_id, and the in-world home rebuilds slabs/stairs/furniture height
+# from exactly this data (frontend `homeFloors.ts` mirrors these rules).
+MAX_FLOORS = 4
+DEFAULT_FLOORS: List[Dict[str, Any]] = [
+    {"id": "floor-0", "label": "Ground floor", "elevation": 0.0, "height": 3.0},
+]
+VERTICAL_LINK_KINDS = ("stairs", "elevator")
+
+
+def validate_floors(floors: Any) -> List[Dict[str, Any]]:
+    """Validate authored floors: 1..MAX_FLOORS, ground at elevation 0,
+    strictly increasing elevations (min 2.4 m apart), height 2.4..4.5 m."""
+    if floors is None:
+        return [dict(f) for f in DEFAULT_FLOORS]
+    if not isinstance(floors, list) or not (1 <= len(floors) <= MAX_FLOORS):
+        raise ValueError(f"A home needs between 1 and {MAX_FLOORS} floors.")
+    cleaned: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    previous_elevation: Optional[float] = None
+    for index, raw in enumerate(floors):
+        if not isinstance(raw, dict):
+            raise ValueError("Each floor must be an object.")
+        floor_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("id") or "").strip().lower()).strip("-")
+        if not floor_id or floor_id in seen:
+            raise ValueError("Floor ids must be unique slugs.")
+        seen.add(floor_id)
+        try:
+            elevation = float(raw.get("elevation", 0.0 if index == 0 else 3.0))
+            height = float(raw.get("height", 3.0))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Floor {floor_id} needs numeric elevation/height.") from exc
+        if index == 0 and abs(elevation) > 0.01:
+            raise ValueError("The ground floor must sit at elevation 0.")
+        if previous_elevation is not None and elevation < previous_elevation + 2.4:
+            raise ValueError("Floor elevations must increase by at least 2.4 m.")
+        if not (2.4 <= height <= 4.5):
+            raise ValueError(f"Floor {floor_id} height must be between 2.4 and 4.5 m.")
+        cleaned.append({
+            "id": floor_id,
+            "label": str(raw.get("label") or f"Floor {index + 1}").strip()[:40] or f"Floor {index + 1}",
+            "elevation": round(elevation, 2),
+            "height": round(height, 2),
+        })
+        previous_elevation = elevation
+    return cleaned
+
+
+def validate_vertical_links(links: Any, floors: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Validate stairs/elevators: each connects adjacent floors (to above
+    from) at a point inside the 10x8 plan."""
+    if links is None:
+        return []
+    if not isinstance(links, list) or len(links) > 8:
+        raise ValueError("A home can have at most 8 vertical links (stairs/elevators).")
+    index_by_id = {f["id"]: i for i, f in enumerate(floors)}
+    cleaned: List[Dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw in links:
+        if not isinstance(raw, dict):
+            raise ValueError("Each vertical link must be an object.")
+        link_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("id") or "").strip().lower()).strip("-")
+        if not link_id or link_id in seen:
+            raise ValueError("Vertical link ids must be unique slugs.")
+        seen.add(link_id)
+        kind = str(raw.get("kind") or "stairs").strip().lower()
+        if kind not in VERTICAL_LINK_KINDS:
+            raise ValueError(f"Vertical link {link_id} kind must be stairs or elevator.")
+        from_floor = str(raw.get("from_floor") or raw.get("fromFloor") or "").strip()
+        to_floor = str(raw.get("to_floor") or raw.get("toFloor") or "").strip()
+        if from_floor not in index_by_id or to_floor not in index_by_id:
+            raise ValueError(f"Vertical link {link_id} names an unknown floor.")
+        if index_by_id[to_floor] != index_by_id[from_floor] + 1:
+            raise ValueError(f"Vertical link {link_id} must connect adjacent floors, lower to upper.")
+        try:
+            x, z = float(raw.get("x")), float(raw.get("z"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Vertical link {link_id} needs numeric x/z.") from exc
+        if not (0 <= x <= PLAN_W and 0 <= z <= PLAN_D):
+            raise ValueError(f"Vertical link {link_id} must sit inside the 10x8 plan.")
+        cleaned.append({
+            "id": link_id, "kind": kind,
+            "from_floor": from_floor, "to_floor": to_floor,
+            "x": round(x, 2), "z": round(z, 2),
+        })
+    return cleaned
 
 FURNITURE_KINDS = ("sofa", "table", "chair", "lamp", "plant", "frame", "desk", "shelf", "rug", "wardrobe", "workbench", "decorative workshop")
 
@@ -69,10 +157,18 @@ def _sync_room_assignments(db, owner_id: str, room_functions: Dict[str, str]) ->
     meta.room_assignments = merged
 
 
-def validate_plan(rooms: Any) -> List[Dict[str, Any]]:
-    """Validate authored room rectangles in plan units (10 x 8)."""
-    if not isinstance(rooms, list) or not (1 <= len(rooms) <= 12):
-        raise ValueError("A plan needs between 1 and 12 rooms.")
+def validate_plan(rooms: Any, floors: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Validate authored room rectangles in plan units (10 x 8).
+
+    Every room carries a `floor_id` (default: the ground floor for legacy
+    plans); overlap is only forbidden between rooms on the SAME floor, so
+    stacked rooms stay legal. Room ids stay unique across the whole home.
+    """
+    floor_list = floors if floors else [dict(f) for f in DEFAULT_FLOORS]
+    floor_ids = {f["id"] for f in floor_list}
+    default_floor = floor_list[0]["id"]
+    if not isinstance(rooms, list) or not (1 <= len(rooms) <= 16):
+        raise ValueError("A plan needs between 1 and 16 rooms.")
     cleaned: List[Dict[str, Any]] = []
     seen: set[str] = set()
     for raw in rooms:
@@ -89,6 +185,9 @@ def validate_plan(rooms: Any) -> List[Dict[str, Any]]:
             raise ValueError(f"Room {room_id} needs numeric x/z/w/d.") from exc
         if w < 0.5 or d < 0.5 or x < 0 or z < 0 or x + w > PLAN_W + 0.01 or z + d > PLAN_D + 0.01:
             raise ValueError(f"Room {room_id} must fit the 10x8 plan (min 0.5 each side).")
+        floor_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("floor_id") or raw.get("floorId") or "").strip().lower()).strip("-")
+        if floor_id and floor_id not in floor_ids:
+            raise ValueError(f"Room {room_id} names unknown floor {floor_id}.")
         function = str(raw.get("function") or "lounge").strip().lower()
         cleaned.append({
             "id": room_id,
@@ -96,14 +195,45 @@ def validate_plan(rooms: Any) -> List[Dict[str, Any]]:
             "x": round(x, 2), "z": round(z, 2), "w": round(w, 2), "d": round(d, 2),
             "function": function if function in ROOM_FUNCTIONS else "lounge",
             "wallColor": str(raw.get("wallColor") or "#5b4c63")[:16],
+            "floor_id": floor_id or default_floor,
         })
     for i, a in enumerate(cleaned):
         for b in cleaned[i + 1:]:
+            if a["floor_id"] != b["floor_id"]:
+                continue
             overlap_x = a["x"] < b["x"] + b["w"] - 0.01 and b["x"] < a["x"] + a["w"] - 0.01
             overlap_z = a["z"] < b["z"] + b["d"] - 0.01 and b["z"] < a["z"] + a["d"] - 0.01
             if overlap_x and overlap_z:
-                raise ValueError(f"Rooms {a['id']} and {b['id']} overlap — adjust the plan.")
+                raise ValueError(f"Rooms {a['id']} and {b['id']} overlap on floor {a['floor_id']} — adjust the plan.")
     return cleaned
+
+
+def placement_issues(furniture: List[Dict[str, Any]], rooms: List[Dict[str, Any]], floors: List[Dict[str, Any]]) -> List[str]:
+    """Furniture-vs-room validation (warnings, plus hard cross-floor errors
+    detected by the caller): a piece naming an unknown room, sitting outside
+    its room rectangle, or on a different floor than its room is reported."""
+    room_by_id = {r["id"]: r for r in rooms}
+    floor_ids = {f["id"] for f in floors}
+    issues: List[str] = []
+    for item in furniture:
+        room_id = str(item.get("room_id") or "")
+        floor_id = str(item.get("floor_id") or "")
+        if floor_id and floor_id not in floor_ids:
+            issues.append(f"Furniture {item.get('id')} names unknown floor {floor_id}.")
+        room = room_by_id.get(room_id)
+        if room_id and room is None:
+            issues.append(f"Furniture {item.get('id')} names unknown room {room_id}.")
+            continue
+        if room is None:
+            continue
+        if floor_id and floor_id != room.get("floor_id", "floor-0"):
+            issues.append(f"Furniture {item.get('id')} is on {floor_id} but its room is on {room.get('floor_id')}.")
+        margin = 0.35
+        x, z = float(item.get("x") or 0), float(item.get("z") or 0)
+        if not (room["x"] - margin <= x <= room["x"] + room["w"] + margin
+                and room["z"] - margin <= z <= room["z"] + room["d"] + margin):
+            issues.append(f"Furniture {item.get('id')} sits outside room {room_id}.")
+    return issues
 
 
 def _family(colour: Any) -> str:
@@ -204,6 +334,9 @@ class BuildPutBody(BaseModel):
 
     rooms: list[dict[str, Any]] | None = None
     furniture: list[dict[str, Any]] | None = None
+    floors: list[dict[str, Any]] | None = None
+    vertical_links: list[dict[str, Any]] | None = Field(
+        default=None, validation_alias=AliasChoices("vertical_links", "verticalLinks"))
     wall_colors: dict[str, str] | None = Field(
         default=None, validation_alias=AliasChoices("wall_colors", "wallColors"))
     floor_style: str | None = Field(
@@ -222,9 +355,12 @@ class BuildPutBody(BaseModel):
 
 
 class PlanBody(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="ignore", populate_by_name=True)
 
     rooms: list[dict[str, Any]] = Field(default_factory=list)
+    floors: list[dict[str, Any]] | None = None
+    vertical_links: list[dict[str, Any]] | None = Field(
+        default=None, validation_alias=AliasChoices("vertical_links", "verticalLinks"))
 
 
 class MoodboardBody(BaseModel):
@@ -245,7 +381,7 @@ def _state_row(db: Any, user_id: str):
         walls = {r["id"]: r.get("wallColor", "#5b4c63") for r in DEFAULT_ROOMS}
         row = database.HomeBuildState(
             user_id=user_id,
-            plan={"source": "starter"},
+            plan={"source": "starter", "floors": [dict(f) for f in DEFAULT_FLOORS], "verticalLinks": []},
             rooms=[dict(r) for r in DEFAULT_ROOMS],
             furniture=[],
             wall_colors=walls,
@@ -260,16 +396,36 @@ def _state_row(db: Any, user_id: str):
     return row
 
 
+def _plan_floors(row: Any) -> List[Dict[str, Any]]:
+    plan = row.plan if isinstance(row.plan, dict) else {}
+    try:
+        return validate_floors(plan.get("floors"))
+    except ValueError:
+        return [dict(f) for f in DEFAULT_FLOORS]
+
+
 def _payload(row: Any) -> Dict[str, Any]:
+    floors = _plan_floors(row)
+    default_floor = floors[0]["id"] if floors else "floor-0"
+    # Legacy rooms predate floor_id: present them on the ground floor.
+    rooms = [
+        {**room, "floor_id": room.get("floor_id") or default_floor}
+        if isinstance(room, dict) else room
+        for room in (row.rooms or [])
+    ]
+    plan = dict(row.plan or {}) if isinstance(row.plan, dict) else {}
+    vertical_links = plan.get("verticalLinks") or plan.get("vertical_links") or []
     state = {
-        "rooms": row.rooms or [],
+        "rooms": rooms,
         "wall_colors": row.wall_colors or {},
         "furniture": row.furniture or [],
     }
     return {
         "success": True,
         "plan": row.plan or {},
-        "rooms": row.rooms or [],
+        "floors": floors,
+        "verticalLinks": vertical_links,
+        "rooms": rooms,
         "furniture": row.furniture or [],
         "wallColors": row.wall_colors or {},
         "floorStyle": row.floor_style or "wood",
@@ -300,10 +456,12 @@ def _clean_furniture(items: Any) -> List[Dict[str, Any]]:
         if not (0 <= x <= PLAN_W and 0 <= z <= PLAN_D):
             continue
         room_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("room_id") or "").strip().lower()).strip("-")
+        floor_id = re.sub(r"[^a-z0-9-]", "-", str(raw.get("floor_id") or raw.get("floorId") or "").strip().lower()).strip("-")
         entry = {
             "id": str(raw.get("id") or f"{kind}-{len(cleaned)}"),
             "kind": kind,
             "room_id": room_id,
+            "floor_id": floor_id,
             "x": round(x, 2), "z": round(z, 2),
             "rotation": round(rot, 2),
             "color": str(raw.get("color") or "#8f6448")[:16],
@@ -424,13 +582,60 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
                 status_code=409,
                 detail="Someone else saved this home since you opened it. Reload to get their changes, then reapply yours.",
             )
+        # Floors + vertical links resolve first: rooms and furniture are
+        # validated against the floor set being saved (or the stored one).
+        floors = None
+        if body.floors is not None:
+            try:
+                floors = validate_floors(body.floors)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+        else:
+            floors = _plan_floors(row)
+        if body.vertical_links is not None:
+            try:
+                links = validate_vertical_links(body.vertical_links, floors)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail=str(exc)) from exc
+            plan = dict(row.plan or {}) if isinstance(row.plan, dict) else {}
+            plan["verticalLinks"] = links
+            if body.floors is not None:
+                plan["floors"] = floors
+            row.plan = plan
+        elif body.floors is not None:
+            plan = dict(row.plan or {}) if isinstance(row.plan, dict) else {}
+            plan["floors"] = floors
+            # Links naming a now-deleted floor are dropped with the floor.
+            kept = [
+                link for link in (plan.get("verticalLinks") or [])
+                if isinstance(link, dict)
+                and link.get("from_floor") in {f["id"] for f in floors}
+                and link.get("to_floor") in {f["id"] for f in floors}
+            ]
+            plan["verticalLinks"] = kept
+            row.plan = plan
         if body.rooms is not None:
             try:
-                row.rooms = validate_plan(body.rooms)
+                row.rooms = validate_plan(body.rooms, floors)
             except ValueError as exc:
                 raise HTTPException(status_code=422, detail=str(exc)) from exc
         if body.furniture is not None:
             cleaned = _clean_furniture(body.furniture)
+            # Floor resolution: explicit floor must exist and match the
+            # piece's room floor (cross-floor placement is corruption);
+            # legacy pieces without a floor inherit their room's floor.
+            room_by_id = {r["id"]: r for r in (row.rooms or []) if isinstance(r, dict)}
+            known_floors = {f["id"] for f in floors}
+            default_floor = floors[0]["id"] if floors else "floor-0"
+            for item in cleaned:
+                room = room_by_id.get(str(item.get("room_id") or ""))
+                room_floor = str(room.get("floor_id") or default_floor) if room else None
+                explicit = str(item.get("floor_id") or "")
+                if explicit and explicit not in known_floors:
+                    raise HTTPException(status_code=422, detail=f"Furniture {item.get('id')} names unknown floor {explicit}.")
+                if explicit and room_floor and explicit != room_floor:
+                    raise HTTPException(status_code=422, detail=f"Furniture {item.get('id')} is on {explicit} but its room is on {room_floor}.")
+                item["floor_id"] = explicit or room_floor or default_floor
             # Ownership gate: newly placed purchasable pieces must be owned;
             # pieces already placed in the saved build are grandfathered.
             existing_ids = {

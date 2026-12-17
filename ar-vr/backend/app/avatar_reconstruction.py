@@ -379,6 +379,9 @@ def reconstruct(
             }
         finally:
             db.close()
+    elif user_id:
+        saved = persist_avatar(user_id, glb, output)
+        saved["avatar_created"] = True
     else:
         saved = {"avatar_saved": False, "avatar_created": False}
 

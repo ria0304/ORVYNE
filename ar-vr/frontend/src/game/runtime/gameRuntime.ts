@@ -206,18 +206,23 @@ export class GameRuntime {
     } catch {
       return
     }
+    // Capture the initial dynamic site count before registration begins.
+    // This prevents double-counting when registerDynamicSite adds sites to the
+    // global dynamicSites list, which would otherwise cause the capacity check
+    // (dynamicSites().length + registered) to over-count.
+    const initialDynamicSites = dynamicSites().length
     let registered = 0
     for (const [creationId, category] of seen) {
-      // Street-slot capacity: claim distinct slots in registration order
-      // (already-registered dynamic sites count against the same budget).
-      if (dynamicSites().length + registered >= DYNAMIC_SLOT_COUNT) break
+      // Street-slot capacity: claim distinct slots in registration order,
+      // bounded by the total dynamic site budget.
+      if (initialDynamicSites + registered >= DYNAMIC_SLOT_COUNT) break
       try {
         const detail = await creator.getCreation(creationId)
         if (!eligible.has(String(detail.kind || '')) && !seen.get(creationId)) continue
         const destinationId = dynamicDestinationId(creationId)
         const title = detail.title || 'Creator venue'
         registerDynamicBlueprint(blueprintFromCreationScene(destinationId, title, detail.data))
-        registerDynamicSite(makeDynamicSite(destinationId, title, category, dynamicSites().length + registered))
+        registerDynamicSite(makeDynamicSite(destinationId, title, category, initialDynamicSites + registered))
         registered++
       } catch {
         // One broken creation must not block the rest of the world.

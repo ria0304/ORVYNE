@@ -7,6 +7,7 @@ import {
   addRoom as addPlanRoom, moveRoom, removeRoom, resizeRoom, roomsOverlap, type PlanRoom,
 } from './buildMath'
 import { emptyHistory, recordStep, redoStep, undoStep, type BuildHistory } from '../../lib/buildHistory'
+import { clearBuildDraft, loadBuildDraft, saveBuildDraft, toDraft, type Draft } from './buildDraft'
 
 /**
  * Home Build mode (Pack 6): a full-height drawer over the live 3D house.
@@ -20,26 +21,6 @@ const FLOOR_STYLES = ['wood', 'tile', 'carpet'] as const
 const LIGHTING = ['warm', 'bright', 'romantic', 'studio'] as const
 const FUNCTIONS = ['lounge', 'bedroom', 'kitchen', 'studio', 'wardrobe', 'bathroom'] as const
 
-interface Draft {
-  rooms: HomeBuildStateData['rooms']
-  furniture: HomeFurnitureItem[]
-  wallColors: Record<string, string>
-  floorStyle: string
-  lighting: string
-  roomFunctions: Record<string, string>
-  palette: string[]
-}
-
-const toDraft = (build: HomeBuildStateData): Draft => ({
-  rooms: build.rooms,
-  furniture: build.furniture,
-  wallColors: { ...build.wallColors },
-  floorStyle: build.floorStyle,
-  lighting: build.lighting,
-  roomFunctions: { ...build.roomFunctions },
-  palette: [...(build.palette ?? [])],
-})
-
 export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false, hostName }: {
   build: HomeBuildStateData | null
   dayIndex: number
@@ -52,7 +33,18 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   hostName?: string
 }) {
   const runtime = useGameRuntime()
-  const [draft, setDraft] = useState<Draft | null>(build ? toDraft(build) : null)
+  // Edit recovery: a draft saved in this browser is offered back when the
+  // drawer reopens, and the build prop must not clobber it.
+  const recoveredRef = useRef<Draft | null>(null)
+  const [draft, setDraft] = useState<Draft | null>(() => {
+    const saved = build ? toDraft(build) : null
+    const stored = loadBuildDraft()
+    if (!stored) return saved
+    if (saved && JSON.stringify(stored) === JSON.stringify(saved)) return saved
+    recoveredRef.current = stored
+    return stored
+  })
+  const [recovered, setRecovered] = useState(Boolean(recoveredRef.current))
   const [starterRooms] = useState(() => build?.rooms ?? [])
   const [selectedKind, setSelectedKind] = useState(FURNITURE_CATALOGUE[0])
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null)
@@ -106,6 +98,17 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     setDraft(result.present)
     syncHistoryDepth()
   }
+  const discardRecovered = () => {
+    clearBuildDraft()
+    recoveredRef.current = null
+    setRecovered(false)
+    historyRef.current = emptyHistory()
+    syncHistoryDepth()
+    setSelectedItemId(null)
+    setSelectedRoomId(null)
+    setDraft(build ? toDraft(build) : null)
+    setNote('Recovered edits discarded — back to your saved home.')
+  }
   // Live 2D→3D preview: draft edits render in the house immediately via
   // home.previewChanged (no progression event, nothing persists until Save).
   // Signature guards keep the build→draft sync from fighting the preview.
@@ -116,7 +119,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const savedBuildRef = useRef<HomeBuildStateData | null>(build)
 
   useEffect(() => {
-    if (!build) return
+    if (!build || recoveredRef.current) return
     const next = toDraft(build)
     const sig = previewSigOf(next)
     if (sig !== lastPreviewSigRef.current) {
@@ -146,6 +149,16 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       },
     })
   }, [draft, build, readOnly, runtime])
+
+  // Mirror the draft locally so a closed drawer does not lose unsaved edits.
+  // Compare with the last SAVED build (savedBuildRef), not the build prop:
+  // live previews also flow through that prop.
+  useEffect(() => {
+    if (readOnly || !draft) return
+    const saved = savedBuildRef.current
+    if (saved && JSON.stringify(draft) === JSON.stringify(toDraft(saved))) clearBuildDraft()
+    else saveBuildDraft(draft)
+  }, [draft, readOnly])
 
   // Closing the drawer without saving restores the last saved build in the world.
   useEffect(() => () => {
@@ -198,6 +211,9 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         palette: draft.palette,
       })
       savedBuildRef.current = saved
+      clearBuildDraft()
+      recoveredRef.current = null
+      setRecovered(false)
       onChanged?.(saved)
       setNote('Home saved — look around the room, it is already decorated.')
       onSay?.('Luna: “Home, organised. The light in here is doing half the work.”')
@@ -436,6 +452,13 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       {!readOnly && hostName && (
         <p className="ory-note" role="status">
           You are helping edit <strong>{hostName}</strong>&rsquo;s home as a collaborator — saves go to their plan.
+        </p>
+      )}
+      {recovered && !readOnly && (
+        <p className="ory-note" role="status">
+          Unsaved edits from your last visit were restored ({draft?.furniture.length ?? 0} furniture pieces).
+          {' '}
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={discardRecovered}>Discard them</button>
         </p>
       )}
       <p className="ory-lead">

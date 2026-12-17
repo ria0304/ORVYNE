@@ -59,7 +59,8 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
   await enterWorld(page)
   await expect(page.getByLabel('ORVYNE game menu')).toBeVisible()
 
-  // Home Build: starter home renders and saves back to the server.
+  // Home Build: starter home renders, placements are undoable, and unsaved
+  // edits survive closing the drawer.
   await page.getByRole('button', { name: /Home Build/ }).first().click()
   await expect(page.locator('.ory-plan-svg')).toBeVisible({ timeout: 20000 })
   await expect(page.locator('.ory-drawer')).toContainText(/Your lot — \d+ Orvyne Lane/)
@@ -71,6 +72,10 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
   await expect(removePiece).toBeHidden()
   await page.getByRole('button', { name: 'Redo edit' }).click()
   await expect(removePiece).toBeVisible()
+  // Edit recovery: closing without saving keeps the draft for the next open.
+  await closeDrawer(page)
+  await page.getByRole('button', { name: /Home Build/ }).first().click()
+  await expect(page.locator('.ory-drawer')).toContainText(/Unsaved edits from your last visit were restored/, { timeout: 20000 })
   await page.getByRole('button', { name: 'Save home' }).click()
   await expect(page.locator('.ory-drawer')).toContainText(/Home saved/, { timeout: 20000 })
   await closeDrawer(page)
@@ -159,30 +164,31 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
   // stand beside her current rig position each attempt instead of assuming
   // a fixed spot, and require the prompt to resolve to her.
   const maraIndex = LANE_NPCS.findIndex(npc => npc.id === 'mara')
-  await expect.poll(async () => page.evaluate((idx: number) => {
+  await expect.poll(async () => page.evaluate(async (idx: number) => {
     const win = globalThis as unknown as {
       __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
       __oryScene?: { getObjectByName: (name: string) => { children: Array<{ position: { x: number; z: number } }> } | undefined }
     }
     const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
     if (!rig) return 'no-rig'
-    // Stand 2.3 m from her on the side away from the cruiser: inside her
-    // 2.6 m talk radius but outside the car's 3.2 m prompt radius (the car
-    // prompt outranks NPC talk when both are in range).
+    // Stand 2.3 m from her (inside the 2.6 m talk radius) but try several
+    // sides: the cruiser prompt (3.2 m) and café-seat prompts both outrank
+    // NPC talk, so one side can be blocked by a chair or the parked car.
     const car = win.__oryScene?.getObjectByName('player-car')
-    let ox = -1.2
-    let oz = 0
-    if (car) {
-      const dx = rig.position.x - car.position.x
-      const dz = rig.position.z - car.position.z
-      const d = Math.hypot(dx, dz) || 1
-      ox = (dx / d) * 2.3
-      oz = (dz / d) * 2.3
-    }
-    win.__oryPlayer.position.set(rig.position.x + ox, 0, rig.position.z + oz)
+    const base = car
+      ? Math.atan2(rig.position.z - car.position.z, rig.position.x - car.position.x)
+      : Math.PI
+    const attempt = ((globalThis as any).__maraAttempt = ((globalThis as any).__maraAttempt ?? 0) + 1)
+    const angle = base + [0, Math.PI / 2, -Math.PI / 2, Math.PI][attempt % 4]
+    win.__oryPlayer.position.set(rig.position.x + Math.cos(angle) * 2.3, 0, rig.position.z + Math.sin(angle) * 2.3)
     win.__oryPlayer.yaw = 0
+    await new Promise<void>(resolve => {
+      let frames = 0
+      const tick = () => (++frames >= 2 ? resolve() : requestAnimationFrame(tick))
+      requestAnimationFrame(tick)
+    })
     return document.querySelector('.ory-interact')?.textContent ?? null
-  }, maraIndex), { timeout: 45000 }).toBe('E · Talk to Mara')
+  }, maraIndex), { timeout: 60000 }).toBe('E · Talk to Mara')
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Mara:', { timeout: 20000 })
 

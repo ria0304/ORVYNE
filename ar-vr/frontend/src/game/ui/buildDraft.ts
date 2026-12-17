@@ -1,0 +1,109 @@
+/**
+ * Home-build draft shape + local edit recovery (Priority 2).
+ *
+ * The plan drawer keeps unsaved edits in memory only, so closing it lost
+ * everything since the last save. The draft is now mirrored to localStorage
+ * (bounded by a TTL) and offered back the next time the drawer opens.
+ */
+import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
+
+export interface Draft {
+  rooms: HomeBuildStateData['rooms']
+  furniture: HomeFurnitureItem[]
+  wallColors: Record<string, string>
+  floorStyle: string
+  lighting: string
+  roomFunctions: Record<string, string>
+  palette: string[]
+}
+
+export const toDraft = (build: HomeBuildStateData): Draft => ({
+  rooms: build.rooms,
+  furniture: build.furniture,
+  wallColors: { ...build.wallColors },
+  floorStyle: build.floorStyle,
+  lighting: build.lighting,
+  roomFunctions: { ...build.roomFunctions },
+  palette: [...(build.palette ?? [])],
+})
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const isStringMap = (value: unknown): value is Record<string, string> =>
+  isRecord(value) && Object.values(value).every(entry => typeof entry === 'string')
+
+const isRoom = (value: unknown): boolean => {
+  if (!isRecord(value)) return false
+  return typeof value.id === 'string' && typeof value.label === 'string'
+    && typeof value.x === 'number' && typeof value.z === 'number'
+    && typeof value.w === 'number' && typeof value.d === 'number'
+    && typeof value.function === 'string' && typeof value.wallColor === 'string'
+}
+
+const isFurniture = (value: unknown): boolean => {
+  if (!isRecord(value)) return false
+  return typeof value.id === 'string' && typeof value.kind === 'string'
+    && typeof value.room_id === 'string' && typeof value.x === 'number'
+    && typeof value.z === 'number' && typeof value.rotation === 'number'
+    && typeof value.color === 'string'
+    && (value.scale === undefined || typeof value.scale === 'number')
+}
+
+/** Structural guard for a recovered draft; anything malformed is discarded. */
+export function isDraft(value: unknown): value is Draft {
+  if (!isRecord(value)) return false
+  return Array.isArray(value.rooms) && value.rooms.every(isRoom)
+    && Array.isArray(value.furniture) && value.furniture.every(isFurniture)
+    && isStringMap(value.wallColors)
+    && typeof value.floorStyle === 'string'
+    && typeof value.lighting === 'string'
+    && isStringMap(value.roomFunctions)
+    && Array.isArray(value.palette) && value.palette.every(entry => typeof entry === 'string')
+}
+
+export const BUILD_DRAFT_STORAGE_KEY = 'ory-build-draft-v1'
+export const BUILD_DRAFT_TTL_MS = 24 * 60 * 60 * 1000
+
+export interface DraftStorage {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+  removeItem(key: string): void
+}
+
+const defaultStorage = (): DraftStorage | null => {
+  try {
+    return globalThis.localStorage ?? null
+  } catch {
+    return null
+  }
+}
+
+export function saveBuildDraft(draft: Draft, now = Date.now(), storage: DraftStorage | null = defaultStorage()): void {
+  if (!storage) return
+  try {
+    storage.setItem(BUILD_DRAFT_STORAGE_KEY, JSON.stringify({ version: 1, savedAt: now, draft }))
+  } catch { /* quota or private mode: recovery is best-effort */ }
+}
+
+export function loadBuildDraft(now = Date.now(), ttlMs = BUILD_DRAFT_TTL_MS, storage: DraftStorage | null = defaultStorage()): Draft | null {
+  if (!storage) return null
+  try {
+    const raw = storage.getItem(BUILD_DRAFT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as { version?: unknown; savedAt?: unknown; draft?: unknown }
+    if (parsed.version !== 1 || typeof parsed.savedAt !== 'number' || now - parsed.savedAt > ttlMs) {
+      storage.removeItem(BUILD_DRAFT_STORAGE_KEY)
+      return null
+    }
+    return isDraft(parsed.draft) ? parsed.draft : null
+  } catch {
+    return null
+  }
+}
+
+export function clearBuildDraft(storage: DraftStorage | null = defaultStorage()): void {
+  try {
+    storage?.removeItem(BUILD_DRAFT_STORAGE_KEY)
+  } catch { /* ignore */ }
+}

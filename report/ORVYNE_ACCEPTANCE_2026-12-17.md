@@ -96,3 +96,12 @@ Implemented `undo`/`redo` for the home-build draft (`BuildPanel.tsx`):
 - **`src/lib/buildHistory.ts`** (new, pure): bounded `past`/`future` stacks (`BUILD_HISTORY_LIMIT = 50`), `recordStep` (clears redo on a new edit), `undoStep`, `redoStep`. Covered by **5 new unit tests** in `buildHistory.test.ts`.
 - **BuildPanel wiring**: every discrete draft edit (place, move-commit, rotate, scale, delete, room add/resize/move/delete, paint, floor, lighting, room function, plan upload, starter-plan restore, mood-board accept) is one undoable step; a whole furniture drag is a single step; redo is cleared by a new edit; history resets when the saved build replaces the draft. Toolbar `Undo`/`Redo` buttons (disabled at the ends and in read-only visits) plus `Ctrl/Cmd+Z`, `Shift+Ctrl/Cmd+Z` and `Ctrl+Y` shortcuts that ignore text fields.
 - **Verified**: `tsc --noEmit` and production build pass; frontend suite **1064 passed in 137 files** (+5); the complete-player-journey E2E now also places a piece, undoes it, redoes it and saves, and passes (36.7 s).
+
+## Second new feature: edit recovery for Home Build
+
+- **`src/game/ui/buildDraft.ts`** (new): the draft shape moved here with `toDraft`, a structural `isDraft` guard, and localStorage persistence (`ory-build-draft-v1`, versioned, 24 h TTL, quota/private-mode safe). Covered by **6 unit tests** (`buildDraft.test.ts`): round-trip, TTL expiry, malformed JSON, wrong version, wrong shape, clear/no-storage.
+- **BuildPanel wiring**: an unsaved draft is mirrored on every edit and restored when the drawer reopens (with a "Discard them" action); storage is cleared on save or when the draft matches the last saved build. The saved-build ref is used as the baseline because live previews also flow through the `build` prop.
+- **Verified**: `tsc` + production build pass; frontend suite **1071 passed in 138 files**; the complete-player-journey E2E now closes and reopens the drawer and asserts the restored-edits banner before saving (39.4 s, green).
+
+### Doorway editing note
+`POST /api/batisse/rooms/connect` exists, but it edits BATISSE's plan geometry (openings), not the gateway `HomeBuildStateData` that generates the ORVYNE home the player walks through. Exposing it in the Home Build drawer would not change the player's house, so it was not wired up; a player-visible doorway feature would need openings added to the gateway home model first.

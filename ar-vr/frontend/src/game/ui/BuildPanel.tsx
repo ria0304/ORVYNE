@@ -10,6 +10,7 @@ import { emptyHistory, recordStep, redoStep, undoStep, type BuildHistory } from 
 import { clearBuildDraft, loadBuildDraft, saveBuildDraft, toDraft, type Draft } from './buildDraft'
 import { useAuth } from '../../lib/auth'
 import { lightingForTimeOfDay } from '../world/homeAppearance'
+import { MAX_HOME_FLOORS, normalizeFloors } from '../world/homeFloors'
 
 /**
  * Home Build mode (Pack 6): a full-height drawer over the live 3D house.
@@ -123,7 +124,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   // home.previewChanged (no progression event, nothing persists until Save).
   // Signature guards keep the build→draft sync from fighting the preview.
   const previewSigOf = (value: Draft) => JSON.stringify([
-    value.rooms, value.furniture, value.wallColors, value.floorStyle, value.lighting, value.roomFunctions, value.roomLighting, value.palette,
+    value.rooms, value.furniture, value.wallColors, value.floorStyle, value.lighting, value.roomFunctions, value.roomLighting, value.palette, value.floors, value.verticalLinks,
   ])
   const lastPreviewSigRef = useRef('')
   const savedBuildRef = useRef<HomeBuildStateData | null>(build)
@@ -150,6 +151,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       build: {
         ...build,
         rooms: draft.rooms,
+        floors: draft.floors,
+        verticalLinks: draft.verticalLinks,
         furniture: draft.furniture,
         wallColors: draft.wallColors,
         floorStyle: draft.floorStyle,
@@ -193,6 +196,61 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     commitDraft({ ...draft, ...next })
   }
 
+  // Multi-floor editing: every change goes through `patch`, so floor add/
+  // delete/height edits are single undoable steps like any other draft edit.
+  const draftFloors = draft ? normalizeFloors(draft.floors) : []
+  const addFloor = () => {
+    if (!draft || draftFloors.length >= MAX_HOME_FLOORS) return
+    const top = draftFloors[draftFloors.length - 1]
+    const id = `floor-${draftFloors.length}`
+    const floors = [...draftFloors, { id, label: `Floor ${draftFloors.length + 1}`, elevation: top.elevation + top.height, height: 3 }]
+    const link = { id: `stairs-${top.id}-${id}`, kind: 'stairs' as const, from_floor: top.id, to_floor: id, x: 7.2, z: 1 }
+    patch({ floors, verticalLinks: [...(draft.verticalLinks ?? []), link] })
+    setNote(`Added ${id} with stairs from ${top.label} — assign rooms to it below, then Save.`)
+  }
+  const deleteTopFloor = () => {
+    if (!draft || draftFloors.length <= 1) return
+    const top = draftFloors[draftFloors.length - 1]
+    const floors = draftFloors.slice(0, -1)
+    const rooms = draft.rooms.filter(room => (room.floor_id ?? 'floor-0') !== top.id)
+    const roomIds = new Set(rooms.map(room => room.id))
+    patch({
+      floors,
+      rooms: rooms.length ? rooms : draft.rooms.filter(room => (room.floor_id ?? 'floor-0') === 'floor-0'),
+      furniture: draft.furniture.filter(item => roomIds.has(item.room_id) && (item.floor_id ?? 'floor-0') !== top.id),
+      verticalLinks: (draft.verticalLinks ?? []).filter(link => link.to_floor !== top.id && link.from_floor !== top.id),
+    })
+    setSelectedRoomId(rooms[0]?.id ?? null)
+    setNote(`${top.label} removed with its rooms and furniture — Undo brings it back.`)
+  }
+  const adjustFloor = (floorId: string, field: 'elevation' | 'height', delta: number) => {
+    if (!draft) return
+    const index = draftFloors.findIndex(floor => floor.id === floorId)
+    if (index <= 0 && field === 'elevation') return
+    const floors = draftFloors.map((floor, i) => {
+      if (i !== index) return floor
+      if (field === 'height') return { ...floor, height: Math.round(Math.max(2.4, Math.min(4.5, floor.height + delta)) * 10) / 10 }
+      const below = draftFloors[i - 1].elevation + 2.4
+      const above = draftFloors[i + 1] ? draftFloors[i + 1].elevation - 2.4 : Number.POSITIVE_INFINITY
+      return { ...floor, elevation: Math.round(Math.max(below, Math.min(above, floor.elevation + delta)) * 10) / 10 }
+    })
+    patch({ floors })
+  }
+  const addElevator = () => {
+    if (!draft || draftFloors.length < 2) return
+    const from = draftFloors[draftFloors.length - 2]
+    const to = draftFloors[draftFloors.length - 1]
+    const links = draft.verticalLinks ?? []
+    if (links.some(link => link.kind === 'elevator' && link.from_floor === from.id && link.to_floor === to.id)) {
+      setNote('This pair of floors already has an elevator.')
+      return
+    }
+    patch({
+      verticalLinks: [...links, { id: `elevator-${from.id}-${to.id}`, kind: 'elevator', from_floor: from.id, to_floor: to.id, x: 0.9, z: 6.8 }],
+    })
+    setNote(`Elevator added between ${from.label} and ${to.label}.`)
+  }
+
   // Ctrl/Cmd+Z undoes, Shift+Ctrl/Cmd+Z or Ctrl+Y redoes (ignored while typing).
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -220,6 +278,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     try {
       const saved = await runtime.services.batisse.saveBuild({
         rooms: draft.rooms,
+        floors: draft.floors,
+        verticalLinks: draft.verticalLinks,
         furniture: draft.furniture,
         wallColors: draft.wallColors,
         floorStyle: draft.floorStyle,
@@ -252,10 +312,12 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     const rect = svgRef.current.getBoundingClientRect()
     const x = Math.round(Math.min(9.7, Math.max(0.3, ((event.clientX - rect.left) / rect.width) * 10)) * 100) / 100
     const z = Math.round(Math.min(7.7, Math.max(0.3, ((event.clientY - rect.top) / rect.height) * 8)) * 100) / 100
+    const roomId = roomAtPoint(draft.rooms, x, z) ?? 'living'
     const item: HomeFurnitureItem = {
       id: `${selectedKind.kind}-${Date.now()}`,
       kind: selectedKind.kind,
-      room_id: roomAtPoint(draft.rooms, x, z) ?? 'living',
+      room_id: roomId,
+      floor_id: draft.rooms.find(room => room.id === roomId)?.floor_id ?? draftFloors[0]?.id ?? 'floor-0',
       x, z, rotation: 0, color: selectedKind.color,
     }
     patch({ furniture: [...draft.furniture, item] })
@@ -283,7 +345,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       setDraft(prev => (prev ? {
         ...prev,
         furniture: prev.furniture.map(entry => (entry.id === drag.id
-          ? { ...entry, x, z, room_id: roomAtPoint(prev.rooms, x, z) ?? entry.room_id }
+          ? (() => { const roomId = roomAtPoint(prev.rooms, x, z) ?? entry.room_id; return { ...entry, x, z, room_id: roomId, floor_id: prev.rooms.find(room => room.id === roomId)?.floor_id ?? entry.floor_id } })()
           : entry)),
       } : prev))
     }
@@ -636,8 +698,44 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
           >
             {ROOM_LIGHTING.map(preset => <option key={preset} value={preset}>{preset} light</option>)}
           </select>
+          <select
+            value={room.floor_id ?? draftFloors[0]?.id ?? 'floor-0'} disabled={readOnly}
+            aria-label={`Floor for ${room.label}`}
+            onChange={event => {
+              const floorId = event.target.value
+              patch({
+                rooms: draft.rooms.map(entry => entry.id === room.id ? { ...entry, floor_id: floorId } : entry),
+                furniture: draft.furniture.map(item => item.room_id === room.id ? { ...item, floor_id: floorId } : item),
+              })
+            }}
+          >
+            {draftFloors.map(floor => <option key={floor.id} value={floor.id}>{floor.label}</option>)}
+          </select>
         </label>
       ))}
+
+      <h3 className="ory-mission-season">Storeys</h3>
+      <p className="ory-note">Add floors above the ground floor: stairs are laid in automatically and the saved plan rebuilds slabs, stairs and furniture heights in the house you walk through. Ultra floors stack on the same 10×8 plan.</p>
+      {draftFloors.map((floor, index) => (
+        <div key={floor.id} className="ory-settings-row" aria-label={`Storey ${floor.label}`}>
+          <span>{floor.label} · +{floor.elevation.toFixed(1)} m · ceiling {floor.height.toFixed(1)} m</span>
+          {index > 0 && (
+            <>
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label={`Raise ${floor.label}`} onClick={() => adjustFloor(floor.id, 'elevation', 0.3)}>Raise</button>
+              <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label={`Lower ${floor.label}`} onClick={() => adjustFloor(floor.id, 'elevation', -0.3)}>Lower</button>
+            </>
+          )}
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label={`Taller ceiling for ${floor.label}`} onClick={() => adjustFloor(floor.id, 'height', 0.3)}>Ceiling +</button>
+          <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label={`Lower ceiling for ${floor.label}`} onClick={() => adjustFloor(floor.id, 'height', -0.3)}>Ceiling −</button>
+          {index === draftFloors.length - 1 && index > 0 && (
+            <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} aria-label={`Delete ${floor.label}`} onClick={deleteTopFloor}>Delete floor</button>
+          )}
+        </div>
+      ))}
+      <div className="ory-row">
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly || draftFloors.length >= MAX_HOME_FLOORS} aria-label="Add a floor" onClick={addFloor}>Add floor</button>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly || draftFloors.length < 2} aria-label="Add an elevator between the top two floors" onClick={addElevator}>Add elevator</button>
+      </div>
 
       <h3 className="ory-mission-season">Floor plan</h3>
       <div className="ory-row">

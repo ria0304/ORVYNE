@@ -6,47 +6,39 @@ PROJECT="/home/user/Downloads/ORVYNE-main/ar-vr"
 echo "=== ORVYNE Test Summary ==="
 echo ""
 
+# Run all tests at once
+cd "$PROJECT"
+echo "--- All Backend Tests ---"
+RESULT=$(PYTHONPATH=backend python -m pytest tests/ -q --tb=line 2>&1)
+echo "$RESULT"
+
+# Parse counts
 TOTAL=0
 PASSED=0
 FAILED=0
 SKIPPED=0
 
-# Run all backend tests
-echo "--- Backend Tests ---"
-cd "$PROJECT"
-for test_file in tests/test_*.py; do
-    if [ -f "$test_file" ]; then
-        result=$(PYTHONPATH=backend python -m pytest "$test_file" -q --tb=line 2>&1 || true)
-        # Parse counts from output
-        p=0; f=0; s=0
-        if [[ "$result" =~ ([0-9]+)\ passed\  ]]; then p=${BASH_REMATCH[1]}; fi
-        if [[ "$result" =~ ([0-9]+)\ failed\  ]]; then f=${BASH_REMATCH[1]}; fi
-        if [[ "$result" =~ ([0-9]+)\ skipped\  ]]; then s=${BASH_REMATCH[1]}; fi
+if [[ "$RESULT" =~ Totals:\ \(\)\ Total:\ ([0-9]+)\] ]]; then
+    TOTAL=${BASH_REMATCH[1]}
+fi
+if [[ "$RESULT" =~ Passed:\ ([0-9]+) ]]; then
+    PASSED=${BASH_REMATCH[1]}
+fi
+if [[ "$RESULT" =~ Failed:\ ([0-9]+) ]]; then
+    FAILED=${BASH_REMATCH[1]}
+fi
+if [[ "$RESULT" =~ Skipped:\ ([0-9]+) ]]; then
+    SKIPPED=${BASH_REMATCH[1]}
+fi
 
-        TOTAL=$((TOTAL + p + f + s))
-        PASSED=$((PASSED + p))
-        FAILED=$((FAILED + f))
-        SKIPPED=$((SKIPPED + s))
-
-        label=$(basename "$test_file")
-        echo "  $label: $p passed, $f failed, $s skipped"
-    fi
-done
-
-# Run presence and speed tests separately
-echo ""
-echo "--- Presence Tests ---"
-cd "$PROJECT/backend"
-result=$(PYTHONPATH=backend python -m pytest tests/test_presence.py tests/test_presence_speed_guard.py tests/test_presence_multiprocess.py -q --tb=line 2>&1 || true)
-p=0; f=0; s=0
-if [[ "$result" =~ ([0-9]+)\ passed\  ]]; then p=${BASH_REMATCH[1]}; fi
-if [[ "$result" =~ ([0-9]+)\ failed\  ]]; then f=${BASH_REMATCH[1]}; fi
-if [[ "$result" =~ ([0-9]+)\ skipped\  ]]; then s=${BASH_REMATCH[1]}; fi
-TOTAL=$((TOTAL + p + f + s))
-PASSED=$((PASSED + p))
-FAILED=$((FAILED + f))
-SKIPPED=$((SKIPPED + s))
-echo "  presence: $p passed, $f failed, $s skipped"
+# Fallback parsing
+if [ "$TOTAL" -eq 0 ]; then
+    # Parse per-line
+    PASSED=$(echo "$RESULT" | grep -oP '[0-9]+ passed' | grep -oP '[0-9]+' | awk '{s+=$1} END {print s+0}' || echo 0)
+    FAILED=$(echo "$RESULT" | grep -oP 'FAILED \(\d+\)' | grep -oP '[0-9]+' | awk '{s+=$1} END {print s+0}' || echo 0)
+    SKIPPED=$(echo "$RESULT" | grep -oP '[0-9]+ skipped' | grep -oP '[0-9]+' | awk '{s+=$1} END {print s+0}' || echo 0)
+    TOTAL=$((PASSED + FAILED + SKIPPED))
+fi
 
 echo ""
 echo "=== Summary ==="

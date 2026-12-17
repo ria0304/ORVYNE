@@ -2,13 +2,14 @@ import { fileURLToPath } from 'node:url'
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test'
 
 /**
- * Photo-to-avatar and residential-home journey against the live gateway.
- * The avatar is an honest photo-derived parametric humanoid (not
- * photogrammetry); the home is a deterministic starter home until a BATISSE
- * floor plan is uploaded.
+ * Photo-replica avatar and residential-home journey against the live gateway.
+ * The CPU reconstruction path derives proportions, palette, face/hair and a
+ * rigged GLB from one full-body photo; back/sides are estimated and the
+ * fidelity report says so. The home is a deterministic starter home until a
+ * BATISSE floor plan is uploaded.
  */
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
-const PHOTO = fileURLToPath(new URL('./fixtures/avatar.png', import.meta.url))
+const PHOTO = fileURLToPath(new URL('./fixtures/fullbody.png', import.meta.url))
 const auth = (token: string) => ({ Authorization: `Bearer ${token}` })
 
 async function createAccount(request: APIRequestContext): Promise<{ token: string; email: string }> {
@@ -42,8 +43,14 @@ async function enterWorldViaCreator(page: Page, opts: { photo?: boolean } = {}) 
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   if (opts.photo) {
-    await page.getByLabel('Full-body photo').setInputFiles(PHOTO)
-    await expect(page.getByText(/Photo body loaded/)).toBeVisible({ timeout: 30000 })
+    await page.getByLabel('Photo-replica avatar photo').setInputFiles(PHOTO)
+    await expect(page.getByText(/I confirm this is a photo of me/)).toBeVisible({ timeout: 30000 })
+    await page.getByLabel(/I confirm this is a photo of me/).check()
+    await page.getByRole('button', { name: 'Build my avatar' }).click()
+    await expect(page.getByText(/Photo-replica preview/)).toBeVisible({ timeout: 60000 })
+    await expect(page.getByTestId('photo-avatar-turntable')).toBeVisible()
+    await expect(page.getByText(/Back and sides are estimated/)).toBeVisible()
+    await expect(page.getByText(/Face-embedding likeness: NOT TESTED/)).toBeVisible()
   }
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
   await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 20000 })
@@ -58,15 +65,24 @@ async function enterWorldViaCreator(page: Page, opts: { photo?: boolean } = {}) 
   return { token, pageErrors }
 }
 
-test('photo upload generates a persistent 3D humanoid avatar', async ({ page, request }) => {
+test('photo upload generates a persistent rigged photo-replica avatar', async ({ page, request }) => {
   const { token, pageErrors } = await enterWorldViaCreator(page, { photo: true })
 
   const stored = await (await request.get(`${GATEWAY}/api/avatar/model`, { headers: auth(token) })).json()
   expect(stored.saved).toBe(true)
   expect(stored.generation_status).toBe('ready')
-  expect(stored.model_format).toBe('parametric-v1')
-  expect(stored.model_spec.method).toBe('photo-derived-parametric-v1')
+  expect(stored.model_format).toBe('reconstruction-glb-v1')
+  expect(stored.model_spec.method).toBe('cpu-photo-reconstruction-v1')
   expect(stored.model_spec.palette.top).toMatch(/^#[0-9a-f]{6}$/i)
+  expect(stored.model_spec.glb_url).toMatch(/^\/api\/avatar\/assets\/[0-9a-f]{32}\.glb$/)
+  expect(stored.model_spec.fidelity.passed).toBe(true)
+  expect(stored.model_spec.estimated_regions).toContain('back')
+  expect(stored.model_spec.fidelity.face_likeness.status).toBe('NOT TESTED')
+
+  // The public render-only GLB is reachable without owner auth and is a real GLB.
+  const glb = await request.get(`${GATEWAY}${stored.model_spec.glb_url}`)
+  expect(glb.status()).toBe(200)
+  expect((await glb.body()).subarray(0, 4).toString()).toBe('glTF')
 
   // Survives a full reload: Continue re-enters with the same saved body.
   await page.reload()
@@ -77,7 +93,8 @@ test('photo upload generates a persistent 3D humanoid avatar', async ({ page, re
   await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })
   const storedAgain = await (await request.get(`${GATEWAY}/api/avatar/model`, { headers: auth(token) })).json()
   expect(storedAgain.generation_status).toBe('ready')
-  expect(storedAgain.model_spec.method).toBe('photo-derived-parametric-v1')
+  expect(storedAgain.model_spec.method).toBe('cpu-photo-reconstruction-v1')
+  expect(storedAgain.model_spec.glb_url).toBe(stored.model_spec.glb_url)
   expect(pageErrors).toEqual([])
 })
 

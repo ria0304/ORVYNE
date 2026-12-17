@@ -113,7 +113,14 @@ export interface PlanRoom {
   d: number
   function: string
   wallColor: string
+  /** Storey this room sits on (multi-floor homes; absent = ground floor). */
+  floor_id?: string
 }
+
+/** Wall snapping grid (metres): room edges land on quarter-metre lines so
+ *  neighbouring rooms share clean walls instead of near-miss seams. */
+export const PLAN_SNAP = 0.25
+export const snapToGrid = (value: number): number => Math.round(value / PLAN_SNAP) * PLAN_SNAP
 
 export const PLAN_WIDTH = 10
 export const PLAN_DEPTH = 8

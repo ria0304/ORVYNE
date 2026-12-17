@@ -9,9 +9,10 @@ import { bindLabel, sanitiseGameSettings, type GameSettings } from '../settings'
 import { STARTER_LOOKS } from '../state/mission'
 import type { Look, Mission } from '../state/types'
 import {
-  DEFAULT_AVATAR_FACE, generateAvatar, withManualAvatarSpec,
+  DEFAULT_AVATAR_FACE, withManualAvatarSpec,
   type AvatarModelSpec, type ManualAvatarPatch,
 } from '../../lib/avatarModel'
+import { PhotoAvatarFlow } from './PhotoAvatarFlow'
 
 export function TitleScreen({
   savedName, canContinue, onNew, onContinue, onSettings, resumeHint,
@@ -103,8 +104,6 @@ export function AvatarScreen({
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [starterId, setStarterId] = useState<string | null>(null)
-  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null)
-  const [photoBusy, setPhotoBusy] = useState(false)
   const face = spec.face ?? DEFAULT_AVATAR_FACE
   // Live 3D preview: every edit also updates the world avatar turntable.
   const preview = (patch: { type: AvatarType; primary: number; secondary: number; modelSpec?: AvatarModelSpec | null }) =>
@@ -124,32 +123,13 @@ export function AvatarScreen({
   const pickPrimary = (next: string) => { setPrimary(next); patchSpec({ top: next }) }
   const pickSecondary = (next: string) => { setSecondary(next); patchSpec({ accent: next }) }
 
-  const onPhoto = (file: File | undefined) => {
-    if (!file) return
-    setPhotoBusy(true)
-    setError('')
-    const reader = new FileReader()
-    reader.onload = () => {
-      const dataUrl = String(reader.result ?? '')
-      setPhotoDataUrl(dataUrl)
-      generateAvatar(dataUrl)
-        .then(result => {
-          if (result.model_spec) applySpec(result.model_spec)
-          else setError('ORVYNE could not read that photo — your current body is unchanged.')
-        })
-        .catch(() => setError('Photo analysis is unavailable right now — your current body is unchanged.'))
-        .finally(() => setPhotoBusy(false))
-    }
-    reader.onerror = () => { setPhotoBusy(false); setError('That photo could not be read.') }
-    reader.readAsDataURL(file)
-  }
-
   const submit = async () => {
     if (!name.trim()) return setError('Give your avatar a name.')
     setSaving(true)
     setError('')
     try {
-      await onSave({ name: name.trim(), type, primary, secondary, spec, photoDataUrl })
+      const hasReplica = Boolean(spec.reconstruction || spec.glb_url)
+      await onSave({ name: name.trim(), type, primary, secondary, spec, photoDataUrl: hasReplica ? null : undefined })
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the avatar.')
     } finally {
@@ -248,12 +228,10 @@ export function AvatarScreen({
         {slider('Head', spec.body.head_scale, 0.85, 1.2, 0.01, v => patchSpec({ headScale: v }))}
         {slider('Legs', spec.body.leg_length, 0.85, 1.2, 0.01, v => patchSpec({ legLength: v }))}
         <p className="ory-note">Body, skin, hair and face save to your ORVYNE identity — the same body in the Lane, wardrobe, fitting room, jewellery and visits.</p>
-        <fieldset>
-          <legend>From a photo (optional)</legend>
-          <input type="file" accept="image/*" aria-label="Full-body photo"
-            onChange={event => onPhoto(event.target.files?.[0])} />
-          <p className="ory-note">{photoBusy ? 'Reading your photo…' : photoDataUrl ? 'Photo body loaded — fine-tune above, then save.' : 'A full-body photo derives skin, hair and proportions; unseen sides stay a plausible parametric body.'}</p>
-        </fieldset>
+        <PhotoAvatarFlow
+          initialSpec={initialSpec}
+          onApply={next => applySpec(next)}
+        />
         <fieldset>
           <legend>Starter look</legend>
           <div className="ory-chip-row">
@@ -292,6 +270,7 @@ export function SettingsPanel({
   gameSettings,
   onGameSettings,
   iconModeUnlocked = false,
+  onUpdateAvatar,
 }: {
   soundOn?: boolean
   onToggleSound?: (on: boolean) => void
@@ -306,6 +285,7 @@ export function SettingsPanel({
   gameSettings?: GameSettings
   onGameSettings?: (settings: GameSettings) => void
   iconModeUnlocked?: boolean
+  onUpdateAvatar?: () => void
 } = {}) {
   const game = sanitiseGameSettings(gameSettings)
   const setGame = (patch: Partial<GameSettings>) =>
@@ -367,6 +347,13 @@ export function SettingsPanel({
   }, [capturingBind, game])
   return (
     <div className="ory-settings">
+      {onUpdateAvatar && (
+        <section aria-label="Avatar photo update">
+          <h3>Avatar</h3>
+          <p className="ory-note">Retake or update your photo-replica avatar any time; your current avatar stays saved if you cancel.</p>
+          <button type="button" className="ory-btn ory-btn--ghost" onClick={onUpdateAvatar}>Update avatar from photo</button>
+        </section>
+      )}
       <h3>Sound</h3>
       <label className="ory-sound-toggle">
         <input

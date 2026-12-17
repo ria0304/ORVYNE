@@ -64,10 +64,25 @@ const isFurniture = (value: unknown): boolean => {
     && (value.scale === undefined || typeof value.scale === 'number')
 }
 
+const isFloor = (value: unknown): boolean => {
+  if (!isRecord(value)) return false
+  return typeof value.id === 'string' && typeof value.label === 'string'
+    && typeof value.elevation === 'number' && typeof value.height === 'number'
+}
+
+const isVerticalLink = (value: unknown): boolean => {
+  if (!isRecord(value)) return false
+  return typeof value.id === 'string' && (value.kind === 'stairs' || value.kind === 'elevator')
+    && typeof value.from_floor === 'string' && typeof value.to_floor === 'string'
+    && typeof value.x === 'number' && typeof value.z === 'number'
+}
+
 /** Structural guard for a recovered draft; anything malformed is discarded. */
 export function isDraft(value: unknown): value is Draft {
   if (!isRecord(value)) return false
   return Array.isArray(value.rooms) && value.rooms.every(isRoom)
+    && (value.floors === undefined || (Array.isArray(value.floors) && value.floors.every(isFloor)))
+    && (value.verticalLinks === undefined || (Array.isArray(value.verticalLinks) && value.verticalLinks.every(isVerticalLink)))
     && Array.isArray(value.furniture) && value.furniture.every(isFurniture)
     && isStringMap(value.wallColors)
     && typeof value.floorStyle === 'string'

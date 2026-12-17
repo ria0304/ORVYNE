@@ -1,7 +1,8 @@
 import * as THREE from 'three'
 import { buildFurnitureMesh, buildPetMesh, planToWorld } from './props'
-import type { HomeFurnitureItem } from '../state/types'
+import type { HomeFurnitureItem, HomeFloor, HomeVerticalLink } from '../state/types'
 import type { WallCollider } from '../../lib/collision'
+import { floorSlabBoxes, furnitureFloorY, normalizeFloors, stairMeshSteps } from './homeFloors'
 
 /**
  * Placed-furniture + pet entity management (extracted from WorldCanvas in
@@ -24,23 +25,94 @@ export function clearGroup(group: THREE.Group): void {
   }
 }
 
-/** Rebuild placed furniture meshes + their tagged (r=0.31) colliders. */
+export interface HomeStructureInput {
+  floors?: readonly HomeFloor[]
+  verticalLinks?: readonly HomeVerticalLink[]
+  rooms?: readonly { id: string; floor_id?: string }[]
+}
+
+const SLAB_MATERIAL = new THREE.MeshStandardMaterial({ color: 0x6b563e, roughness: 0.85 })
+const STAIR_MATERIAL = new THREE.MeshStandardMaterial({ color: 0x8a6f4d, roughness: 0.8 })
+const ELEVATOR_MATERIAL = new THREE.MeshStandardMaterial({ color: 0x9aa3ad, roughness: 0.45, metalness: 0.55 })
+
+function structureBox(
+  group: THREE.Group,
+  name: string,
+  cx: number, cy: number, cz: number,
+  w: number, h: number, d: number,
+  material: THREE.Material,
+): void {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(w, 0.02), Math.max(h, 0.02), Math.max(d, 0.02)), material)
+  mesh.position.set(cx, cy, cz)
+  mesh.name = name
+  mesh.receiveShadow = true
+  group.add(mesh)
+}
+
+/**
+ * Rebuild placed furniture meshes + their tagged (r=0.31) colliders.
+ * When the saved plan is multi-floor, the same rebuild also emits the
+ * upper slabs (stair wells cut out), stair treads and elevator shafts
+ * from the saved floors/links, and places each piece at its floor height
+ * — an editor save is what changes the playable house.
+ */
 export function rebuildPlacedFurniture(
   group: THREE.Group,
   items: HomeFurnitureItem[],
   colliders: WallCollider[],
   born: Map<string, number>,
   clock: number,
+  structure?: HomeStructureInput,
 ): void {
   clearGroup(group)
   for (let i = colliders.length - 1; i >= 0; i--) {
     if (colliders[i].r === 0.31) colliders.splice(i, 1)
   }
+  const floors = normalizeFloors(structure?.floors)
+  const multiFloor = floors.length > 1
+  if (multiFloor) {
+    for (const slab of floorSlabBoxes(floors, structure?.verticalLinks)) {
+      structureBox(
+        group, slab.id,
+        (slab.minX + slab.maxX) / 2, slab.topY - 0.09, (slab.minZ + slab.maxZ) / 2,
+        slab.maxX - slab.minX, 0.18, slab.maxZ - slab.minZ,
+        SLAB_MATERIAL,
+      )
+    }
+    for (const link of structure?.verticalLinks ?? []) {
+      const from = floors.find(floor => floor.id === link.from_floor)
+      const to = floors.find(floor => floor.id === link.to_floor)
+      if (!from || !to) continue
+      if (link.kind === 'stairs') {
+        for (const [index, step] of stairMeshSteps(link, floors).entries()) {
+          structureBox(
+            group, `${link.id}-mesh-${index}`,
+            (step.rect.minX + step.rect.maxX) / 2,
+            (step.baseY + step.topY) / 2,
+            (step.rect.minZ + step.rect.maxZ) / 2,
+            step.rect.maxX - step.rect.minX,
+            Math.max(step.topY - step.baseY, 0.02),
+            step.rect.maxZ - step.rect.minZ,
+            STAIR_MATERIAL,
+          )
+        }
+      } else {
+        const world = planToWorld(link.x, link.z)
+        structureBox(
+          group, `${link.id}-shaft`,
+          world.x, (from.elevation + to.elevation) / 2, world.z,
+          1.1, Math.max(to.elevation - from.elevation, 0.1), 1.1,
+          ELEVATOR_MATERIAL,
+        )
+      }
+    }
+  }
   for (const item of items) {
     const mesh = buildFurnitureMesh(item.kind, item.color)
     const world = planToWorld(item.x, item.z)
     const scale = Math.max(0.5, Math.min(2, Number(item.scale ?? 1) || 1))
-    mesh.position.set(world.x, 0.03, world.z)
+    const floorY = multiFloor ? furnitureFloorY(item, structure?.rooms, floors) : 0
+    mesh.position.set(world.x, floorY + 0.03, world.z)
     mesh.rotation.y = (item.rotation * Math.PI) / 180
     // The grow-in animation in WorldCanvas multiplies this base scale.
     mesh.userData.furnitureScale = scale
@@ -48,7 +120,10 @@ export function rebuildPlacedFurniture(
     mesh.userData.furnitureId = item.id
     if (!born.has(item.id)) born.set(item.id, clock)
     group.add(mesh)
-    colliders.push({ ax: world.x - 0.45 * scale, az: world.z, bx: world.x + 0.45 * scale, bz: world.z, r: 0.31 })
+    const collider: WallCollider = { ax: world.x - 0.45 * scale, az: world.z, bx: world.x + 0.45 * scale, bz: world.z, r: 0.31 }
+    // Upper-floor pieces only block movers standing on that floor.
+    if (floorY > 0) { collider.yMin = floorY - 0.45; collider.yMax = floorY + 2.6 }
+    colliders.push(collider)
   }
 }
 

@@ -1,4 +1,4 @@
-import { api } from './api'
+import { api, BASE_URL } from './api'
 import { isSafeGlbUrl } from './avatarRig'
 
 /**
@@ -46,6 +46,14 @@ export interface AvatarModelSpec {
   fallback_reason?: string
   /** Optional uploaded GLB body. Used only when its skeleton passes `verifyRig`. */
   glb_url?: string
+  /** Photo-replica reconstruction details (CPU provider, asset id, privacy flags). */
+  reconstruction?: Record<string, unknown>
+  /** Measured fidelity metrics from the last reconstruction. */
+  fidelity?: Record<string, unknown>
+  /** Body regions estimated rather than observed (back, sides…). */
+  estimated_regions?: string[]
+  measurements?: Record<string, unknown>
+  adjustments?: Record<string, unknown>
 }
 
 const HEX = /^#[0-9a-fA-F]{6}$/
@@ -107,6 +115,15 @@ export function normalizeAvatarModel(value: unknown): AvatarModelSpec | null {
     fingerprint: typeof row.fingerprint === 'string' ? row.fingerprint : undefined,
     fallback_reason: typeof row.fallback_reason === 'string' ? row.fallback_reason : undefined,
     glb_url: isSafeGlbUrl(row.glb_url) ? row.glb_url : undefined,
+    reconstruction: row.reconstruction && typeof row.reconstruction === 'object' && !Array.isArray(row.reconstruction)
+      ? row.reconstruction as Record<string, unknown> : undefined,
+    fidelity: row.fidelity && typeof row.fidelity === 'object' && !Array.isArray(row.fidelity)
+      ? row.fidelity as Record<string, unknown> : undefined,
+    estimated_regions: Array.isArray(row.estimated_regions) ? row.estimated_regions.filter((x): x is string => typeof x === 'string') : undefined,
+    measurements: row.measurements && typeof row.measurements === 'object' && !Array.isArray(row.measurements)
+      ? row.measurements as Record<string, unknown> : undefined,
+    adjustments: row.adjustments && typeof row.adjustments === 'object' && !Array.isArray(row.adjustments)
+      ? row.adjustments as Record<string, unknown> : undefined,
   }
 }
 
@@ -228,4 +245,108 @@ export async function saveGlbAvatar(glbUrl: string | null): Promise<AvatarModelS
     body: JSON.stringify({ glb_url: glbUrl }),
   })
   return normalizeAvatarModel(result?.model_spec)
+}
+
+
+/** Resolve gateway-relative render asset URLs (e.g. /api/avatar/assets/<id>.glb) to the gateway origin. */
+export function resolveAvatarAssetUrl(url: string): string {
+  if (/^https?:\/\//i.test(url) || url.startsWith('data:')) return url
+  const base = BASE_URL.replace(/\/$/, '')
+  return url.startsWith('/') ? `${base}${url}` : `${base}/${url}`
+}
+
+export interface ReconstructionResult {
+  available: boolean
+  status: string
+  message?: string
+  avatar_saved?: boolean
+  glb_url?: string
+  asset_id?: string
+  version?: number
+  model_spec: AvatarModelSpec | null
+  fidelity?: Record<string, unknown>
+  estimated_regions?: string[]
+  warnings?: string[]
+  note?: string
+  validation?: Record<string, unknown>
+  asset_validation?: Record<string, unknown>
+  raw_photo_retained?: boolean
+}
+
+export interface PhotoQualityIssue { code: string; message: string }
+export interface PhotoQualityReport { ok: boolean; issues: PhotoQualityIssue[]; metrics?: Record<string, number> }
+
+export async function reconstructAvatarPhoto(
+  photoDataUrl: string, consent: boolean, keepRawPhoto = false, subjectHint = '',
+): Promise<ReconstructionResult> {
+  const result = await api<Record<string, unknown>>('/api/avatar/reconstruct', {
+    method: 'POST',
+    body: JSON.stringify({
+      full_body_image: photoDataUrl, consent, keep_raw_photo: keepRawPhoto, subject_hint: subjectHint,
+    }),
+  })
+  const spec = normalizeAvatarModel(result?.model_spec)
+  const fidelity = result?.fidelity && typeof result.fidelity === 'object' ? result.fidelity as Record<string, unknown> : undefined
+  const warnings = Array.isArray((fidelity as any)?.warnings)
+    ? ((fidelity as any).warnings as unknown[]).filter((w): w is string => typeof w === 'string') : []
+  return {
+    available: result?.available === true,
+    status: String(result?.status ?? 'unknown'),
+    message: typeof result?.message === 'string' ? result.message : undefined,
+    avatar_saved: result?.avatar_saved === true,
+    glb_url: typeof result?.glb_url === 'string' ? result.glb_url : spec?.glb_url,
+    asset_id: typeof result?.asset_id === 'string' ? result.asset_id : undefined,
+    version: typeof result?.version === 'number' ? result.version : undefined,
+    model_spec: spec,
+    fidelity,
+    estimated_regions: Array.isArray(result?.estimated_regions)
+      ? result.estimated_regions.filter((x): x is string => typeof x === 'string') : undefined,
+    warnings,
+    note: typeof result?.note === 'string' ? result.note : undefined,
+    validation: result?.validation && typeof result.validation === 'object' ? result.validation as Record<string, unknown> : undefined,
+    asset_validation: result?.asset_validation && typeof result.asset_validation === 'object' ? result.asset_validation as Record<string, unknown> : undefined,
+    raw_photo_retained: result?.raw_photo_retained === true,
+  }
+}
+
+export async function loadAvatarConsent(): Promise<Record<string, unknown>> {
+  return api<Record<string, unknown>>('/api/avatar/consent')
+}
+
+export async function saveConsent(accepted: boolean, keepRawPhoto = false): Promise<Record<string, unknown>> {
+  return api<Record<string, unknown>>('/api/avatar/consent', {
+    method: 'PUT',
+    body: JSON.stringify({ accepted, keep_raw_photo: keepRawPhoto }),
+  })
+}
+
+export async function adjustAvatarPhoto(spec: AvatarModelSpec): Promise<AvatarModelSpec | null> {
+  const result = await api<{ model_spec?: unknown }>('/api/avatar/adjust', {
+    method: 'PUT',
+    body: JSON.stringify({ model_spec: normalizeAvatarModel(spec) ?? spec }),
+  })
+  return normalizeAvatarModel(result?.model_spec)
+}
+
+export async function resetAvatarToPhoto(): Promise<AvatarModelSpec | null> {
+  const result = await api<{ model_spec?: unknown }>('/api/avatar/reset', { method: 'POST', body: '{}' })
+  return normalizeAvatarModel(result?.model_spec)
+}
+
+export async function listAvatarVersions(): Promise<Array<Record<string, unknown>>> {
+  const result = await api<{ versions?: unknown[] }>('/api/avatar/versions')
+  return Array.isArray(result?.versions) ? result.versions.filter((v): v is Record<string, unknown> => !!v && typeof v === 'object') : []
+}
+
+export async function rollbackAvatarVersion(version: number): Promise<AvatarModelSpec | null> {
+  const result = await api<{ spec?: unknown }>(`/api/avatar/versions/${version}/rollback`, { method: 'POST', body: '{}' })
+  return normalizeAvatarModel(result?.spec)
+}
+
+export async function deleteRetainedAvatarPhoto(): Promise<void> {
+  await api('/api/avatar/photo', { method: 'DELETE' })
+}
+
+export async function deleteAvatarEverything(): Promise<void> {
+  await api('/api/avatar', { method: 'DELETE' })
 }

@@ -84,6 +84,8 @@ interface Props {
   /** Destination the player is currently inside, if any. */
   placeId?: string | null
   iconModeUnlocked?: boolean
+  /** Open the avatar creator (photo-replica retake/update) from settings. */
+  onUpdateAvatar?: () => void
   onEndVisit?: () => void
   visitingSessionId?: string | null
   onLunaAppearance?: (appearance: LunaAppearanceState & { drone: boolean }) => void
@@ -563,6 +565,7 @@ export function Drawers(props: Props) {
             gameSettings={props.gameSettings}
             onGameSettings={props.onGameSettings}
             iconModeUnlocked={props.iconModeUnlocked}
+            onUpdateAvatar={props.onUpdateAvatar}
           />
         )}
         {drawer === 'agents' && <AgentsPanel />}

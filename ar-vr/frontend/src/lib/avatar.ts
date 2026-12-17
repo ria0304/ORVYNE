@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarProps } from '../game/avatar/types'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
+import { resolveAvatarAssetUrl } from './avatarModel'
 import { clothBudgetFor, capsuleCollision, compositeCollision, ellipseCollision, type ClothCollider, inertiaFromMotion, relaxCloth, shouldRunClothFrame } from './clothSimulation'
 import { isJewellerySlot, JEWELLERY_ATTACHMENTS } from './jewelleryFit'
 import { compositeBodyCollision, buildGarmentMeshes, layerIndexFor, separateLayeredCloth, skirtCollision, visiblePieces, type AttachPoint, LAYER_THICKNESS } from './garmentFit'
@@ -440,6 +441,8 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
   let glbRejected: string | null = null
   let glbBaseY = 0
   let glbGeneration = 0
+  let wornOutfitKinds = new Set<string>()
+  const currentWornKinds = () => wornOutfitKinds
   const setProceduralBodyVisible = (visible: boolean) => {
     const walk = (node: THREE.Object3D) => {
       if (node === outfitGroup || node === accessories || node === glbRoot || node === placeholderGroup || node.name.startsWith('garment-')) return
@@ -453,8 +456,18 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     glbRoot = null; glbReport = null; glbRest = new Map(); glbBaseY = 0
     setProceduralBodyVisible(true)
   }
+  const applyPhotoOutfitVisibility = (worn: Set<string>) => {
+    if (!glbRoot) return
+    glbRoot.traverse(object => {
+      const name = object.name.toLowerCase()
+      if (name.includes('photo-outfit-top')) object.visible = !worn.has('top')
+      else if (name.includes('photo-outfit-bottom') || name.includes('photo-outfit-skirt')) object.visible = !worn.has('bottom') && !worn.has('skirt')
+      else if (name.includes('photo-outfit-shoes')) object.visible = !worn.has('shoes')
+    })
+  }
   const syncGlb = (nextSpec: AvatarModelSpec | null) => {
-    const wanted = nextSpec?.glb_url && isSafeGlbUrl(nextSpec.glb_url) ? nextSpec.glb_url : null
+    const rawWanted = nextSpec?.glb_url && isSafeGlbUrl(nextSpec.glb_url) ? nextSpec.glb_url.trim() : null
+    const wanted = rawWanted ? resolveAvatarAssetUrl(rawWanted) : null
     if (wanted === glbUrl) return
     glbUrl = wanted
     glbRejected = null
@@ -485,6 +498,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       glbReport = report
       glbBaseY = candidate.position.y
       glbRest = captureRestPose(report.joints)
+      applyPhotoOutfitVisibility(currentWornKinds())
       setProceduralBodyVisible(false)
     })
   }
@@ -625,6 +639,8 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     disposeContents(outfitGroup)
     const generation = ++outfitGeneration
     const layered = visiblePieces(outfit.slice(0, 10).map(piece => ({ ...piece, kind: piece.kind || garmentKind(String(piece.name ?? '')) })))
+    wornOutfitKinds = new Set(layered.map(piece => piece.kind))
+    applyPhotoOutfitVisibility(wornOutfitKinds)
     for (const piece of layered) {
       const kind = piece.kind
       const layer = layerIndexFor(kind)

@@ -13,7 +13,8 @@ import { emptyInput, type InputState } from '../../lib/player'
 import type { AvatarEmote } from '../../lib/avatar'
 import { InputController } from './inputController'
 import type { AvatarProps } from '../avatar/types'
-import type { HomeFurnitureItem, Look } from '../state/types'
+import type { HomeFloor, HomeFurnitureItem, HomeVerticalLink, Look } from '../state/types'
+import { homeFloorPlatforms } from './homeFloors'
 import { buildLuna, buildWorld, type LunaAppearanceSpec } from './scene'
 import { PetFollower, rebuildPlacedFurniture } from './entities'
 import { AmbientFx } from './ambientFx'
@@ -21,7 +22,7 @@ import { WaypointBeacon } from './waypointBeacon'
 import type { PresencePlayer } from '../../lib/presence'
 import { CameraController } from './cameraController'
 import { resolveQuality, type EffectiveTier, type ResolvedQuality } from './quality'
-import { platformGroundAt } from './platforms'
+import { platformGroundAt, type PlatformBox } from './platforms'
 import { DebugOverlay } from './DebugOverlay'
 import { TouchControls } from './TouchControls'
 import { cullTinyPropShadows } from './renderSetup'
@@ -77,6 +78,10 @@ export interface WorldCanvasProps {
   emoteRequest?: { emote: Exclude<AvatarEmote, 'none'>; nonce: number } | null
   onFootstep?: (surface: import('./footsteps').FootstepSurface) => void
   furniture?: HomeFurnitureItem[]
+  /** Multi-floor home structure (gateway plan): slabs/stairs/elevator rebuild with furniture. */
+  homeFloors?: HomeFloor[]
+  homeVerticalLinks?: HomeVerticalLink[]
+  homeRooms?: { id: string; floor_id?: string }[]
   wallPaint?: Record<string, string>
   floorStyle?: string
   lightingPreset?: string
@@ -146,7 +151,7 @@ export interface WorldCanvasProps {
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, roomLighting, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech,   craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect, npcDepth = {} }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], homeFloors = [], homeVerticalLinks = [], homeRooms = [], wallPaint, floorStyle, lightingPreset, roomLighting, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech,   craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect, npcDepth = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -171,6 +176,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const emoteSeenRef = useRef(0)
   const onFootstepRef = useRef(onFootstep)
   const furnitureRef = useRef<HomeFurnitureItem[]>(furniture)
+  const homeStructureRef = useRef<{ floors: HomeFloor[]; verticalLinks: HomeVerticalLink[]; rooms: { id: string; floor_id?: string }[] }>({ floors: homeFloors, verticalLinks: homeVerticalLinks, rooms: homeRooms })
+  const homePlatformsRef = useRef<PlatformBox[]>([])
   const furnitureRebuildRef = useRef<(() => void) | null>(null)
   const lunaAppearanceRef = useRef(lunaAppearance)
   const lunaRebuildRef = useRef<(() => void) | null>(null)
@@ -249,6 +256,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onCameraModeRef.current = onCameraMode
   onFootstepRef.current = onFootstep
   furnitureRef.current = furniture
+  homeStructureRef.current = { floors: homeFloors, verticalLinks: homeVerticalLinks, rooms: homeRooms }
   lunaAppearanceRef.current = lunaAppearance
   petRef.current = pet
   waypointRef.current = waypoint
@@ -302,7 +310,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
   useEffect(() => {
     furnitureRebuildRef.current?.()
-  }, [furniture])
+  }, [furniture, homeFloors, homeVerticalLinks, homeRooms])
 
   useEffect(() => {
     craftingRebuildRef.current?.()
@@ -395,7 +403,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     const furnitureBorn = new Map<string, number>()
     let furnitureClock = 0
     const rebuildFurniture = () =>
-      rebuildPlacedFurniture(furnitureGroup, furnitureRef.current, layout.colliders, furnitureBorn, furnitureClock)
+      rebuildPlacedFurniture(furnitureGroup, furnitureRef.current, layout.colliders, furnitureBorn, furnitureClock, homeStructureRef.current)
+      homePlatformsRef.current = homeFloorPlatforms(homeStructureRef.current.floors, homeStructureRef.current.verticalLinks)
     furnitureRebuildRef.current = rebuildFurniture
     rebuildFurniture()
 
@@ -665,7 +674,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           elapsed,
           colliders: streaming.colliders,
           bounds: streaming.bounds,
-          groundHeight: streaming.playerInsideVenue ? undefined : (x, z, y) => platformGroundAt(layout.platforms, x, z, y),
+          groundHeight: streaming.playerInsideVenue ? undefined : (x, z, y) => Math.max(
+            platformGroundAt(layout.platforms, x, z, y),
+            platformGroundAt(homePlatformsRef.current, x, z, y),
+          ),
           wantsMove,
         })
       }

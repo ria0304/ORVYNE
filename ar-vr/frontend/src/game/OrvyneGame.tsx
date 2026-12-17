@@ -603,6 +603,9 @@ function GameShell() {
         onEchoNear={setEchoNear}
         onEchoInspect={inspectEcho}
         furniture={activeHome?.furniture ?? []}
+        homeFloors={activeHome?.floors ?? []}
+        homeVerticalLinks={activeHome?.verticalLinks ?? []}
+        homeRooms={activeHome?.rooms ?? []}
         wallPaint={activeHome?.wallColors}
         floorStyle={activeHome?.floorStyle}
         lightingPreset={activeHome?.lighting}
@@ -827,6 +830,10 @@ function GameShell() {
         onSubmit={() => void runtime.submitMission()}
         soundOn={soundOn}
         onToggleSound={on => runtime.toggleSound(on)}
+        onUpdateAvatar={() => {
+          runtime.dispatch({ type: 'drawer.closed' })
+          runtime.dispatch({ type: 'screen.changed', screen: 'avatar' })
+        }}
         qualityTier={settings.qualityTier}
         effectiveTier={settings.effectiveTier}
         onQualityTier={tier => runtime.chooseQualityTier(tier)}

@@ -6,6 +6,7 @@ import {
   FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint,
   addRoom as addPlanRoom, moveRoom, removeRoom, resizeRoom, roomsOverlap, type PlanRoom,
 } from './buildMath'
+import { emptyHistory, recordStep, redoStep, undoStep, type BuildHistory } from '../../lib/buildHistory'
 
 /**
  * Home Build mode (Pack 6): a full-height drawer over the live 3D house.
@@ -75,6 +76,36 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const svgRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<{ id: string; startX: number; startY: number; itemX: number; itemZ: number; moved: boolean } | null>(null)
   const suppressClickRef = useRef(false)
+  // Undo/redo for the draft: bounded snapshots, redo cleared by a new edit,
+  // and a whole furniture drag counts as one step.
+  const historyRef = useRef<BuildHistory<Draft>>(emptyHistory())
+  const [historyDepth, setHistoryDepth] = useState({ past: 0, future: 0 })
+  const syncHistoryDepth = () => setHistoryDepth({ past: historyRef.current.past.length, future: historyRef.current.future.length })
+  const rememberDraft = (previous: Draft) => {
+    historyRef.current = recordStep(historyRef.current, previous)
+    syncHistoryDepth()
+  }
+  const commitDraft = (next: Draft) => {
+    if (readOnly || !draft || next === draft) return
+    rememberDraft(draft)
+    setDraft(next)
+  }
+  const undo = () => {
+    if (readOnly || !draft) return
+    const result = undoStep(historyRef.current, draft)
+    if (!result) return
+    historyRef.current = result.history
+    setDraft(result.present)
+    syncHistoryDepth()
+  }
+  const redo = () => {
+    if (readOnly || !draft) return
+    const result = redoStep(historyRef.current, draft)
+    if (!result) return
+    historyRef.current = result.history
+    setDraft(result.present)
+    syncHistoryDepth()
+  }
   // Live 2D→3D preview: draft edits render in the house immediately via
   // home.previewChanged (no progression event, nothing persists until Save).
   // Signature guards keep the build→draft sync from fighting the preview.
@@ -90,6 +121,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     const sig = previewSigOf(next)
     if (sig !== lastPreviewSigRef.current) {
       lastPreviewSigRef.current = sig
+      historyRef.current = emptyHistory()
+      syncHistoryDepth()
       setDraft(next)
     }
   }, [build])
@@ -126,9 +159,29 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const selectedRoom = draft?.rooms.find(room => room.id === selectedRoomId) ?? null
 
   const patch = (next: Partial<Draft>) => {
-    if (readOnly) return
-    setDraft(prev => (prev ? { ...prev, ...next } : prev))
+    if (readOnly || !draft) return
+    commitDraft({ ...draft, ...next })
   }
+
+  // Ctrl/Cmd+Z undoes, Shift+Ctrl/Cmd+Z or Ctrl+Y redoes (ignored while typing).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
+      const key = event.key.toLowerCase()
+      if (key === 'z') {
+        event.preventDefault()
+        if (event.shiftKey) redo()
+        else undo()
+      } else if (key === 'y') {
+        event.preventDefault()
+        redo()
+      }
+    }
+    globalThis.addEventListener('keydown', onKey)
+    return () => globalThis.removeEventListener('keydown', onKey)
+  })
 
   const save = async () => {
     if (!draft || readOnly) return
@@ -183,6 +236,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       itemX: item.x, itemZ: item.z, moved: false,
     }
     const svg = svgRef.current
+    const startDraft = draft
     const move = (ev: PointerEvent) => {
       const drag = dragRef.current
       if (!drag || drag.id !== item.id) return
@@ -203,6 +257,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       globalThis.removeEventListener('pointerup', up)
       globalThis.removeEventListener('pointercancel', up)
       suppressClickRef.current = dragRef.current?.moved ?? false
+      if (dragRef.current?.moved && startDraft) rememberDraft(startDraft)
       dragRef.current = null
     }
     globalThis.addEventListener('pointermove', move)
@@ -579,6 +634,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
 
       {note && <p className="ory-note" role="status">{note}</p>}
       <div className="ory-drawer-actions">
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly || historyDepth.past === 0} onClick={undo} aria-label="Undo last edit">Undo</button>
+        <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly || historyDepth.future === 0} onClick={redo} aria-label="Redo edit">Redo</button>
         <button type="button" className="ory-btn ory-btn--primary" disabled={saving || readOnly} onClick={() => void save()}>
           {saving ? 'Saving…' : readOnly ? 'Visiting — read-only' : 'Save home'}
         </button>

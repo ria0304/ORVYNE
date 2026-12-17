@@ -49,13 +49,31 @@ function segmentBlocked(
  * Local-grid A* detour between two street points. Grid covers the segment
  * bounding box expanded by 6 m at 2 m cells; returns smoothed waypoints or
  * null when the span is too large or no route exists (ring fallback).
+ *
+ * A destination can sit within the grid clearance of a wall (a counter, a
+ * door jamb). Rather than give up (the ring fallback then oscillates in
+ * place), retry toward progressively pulled-back goals so the neighbour
+ * still approaches as close as the geometry allows.
  */
 export function findGridDetour(
   from: { x: number; z: number },
   to: { x: number; z: number },
   colliders: readonly WallCollider[],
 ): { x: number; z: number }[] | null {
-  return planGridPath(from, to, colliders, { cell: 2, pad: 6, clearance: 0.4, maxCells: 80 * 80 })
+  const options = { cell: 2, pad: 6, clearance: 0.4, maxCells: 80 * 80 }
+  const direct = planGridPath(from, to, colliders, options)
+  if (direct) return direct
+  const dx = to.x - from.x
+  const dz = to.z - from.z
+  const length = Math.hypot(dx, dz)
+  if (length < 0.6) return null
+  for (const back of [0.5, 1.0, 1.5, 2.0]) {
+    if (back >= length) break
+    const goal = { x: to.x - (dx / length) * back, z: to.z - (dz / length) * back }
+    const retry = planGridPath(from, goal, colliders, options)
+    if (retry) return retry
+  }
+  return null
 }
 
 /** Ring-candidate detour around the blocking collider (shortest clear first leg). */
@@ -356,7 +374,11 @@ export class LaneNpcLayer {
                 if (detour) {
                   const detourDist = Math.hypot(detour.x - target.x, detour.z - target.z)
                   const currentDist = Math.hypot(walker.position.x - target.x, walker.position.z - target.z)
-                  if (detourDist < currentDist - 0.1) {
+                  const detourReach = Math.hypot(detour.x - walker.position.x, detour.z - walker.position.z)
+                  // Require real progress AND a waypoint actually away from her
+                  // feet: a detour point beside her body would be "reached" next
+                  // frame and recomputed forever (a frozen neighbour).
+                  if (detourDist < currentDist - 0.5 && detourReach > 0.5) {
                     walker.detour = detour; steer = detour
                   }
                 }

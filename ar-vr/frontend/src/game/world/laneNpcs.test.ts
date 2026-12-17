@@ -136,8 +136,7 @@ describe('LaneNpcLayer', () => {
     layer.dispose()
   })
 
-  it('Mara reaches the café counter with real city colliders (pack3 regression)', () => {
-    const colliders: WallCollider[] = []
+  it('Mara reaches the café counter with real city colliders (pack3 regression)', () => {    const colliders: WallCollider[] = []
     const scene = new THREE.Scene()
     buildNeighbourhood(scene, colliders)
     buildDistrict(scene, colliders, {
@@ -157,6 +156,31 @@ describe('LaneNpcLayer', () => {
     }
     const finalDist = Math.hypot(mara.position.x - LANE_PLACES.cafe.x, mara.position.z - LANE_PLACES.cafe.z)
     expect(finalDist, `Mara ended at ${mara.position.x},${mara.position.z}; closest ${minDist}`).toBeLessThan(1.2)
+    layer.dispose()
+  })
+
+  it('still approaches when the destination anchor sits inside a wall clearance', () => {
+    // Reproduces the in-browser case: the café anchor is within the nav
+    // clearance of a counter wall, so the grid goal cell is blocked. The
+    // neighbour must approach as close as geometry allows instead of
+    // freezing while the ring fallback oscillates in place.
+    const colliders: WallCollider[] = []
+    const scene = new THREE.Scene()
+    buildNeighbourhood(scene, colliders)
+    buildDistrict(scene, colliders, {
+      roadMaterial: new THREE.MeshStandardMaterial(),
+      litWindowMaterial: new THREE.MeshStandardMaterial(),
+    })
+    buildStreetProps(scene, colliders)
+    colliders.push({ ax: 7.35, az: -13, bx: 7.35, bz: -11, r: 0.25 })
+    const layer = new LaneNpcLayer(0)
+    const mara = (layer as unknown as { walkers: { npc: { id: string }; position: { x: number; z: number } }[] })
+      .walkers.find(w => w.npc.id === 'mara')!
+    for (let i = 0; i < 900; i++) {
+      layer.update(0.1, 8.4, { x: 0, z: 9 }, 0, 'high', 0, 'clear', false, colliders)
+    }
+    const finalDist = Math.hypot(mara.position.x - LANE_PLACES.cafe.x, mara.position.z - LANE_PLACES.cafe.z)
+    expect(finalDist, `Mara ended at ${mara.position.x},${mara.position.z}`).toBeLessThan(2.5)
     layer.dispose()
   })
 

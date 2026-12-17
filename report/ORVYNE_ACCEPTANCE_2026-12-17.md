@@ -88,3 +88,11 @@ Targeted Playwright, run serially on the isolated harness:
 | 7 Polish | Not signed off; remaining red specs listed above |
 
 No Phase 8 was created, and no new feature work was started: the acceptance is not fully signed off yet, per the agreed condition. The next milestone is closing the Phase 7 red specs (`crafting`, `game-pack3/5/7`, `world-24-destinations`, stale copy in `game-bonus`, stale `gamification`) and the rework of the retired legacy-shell specs.
+
+## New feature after the acceptance pass: undo/redo in Home Build
+
+Implemented `undo`/`redo` for the home-build draft (`BuildPanel.tsx`):
+
+- **`src/lib/buildHistory.ts`** (new, pure): bounded `past`/`future` stacks (`BUILD_HISTORY_LIMIT = 50`), `recordStep` (clears redo on a new edit), `undoStep`, `redoStep`. Covered by **5 new unit tests** in `buildHistory.test.ts`.
+- **BuildPanel wiring**: every discrete draft edit (place, move-commit, rotate, scale, delete, room add/resize/move/delete, paint, floor, lighting, room function, plan upload, starter-plan restore, mood-board accept) is one undoable step; a whole furniture drag is a single step; redo is cleared by a new edit; history resets when the saved build replaces the draft. Toolbar `Undo`/`Redo` buttons (disabled at the ends and in read-only visits) plus `Ctrl/Cmd+Z`, `Shift+Ctrl/Cmd+Z` and `Ctrl+Y` shortcuts that ignore text fields.
+- **Verified**: `tsc --noEmit` and production build pass; frontend suite **1064 passed in 137 files** (+5); the complete-player-journey E2E now also places a piece, undoes it, redoes it and saves, and passes (36.7 s).

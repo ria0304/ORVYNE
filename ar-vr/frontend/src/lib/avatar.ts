@@ -927,21 +927,25 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         quality: 'low',
         steps: solverSteps,
         iterations: solverIters,
-        damping: cloth.damping,
+        damping: cloth.damping !== undefined ? Math.min(0.95, cloth.damping * motionDrape.dampingScale) : undefined,
         bendingStiffness: stiffness,
         anisotropy: cloth.anisotropy ?? 0.2,
         selfCollision: true,
         selfCollisionDistance: 0.012,
-        selfCollisionStiffness: 0.5,
+        selfCollisionStiffness: motionDrape.selfCollisionStiffness,
         inertia: clothInertia,
-        friction,
+        friction: Math.max(friction, motionDrape.friction * 0.5),
+        gravity: motionDrape.gravity,
         spin: { rate: turnRate * safeDt, centerX: 0, centerZ: 0 },
       })
-      solved.push({ mesh, position: draped as Float32Array })
+      // Recovery: an exploded/NaN solve under extreme motion falls back to
+      // the rest pose instead of poisoning the warm-start cache.
+      const recovered = clothPositionsHealthy(draped, rest) ? draped : Float32Array.from(rest)
+      solved.push({ mesh, position: recovered as Float32Array })
       // Write the draped result to the geometry immediately so layer separation
       // below operates on the current frame's positions, not stale ones.
       const posAttr = mesh.geometry.getAttribute('position')
-      if (posAttr) { (posAttr.array as Float32Array).set(draped); posAttr.needsUpdate = true }
+      if (posAttr) { (posAttr.array as Float32Array).set(recovered); posAttr.needsUpdate = true }
     }
     // Dynamic layer separation: push every upper-layer garment out of the layer
     // beneath it so coats, shirts, dresses and skirts never interpenetrate

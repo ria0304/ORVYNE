@@ -163,7 +163,7 @@ export function motionDrapeFor(motion: {
   else if (motion.sitting) gait = 'sit'
   else if (motion.onGround === false && moving) gait = 'jump'
   else if (motion.crouching) gait = 'crouch'
-  else if (speed > 2.2) gait = 'run'
+  else if (speed > 1.15) gait = 'run' // avatar-motion speed is normalized 0..1.5
   else if (moving) gait = 'walk'
   else if (turnRate > 0.8) gait = 'turn'
   return {

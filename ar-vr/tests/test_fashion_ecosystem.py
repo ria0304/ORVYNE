@@ -308,6 +308,39 @@ def test_fit_report_tight_size_warns_and_suggests(client: TestClient):
     assert body["cloth"]["bendingStiffness"] == 0.5
 
 
+def test_fit_report_uses_garment_measurements_and_labels_estimate(client: TestClient):
+    user = "fit-meas"
+    res = client.post("/api/tryon/fit", headers=hdrs(user), json={
+        "garment": {"category": "bottom", "fabric": "denim", "size": "M",
+                    "measurements_cm": {"bust": 200, "waist": 76, "hip": 98}},
+        "avatar": {"measurements_cm": {"bust": 90, "waist": 74, "hip": 96}},
+    })
+    assert res.status_code == 200, res.text
+    body = res.json()
+    # Explicit measurements on both sides beat chart/build estimates.
+    assert body["measurements"] == {"body_source": "avatar-measurements", "garment_source": "garment-measurements"}
+    assert body["garment_cm"]["waist"] == 76.0
+    assert body["ease_cm"]["waist"] == 2.0
+    assert body["primary_zones"] == ["waist", "hip"]
+    assert body["estimate"] is True
+    assert "Estimate" in body["note"]
+
+
+def test_fit_report_bottom_size_depends_on_waist_not_bust(client: TestClient):
+    user = "fit-bottom"
+    res = client.post("/api/tryon/fit", headers=hdrs(user), json={
+        "garment": {"category": "bottom", "fabric": "cotton", "size": "XS"},
+        "avatar": {"build": 1.0},
+        "ease_preference": "regular",
+    })
+    assert res.status_code == 200, res.text
+    body = res.json()
+    # XS waist 66 vs body 74 → negative ease → tight, suggested upsized on waist.
+    assert body["verdict"] == "tight"
+    assert body["zone_verdicts"]["waist"] == "tight"
+    assert body["suggested_size"] in ("S", "M")
+
+
 def test_fit_report_defaults_unknown_fabric_and_size(client: TestClient):
     user = "fit-3"
     res = client.post("/api/tryon/fit", headers=hdrs(user), json={

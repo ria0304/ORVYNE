@@ -48,6 +48,8 @@ export interface WorldRuntimeState {
   destinationId: string | null
   lastEventId: string | null
   activities: number
+  /** Activities counted since last session reset. */
+  activitiesSinceReset: number
 }
 
 export class WorldRuntime {
@@ -59,6 +61,7 @@ export class WorldRuntime {
   private readonly session: DestinationSession
   private unsubscribeBridge: (() => void) | null = null
   private activityCount = 0
+  private activitiesSinceReset = 0
   private lastEventId: string | null = null
   private status: WorldRuntimeState['status'] = 'idle'
 
@@ -70,7 +73,10 @@ export class WorldRuntime {
     this.bridge = options.bridge ?? new ActivityBridge(ActivityBridge.defaultDefinitions(), {
       onProgression: intent => {
         // The server is authoritative; an offline send must never break the world.
-        void this.services?.sendProgression(intent).catch(() => undefined)
+        // Errors are propagated so the caller can decide how to handle them.
+        void this.services?.sendProgression(intent).catch((error) => {
+          console.warn('Failed to send progression intent to server:', error)
+        })
       },
     })
     this.session = new DestinationSession({
@@ -94,9 +100,12 @@ export class WorldRuntime {
         this.publish({ kind: 'destination.exited', source: 'world', destinationId: destination.id })
       },
     })
+    this.activitiesSinceReset = 0
     this.unsubscribeBridge = this.events.subscribe(event => {
+      const produced = this.bridge.handle(event)
       this.lastEventId = event.id
-      this.activityCount += this.bridge.handle(event).length
+      this.activityCount += produced.length
+      this.activitiesSinceReset += produced.length
       this.onEvent?.(event)
     })
   }
@@ -106,8 +115,14 @@ export class WorldRuntime {
       status: this.status,
       destinationId: this.session.state.destinationId,
       lastEventId: this.lastEventId,
-      activities: this.activityCount,
+      activities: this.activitiesSinceReset,
     }
+  }
+
+  /** Reset session-scoped counters. Call when starting a new game session. */
+  resetSession(): void {
+    this.activitiesSinceReset = 0
+    this.bridge.reset()
   }
 
   async enter(destinationId: string): Promise<DestinationDescriptor> {

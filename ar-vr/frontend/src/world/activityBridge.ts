@@ -96,6 +96,8 @@ export class ActivityBridge {
   private readonly byTrigger = new Map<string, ActivityDefinition[]>()
   private readonly records: ActivityRecord[] = []
   private readonly seen = new Set<string>()
+  private readonly seenTimestamps = new Map<string, number>()
+  private readonly maxSeenAgeMs = 24 * 60 * 60 * 1000 // 24h
 
   constructor(
     definitions: readonly ActivityDefinition[] = DEFAULT_DEFINITIONS,
@@ -108,8 +110,23 @@ export class ActivityBridge {
     }
   }
 
+  /** Reset the bridge state. Clears the seen dedup set and history. Call when starting a new game session. */
+  reset(): void {
+    this.seen.clear()
+    this.seenTimestamps.clear()
+    this.records.length = 0
+  }
+
   /** Handle one world event. Returns the activities it produced (usually zero or one). */
   handle(event: WorldEvent): ActivityRecord[] {
+    // Purge old seen entries outside the validity window
+    const now = event.timestamp
+    for (const [key, ts] of this.seenTimestamps) {
+      if (now - ts > this.maxSeenAgeMs) {
+        this.seen.delete(key)
+        this.seenTimestamps.delete(key)
+      }
+    }
     const definitions = this.byTrigger.get(event.kind)
     if (!definitions?.length) return []
     const destinationKind = typeof event.payload?.destinationKind === 'string' ? event.payload.destinationKind : undefined
@@ -130,6 +147,7 @@ export class ActivityBridge {
       const dedupeKey = `${definition.progressionEvent}:${event.idempotencyKey ?? event.id}`
       if (!this.seen.has(dedupeKey)) {
         this.seen.add(dedupeKey)
+        this.seenTimestamps.set(dedupeKey, now)
         this.options.onProgression?.({
           eventKind: definition.progressionEvent,
           dedupeKey,
@@ -152,8 +170,11 @@ export class ActivityBridge {
 export function summaryByCategory(records: readonly ActivityRecord[]): Record<ActivityCategory, number> {
   const summary: Record<ActivityCategory, number> = {
     construction: 0, wardrobe: 0, fitting: 0, exploration: 0,
-    creation: 0, social: 0, narrative: 0, 'world-building': 0,
+    creation: 0, social: 0, narrative: 0, 'world-building': 0, leisure: 0,
   }
-  for (const record of records) summary[record.category] += 1
+  for (const record of records) {
+    const cat = record.category
+    if (cat in summary) summary[cat] += 1
+  }
   return summary
 }

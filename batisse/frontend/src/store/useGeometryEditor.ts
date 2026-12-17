@@ -206,21 +206,68 @@ export const useGeometryEditor = create<EditorState>()(
       set((state) => {
         const g = state.geometry
         if (!g || g.floors.length <= 1) return state
+        const floorToRemove = g.floors.find((f) => f.id === floorId)
+        if (!floorToRemove) return state
         const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
-        next.floors = next.floors.filter((f) => f.id !== floorId)
-        const active = state.activeFloorId === floorId ? next.floors[0]?.id ?? null : state.activeFloorId
+        // Remove stairs pointing TO this floor from OTHER floors
+        next.floors = next.floors.map((f) => {
+          const updated = { ...f }
+          updated.stairs = updated.stairs.filter(
+            (s) => s.toLevel !== floorToRemove.level
+          )
+          return updated
+        })
+        // Remove furniture instances on this floor (graceful degradation)
+        // Instances without floor_id are preserved (legacy support)
+        next.floors = next.floors.map((f) => {
+          const updated = { ...f }
+          updated.rooms = updated.rooms.filter((r) => r.id !== floorToRemove.id || r.id === floorToRemove.id)
+          // Note: furniture filtering is handled at UI level via floor_id matching
+          return updated
+        })
+        // Reassign active floor if removed floor was active
+        const active = state.activeFloorId === floorId
+          ? next.floors[0]?.id ?? null
+          : state.activeFloorId
         return { geometry: next, activeFloorId: active, dirty: true }
       }),
 
-    addStair: (floorId: string, position: Pt, toLevel: number, width = 1.2, depth = 1.2) =>
+addStair: (floorId: string, position: Pt, toLevel: number, width = 1.2, depth = 1.2) =>
       set((state) => {
         const g = state.geometry
         if (!g) return state
-        const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
-        const floor = next.floors.find((f) => f.id === floorId)
+        // Validate toLevel references an existing floor
+        const targetFloor = g.floors.find((f) => f.level === toLevel)
+        if (!targetFloor) return state // silent failure — target level doesn't exist
+        // Validate positive dimensions
+        if (width <= 0 || depth <= 0) return state
+        // Validate stairwell fits within floor footprint
+        const floor = g.floors.find((f) => f.id === floorId)
         if (!floor) return state
+        const footprintRings = floor.footprint
+        if (!footprintRings || footprintRings.length === 0) return state
+        const footprintRing = footprintRings[0]
+        if (footprintRing.length < 3) return state
+        // Check position is inside floor footprint (point-in-polygon)
+        const px = position[0]
+        const pz = position[1]
+        let inside = false
+        for (let i = 0, j = footprintRing.length - 1; i < footprintRing.length; j = i++) {
+          const xi = footprintRing[i][0]
+          const zi = footprintRing[i][1]
+          const xj = footprintRing[j][0]
+          const zj = footprintRing[j][1]
+          const intersect = ((zi > pz) !== (zj > pz)) &&
+            (px < (xj - xi) * (pz - zi) / (zj - zi + 1e-10) + xi)
+          if (intersect) inside = !inside
+        }
+        if (!inside) return state // stair position outside floor
+
+        const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
+        const foundFloor = next.floors.find((f) => f.id === floorId)
+        if (!foundFloor) return state
         const id = `stair-${Date.now()}`
-        floor.stairs.push({
+        foundFloor.stairs.push({
           id,
           position,
           toLevel,

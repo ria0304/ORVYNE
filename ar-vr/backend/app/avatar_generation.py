@@ -463,6 +463,11 @@ def canonical_manual_spec(
             spec["glb_url"] = validate_glb_url(previous["glb_url"])
         except ValueError:
             pass
+    for keep_key in ("reconstruction", "fidelity", "estimated_regions", "measurements", "adjustments"):
+        if previous and keep_key in previous:
+            spec[keep_key] = previous[keep_key]
+    if isinstance(value.get("adjustments"), dict):
+        spec["adjustments"] = value["adjustments"]
     spec["fingerprint"] = hashlib.sha256(
         (json.dumps(spec, sort_keys=True) + str(seed)).encode("utf-8")
     ).hexdigest()[:24]

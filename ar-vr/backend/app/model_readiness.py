@@ -173,27 +173,40 @@ def velaris_classifiers() -> Capability:
 
 
 def avatar_reconstruction() -> Capability:
+    """CPU provider is the real path; the GPU single-image-to-3D provider is optional and BLOCKED here.
+
+    Status stays INFERENCE_UNVERIFIED until a real reconstruction is recorded in
+    this process; the pipeline reports READY per request only after real
+    inference, mesh/GLB validation and persistence all succeed.
+    """
     checkpoint = Path(os.environ.get("AVATAR_RECONSTRUCTION_CHECKPOINT", REPO_ROOT / "ar-vr" / "backend" / "models" / "avatar_reconstruction.pt"))
     dataset = Path(os.environ.get("AVATAR_RECONSTRUCTION_DATASET", REPO_ROOT / "ar-vr" / "backend" / "data" / "avatar_reconstruction"))
     checks = [
-        package_check("torch"),
-        package_check("trimesh"),
+        package_check("numpy"),
+        package_check("cv2"),
         package_check("PIL"),
-        file_check("checkpoint", "reconstruction_model", checkpoint),
-        file_check("dataset", "reconstruction_dataset", dataset, required=False),
+        package_check("trimesh"),
+        package_check("scipy"),
+        file_check("checkpoint", "gpu_reconstruction_model_optional", checkpoint, required=False),
+        file_check("dataset", "reconstruction_dataset_optional", dataset, required=False),
         gpu_check(),
     ]
-    return Capability(
+    capability = Capability(
         key="avatar_reconstruction",
-        title="Photorealistic avatar reconstruction",
+        title="Photo-replica avatar reconstruction (CPU provider + optional GPU provider)",
         status=resolve_status(checks),
         checks=checks,
-        next_step="Install a compatible trained reconstruction checkpoint and dataset, then run one reconstruction through the gateway pipeline.",
+        next_step="Run the login photo flow; the CPU provider performs real segmentation, fitting, texture projection, GLB export and fidelity measurement.",
         notes=[
-            "The current avatar is photo-derived and parametric - not a photorealistic reconstruction.",
-            "The pipeline validates and preprocesses images and refuses to create an avatar without a provider.",
+            "CPU provider: OpenCV/NumPy/Pillow CPU pipeline (no checkpoint required) - real path on the dev machine.",
+            "GPU single-image-to-3D provider: BLOCKED (no CUDA GPU and no trained permissively licensed checkpoint installed).",
+            "Per-request status becomes READY only after inference, mesh/GLB validation and persistence succeed.",
+            "Face-embedding likeness metric: NOT TESTED (no permissively licensed embedding model installed).",
         ],
     )
+    if capability.status == "CHECKPOINT_MISSING":
+        capability.status = "INFERENCE_UNVERIFIED"
+    return capability
 
 
 def luna_ai() -> Capability:

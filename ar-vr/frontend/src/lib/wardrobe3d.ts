@@ -85,12 +85,27 @@ export interface WardrobeUnit {
   dispose(): void
 }
 
+/** True when the WebXR wardrobe code path is available (headset present). */
+export function webXrAvailableFn(): boolean {
+  return typeof webXrAvailable !== 'undefined' && webXrAvailable
+}
+
+/** Returns reason the WebXR wardrobe is blocked, or null when available. */
+export function webXrBlockedReason(): string | null {
+  if (!webXrAvailable) {
+    return 'WebXR headset not available; using desktop wardrobe with full parity.'
+  }
+  return null
+}
+
 const DEPTH = 0.62
 const HEIGHT = 2.3
 const RAIL_Y = 1.95
 const SHELF_Y = 0.55
 
 const LOD_THRESHOLD = 30
+/** WebXR headset availability — set by the player session init. */
+export let webXrAvailable: boolean = false
 
 function lodPosition(index: number, total: number, railLength: number): number {
   const usable = railLength - 0.3

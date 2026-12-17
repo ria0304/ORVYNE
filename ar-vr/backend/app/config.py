@@ -144,6 +144,7 @@ MODELS_DIR = os.getenv("MODELS_DIR", str(__file__.replace("/config.py", "/assets
 TEXTURES_DIR = os.getenv("TEXTURES_DIR", str(__file__.replace("/config.py", "/assets/textures")))
 CAPTURES_DIR = os.getenv("CAPTURES_DIR", os.path.join(ASSETS_DIR, "captures"))
 GARMENTS_DIR = os.getenv("GARMENTS_DIR", os.path.join(ASSETS_DIR, "garments"))
+AVATAR_ASSETS_DIR = os.getenv("AVATAR_ASSETS_DIR", os.path.join(ASSETS_DIR, "avatars"))
 
 # Ensure directories exist
 os.makedirs(ASSETS_DIR, exist_ok=True)

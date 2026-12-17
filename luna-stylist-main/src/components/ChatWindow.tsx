@@ -2,7 +2,7 @@ import React, { useRef, useEffect } from 'react';
 import { ChatMessage, Outfit, WardrobeItem, StyleDna, GapAnalysis } from '../types';
 import OutfitCard from './OutfitCard';
 import IntentBadge from './IntentBadge';
-import { Sparkles, User, Dna, AlertCircle, Shirt } from 'lucide-react';
+import { Sparkles, User, Dna, AlertCircle, Shirt, Moon, Sun } from 'lucide-react';
 import { motion } from 'motion/react';
 
 interface ChatWindowProps {
@@ -10,8 +10,15 @@ interface ChatWindowProps {
   debugMode: boolean;
 }
 
-export default function ChatWindow({ messages, debugMode }: ChatWindowProps) {
+export default function ChatWindow({ messages, debugMode, lunaMode }: ChatWindowProps) {
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  const modeLabel = lunaMode === 'live' ? <Sun className="h-4 w-4 mr-1 text-amber-500" /> : <Moon className="h-4 w-4 mr-1 text-zinc-400" />;
+  const modeText = lunaMode === 'live' ? 'Live LLM' : 'Mock (offline)';
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -20,6 +27,12 @@ export default function ChatWindow({ messages, debugMode }: ChatWindowProps) {
   return (
     <div className="flex-1 overflow-y-auto px-4 py-6 bg-transparent">
       <div className="max-w-3xl mx-auto space-y-6">
+
+        {/* Mode badge */}
+        <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+          {modeLabel}
+          <span>{modeText}</span>
+        </div>
 
         {/* Empty state */}
         {messages.length === 0 && (

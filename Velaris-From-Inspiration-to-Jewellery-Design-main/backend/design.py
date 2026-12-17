@@ -452,12 +452,14 @@ def manufacturabilityCheck(band_width_mm: Optional[float], setting_type: str, st
     else:
         issues.append("Band width not specified; cannot verify manufacturability.")
 
-    # Stone seat: very small melee stones under 0.1 ct have no seat requirement
-    if band_ok:
+    # Stone seat check: only when band width is manufacturable
+    if band_width_mm is not None and band_width_mm >= 0.8 and band_ok:
+        if stone_size_carat is not None and stone_size_carat >= 0.1:
+            # stone seat verified by adequate band width
+            pass
         if stone_size_carat is not None and stone_size_carat > 0 and stone_size_carat < 0.1:
-            pass  # melee, no seat requirement
-        elif stone_size_carat is not None and stone_size_carat >= 0.1:
-            # stone seat is verified by the band width check above
+            # melee stones under 0.1 ct have no seat requirement — nothing to add
+            pass
 
     valid = band_ok and len(issues) == 0
     estimate_note = "rule-based estimate" if valid else "adjust dimensions for rule-based estimate"
@@ -477,11 +479,11 @@ def priceEstimateFromMaterial(band_width_mm: Optional[float], metal: str, stone_
 
     # Metal cost tiers (per gram approximations, rounded)
     if "platinum" in metal_lower:
-        metal_cost = round(carot * 0.03 * 40) if carat else 500
+        metal_cost = round(carat * 0.03 * 40) if carat else 500
     elif "18k" in metal_lower or "18k" in metal_lower:
-        metal_cost = round(carot * 0.02 * 30) if carat else 300
+        metal_cost = round(carat * 0.02 * 30) if carat else 300
     elif "14k" in metal_lower:
-        metal_cost = round(carot * 0.018 * 25) if carat else 200
+        metal_cost = round(carat * 0.018 * 25) if carat else 200
     elif "sterling silver" in metal_lower:
         metal_cost = round(carot * 0.005 * 10) if carat else 80
     else:

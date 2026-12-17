@@ -64,6 +64,39 @@ class AvatarProfiles(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
 
+class AvatarConsents(Base):
+    """Per-user consent record for photo-based avatar reconstruction."""
+
+    __tablename__ = "avatar_consents"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, unique=True, index=True)
+    consent_version = Column(String(64), nullable=False)
+    accepted_at = Column(DateTime(timezone=True), nullable=False, default=lambda: __import__("datetime").datetime.now(__import__("datetime").timezone.utc))
+    keep_raw_photo = Column(Boolean, nullable=False, default=False)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class AvatarVersions(Base):
+    """Versioned reconstruction history for one avatar (keeps the last N)."""
+
+    __tablename__ = "avatar_versions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(String(64), nullable=False, index=True)
+    version = Column(Integer, nullable=False)
+    asset_id = Column(String(64), nullable=False)
+    base_spec = Column(Text, nullable=False)
+    spec = Column(Text, nullable=False)
+    fidelity = Column(JSON, nullable=False, default=dict)
+    estimated_regions = Column(JSON, nullable=False, default=list)
+    meta = Column(JSON, nullable=False, default=dict)
+    active = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    __table_args__ = (Index("ux_avatar_version_user_version", "user_id", "version", unique=True),)
+
+
 class HouseAssignments(BaseModelMixin, Base):
     """A persistent residential lot and house identity for one ORVYNE account.
 

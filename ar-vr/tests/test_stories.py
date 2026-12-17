@@ -167,3 +167,63 @@ def test_target_matches_text_is_token_based():
     assert story_service.target_matches_text("market:festival", "food-market festival") is True
     assert story_service.target_matches_text("gallery:triptych", "kitchen table") is False
     assert story_service.target_matches_text("", "anything") is False
+
+
+def test_talking_with_a_neighbour_advances_an_npc_story(db_session):
+    from app import story_service
+
+    story_service.start(db_session, "story-talker", "neighbourhood-confidante", replay=False)
+    advanced = story_service.advance_for_activity(
+        db_session, "story-talker", "talk", npc_id="maya-01", label="Maya",
+    )
+    assert [item["objective_index"] for item in advanced] == [1]
+    # Unrelated activities never advance it.
+    assert story_service.advance_for_activity(db_session, "story-talker", "talk", npc_id="maya-01") == []
+
+
+def test_story_choice_is_validated_persisted_and_changes_narration(isolated_client):
+    headers = auth_headers("story-branch")
+    started = isolated_client.post("/api/stories/neighbourhood-confidante/start", headers=headers, json={"replay": False})
+    assert started.status_code == 200, started.text
+
+    first = isolated_client.post(
+        "/api/stories/neighbourhood-confidante/advance", headers=headers,
+        json={"objective_id": "talk-neighbour"},
+    )
+    assert first.status_code == 200, first.text
+    assert first.json()["current_objective"]["objective_id"] == "keep-or-share"
+
+    missing = isolated_client.post(
+        "/api/stories/neighbourhood-confidante/advance", headers=headers,
+        json={"objective_id": "keep-or-share"},
+    )
+    assert missing.status_code == 422
+    assert "choice" in missing.json()["detail"]
+
+    invalid = isolated_client.post(
+        "/api/stories/neighbourhood-confidante/advance", headers=headers,
+        json={"objective_id": "keep-or-share", "detail": {"choice": "sell-secret"}},
+    )
+    assert invalid.status_code == 422
+
+    decided = isolated_client.post(
+        "/api/stories/neighbourhood-confidante/advance", headers=headers,
+        json={"objective_id": "keep-or-share", "detail": {"choice": "keep-secret"}},
+    )
+    assert decided.status_code == 200, decided.text
+    payload = decided.json()
+    assert payload["choices"] == {"keep-or-share": "keep-secret"}
+    # Persistent consequence: the closing chapter reads the choice back.
+    assert payload["current_chapter"]["chapter_id"] == "consequence"
+    assert "stays between you" in payload["current_chapter"]["narration"]
+
+    finished = isolated_client.post(
+        "/api/stories/neighbourhood-confidante/advance", headers=headers,
+        json={"objective_id": "close-loop"},
+    )
+    assert finished.json()["status"] == "completed"
+
+    replay = isolated_client.post(
+        "/api/stories/neighbourhood-confidante/start", headers=headers, json={"replay": True},
+    )
+    assert replay.json()["choices"] == {}

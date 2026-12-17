@@ -105,3 +105,75 @@ Implemented `undo`/`redo` for the home-build draft (`BuildPanel.tsx`):
 
 ### Doorway editing note
 `POST /api/batisse/rooms/connect` exists, but it edits BATISSE's plan geometry (openings), not the gateway `HomeBuildStateData` that generates the ORVYNE home the player walks through. Exposing it in the Home Build drawer would not change the player's house, so it was not wired up; a player-visible doorway feature would need openings added to the gateway home model first.
+
+## Final pass verdict (later 17 Dec 2026 session)
+
+**Overall: PARTIAL** — every locally runnable suite and targeted journey is green; only hardware/external-service checks remain blocked.
+
+| Area | Status |
+|---|---|
+| Locally runnable acceptance (unit, build, targeted E2E) | COMPLETE |
+| Legacy-shell E2E rewrite | PARTIAL — retired specs documented with current-coverage mapping; not rewritten |
+| WebXR/VR, gamepad, audio, real-GPU performance | BLOCKED |
+| Redis-backed presence, multi-device multiplayer, long-session memory | BLOCKED |
+
+### File changes in this pass
+
+Product code:
+- `ar-vr/frontend/src/game/OrvyneGame.tsx` — crafting starts from the live player position, not the throttled ref.
+- `ar-vr/frontend/src/game/world/WorldCanvas.tsx` — explicit interactions (mirror/venue/station) outrank echo inspection; `lunaAutonomyPort` accepts `null`.
+- `ar-vr/frontend/src/game/world/systems/InteractionSystem.ts` — NPC talk outranks car/seat prompts unless driving/seated; pure `prioritizeNpcOverProps` helper.
+- `ar-vr/frontend/src/game/world/systems/WorldStreaming.ts` — E-door glides now record the continuity transition and snap followers at completion.
+- `ar-vr/frontend/src/game/ui/BuildPanel.tsx` — recovery drafts scoped per account/home; visited or read-only homes never load or write them.
+- `ar-vr/frontend/src/game/ui/buildDraft.ts` — scoped storage keys (`ory-build-draft-v1:<account>:<home>`); legacy global drafts are ignored.
+
+Tests:
+- `ar-vr/frontend/src/game/world/systems/systems.test.ts` — interaction-priority unit/regression coverage.
+- `ar-vr/frontend/src/game/ui/buildDraft.test.ts` — 8 tests including account/home isolation and legacy-key rejection.
+- `ar-vr/frontend/tests/e2e/world-24-destinations.spec.ts` — real exit-door flow, last venue return spot, correct null transition poll.
+- `ar-vr/frontend/tests/e2e/gamification.spec.ts` — rewritten for the current shell (Style Daybook Passport, Home Build room functions/harmony, housewarming XP, reload persistence).
+- `ar-vr/frontend/tests/e2e/game-bonus.spec.ts` — current intro-card copy and button sequence.
+- `ar-vr/frontend/tests/e2e/game-pack7.spec.ts` — runway Walk loop hardened against a run ending mid-loop.
+- `ar-vr/frontend/tests/e2e/complete-player-journey.spec.ts` — car-prompt step circles the cruiser because NPC talk now outranks the car by design.
+- `report/ORVYNE_ACCEPTANCE_2026-12-17.md` — this final section.
+
+### Bugs fixed
+
+1. Crafting sent the stale throttled player position, so the gateway rejected starts with `409 Move closer to the resource or station first`.
+2. Echo inspection stole E from an explicit mirror/venue/station interaction at the same spot.
+3. HUD and E disagreed when an NPC and the car/chair were both in range; NPC talk now wins unless the player is driving or seated.
+4. Guided door entry/exit did not record a continuity transition and could report followers lost; the transition is now recorded after snapping followers.
+5. Home Build recovery drafts were global across accounts and could appear inside another player's visited home.
+6. `WorldCanvas` declared `lunaAutonomyPort` as non-null while defaulting it to `null`, breaking the production typecheck.
+7. `world-24-destinations` teleported to a point still inside the room, expected the first venue's return spot after leaving the last, and used `?? undefined` in its null poll.
+
+### Exact test results
+
+| Suite | Result |
+|---|---|
+| Frontend `vitest run src` | **1107 passed** in 141 files |
+| Frontend `tsc --noEmit && vite build` | **passed** |
+| Gateway `PYTHONPATH=backend python -m pytest -q tests` | **836 passed, 9 skipped** in 112.33 s |
+| BATISSE backend `pytest` | **49 passed, 1 skipped** in 1.93 s |
+| BATISSE frontend `vitest run` | **9 passed** in 3 files |
+
+Targeted Playwright on isolated gateway/Vite ports (serial): **15 passed**:
+- `game-bonus` — 1 passed.
+- `gamification` — 1 passed (58.9 s).
+- `world-24-destinations` — 1 passed (1.3 min).
+- `game-pack3`, `game-pack5` (3), `game-pack7` — 5 passed (2.7 min).
+- `lane-doorway-transition` — 2 passed (1.2 min).
+- `complete-player-journey`, `crafting` (2), `game-destinations`, `home-visit` — 5 passed (3.2 min).
+
+### Failures and caveats
+
+- No failure remains on the final clean tree.
+- Transient failures were observed while another session was editing the same working tree (Vite transform/import errors, a duplicate declaration, and a missing runtime provider). Each affected spec was rerun after the tree settled and passed.
+- Bare `pytest` from `ar-vr/` hits a duplicate `test_world_vehicle_shared.py` basename under `frontend/tests/`; running the documented suite as `pytest tests` avoids it (836 passed, 9 skipped).
+
+### Environment-blocked / unverified
+
+**BLOCKED** by this environment: immersive WebXR/VR headset checks, physical gamepad and audio-device checks, real-GPU performance budgets (software WebGL), Redis-broker presence, real multi-device multiplayer, and long-session memory profiling.
+
+**PARTIAL**: the retired legacy `/batisse` viewer specs (`doors`, `sandbox-building`, `npc-navigation`, `world-objects`, `shared-activity-ui`, `world-exploration`, `interaction-systems`, `vr-button`, `world-controls`, `world-gallery`, `same-body`) remain unrewritten. They are excluded in `playwright.config.ts` with rationale; their current-shell equivalents are covered by `world-24-destinations`, `game-destinations`, `home-visit`, `lane-doorway-transition`, `complete-player-journey`, `shared-activity`, `collision`, `game-slice-limits`, `avatar-outfit` and the pack specs. `vr-button` cannot be rewritten here because the environment has no WebXR device.
+

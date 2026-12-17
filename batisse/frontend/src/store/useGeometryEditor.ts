@@ -35,6 +35,10 @@ export interface EditorState {
   setSelection: (sel: EditorState['selectedElement']) => void
   clearSelection: () => void
 
+  // Active floor (multi-floor editing)
+  activeFloorId: string | null
+  setActiveFloor: (floorId: string | null) => void
+
   // Dirty / persistence
   dirty: boolean
   setDirty: (d: boolean) => void

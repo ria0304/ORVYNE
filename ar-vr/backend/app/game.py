@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func
 
-from . import database, game_clock, inventory_service, mall, npc_friendship, progression_service
+from . import database, game_clock, inventory_service, mall, npc_friendship, progression_service, story_service
 from .game_achievements import evaluate_achievements
 from . import home_build as _home_build_module
 from .game_missions import MISSIONS
@@ -634,6 +634,12 @@ def talk_to_npc(npc_id: str, body: NpcTalkBody, auth_user_id: str = Depends(get_
     try:
         result = npc_friendship.process_talk(db, auth_user_id, npc_id, body.model_dump())
         db.commit()
+        # Talking with a neighbour is a real "talk" activity: an NPC-dependent
+        # story objective advances on the conversation that just happened.
+        try:
+            story_service.advance_for_activity(db, auth_user_id, "talk", npc_id=npc_id, label=str(result.get("name") or ""))
+        except Exception:
+            db.rollback()
         return {"success": True, **result}
     except HTTPException:
         db.rollback()

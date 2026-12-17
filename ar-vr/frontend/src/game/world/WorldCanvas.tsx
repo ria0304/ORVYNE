@@ -379,6 +379,9 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
     lunaRebuildRef.current = () => {
       const previous = luna
       scene.remove(previous.group)
+      // buildLuna creates fresh geometries/materials per rebuild: dispose the
+      // old group or every appearance change leaks GPU memory.
+      clearGroup(previous.group)
       luna = buildLuna(lunaAppearanceRef.current)
       luna.group.position.copy(previous.group.position)
       luna.group.scale.copy(previous.group.scale)

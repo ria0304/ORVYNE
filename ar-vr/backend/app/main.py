@@ -7378,6 +7378,7 @@ def npc_interact(npc_id: str, hour: float | None = None, luna_present: bool = Fa
             auth_user_id, "npc_conversation", {"npc_id": npc_id}, db=db,
             dedupe_key=f"npc_conversation:{npc_id}:{datetime.now(timezone.utc).date().isoformat()}",
         )
+        _advance_story_for_activity(auth_user_id, "talk", npc_id=npc_id, label=str(npc["name"]))
         return {
             "success": True, "npc_id": npc_id, "name": npc["name"], "role": npc["role"], "reply": reply,
             "activity": entry["activity"], "hour": current_hour,

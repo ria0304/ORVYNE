@@ -794,19 +794,23 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     const limbColliders: ClothCollider[] = []
     for (let side = 0; side < 2; side++) {
       const arm = arms[side]
-      const hand = arm.children[0] as THREE.Mesh
-      const armStart = new THREE.Vector3()
-      const armEnd = new THREE.Vector3()
-      arm.getWorldPosition(armStart)
-      hand.getWorldPosition(armEnd)
-      limbColliders.push(capsuleCollision(armStart, armEnd, 0.08))
+      const hand = arm.children[1] as THREE.Mesh | undefined
+      if (hand) {
+        const armStart = new THREE.Vector3()
+        const armEnd = new THREE.Vector3()
+        arm.getWorldPosition(armStart)
+        hand.getWorldPosition(armEnd)
+        limbColliders.push(capsuleCollision(armStart, armEnd, 0.08))
+      }
       const leg = legs[side]
-      const foot = leg.children[0] as THREE.Mesh
-      const legStart = new THREE.Vector3()
-      const legEnd = new THREE.Vector3()
-      leg.getWorldPosition(legStart)
-      foot.getWorldPosition(legEnd)
-      limbColliders.push(capsuleCollision(legStart, legEnd, 0.1))
+      const foot = leg.children[1] as THREE.Mesh | undefined
+      if (foot) {
+        const legStart = new THREE.Vector3()
+        const legEnd = new THREE.Vector3()
+        leg.getWorldPosition(legStart)
+        foot.getWorldPosition(legEnd)
+        limbColliders.push(capsuleCollision(legStart, legEnd, 0.1))
+      }
     }
 
     // Performance budget: large cloth sets downgrade quality and frame-skip
@@ -875,6 +879,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         spin: { rate: turnRate * safeDt, centerX: 0, centerZ: 0 },
       })
       solved.push({ mesh, position: draped as Float32Array })
+      // Write the draped result to the geometry immediately so layer separation
+      // below operates on the current frame's positions, not stale ones.
+      const posAttr = mesh.geometry.getAttribute('position')
+      if (posAttr) { (posAttr.array as Float32Array).set(draped); posAttr.needsUpdate = true }
     }
     // Dynamic layer separation: push every upper-layer garment out of the layer
     // beneath it so coats, shirts, dresses and skirts never interpenetrate

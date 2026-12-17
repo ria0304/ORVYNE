@@ -112,6 +112,45 @@ STORIES: tuple[Dict[str, Any], ...] = (
         ),
     },
     {
+        "story_id": "neighbourhood-confidante",
+        "title": "The Confidante",
+        "kind": "social",
+        "location_id": "waterfront-residences",
+        "summary": "A neighbour trusts you with a small secret. What you do with it shapes who you become here.",
+        "chapters": (
+            {
+                "chapter_id": "first-hello",
+                "title": "First hello",
+                "objectives": (
+                    {"objective_id": "talk-neighbour", "label": "Talk with a neighbour", "activity": "talk", "target": "npc"},
+                ),
+            },
+            {
+                "chapter_id": "confidence",
+                "title": "A confidence",
+                "objectives": (
+                    {
+                        "objective_id": "keep-or-share",
+                        "label": "Decide what to do with the secret",
+                        "activity": "decide",
+                        "target": "secret-choice",
+                        "choices": (
+                            {"choice_id": "keep-secret", "label": "Keep it to yourself"},
+                            {"choice_id": "share-secret", "label": "Share it at the community wall"},
+                        ),
+                    },
+                ),
+            },
+            {
+                "chapter_id": "consequence",
+                "title": "What follows",
+                "objectives": (
+                    {"objective_id": "close-loop", "label": "Return to the neighbour", "activity": "talk", "target": "npc"},
+                ),
+            },
+        ),
+    },
+    {
         "story_id": "market-festival",
         "title": "Festival at the Market",
         "kind": "collaborative",
@@ -154,6 +193,18 @@ CHAPTER_NARRATION: Dict[str, str] = {
     "summit": "The last stretch is steep and honest. Reach the shelter, then let yourself rest.",
     "opening": "The market is already loud with festival stalls. Begin at the entrance and follow your nose.",
     "shared": "A festival is only half-finished alone. Find a friend, share a table, and leave with a photograph.",
+    "first-hello": "Not every door in the neighbourhood is a shop. Some open because someone inside recognised your step.",
+    "confidence": "A neighbour lowers their voice. The secret is small and heavy at once, and they are watching what you do with it.",
+    "consequence": "The street looks the same, but one person now knows what you chose.",
+}
+
+# What the player chose changes what later chapters say: decisions are stored
+# in the story progress and read back here, so a story remembers.
+CHAPTER_NARRATION_VARIANTS: Dict[str, Dict[str, str]] = {
+    "consequence": {
+        "keep-secret": "The secret stays between you and the neighbour. Their door is easier to knock on now.",
+        "share-secret": "The wall knows now. The neighbour reads it twice before deciding how to greet you.",
+    },
 }
 
 OBJECTIVE_HINTS: Dict[str, str] = {
@@ -175,6 +226,9 @@ OBJECTIVE_HINTS: Dict[str, str] = {
     "taste-stall": "Try something from the cooking stall.",
     "invite-friend": "Invite a friend to join you at the festival.",
     "shared-photo": "Take a photograph together at the festival.",
+    "talk-neighbour": "Any neighbour on the street will do; they all have something to say.",
+    "keep-or-share": "The choice is yours, and the story will remember it.",
+    "close-loop": "Find the same neighbour again and see how they greet you.",
 }
 
 
@@ -204,6 +258,24 @@ def _now() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def _stored_choices(row: Optional[database.StoryProgress]) -> Dict[str, str]:
+    if row is None or not isinstance(row.progress, dict):
+        return {}
+    raw = row.progress.get("choices")
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key): str(value) for key, value in raw.items()}
+
+
+def _chapter_narration(chapter_id: str, choices: Dict[str, str]) -> Optional[str]:
+    variants = CHAPTER_NARRATION_VARIANTS.get(chapter_id)
+    if variants:
+        for choice in choices.values():
+            if choice in variants:
+                return variants[choice]
+    return CHAPTER_NARRATION.get(chapter_id)
+
+
 def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgress]) -> Dict[str, Any]:
     objectives = _objectives(story)
     index = int(row.objective_index) if row else 0
@@ -212,6 +284,7 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
         raw = row.progress.get("completed", [])
         if isinstance(raw, list):
             completed = {str(value) for value in raw}
+    choices = _stored_choices(row)
     current = objectives[index] if row is not None and index < len(objectives) else None
     current_chapter = None
     if current is not None:
@@ -220,7 +293,7 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
             current_chapter = {
                 "chapter_id": chapter["chapter_id"],
                 "title": chapter["title"],
-                "narration": CHAPTER_NARRATION.get(chapter["chapter_id"]),
+                "narration": _chapter_narration(chapter["chapter_id"], choices),
             }
     current_payload = None
     if current is not None:
@@ -241,6 +314,7 @@ def _progress_payload(story: Dict[str, Any], row: Optional[database.StoryProgres
         "started_at": row.started_at.isoformat() if row and row.started_at else None,
         "completed_at": row.completed_at.isoformat() if row and row.completed_at else None,
         "last_played_at": row.last_played_at.isoformat() if row and row.last_played_at else None,
+        "choices": choices,
         "replayable": True,
     }
 
@@ -258,7 +332,7 @@ def get_story(db: Session, user_id: str, story_id: str) -> Dict[str, Any]:
         {
             "chapter_id": chapter["chapter_id"],
             "title": chapter["title"],
-            "narration": CHAPTER_NARRATION.get(chapter["chapter_id"]),
+            "narration": _chapter_narration(chapter["chapter_id"], _stored_choices(row)),
             "objectives": [
                 {**objective, "hint": OBJECTIVE_HINTS.get(objective["objective_id"])}
                 for objective in chapter["objectives"]
@@ -307,6 +381,14 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
     current = objectives[index]
     if objective_id != current["objective_id"]:
         raise StoryError(409, f"Current objective is '{current['objective_id']}', not '{objective_id}'")
+    decision = (detail or {}).get("choice")
+    offered = current.get("choices")
+    if isinstance(offered, (list, tuple)) and offered:
+        allowed = {str(item.get("choice_id")) for item in offered if isinstance(item, dict)}
+        if decision is None:
+            raise StoryError(422, f"This objective needs a choice: {', '.join(sorted(allowed))}")
+        if str(decision) not in allowed:
+            raise StoryError(422, f"Unknown choice '{decision}'; use one of {', '.join(sorted(allowed))}")
     # Copy the nested lists before appending: SQLAlchemy compares a JSON column
     # to the value it loaded, so mutating the loaded list in place makes the
     # change invisible and it would be silently dropped on commit.
@@ -323,6 +405,12 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
     })
     progress["completed"] = completed[-MAX_PROGRESS_ENTRIES:]
     progress["log"] = log[-MAX_PROGRESS_ENTRIES:]
+    if decision is not None and isinstance(offered, (list, tuple)) and offered:
+        # Persistent consequences: a decision stays in the progress and later
+        # chapters read it back (narration variants, future objectives).
+        choices = dict(progress.get("choices")) if isinstance(progress.get("choices"), dict) else {}
+        choices[current["objective_id"]] = str(decision)
+        progress["choices"] = choices
     row.progress = progress
     row.objective_index = index + 1
     row.last_played_at = _now()
@@ -392,6 +480,7 @@ def advance_for_activity(
     object_key: str = "",
     label: str = "",
     text: str = "",
+    npc_id: str = "",
 ) -> list[Dict[str, Any]]:
     """Advance every active story whose current objective this real activity fulfils.
 
@@ -416,6 +505,9 @@ def advance_for_activity(
         if activity in ("explore", "attend"):
             # A real venue entry may also *be* the objective's landmark.
             matched = target_matches_text(target, venue_id) or target == (venue_id or "")
+        elif activity == "talk":
+            # "Talk to anyone" objectives name no specific person.
+            matched = target in ("npc", "neighbour", "any") or target_matches_text(target, npc_id, label)
         elif activity in ("interact", "hidden-object"):
             matched = target_matches_text(target, object_key, label) or target == (object_key or "")
         else:

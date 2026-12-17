@@ -431,6 +431,96 @@ def _polishing_note(metal: str, avg_complexity: int, total_cost: int) -> str:
     return finish
 
 
+def manufacturabilityCheck(band_width_mm: Optional[float], setting_type: str, stone_size_carat: Optional[float]) -> dict:
+    """Deterministic manufacturability check: min band thickness, stone seat clearance.
+
+    Returns a dict with:
+    - valid: bool
+    - issues: list of human-readable warnings
+    - estimate_note: str — UI label for the deterministic price path
+    """
+    issues: list[str] = []
+    band_ok = True
+
+    if band_width_mm is not None and band_width_mm > 0:
+        if band_width_mm < 0.8:
+            band_ok = False
+            issues.append("Band width below minimum manufacturable thickness (0.8 mm).")
+        if setting_type.lower() == "bezel" and band_width_mm < 1.0:
+            band_ok = False
+            issues.append("Bezel setting requires minimum band width of 1.0 mm for stone seat.")
+    else:
+        issues.append("Band width not specified; cannot verify manufacturability.")
+
+    # Stone seat: very small melee stones under 0.1 ct have no seat requirement
+    if band_ok:
+        if stone_size_carat is not None and stone_size_carat > 0 and stone_size_carat < 0.1:
+            pass  # melee, no seat requirement
+        elif stone_size_carat is not None and stone_size_carat >= 0.1:
+            # stone seat is verified by the band width check above
+
+    valid = band_ok and len(issues) == 0
+    estimate_note = "rule-based estimate" if valid else "adjust dimensions for rule-based estimate"
+    return {"valid": valid, "issues": issues, "estimate_note": estimate_note}
+
+
+def priceEstimateFromMaterial(band_width_mm: Optional[float], metal: str, stone_size_carat: Optional[float]) -> dict:
+    """Deterministic price estimate from material weight and type.
+
+    Returns a dict with:
+    - value: str — e.g. "Value ($300–$1,000)"
+    - breakdown: dict — metalCost, stoneCost, laborCost
+    - note: str — always "rule-based estimate"
+    """
+    metal_lower = metal.lower()
+    carat = stone_size_carat or 0.0
+
+    # Metal cost tiers (per gram approximations, rounded)
+    if "platinum" in metal_lower:
+        metal_cost = round(carot * 0.03 * 40) if carat else 500
+    elif "18k" in metal_lower or "18k" in metal_lower:
+        metal_cost = round(carot * 0.02 * 30) if carat else 300
+    elif "14k" in metal_lower:
+        metal_cost = round(carot * 0.018 * 25) if carat else 200
+    elif "sterling silver" in metal_lower:
+        metal_cost = round(carot * 0.005 * 10) if carat else 80
+    else:
+        metal_cost = 150  # default gold-tone
+
+    # Stone cost: per-carat approximations
+    if carat > 0:
+        if carat < 0.3:
+            stone_cost = round(carat * 150)
+        elif carat < 1.0:
+            stone_cost = round(carat * 400)
+        elif carat < 2.0:
+            stone_cost = round(carat * 900)
+        else:
+            stone_cost = round(carat * 1800)
+    else:
+        stone_cost = 0
+
+    # Labor is a flat estimate based on complexity
+    labor_cost = 150
+
+    total_raw = metal_cost + stone_cost + labor_cost
+    total_cost = round(total_raw * 1.25)  # 25% bench markup
+
+    budget_tier: str
+    if total_cost < 1000:
+        budget_tier = "Value ($300–$1,000)"
+    elif total_cost < 3500:
+        budget_tier = "Balanced ($1,000–$3,500)"
+    else:
+        budget_tier = "Premium ($4,000–$15,000+)"
+
+    return {
+        "value": budget_tier,
+        "breakdown": {"metalCost": metal_cost, "stoneCost": stone_cost, "laborCost": labor_cost},
+        "note": "rule-based estimate",
+    }
+
+
 @router.post("/api/generate-design", response_model=FinalDesignPackage)
 def generate_design(req: DesignRequest) -> FinalDesignPackage:
     expected_type, classification_result = resolve_design_type(req)

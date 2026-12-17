@@ -6,6 +6,7 @@ import { DESTINATION_SITES } from '../world/destinations'
 import type { Look } from '../state/types'
 import type { OwnedItem } from '../net/inventoryApi'
 import type { AppearanceSpec } from '../net/appearanceApi'
+import { allDestinationActivities } from '../../lib/destinationActivities'
 
 const look: Look = {
   id: 'worn', name: 'Worn', note: '',
@@ -255,6 +256,29 @@ describe('GameRuntime coordinator', () => {
     const result = await runtime.interactWorldObject({ objectKey: 'lamp-1', kind: 'streetlight', action: 'toggle' })
     expect(result.changed).toBe(true)
     expect(worldPort.interact).toHaveBeenCalled()
+    runtime.dispose()
+  })
+
+  it('completing an activity records it on the world server and refreshes progression', async () => {
+    const { runtime, raw } = makeRuntime()
+    const activity = allDestinationActivities()[0]
+    runtime.beginDestinationActivity(activity)
+    const result = runtime.performDestinationAction(activity.id, 'hit')
+    expect(result?.status).toBe('completed')
+    await vi.waitFor(() => expect(raw.world.completeActivity).toHaveBeenCalledWith(activity.destinationId, activity.id))
+    await vi.waitFor(() => expect(raw.progression.loadState).toHaveBeenCalled())
+    runtime.dispose()
+  })
+
+  it('a completed activity is not re-synced on repeat actions', async () => {
+    const { runtime, raw } = makeRuntime()
+    const activity = allDestinationActivities()[0]
+    runtime.beginDestinationActivity(activity)
+    runtime.performDestinationAction(activity.id, 'hit')
+    await vi.waitFor(() => expect(raw.world.completeActivity).toHaveBeenCalledTimes(1))
+    // Acting again on a completed state is a no-op.
+    runtime.performDestinationAction(activity.id, 'hit')
+    expect(raw.world.completeActivity).toHaveBeenCalledTimes(1)
     runtime.dispose()
   })
 })

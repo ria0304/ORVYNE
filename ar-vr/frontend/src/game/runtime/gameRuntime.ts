@@ -134,9 +134,14 @@ export class GameRuntime {
     if (!state) return null
     const activity = this.getActivity(activityId)
     if (!activity) return null
-    const newState = performActivityAction(activity, state, quality)
+    const previous = state.status
+    const newState = performActivityAction(activity, state, Date.now(), quality)
     this.activeActivities.set(activityId, newState)
-    if (newState.status === 'completed') void this.syncCompletedActivity(activity)
+    // Only sync when the action drives the activity to completion; repeat
+    // actions on an already-completed activity must not re-award or re-post.
+    if (previous !== 'completed' && newState.status === 'completed') {
+      void this.syncCompletedActivity(activity)
+    }
     return newState
   }
 
@@ -893,7 +898,7 @@ export class GameRuntime {
         nearbyVisitors: 0,
       }
       const opportunities = contextualActivityOpportunities(destinationActivities, context, {
-        completed: this.getCompletedActivityIds(),
+        completed: [...this.getCompletedActivityIds()],
         activeId: this.hasActiveActivity() ? null : undefined,
       })
 

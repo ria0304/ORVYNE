@@ -65,8 +65,13 @@ test('pack7 events: trend, invitation respond, runway beat walk', async ({ page 
   await page.getByRole('button', { name: 'Start the walk' }).click()
   await expect(page.locator('.ory-runway-cue')).toBeVisible({ timeout: 10000 })
   // Tap Walk a few times on the beat (forgiving scoring; misses still score).
+  // The cues run on a short wall-clock timer, so never let a tap wait for a
+  // cue button that has already ended the run.
   for (let i = 0; i < 4; i++) {
-    await page.getByRole('button', { name: 'Walk', exact: true }).click().catch(() => undefined)
+    const walk = page.getByRole('button', { name: 'Walk', exact: true })
+    if (await walk.isVisible().catch(() => false)) {
+      await walk.click({ timeout: 1000 }).catch(() => undefined)
+    }
     await page.waitForTimeout(650)
   }
   await expect(page.getByRole('button', { name: 'Present this look on the runway' })).toBeVisible({ timeout: 20000 })

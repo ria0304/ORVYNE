@@ -1,9 +1,7 @@
-import { fileURLToPath } from 'node:url'
 import { test, expect, type Page } from '@playwright/test'
-import { enterWorld as sharedEnterWorld, enterWorldWithPlan } from './helpers'
+import { enterWorld } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
-const PLAN = fileURLToPath(new URL('./fixtures/plan.png', import.meta.url))
 
 test.describe.configure({ mode: 'serial' })
 
@@ -25,64 +23,62 @@ test.afterAll(async () => {
   await page.close()
 })
 
-// Current-shell entry: title flow via shared helpers; the plan-generated
-// home is uploaded once (Home Build drawer) and saved, then reused.
-let homeGenerated = false
-const enterWorld = async () => {
+test('progression, Style Passport, room function/harmony, and housewarming XP persist', async () => {
+  test.setTimeout(180000)
   await page.goto('/')
-  if (!homeGenerated) {
-    await enterWorldWithPlan(page, PLAN)
-    homeGenerated = true
-  } else {
-    await sharedEnterWorld(page)
-  }
-}
+  await enterWorld(page)
 
-test('N27-N30 mastery, room harmony, and offline-safe commission journey', async () => {
-  await enterWorld()
+  // Sidebar progression surface (current shell equivalent of the retired
+  // KeyO World overview mastery panel).
+  await expect(page.locator('.ory-side-profile')).toContainText(/Lv \d+ · /)
+  await expect(page.locator('.ory-side-xp')).toContainText(/XP/)
 
-  // Open World overview (O)
-  await page.keyboard.press('KeyO')
-  const world = page.getByRole('dialog', { name: 'World overview' })
-  await expect(world).toBeVisible()
+  // Style Passport drawer (Style hub → Passport tab) shows rank, level, title.
+  await page.getByRole('button', { name: 'Style Passport' }).click()
+  const passport = page.locator('.ory-drawer[aria-label="Style Passport"]')
+  await expect(passport).toBeVisible()
+  await expect(passport.locator('.ory-passport-card')).toContainText(/Newcomer · Level \d+ ·/, { timeout: 15000 })
+  await passport.getByRole('button', { name: 'Close' }).click()
 
-  // 1. Lifestyle Mastery & Title selector
-  await expect(world.getByText(/Lifestyle Mastery · Lv \d+/)).toBeVisible()
-  await expect(world.getByLabel('Active mastery title')).toHaveValue('Newcomer')
+  // Home Build: assign a room function, save, and verify Interior harmony.
+  await page.getByRole('button', { name: 'Home Build' }).click()
+  const home = page.locator('.ory-drawer[aria-label="Home Build"]')
+  await expect(home).toBeVisible()
+  const roomFn = home.getByLabel(/Function for /).first()
+  const firstRoomId = await home.getByLabel(/Function for /).first().evaluate(el => {
+    const label = el.closest('label')
+    return label?.querySelector('span')?.textContent ?? ''
+  })
+  expect(firstRoomId).not.toBe('')
+  await roomFn.selectOption('studio')
+  await expect(roomFn).toHaveValue('studio')
+  await home.getByRole('button', { name: 'Save home' }).click()
+  await expect(home.getByRole('status').filter({ hasText: 'Home saved' })).toBeVisible({ timeout: 20000 })
+  await expect(home.getByText(/Interior harmony/)).toBeVisible()
 
-  // 2. Assign a room function and verify Room Harmony updates
-  const roomFn = world.getByRole('combobox', { name: /Room function for/ }).first()
-  await roomFn.selectOption('living')
-  await expect(world.getByText(/Home Harmony avg:/)).toBeVisible()
-
-  // 3. Accept an offline-safe commission (Cozy Room Glow-Up -> place furniture)
-  const commissionsSection = world.getByRole('region', { name: 'Commissions' })
-  await expect(commissionsSection).toBeVisible()
-  await commissionsSection.getByRole('button', { name: 'Accept' }).first().click()
-  await page.keyboard.press('Escape')
-
-  // Place starter lamp (slot 1) with F
-  await page.keyboard.press('Digit1')
-  await page.keyboard.press('KeyF')
-
-  // Reopen World overview, claim reward if ready, and verify persistence across reload
-  await page.keyboard.press('KeyO')
-  const worldAfter = page.getByRole('dialog', { name: 'World overview' })
-  const claimBtn = worldAfter.getByRole('button', { name: 'Claim reward' })
-  if (await claimBtn.count()) {
-    await claimBtn.first().click()
-  }
+  // Invite the neighbours: deterministic housewarming awards Architect XP and
+  // reports the harmony score.
+  await home.getByRole('button', { name: 'Invite the neighbours' }).click()
+  await expect(home.getByRole('status').filter({ hasText: /Housewarming warm \(\+\d+ XP\)\. Harmony \d+\/100\./ }))
+    .toBeVisible({ timeout: 20000 })
 
   const auth = { Authorization: `Bearer ${token}` }
   await expect.poll(async () => {
     const res = await page.request.get(`${GATEWAY}/api/identity/progress`, { headers: auth })
     return res.ok() ? (await res.json()).mastery?.global_xp ?? 0 : 0
-  }).toBeGreaterThan(0)
+  }, { timeout: 10000 }).toBeGreaterThan(0)
 
+  // Persistence across reload: Style Passport and the saved room function remain.
   await page.reload()
-  await enterWorld()
-  await page.keyboard.press('KeyO')
-  const restored = page.getByRole('dialog', { name: 'World overview' })
-  await expect(restored.getByText(/Lifestyle Mastery · Lv \d+/)).toBeVisible()
-  await expect(restored.getByText(/Home Harmony avg:/)).toBeVisible()
+  await enterWorld(page)
+  await page.getByRole('button', { name: 'Style Passport' }).click()
+  const restoredPassport = page.locator('.ory-drawer[aria-label="Style Passport"]')
+  await expect(restoredPassport.locator('.ory-passport-card')).toContainText(/Newcomer · Level \d+ ·/, { timeout: 15000 })
+  await restoredPassport.getByRole('button', { name: 'Close' }).click()
+
+  await page.getByRole('button', { name: 'Home Build' }).click()
+  const restoredHome = page.locator('.ory-drawer[aria-label="Home Build"]')
+  await expect(restoredHome).toBeVisible()
+  await expect(restoredHome.getByLabel(/Function for /).first()).toHaveValue('studio')
+  await expect(restoredHome.getByText(/Interior harmony/)).toBeVisible()
 })

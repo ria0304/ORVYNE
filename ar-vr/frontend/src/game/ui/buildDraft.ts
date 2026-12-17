@@ -71,6 +71,16 @@ export interface DraftStorage {
   removeItem(key: string): void
 }
 
+/**
+ * Drafts are scoped to an account/home owner. The old global key was shared
+ * by every signed-in account on the same browser (and leaked into visited
+ * homes), so scoped recovery never reads or writes it.
+ */
+export function buildDraftStorageKey(ownerScope: string): string | null {
+  const scope = ownerScope.trim()
+  return scope ? `${BUILD_DRAFT_STORAGE_KEY}:${encodeURIComponent(scope)}` : null
+}
+
 const defaultStorage = (): DraftStorage | null => {
   try {
     return globalThis.localStorage ?? null
@@ -79,21 +89,33 @@ const defaultStorage = (): DraftStorage | null => {
   }
 }
 
-export function saveBuildDraft(draft: Draft, now = Date.now(), storage: DraftStorage | null = defaultStorage()): void {
-  if (!storage) return
+export function saveBuildDraft(
+  draft: Draft,
+  ownerScope: string,
+  now = Date.now(),
+  storage: DraftStorage | null = defaultStorage(),
+): void {
+  const key = buildDraftStorageKey(ownerScope)
+  if (!storage || !key) return
   try {
-    storage.setItem(BUILD_DRAFT_STORAGE_KEY, JSON.stringify({ version: 1, savedAt: now, draft }))
+    storage.setItem(key, JSON.stringify({ version: 1, savedAt: now, draft }))
   } catch { /* quota or private mode: recovery is best-effort */ }
 }
 
-export function loadBuildDraft(now = Date.now(), ttlMs = BUILD_DRAFT_TTL_MS, storage: DraftStorage | null = defaultStorage()): Draft | null {
-  if (!storage) return null
+export function loadBuildDraft(
+  ownerScope: string,
+  now = Date.now(),
+  ttlMs = BUILD_DRAFT_TTL_MS,
+  storage: DraftStorage | null = defaultStorage(),
+): Draft | null {
+  const key = buildDraftStorageKey(ownerScope)
+  if (!storage || !key) return null
   try {
-    const raw = storage.getItem(BUILD_DRAFT_STORAGE_KEY)
+    const raw = storage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as { version?: unknown; savedAt?: unknown; draft?: unknown }
     if (parsed.version !== 1 || typeof parsed.savedAt !== 'number' || now - parsed.savedAt > ttlMs) {
-      storage.removeItem(BUILD_DRAFT_STORAGE_KEY)
+      storage.removeItem(key)
       return null
     }
     return isDraft(parsed.draft) ? parsed.draft : null
@@ -102,8 +124,13 @@ export function loadBuildDraft(now = Date.now(), ttlMs = BUILD_DRAFT_TTL_MS, sto
   }
 }
 
-export function clearBuildDraft(storage: DraftStorage | null = defaultStorage()): void {
+export function clearBuildDraft(
+  ownerScope: string,
+  storage: DraftStorage | null = defaultStorage(),
+): void {
+  const key = buildDraftStorageKey(ownerScope)
+  if (!key) return
   try {
-    storage?.removeItem(BUILD_DRAFT_STORAGE_KEY)
+    storage?.removeItem(key)
   } catch { /* ignore */ }
 }

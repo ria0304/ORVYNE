@@ -8,6 +8,7 @@ import {
 } from './buildMath'
 import { emptyHistory, recordStep, redoStep, undoStep, type BuildHistory } from '../../lib/buildHistory'
 import { clearBuildDraft, loadBuildDraft, saveBuildDraft, toDraft, type Draft } from './buildDraft'
+import { useAuth } from '../../lib/auth'
 
 /**
  * Home Build mode (Pack 6): a full-height drawer over the live 3D house.
@@ -33,12 +34,16 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   hostName?: string
 }) {
   const runtime = useGameRuntime()
+  const { user } = useAuth()
+  // Recovery is scoped per signed-in account and target home; visited/read-only
+  // homes never read or write the visitor's own draft.
+  const draftScope = user?.id ? `${user.id}:${build?.host_user_id ?? 'self'}` : ''
   // Edit recovery: a draft saved in this browser is offered back when the
   // drawer reopens, and the build prop must not clobber it.
   const recoveredRef = useRef<Draft | null>(null)
   const [draft, setDraft] = useState<Draft | null>(() => {
     const saved = build ? toDraft(build) : null
-    const stored = loadBuildDraft()
+    const stored = readOnly ? null : loadBuildDraft(draftScope)
     if (!stored) return saved
     if (saved && JSON.stringify(stored) === JSON.stringify(saved)) return saved
     recoveredRef.current = stored
@@ -99,7 +104,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     syncHistoryDepth()
   }
   const discardRecovered = () => {
-    clearBuildDraft()
+    clearBuildDraft(draftScope)
     recoveredRef.current = null
     setRecovered(false)
     historyRef.current = emptyHistory()
@@ -156,9 +161,9 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   useEffect(() => {
     if (readOnly || !draft) return
     const saved = savedBuildRef.current
-    if (saved && JSON.stringify(draft) === JSON.stringify(toDraft(saved))) clearBuildDraft()
-    else saveBuildDraft(draft)
-  }, [draft, readOnly])
+    if (saved && JSON.stringify(draft) === JSON.stringify(toDraft(saved))) clearBuildDraft(draftScope)
+    else saveBuildDraft(draft, draftScope)
+  }, [draft, draftScope, readOnly])
 
   // Closing the drawer without saving restores the last saved build in the world.
   useEffect(() => () => {
@@ -211,7 +216,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         palette: draft.palette,
       })
       savedBuildRef.current = saved
-      clearBuildDraft()
+      clearBuildDraft(draftScope)
       recoveredRef.current = null
       setRecovered(false)
       onChanged?.(saved)

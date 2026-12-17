@@ -99,19 +99,24 @@ test('continuous world: the full 24-destination journey keeps one player, car, c
   expect(visited).toHaveLength(24)
   expect(new Set(visited).size).toBe(24)
 
-  // Walk back out of the last venue through the exit threshold, exactly as the
-  // player would on foot, and land on the original street return spot.
+  // Walk back out of the last venue through its exit doorway, exactly as the
+  // player would on foot, and land on that venue's street return spot. The
+  // exit gap is just inside the front wall (local +z = depth/2); E there
+  // triggers the guided door move back out to the site's returnSpot.
   const last = DESTINATIONS[DESTINATIONS.length - 1]
   const lastSite = siteForDestination(last.id)!
   const lastBlueprint = getVenueBlueprint(last.id)!
-  const exitPoint = localToWorld(lastSite, lastBlueprint.size, {
+  const exitGap = localToWorld(lastSite, lastBlueprint.size, {
     x: 0,
-    z: lastBlueprint.size.depth / 2 - 0.2,
+    z: lastBlueprint.size.depth / 2 - 0.4,
   })
   await page.evaluate(([x, z]) => {
     const player = (globalThis as unknown as Hooks).__oryPlayer!
     player.position.set(x, 0, z)
-  }, [exitPoint.x, exitPoint.z])
+  }, [exitGap.x, exitGap.z])
+
+  await expect(page.locator('.ory-interact')).toContainText(/Exit/, { timeout: 15000 })
+  await page.keyboard.press('KeyE')
 
   await expect.poll(
     () => page.evaluate(() => (globalThis as unknown as Hooks).__oryPlace ?? null),
@@ -121,11 +126,13 @@ test('continuous world: the full 24-destination journey keeps one player, car, c
     const player = (globalThis as unknown as Hooks).__oryPlayer!
     return { x: player.position.x, z: player.position.z }
   })
-  const firstSite = siteForDestination(DESTINATIONS[0].id)!
-  expect(Math.hypot(back.x - firstSite.returnSpot.x, back.z - firstSite.returnSpot.z)).toBeLessThan(2)
+  expect(Math.hypot(back.x - lastSite.returnSpot.x, back.z - lastSite.returnSpot.z)).toBeLessThan(2)
 
+  await expect.poll(
+    () => page.evaluate(() => (globalThis as unknown as Hooks).__oryTransition?.to.destinationId ?? undefined),
+    { timeout: 10000 },
+  ).toBeNull()
   const exitTransition = await page.evaluate(() => (globalThis as unknown as Hooks).__oryTransition ?? null)
-  expect(exitTransition!.to.destinationId).toBeNull()
   expect(exitTransition!.lost).toEqual([])
 
   expect(pageErrors, pageErrors.join('\n')).toEqual([])

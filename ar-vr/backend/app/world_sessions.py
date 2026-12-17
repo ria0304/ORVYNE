@@ -23,7 +23,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database, presence, progression_service, world_objects
+from . import database, presence, progression_service, story_service, world_objects
 from .auth import get_current_user
 from .rate_limiter import limiter
 
@@ -395,6 +395,17 @@ def session_enter(request: Request, response: Response, body: SessionEnterBody, 
                 detail={"venue_id": body.destination_id},
                 dedupe_key=f"venue_visited:{body.destination_id}",
             )
+            # Entering a destination is a real "explore" activity for story
+            # progression: an active story whose current objective is an
+            # explore objective at this landmark advances.
+            try:
+                story_service.advance_for_activity(db, user_id, "explore", venue_id=body.destination_id)
+            except Exception:
+                pass
+            try:
+                story_service.advance_for_activity(db, user_id, "attend", venue_id=body.destination_id)
+            except Exception:
+                pass
             db.commit()
         except Exception:
             db.rollback()

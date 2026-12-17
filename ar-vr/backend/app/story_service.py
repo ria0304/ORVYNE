@@ -387,11 +387,12 @@ def advance_for_activity(
             continue
         target = objective["target"]
         if activity in ("explore", "attend"):
-            matched = target_matches_text(target, venue_id)
+            # A real venue entry may also *be* the objective's landmark.
+            matched = target_matches_text(target, venue_id) or target == (venue_id or "")
         elif activity in ("interact", "hidden-object"):
-            matched = target_matches_text(target, object_key, label)
+            matched = target_matches_text(target, object_key, label) or target == (object_key or "")
         else:
-            matched = target_matches_text(target, text, venue_id)
+            matched = target_matches_text(target, text, venue_id) or target in ((text or ""), (venue_id or ""))
         if matched:
             matches.append((story["story_id"], objective["objective_id"], objective, row.progress or {}))
     if not matches:

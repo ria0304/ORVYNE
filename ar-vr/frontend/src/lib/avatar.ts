@@ -3,8 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarProps } from '../game/avatar/types'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
-import { ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'
-import { buildGarmentMeshes, layerIndexFor, skirtCollision, visiblePieces, type AttachPoint } from './garmentFit'
+import { clothBudgetFor, ellipseCollision, inertiaFromMotion, relaxCloth, shouldRunClothFrame } from './clothSimulation'
+import { isJewellerySlot, JEWELLERY_ATTACHMENTS } from './jewelleryFit'
+import { buildGarmentMeshes, layerIndexFor, separateLayeredCloth, skirtCollision, visiblePieces, type AttachPoint, LAYER_THICKNESS } from './garmentFit'
 
 export interface GarmentGlbPlacement {
   attach: AttachPoint
@@ -106,6 +107,8 @@ export interface AvatarMotion {
   emote?: AvatarEmote
   /** Pack 4: wind strength 0..1 — hair sway + cloth flutter. */
   wind?: number
+  /** Idle-only lateral sway (mood-driven): subtle body drift when standing still. */
+  idleSway?: number
   /** LOD gate (Priority 1 streaming): false freezes cloth relaxation for far/reduced rigs. */
   cloth?: boolean
   /** Vehicle seating pose — driver hands-forward, passenger relaxed seated. */
@@ -398,6 +401,30 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     attachedParts.length = 0
     clothParts.length = 0
   }
+  // Layer separation: an outer garment (layer 1) is pushed outside the base
+  // garment (layer 0) so layered pieces never interpenetrate.
+  const separateLayeredClothMeshes = () => {
+    const meshList: THREE.Mesh[] = []
+    meshRoot.traverse(object => {
+      if ((object as THREE.Mesh).isMesh) meshList.push(object as THREE.Mesh)
+    })
+    const withCloth = meshList.filter(m => {
+      const hasCloth = Boolean(m.userData.clothTorso || m.userData.clothSkirt)
+      if (!hasCloth && typeof m.userData.layer !== 'number') return false
+      return (m as THREE.Mesh).geometry != null
+    })
+    for (let i = withCloth.length - 1; i >= 0; i--) {
+      for (let j = 0; j < i; j++) {
+        const upper = withCloth[i]
+        const lower = withCloth[j]
+        const upperLayer = upper.userData.layer as number | undefined
+        const lowerLayer = lower.userData.layer as number | undefined
+        if (typeof upperLayer !== 'number' || typeof lowerLayer !== 'number' || upperLayer <= lowerLayer) continue
+        separateLayeredCloth(upper.geometry, lower.geometry, (upperLayer - lowerLayer) * LAYER_THICKNESS)
+      }
+    }
+  }
+
   const addOutfitPart = (part: THREE.Object3D) => {
     const parent = attachParent((part.userData.attach as AttachPoint) ?? 'body')
     parent.add(part)
@@ -645,6 +672,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         for (const part of buildGarmentMeshes(kind, material, layer, piece.slot, { fabric: piece.fabric, easeMetres: (piece.easeMetres ?? 0) + easeForBuild(build) })) addOutfitPart(part)
       }
     }
+    separateLayeredClothMeshes()
   }
 
   const animate = (dt: number, motion: AvatarMotion) => {
@@ -759,10 +787,22 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       clothInertia.x += turnInertia
       clothInertia.z += turnInertia * 0.35
     }
+    // Performance budget: large cloth sets downgrade quality and frame-skip
+    // on weak hardware, so the live drape stays cheap on low-end devices.
+    let clothVertexCount = 0
     for (const mesh of clothParts) {
-      if (motion.cloth === false) break
+      const posAttr = mesh.geometry?.getAttribute?.('position')
+      if (posAttr) clothVertexCount += posAttr.count
+    }
+    const clothBudget = clothBudgetFor({ vertexCount: clothVertexCount })
+    let clothFrame = 0
+    for (const mesh of clothParts) {
       const position = mesh.geometry?.getAttribute?.('position')
       if (!position) continue
+      const runFrame = shouldRunClothFrame(clothFrame, clothBudget)
+      clothFrame += 1
+      if (motion.cloth === false) break
+      if (!runFrame) continue
       const rest = mesh.userData.clothRest as Float32Array | undefined
       if (!rest || rest.length !== position.array.length) {
         mesh.userData.clothRest = Float32Array.from(position.array as ArrayLike<number>)
@@ -802,6 +842,8 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         selfCollisionDistance: 0.012,
         selfCollisionStiffness: 0.5,
         inertia: clothInertia,
+        friction: 0.4,
+        spin: { rate: turnRate * safeDt, centerX: 0, centerZ: 0 },
       })
       mesh.userData.clothPrev = draped
       ;(position.array as Float32Array).set(draped)
@@ -812,7 +854,16 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     // Breathing: a slow idle bob (full at rest, damped while moving/sitting).
     breathPhase += safeDt
     const breath = Math.sin(breathPhase * 1.7) * 0.01 * (sitting ? 0.3 : moving ? 0.4 : 1)
+    // Mood-driven idle sway: a subtle lateral drift when standing still, scaled
+    // by idleSway (0 = none, higher = livelier). Higher mood = bigger sway.
+    const idleSway = Number.isFinite(motion.idleSway) ? Math.max(0, Math.min(1, motion.idleSway as number)) : 0
+    const swayX = idleSway > 0 && !moving ? Math.sin(breathPhase * 2.1) * idleSway * 0.02 : 0
+    const swayZ = idleSway > 0 && !moving ? Math.cos(breathPhase * 1.7) * idleSway * 0.02 : 0
     body.position.y = (motion.drivePose ? animPose.bodyDropM : sitting ? -0.38 : motion.crouching ? -0.18 : moving && onGround ? Math.abs(Math.sin(phase)) * 0.025 * Math.min(1, speed + 0.4) : 0) + breath + danceBounce
+    if (!moving && idleSway > 0) {
+      body.position.x = swayX
+      body.position.z = swayZ
+    }
     body.rotation.z = (moving && onGround ? Math.sin(phase * 0.5) * 0.015 : 0) + turnLean + (danceRemaining > 0 ? Math.sin(danceAge * 5) * 0.07 : 0)
     hairGroup.rotation.z = Math.sin(phase * 0.5) * 0.02
     hairGroup.rotation.x = windStrength * 0.3 * Math.sin(breathPhase * 2.6)

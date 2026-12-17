@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { GarmentKind } from './garment'
-import { ellipseCollision, relaxCloth } from './clothSimulation'
+import { compositeCollision, ellipseCollision, relaxCloth, separateClothLayers, type ClothCollider } from './clothSimulation'
+import { earringSides, isJewellerySlot, JEWELLERY_ATTACHMENTS } from './jewelleryFit'
 
 /**
  * Phase 2.2 — garment fitting and layering.
@@ -109,6 +110,24 @@ export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind), easeMet
   }
 }
 
+export interface DrapeOptions {
+  /** Velocity bleed on collider contact (0 = old sliding behaviour). */
+  friction?: number
+  /** Turn/spin acceleration about the vertical axis through (centerX, centerZ). */
+  spin?: { rate: number; centerX?: number; centerZ?: number }
+  /** Extra colliders (limb capsules, etc.) applied after the built-in body shape. */
+  colliders?: ClothCollider[]
+}
+
+/** Combine the built-in body collider with any extra colliders, in order. */
+export function compositeBodyCollision(
+  base: ClothCollider,
+  extras?: ClothCollider[],
+): ClothCollider {
+  if (!extras || extras.length === 0) return base
+  return compositeCollision(base, ...extras)
+}
+
 /**
  * Drape one garment geometry over the body: the upper vertices are pinned at the
  * shoulders, gravity pulls the rest down, structural edges resist stretching,
@@ -117,14 +136,38 @@ export function shapeFor(kind: GarmentKind, layer = layerIndexFor(kind), easeMet
  * passing through one another. This is a real position-based relaxation, not a
  * production cloth engine with fabric anisotropy.
  */
-export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: number, fabric?: string): void {
+/**
+ * Separate an upper (later layer) garment from the layer beneath it: every
+ * vertex of the upper position buffer is pushed outside a `gap`-thick shell
+ * around the nearest vertex of the lower buffer, so layered pieces (top over
+ * a dress hem, outer coat over a top) no longer z-fight / interpenetrate.
+ * Deterministic; the lower buffer is not modified.
+ */
+export function separateLayeredCloth(upper: THREE.BufferGeometry, lower: THREE.BufferGeometry, gap: number): void {
+  const upperPos = upper.getAttribute('position')
+  const lowerPos = lower.getAttribute('position')
+  if (!upperPos || !lowerPos || !upperPos.count || !lowerPos.count) return
+  const separated = separateClothLayers(upperPos.array as ArrayLike<number>, lowerPos.array as ArrayLike<number>, {
+    gap: Math.max(0.001, gap),
+    stiffness: 0.6,
+  })
+  upperPos.array.set(separated)
+  upperPos.needsUpdate = true
+  upper.computeBoundingSphere?.()
+}
+
+export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: number, fabric?: string, opts?: DrapeOptions): void {
   const position = geometry.getAttribute('position')
   const index = geometry.getIndex()
   if (!position || !index) return
   const preset = fabricPresetFor(fabric)
+  const collide = compositeBodyCollision(
+    ellipseCollision(torsoRadius, torsoRadius * 0.62),
+    opts?.colliders,
+  )
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > 0.18,
-    collide: ellipseCollision(torsoRadius, torsoRadius * 0.62),
+    collide,
     quality: 'balanced',
     steps: 18,
     iterations: 3,
@@ -134,6 +177,8 @@ export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: 
     selfCollision: true,
     selfCollisionDistance: 0.012,
     selfCollisionStiffness: 0.6,
+    friction: opts?.friction,
+    spin: opts?.spin,
   })
   ;(position.array as Float32Array).set(draped)
   position.needsUpdate = true
@@ -157,12 +202,12 @@ export function skirtCollision(topRadius: number, hemRadius: number, halfHeight:
   }
 }
 
-export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: number, hemRadius: number, fabric?: string, halfHeight = 0.19): void {
+export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: number, hemRadius: number, fabric?: string, halfHeight = 0.19, opts?: DrapeOptions): void {
   const position = geometry.getAttribute('position')
   const index = geometry.getIndex()
   if (!position || !index) return
   const preset = fabricPresetFor(fabric)
-  const collide = skirtCollision(topRadius, hemRadius, halfHeight)
+  const collide = compositeBodyCollision(skirtCollision(topRadius, hemRadius, halfHeight), opts?.colliders)
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > halfHeight - 0.03,
     collide,
@@ -175,6 +220,8 @@ export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: nu
     selfCollision: true,
     selfCollisionDistance: 0.014,
     selfCollisionStiffness: 0.55,
+    friction: opts?.friction,
+    spin: opts?.spin,
   })
   ;(position.array as Float32Array).set(draped)
   position.needsUpdate = true
@@ -190,6 +237,7 @@ function place(geometry: THREE.BufferGeometry, material: THREE.Material, x: numb
   item.name = name
   item.renderOrder = renderOrder
   item.userData.attach = attach
+  item.userData.layer = renderOrder - 10
   return item
 }
 
@@ -246,16 +294,29 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   // swings with the stride instead of floating at the hip.
   if (kind === 'bag') return [place(new THREE.BoxGeometry(0.22, 0.22, 0.12), mat(), 0.06, -0.6, 0, name, order, 'arm-right')]
   if (kind === 'accessory') {
-    if (slot === 'bracelet' || slot === 'ring') {
-      const ring = slot === 'ring'
-      const part = place(new THREE.TorusGeometry(ring ? 0.032 : 0.062, ring ? 0.01 : 0.012, 8, 20), mat(), 0, ring ? -0.5 : -0.4, 0, `${name}-${slot}`, order, 'arm-right')
-      part.rotation.x = Math.PI / 2
-      return [part]
-    }
-    // Head jewellery rides the head pivot (pivot-relative Y: earlobes at
-    // -0.03, necklace at -0.06), so it follows look-at turns AND head_scale.
-    if (slot === 'earrings') {
-      return [-1, 1].map(side => place(new THREE.SphereGeometry(0.014, 8, 8), mat(), side * 0.172, -0.03, 0, `${name}-earring`, order, 'head'))
+    // Per-type attachment: ring/bracelet ride the arm-right hand pivot,
+    // earrings and necklace ride the head pivot, each at its anatomical
+    // offset from JEWELLERY_ATTACHMENTS.
+    if (slot && isJewellerySlot(slot)) {
+      const attach = JEWELLERY_ATTACHMENTS[slot]
+      const sides = slot === 'earrings' ? earringSides() : [null]
+      return sides.map(side => {
+        let geometry: THREE.BufferGeometry
+        if (slot === 'ring') geometry = new THREE.TorusGeometry(0.032, 0.01, 8, 20)
+        else if (slot === 'bracelet') geometry = new THREE.TorusGeometry(0.062, 0.012, 8, 20)
+        else if (slot === 'earrings') geometry = new THREE.SphereGeometry(0.014, 8, 8)
+        else geometry = new THREE.TorusGeometry(0.08, 0.014, 8, 20)
+        const part = place(
+          geometry, mat(),
+          side ? side * 0.172 : attach.position[0],
+          side ? -0.03 : attach.position[1],
+          side ? 0 : attach.position[2],
+          side ? `${name}-earring` : (slot === 'necklace' ? name : `${name}-${slot}`),
+          order, attach.attach,
+        )
+        if (slot === 'ring' || slot === 'bracelet') part.rotation.x = Math.PI / 2
+        return part
+      })
     }
     return [place(new THREE.TorusGeometry(0.08, 0.014, 8, 20), mat(), 0, -0.06, 0.12, name, order, 'head')]
   }

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
-from . import database, mall, world_objects
+from . import database, mall, story_service, world_objects
 from .auth import get_current_user
 from .schemas import DestinationVisitBody, WorldObjectInteractBody
 from .gateway_helpers import _record_activity
@@ -34,7 +34,12 @@ async def world_objects_list(
 async def world_object_inspect(body: WorldObjectInteractBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     db = database.get_db_session()
     try:
-        return world_objects.inspect(db, auth_user_id, body.object_key, body.kind, body.location_id, shared=body.shared)
+        result = world_objects.inspect(db, auth_user_id, body.object_key, body.kind, body.location_id, shared=body.shared)
+        try:
+            story_service.advance_for_activity(db, auth_user_id, "interact", object_key=body.object_key, label=str(result.get("label") or result.get("message") or ""))
+        except Exception:
+            pass
+        return result
     finally:
         db.close()
 
@@ -50,6 +55,12 @@ async def world_object_interact(body: WorldObjectInteractBody, auth_user_id: str
         if body.kind == "atm" and body.action == "balance":
             result["wallet"] = mall.get_wallet(db, auth_user_id)
         _record_activity(auth_user_id, "world_object_interacted", {"kind": body.kind, "action": body.action}, db=db)
+        # Interacting with a named world object can complete an "interact"
+        # story objective (inspect a desk, sit on a bench, open a stall...).
+        try:
+            story_service.advance_for_activity(db, auth_user_id, "interact", object_key=body.object_key, label=str(result.get("label") or result.get("message") or ""))
+        except Exception:
+            pass
         return result
     finally:
         db.close()
@@ -72,6 +83,12 @@ async def visit_destination(destination_id: str, body: DestinationVisitBody, aut
     try:
         result = world_objects.record_destination_visit(db, auth_user_id, destination_id, body.category)
         _record_activity(auth_user_id, "destination_visited", {"destination_id": destination_id, "category": body.category}, db=db)
+        # The world drives story progression: entering a destination can
+        # complete an "explore" objective whose landmark it contains.
+        try:
+            story_service.advance_for_activity(db, auth_user_id, "explore", venue_id=destination_id)
+        except Exception:
+            pass
         return result
     finally:
         db.close()

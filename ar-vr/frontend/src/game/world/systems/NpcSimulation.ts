@@ -13,6 +13,7 @@ import type { PresencePlayer } from '../../../lib/presence'
 import type { EffectiveTier } from '../quality'
 import type { RemoteEmoteEvent } from '../../state/usePresence'
 import type { WallCollider } from '../../../lib/collision'
+import type { NpcDepthState } from '../../net/npcDepthApi'
 
 export interface NpcFrameContext {
   dt: number
@@ -29,6 +30,8 @@ export interface NpcFrameContext {
   isNight: boolean
   /** Live street+venue colliders for neighbour detour steering. */
   colliders?: readonly WallCollider[]
+  /** Server NPC-depth state keyed by npc_id (mood/energy/relationship/shop state). */
+  npcDepth?: Record<string, unknown>
 }
 
 export class NpcSimulation {
@@ -48,7 +51,7 @@ export class NpcSimulation {
   }
 
   update(ctx: NpcFrameContext): void {
-    this.lane.update(ctx.dt, ctx.hour, ctx.playerPosition, ctx.wind, ctx.tier, ctx.dayIndex, ctx.weather, ctx.playerHasOuter, ctx.colliders ?? [])
+    this.lane.update(ctx.dt, ctx.hour, ctx.playerPosition, ctx.wind, ctx.tier, ctx.dayIndex, ctx.weather, ctx.playerHasOuter, ctx.colliders ?? [], ctx.npcDepth ?? {})
     if (ctx.remotePlayers !== this.lastRemoteSync) {
       this.lastRemoteSync = ctx.remotePlayers
       this.remote.sync(this.lastRemoteSync)

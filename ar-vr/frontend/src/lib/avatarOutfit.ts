@@ -1,6 +1,7 @@
 import { api } from './api'
 import type { AvatarOutfitPiece } from './avatar'
 import { garmentKind } from './garment'
+import { jewelleryOwned } from './jewelleryFit'
 import type { WardrobeItem } from './wardrobe3d'
 
 export const AVATAR_OUTFIT_SLOTS = [
@@ -89,6 +90,13 @@ export async function loadAvatarOutfit(): Promise<AvatarOutfitItem[]> {
 }
 
 export async function saveAvatarOutfit(items: AvatarOutfitItem[]): Promise<AvatarOutfitItem[]> {
+  // Ownership gate: jewellery can only be worn when it is owned (bought or
+  // designed). Clothing pieces are not gated here.
+  for (const item of items) {
+    if (JEWELLERY_SLOTS.includes(item.slot) && !jewelleryOwned(item)) {
+      throw new Error(`"${item.name || item.item_id}" is not owned — buy or design it first.`)
+    }
+  }
   const result = await api<{ items?: unknown[] }>('/api/identity/outfit', {
     method: 'PUT',
     body: JSON.stringify({ items }),
@@ -151,12 +159,14 @@ export function velarisDesignToOutfitItem(design: VelarisDesignSummary): AvatarO
     name: design.name ?? `${slot[0].toUpperCase()}${slot.slice(1)} design`,
     category: requested || slot,
     color: design.metal,
+    owned: true,
     metadata: {
       gemstone: design.gemstone ?? null,
       metal: design.metal ?? null,
       carat: design.carat ?? null,
       shape: design.shape ?? null,
       mesh_generated: true,
+      design_id: design.id ?? null,
     },
   }
 }

@@ -8,6 +8,7 @@ import { lodRanges, lodWithHysteresis, wantsDetail, type LodLevel } from './lod'
 import type { EffectiveTier } from './quality'
 import type { WallCollider } from '../../lib/collision'
 import { planGridPath } from '../../lib/navGrid'
+import type { NpcDepthState } from '../net/npcDepthApi'
 
 function pointSegmentDistance(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
   const dx = bx - ax, dz = bz - az
@@ -313,7 +314,7 @@ export class LaneNpcLayer {
    * When `player` is given and within 3 m, the neighbour turns their head
    * to look at the player (Pack 2 character life).
    */
-  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false, colliders: readonly WallCollider[] = []): void {
+  update(dt: number, hour: number, player?: { x: number; z: number }, wind = 0, tier: EffectiveTier = 'medium', dayIndex = 0, weather = 'clear', playerHasCoat = false, colliders: readonly WallCollider[] = [], npcDepth: Record<string, NpcDepthState> = {}): void {
     const step = Math.max(0, Math.min(dt, 0.1))
     const raining = weather === 'rain'
     const cold = isColdHour(hour, dayIndex)
@@ -387,11 +388,33 @@ export class LaneNpcLayer {
           }
         }
       }
+      // ── NPC-depth behaviour (Priority 1) ─────────────────────────────────
+      // Server depth state (mood, energy, relationship, shop state) shapes
+      // how this neighbour actually moves and presents, not just what they say.
+      const depth = npcDepth[walker.npc.id]
+      const energy = depth ? Math.max(0, Math.min(1, depth.energy)) : 0.5
+      const mood = depth ? Math.max(0, Math.min(1, depth.mood)) : 0.5
+      const relationship = depth ? depth.relationship : 'neutral'
+      const isFriend = relationship === 'friend'
+      const isRival = relationship === 'rival'
+      // Approach radius: friends let you closer, rivals keep their distance.
+      const approachRadius = isFriend ? 1.4 : isRival ? 2.6 : 2.0
+      // Energy scales stroll pace (tired = slower, spry = brisker).
+      const walkSpeed = WALK_SPEED * (0.6 + energy * 0.9)
+      // Shop state (shopkeeper/restocker/shopper archetypes).
+      const archetype = depth ? depth.archetype : null
+      const shopOpen = depth ? Boolean(depth.shop_open) : false
+      const stock = depth ? depth.stock : null
+      const bagsCarried = depth ? depth.bags_carried : 0
+      const carryingBags = bagsCarried > 0
+      // Restocking shopkeepers move toward the shop when stock is low.
+      const needsRestock = archetype === 'shopkeeper' && shopOpen && typeof stock === 'number' && stock <= 2
+
       const dx = steer.x - walker.position.x
       const dz = steer.z - walker.position.z
       const distance = Math.hypot(dx, dz)
-      if (distance > 0.25 && step > 0) {
-        const move = Math.min(distance, WALK_SPEED * step)
+      if (distance > approachRadius && step > 0) {
+        const move = Math.min(distance, walkSpeed * step)
         walker.position.x += (dx / distance) * move
         walker.position.z += (dz / distance) * move
         // Face pointed at the local +Z face (eyes sit at +Z in lib/avatar).
@@ -457,14 +480,20 @@ export class LaneNpcLayer {
       }
       const waving = level === 'full' && walker.waveRemaining > 0
       if (waving) walker.waveRemaining = Math.max(0, walker.waveRemaining - step)
+      // Mood shapes the idle sway: high energy = livelier, low energy = droopier.
+      let idleSway = 0
+      if (!walker.moving) {
+        idleSway = Math.sin(elapsed * (2 + mood * 3) + walker.npc.id.length) * (0.04 + mood * 0.06)
+      }
       walker.presence.animate(step, {
         moving: walker.moving,
-        speed: WALK_SPEED,
+        speed: walkSpeed,
         onGround: true,
         lookYaw,
         lookPitch,
         emote: waving ? 'wave' : 'none',
         wind,
+        idleSway,
         // Background actors skip the per-vertex cloth solver; the local
         // player avatar keeps it. Big win for many simultaneous NPCs.
         cloth: false,

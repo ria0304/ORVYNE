@@ -78,6 +78,37 @@ function fakeGateway() {
       interact: vi.fn(async () => ({ reply: 'Welcome in — mind the step.', name: 'Juno' })),
       forget: vi.fn(async () => ({})),
     },
+    npcDepth: {
+      personas: vi.fn(async () => ({
+        personas: [
+          { id: 'mara', name: 'Mara', archetype: 'socialiser', role: 'x', home_place: 'cafe', traits: {}, goal: {} },
+          { id: 'ines', name: 'Ines', archetype: 'shopkeeper', role: 'x', home_place: 'boutique', traits: {}, goal: {} },
+        ],
+        count: 2,
+      })),
+      state: vi.fn(async (id: string) => ({
+        npc_id: id, name: id, archetype: 'socialiser', role: 'x', traits: {}, goal: {},
+        mood: 0.5, energy: 0.6, schedule: { activity: 'chat', place: 'cafe', segment_start: 0, next_change_hour: 24 },
+        weather: 'clear', world_signals: {}, relationship: 'neutral', affinity: 0, interactions: 0,
+        gifts: 0, shop_open: true, stock: 8, bags_carried: 0, seen_outfits: [], memories: [],
+        npc_relationships: {}, outfit_hint: {}, llm_used: false,
+      })),
+      interact: vi.fn(async (id: string, body: Record<string, unknown> = {}) => ({
+        npc_id: id, name: id, archetype: 'socialiser', role: 'x', traits: {}, goal: {},
+        mood: 0.6, energy: 0.6, schedule: { activity: 'chat', place: 'cafe', segment_start: 0, next_change_hour: 24 },
+        weather: 'clear', world_signals: {}, relationship: 'friend', affinity: 0.9, interactions: 1,
+        gifts: 0, shop_open: true, stock: 8, bags_carried: 0, seen_outfits: [], memories: [],
+        npc_relationships: {}, outfit_hint: {}, llm_used: false,
+        dialogue: id === 'mara' ? 'Mara: Hey, friend — good to see you again.' : undefined,
+      })),
+    },
+    lunaAutonomy: {
+      context: vi.fn(async () => ({
+        behaviour: { mode: 'follow', activity: 'on_foot', location: 'lane', reason: 'x', llm_used: false },
+        speech: 'I will stay close.',
+        world_signals: {}, clock: {}, llm_used: false,
+      })),
+    },
     worldObjects: { list: vi.fn(async () => []), interact: vi.fn(async () => ({ state: {} })) },
     social: { listPets: vi.fn(async () => []), claimGardenSecret: vi.fn(), claimRooftopSecret: vi.fn() },
     captures: { list: vi.fn(async () => []), save: vi.fn(async () => undefined) },
@@ -317,6 +348,40 @@ describe('fashion ownership loop (buy → one wardrobe → wear)', () => {
     expect(runtime.services.inventory.owns('mall:knit-1')).toBe(true)
     expect(runtime.getState().inventory.ownedItems).toHaveLength(1)
     runtime.dispose()
+  })
+})
+
+describe('NPC depth integration (A3)', () => {
+  it('syncNpcDepth loads server npc-depth states into the store', async () => {
+    const { runtime } = makeRuntime()
+    await runtime.syncNpcDepth()
+    expect(runtime.getState().npcDepth['mara']).toMatchObject({ npc_id: 'mara' })
+    expect(runtime.getState().npcDepth['ines']).toBeTruthy()
+    runtime.dispose()
+  })
+
+  it('talkToNpc records a depth interaction and prefers the depth dialogue', async () => {
+    const { runtime, raw } = makeRuntime()
+    runtime.dispatch({
+      type: 'interaction.npcNearChanged',
+      npc: { id: 'mara', name: 'Mara', line: 'scheduled', activity: '', x: 1, z: 2, source: 'lane' },
+    })
+    runtime.talkToNpc()
+    await vi.waitFor(() => expect((raw as unknown as { npcDepth: { interact: ReturnType<typeof vi.fn> } }).npcDepth.interact)
+      .toHaveBeenCalledWith('mara', expect.objectContaining({ kind: 'chat' })))
+    await vi.waitFor(() => expect(runtime.getState().companion.lunaLine).toContain('Hey, friend'))
+    runtime.dispose()
+  })
+
+  it('Luna autonomy context is exposed through the gateway', async () => {
+    const { runtime, raw } = makeRuntime()
+    const runtime2 = runtime
+    await runtime2.syncNpcDepth() // sanity: gateway shapes exist
+    const gateway = (runtime2.gateway as unknown as { lunaAutonomy: { context: ReturnType<typeof vi.fn> } }).lunaAutonomy
+    const res = await gateway.context({ activity: 'driving', location: 'lane' })
+    expect(res.behaviour.mode).toBe('follow')
+    expect(res.speech).toBe('I will stay close.')
+    runtime2.dispose()
   })
 })
 

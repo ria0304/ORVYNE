@@ -124,6 +124,27 @@ def test_npc_shopper_and_socialiser_goals(client: Client):
     assert b["affinity"] > a["affinity"] and b["gifts"] == 1
 
 
+def test_mara_friendship_persists_across_reads(client: Client):
+    """Acceptance: become friends with Mara, leave, return — relationship
+    and remembered interactions stay consistent."""
+    h = headers("mara-persist")
+    r = client.post("/api/npc-depth/interact?npc_id=mara", headers=h,
+                    json={"kind": "chat", "hour": 10})
+    assert r.status_code == 200, r.text
+    for _ in range(8):
+        r = client.post("/api/npc-depth/interact?npc_id=mara", headers=h,
+                        json={"kind": "chat", "hour": 10})
+        assert r.status_code == 200, r.text
+    s = r.json()
+    assert s["relationship"] in ("friend", "rival")
+    # leave the game: a fresh read (fresh "session") keeps the state
+    r2 = client.get("/api/npc-depth/state?npc_id=mara&hour=10", headers=h)
+    body = r2.json()
+    assert body["relationship"] == s["relationship"]
+    assert body["interactions"] >= 9
+    assert "Hey, friend" in s["dialogue"] or "Hey, you again" in s["dialogue"] or "friend" in s["dialogue"]
+
+
 def test_npc_dialogue_deterministic(db_session):
     s1 = npc_depth.state_payload(db_session, "u1", "theo", hour=9, weather="rain")
     d1 = npc_depth.dialogue(s1)

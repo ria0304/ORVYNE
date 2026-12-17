@@ -44,6 +44,7 @@ import { createGameGateway, type GameGateway } from './gameGateway'
 import type { FitReport, MallProduct, VelarisPiece } from '../net/fashionApi'
 import { profileToAvatar } from '../net/gameApi'
 import type { NearTarget, VenueNearInfo } from '../world/worldTypes'
+import type { NpcDepthState } from '../net/npcDepthApi'
 import type { WorldRuntime } from '../../world/worldRuntime'
 import type { InteractionRequest, InteractionResult } from '../../world/worldRuntime'
 
@@ -131,6 +132,10 @@ export class GameRuntime {
       }
       case 'destination.exited':
         void this.world.exit().catch(() => undefined)
+        break
+      case 'clock.changed':
+        // Refresh server NPC depth so schedules follow the live clock.
+        void this.syncNpcDepth()
         break
       default:
         break
@@ -252,10 +257,75 @@ export class GameRuntime {
       }
       this.dispatch({ type: 'luna.spoke', text: WELCOME_LINE })
       void this.loadOwnedInventoryOnce(false)
+      void this.syncNpcDepth()
     } catch (err) {
       this.dispatch({ type: 'ui.errorRaised', message: errText(err, 'Could not load your ORVYNE state.') })
     } finally {
       this.dispatch({ type: 'ui.hydratingChanged', hydrating: false })
+    }
+  }
+
+  private npcDepthHourRef = NaN
+
+  /**
+   * Load server NPC-depth states (personas + per-NPC state) and merge them
+   * into the central store. Throttled: only refetch when the world hour
+   * changes, so the live schedule clock stays the single source.
+   */
+  async syncNpcDepth(force = false): Promise<void> {
+    const depth = this.gateway.npcDepth
+    if (!depth) return
+    try {
+      const clock = this.getState().clock
+      const hour = clock?.hour ?? 12
+      if (!force && Number.isFinite(this.npcDepthHourRef) && Math.abs(hour - this.npcDepthHourRef) < 0.001) return
+      this.npcDepthHourRef = hour
+      const personas = await depth.personas()
+      const states: Record<string, NpcDepthState> = {}
+      for (const persona of personas.personas ?? []) {
+        const state = await depth.state(persona.id, {
+          hour,
+          weather: clock?.weather ?? 'clear',
+        })
+        states[state.npc_id] = state
+      }
+      this.dispatch({ type: 'npcDepth.states', states })
+    } catch {
+      // Offline: the world stays playable without server NPC depth.
+    }
+  }
+
+  /** Record one NPC-depth interaction (chat/gift/buy/help) best-effort. */
+  private async recordDepthInteract(
+    npcId: string,
+    body: { kind: 'chat' | 'gift' | 'buy' | 'help'; outfit?: string; gift?: boolean },
+  ): Promise<void> {
+    try {
+      const depth = this.gateway.npcDepth
+      if (!depth) return
+      const clock = this.getState().clock
+      await depth.interact(npcId, {
+        ...body,
+        hour: clock?.hour ?? 12,
+        weather: clock?.weather ?? 'clear',
+      })
+    } catch {
+      // Best-effort: the depth system is additive to the live sim.
+    }
+  }
+
+  /** Purchases at shopkeepers update their stock/goal via the depth system. */
+  private async recordDepthPurchase(): Promise<void> {
+    try {
+      const depth = this.gateway.npcDepth
+      if (!depth) return
+      const personas = await depth.personas()
+      for (const persona of personas.personas ?? []) {
+        if (persona.archetype !== 'shopkeeper') continue
+        await this.recordDepthInteract(persona.id, { kind: 'buy' })
+      }
+    } catch {
+      // Best-effort.
     }
   }
 
@@ -453,11 +523,40 @@ export class GameRuntime {
     }
   }
 
-  talkToNpc(): void {
+  /**
+   * Record the talk in the server NPC-depth system (relationship, memory,
+   * dialogue). Returns the depth dialogue when available so the spoken line
+   * comes from the single source of truth.
+   */
+  private async recordTalkDepth(
+    npcId: string,
+    state: CentralGameState,
+  ): Promise<string | null> {
+    try {
+      const depth = this.gateway.npcDepth
+      if (!depth) return null
+      const outfit = (state.outfit.look?.items ?? []).map(item => item.name).join(', ')
+      const response = await depth.interact(npcId, {
+        kind: 'chat',
+        outfit,
+        gift: false,
+        hour: state.clock?.hour ?? 12,
+        weather: state.clock?.weather ?? 'clear',
+      })
+      return typeof response?.dialogue === 'string' ? response.dialogue : null
+    } catch {
+      return null
+    }
+  }
+
+  async talkToNpc(): Promise<void> {
     const state = this.getState()
     const npc = state.interaction.npcNear
     if (!npc) return
     playChime('interact', !selectSoundOn(state), 0.6)
+    // Server NPC depth records the conversation (relationship, memories,
+    // dialogue) before the legacy talk path answers.
+    const depthLine = await this.recordTalkDepth(npc.id, state)
     // Unified conversation path: venue inhabitants are gateway-catalogue NPCs
     // (/api/npcs/{id}/interact owns familiarity/history); scheduled Lane
     // neighbours use the game talk endpoint below. Same prompt, same E key.
@@ -471,7 +570,7 @@ export class GameRuntime {
           { position: { x: state.player.x, y: 0, z: state.player.z }, yaw: state.player.yaw },
           { x: npc.x, y: 1.4, z: npc.z },
         )
-        this.luna(`${response.name ?? npc.name}: \u201c${response.reply}\u201d`)
+        this.luna(`${response.name ?? npc.name}: \u201c${depthLine ?? response.reply}\u201d`)
         void this.refreshProgression().catch(() => undefined)
       }).catch(() => {
         this.luna(`${npc.name}: \u201c${npc.line}\u201d`)
@@ -497,7 +596,7 @@ export class GameRuntime {
         { position: { x: state.player.x, y: 0, z: state.player.z }, yaw: state.player.yaw },
         { x: npc.x, y: 1.4, z: npc.z },
       )
-      this.luna(`${npc.name}: “${response.reply}”`)
+      this.luna(`${npc.name}: “${depthLine ?? response.reply}”`)
       void this.refreshProgression().catch(() => undefined)
     }).catch(() => {
       this.luna(`${npc.name}: “${npc.line}”`)
@@ -982,6 +1081,7 @@ export class GameRuntime {
       this.dispatch({ type: 'inventory.itemOwned', id: product.id })
       this.dispatch({ type: 'wardrobe.invalidated' })
       void this.loadOwnedInventoryOnce(true)
+      void this.recordDepthPurchase()
       return response
     },
     scanAddGarment: async (imageDataUrl: string) => {
@@ -1019,6 +1119,7 @@ export class GameRuntime {
       this.dispatch({ type: 'wardrobe.invalidated' })
       void this.loadVelarisOnce(this.getState().inventory.velarisSlot, true)
       void this.loadOwnedInventoryOnce(true)
+      void this.recordDepthPurchase()
       return response
     },
     generateMesh: async (design: Parameters<GameGateway['velaris']['generateMesh']>[0]) => {

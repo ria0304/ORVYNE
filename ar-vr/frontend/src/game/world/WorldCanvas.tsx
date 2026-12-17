@@ -34,6 +34,8 @@ import { NpcSimulation } from './systems/NpcSimulation'
 import { PlayerController, outfitPieces } from './systems/PlayerController'
 import { VehicleController } from './systems/VehicleController'
 import { WorldStreaming, type WorldObjectPort } from './systems/WorldStreaming'
+import { lunaBehaviourFactsFromWorld, resolveLunaMode } from './lunaBehaviour'
+import type { LunaAutonomyContextInput, LunaAutonomyContextResponse } from '../net/npcDepthApi'
 import { InteractionSystem, craftingNearFor, resolveInteract } from './systems/InteractionSystem'
 import { EchoLayer, type EchoView } from './echoes'
 import { createResourceNodeMesh, type CraftingStation, type ResourceNode } from '../../lib/crafting'
@@ -121,6 +123,10 @@ export interface WorldCanvasProps {
   } | null
   /** Server game-clock anchor port (display day sync on mount). */
   clockPort?: { anchor(): Promise<{ day_index?: number | null }> } | null
+  /** Server Luna autonomy context port (A4): behaviour + speech. */
+  lunaAutonomyPort?: { context(input: LunaAutonomyContextInput): Promise<LunaAutonomyContextResponse> } | null | null
+  /** Luna speech hook (renders the autonomy context speech). */
+  onLunaSpeech?: (line: string) => void
   /** Crafting resource nodes/stations (server state) for prompts + meshes. */
   craftingNodes?: ResourceNode[]
   craftingStations?: CraftingStation[]
@@ -135,7 +141,7 @@ export interface WorldCanvasProps {
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech, craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -210,6 +216,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const craftingStationsRef = useRef<CraftingStation[]>(craftingStations)
   const craftingRebuildRef = useRef<(() => void) | null>(null)
   const onStationNearRef = useRef(onStationNear)
+  const lunaAutonomyPortRef = useRef(lunaAutonomyPort)
+  const onLunaSpeechRef = useRef(onLunaSpeech)
+  const lunaAutonomyModeRef = useRef<string | null>(null)
+  const lunaAutonomyPollClock = useRef(0)
   const inputControllerRef = useRef<InputController | null>(null)
   const avatarPresenceRef = useRef<ReturnType<typeof import('../../lib/avatar').createAvatar> | null>(null)
   const layoutRef = useRef<ReturnType<typeof buildWorld> | null>(null)
@@ -261,6 +271,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   craftingNodesRef.current = craftingNodes
   craftingStationsRef.current = craftingStations
   onStationNearRef.current = onStationNear
+  lunaAutonomyPortRef.current = lunaAutonomyPort
+  onLunaSpeechRef.current = onLunaSpeech
 
   useEffect(() => {
     if (seatToggleSeenRef.current === seatToggle) return
@@ -705,7 +717,46 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           isNight: clock.isNight, dayIndex: clock.dayIndex, elapsed,
         })
       }
-      luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)
+      // A4: Luna's behaviour (follow / approach / ride / hold at a venue
+      // threshold) comes from the live world facts plus the server autonomy
+      // context endpoint; the follower target only moves her without
+      // teleporting (scene lerp + snap recovery stay as before).
+      const homeNow = player.position.x >= -5 && player.position.x <= 5
+        && player.position.z >= 2 && player.position.z <= 20
+      const lunaFacts = lunaBehaviourFactsFromWorld({
+        driving: vehicleController.driving,
+        playerInsideVenue: streaming.playerInsideVenue,
+        player: { x: player.position.x, z: player.position.z },
+        luna: { x: luna.group.position.x, z: luna.group.position.z },
+        home: homeNow,
+      })
+      if (lunaAutonomyPortRef.current) {
+        if (Date.now() - lunaAutonomyPollClock.current > 1000) {
+          lunaAutonomyPollClock.current = Date.now()
+          const placeName = streaming.activeVenue
+            ? streaming.activeVenue.site.name
+            : null
+          void lunaAutonomyPortRef.current.context({
+            activity: lunaFacts.activity,
+            location: placeName ?? 'lane',
+            place_name: placeName,
+            weather: clock.weather,
+            hour: clock.hour,
+            distance: lunaFacts.distance,
+            same_place: lunaFacts.samePlace,
+          }).then(response => {
+            if (response?.behaviour?.mode) lunaAutonomyModeRef.current = response.behaviour.mode
+            if (typeof response?.speech === 'string' && response.speech) {
+              onLunaSpeechRef.current?.(response.speech)
+            }
+          }).catch(() => undefined)
+        }
+      }
+      const mode = lunaAutonomyModeRef.current ?? resolveLunaMode(lunaFacts)
+      const hold = (mode === 'wait_at_threshold' || mode === 'follow_interior') && !lunaFacts.samePlace
+      if (!hold) {
+        luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)
+      }
       if (cam) {
         if (modeRef.current === 'play') cam.update(dt)
         else cam.updateCinematic(dt, modeRef.current, elapsed)

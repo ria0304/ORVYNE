@@ -3,6 +3,21 @@ import { enterWorld } from './helpers'
 
 const GATEWAY = process.env.E2E_GATEWAY ?? 'http://127.0.0.1:8001'
 
+async function dismissOverlays(page: Page): Promise<void> {
+  for (let pass = 0; pass < 4; pass += 1) {
+    let clicked = false
+    for (const name of ['Skip tour', 'Explore first', 'Dismiss forecast card']) {
+      const button = page.getByRole('button', { name })
+      if (await button.isVisible().catch(() => false)) {
+        await button.click().catch(() => undefined)
+        clicked = true
+        await page.waitForTimeout(250)
+      }
+    }
+    if (!clicked) await page.waitForTimeout(400)
+  }
+}
+
 test.describe.configure({ mode: 'serial' })
 
 let page: Page
@@ -27,10 +42,7 @@ test('progression, Style Passport, room function/harmony, and housewarming XP pe
   test.setTimeout(180000)
   await page.goto('/')
   await enterWorld(page)
-  const skipTour = page.getByRole('button', { name: 'Skip tour' })
-  if (await skipTour.isVisible().catch(() => false)) await skipTour.click()
-  const dismissForecast = page.getByRole('button', { name: 'Dismiss forecast card' })
-  if (await dismissForecast.isVisible().catch(() => false)) await dismissForecast.click()
+  await dismissOverlays(page)
 
   // Sidebar progression surface (current shell equivalent of the retired
   // KeyO World overview mastery panel).
@@ -71,10 +83,7 @@ test('progression, Style Passport, room function/harmony, and housewarming XP pe
   // Persistence across reload: Style Passport and the saved room function remain.
   await page.reload()
   await enterWorld(page)
-  const skipRestoredTour = page.getByRole('button', { name: 'Skip tour' })
-  if (await skipRestoredTour.isVisible().catch(() => false)) await skipRestoredTour.click()
-  const dismissRestoredForecast = page.getByRole('button', { name: 'Dismiss forecast card' })
-  if (await dismissRestoredForecast.isVisible().catch(() => false)) await dismissRestoredForecast.click()
+  await dismissOverlays(page)
   await page.getByRole('button', { name: 'Style Passport' }).click()
   const restoredPassport = page.locator('.ory-drawer[aria-label="Style Daybook"]')
   await expect(restoredPassport.locator('.ory-passport-card')).toContainText(/Newcomer · Level \d+ ·/, { timeout: 15000 })

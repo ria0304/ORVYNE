@@ -514,7 +514,13 @@ export function separateClothLayers(
         }
       }
     }
-    if (nearestSq >= gapSq || nearestSq < 1e-12 || !Number.isFinite(nearestSq)) continue
+    if (nearestSq >= gapSq || !Number.isFinite(nearestSq)) continue
+    if (nearestSq < 1e-12) {
+      // Exactly coincident: no separation direction exists, so nudge
+      // deterministically along +x by the wanted gap.
+      result[i * 3] += gap * stiffness
+      continue
+    }
     const distance = Math.sqrt(nearestSq)
     const push = ((gap - distance) / distance) * stiffness
     result[i * 3] += nx * push

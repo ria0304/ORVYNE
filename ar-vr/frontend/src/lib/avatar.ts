@@ -3,9 +3,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { AvatarProps } from '../game/avatar/types'
 import { colorFromName, garmentKind, type GarmentKind } from './wardrobe3d'
 import type { AvatarModelSpec } from './avatarModel'
-import { clothBudgetFor, ellipseCollision, inertiaFromMotion, relaxCloth, shouldRunClothFrame } from './clothSimulation'
+import { clothBudgetFor, capsuleCollision, compositeCollision, ellipseCollision, type ClothCollider, inertiaFromMotion, relaxCloth, shouldRunClothFrame } from './clothSimulation'
 import { isJewellerySlot, JEWELLERY_ATTACHMENTS } from './jewelleryFit'
-import { buildGarmentMeshes, layerIndexFor, separateLayeredCloth, skirtCollision, visiblePieces, type AttachPoint, LAYER_THICKNESS } from './garmentFit'
+import { compositeBodyCollision, buildGarmentMeshes, layerIndexFor, separateLayeredCloth, skirtCollision, visiblePieces, type AttachPoint, LAYER_THICKNESS } from './garmentFit'
 
 export interface GarmentGlbPlacement {
   attach: AttachPoint
@@ -787,6 +787,28 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       clothInertia.x += turnInertia
       clothInertia.z += turnInertia * 0.35
     }
+    // Build limb capsule colliders from the animated arm/leg world positions,
+    // so sleeves and trouser legs collide with the limbs they wrap instead of
+    // clipping through them. Endpoints come from the limb pivot and the hand/foot
+    // mesh at the end of each limb, both already rotated by this frame's animation.
+    const limbColliders: ClothCollider[] = []
+    for (let side = 0; side < 2; side++) {
+      const arm = arms[side]
+      const hand = arm.children[0] as THREE.Mesh
+      const armStart = new THREE.Vector3()
+      const armEnd = new THREE.Vector3()
+      arm.getWorldPosition(armStart)
+      hand.getWorldPosition(armEnd)
+      limbColliders.push(capsuleCollision(armStart, armEnd, 0.08))
+      const leg = legs[side]
+      const foot = leg.children[0] as THREE.Mesh
+      const legStart = new THREE.Vector3()
+      const legEnd = new THREE.Vector3()
+      leg.getWorldPosition(legStart)
+      foot.getWorldPosition(legEnd)
+      limbColliders.push(capsuleCollision(legStart, legEnd, 0.1))
+    }
+
     // Performance budget: large cloth sets downgrade quality and frame-skip
     // on weak hardware, so the live drape stays cheap on low-end devices.
     let clothVertexCount = 0
@@ -796,6 +818,10 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     }
     const clothBudget = clothBudgetFor({ vertexCount: clothVertexCount })
     let clothFrame = 0
+    // Solve every cloth garment, collecting draped results so layered pieces can
+    // be separated against each other after the solve (dynamic layer separation,
+    // not just the one-time build-time pass).
+    const solved: Array<{ mesh: THREE.Mesh; position: Float32Array }> = []
     for (const mesh of clothParts) {
       const position = mesh.geometry?.getAttribute?.('position')
       if (!position) continue
@@ -808,35 +834,38 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         mesh.userData.clothRest = Float32Array.from(position.array as ArrayLike<number>)
         continue
       }
-      // Per-mesh cloth descriptor from garmentFit: torso capsules pin at the
-      // shoulders against the torso ellipse; skirt/dress hems pin at the
-      // waist against the height-varying flare ellipse. Both use the
-      // garment's fabric preset, so live motion, wind and inertia drape
-      // every cloth piece — not only the torso.
       const cloth = (mesh.userData.cloth ?? {}) as {
         kind?: string; torsoRadius?: number; topRadius?: number; hemRadius?: number; halfHeight?: number
         bendingStiffness?: number; anisotropy?: number; damping?: number
       }
       const isSkirt = cloth.kind === 'skirt' && typeof cloth.topRadius === 'number'
-      // Warm-start from the previous frame's drape so cloth continues from
-      // where it settled instead of snapping back to the rest pose every frame.
-      // Rest edge lengths still come from the true rest pose (`rest`), so the
-      // warm start gives continuous motion without letting the fabric creep.
+      // Fabric presets already set bendingStiffness/anisotropy/damping; vary
+      // solver steps/iterations by fabric weight so denim/leather hold shape
+      // while silk/chiffon drape fluidly. Steps scale with stiffness so stiff
+      // fabrics resist stretch without exploding, fluid fabrics take more
+      // substeps for smooth motion.
+      const stiffness = cloth.bendingStiffness ?? 0.12
+      const solverSteps = stiffness > 0.4 ? 10 : stiffness > 0.25 ? 8 : 6
+      const solverIters = stiffness > 0.4 ? 4 : stiffness > 0.25 ? 3 : 2
       const previousDrape = mesh.userData.clothPrev as Float32Array | undefined
       const start = previousDrape && previousDrape.length === rest.length ? previousDrape : rest
+      const bodyCollider = compositeBodyCollision(
+        isSkirt
+          ? skirtCollision(cloth.topRadius!, cloth.hemRadius ?? cloth.topRadius!, cloth.halfHeight ?? 0.19)
+          : ellipseCollision(cloth.torsoRadius ?? 0.21, (cloth.torsoRadius ?? 0.21) * 0.62),
+        limbColliders,
+      )
       const draped = relaxCloth(start, mesh.geometry.getIndex()?.array ?? [], {
         restVertices: rest,
         isPinned: (_index, point) => isSkirt
           ? point.y > (cloth.halfHeight ?? 0.19) - 0.03
           : point.y > 0.18,
-        collide: isSkirt
-          ? skirtCollision(cloth.topRadius!, cloth.hemRadius ?? cloth.topRadius!, cloth.halfHeight ?? 0.19)
-          : ellipseCollision(cloth.torsoRadius ?? 0.21, (cloth.torsoRadius ?? 0.21) * 0.62),
+        collide: bodyCollider,
         quality: 'low',
-        steps: 6,
-        iterations: 2,
+        steps: solverSteps,
+        iterations: solverIters,
         damping: cloth.damping,
-        bendingStiffness: cloth.bendingStiffness ?? 0.12,
+        bendingStiffness: stiffness,
         anisotropy: cloth.anisotropy ?? 0.2,
         selfCollision: true,
         selfCollisionDistance: 0.012,
@@ -845,9 +874,32 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         friction: 0.4,
         spin: { rate: turnRate * safeDt, centerX: 0, centerZ: 0 },
       })
-      mesh.userData.clothPrev = draped
-      ;(position.array as Float32Array).set(draped)
-      position.needsUpdate = true
+      solved.push({ mesh, position: draped as Float32Array })
+    }
+    // Dynamic layer separation: push every upper-layer garment out of the layer
+    // beneath it so coats, shirts, dresses and skirts never interpenetrate
+    // during movement. Run after every solve so separation tracks live motion.
+    for (let i = solved.length - 1; i >= 0; i--) {
+      for (let j = 0; j < i; j++) {
+        const upper = solved[i].mesh
+        const lower = solved[j].mesh
+        const upperLayer = upper.userData.layer as number | undefined
+        const lowerLayer = lower.userData.layer as number | undefined
+        if (typeof upperLayer !== 'number' || typeof lowerLayer !== 'number' || upperLayer <= lowerLayer) continue
+        separateLayeredCloth(upper.geometry, lower.geometry, (upperLayer - lowerLayer) * LAYER_THICKNESS)
+      }
+    }
+    // Write final (possibly separated) positions and warm-start the next frame.
+    // separateLayeredCloth modified the geometry arrays in place, so read them
+    // back rather than re-writing the pre-separation drape.
+    for (const { mesh } of solved) {
+      const posAttr = mesh.geometry.getAttribute('position')
+      if (posAttr) {
+        mesh.userData.clothPrev = Float32Array.from(posAttr.array)
+        posAttr.needsUpdate = true
+      }
+      mesh.geometry.computeVertexNormals()
+      mesh.geometry.computeBoundingSphere()
     }
     const targetLean = Math.max(-0.22, Math.min(0.22, turnRate * 0.055)) * (onGround ? 1 : 0.4)
     turnLean += (targetLean - turnLean) * (1 - Math.exp(-Math.max(0, safeDt) * 10))

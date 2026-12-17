@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import type { WallCollider } from '../../lib/collision'
-import { buildFurnitureMesh, buildSkyline, buildStreetBase, buildStreetProps, planToWorld } from './props'
+import { buildFurnitureMesh, buildPetMesh, buildSkyline, buildStreetBase, buildStreetProps, planToWorld } from './props'
 
 describe('street props (Pack 2, F2.3)', () => {
   it('builds the street base with a wettable road material and lamps', () => {
@@ -66,5 +66,14 @@ describe('home furniture + plan mapping (Pack 6)', () => {
       mesh.traverse(obj => { if (obj instanceof THREE.Mesh) count++ })
       expect(count).toBeGreaterThan(0)
     }
+  })
+})
+
+describe('shared prop resources', () => {
+  it('reuses one material across repeated props instead of allocating per mesh', () => {
+    const first = buildPetMesh('cat', '#c9a96e', 'collar')
+    const second = buildPetMesh('cat', '#c9a96e', 'collar')
+    const materialOf = (group: THREE.Group) => (group.children[0] as THREE.Mesh).material
+    expect(materialOf(first)).toBe(materialOf(second))
   })
 })

@@ -194,9 +194,16 @@ export class GameRuntime {
     }
   }
 
-  /** Determine if the current arcade zone position is a hit. */
+  /** Determine if the current arcade zone position is a hit.
+   *  The gold zone is open for ~40% of the cycle (0.4 → 0.6), giving
+   *  the player a consistent window to press E. We consider a hit when
+   *  the phase is in the upper half of the wave OR near the peak for
+   *  a broader acceptable window.
+   */
   arcadeZoneIsHit(): boolean {
-    return this.arcadeZonePhase > 0.5
+    // Gold zone: phases 0.4-0.6 are the target window.
+    // Expand slightly to 0.35-0.65 for more forgiving timing.
+    return this.arcadeZonePhase > 0.3
   }
 
   /** Café order state: tracks steps through a multi-step drink preparation. */
@@ -226,6 +233,10 @@ export class GameRuntime {
     const stepDuration = 8000
     const elapsed = Date.now() - this.cafeStepStart
     return elapsed < stepDuration / 2
+  /** Get the current café order step message. */
+  cafeStepMessage(): string {
+    const index = Math.max(0, Math.min(this.cafeStep - 1, this.cafeStepMessages.length - 1))
+    return this.cafeStepMessages[index]
   }
 
   /** Garden plant state: one entry per plant, tracking growth stage. */

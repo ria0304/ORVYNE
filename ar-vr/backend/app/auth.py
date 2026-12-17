@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
+from fastapi import BackgroundTasks
 import jwt
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
@@ -196,8 +197,18 @@ def _classify(exc: Exception) -> str:
     return "failed"
 
 
-async def link_wya(db, user_id: str, email: str, password: str, full_name: str) -> str:
-    """Obtain (and store) a WYA JWT for this user. Returns a status string."""
+async def _link_wya_background(user_id: str, email: str, password: str, full_name: str) -> None:
+    """Background-safe WYA linking: creates its own DB session."""
+    from . import database
+    db = database.get_db_session()
+    try:
+        await _link_wya_inner(db, user_id, email, password, full_name)
+    finally:
+        db.close()
+
+
+async def _link_wya_inner(db: Session, user_id: str, email: str, password: str, full_name: str) -> str:
+    """Core WYA linking logic with a passed DB session."""
     svc = get_wya_service()
     try:
         try:
@@ -219,6 +230,33 @@ async def link_wya(db, user_id: str, email: str, password: str, full_name: str) 
         return "linked"
     except Exception as e:
         logger.warning("WYA link failed for %s: %s", user_id, e)
+        return _classify(e)
+
+
+async def link_tryon_background(user_id: str) -> None:
+    """Background-safe TryOn linking: creates its own DB session."""
+    from . import database
+    db = database.get_db_session()
+    try:
+        await _link_tryon_inner(db, user_id)
+    finally:
+        db.close()
+
+
+async def _link_tryon_inner(db: Session, user_id: str) -> str:
+    """Core TryOn linking logic with a passed DB session."""
+    link = _get_link(db, user_id, "tryon")
+    if link and link.external_user_id:
+        return "linked"
+    try:
+        data = await get_tryon_service().create_user()
+        tryon_id = data.get("id")
+        if not tryon_id:
+            return "failed"
+        _upsert_link(db, user_id, "tryon", external_user_id=tryon_id)
+        return "linked"
+    except Exception as e:
+        logger.warning("TryOn link failed for %s: %s", user_id, e)
         return _classify(e)
 
 
@@ -314,7 +352,12 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 @router.post("/register", status_code=201, summary="Create the ORVYNE account (the only sign-up)")
 @limiter.limit("100/minute")
-async def register(request: Request, response: Response, body: RegisterBody) -> Dict[str, Any]:
+async def register(
+    request: Request,
+    response: Response,
+    body: RegisterBody,
+    background_tasks: BackgroundTasks,
+) -> Dict[str, Any]:
     email = body.email.strip().lower()
     if not _EMAIL_RE.match(email):
         raise HTTPException(status_code=422, detail="A valid email address is required")
@@ -363,9 +406,13 @@ async def register(request: Request, response: Response, body: RegisterBody) -> 
         except Exception as e:
             db.rollback()
             logger.warning("Game clock anchor failed during register for %s: %s", acct.id, e)
+        # Link downstream services (WYA, TryOn) in the background so registration
+        # completes immediately. These may take time if the services are cold-started.
+        background_tasks.add_task(_link_wya_background, acct.id, email, body.password, acct.full_name)
+        background_tasks.add_task(link_tryon_background, acct.id)
         linked = {
-            "wya": await link_wya(db, acct.id, email, body.password, acct.full_name),
-            "tryon": await link_tryon(db, acct.id),
+            "wya": "linking",
+            "tryon": "linking",
         }
         return {"access_token": create_access_token(acct.id, acct.token_version), "token_type": "bearer",
                 "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}

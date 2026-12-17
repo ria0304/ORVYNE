@@ -65,6 +65,10 @@ EVENT_XP_RULES: dict[str, tuple[str, int]] = {
     "luna_dock_placed": ("companion", 10),
     "story_objective_completed": ("companion", 8),
     "story_completed": ("companion", 30),
+    "home_visited": ("social", 12),
+    "friend_home_visited": ("social", 15),
+    "photo_shared": ("social", 8),
+    "gift_exchanged": ("social", 10),
 }
 
 _COMMISSION_HOOK: Callable[[Session, str, str, dict[str, Any]], list[dict[str, Any]]] | None = None

@@ -57,6 +57,13 @@ function clockLine(laneTime?: LaneTimeInfo | null): string {
   return `${icon} ${laneTime.label} · ${weather} · Day ${laneTime.dayIndex + 1}`
 }
 
+function statusLabel(mood: number, energy: number, relationship: string): string {
+  const relLabels: Record<string, string> = { friend: 'Friend', rival: 'Rival', neutral: 'Neutral' }
+  const rel = relLabels[relationship] ?? relationship
+  const energyText = energy > 0.7 ? 'energetic' : energy < 0.3 ? 'tired' : 'rested'
+  return `${rel} · ${energyText}`
+}
+
 function Minimap({ player, distance, completed, waypoint }: { player: Props['player']; distance: number; completed: boolean; waypoint: Props['waypoint'] }) {
   const ref = useRef<HTMLCanvasElement>(null)
   useEffect(() => {
@@ -119,7 +126,7 @@ function Minimap({ player, distance, completed, waypoint }: { player: Props['pla
   return <canvas ref={ref} width={168} height={132} className="ory-minimap" aria-label="Minimap" />
 }
 
-export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker }: Props) {
+export function Hud({ objective, luna, near, player, distance, completed, waypoint, onInteract, laneTime, npcPrompt, seatPrompt, nearLabel = null, stationPrompt = null, emoteOpen = false, onToggleEmotes, onEmote, cameraMode = 'follow', photoFov = 55, onPhotoFov, onExitPhoto, onCapture, photoFilter = 'none', onPhotoFilter, photoSticker = 'none', onPhotoSticker, mood, energy, relationship }: Props) {
   const prompt = nearLabel
     ? 'E · ' + nearLabel
     : near === 'mirror'
@@ -130,31 +137,34 @@ export function Hud({ objective, luna, near, player, distance, completed, waypoi
         ? `E · ${seatPrompt ?? 'Sit down'}`
         : near === 'car'
           ? `E · ${seatPrompt ?? 'Drive the car'}`
-        : near === 'boutique'
-          ? 'E · Browse the boutique'
-          : near === 'trial'
-            ? 'E · TryOn fitting room'
-            : near === 'cafe'
-              ? 'E · Café counter — meet neighbours'
-            : near === 'wardrobe'
-              ? 'E · Open your wardrobe'
-            : near === 'rooftop-secret'
-              ? 'E · Open the rooftop chest'
-            : near === 'secret'
-              ? 'E · Open the hidden chest'
-            : near === 'destination'
-              ? 'E · Step through'
-            : (near === 'resource' || near === 'station')
-              ? `E · ${stationPrompt ?? (near === 'resource' ? 'Gather' : 'Craft')}`
-        : npcPrompt
-          ? `E · Talk to ${npcPrompt}`
-          : null
+          : near === 'boutique'
+            ? 'E · Browse the boutique'
+            : near === 'trial'
+              ? 'E · TryOn fitting room'
+              : near === 'cafe'
+                ? 'E · Café counter — meet neighbours'
+                : near === 'wardrobe'
+                  ? 'E · Open your wardrobe'
+                  : near === 'rooftop-secret'
+                    ? 'E · Open the rooftop chest'
+                    : near === 'secret'
+                      ? 'E · Open the hidden chest'
+                      : near === 'destination'
+                        ? 'E · Step through'
+                        : (near === 'resource' || near === 'station')
+                          ? `E · ${stationPrompt ?? (near === 'resource' ? 'Gather' : 'Craft')}`
+                        : npcPrompt
+                          ? `E · Talk to ${npcPrompt}`
+                          : null
+  const relLabels: Record<string, string> = { friend: 'Friend', rival: 'Rival', neutral: 'Neutral' }
+  const statusText = mood !== undefined && energy !== undefined ? `${relLabels[relationship] ?? relationship} · ${energy > 0.7 ? 'energetic' : energy < 0.3 ? 'tired' : 'rested'}` : ''
   return (
     <div className="ory-hud">
       <div className="ory-objective">
         <small>Current objective{distance > 0 ? ` · ${distance} m` : ''}</small>
         <strong>{objective}</strong>
         <span className="ory-clock" aria-label="Lane time and weather">{clockLine(laneTime)}</span>
+        {statusText && <span className="ory-status" aria-label="Player status">{statusText}</span>}
       </div>
       <Minimap player={player} distance={distance} completed={completed} waypoint={waypoint} />
       <div className="ory-luna-speech" role="status">

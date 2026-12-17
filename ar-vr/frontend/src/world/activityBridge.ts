@@ -15,6 +15,7 @@ import type { WorldEvent } from './worldEvents'
 export type ActivityCategory =
   | 'construction' | 'wardrobe' | 'fitting' | 'exploration'
   | 'creation' | 'social' | 'narrative' | 'world-building'
+  | 'leisure'
 
 export interface ActivityDefinition {
   id: string
@@ -86,6 +87,9 @@ const DEFAULT_DEFINITIONS: readonly ActivityDefinition[] = [
   { id: 'dance-performed', label: 'Perform a dance', category: 'leisure', trigger: 'dance.performed', progressionEvent: 'dance_performed', xp: 10 },
   { id: 'song-recorded', label: 'Record a music track', category: 'creation', trigger: 'song.recorded', progressionEvent: 'song_recorded', xp: 12 },
   { id: 'photo-awarded', label: 'Photo awarded in album', category: 'exploration', trigger: 'photo.awarded', progressionEvent: 'photo_awarded', xp: 12 },
+  { id: 'friend-visited', label: 'Visit a friend\'s home', category: 'social', trigger: 'home.visited', progressionEvent: 'friend_home_visited', xp: 15 },
+  { id: 'photo-shared', label: 'Share a photo album', category: 'social', trigger: 'photo.shared', progressionEvent: 'photo_shared', xp: 8 },
+  { id: 'gift-exchanged', label: 'Exchange a gift', category: 'social', trigger: 'gift.exchanged', progressionEvent: 'gift_exchanged', xp: 10 },
 ]
 
 export class ActivityBridge {

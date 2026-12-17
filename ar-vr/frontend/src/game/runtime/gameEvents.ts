@@ -11,6 +11,7 @@
  *   behind the runtime's back (service facades excepted, see gameRuntime).
  */
 import type { AvatarProps } from '../avatar/types'
+import type { ActivityState } from '../../lib/destinationActivities'
 import type {
   DrawerId, GameState, HomeBuildStateData, Look, LookItem, RewardResult, Screen, StyleTab,
 } from '../state/types'
@@ -46,6 +47,12 @@ export interface PhotoState {
 export type EmoteKind = 'wave' | 'twirl' | 'pose' | 'dance'
 
 export type GameEvent =
+  // activities
+  | { type: 'activity.started'; activityId: string; state: ActivityState }
+  | { type: 'activity.progressed'; activityId: string; state: ActivityState }
+  | { type: 'activity.completed'; activityId: string }
+  | { type: 'activity.failed'; activityId: string }
+  | { type: 'activity.cancelled'; activityId: string }
   // shell / ui
   | { type: 'screen.changed'; screen: Screen }
   | { type: 'drawer.opened'; drawer: Exclude<DrawerId, null> }

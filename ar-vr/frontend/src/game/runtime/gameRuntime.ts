@@ -33,6 +33,11 @@ import {
   atMissionSpot, locationForMission, locationIdNear, metersBetween, missionDistanceM, outfitToLook, STARTER_LOOKS,
 } from '../state/mission'
 import {
+  beginActivity, performActivityAction, tickActivity, cancelActivity,
+  remainingSeconds, activityPercent, ActionQuality, ActivityStatus,
+  activitiesForDestination, DestinationActivity, allDestinationActivities,
+} from '../../lib/destinationActivities'
+import {
   readResumeSave, saveGameSettings, sanitiseGameSettings,
   type GameSettings, type ResumeSave, type ResumeSaveInput,
 } from '../settings'
@@ -670,6 +675,44 @@ export class GameRuntime {
   }
 
   resetAutoAccept(): void { this.acceptedMissionRef = false }
+
+  /** Run one cycle of the daily life loop. Provides time-of-day guidance,
+   *  activity suggestions, and NPC check-ins to create a coherent gameplay flow. */
+  dailyRoutine(): void {
+    const state = this.getState()
+    const clock = state.clock
+    if (!clock) return
+    const hour = clock.hour
+    const timeOfDay = hour / 24
+    const isMorning = timeOfDay < 0.25 || (timeOfDay >= 0.75 && timeOfDay < 1)
+    const isAfternoon = timeOfDay >= 0.25 && timeOfDay < 0.5
+    const isEvening = timeOfDay >= 0.5 && timeOfDay < 0.75
+
+    // Time-based greeting
+    if (isMorning) {
+      this.luna(`Good morning — it's a fresh day in ORVYNE. The sun is rising over the Lane. Check your messages and prepare an outfit.`)
+    } else if (isAfternoon) {
+      this.luna(`Good afternoon — enjoy your day in ORVYNE. The sun is high in the sky. Visit destinations, participate in activities, or socialise with neighbours.`)
+    } else if (isEvening) {
+      this.luna(`Good evening — the day is drawing to a close in ORVYNE. Luna is winding down. Consider returning home to decorate, craft, or rest.`)
+    }
+
+    // Check for active activities at current destination
+    if (state.destination.place?.destinationId) {
+      const destinationId = state.destination.place.destinationId
+      const destinationActivities = activitiesForDestination(destinationId)
+      const activeActivities = destinationActivities.filter(a => {
+        const activityState = state.activities[a.id]
+        return activityState && activityState.status === 'active'
+      })
+
+      if (activeActivities.length > 0) {
+        const activity = activeActivities[0]
+        this.dispatch({ type: 'luna.spoke', text: `You have an active activity: ${activity.label}. ${activity.description}` })
+        return
+      }
+    }
+  }
 
   tryOnPiece(piece: LookItem): void {
     const state = this.getState()

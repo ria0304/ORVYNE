@@ -3,7 +3,7 @@
  * WorldCanvas re-exports these so existing imports stay valid.
  */
 
-export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'rooftop-secret' | 'destination' | 'resource' | 'station' | null
+export type NearTarget = 'mirror' | 'studio' | 'seat' | 'boutique' | 'trial' | 'cafe' | 'car' | 'wardrobe' | 'secret' | 'rooftop-secret' | 'destination' | 'resource' | 'station' | 'activity' | null
 
 /** Nearest crafting resource node or station to the player (E prompt + HUD label). */
 export interface StationNearInfo {

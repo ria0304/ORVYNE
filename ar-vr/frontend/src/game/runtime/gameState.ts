@@ -14,7 +14,7 @@
  */
 import { loadAudioSettings, type AudioSettings } from '../../lib/audioEngine'
 import type { AvatarProps } from '../avatar/types'
-import type { DrawerId, GameState, HomeBuildStateData, Look, Screen, StyleTab } from '../state/types'
+import type { DrawerId, GameState, HomeBuildStateData, Look, LookItem, RewardResult, Screen, StyleTab } from '../state/types'
 import type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from '../world/worldTypes'
 import type { NpcDepthState } from '../net/npcDepthApi'
 import type { MallProduct, VelarisCatalogue, WardrobeItem } from '../net/fashionApi'
@@ -26,6 +26,7 @@ import { loadQualityTier, type EffectiveTier, type QualityTier } from '../world/
 import { clampPreviewScale } from '../world/characterLife'
 import { activeMissionFor } from '../state/mission'
 import type { LunaAppearanceState } from '../ui/LunaPanel'
+import { ActivityState, type ActivityStatus } from '../../lib/destinationActivities'
 
 export const DEFAULT_AVATAR: AvatarProps = { type: 'human', primary: 0x6c5ce7, secondary: 0xa29bfe }
 export const WELCOME_LINE = 'Welcome home. The mirror is on your left; we have a neighbour to impress.'
@@ -148,6 +149,7 @@ export interface CentralGameState {
   clock: LaneTimeInfo | null
   /** Server NPC depth states (A3), keyed by npc_id. */
   npcDepth: Record<string, NpcDepthState>
+  activities: Record<string, ActivityState>
 }
 
 function initialPreviewScale(): { height: number; build: number } {
@@ -199,6 +201,7 @@ export function createInitialCentralState(
     },
     clock: null,
     npcDepth: {},
+    activities: {},
     ...overrides,
   }
 }
@@ -312,6 +315,23 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
     case 'settings.effectiveTierChanged': return { ...state, settings: { ...state.settings, effectiveTier: event.tier } }
     case 'settings.lunaVoiceChanged': return { ...state, settings: { ...state.settings, lunaVoice: event.settings } }
     case 'settings.reducedMotionChanged': return { ...state, settings: { ...state.settings, reducedMotion: event.reduced } }
+    case 'activity.started': return { ...state, activities: { ...state.activities, [event.activityId]: event.state } }
+    case 'activity.progressed': return {
+      ...state,
+      activities: {
+        ...state.activities,
+        [event.activityId]: {
+          ...state.activities[event.activityId],
+          progress: event.state.progress,
+          hits: event.state.hits,
+          attempts: event.state.attempts,
+          message: event.state.message,
+        },
+      },
+    }
+    case 'activity.completed': return { ...state, activities: { ...state.activities, [event.activityId]: { ...state.activities[event.activityId], status: 'completed' } } }
+    case 'activity.failed': return { ...state, activities: { ...state.activities, [event.activityId]: { ...state.activities[event.activityId], status: 'failed' } } }
+    case 'activity.cancelled': return { ...state, activities: { ...state.activities, [event.activityId]: { ...state.activities[event.activityId], status: 'cancelled' } } }
     default: return state
   }
 }

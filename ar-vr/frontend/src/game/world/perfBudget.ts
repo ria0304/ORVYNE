@@ -16,7 +16,7 @@ export interface PerfBudgets {
 }
 
 export const LOW_END_BUDGET: PerfBudgets = {
-  minFps: 24,
+  minFps: 30,
   maxDrawCalls: 900,
   maxGeometries: 1400,
   maxTextures: 220,

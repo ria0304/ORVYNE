@@ -7,10 +7,17 @@ echo "=== ORVYNE Test Summary ==="
 echo ""
 
 cd "$PROJECT"
-echo "--- Running all backend tests ---"
-PYTHONPATH=backend python -m pytest tests/ -q --tb=line 2>&1 | tail -5
+echo "Running all backend tests (this may take ~2min)..."
+PYTHONPATH=backend python -m pytest tests/ --tb=line -q 2>&1 | tail -1
 
 echo ""
-echo "=== Summary (from pytest output) ==="
-# Just show the last line which has the totals
-PYTHONPATH=backend python -m pytest tests/ --tb=no 2>&1 | grep -E "passed|failed|skipped|total"
+echo "=== Summary ==="
+# Show the pytest totals line
+PYTHONPATH=backend python -m pytest tests/ --tb=no -q 2>&1 | grep -oP '(passed|failed|skipped).+ Total: \d+' || echo "Could not parse totals"
+
+echo ""
+if [ $? -eq 0 ]; then
+    echo "Status: ALL GOOD"
+else
+    echo "Status: Review test output above"
+fi

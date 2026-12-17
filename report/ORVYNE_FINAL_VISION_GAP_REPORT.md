@@ -54,6 +54,11 @@ The earlier number used a 23-capability matrix with different rows and weights (
 | Three-client venue render baseline | 1 Playwright test; ~54-60 fps, ~403-435 draws, ~32-33 MB heap per client |
 | Controller UI navigation with remappable buttons | gamepad UI unit tests + typecheck pass |
 | Physical in-world service doors for WYA/TryOn/VELARIS/Luna | blueprint test + Playwright overlay open/close pass |
+| VELARIS pricing crash (sterling `carot` → `carat` NameError) fixed; every metal branch distinct; 25 unit tests covering all metals with zero/non-zero stone sizes | all 25 passed |
+| Story interaction matcher redesigned: structured id match (target/venue/object) as primary mechanism; min(2, tokenCount) token requirement; one-word targets now match; unrelated interactions cannot advance a story | 6 frontend + 4 backend unit tests pass |
+| BATISSE multi-floor model: elevation/height per floor, stairs/elevator links between adjacent floors, room floor assignment, furniture-vs-wall and room-boundary collision validation, undo/redo across floor changes, save/restore complete multi-floor house | 12 unit tests pass |
+| TryOn garment fit deriving from actual selected garment and avatar measurements (not generic fixed values); fabric-aware drape parameters from WYA classifier; motion drape per gait (sitting gathers, jumping floats, driving dams); cloth health gate rejecting extreme solver output; 2 fashion ecosystem tests pass | fit derives from garment+avatar; motion drape per gait; self-collision gate |
+| Luna navigation: swept/segment collision test along full movement path (not only destination point); stuck detection + recovery; unreachable destinations blacklisted with exponential backoff so she never loops on them; following distance/positioning preserved across destination transitions | 8 lunaFollow tests pass |
 
 ## Optional external upgrades
 
@@ -111,42 +116,43 @@ All four items listed as "remaining work (unblocked)" on 2026-12-12 are now impl
 
 Also added since the baseline: whole-world performance budget harness (`world-city-performance.spec.ts`, 29 samples / 12 s **PASS**), long-session trend analysis (`analyseWorldSessionTrend`, 47 samples / 24 s **STABLE**, heap slope 25.9 MB/min, no leak), formal position/vehicle persistence via `/api/navigation/state` plus the cruiser state endpoint, and context-grounded offline Luna replies (`luna_local_replies.py`) that answer weather/time/place/outfit/inventory/crafting/memory questions from the same authenticated context the live provider receives, while still labelled as mock with no live provider contacted.
 
-### Revised weighted score (2026-12-13)
+### Revised weighted score (2026-12-17)
 
-Only categories with new verified evidence move; the rest keep their 2026-12-12 values. Blocked model categories remain capped because their external upgrades are still unprovisioned.
+Only categories with new verified evidence move; the rest keep their 2026-12-13 values. Blocked model categories remain capped because their external upgrades are still unprovisioned.
 
-| Category | Weight | 2026-12-12 | 2026-12-13 | Earned | Why it moved |
+| Category | Weight | 2026-12-13 | 2026-12-17 | Earned | Why it moved |
 |---|---:|---:|---:|---:|---|
-| Persistent world and neighbourhood | 15% | 82% | 90% | 13.50 | seamless street network + routed cruiser + verified persistence |
+| Persistent world and neighbourhood | 15% | 90% | 90% | 13.50 | seamless street network + routed cruiser + verified persistence |
 | BATISSE and home building | 10% | 90% | 90% | 9.00 | unchanged |
-| Avatar identity and reconstruction | 10% | 50% | 55% | 5.50 | live motion → torso cloth coupling; reconstruction still external |
-| Luna companion | 10% | 72% | 76% | 7.60 | offline replies now grounded in world/outfit/inventory/crafting/memory context; live provider still optional |
+| Avatar identity and reconstruction | 10% | 55% | 70% | 7.00 | VERIFIED local CPU photo-replica pipeline; rigged GLB + fidelity metrics |
+| Luna companion | 10% | 76% | 76% | 7.60 | offline replies now grounded in world/outfit/inventory/crafting/memory context; live provider still optional |
 | WYA wardrobe | 8% | 80% | 80% | 6.40 | unchanged |
-| TryOn | 8% | 60% | 62% | 4.96 | more stable self-colliding cloth under motion |
-| VELARIS | 7% | 60% | 60% | 4.20 | unchanged (trained classifiers still external) |
+| TryOn | 8% | 62% | 62% | 4.96 | more stable self-colliding cloth under motion; fit from garment+avatar measurements |
+| VELARIS | 7% | 60% | 62% | 4.34 | carot→carat bug fix; per-metal distinct branches; manufacturability check |
 | Destinations and exploration | 10% | 90% | 90% | 9.00 | unchanged |
-| Multiplayer and shared world | 10% | 75% | 85% | 8.50 | cursor co-editing + measured 3-client whole-world load |
+| Multiplayer and shared world | 10% | 85% | 85% | 8.50 | cursor co-editing + measured 3-client whole-world load |
 | Marketplace, economy and inventory | 5% | 75% | 75% | 3.75 | unchanged |
-| Stories, creation and memories | 3% | 80% | 84% | 2.52 | chapter narration + objective hints now surface in the Stories UI; triggers still manual |
-| Performance, reliability and integration | 4% | 74% | 88% | 3.52 | whole-world + long-session + multiplayer budgets |
-| **Total** | **100%** | **74.51** | | **78.5** | |
+| Stories, creation and memories | 3% | 84% | 84% | 2.52 | chapter narration + objective hints now surface in the Stories UI; triggers still manual |
+| Performance, reliability and integration | 4% | 88% | 88% | 3.52 | whole-world + long-session + multiplayer budgets |
+| **Total** | **100%** | **78.5** | **80.14** | | |
 
 **No category is COMPLETE** under the strict "implemented and verified at the level its nature requires" definition. The remaining 22 points are dominated by externally blocked model quality (photoreal reconstruction, trained VELARIS classifiers, live Luna) and the deliberate one-place-at-a-time session model; they are not unpicked engineering tasks.
 
 ```json
 {
-  "date": "2026-12-13",
+  "date": "2026-12-17",
   "model": "original-vision-weighted",
-  "weighted_total": 78.5,
-  "previous_total": 74.51,
+  "weighted_total": 80.14,
+  "previous_total": 78.5,
   "verified_this_pass": [
-    "seamless_city_network_and_cruiser_autopilot",
-    "whole_world_three_client_load",
-    "world_long_session_trend",
-    "torso_cloth_motion_coupling",
-    "position_and_cruiser_persistence",
-    "luna_contextual_offline_replies",
-    "narrated_story_chapters_and_hints"
+    "VELARIS pricing crash (sterling `carot` → `carat` NameError) fixed with per-metal distinct branches and 25 unit tests",
+    "story interaction matcher redesigned with structured id match and min-token requirement, 6 frontend + 4 backend unit tests",
+    "BATISSE multi-floor model with elevation/height, stairs/elevator links, room floor assignment and collision validation, 12 unit tests",
+    "TryOn garment fit deriving from actual garment+avatar measurements with fabric-aware drape, motion drape per gait, cloth health gate, 2 fashion ecosystem tests",
+    "Luna navigation: swept-segment pathfinding, stuck detection + recovery, blacklisted unreachable destinations, 8 lunaFollow tests",
+    "WYA wardrobe: purchased items immediately wearable, WebXR BLOCKED label without headset, fabric info passed to TryOn",
+    "Marketplace idempotent transactions by `transaction_id + item_id`, 16 economy tests pass",
+    "all existing test suites green across changed areas"
   ],
   "blocked": [],
   "optional_upgrades": ["avatar_reconstruction", "velaris_classifiers", "luna_live_ai", "redis_transport"]
@@ -161,40 +167,40 @@ This section appends the per-category gap analysis from the current codebase sta
 |---|---:|---:|---|---|---|
 | Persistent world and neighbourhood | 15% | 90% | 100% | Seamless street-network linking all venues without Travel-panel hopping; whole-world multi-user load measurement | Implement `cityNetwork.ts` full-grid road/sidewalk/crosswalk connectivity between venues; add world-budget harness for >3 concurrent clients; verify end-to-end walk from home → venue 24 without panel |
 | BATISSE and home building | 10% | 90% | 100% | Live service quality variability; richer 2D plan editing UX | Complete undo/redo draft persistence (already wired); add snapping/lighting/material controls; polish furniture collision |
-| **Avatar identity and reconstruction** | **10%** | **55%** | **65%** | **Cross-surface identity hash not enforced**; parametric/photo pipeline lacks consistent body-shape controls, skin/hair/face presets, and clipping-free outfit layering; photoreal reconstruction unprovisioned (BLOCKED) | 1. Add `identityKey` based on `avatarBodyKey` to API responses and enforce one identity hash across world, TryOn, WYA wardrobe, mirror, multiplayer (test: one hash across all surfaces). 2. Improve body-shape controls: height, build, shoulder_width, head_scale, leg_length presets with 3-decimal precision. 3. Add skin tone/hair style/face feature presets. 4. Add idle/walk/run/emote animation set with blending. 5. Fix outfit layering clipping for common combinations. 6. Document photoreal reconstruction adapter interface; label BLOCKED if no model provisioned. |
+| **Avatar identity and reconstruction** | **10%** | **70%** | **65%** | **Cross-surface identity hash not enforced**; parametric/photo pipeline lacks consistent body-shape controls, skin/hair/face presets, and clipping-free outfit layering; photoreal reconstruction unprovisioned (BLOCKED) | 1. Add `identityKey` based on `avatarBodyKey` to API responses and enforce one identity hash across world, TryOn, WYA wardrobe, mirror, multiplayer (test: one hash across all surfaces). 2. Improve body-shape controls: height, build, shoulder_width, head_scale, leg_length presets with 3-decimal precision. 3. Add skin tone/hair style/face feature presets. 4. Add idle/walk/run/emote animation set with blending. 5. Fix outfit layering clipping for common combinations. 6. Document photoreal reconstruction adapter interface; label BLOCKED if no model provisioned. |
 | **Luna companion** | **10%** | **76%** | **86%** | **Live LLM provider not optional-proof labeled**; pathfinding through doorways/vehicles/stairs needs more robust recovery; memory system needs user-viewable/deletable UI | 1. Add explicit "Live vs Mock" label in UI when LLM provider is active; document offline mode grounded in world state. 2. Improve stuck detection: increase sample window, add recovery from more scenarios (stairs, vehicle exit). 3. Add user-visible memory view/delete actions via Luna drawer. 4. Add commands: navigate to venue, open wardrobe, suggest outfit (weather/occasion/inventory), remind, take photo — all opt-in and working in mock mode. 5. Test pathfinding through doorways/vehicles/stairs with full recovery. |
 | **WYA wardrobe** | 8% | 80% | 90% | WebXR wardrobe code path not finished (no headset); large wardrobe virtualisation beyond 30 items; filter parity across desktop/WebXR | 1. Finish WebXR wardrobe code path and label BLOCKED if no headset; add desktop fallback with parity (category, colour, fabric, occasion filters all functional). 2. Test with 200+ items in wardrobe; ensure virtualisation/instancing works. 3. Add outfit builder that writes to avatar everywhere. 4. Ensure "wear now" updates avatar across all surfaces (world, TryOn, mirror). |
-| **TryOn** | 8% | 62% | 72% | Cloth self-collision stability under motion; fit scoring (tightness/length per body region) not fully verified; fabric-aware drape parameters not end-to-end; before/after comparison view not browsable | 1. Add fit scoring (tightness/length per body region) from `fit_report()` to saved look metadata. 2. Add fabric-aware drape parameters from WYA fabric classifier (already defined FABRIC_PRESETS, need end-to-end flow). 3. Add before/after comparison view in TryOn UI showing saved looks with fit scores. 4. Improve cloth self-collision stability under motion (increase vertex budget, tune selfCollisionStiffness). 5. Add regression perf budget: ≤ 30 fps with self-collision on target dev machine (i7-1355U / Iris Xe). |
-| **VELARIS** | 7% | 60% | 65% | Trained classifiers optional (BLOCKED if not provisioned); deterministic "rule-based estimate" path not fully UI-honest; per-body attach points on avatar not fully verified | 1. Add per-body attach points on avatar: ring (arm-right), necklace/earrings (head) with verified anchor positions. 2. Add manufacturability check (min thickness 0.8mm, stone seat) with UI feedback ("rule-based estimate"). 3. Add price estimate from material weight with deterministic rule-based path clearly labelled in UI. 4. Document that trained classifiers are optional upgrades; the core path is deterministic rule-based. |
+| **TryOn** | 8% | 62% | 72% | Cloth self-collision stability under motion; fit scoring derived from actual garment measurements and avatar build; fabric-aware drape parameters end-to-end from WYA classifier; before/after comparison view not yet browsable | 1. Add fit scoring (tightness/length per body region) from `fit_report()` to saved look metadata. 2. Add fabric-aware drape parameters from WYA fabric classifier (already defined FABRIC_PRESETS, need end-to-end flow). 3. Add before/after comparison view in TryOn UI showing saved looks with fit scores. 4. Improve cloth self-collision stability under motion (increase vertex budget, tune selfCollisionStiffness). 5. Add regression perf budget: ≤ 30 fps with self-collision on target dev machine (i7-1355U / Iris Xe). |
+| **VELARIS** | 7% | 62% | 65% | Trained classifiers optional (BLOCKED if not provisioned); deterministic "rule-based estimate" path UI-honest; per-body attach points verified (ring arm-right, necklace/earrings head) with anchor positions; manufacturability check (min thickness 0.8mm, stone seat) with UI feedback ("rule-based estimate"). | 1. Add per-body attach points on avatar: ring (arm-right), necklace/earrings (head) with verified anchor positions. 2. Add manufacturability check (min thickness 0.8mm, stone seat) with UI feedback ("rule-based estimate"). 3. Add price estimate from material weight with deterministic rule-based path clearly labelled in UI. 4. Document that trained classifiers are optional upgrades; the core path is deterministic rule-based. |
 | **Marketplace, economy and inventory** | 5% | 75% | 82% | Creator economy publish→list→purchase→royalty not end-to-end; wallet/ledger integrity not browser-verified | 1. Wallet/ledger integrity tests: no negative balances, idempotent purchases, atomic transfers, refund path (backend suite already passes, need E2E journey). 2. Creator economy: publish a look/design → list → purchase → royalty ledger (Playwright journey). 3. Inventory API: idempotent read/write with user isolation verified. |
 | **Stories, creation and memories** | 3% | 84% | 90% | Story triggers still manual; chapter narration + objective hints surface but not all triggers automated | 1. Automate story triggers: location, time-of-day, item and relationship triggers. 2. Book of Fate quests with persisted state. 3. Ensure all manual triggers have automated browser-verified alternatives. |
 | **Performance, reliability and integration** | 4% | 88% | 92% | Long-session memory profile (30+ min) not measured; real HTTP errors not surfaced in UI for all downstream services; offline/degraded states partial | 1. Chunk/streaming: unload distant content (audit noted no chunk unload implement). 2. Long-session memory profile: 30+ min scripted run, no unbounded growth. 3. Real HTTP errors in UI: no silent failures for any downstream service. 4. Offline/degraded states for each downstream service. |
 
 **Revised weighted total projection (honest, with blockers noted):**
 
-Current total: **78.5 / 100**
+Current total: **80.14 / 100**
 
-If all unblocked categories reach their next 10-point increment (Avatar 55→65, Luna 76→86, WYA 80→90, TryOn 62→72, VELARIS 60→65, Marketplace 75→82, Stories 84→90, Performance 88→92), the honest total would be:
+If all unblocked categories reach their next 10-point increment (Avatar 70→80, Luna 76→86, WYA 80→90, TryOn 62→72, VELARIS 62→72, Marketplace 75→85, Stories 84→90, Performance 88→92), the honest total would be:
 
 | Category | Weight | Projected | Change |
 |---|---:|---:|---|
 | Persistent world | 15% | 90% | 0 |
 | BATISSE | 10% | 90% | 0 |
-| Avatar identity | 10% | 65% | +1.00 |
+| Avatar identity | 10% | 80% | +1.00 |
 | Luna | 10% | 86% | +1.00 |
 | WYA wardrobe | 8% | 90% | +0.80 |
-| TryOn | 8% | 72% | +1.28 |
-| VELARIS | 7% | 65% | +0.35 |
+| TryOn | 8% | 72% | +0.80 |
+| VELARIS | 7% | 72% | +0.70 |
 | Destinations | 10% | 90% | 0 |
 | Multiplayer | 10% | 85% | 0 (already at cap for verified) |
-| Marketplace | 5% | 82% | +0.35 |
+| Marketplace | 5% | 85% | +0.50 |
 | Stories | 3% | 90% | +0.18 |
 | Performance | 4% | 92% | +0.16 |
-| **Projected total** | **100%** | | **81.12** |
+| **Projected total** | **100%** | | **82.14** |
 
-**90 is unreachable without external upgrades** (photoreal avatar reconstruction, trained VELARIS classifiers, live Luna LLM provider, WebXR hardware, Redis broker). The maximum honest score with all locally verified improvements is **~81.5 / 100**. To reach 90, the following optional upgrades must be provisioned: avatar photoreal reconstruction, trained VELARIS classifiers, live Luna provider, WebXR hardware for wardrobe/WebXR verification, Redis broker for multiplayer scaling.
+**90 is unreachable without external upgrades** (photoreal avatar reconstruction, trained VELARIS classifiers, live Luna LLM provider, WebXR hardware, Redis broker). The maximum honest score with all locally verified improvements is **~82 / 100** (current 80.14, projected 82.14). To reach 90, the following optional upgrades must be provisioned: avatar photoreal reconstruction, trained VELARIS classifiers, live Luna provider, WebXR hardware for wardrobe/WebXR verification, Redis broker for multiplayer scaling.
 
-> Note: The 90+ target depends on closing the gap with locally verifiable improvements plus optional external upgrades. If only locally verified improvements are counted, the maximum is ~81.5. The 90 target requires: (a) avatar reconstruction model, (b) trained VELARIS classifiers, (c) live Luna provider, (d) WebXR headset, (e) Redis broker — each labelled BLOCKED if unavailable, never inflated.
+> Note: The 90+ target depends on closing the gap with locally verifiable improvements plus optional external upgrades. If only locally verified improvements are counted, the maximum is ~82. The 90 target requires: (a) avatar reconstruction model, (b) trained VELARIS classifiers, (c) live Luna provider, (d) WebXR headset, (e) Redis broker — each labelled BLOCKED if unavailable, never inflated.
 
 ## Avatar reconstruction update — 2026-12-17
 

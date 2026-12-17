@@ -37,6 +37,7 @@ import type { EffectiveTier } from '../quality'
 import type { PlaceInfo, VenueNearInfo } from '../worldTypes'
 import type { ResumePlace } from '../../settings'
 import type { VehicleSnapshot } from './VehicleController'
+import { acceptRemoteObjectUpdate, type RemoteObjectUpdate } from './remoteObjectOrdering'
 
 /** Gateway persistence for venue interactives (injected; defaults to net/worldObjectsApi in the canvas). */
 export interface WorldObjectPort {
@@ -675,15 +676,18 @@ export class WorldStreaming {
   }
 
   /** Apply each peer's shared-object change exactly once, in version order. */
-  applyRemoteObjects(remoteObjects: Record<string, { state: Record<string, string | number | boolean | null>; userId: string; nonce: number; version?: number }>): void {
+  applyRemoteObjects(remoteObjects: Record<string, RemoteObjectUpdate>): void {
     for (const [key, update] of Object.entries(remoteObjects)) {
-      if ((this.remoteObjectNonce.get(key) ?? 0) >= update.nonce) continue
-      this.remoteObjectNonce.set(key, update.nonce)
-      if (typeof update.version === 'number' && update.version <= (this.remoteObjectVersion.get(key) ?? -1)) continue
+      const decision = acceptRemoteObjectUpdate({
+        nonce: this.remoteObjectNonce.get(key) ?? 0,
+        version: this.remoteObjectVersion.get(key) ?? -1,
+      }, update)
+      this.remoteObjectNonce.set(key, decision.nonce)
+      if (!decision.accept) continue
       if (!this.activeVenue) continue
       const handle = this.activeVenue.build.interactives.find(candidate => candidate.key === key)
       if (!handle) continue
-      if (typeof update.version === 'number') this.remoteObjectVersion.set(key, update.version)
+      this.remoteObjectVersion.set(key, decision.version)
       this.interactiveState.set(key, { ...update.state })
       handle.applyState(update.state)
     }

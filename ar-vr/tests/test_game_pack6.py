@@ -123,3 +123,40 @@ def test_housewarming_xp_once_per_day_and_friendship_grows(client: TestClient):
     state = client.get("/api/game/state", headers=headers(user)).json()
     ines = next(n for n in state["npcs"] if n["npc_id"] == "ines")
     assert ines["points"] >= 2
+
+
+def test_room_lighting_round_trips_and_validates(client: TestClient):
+    user = "pack6-room-light"
+    res = client.put("/api/game/home/build", json={
+        "roomLighting": {"living": "romantic", "bedroom": "off", "kitchen": "disco"},
+    }, headers=headers(user))
+    assert res.status_code == 200, res.text
+    lighting = res.json()["roomLighting"]
+    assert lighting["living"] == "romantic"
+    assert lighting["bedroom"] == "off"
+    assert lighting["kitchen"] == "warm"  # unknown preset falls back
+    again = client.get("/api/game/home/build", headers=headers(user)).json()
+    assert again["roomLighting"] == lighting
+
+
+def test_stale_revision_save_is_refused(client: TestClient):
+    user = "pack6-conflict"
+    first = client.get("/api/game/home/build", headers=headers(user)).json()
+    base = first["revision"]
+    assert base >= 1
+    saved = client.put("/api/game/home/build", json={
+        "floor_style": "tile", "base_revision": base,
+    }, headers=headers(user))
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["revision"] == base + 1
+    # A second editor still holding the old revision must not clobber the save.
+    stale = client.put("/api/game/home/build", json={
+        "floor_style": "carpet", "base_revision": base,
+    }, headers=headers(user))
+    assert stale.status_code == 409
+    current = client.get("/api/game/home/build", headers=headers(user)).json()
+    assert current["floorStyle"] == "tile"
+    # Without base_revision the legacy last-writer-wins path still works.
+    legacy = client.put("/api/game/home/build", json={"floor_style": "carpet"}, headers=headers(user))
+    assert legacy.status_code == 200
+    assert legacy.json()["floorStyle"] == "carpet"

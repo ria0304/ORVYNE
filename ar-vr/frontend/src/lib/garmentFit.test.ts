@@ -2,8 +2,10 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { createAvatar, type AvatarOutfitPiece } from './avatar'
 import {
-  drapeSkirtGeometry, easeMetresFromCm, fabricPresetFor, LAYER_THICKNESS, layerIndexFor, orderPieces, shapeFor, visiblePieces,
+  drapeSkirtGeometry, drapeTorsoGeometry, easeMetresFromCm, fabricPresetFor, LAYER_THICKNESS, layerIndexFor,
+  orderPieces, separateLayeredCloth, shapeFor, visiblePieces,
 } from './garmentFit'
+import { capsuleCollision } from './clothSimulation'
 import { avatarOutfitPieces, normalizeAvatarOutfit, upsertAvatarOutfitItem, type AvatarOutfitItem } from './avatarOutfit'
 
 const props = { type: 'human' as const, primary: 0x112233, secondary: 0x445566 }
@@ -199,5 +201,40 @@ describe('cloth drape integration', () => {
     // Free vertices were processed and none ended up inside the torso ellipse.
     expect(moved).toBeGreaterThan(0)
     avatar.dispose()
+  })
+})
+
+describe('layer E: drape options and layer separation', () => {
+  it('accepts extra limb colliders, friction and spin without instability', () => {
+    const geometry = new THREE.CapsuleGeometry(0.21, 0.4, 8, 28)
+    drapeTorsoGeometry(geometry, 0.21, 'cotton', {
+      friction: 0.4,
+      spin: { rate: 2, centerX: 0, centerZ: 0 },
+      colliders: [capsuleCollision({ x: 0.28, y: 0.6, z: 0 }, { x: 0.28, y: 1.3, z: 0 }, 0.07)],
+    })
+    const position = geometry.getAttribute('position')
+    for (let i = 0; i < position.count * 3; i++) expect(Number.isFinite(position.array[i])).toBe(true)
+  })
+
+  it('pushes an upper cloth layer out of a coincident lower layer', () => {
+    const make = () => new THREE.BufferGeometry().setAttribute(
+      'position', new THREE.Float32BufferAttribute([0, 0, 0, 0.1, 0, 0, 0, 0.1, 0, 0.1, 0.1, 0], 3),
+    )
+    const lower = make()
+    const upper = make()
+    separateLayeredCloth(upper, lower, 0.012)
+    const upperPos = upper.getAttribute('position')
+    const lowerPos = lower.getAttribute('position')
+    for (let i = 0; i < upperPos.count; i++) {
+      let nearest = Infinity
+      for (let j = 0; j < lowerPos.count; j++) {
+        nearest = Math.min(nearest, Math.hypot(
+          upperPos.getX(i) - lowerPos.getX(j),
+          upperPos.getY(i) - lowerPos.getY(j),
+          upperPos.getZ(i) - lowerPos.getZ(j),
+        ))
+      }
+      expect(nearest).toBeGreaterThan(0.005)
+    }
   })
 })

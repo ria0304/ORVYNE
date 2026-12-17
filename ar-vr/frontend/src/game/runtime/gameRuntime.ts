@@ -83,6 +83,15 @@ export class GameRuntime {
   private teleportNonce = 0
   private acceptedMissionRef = false
   private activeActivities = new Map<string, ActivityState>()
+  private arcadeZonePhase = 0
+  private cafeOrderIndex = 0
+  private cafeRecipes: ReadonlyArray<{ id: string; name: string; ingredients: string[] }> = [
+    { id: 'espresso', name: 'Espresso', ingredients: ['shot', 'water'] },
+    { id: 'cappuccino', name: 'Cappuccino', ingredients: ['shot', 'steamed milk', 'foam'] },
+    { id: 'latte', name: 'Latte', ingredients: ['shot', 'steamed milk'] },
+    { id: 'americano', name: 'Americano', ingredients: ['shot', 'hot water'] },
+    { id: 'mocha', name: 'Mocha', ingredients: ['shot', 'chocolate syrup', 'steamed milk'] },
+  ]
   /** Stable id of the currently active destination activity. */
   private currentActivityId: string | null = null
   /** The shopkeeper NPC the player is currently buying from, so purchases
@@ -156,6 +165,17 @@ export class GameRuntime {
       if (newState.status !== state.status) results.push(newState)
     }
     return results
+  }
+
+  /** Tick the arcade minigame zone oscillation. */
+  tickArcadeMinigame(now = Date.now()): void {
+    const zoneCycle = (now % (1000 * 15)) / (1000 * 15) // 15-second cycle
+    this.arcadeZonePhase = zoneCycle
+  }
+
+  /** Determine if the current arcade zone position is a hit. */
+  arcadeZoneIsHit(): boolean {
+    return this.arcadeZonePhase > 0.5
   }
 
   /** Get an activity definition by its id. */
@@ -948,6 +968,49 @@ export class GameRuntime {
     const state = this.getState()
     const mission = selectActiveMission(state)
     const soundOn = selectSoundOn(state)
+
+    // If an destination activity is active, process input through the activity
+    // framework before falling through to normal interact handling.
+    if (this.hasActiveActivity()) {
+      const activeActivityId = [...this.activeActivities.keys()].find(k => this.activeActivities.get(k)?.status === 'active')
+      if (activeActivityId) {
+        const activity = this.getActivity(activeActivityId)
+        if (!activity) {
+          this.luna('Activity error — could not load activity definition.')
+          return
+        }
+        // Arcade minigame: pressing interact during an active arcade skill
+        // activity triggers a hit/miss based on the current zone state.
+        if (activity.mechanic === 'skill' && target === 'arcade') {
+          const hit = this.arcadeZoneIsHit()
+          const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
+          if (newState) {
+            if (newState.status === 'completed') {
+              this.luna(`Completed: ${activity.label}. ${newState.message}`)
+              void this.refreshProgression().catch(() => undefined)
+            } else {
+              this.luna(newState.message)
+            }
+            // Re-tick activities after action
+            this.tickDestinationActivities(Date.now())
+          }
+          return
+        }
+        // For other active activities, a single interact advances progress.
+        const newState = this.performDestinationAction(activeActivityId, 'hit')
+        if (newState === null) {
+          this.luna('That action had no effect right now.')
+        } else if (newState.status === 'completed') {
+          this.luna(`Completed: ${activity.label}. ${newState.message}`)
+          void this.refreshProgression().catch(() => undefined)
+        } else {
+          this.luna(newState.message)
+        }
+        this.tickDestinationActivities(Date.now())
+        return
+      }
+    }
+
     if (!target) {
       this.talkToNpc()
       return

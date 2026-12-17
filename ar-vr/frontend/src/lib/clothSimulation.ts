@@ -52,6 +52,22 @@ export interface ClothOptions {
   wind?: ClothPoint
   /** Extra acceleration from the avatar's change in velocity (m/s²). */
   inertia?: ClothPoint
+  /**
+   * Contact friction in 0..1: when the body collider pushes a vertex out,
+   * that fraction of its tangential velocity is bled off (the previous
+   * position is pulled toward the corrected one). 0 keeps the old behaviour
+   * exactly; ~0.3 stops cloth sliding/skating over the body.
+   */
+  friction?: number
+  /**
+   * Turn/spin inertia: `rate` is an angular acceleration (rad/s²) about the
+   * vertical axis through (`centerX`, `centerZ`). Each free vertex gets a
+   * tangential acceleration rate × r, so hems swing outward on turns and
+   * during twirls instead of only translating with constant `inertia`.
+   */
+  spin?: { rate: number; centerX?: number; centerZ?: number }
+  /** Structural stretch stiffness scale in 0..1 (defaults to 1 = full). */
+  stretchStiffness?: number
   /** Quality preset supplying steps/iterations when they are not set explicitly. */
   quality?: ClothQuality
   /** Anchor a vertex: it never moves. */
@@ -277,6 +293,11 @@ export function relaxCloth(
   const bendingIterations = Math.max(0, Math.floor(options.bendingIterations ?? preset.bendingIterations))
   const steps = Math.max(0, Math.floor(options.steps ?? preset.steps))
   const bendingStiffness = Math.max(0, Math.min(1, options.bendingStiffness ?? 0))
+  const friction = Math.max(0, Math.min(1, options.friction ?? 0))
+  const stretchStiffness = Math.max(0, Math.min(1, options.stretchStiffness ?? 1))
+  const spinRate = options.spin ? (Number.isFinite(options.spin.rate) ? options.spin.rate : 0) : 0
+  const spinCx = options.spin?.centerX ?? 0
+  const spinCz = options.spin?.centerZ ?? 0
   const dt = options.dt ?? DEFAULT_DT
   const dt2 = dt * dt
   const external = {
@@ -322,18 +343,29 @@ export function relaxCloth(
         previous[i * 3 + 2] = position[i * 3 + 2]
         continue
       }
+      // Spin (turn) inertia: tangential acceleration about the spin centre,
+      // applied per vertex so hems flare tangentially instead of translating.
+      let spinAccX = 0
+      let spinAccZ = 0
+      if (spinRate !== 0) {
+        const rx = position[i * 3] - spinCx
+        const rz = position[i * 3 + 2] - spinCz
+        spinAccX = -spinRate * rz
+        spinAccZ = spinRate * rx
+      }
       for (let axis = 0; axis < 3; axis++) {
         const at = i * 3 + axis
         const velocity = (position[at] - previous[at]) * (1 - damping)
         previous[at] = position[at]
-        const acceleration = (axis === 0 ? external.x : axis === 1 ? external.y - gravity : external.z)
+        const spinAcc = axis === 0 ? spinAccX : axis === 2 ? spinAccZ : 0
+        const acceleration = (axis === 0 ? external.x : axis === 1 ? external.y - gravity : external.z) + spinAcc
         position[at] += velocity + acceleration * dt2
       }
     }
 
     // Structural constraint projection (stretch resistance).
     for (let iteration = 0; iteration < iterations; iteration++) {
-      project(edges, rest, 1, edgeWeights)
+      project(edges, rest, stretchStiffness, edgeWeights)
       if (options.collide) {
         for (let i = 0; i < count; i++) {
           if (pinned[i]) continue
@@ -341,6 +373,13 @@ export function relaxCloth(
           position[i * 3] = corrected.x
           position[i * 3 + 1] = corrected.y
           position[i * 3 + 2] = corrected.z
+          if (friction > 0) {
+            // Bleed velocity on contact: pull the previous position toward the
+            // corrected one so the vertex stops skating along the body.
+            previous[i * 3] += (corrected.x - previous[i * 3]) * friction
+            previous[i * 3 + 1] += (corrected.y - previous[i * 3 + 1]) * friction
+            previous[i * 3 + 2] += (corrected.z - previous[i * 3 + 2]) * friction
+          }
         }
       }
       pushApart()
@@ -381,6 +420,153 @@ export function ellipseCollision(radiusX: number, radiusZ: number, margin = 0.01
  * passes the result to the solver as `inertia`, so fabric swings when the body
  * accelerates instead of only sagging under gravity.
  */
+/**
+ * Capsule collision: keeps a point outside a body segment (a limb) of the
+ * given radius. Complements the torso ellipse — sleeves and trouser legs now
+ * collide with the limbs they wrap instead of only the torso cross-section.
+ */
+export function capsuleCollision(a: ClothPoint, b: ClothPoint, radius: number, margin = 0.005) {
+  const r = Math.max(0.001, radius + margin)
+  const abx = b.x - a.x
+  const aby = b.y - a.y
+  const abz = b.z - a.z
+  const len2 = abx * abx + aby * aby + abz * abz
+  return (point: ClothPoint): ClothPoint => {
+    let t = 0
+    if (len2 > 1e-12) {
+      t = ((point.x - a.x) * abx + (point.y - a.y) * aby + (point.z - a.z) * abz) / len2
+      t = Math.max(0, Math.min(1, t))
+    }
+    const cx = a.x + abx * t
+    const cy = a.y + aby * t
+    const cz = a.z + abz * t
+    const dx = point.x - cx
+    const dy = point.y - cy
+    const dz = point.z - cz
+    const distance = Math.hypot(dx, dy, dz)
+    if (distance >= r) return point
+    if (distance < 1e-6) return { x: cx + r, y: cy, z: cz }
+    const scale = r / distance
+    return { x: cx + dx * scale, y: cy + dy * scale, z: cz + dz * scale }
+  }
+}
+
+export type ClothCollider = (point: ClothPoint) => ClothPoint
+
+/** Apply several colliders in order (torso ellipse, then limbs, then floor…). */
+export function compositeCollision(...colliders: ClothCollider[]): ClothCollider {
+  return (point) => colliders.reduce<ClothPoint>((p, collide) => collide(p), point)
+}
+
+/**
+ * Cross-layer separation: push every vertex of the `upper` cloth out of a
+ * `gap`-thick shell around the `lower` cloth (e.g. an outer coat over a top),
+ * using a spatial hash over the lower layer. Deterministic fixed order;
+ * pinned positions are not supplied here because layering happens on already
+ * draped buffers, so callers apply it between solve passes.
+ */
+export function separateClothLayers(
+  upper: ArrayLike<number>,
+  lower: ArrayLike<number>,
+  options: { gap?: number; stiffness?: number } = {},
+): Float32Array {
+  const count = Math.floor(upper.length / 3)
+  const result = new Float32Array(count * 3)
+  for (let i = 0; i < count * 3; i++) result[i] = Number(upper[i]) || 0
+  const gap = Math.max(0.001, options.gap ?? 0.012)
+  const stiffness = Math.max(0, Math.min(1, options.stiffness ?? 0.7))
+  if (stiffness <= 0 || count === 0) return result
+  const buckets = new Map<string, number[]>()
+  const lowerCount = Math.floor(lower.length / 3)
+  for (let j = 0; j < lowerCount; j++) {
+    const key = `${Math.floor(lower[j * 3] / gap)},${Math.floor(lower[j * 3 + 1] / gap)},${Math.floor(lower[j * 3 + 2] / gap)}`
+    const bucket = buckets.get(key)
+    if (bucket) bucket.push(j)
+    else buckets.set(key, [j])
+  }
+  const gapSq = gap * gap
+  for (let i = 0; i < count; i++) {
+    const px = result[i * 3]
+    const py = result[i * 3 + 1]
+    const pz = result[i * 3 + 2]
+    const cx = Math.floor(px / gap)
+    const cy = Math.floor(py / gap)
+    const cz = Math.floor(pz / gap)
+    let nearestSq = Infinity
+    let nx = 0
+    let ny = 0
+    let nz = 0
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        for (let oz = -1; oz <= 1; oz++) {
+          const bucket = buckets.get(`${cx + ox},${cy + oy},${cz + oz}`)
+          if (!bucket) continue
+          for (const j of bucket) {
+            const dx = px - lower[j * 3]
+            const dy = py - lower[j * 3 + 1]
+            const dz = pz - lower[j * 3 + 2]
+            const dSq = dx * dx + dy * dy + dz * dz
+            if (dSq < nearestSq) {
+              nearestSq = dSq
+              nx = dx; ny = dy; nz = dz
+            }
+          }
+        }
+      }
+    }
+    if (nearestSq >= gapSq || nearestSq < 1e-12 || !Number.isFinite(nearestSq)) continue
+    const distance = Math.sqrt(nearestSq)
+    const push = ((gap - distance) / distance) * stiffness
+    result[i * 3] += nx * push
+    result[i * 3 + 1] += ny * push
+    result[i * 3 + 2] += nz * push
+  }
+  return result
+}
+
+export interface ClothBudget {
+  quality: ClothQuality
+  steps: number
+  iterations: number
+  bendingIterations: number
+  /** Simulate one frame in every `frameSkip` (2 = every other frame). */
+  frameSkip: number
+  selfCollision: boolean
+}
+
+/**
+ * Performance budget for the solver on weaker hardware / far rigs: vertex
+ * count picks the quality tier, low-power devices additionally drop bending
+ * and simulate at half rate. Pure and deterministic so the world draw and
+ * the fitting room resolve the same budget for the same garment.
+ */
+export function clothBudgetFor(input: {
+  vertexCount: number
+  quality?: ClothQuality
+  lowPower?: boolean
+}): ClothBudget {
+  const count = Math.max(0, Math.floor(input.vertexCount || 0))
+  let quality: ClothQuality = input.quality ?? 'balanced'
+  if (count > 1400) quality = 'low'
+  else if (count > 700 && quality === 'high') quality = 'balanced'
+  if (input.lowPower && quality === 'high') quality = 'balanced'
+  const preset = CLOTH_QUALITY_PRESETS[quality]
+  const frameSkip = input.lowPower || count > 1400 ? 2 : 1
+  return {
+    quality,
+    steps: preset.steps,
+    iterations: preset.iterations,
+    bendingIterations: input.lowPower ? Math.max(0, preset.bendingIterations - 1) : preset.bendingIterations,
+    frameSkip,
+    selfCollision: !input.lowPower || count <= 1400,
+  }
+}
+
+/** True when the cloth solver should advance on this frame index. */
+export function shouldRunClothFrame(frameIndex: number, budget: ClothBudget): boolean {
+  return budget.frameSkip <= 1 || frameIndex % budget.frameSkip === 0
+}
+
 export function inertiaFromMotion(motion: {
   velocity: ClothPoint
   previousVelocity?: ClothPoint

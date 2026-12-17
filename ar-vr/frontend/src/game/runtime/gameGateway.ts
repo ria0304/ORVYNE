@@ -24,6 +24,7 @@ import * as styleApi from '../net/styleApi'
 import * as worldObjectsApi from '../net/worldObjectsApi'
 import * as echoesApi from '../net/echoesApi'
 import * as creatorApi from '../net/creatorApi'
+import { npcDepthPersonas, npcDepthState, npcDepthInteract, lunaAutonomyContext } from '../net/npcDepthApi'
 import { saveAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
 import { createWorldGateway, type WorldGateway } from '../../world/worldGateway'
 import * as studio from '../../lib/studio'
@@ -246,6 +247,16 @@ export interface GameGateway {
     setEnabled: (npcId: string, enabled: boolean) => Promise<unknown>
     interact: (npcId: string, opts?: { hour?: number; lunaPresent?: boolean }) => Promise<{ reply: string; name?: string }>
     forget: (npcId: string) => Promise<unknown>
+  }
+  /** Server NPC depth (A3): personas, per-NPC state and interaction recording. */
+  npcDepth: {
+    personas: typeof npcDepthPersonas
+    state: typeof npcDepthState
+    interact: typeof npcDepthInteract
+  }
+  /** Server Luna autonomy context (A4): behaviour + speech from real context. */
+  lunaAutonomy: {
+    context: typeof lunaAutonomyContext
   }
   style: {
     getPassport: typeof styleApi.getPassport
@@ -493,6 +504,14 @@ export function createGameGateway(): GameGateway {
         return api<{ reply: string; name?: string }>(`/api/npcs/${encodeURIComponent(npcId)}/interact${qs ? `?${qs}` : ''}`, { method: 'POST' })
       },
       forget: (npcId: string) => api(`/api/npcs/${encodeURIComponent(npcId)}/relationship`, { method: 'DELETE' }),
+    },
+    npcDepth: {
+      personas: npcDepthPersonas,
+      state: npcDepthState,
+      interact: npcDepthInteract,
+    },
+    lunaAutonomy: {
+      context: lunaAutonomyContext,
     },
     style: {
       getPassport: styleApi.getPassport,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bendingList, CLOTH_QUALITY_PRESETS, edgeList, ellipseCollision, inertiaFromMotion, relaxCloth } from './clothSimulation'
+import { bendingList, capsuleCollision, CLOTH_QUALITY_PRESETS, clothBudgetFor, compositeCollision, edgeList, ellipseCollision, inertiaFromMotion, relaxCloth, separateClothLayers, shouldRunClothFrame } from './clothSimulation'
 
 function grid(size: number, spacing = 0.1) {
   const vertices: number[] = []
@@ -261,5 +261,72 @@ describe('fabric anisotropy', () => {
     const { vertices, indices } = hanging()
     const options = { isPinned: (_index: number, point: { y: number }) => point.y > -1e-6, steps: 12, gravity: 9.81, anisotropy: 0.5 }
     expect(relaxCloth(vertices, indices, options)).toEqual(relaxCloth(vertices, indices, options))
+  })
+})
+
+describe('layer: multi-collision, friction, spin, budgets', () => {
+  it('capsuleCollision keeps points outside a limb segment', () => {
+    const collide = capsuleCollision({ x: 0, y: 0, z: 0 }, { x: 0, y: 1, z: 0 }, 0.05)
+    const inside = collide({ x: 0.01, y: 0.5, z: 0 })
+    expect(Math.hypot(inside.x - 0, inside.z - 0)).toBeGreaterThanOrEqual(0.055 - 1e-9)
+    const outside = collide({ x: 0.2, y: 0.5, z: 0 })
+    expect(outside).toEqual({ x: 0.2, y: 0.5, z: 0 })
+  })
+
+  it('compositeCollision applies torso ellipse and limb capsule together', () => {
+    const collide = compositeCollision(
+      ellipseCollision(0.1, 0.07),
+      capsuleCollision({ x: 0.15, y: 0, z: 0 }, { x: 0.15, y: 1, z: 0 }, 0.04),
+    )
+    const p = collide({ x: 0.15, y: 0.5, z: 0 })
+    expect(Math.hypot(p.x - 0.15, p.z)).toBeGreaterThanOrEqual(0.045 - 1e-9)
+  })
+
+  it('separateClothLayers pushes an upper layer out of the lower layer shell', () => {
+    const lower = [0, 0, 0, 1, 0, 0]
+    const upper = [0.002, 0.001, 0, 1, 0.002, 0]
+    const separated = separateClothLayers(upper, lower, { gap: 0.012, stiffness: 1 })
+    const d0 = Math.hypot(separated[0] - 0, separated[1] - 0, separated[2] - 0)
+    expect(d0).toBeCloseTo(0.012, 4)
+    expect(upper[0]).toBe(0.002)
+    const far = separateClothLayers([5, 5, 5], lower, { gap: 0.012 })
+    expect(Array.from(far)).toEqual([5, 5, 5])
+  })
+
+  it('friction stops a vertex sliding across a collider boundary', () => {
+    // One vertex starts inside the body ellipse; the collider pushes it
+    // outside each step. With friction the correction is remembered, so the
+    // vertex stays clamped just outside; without it the position keeps
+    // re-integrating back inside.
+    const collide = ellipseCollision(0.05, 0.05)
+    const single = [0, 0.5, 0]
+    const grippy = relaxCloth(single, [], { steps: 3, gravity: 0, dt: 1 / 60, collide })
+    const grippyF = relaxCloth(single, [], { steps: 3, gravity: 0, dt: 1 / 60, collide, friction: 1 })
+    const slick = relaxCloth(single, [], { steps: 3, gravity: 0, dt: 1 / 60, collide })
+    expect(grippyF[0]).toBeGreaterThanOrEqual(0.05 - 1e-9)
+    expect(grippyF[0]).toBeLessThan(slick[0])
+  })
+
+  it('spin swings free vertices tangentially on a turn', () => {
+    const { vertices, indices } = grid(3)
+    const pinned = (_i: number, p: { y: number }) => p.y === 0
+    const still = relaxCloth(vertices, indices, { isPinned: pinned, steps: 15, gravity: 0 })
+    const spun = relaxCloth(vertices, indices, { isPinned: pinned, steps: 15, gravity: 0, spin: { rate: 40, centerX: 0.1, centerZ: 0.1 } })
+    // A free vertex off the spin centre drifts in x/z under the tangential acceleration.
+    const freeIndex = 3
+    const [sx, sz] = [still[freeIndex * 3], still[freeIndex * 3 + 2]]
+    const [px, pz] = [spun[freeIndex * 3], spun[freeIndex * 3 + 2]]
+    expect(Math.hypot(px - sx, pz - sz)).toBeGreaterThan(0.005)
+  })
+
+  it('clothBudgetFor downgrades large / low-power cloth and frame-skips', () => {
+    expect(clothBudgetFor({ vertexCount: 200 }).quality).toBe('balanced')
+    expect(clothBudgetFor({ vertexCount: 2000 }).quality).toBe('low')
+    expect(clothBudgetFor({ vertexCount: 2000 }).frameSkip).toBe(2)
+    const low = clothBudgetFor({ vertexCount: 300, quality: 'high', lowPower: true })
+    expect(low.quality).toBe('balanced')
+    expect(shouldRunClothFrame(0, low)).toBe(true)
+    expect(shouldRunClothFrame(1, clothBudgetFor({ vertexCount: 2000 }))).toBe(false)
+    expect(shouldRunClothFrame(2, clothBudgetFor({ vertexCount: 2000 }))).toBe(true)
   })
 })

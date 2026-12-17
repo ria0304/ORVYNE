@@ -129,7 +129,10 @@ test('continuous world: the full 24-destination journey keeps one player, car, c
   expect(Math.hypot(back.x - lastSite.returnSpot.x, back.z - lastSite.returnSpot.z)).toBeLessThan(2)
 
   await expect.poll(
-    () => page.evaluate(() => (globalThis as unknown as Hooks).__oryTransition?.to.destinationId ?? undefined),
+    () => page.evaluate(() => {
+      const transition = (globalThis as unknown as Hooks).__oryTransition
+      return transition ? transition.to.destinationId : 'missing'
+    }),
     { timeout: 10000 },
   ).toBeNull()
   const exitTransition = await page.evaluate(() => (globalThis as unknown as Hooks).__oryTransition ?? null)

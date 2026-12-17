@@ -16,6 +16,7 @@ import { loadAudioSettings, type AudioSettings } from '../../lib/audioEngine'
 import type { AvatarProps } from '../avatar/types'
 import type { DrawerId, GameState, HomeBuildStateData, Look, Screen, StyleTab } from '../state/types'
 import type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from '../world/worldTypes'
+import type { NpcDepthState } from '../net/npcDepthApi'
 import type { MallProduct, VelarisCatalogue, WardrobeItem } from '../net/fashionApi'
 import type { OwnedItem, OwnedItemKind } from '../net/inventoryApi'
 import type { GameEvent, MissionResult, MorningForecast, PhotoState, SeatedSpot, VehicleSnapshot, EmoteKind } from './gameEvents'
@@ -145,6 +146,8 @@ export interface CentralGameState {
   settings: SettingsSlice
   ui: UiSlice
   clock: LaneTimeInfo | null
+  /** Server NPC depth states (A3), keyed by npc_id. */
+  npcDepth: Record<string, NpcDepthState>
 }
 
 function initialPreviewScale(): { height: number; build: number } {
@@ -195,6 +198,7 @@ export function createInitialCentralState(
       emoteOpen: false, emoteRequest: null,
     },
     clock: null,
+    npcDepth: {},
     ...overrides,
   }
 }
@@ -259,6 +263,8 @@ export function reduceGameEvent(state: CentralGameState, event: GameEvent): Cent
     case 'interaction.npcNearChanged': return { ...state, interaction: { ...state.interaction, npcNear: event.npc } }
     case 'interaction.seatPromptChanged': return { ...state, interaction: { ...state.interaction, seatPrompt: event.prompt } }
     case 'clock.changed': return { ...state, clock: event.clock }
+    case 'npcDepth.states':
+      return { ...state, npcDepth: { ...state.npcDepth, ...event.states } }
     case 'progression.loaded': return { ...state, progression: { ...state.progression, server: event.state } }
     case 'progression.result': return { ...state, progression: { ...state.progression, result: event.result } }
     case 'progression.resultCleared': return { ...state, progression: { ...state.progression, result: null } }

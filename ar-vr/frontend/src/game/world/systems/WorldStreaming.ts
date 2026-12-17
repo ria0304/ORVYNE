@@ -463,9 +463,7 @@ export class WorldStreaming {
     const from = this.guidedMove.points[this.guidedMove.segment]
     const to = this.guidedMove.points[this.guidedMove.segment + 1]
     if (!from || !to) {
-      this.guidedMove = null
-      this.transitioning = false
-      this.evaluateVenueZone()
+      this.finishGuidedMove()
       return
     }
     const segLen = Math.max(0.2, Math.hypot(to.x - from.x, to.z - from.z))
@@ -481,9 +479,24 @@ export class WorldStreaming {
       this.guidedMove.segment += 1
       this.guidedMove.t = 0
       if (this.guidedMove.segment >= this.guidedMove.points.length - 1) {
-        this.guidedMove = null
-        this.transitioning = false
-        this.evaluateVenueZone()
+        this.finishGuidedMove()
+      }
+    }
+  }
+
+  /** Complete an E-door glide, publishing the zone change as a recorded transition. */
+  private finishGuidedMove(): void {
+    const venue = this.activeVenue
+    const beforeId = this.playerInsideVenue ? (venue?.site.destinationId ?? null) : null
+    const before = venue ? this.captureTransitionState(beforeId) : null
+    this.guidedMove = null
+    this.transitioning = false
+    this.evaluateVenueZone()
+    if (before && venue) {
+      const afterId = this.playerInsideVenue ? venue.site.destinationId : null
+      if (afterId !== before.destinationId) {
+        this.deps.snapFollowers()
+        this.recordTransition(before, this.captureTransitionState(afterId))
       }
     }
   }

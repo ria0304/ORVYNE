@@ -15,6 +15,7 @@ import type {
   DrawerId, GameState, HomeBuildStateData, Look, LookItem, RewardResult, Screen, StyleTab,
 } from '../state/types'
 import type { LaneTimeInfo, NearTarget, NpcNear, PlaceInfo, VenueNearInfo } from '../world/worldTypes'
+import type { NpcDepthState } from '../net/npcDepthApi'
 import type { MallProduct, VelarisCatalogue, WardrobeItem } from '../net/fashionApi'
 import type { OwnedItem } from '../net/inventoryApi'
 import type { PetRow } from '../net/socialApi'
@@ -99,6 +100,8 @@ export type GameEvent =
   | { type: 'interaction.seatPromptChanged'; prompt: string | null }
   // lane clock
   | { type: 'clock.changed'; clock: LaneTimeInfo }
+  // server NPC depth (A3) states, keyed by npc_id
+  | { type: 'npcDepth.states'; states: Record<string, NpcDepthState> }
   // server progression (missions, wallet, xp, achievements — one slice)
   | { type: 'progression.loaded'; state: GameState }
   | { type: 'progression.result'; result: MissionResult }

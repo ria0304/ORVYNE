@@ -39,6 +39,12 @@ export interface EditorState {
   activeFloorId: string | null
   setActiveFloor: (floorId: string | null) => void
 
+  // Floor management
+  addFloor: (name: string, level: number, elevation: number) => void
+  removeFloor: (floorId: string) => void
+  getActiveFloor: () => Floor | undefined
+  getActiveFloorIndex: () => number
+
   // Dirty / persistence
   dirty: boolean
   setDirty: (d: boolean) => void
@@ -74,6 +80,9 @@ export const useGeometryEditor = create<EditorState>()(
     selectedElement: null,
     setSelection: (sel) => set({ selectedElement: sel }),
     clearSelection: () => set({ selectedElement: null }),
+
+    activeFloorId: null,
+    setActiveFloor: (floorId: string | null) => set({ activeFloorId: floorId }),
 
     dirty: false,
     setDirty: (d) => set({ dirty: d }),
@@ -163,6 +172,54 @@ export const useGeometryEditor = create<EditorState>()(
       if (!ref) return []
       const g = get().geometry
       return (g?.issues ?? []).filter((i) => i.ref === ref)
+    },
+
+    // Multi-floor helpers
+    addFloor: (name: string, level: number, elevation: number) =>
+      set((state) => {
+        const g = state.geometry
+        if (!g) return state
+        const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
+        const id = `floor-${Date.now()}`
+        const floor: Floor = {
+          id,
+          name,
+          level,
+          elevation,
+          wall_height: 2.7,
+          wall_thickness: 0.15,
+          slab_thickness: 0.2,
+          rooms: [],
+          walls: [],
+          openings: [],
+          footprint: [],
+        }
+        next.floors.push(floor)
+        return { geometry: next, activeFloorId: id, dirty: true }
+      }),
+
+    removeFloor: (floorId: string) =>
+      set((state) => {
+        const g = state.geometry
+        if (!g || g.floors.length <= 1) return state
+        const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
+        next.floors = next.floors.filter((f) => f.id !== floorId)
+        const active = state.activeFloorId === floorId ? next.floors[0]?.id ?? null : state.activeFloorId
+        return { geometry: next, activeFloorId: active, dirty: true }
+      }),
+
+    getActiveFloor: () => {
+      const state = get()
+      const g = state.geometry
+      if (!g || !state.activeFloorId) return g.floors[0] ?? undefined
+      return g.floors.find((f) => f.id === state.activeFloorId) ?? g.floors[0] ?? undefined
+    },
+
+    getActiveFloorIndex: () => {
+      const state = get()
+      const g = state.geometry
+      if (!g || !state.activeFloorId) return 0
+      return g.floors.findIndex((f) => f.id === state.activeFloorId)
     },
   })),
 )

@@ -22,6 +22,7 @@ import type {
 } from '../../api/types'
 import {
   dist, pointSegmentDist, polygonAreaAbs, polygonBounds, polygonCentroid, snapToGrid,
+  isSimplePolygon,
 } from '../../utils/geometry'
 import { Button } from '../common/Button'
 import { Input } from '../common/Input'
@@ -73,9 +74,11 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
     geometry, setGeometry, selectedElement, setSelection,
     clearSelection, dirty, markSaved, pushState, undo, redo,
     canUndo, canRedo,
+    activeFloorId, setActiveFloor, addFloor, removeFloor,
+    getActiveFloor, getActiveFloorIndex,
   } = useGeometryEditor()
 
-  const floor: Floor = geometry!.floors[0]
+  const floor = getActiveFloor()
 
   const furnitureInstances = useFurnitureStore((s) => s.instances)
   const furnitureAssets = useFurnitureStore((s) => s.assets)
@@ -198,24 +201,27 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
   }, [handleKeyDown])
 
   const mpp = geometry!.scale.meters_per_pixel ?? null
+  const activeFloorIndex = getActiveFloorIndex()
 
   const findElementAt = useCallback((pt: Pt): SelectedElement | null => {
     const tol = SNAP_THRESHOLD / Math.max(viewTransform.sx, 0.001)
-    for (const op of floor.openings) {
-      const wall = floor.walls.find((w) => w.id === op.wall_id)
+    const f = getActiveFloor()
+    if (!f) return null
+    for (const op of f.openings) {
+      const wall = f.walls.find((w) => w.id === op.wall_id)
       if (!wall) continue
       const d = pointSegmentDist(pt, wall.start, wall.end)
       if (d < tol) {
         return { type: 'opening', id: op.id }
       }
     }
-    for (const w of floor.walls) {
+    for (const w of f.walls) {
       const d = pointSegmentDist(pt, w.start, w.end)
       if (d < tol) {
         return { type: 'wall', id: w.id }
       }
     }
-    for (const r of floor.rooms) {
+    for (const r of f.rooms) {
       for (const v of r.polygon) {
         if (dist(pt, v) < tol) {
           return { type: 'room', id: r.id }
@@ -223,7 +229,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
       }
     }
     return null
-  }, [floor, viewTransform.sx])
+  }, [getActiveFloor, viewTransform.sx])
 
   const completeWall = useCallback((p1: Pt, p2: Pt) => {
     if (dist(p1, p2) < 2) return
@@ -235,25 +241,25 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
       id: `wall-${Date.now()}`,
       start: snapped1,
       end: snapped2,
-      thickness: floor.wall_thickness,
-      height: floor.wall_height,
+      thickness: floor!.wall_thickness,
+      height: floor!.wall_height,
       exterior: false,
       room_ids: [],
       source: 'manual',
       confidence: 1.0,
       length: dist(p1, p2),
     }
-    const g = JSON.parse(JSON.stringify(geometry))
-    const f = g.floors[0] as Floor
+    const g = JSON.parse(JSON.stringify(geometry)) as FloorPlanGeometry
+    const f = g.floors[activeFloorIndex] as Floor
     f.walls.push(newWall)
     pushState(geometry!)
     setGeometry(g)
-  }, [geometry, floor, pushState, setGeometry])
+  }, [geometry, floor, activeFloorIndex, pushState, setGeometry])
 
   const deleteSelected = useCallback(() => {
     if (!selectedElement) return
-    const g = JSON.parse(JSON.stringify(geometry))
-    const f = g.floors[0] as Floor
+    const g = JSON.parse(JSON.stringify(geometry)) as FloorPlanGeometry
+    const f = g.floors[activeFloorIndex] as Floor
     if (selectedElement.type === 'wall') {
       f.walls = f.walls.filter((w) => w.id !== selectedElement.id)
       f.openings = f.openings.filter((o) => o.wall_id !== selectedElement.id)
@@ -265,18 +271,18 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
     pushState(geometry!)
     setGeometry(g)
     clearSelection()
-  }, [selectedElement, geometry, pushState, setGeometry, clearSelection])
+  }, [selectedElement, geometry, activeFloorIndex, pushState, setGeometry, clearSelection])
 
   const updateWall = useCallback((wallId: string, updates: Partial<Wall>) => {
-    const g = JSON.parse(JSON.stringify(geometry))
-    const f = g.floors[0] as Floor
+    const g = JSON.parse(JSON.stringify(geometry)) as FloorPlanGeometry
+    const f = g.floors[activeFloorIndex] as Floor
     const w = f.walls.find((w) => w.id === wallId)
     if (!w) return
     Object.assign(w, updates)
     w.length = dist(w.start, w.end)
     pushState(geometry!)
     setGeometry(g)
-  }, [geometry, pushState, setGeometry])
+  }, [geometry, activeFloorIndex, pushState, setGeometry])
 
   const updateRoom = useCallback((roomId: string, updates: Partial<Room>) => {
     const g = JSON.parse(JSON.stringify(geometry)) as FloorPlanGeometry

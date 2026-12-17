@@ -606,8 +606,10 @@ function GameShell() {
         wallPaint={activeHome?.wallColors}
         floorStyle={activeHome?.floorStyle}
         lightingPreset={activeHome?.lighting}
+        roomLighting={activeHome?.roomLighting}
         photoStudio={Object.values(activeHome?.roomFunctions ?? {}).includes('studio')
           || (activeHome?.rooms ?? []).some(room => room.function === 'studio')}
+        npcDepth={state.npcDepth}
       />
       {screen === 'play' && (
         <>

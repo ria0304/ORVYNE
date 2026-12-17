@@ -119,6 +119,10 @@ _ADDITIVE_COLUMNS = {
     "trade_offers": {
         "expires_at": "TIMESTAMP",
     },
+    "home_build_states": {
+        "room_lighting": "JSON DEFAULT '{}'",
+        "revision": "INTEGER DEFAULT 1 NOT NULL",
+    },
     "home_visit_invites": {
         "role": "VARCHAR(32) DEFAULT 'visitor' NOT NULL",
     },

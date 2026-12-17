@@ -4,11 +4,12 @@ import { useGameRuntime } from '../runtime/useGameRuntime'
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 import {
   FURNITURE_CATALOGUE, PAINT_SWATCHES, ZONE_LABELS, extractImageColours, roomAtPoint,
-  addRoom as addPlanRoom, moveRoom, removeRoom, resizeRoom, roomsOverlap, type PlanRoom,
+  addRoom as addPlanRoom, moveRoom, removeRoom, resizeRoom, roomConnections, roomsOverlap, type PlanRoom,
 } from './buildMath'
 import { emptyHistory, recordStep, redoStep, undoStep, type BuildHistory } from '../../lib/buildHistory'
 import { clearBuildDraft, loadBuildDraft, saveBuildDraft, toDraft, type Draft } from './buildDraft'
 import { useAuth } from '../../lib/auth'
+import { lightingForTimeOfDay } from '../world/homeAppearance'
 
 /**
  * Home Build mode (Pack 6): a full-height drawer over the live 3D house.
@@ -20,6 +21,8 @@ import { useAuth } from '../../lib/auth'
 
 const FLOOR_STYLES = ['wood', 'tile', 'carpet'] as const
 const LIGHTING = ['warm', 'bright', 'romantic', 'studio'] as const
+const ROOM_LIGHTING = ['warm', 'bright', 'romantic', 'studio', 'off'] as const
+const TIME_OF_DAY = ['day', 'dusk', 'night'] as const
 const FUNCTIONS = ['lounge', 'bedroom', 'kitchen', 'studio', 'wardrobe', 'bathroom'] as const
 
 export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false, hostName }: {
@@ -70,6 +73,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
     return () => { active = false }
   }, [hostName, runtime])
   const [partyBusy, setPartyBusy] = useState(false)
+  // Time-of-day preview: changes the live lighting only, never the saved draft.
+  const [timeOfDay, setTimeOfDay] = useState<'day' | 'dusk' | 'night' | 'live'>('live')
   const svgRef = useRef<SVGSVGElement>(null)
   const dragRef = useRef<{ id: string; startX: number; startY: number; itemX: number; itemZ: number; moved: boolean } | null>(null)
   const suppressClickRef = useRef(false)
@@ -118,7 +123,7 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   // home.previewChanged (no progression event, nothing persists until Save).
   // Signature guards keep the build→draft sync from fighting the preview.
   const previewSigOf = (value: Draft) => JSON.stringify([
-    value.rooms, value.furniture, value.wallColors, value.floorStyle, value.lighting, value.roomFunctions, value.palette,
+    value.rooms, value.furniture, value.wallColors, value.floorStyle, value.lighting, value.roomFunctions, value.roomLighting, value.palette,
   ])
   const lastPreviewSigRef = useRef('')
   const savedBuildRef = useRef<HomeBuildStateData | null>(build)
@@ -148,12 +153,13 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         furniture: draft.furniture,
         wallColors: draft.wallColors,
         floorStyle: draft.floorStyle,
-        lighting: draft.lighting,
+        lighting: timeOfDay === 'live' ? draft.lighting : lightingForTimeOfDay(timeOfDay),
         roomFunctions: draft.roomFunctions,
+        roomLighting: draft.roomLighting,
         palette: draft.palette,
       },
     })
-  }, [draft, build, readOnly, runtime])
+  }, [draft, build, readOnly, runtime, timeOfDay])
 
   // Mirror the draft locally so a closed drawer does not lose unsaved edits.
   // Compare with the last SAVED build (savedBuildRef), not the build prop:
@@ -175,6 +181,12 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
   const harmony = build?.harmony
   const selectedItem = draft?.furniture.find(item => item.id === selectedItemId) ?? null
   const selectedRoom = draft?.rooms.find(room => room.id === selectedRoomId) ?? null
+  const connections = useMemo(() => roomConnections(draft?.rooms ?? []), [draft?.rooms])
+  const selectedRoomConnections = selectedRoom
+    ? connections.filter(c => c.a === selectedRoom.id || c.b === selectedRoom.id)
+      .map(c => draft?.rooms.find(r => r.id === (c.a === selectedRoom.id ? c.b : c.a))?.label ?? '')
+      .filter(Boolean)
+    : []
 
   const patch = (next: Partial<Draft>) => {
     if (readOnly || !draft) return
@@ -213,6 +225,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
         floorStyle: draft.floorStyle,
         lighting: draft.lighting,
         roomFunctions: draft.roomFunctions,
+        roomLighting: draft.roomLighting,
+        revision: build?.revision,
         palette: draft.palette,
       })
       savedBuildRef.current = saved
@@ -549,7 +563,8 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
       </div>
       {selectedRoom && (
         <div className="ory-row" aria-label={`Edit ${selectedRoom.label}`}>
-          <span className="ory-note">Room: {selectedRoom.label} ({selectedRoom.w.toFixed(1)}×{selectedRoom.d.toFixed(1)} m)</span>
+          <span className="ory-note">Room: {selectedRoom.label} ({selectedRoom.w.toFixed(1)}×{selectedRoom.d.toFixed(1)} m)
+            {selectedRoomConnections.length ? ` · connects to ${selectedRoomConnections.join(', ')}` : ' · no shared walls'}</span>
           <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, 0.4, 0))}>Wider</button>
           <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, -0.4, 0))}>Narrower</button>
           <button type="button" className="ory-btn ory-btn--ghost" disabled={readOnly} onClick={() => patchRoom(resizeRoom(selectedRoom, 0, 0.4))}>Deeper</button>
@@ -589,6 +604,14 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
           {LIGHTING.map(preset => <option key={preset} value={preset}>{preset}</option>)}
         </select>
       </label>
+      <label className="ory-settings-row">
+        <span>Time of day (preview)</span>
+        <select value={timeOfDay} aria-label="Time of day preview"
+          onChange={event => setTimeOfDay(event.target.value as typeof timeOfDay)}>
+          <option value="live">live clock</option>
+          {TIME_OF_DAY.map(phase => <option key={phase} value={phase}>{phase}</option>)}
+        </select>
+      </label>
 
       <h3 className="ory-mission-season">Room functions</h3>
       <p className="ory-note">A studio room unlocks the photo-mode studio light. Wardrobe rooms keep the rail company.</p>
@@ -603,6 +626,15 @@ export function BuildPanel({ build, dayIndex, onSay, onChanged, readOnly = false
             })}
           >
             {FUNCTIONS.map(fn => <option key={fn} value={fn}>{fn}</option>)}
+          </select>
+          <select
+            value={draft.roomLighting[room.id] ?? 'warm'} disabled={readOnly}
+            aria-label={`Lighting for ${room.label}`}
+            onChange={event => patch({
+              roomLighting: { ...draft.roomLighting, [room.id]: event.target.value },
+            })}
+          >
+            {ROOM_LIGHTING.map(preset => <option key={preset} value={preset}>{preset} light</option>)}
           </select>
         </label>
       ))}

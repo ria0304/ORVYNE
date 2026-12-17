@@ -27,6 +27,7 @@ PLAN_W = 10.0
 PLAN_D = 8.0
 FLOOR_STYLES = ("wood", "tile", "carpet")
 LIGHTING_PRESETS = ("warm", "bright", "romantic", "studio")
+ROOM_LIGHTING_PRESETS = ("warm", "bright", "romantic", "studio", "off")
 ROOM_FUNCTIONS = ("lounge", "bedroom", "kitchen", "studio", "wardrobe", "bathroom")
 
 DEFAULT_ROOMS: List[Dict[str, Any]] = [
@@ -210,6 +211,13 @@ class BuildPutBody(BaseModel):
     lighting: str | None = None
     room_functions: dict[str, str] | None = Field(
         default=None, validation_alias=AliasChoices("room_functions", "roomFunctions"))
+    room_lighting: dict[str, str] | None = Field(
+        default=None, validation_alias=AliasChoices("room_lighting", "roomLighting"))
+    # Optimistic concurrency: the revision the editor started from. A save
+    # against a stale revision is refused (409) instead of clobbering a
+    # collaborator's changes.
+    base_revision: int | None = Field(
+        default=None, validation_alias=AliasChoices("base_revision", "baseRevision"))
     palette: list[str] | None = None
 
 
@@ -244,6 +252,7 @@ def _state_row(db: Any, user_id: str):
             floor_style="wood",
             lighting="warm",
             room_functions={r["id"]: r["function"] for r in DEFAULT_ROOMS},
+            room_lighting={},
             palette=[],
         )
         db.add(row)
@@ -266,6 +275,8 @@ def _payload(row: Any) -> Dict[str, Any]:
         "floorStyle": row.floor_style or "wood",
         "lighting": row.lighting or "warm",
         "roomFunctions": row.room_functions or {},
+        "roomLighting": row.room_lighting or {},
+        "revision": int(row.revision or 1),
         "palette": row.palette or [],
         "harmony": harmony_score(state),
     }
@@ -408,6 +419,11 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
                 raise HTTPException(status_code=403, detail="Only the host or an invited collaborator can edit this home")
             owner_id = target
         row = _state_row(db, owner_id)
+        if body.base_revision is not None and body.base_revision != int(row.revision or 1):
+            raise HTTPException(
+                status_code=409,
+                detail="Someone else saved this home since you opened it. Reload to get their changes, then reapply yours.",
+            )
         if body.rooms is not None:
             try:
                 row.rooms = validate_plan(body.rooms)
@@ -446,8 +462,14 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
                 for k, v in list(body.room_functions.items())[:24]
             }
             _sync_room_assignments(db, owner_id, row.room_functions)
+        if body.room_lighting is not None:
+            row.room_lighting = {
+                str(k)[:40]: (v if v in ROOM_LIGHTING_PRESETS else "warm")
+                for k, v in list(body.room_lighting.items())[:24]
+            }
         if body.palette is not None:
             row.palette = [str(c)[:16] for c in body.palette[:8]]
+        row.revision = int(row.revision or 1) + 1
         payload = _payload(row)
         db.commit()
         return payload

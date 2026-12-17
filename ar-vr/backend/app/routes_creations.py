@@ -8,8 +8,8 @@ from . import creation_collab, creation_studio, database
 from .auth import get_current_user
 from .schemas import (
     CreationCollabPresenceBody, CreationCollaboratorBody, CreationCreateBody,
-    CreationMergeBody, CreationModerateBody, CreationReportBody,
-    CreationUpdateBody, CreatorProfileBody,
+    CreationIntegrateBody, CreationMergeBody, CreationModerateBody,
+    CreationReportBody, CreationUpdateBody, CreatorProfileBody,
 )
 from .gateway_helpers import _record_activity, _require_admin
 
@@ -51,6 +51,7 @@ async def creation_create(body: CreationCreateBody, auth_user_id: str = Depends(
 async def creations_discover(
     q: str = Query(default="", max_length=80),
     kind: str | None = Query(default=None, max_length=24),
+    venue_id: str | None = Query(default=None, max_length=80),
     sort: str = Query(default="recent", pattern="^(recent|featured|popular)$"),
     limit: int = Query(default=20, ge=1, le=50),
     offset: int = Query(default=0, ge=0),
@@ -59,8 +60,21 @@ async def creations_discover(
     db = database.get_db_session()
     try:
         return creation_studio.discover_creations(
-            db, auth_user_id, query=q, kind=kind, sort=sort, limit=limit, offset=offset,
+            db, auth_user_id, query=q, kind=kind, venue_id=venue_id, sort=sort, limit=limit, offset=offset,
         )
+    finally:
+        db.close()
+
+
+@router.get("/api/destinations/{destination_id}/creations", tags=["creations"], summary="User-created places integrated into one city destination")
+async def destination_creations(
+    destination_id: str,
+    limit: int = Query(default=20, ge=1, le=50),
+    auth_user_id: str = Depends(get_current_user),
+) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"destination_id": destination_id, "creations": creation_studio.destination_creations(db, auth_user_id, destination_id, limit=limit)}
     finally:
         db.close()
 
@@ -70,6 +84,24 @@ async def creation_get(creation_id: str, auth_user_id: str = Depends(get_current
     db = database.get_db_session()
     try:
         return creation_studio.get_creation(db, auth_user_id, creation_id)
+    finally:
+        db.close()
+
+
+@router.get("/api/creations/{creation_id}/preview", tags=["creations"], summary="Renderable preview of a creation's scene")
+async def creation_preview(creation_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.scene_preview(db, auth_user_id, creation_id)
+    finally:
+        db.close()
+
+
+@router.post("/api/creations/{creation_id}/integrate", tags=["creations"], summary="Attach an approved creation to a city destination")
+async def creation_integrate(creation_id: str, body: CreationIntegrateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.integrate_creation(db, auth_user_id, creation_id, body.destination_id)
     finally:
         db.close()
 
@@ -208,6 +240,15 @@ async def creator_profile_update(body: CreatorProfileBody, auth_user_id: str = D
         db.close()
 
 
+
+
+@router.get("/api/creators/{user_id}", tags=["creations"], summary="Public creator profile and reputation")
+async def creator_reputation(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return creation_studio.creator_reputation(db, user_id)
+    finally:
+        db.close()
 
 
 @router.post("/api/creations/{creation_id}/publish", tags=["creations"], summary="Validate and submit a creation for publication")

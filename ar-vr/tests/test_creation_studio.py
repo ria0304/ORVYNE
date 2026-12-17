@@ -317,3 +317,58 @@ def test_stale_editor_cannot_overwrite_a_newer_version(isolated_client):
     fresh = isolated_client.put(f"/api/creations/{cid}", headers=owner, json={"description": "fresh save", "base_version": 2})
     assert fresh.status_code == 200
     assert fresh.json()["current_version"] == 3
+
+
+def test_scene_preview_summarises_the_scene(isolated_client):
+    headers = auth_headers("creator-a")
+    creation = create(isolated_client, headers)
+
+    preview = isolated_client.get(f"/api/creations/{creation['creation_id']}/preview", headers=headers)
+    assert preview.status_code == 200, preview.text
+    payload = preview.json()
+    assert payload["theme"] == "coastal"
+    assert payload["lighting"]["preset"] == "evening"
+    assert payload["object_count"] == 1
+    assert payload["objects"][0]["asset_id"] == "sofa-modern"
+    assert payload["version"] == creation["current_version"]
+
+    other = auth_headers("creator-b")
+    assert isolated_client.get(f"/api/creations/{creation['creation_id']}/preview", headers=other).status_code == 403
+
+
+def test_approved_creation_integrates_into_a_destination(isolated_client, monkeypatch):
+    monkeypatch.setenv("ORVYNE_ADMIN_USER_IDS", "studio-admin")
+    owner = auth_headers("creator-a")
+    admin = auth_headers("studio-admin")
+    creation = create(isolated_client, owner)
+    cid = creation["creation_id"]
+
+    early = isolated_client.post(f"/api/creations/{cid}/integrate", headers=owner, json={"destination_id": "orvyne-museum"})
+    assert early.status_code == 409
+
+    assert isolated_client.post(f"/api/creations/{cid}/publish", headers=owner).status_code == 200
+    approved = isolated_client.post(f"/api/creations/{cid}/moderate", headers=admin, json={"decision": "approve", "reason": "Looks good"})
+    assert approved.status_code == 200, approved.text
+
+    integrated = isolated_client.post(f"/api/creations/{cid}/integrate", headers=owner, json={"destination_id": "orvyne-museum"})
+    assert integrated.status_code == 200, integrated.text
+    assert integrated.json()["venue_id"] == "orvyne-museum"
+
+    visitor = auth_headers("creator-b")
+    listed = isolated_client.get("/api/destinations/orvyne-museum/creations", headers=visitor).json()["creations"]
+    assert [item["creation_id"] for item in listed] == [cid]
+    # The destination filter of discovery sees the same integrated place.
+    discovered = isolated_client.get("/api/creations/discover?venue_id=orvyne-museum", headers=visitor).json()
+    assert [item["creation_id"] for item in discovered["creations"]] == [cid]
+
+
+def test_creator_reputation_summarises_published_work(isolated_client):
+    headers = auth_headers("creator-a")
+    create(isolated_client, headers)
+    reputation = isolated_client.get("/api/creators/creator-a", headers=headers)
+    assert reputation.status_code == 200, reputation.text
+    payload = reputation.json()
+    assert payload["user_id"] == "creator-a"
+    assert payload["creation_count"] == 1
+    assert payload["published_creations"] == 0
+    assert payload["tier"] == "newcomer"

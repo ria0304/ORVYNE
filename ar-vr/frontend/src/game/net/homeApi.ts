@@ -33,6 +33,9 @@ export async function saveHomeBuild(patch: {
   floorStyle?: string
   lighting?: string
   roomFunctions?: Record<string, string>
+  roomLighting?: Record<string, string>
+  /** Revision the editor started from: a stale value is refused with a 409. */
+  revision?: number
   palette?: string[]
 }, hostUserId?: string): Promise<HomeBuildResponse> {
   // Send the gateway's canonical snake_case keys (the backend also accepts
@@ -48,6 +51,8 @@ export async function saveHomeBuild(patch: {
       floor_style: patch.floorStyle,
       lighting: patch.lighting,
       room_functions: patch.roomFunctions,
+      room_lighting: patch.roomLighting,
+      base_revision: patch.revision,
       palette: patch.palette,
     }),
   })

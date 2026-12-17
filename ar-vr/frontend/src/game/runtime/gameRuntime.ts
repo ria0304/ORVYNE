@@ -278,8 +278,10 @@ export class GameRuntime {
     try {
       const clock = this.getState().clock
       const hour = clock?.hour ?? 12
-      if (!force && Number.isFinite(this.npcDepthHourRef) && Math.abs(hour - this.npcDepthHourRef) < 0.001) return
-      this.npcDepthHourRef = hour
+      // Clock changes every in-game minute; refetch once per in-game hour.
+      const hourBucket = Math.floor(hour)
+      if (!force && Number.isFinite(this.npcDepthHourRef) && hourBucket === this.npcDepthHourRef) return
+      this.npcDepthHourRef = hourBucket
       const personas = await depth.personas()
       const states: Record<string, NpcDepthState> = {}
       for (const persona of personas.personas ?? []) {

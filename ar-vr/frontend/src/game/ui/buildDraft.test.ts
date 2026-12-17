@@ -23,6 +23,7 @@ const draft = (overrides: Partial<Draft> = {}): Draft => ({
   floorStyle: 'wood',
   lighting: 'warm',
   roomFunctions: { living: 'lounge' },
+  roomLighting: {},
   palette: ['#5b4c63'],
   ...overrides,
 })

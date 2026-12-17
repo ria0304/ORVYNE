@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from . import database
+from . import database, inventory_service, progression_service
 
 MAX_PROGRESS_ENTRIES = 200
 
@@ -307,10 +307,13 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
     current = objectives[index]
     if objective_id != current["objective_id"]:
         raise StoryError(409, f"Current objective is '{current['objective_id']}', not '{objective_id}'")
+    # Copy the nested lists before appending: SQLAlchemy compares a JSON column
+    # to the value it loaded, so mutating the loaded list in place makes the
+    # change invisible and it would be silently dropped on commit.
     progress = dict(row.progress or {})
-    completed = progress.get("completed") if isinstance(progress.get("completed"), list) else []
+    completed = list(progress.get("completed")) if isinstance(progress.get("completed"), list) else []
     completed.append(objective_id)
-    log = progress.get("log") if isinstance(progress.get("log"), list) else []
+    log = list(progress.get("log")) if isinstance(progress.get("log"), list) else []
     log.append({
         "objective_id": objective_id,
         "activity": current["activity"],
@@ -323,9 +326,33 @@ def advance(db: Session, user_id: str, story_id: str, objective_id: str, detail:
     row.progress = progress
     row.objective_index = index + 1
     row.last_played_at = _now()
-    if row.objective_index >= len(objectives):
+    completed_story = row.objective_index >= len(objectives)
+    if completed_story:
         row.status = "completed"
         row.completed_at = _now()
+    # Story objectives pay into progression, and finishing a story leaves a
+    # keepsake: rewards are part of the world record, not a separate checklist.
+    try:
+        progression_service.emit_world_event(
+            db, user_id, "story_objective_completed",
+            detail={"story_id": story["story_id"], "objective_id": objective_id},
+            dedupe_key=f"story_objective:{story['story_id']}:{objective_id}",
+        )
+        if completed_story:
+            progression_service.emit_world_event(
+                db, user_id, "story_completed",
+                detail={"story_id": story["story_id"]},
+                dedupe_key=f"story_completed:{story['story_id']}",
+            )
+            inventory_service.record_reward_unlock(
+                db, user_id, f"story-keepsake:{story['story_id']}",
+                unlock_kind="keepsake", label=f"Keepsake: {story['title']}",
+                transaction_id=f"story-completed:{story['story_id']}",
+                details={"story_id": story["story_id"]},
+            )
+    except Exception:
+        # A reward mirror must never lose the story progress itself.
+        pass
     db.commit()
     db.refresh(row)
     return _progress_payload(story, row)

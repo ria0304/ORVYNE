@@ -116,6 +116,23 @@ export function polygonBounds(poly: Pt[]): {
 }
 
 /**
+ * Snap a plan point to a grid of `grid` units (0.5-step snapping for room
+ * vertices, whole-unit for walls).
+ */
+export function snapToGrid(p: Pt, grid: number): Pt {
+  if (!(grid > 0) || !Number.isFinite(grid)) return p
+  return [Math.round(p[0] / grid) * grid, Math.round(p[1] / grid) * grid]
+}
+
+/**
+ * Snap a point to another point when within `tolerance`.
+ */
+export function snapToPoint(p: Pt, target: Pt, tolerance: number): Pt {
+  if (Math.hypot(p[0] - target[0], p[1] - target[1]) > tolerance) return p
+  return [target[0], target[1]]
+}
+
+/**
  * Distance between two points.
  */
 export function dist(a: Pt, b: Pt): number {

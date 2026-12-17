@@ -79,6 +79,8 @@ export interface WorldCanvasProps {
   wallPaint?: Record<string, string>
   floorStyle?: string
   lightingPreset?: string
+  /** Per-room lighting overrides (room id -> preset). */
+  roomLighting?: Record<string, string>
   photoStudio?: boolean
   lunaAppearance?: LunaAppearanceSpec
   pet?: { species: string; name: string; coat_color?: string; accessory?: string } | null
@@ -135,13 +137,15 @@ export interface WorldCanvasProps {
   echoes?: EchoView[]
   /** Honour reduced-motion: echoes stop replaying and hold a still pose. */
   echoReducedMotion?: boolean
+  /** Server NPC-depth state keyed by npc_id (mood/energy/relationship/shop state). */
+  npcDepth?: Record<string, import('../net/npcDepthApi').NpcDepthState>
   onEchoNear?: (echo: EchoView | null) => void
   onEchoInspect?: (echo: EchoView) => void
 }
 
 type Props = WorldCanvasProps
 
-export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech, craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect }: Props) {
+export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPosition, onClock, onNpcNear, onTalkNpc, onSeatPrompt, onBump, seatToggle = 0, carToggle = 0, quality, onQualityEffective, mode = 'play', photoFov = 55, photoToggle = 0, onCameraMode, emoteRequest = null, onFootstep, furniture = [], wallPaint, floorStyle, lightingPreset, roomLighting, photoStudio = false, lunaAppearance, pet = null, waypoint = null, onDrivingChange, baseFov = 58, lookSensitivity = 1, interactKey = 'e', keyBindings, southpaw = false, teleportRequest = null, resumeVehicle = null, resumeClockSeconds = null, resumeCameraMode = null, resumePitch = null, resumeSeat = null, resumePlace = null, travelRequest = null, onPlace, onNotice, onVenueNear, onVenueInteract, onVenueObjectChange, remoteObjects = {}, venueToggle = 0, onSeatChange, onVehicleChange, colourBlind = 'none', remotePlayers = [], remoteEmotes = {}, worldObjectPort, vehiclePort = null, venueNpcPort = null, clockPort = null, lunaAutonomyPort = null, onLunaSpeech,   craftingNodes = [], craftingStations = [], onStationNear, echoes = [], echoReducedMotion = false, onEchoNear, onEchoInspect, npcDepth = {} }: Props) {
   const hostRef = useRef<HTMLDivElement>(null)
   const fpsRef = useRef<HTMLSpanElement>(null)
   const debugRef = useRef<HTMLSpanElement>(null)
@@ -212,6 +216,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onEchoNearRef = useRef(onEchoNear)
   const onEchoInspectRef = useRef(onEchoInspect)
   const echoReducedMotionRef = useRef(echoReducedMotion)
+  const npcDepthRef = useRef<Record<string, import('../net/npcDepthApi').NpcDepthState>>(npcDepth)
   const craftingNodesRef = useRef<ResourceNode[]>(craftingNodes)
   const craftingStationsRef = useRef<CraftingStation[]>(craftingStations)
   const craftingRebuildRef = useRef<(() => void) | null>(null)
@@ -268,6 +273,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   onEchoNearRef.current = onEchoNear
   onEchoInspectRef.current = onEchoInspect
   echoReducedMotionRef.current = echoReducedMotion
+  npcDepthRef.current = npcDepth
   craftingNodesRef.current = craftingNodes
   craftingStationsRef.current = craftingStations
   onStationNearRef.current = onStationNear
@@ -708,6 +714,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         remoteEmotes: remoteEmotesRef.current,
         isNight: clock.isNight,
         colliders: streaming.colliders,
+        npcDepth: npcDepthRef.current,
       })
       streaming.applyRemoteObjects(remoteObjectsRef.current)
       if (clock.label !== lastClockLabel) {
@@ -896,8 +903,8 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   useEffect(() => {
     const layout = layoutRef.current
     if (!layout) return
-    applyHomeAppearance(layout, { wallPaint, floorStyle, lightingPreset })
-  }, [wallPaint, floorStyle, lightingPreset])
+    applyHomeAppearance(layout, { wallPaint, floorStyle, lightingPreset, roomLighting })
+  }, [wallPaint, floorStyle, lightingPreset, roomLighting])
 
   const touch = (field: keyof InputState, down: boolean) => {
     inputControllerRef.current?.setTouch(field, down)

@@ -19,15 +19,28 @@ export function validateFurniture(ctx: FurnitureValidationContext): Issue[] {
   // build room polygon lookup
   const roomById = new Map(rooms.map((r) => [r.id, r]))
 
-  // overlap between instances (bounding boxes in XZ)
+  // overlap between instances (rotated AABB in XZ)
   const boxes = ctx.instances.map((inst) => {
     const asset = ctx.assets.get(inst.asset_id)
     const w = (asset?.width ?? 1) * inst.scale_x
     const d = (asset?.depth ?? 1) * inst.scale_z
     const cx = inst.pos_x
     const cz = inst.pos_z
-    // rotate by rot_y (yaw) around vertical: approximate axis-aligned bbox (no rotation for simplicity)
-    return { inst, minx: cx - w / 2, maxx: cx + w / 2, minz: cz - d / 2, maxz: cz + d / 2 }
+    // Rotate the footprint by rot_y (yaw) around the instance centre so
+    // rotated furniture is checked against its true (AABB) extent.
+    const yaw = inst.rot_y ?? 0
+    const cos = Math.cos(yaw)
+    const sin = Math.sin(yaw)
+    const corners: [number, number][] = [
+      [-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2],
+    ].map(([x, z]) => [cx + x * cos - z * sin, cz + x * sin + z * cos] as [number, number])
+    return {
+      inst,
+      minx: Math.min(...corners.map(c => c[0])),
+      maxx: Math.max(...corners.map(c => c[0])),
+      minz: Math.min(...corners.map(c => c[1])),
+      maxz: Math.max(...corners.map(c => c[1])),
+    }
   })
 
   for (let i = 0; i < boxes.length; i++) {

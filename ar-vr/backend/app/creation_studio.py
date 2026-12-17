@@ -413,6 +413,92 @@ def get_creation(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
     return _creation_payload(db, row)
 
 
+def scene_preview(db: Session, user_id: str, creation_id: str) -> Dict[str, Any]:
+    """A lightweight, renderable preview of a creation's scene.
+
+    Returns the scene's structure (theme, lighting, palette, object transforms)
+    without any binary assets, so the studio and the in-world viewer can show a
+    faithful preview while the controlled ORVYNE asset pipeline stays the only
+    source of geometry.
+    """
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner", "editor", "viewer"))
+    scene = row.data if isinstance(row.data, dict) else {}
+    objects = scene.get("objects") if isinstance(scene.get("objects"), list) else []
+    materials = scene.get("materials") if isinstance(scene.get("materials"), dict) else {}
+    preview = scene.get("preview") if isinstance(scene.get("preview"), dict) else {}
+    palette = sorted({str(value) for value in materials.values() if isinstance(value, str)})[:12]
+    return {
+        "creation_id": row.creation_id,
+        "title": row.title,
+        "kind": row.kind,
+        "venue_id": row.venue_id,
+        "version": row.current_version,
+        "theme": scene.get("theme") or preview.get("theme") or "",
+        "lighting": scene.get("lighting") or {},
+        "terrain": scene.get("terrain") or {},
+        "thumbnail_asset": preview.get("thumbnail_asset") or "",
+        "palette": palette,
+        "object_count": len(objects),
+        "room_count": len(scene.get("rooms") or []),
+        "tags": scene.get("tags") or [],
+        "objects": [
+            {
+                "id": item.get("id"),
+                "asset_id": item.get("asset_id"),
+                "position": item.get("position"),
+                "rotation": item.get("rotation"),
+                "scale": item.get("scale"),
+                "color": item.get("color"),
+                "material": item.get("material"),
+                "label": item.get("label"),
+            }
+            for item in objects[:60]
+            if isinstance(item, dict)
+        ],
+    }
+
+
+def integrate_creation(db: Session, user_id: str, creation_id: str, destination_id: str) -> Dict[str, Any]:
+    """Attach a published creation to a city destination (or detach it).
+
+    Only the owner may integrate, and only approved public creations may
+    appear in the city: unmoderated content never leaks into a shared space.
+    """
+    row = _creation_row(db, creation_id)
+    _require_role(db, row, user_id, ("owner",))
+    destination = _clean_text(destination_id or "", 80)
+    if destination and (row.visibility != "public" or row.moderation_status != "approved"):
+        raise StudioError(409, "Publish the creation and wait for approval before integrating it into a destination")
+    row.venue_id = destination or None
+    db.commit()
+    db.refresh(row)
+    return _creation_payload(db, row)
+
+
+def destination_creations(db: Session, user_id: str, destination_id: str, limit: int = 20) -> list[Dict[str, Any]]:
+    """Approved public creations integrated into one city destination."""
+    venue = _clean_text(destination_id or "", 80)
+    if not venue:
+        raise StudioError(422, "destination_id is required")
+    rows = (
+        db.query(database.Creations)
+        .filter(
+            database.Creations.venue_id == venue,
+            database.Creations.visibility == "public",
+            database.Creations.moderation_status == "approved",
+            database.Creations.deleted_at.is_(None),
+        )
+        .order_by(database.Creations.updated_at.desc())
+        .limit(max(1, min(int(limit or 20), 50)))
+        .all()
+    )
+    return [
+        _discover_payload(db, row, user_id, _creation_stats(db, row.creation_id))
+        for row in rows
+    ]
+
+
 # ── Discovery, publishing and content moderation ────────────────────────────
 
 DISCOVER_SORTS = ("recent", "featured", "popular")
@@ -459,6 +545,7 @@ def discover_creations(
     *,
     query: str = "",
     kind: Optional[str] = None,
+    venue_id: Optional[str] = None,
     sort: str = "recent",
     limit: int = 20,
     offset: int = 0,
@@ -479,6 +566,8 @@ def discover_creations(
     ]
     if kind:
         filters.append(database.Creations.kind == kind)
+    if venue_id:
+        filters.append(database.Creations.venue_id == _clean_text(venue_id, 80))
     if query:
         like = f"%{query}%"
         filters.append(or_(
@@ -1037,6 +1126,41 @@ def get_profile(db: Session, user_id: str) -> Dict[str, Any]:
         "attribution_name": row.attribution_name if row else "",
         "creation_count": creation_count,
         "sales": sales,
+    }
+
+
+def creator_reputation(db: Session, user_id: str) -> Dict[str, Any]:
+    """Public creator reputation: published work, sales and review quality."""
+    profile = get_profile(db, user_id)
+    published = db.query(database.Creations).filter_by(
+        creator_id=user_id, visibility="public", moderation_status="approved",
+    ).filter(database.Creations.deleted_at.is_(None)).count()
+    listings = db.query(database.MarketplaceListings).filter_by(seller_id=user_id).all()
+    listing_ids = [listing.listing_id for listing in listings]
+    rating: Optional[float] = None
+    review_count = 0
+    if listing_ids:
+        average, count = db.query(
+            func.avg(database.MarketplaceReviews.rating), func.count(database.MarketplaceReviews.id),
+        ).filter(database.MarketplaceReviews.listing_id.in_(listing_ids)).one()
+        rating = round(float(average), 2) if average is not None else None
+        review_count = int(count or 0)
+    sales = int(profile["sales"])
+    # A small, explainable score: shipping work, being bought, being liked.
+    score = published * 3 + sales * 5 + (int(round((rating or 0) * 10)) * min(review_count, 20))
+    tier = "newcomer"
+    for threshold, name in ((120, "luminary"), (60, "featured"), (20, "trusted"), (5, "emerging")):
+        if score >= threshold:
+            tier = name
+            break
+    return {
+        **profile,
+        "published_creations": published,
+        "active_listings": sum(1 for listing in listings if listing.status == "active"),
+        "rating": rating,
+        "review_count": review_count,
+        "reputation_score": score,
+        "tier": tier,
     }
 
 

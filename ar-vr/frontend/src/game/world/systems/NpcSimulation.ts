@@ -31,7 +31,7 @@ export interface NpcFrameContext {
   /** Live street+venue colliders for neighbour detour steering. */
   colliders?: readonly WallCollider[]
   /** Server NPC-depth state keyed by npc_id (mood/energy/relationship/shop state). */
-  npcDepth?: Record<string, unknown>
+  npcDepth?: Record<string, NpcDepthState>
 }
 
 export class NpcSimulation {

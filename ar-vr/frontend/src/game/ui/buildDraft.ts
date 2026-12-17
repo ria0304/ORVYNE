@@ -4,6 +4,12 @@
  * The plan drawer keeps unsaved edits in memory only, so closing it lost
  * everything since the last save. The draft is now mirrored to localStorage
  * (bounded by a TTL) and offered back the next time the drawer opens.
+ *
+ * Deliberately local-only: this recovers edits on the same device/browser,
+ * not across devices. Cross-device recovery would need server-side draft
+ * saving (a later improvement) and is not implied by this module. Saved homes
+ * themselves are server-persisted, so a *saved* layout is consistent across
+ * devices; only unsaved drafts are local.
  */
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 
@@ -14,6 +20,7 @@ export interface Draft {
   floorStyle: string
   lighting: string
   roomFunctions: Record<string, string>
+  roomLighting: Record<string, string>
   palette: string[]
 }
 
@@ -24,6 +31,7 @@ export const toDraft = (build: HomeBuildStateData): Draft => ({
   floorStyle: build.floorStyle,
   lighting: build.lighting,
   roomFunctions: { ...build.roomFunctions },
+  roomLighting: { ...(build.roomLighting ?? {}) },
   palette: [...(build.palette ?? [])],
 })
 
@@ -59,6 +67,7 @@ export function isDraft(value: unknown): value is Draft {
     && typeof value.floorStyle === 'string'
     && typeof value.lighting === 'string'
     && isStringMap(value.roomFunctions)
+    && (value.roomLighting === undefined || isStringMap(value.roomLighting))
     && Array.isArray(value.palette) && value.palette.every(entry => typeof entry === 'string')
 }
 
@@ -118,7 +127,8 @@ export function loadBuildDraft(
       storage.removeItem(key)
       return null
     }
-    return isDraft(parsed.draft) ? parsed.draft : null
+    // Older drafts predate per-room lighting; recover them with an empty map.
+    return isDraft(parsed.draft) ? { ...parsed.draft, roomLighting: parsed.draft.roomLighting ?? {} } : null
   } catch {
     return null
   }

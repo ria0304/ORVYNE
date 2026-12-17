@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
-import { applyHomeAppearance, type HomeAppearanceLayout } from './homeAppearance'
+import { applyHomeAppearance, lightingForTimeOfDay, type HomeAppearanceLayout } from './homeAppearance'
 
 function fakeLayout(): HomeAppearanceLayout {
   const zone = () => new THREE.MeshStandardMaterial({ color: 0x000000 })
@@ -42,5 +42,22 @@ describe('applyHomeAppearance', () => {
     layout.zoneMaterials.kitchen.color.setHex(0x445566)
     applyHomeAppearance(layout, {})
     expect(layout.zoneMaterials.kitchen.color.getHexString()).toBe('445566')
+  })
+})
+
+describe('per-room lighting and time-of-day', () => {
+  it('scales each room zone by its own lighting factor', () => {
+    const layout = fakeLayout()
+    applyHomeAppearance(layout, { lightingPreset: 'warm', roomLighting: { living: 'off', bedroom: 'bright' } })
+    expect(layout.zoneMaterials.living.emissiveIntensity).toBe(0)
+    expect(layout.zoneMaterials.bedroom.emissiveIntensity).toBeGreaterThan(0.06)
+    // Rooms without an override keep the neutral factor.
+    expect(layout.zoneMaterials.kitchen.emissiveIntensity).toBeCloseTo(0.06, 6)
+  })
+
+  it('maps day phases to readable lighting presets', () => {
+    expect(lightingForTimeOfDay('day')).toBe('bright')
+    expect(lightingForTimeOfDay('dusk')).toBe('warm')
+    expect(lightingForTimeOfDay('night')).toBe('romantic')
   })
 })

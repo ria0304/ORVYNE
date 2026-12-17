@@ -18,6 +18,8 @@ export interface HomeAppearance {
   wallPaint?: Record<string, string>
   floorStyle?: string
   lightingPreset?: string
+  /** Per-room lighting presets (room id -> preset), overriding the global preset for that room. */
+  roomLighting?: Record<string, string>
 }
 
 export const FLOOR_COLORS: Record<string, number> = {
@@ -61,6 +63,16 @@ function floorTexture(style: string): THREE.DataTexture {
   return texture
 }
 
+/** Per-room light factors: 0 = dark, 1 = as the preset, >1 = brighter. */
+export const ROOM_LIGHT_FACTORS: Record<string, number> = {
+  off: 0, warm: 1, bright: 1.35, romantic: 0.7, studio: 1.2,
+}
+
+/** Time-of-day preview maps a day phase to the lighting preset it reads as. */
+export function lightingForTimeOfDay(phase: 'day' | 'dusk' | 'night'): string {
+  return phase === 'day' ? 'bright' : phase === 'dusk' ? 'warm' : 'romantic'
+}
+
 export const LIGHTING_PRESETS: Record<string, {
   hemi: number; hemiColor: number; mirror: number; mirrorColor: number
 }> = {
@@ -95,4 +107,15 @@ export function applyHomeAppearance(layout: HomeAppearanceLayout, appearance: Ho
   layout.houseLights.hemi.color.setHex(preset.hemiColor)
   layout.houseLights.mirror.intensity = preset.mirror
   layout.houseLights.mirror.color.setHex(preset.mirrorColor)
+  // Per-room lighting: each room's zone material glows by its own factor on
+  // top of the house preset, so one room can be dark while another is bright.
+  const roomLighting = appearance.roomLighting ?? {}
+  for (const key of ['living', 'bedroom', 'kitchen', 'bath'] as const) {
+    const material = zones[key]
+    if (!material) continue
+    const override = roomLighting[key]
+    const factor = override ? (ROOM_LIGHT_FACTORS[override] ?? 1) : 1
+    material.emissive.setHex(preset.mirrorColor)
+    material.emissiveIntensity = 0.06 * factor
+  }
 }

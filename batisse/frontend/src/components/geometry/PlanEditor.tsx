@@ -21,7 +21,7 @@ import type {
   FloorPlanGeometry, Wall, Room, Opening, Floor, Pt, RoomType,
 } from '../../api/types'
 import {
-  dist, pointSegmentDist, polygonAreaAbs, polygonCentroid,
+  dist, pointSegmentDist, polygonAreaAbs, polygonCentroid, snapToGrid,
 } from '../../utils/geometry'
 import { Button } from '../common/Button'
 import { Input } from '../common/Input'
@@ -227,10 +227,14 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
 
   const completeWall = useCallback((p1: Pt, p2: Pt) => {
     if (dist(p1, p2) < 2) return
+    // Snap wall endpoints to the grid so walls align with the plan grid.
+    const snapped1 = snapToGrid(p1, GRID_SIZE)
+    const snapped2 = snapToGrid(p2, GRID_SIZE)
+    if (dist(snapped1, snapped2) < 2) return
     const newWall: Wall = {
       id: `wall-${Date.now()}`,
-      start: p1,
-      end: p2,
+      start: snapped1,
+      end: snapped2,
       thickness: floor.wall_thickness,
       height: floor.wall_height,
       exterior: false,

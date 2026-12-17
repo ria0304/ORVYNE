@@ -73,6 +73,15 @@ export class RenderPipeline {
       this.composer?.setPixelRatio(this.currentPixelRatio())
     } else if (verdict === 'disable' && this.effectiveTier !== 'low') {
       this.setEffective('low')
+    } else if (verdict === 'restore' && this.applied && this.effectiveTier !== this.applied.tier) {
+      // The governor saw a sustained healthy run: climb back to the tier the
+      // user asked for instead of staying degraded until reload.
+      this.rebuildComposer(this.applied)
+      this.setEffective(this.composer ? this.applied.tier : 'low')
+    } else if (verdict === 'recover' && this.scale < 1) {
+      this.scale = Math.min(1, this.scale / 0.75)
+      this.applyPixelRatio()
+      this.composer?.setPixelRatio(this.currentPixelRatio())
     }
     if (this.composer && this.effectiveTier !== 'low') {
       this.composer.render()
@@ -117,12 +126,12 @@ export class RenderPipeline {
   private rebuildComposer(resolved: ResolvedQuality): void {
     this.disposeComposer()
     if (!resolved.bloom) return
+    const target = new THREE.WebGLRenderTarget(
+      this.width * this.currentPixelRatio(),
+      this.height * this.currentPixelRatio(),
+      { type: THREE.HalfFloatType, samples: 4 },
+    )
     try {
-      const target = new THREE.WebGLRenderTarget(
-        this.width * this.currentPixelRatio(),
-        this.height * this.currentPixelRatio(),
-        { type: THREE.HalfFloatType, samples: 4 },
-      )
       const composer = new EffectComposer(this.renderer, target)
       composer.setPixelRatio(this.currentPixelRatio())
       composer.setSize(this.width, this.height)
@@ -140,6 +149,7 @@ export class RenderPipeline {
       this.composer = composer
     } catch (err) {
       // Honest fallback: direct rendering continues; applyTier reports low.
+      target.dispose()
       console.warn('[orvyne] post-processing unavailable, rendering direct:', err)
       this.composer = null
     }

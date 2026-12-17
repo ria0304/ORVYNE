@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addRoom, clampRoom, dominantColoursFromPixels, moveRoom, removeRoom, resizeRoom,
-  roomAtPoint, roomsOverlap, type PlanRoom,
+  roomAtPoint, roomConnections, roomsOverlap, type PlanRoom,
 } from './buildMath'
 
 describe('mood-board colour extraction (Pack 6, local-only)', () => {
@@ -65,6 +65,22 @@ describe('structural plan editing (BATISSE)', () => {
     expect(addRoom(base, room())).toHaveLength(2)
     expect(addRoom(base, room({ id: 'living' }))).toHaveLength(1)
     expect(addRoom(base, room({ x: 2, z: 1 }))).toHaveLength(1)
+  })
+
+  it('finds rooms that share a wall (connections)', () => {
+    const rooms = [
+      room({ id: 'living', x: 0, z: 0, w: 5, d: 4 }),
+      room({ id: 'bed', x: 5, z: 0, w: 5, d: 4 }),
+      room({ id: 'bath', x: 0, z: 4, w: 5, d: 2 }),
+      room({ id: 'island', x: 6, z: 6, w: 2, d: 1 }),
+    ]
+    const connections = roomConnections(rooms)
+    expect(connections).toEqual(expect.arrayContaining([
+      { a: 'living', b: 'bed', axis: 'x', shared: 4 },
+      { a: 'living', b: 'bath', axis: 'z', shared: 5 },
+    ]))
+    // The detached island connects to nothing.
+    expect(connections.some(c => c.a === 'island' || c.b === 'island')).toBe(false)
   })
 
   it('removing a room reassigns its furniture instead of dropping it', () => {

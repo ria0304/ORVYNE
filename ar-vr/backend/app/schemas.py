@@ -1148,6 +1148,12 @@ class ListingReviewBody(BaseModel):
     body: str = Field(default="", max_length=1000)
 
 
+class CreationIntegrateBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    destination_id: str = Field(default="", max_length=80)
+
+
 class CreatorProfileBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

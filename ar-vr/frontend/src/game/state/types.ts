@@ -159,6 +159,10 @@ export interface HomeBuildStateData {
   floorStyle: string
   lighting: string
   roomFunctions: Record<string, string>
+  /** Per-room lighting preset overrides (room id -> preset). */
+  roomLighting?: Record<string, string>
+  /** Server revision used for optimistic-concurrency saves (collaboration). */
+  revision?: number
   palette: string[]
   harmony?: { score: number; aspects: Record<string, number>; suggestions: string[] }
 }

@@ -127,6 +127,8 @@ class HomeBuildState(Base):
     floor_style = Column(String(32), nullable=False, default="wood")
     lighting = Column(String(32), nullable=False, default="warm")
     room_functions = Column(JSON, nullable=False, default=dict)
+    room_lighting = Column(JSON, nullable=False, default=dict)
+    revision = Column(Integer, nullable=False, default=1)
     palette = Column(JSON, nullable=False, default=list)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 

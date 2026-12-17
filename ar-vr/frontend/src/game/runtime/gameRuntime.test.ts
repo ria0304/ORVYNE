@@ -374,14 +374,11 @@ describe('NPC depth integration (A3)', () => {
   })
 
   it('Luna autonomy context is exposed through the gateway', async () => {
-    const { runtime, raw } = makeRuntime()
-    const runtime2 = runtime
-    await runtime2.syncNpcDepth() // sanity: gateway shapes exist
-    const gateway = (runtime2.gateway as unknown as { lunaAutonomy: { context: ReturnType<typeof vi.fn> } }).lunaAutonomy
-    const res = await gateway.context({ activity: 'driving', location: 'lane' })
+    const { runtime } = makeRuntime()
+    const res = await runtime.gateway.lunaAutonomy.context({ activity: 'driving', location: 'lane' })
     expect(res.behaviour.mode).toBe('follow')
     expect(res.speech).toBe('I will stay close.')
-    runtime2.dispose()
+    runtime.dispose()
   })
 })
 

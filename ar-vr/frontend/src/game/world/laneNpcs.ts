@@ -413,7 +413,7 @@ export class LaneNpcLayer {
       const dx = steer.x - walker.position.x
       const dz = steer.z - walker.position.z
       const distance = Math.hypot(dx, dz)
-      if (distance > approachRadius && step > 0) {
+      if (distance > 0.25 && step > 0) {
         const move = Math.min(distance, walkSpeed * step)
         walker.position.x += (dx / distance) * move
         walker.position.z += (dz / distance) * move
@@ -481,10 +481,8 @@ export class LaneNpcLayer {
       const waving = level === 'full' && walker.waveRemaining > 0
       if (waving) walker.waveRemaining = Math.max(0, walker.waveRemaining - step)
       // Mood shapes the idle sway: high energy = livelier, low energy = droopier.
-      let idleSway = 0
-      if (!walker.moving) {
-        idleSway = Math.sin(elapsed * (2 + mood * 3) + walker.npc.id.length) * (0.04 + mood * 0.06)
-      }
+      // Passed as a scalar to the rig, which drives the lateral drift internally.
+      const idleSway = mood
       walker.presence.animate(step, {
         moving: walker.moving,
         speed: walkSpeed,

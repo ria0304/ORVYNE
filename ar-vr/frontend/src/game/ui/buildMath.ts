@@ -167,6 +167,41 @@ export function addRoom(rooms: readonly PlanRoom[], room: PlanRoom): PlanRoom[] 
   return [...rooms, next]
 }
 
+export interface RoomConnection {
+  a: string
+  b: string
+  /** 'x' = shared vertical wall, 'z' = shared horizontal wall. */
+  axis: 'x' | 'z'
+  /** Length of the shared wall in metres. */
+  shared: number
+}
+
+/**
+ * Rooms that connect: their edges touch (within tolerance) along a positive
+ * span, i.e. they share a wall. Overlapping rooms are not "connected" here.
+ */
+export function roomConnections(rooms: readonly PlanRoom[], tolerance = 0.06): RoomConnection[] {
+  const out: RoomConnection[] = []
+  const overlap1D = (a0: number, a1: number, b0: number, b1: number) => Math.min(a1, b1) - Math.max(a0, b0)
+  for (let i = 0; i < rooms.length; i++) {
+    for (let j = i + 1; j < rooms.length; j++) {
+      const a = rooms[i]
+      const b = rooms[j]
+      const zOverlap = overlap1D(a.z, a.z + a.d, b.z, b.z + b.d)
+      if (zOverlap > tolerance
+        && (Math.abs(a.x + a.w - b.x) <= tolerance || Math.abs(b.x + b.w - a.x) <= tolerance)) {
+        out.push({ a: a.id, b: b.id, axis: 'x', shared: Math.round(zOverlap * 100) / 100 })
+      }
+      const xOverlap = overlap1D(a.x, a.x + a.w, b.x, b.x + b.w)
+      if (xOverlap > tolerance
+        && (Math.abs(a.z + a.d - b.z) <= tolerance || Math.abs(b.z + b.d - a.z) <= tolerance)) {
+        out.push({ a: a.id, b: b.id, axis: 'z', shared: Math.round(xOverlap * 100) / 100 })
+      }
+    }
+  }
+  return out
+}
+
 export interface RemovableFurniture {
   room_id: string
   x: number

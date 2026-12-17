@@ -211,7 +211,8 @@ export const useGeometryEditor = create<EditorState>()(
     getActiveFloor: () => {
       const state = get()
       const g = state.geometry
-      if (!g || !state.activeFloorId) return g.floors[0] ?? undefined
+      if (!g) return undefined
+      if (!state.activeFloorId) return g.floors[0] ?? undefined
       return g.floors.find((f) => f.id === state.activeFloorId) ?? g.floors[0] ?? undefined
     },
 

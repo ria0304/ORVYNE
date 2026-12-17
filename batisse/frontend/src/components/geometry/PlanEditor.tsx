@@ -79,6 +79,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
   } = useGeometryEditor()
 
   const floor = getActiveFloor()
+  if (!floor || !geometry) return null
 
   const furnitureInstances = useFurnitureStore((s) => s.instances)
   const furnitureAssets = useFurnitureStore((s) => s.assets)
@@ -286,16 +287,13 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
 
   const updateRoom = useCallback((roomId: string, updates: Partial<Room>) => {
     const g = JSON.parse(JSON.stringify(geometry)) as FloorPlanGeometry
-    for (const f of g.floors) {
-      const r = f.rooms.find((r: Room) => r.id === roomId)
-      if (r) {
-        Object.assign(r, updates)
-        pushState(geometry!)
-        setGeometry(g)
-        return
-      }
-    }
-  }, [geometry, pushState, setGeometry])
+    const f = g.floors[activeFloorIndex] as Floor
+    const r = f.rooms.find((r: Room) => r.id === roomId)
+    if (!r) return
+    Object.assign(r, updates)
+    pushState(geometry!)
+    setGeometry(g)
+  }, [geometry, activeFloorIndex, pushState, setGeometry])
 
   const save = async () => {
     if (!geometry) return
@@ -331,6 +329,23 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
           </div>
         </div>
         <div className="flex items-center gap-2">
+          <select
+            value={activeFloorId ?? ''}
+            onChange={(e) => setActiveFloor(e.target.value || null)}
+            className="text-xs border border-line rounded-sm bg-card px-2 py-1"
+          >
+            {geometry!.floors.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name} (Level {f.level})
+              </option>
+            ))}
+          </select>
+          <Button variant="ghost" size="sm" onClick={() => addFloor(`Floor ${geometry!.floors.length + 1}`, geometry!.floors.length, geometry!.floors.length * 3)}>
+            + Floor
+          </Button>
+          <Button variant="ghost" size="sm" disabled={geometry!.floors.length <= 1 || !activeFloorId} onClick={() => removeFloor(activeFloorId!)}>
+            − Floor
+          </Button>
           <Button variant="ghost" size="sm" disabled={!canUndo} onClick={() => { const g = undo(); if (g) setGeometry(g) }}>
             Undo
           </Button>
@@ -517,22 +532,27 @@ function RoomShape({ room, mpp, toScreen, fromScreen, selected, hovered, onUpdat
       const pt = fromScreen(ev.clientX - rect.left, ev.clientY - rect.top)
       setDrag({ index, point: snapToGrid(pt, GRID_SIZE / 2) })
     }
-    const up = () => {
-      window.removeEventListener('pointermove', move)
-      window.removeEventListener('pointerup', up)
-      const current = dragRef.current
-      if (current) {
-        const nextPolygon = room.polygon.map((v, i) => (i === current.index ? current.point : v))
-        const bounds = polygonBounds(nextPolygon)
-        onUpdate(room.id, {
-          polygon: nextPolygon,
-          area: polygonAreaAbs(nextPolygon),
-          width: bounds ? bounds.maxX - bounds.minX : room.width,
-          depth: bounds ? bounds.maxY - bounds.minY : room.depth,
-        })
+      const up = () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', up)
+        const current = dragRef.current
+        if (current) {
+          const nextPolygon = room.polygon.map((v, i) => (i === current.index ? current.point : v))
+          // Reject self-intersecting polygons: keep the previous shape.
+          if (!isSimplePolygon(nextPolygon)) {
+            setDrag(null)
+            return
+          }
+          const bounds = polygonBounds(nextPolygon)
+          onUpdate(room.id, {
+            polygon: nextPolygon,
+            area: polygonAreaAbs(nextPolygon),
+            width: bounds ? bounds.maxX - bounds.minX : room.width,
+            depth: bounds ? bounds.maxY - bounds.minY : room.depth,
+          })
+        }
+        setDrag(null)
       }
-      setDrag(null)
-    }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up)
   }
@@ -666,7 +686,14 @@ function Inspector({ element, geometry, onUpdateRoom, onUpdateWall, onDelete, mp
   onDelete: () => void
   mpp: number | null
 }) {
-  const floor = geometry.floors[0]
+  // Find the floor containing this element
+  let floor = geometry.floors[0]
+  for (const f of geometry.floors) {
+    const hasRoom = f.rooms.some((r) => r.id === element.id)
+    const hasWall = f.walls.some((w) => w.id === element.id)
+    const hasOp = f.openings.some((o) => o.id === element.id)
+    if (hasRoom || hasWall || hasOp) { floor = f; break }
+  }
   const room = element.type === 'room' ? floor.rooms.find((r) => r.id === element.id) : undefined
   const wall = element.type === 'wall' ? floor.walls.find((w) => w.id === element.id) : undefined
   const op = element.type === 'opening' ? floor.openings.find((o) => o.id === element.id) : undefined

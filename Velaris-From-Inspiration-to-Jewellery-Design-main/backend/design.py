@@ -431,65 +431,160 @@ def _polishing_note(metal: str, avg_complexity: int, total_cost: int) -> str:
     return finish
 
 
-def manufacturabilityCheck(band_width_mm: Optional[float], setting_type: str, stone_size_carat: Optional[float]) -> dict:
-    """Deterministic manufacturability check: min band thickness, stone seat clearance.
+# Minimum manufacturable thickness (mm) per jewellery type — bench-rule
+# estimates, deliberately conservative. Unknown types fall back to the ring
+# rule (the historical default).
+_MIN_THICKNESS_MM: Dict[str, float] = {
+    "ring": 0.8,
+    "bracelet": 1.0,
+    "bangle": 1.0,
+    "necklace": 0.5,
+    "pendant": 0.6,
+    "earrings": 0.6,
+    "brooch": 0.7,
+}
+
+
+def _stone_diameter_mm(carat: float) -> float:
+    """Round-brilliant diameter estimate: a 1 ct stone is ~6.5 mm across."""
+    return 6.5 * (max(carat, 0.0) ** (1.0 / 3.0))
+
+
+def manufacturabilityCheck(
+    band_width_mm: Optional[float],
+    setting_type: str,
+    stone_size_carat: Optional[float],
+    jewellery_type: str = "ring",
+) -> dict:
+    """Deterministic manufacturability check: min thickness, stone seat clearance.
 
     Returns a dict with:
     - valid: bool
     - issues: list of human-readable warnings
-    - estimate_note: str — UI label for the deterministic price path
+    - estimate_note: str — UI label for the deterministic price path;
+
+    `jewellery_type` (new, optional) selects the per-type minimum thickness.
+    Omit it and the historical ring rule applies unchanged.
     """
     issues: list[str] = []
-    band_ok = True
+    kind = str(jewellery_type or "ring").strip().lower()
+    min_mm = _MIN_THICKNESS_MM.get(kind, 0.8)
+    setting = str(setting_type or "").strip().lower()
+    carat = float(stone_size_carat or 0.0)
 
     if band_width_mm is not None and band_width_mm > 0:
-        if band_width_mm < 0.8:
-            band_ok = False
-            issues.append("Band width below minimum manufacturable thickness (0.8 mm).")
-        if setting_type.lower() == "bezel" and band_width_mm < 1.0:
-            band_ok = False
+        if band_width_mm < min_mm:
+            issues.append(
+                f"Band width below minimum manufacturable thickness ({min_mm} mm) for a {kind}."
+            )
+        if setting == "bezel" and band_width_mm < 1.0:
             issues.append("Bezel setting requires minimum band width of 1.0 mm for stone seat.")
+        # Stone-seat clearance: a bezel needs metal around the girdle, and a
+        # large stone on a whisper-thin band will not seat securely.
+        if carat >= 0.1 and band_width_mm >= min_mm:
+            stone_d = _stone_diameter_mm(carat)
+            if setting == "bezel" and band_width_mm < 1.2:
+                issues.append(
+                    "Bezel seat too narrow for this stone — widen the band to at least 1.2 mm."
+                )
+            elif stone_d > 9.0 and band_width_mm < 1.0:
+                issues.append(
+                    "Stone diameter exceeds what this band can seat — widen the band or reduce the stone."
+                )
     else:
         issues.append("Band width not specified; cannot verify manufacturability.")
 
-    # Stone seat check: only when band width is manufacturable
-    if band_width_mm is not None and band_width_mm >= 0.8 and band_ok:
-        if stone_size_carat is not None and stone_size_carat >= 0.1:
-            # stone seat verified by adequate band width
-            pass
-        if stone_size_carat is not None and stone_size_carat > 0 and stone_size_carat < 0.1:
-            # melee stones under 0.1 ct have no seat requirement — nothing to add
-            pass
-
-    valid = band_ok and len(issues) == 0
+    valid = len(issues) == 0
     estimate_note = "rule-based estimate" if valid else "adjust dimensions for rule-based estimate"
     return {"valid": valid, "issues": issues, "estimate_note": estimate_note}
 
 
-def priceEstimateFromMaterial(band_width_mm: Optional[float], metal: str, stone_size_carat: Optional[float]) -> dict:
-    """Deterministic price estimate from material weight and type.
+# Bench estimates (NOT spot prices): metal density (g/cm3) and an
+# approximate finished-metal price per gram. Each metal is a distinct
+# branch — platinum, 18k, 14k and sterling silver are never conflated.
+_METAL_TABLE: Dict[str, Dict[str, float]] = {
+    "platinum": {"density": 21.45, "pricePerGram": 38.0},
+    "18k": {"density": 15.6, "pricePerGram": 58.0},
+    "14k": {"density": 14.0, "pricePerGram": 44.0},
+    "sterling silver": {"density": 10.49, "pricePerGram": 2.2},
+    "gold-tone": {"density": 15.0, "pricePerGram": 12.0},
+}
+
+# Approximate metal run-length (mm) by jewellery type, used only to turn a
+# band width into a weight estimate: ring circumference ~52 mm, bracelet
+# ~170 mm, necklace chain ~450 mm. Earrings are two small studs/drops.
+_RUN_LENGTH_MM: Dict[str, float] = {
+    "ring": 52.0,
+    "bracelet": 170.0,
+    "bangle": 170.0,
+    "necklace": 450.0,
+    "pendant": 52.0,
+    "earrings": 24.0,
+    "brooch": 40.0,
+}
+
+_LABOR_BASE: Dict[str, int] = {
+    "ring": 140,
+    "bracelet": 120,
+    "bangle": 120,
+    "necklace": 110,
+    "pendant": 100,
+    "earrings": 60,
+    "brooch": 110,
+}
+
+_BAND_THICKNESS_MM = 1.4
+_DEFAULT_BAND_WIDTH_MM = 2.0
+
+
+def _metal_key(metal: str) -> str:
+    metal_lower = str(metal or "").lower()
+    if "platinum" in metal_lower:
+        return "platinum"
+    if "18k" in metal_lower or "18 karat" in metal_lower:
+        return "18k"
+    if "14k" in metal_lower or "14 karat" in metal_lower:
+        return "14k"
+    if "sterling" in metal_lower or "silver" in metal_lower:
+        return "sterling silver"
+    return "gold-tone"
+
+
+def priceEstimateFromMaterial(
+    band_width_mm: Optional[float],
+    metal: str,
+    stone_size_carat: Optional[float],
+    jewellery_type: str = "ring",
+    setting_type: str = "prong",
+) -> dict:
+    """Deterministic price ESTIMATE from actual material quantities.
+
+    Metal cost = estimated weight (volume x density, from band width and
+    jewellery type) x per-gram bench price, per distinct metal branch.
+    Stone cost scales with carat weight. Labour scales with jewellery type
+    and setting complexity, plus a complexity step for large stones.
 
     Returns a dict with:
-    - value: str — e.g. "Value ($300–$1,000)"
-    - breakdown: dict — metalCost, stoneCost, laborCost
-    - note: str — always "rule-based estimate"
+    - value: str — budget tier, e.g. "Value ($300–$1,000)"
+    - breakdown: metalCost, stoneCost, laborCost, metalWeightGrams,
+      metalPricePerGram, densityGcm3, metalKey
+    - totalEstimate: int — breakdown total with 25% bench markup
+    - note: always labels the output an estimate, not a quote.
     """
-    metal_lower = metal.lower()
-    carat = stone_size_carat or 0.0
+    kind = str(jewellery_type or "ring").strip().lower()
+    setting = str(setting_type or "prong").strip().lower()
+    key = _metal_key(metal)
+    spec = _METAL_TABLE[key]
+    carat = float(stone_size_carat or 0.0)
 
-    # Metal cost tiers (per gram approximations, rounded)
-    if "platinum" in metal_lower:
-        metal_cost = round(carat * 0.03 * 40) if carat else 500
-    elif "18k" in metal_lower or "18k" in metal_lower:
-        metal_cost = round(carat * 0.02 * 30) if carat else 300
-    elif "14k" in metal_lower:
-        metal_cost = round(carat * 0.018 * 25) if carat else 200
-    elif "sterling silver" in metal_lower:
-        metal_cost = round(carot * 0.005 * 10) if carat else 80
-    else:
-        metal_cost = 150  # default gold-tone
+    width = float(band_width_mm) if band_width_mm else _DEFAULT_BAND_WIDTH_MM
+    width = max(0.5, min(8.0, width))
+    run = _RUN_LENGTH_MM.get(kind, _RUN_LENGTH_MM["ring"])
+    volume_cm3 = run * width * _BAND_THICKNESS_MM / 1000.0
+    weight_g = round(volume_cm3 * spec["density"], 3)
+    metal_cost = round(weight_g * spec["pricePerGram"])
 
-    # Stone cost: per-carat approximations
+    # Stone cost: per-carat approximations, escalating with size.
     if carat > 0:
         if carat < 0.3:
             stone_cost = round(carat * 150)
@@ -502,8 +597,16 @@ def priceEstimateFromMaterial(band_width_mm: Optional[float], metal: str, stone_
     else:
         stone_cost = 0
 
-    # Labor is a flat estimate based on complexity
-    labor_cost = 150
+    # Labour: base by type + setting complexity + large-stone handling.
+    labor_cost = _LABOR_BASE.get(kind, _LABOR_BASE["ring"])
+    if setting == "bezel":
+        labor_cost += 90
+    elif setting in ("pave", "pavé", "channel", "halo"):
+        labor_cost += 140
+    if carat >= 2.0:
+        labor_cost += 120
+    elif carat >= 1.0:
+        labor_cost += 60
 
     total_raw = metal_cost + stone_cost + labor_cost
     total_cost = round(total_raw * 1.25)  # 25% bench markup
@@ -518,8 +621,17 @@ def priceEstimateFromMaterial(band_width_mm: Optional[float], metal: str, stone_
 
     return {
         "value": budget_tier,
-        "breakdown": {"metalCost": metal_cost, "stoneCost": stone_cost, "laborCost": labor_cost},
-        "note": "rule-based estimate",
+        "breakdown": {
+            "metalCost": metal_cost,
+            "stoneCost": stone_cost,
+            "laborCost": labor_cost,
+            "metalWeightGrams": weight_g,
+            "metalPricePerGram": spec["pricePerGram"],
+            "densityGcm3": spec["density"],
+            "metalKey": key,
+        },
+        "totalEstimate": total_cost,
+        "note": "Estimate only — rule-based estimate from material quantities, not a manufacturing quote.",
     }
 
 

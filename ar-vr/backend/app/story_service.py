@@ -460,12 +460,57 @@ def _tokens(value: str) -> set[str]:
     return {_singular(token) for token in re.split(r"[^a-z0-9]+", (value or "").lower()) if token}
 
 
-def target_matches_text(target: str, *texts: str) -> bool:
-    """True when a story target and the observed activity share a meaningful token."""
-    wanted = {token for token in _tokens(target) if len(token) > 2}
+def _meaningful_tokens(value: str) -> set[str]:
+    """Tokens longer than 2 chars; short targets fall back to every token."""
+    all_tokens = _tokens(value)
+    meaningful = {token for token in all_tokens if len(token) > 2}
+    return meaningful or all_tokens
+
+
+def _structured_match(target: str, key: str) -> bool:
+    """True when a `venue:object` target lines up with a `venue:object` key.
+
+    Venue segments must agree (when both sides name one) and every
+    object-segment token of the target must appear in the key's object
+    segment. Mirrors the frontend `storyTargetMatchesInteraction` rule.
+    """
+    if not target or not key:
+        return False
+    if target == key:
+        return True
+    target_parts = target.split(":")
+    key_parts = key.split(":")
+    if len(target_parts) < 2 or len(key_parts) < 2:
+        return False
+    if _singular(target_parts[0].lower()) != _singular(key_parts[0].lower()):
+        return False
+    key_object = _tokens(":".join(key_parts[1:]))
+    wanted = _meaningful_tokens(":".join(target_parts[1:]))
+    return bool(wanted) and wanted.issubset(key_object)
+
+
+def target_matches_text(target: str, *texts: str, strict: bool = False) -> bool:
+    """True when a story target matches the observed activity text.
+
+    Default (venue/talk objectives): any shared meaningful token — venue
+    synonyms legitimately share only one word ('gallery-opening' at
+    'art-galleries'). Strict mode (interaction objectives): a structured
+    venue:object id match, or EVERY meaningful token of the target present,
+    so one-word targets can match and unrelated interactions cannot advance
+    a story by sharing a single word.
+    """
+    wanted = _meaningful_tokens(target)
     if not wanted:
         return False
-    observed: set[str] = set()
+    if strict:
+        # Structured id match is primary (against the object key candidate).
+        if any(_structured_match(target, text) for text in texts):
+            return True
+        observed: set[str] = set()
+        for text in texts:
+            observed |= _tokens(text)
+        return wanted.issubset(observed)
+    observed = set()
     for text in texts:
         observed |= _tokens(text)
     return bool(wanted & observed)
@@ -509,9 +554,9 @@ def advance_for_activity(
             # "Talk to anyone" objectives name no specific person.
             matched = target in ("npc", "neighbour", "any") or target_matches_text(target, npc_id, label)
         elif activity in ("interact", "hidden-object"):
-            matched = target_matches_text(target, object_key, label) or target == (object_key or "")
+            matched = target_matches_text(target, object_key, label, strict=True) or target == (object_key or "")
         else:
-            matched = target_matches_text(target, text, venue_id) or target in ((text or ""), (venue_id or ""))
+            matched = target_matches_text(target, text, venue_id, strict=True) or target in ((text or ""), (venue_id or ""))
         if matched:
             matches.append((story["story_id"], objective["objective_id"], objective, row.progress or {}))
     if not matches:

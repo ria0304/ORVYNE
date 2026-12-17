@@ -91,17 +91,16 @@ def test_quality_gate_rejects_unusable_photos():
         avatar_cpu_provider.quality_gate(cropped_feet)
     assert "feet are cropped" in feet.value.detail.lower()
 
-    cropped_head = rgb[40:]
+    cropped_head = rgb[120:]
     with pytest.raises(avatar_cpu_provider.CPUProviderError) as head:
         avatar_cpu_provider.quality_gate(cropped_head)
     assert "head is cropped" in head.value.detail.lower()
 
-    # two people: repeat the person silhouette on a wide canvas with a clear gap
-    wide = np.full((rgb.shape[0], rgb.shape[1] * 2, 3), 226, dtype=np.uint8)
-    person = cropped_feet  # unused; build from masked fixture twice
-    person_full = rgb
-    wide[:, : rgb.shape[1]] = person_full
-    wide[:, rgb.shape[1]:] = person_full
+    # two people side by side in one portrait photo with a clear gap
+    wide = np.full((rgb.shape[0], rgb.shape[1], 3), 226, dtype=np.uint8)
+    scaled = np.array(Image.fromarray(rgb).resize((230, 490)))
+    wide[250:740, 5:235] = scaled
+    wide[250:740, 245:475] = scaled
     with pytest.raises(avatar_cpu_provider.CPUProviderError) as two:
         avatar_cpu_provider.quality_gate(wide)
     assert "More than one person" in two.value.detail

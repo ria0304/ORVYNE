@@ -86,6 +86,10 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
   const selectFurniture = useFurnitureStore((s) => s.selectInstance)
   const selectedFurnitureId = useFurnitureStore((s) => s.selectedInstanceId)
 
+  // Only show furniture placed on the active floor; furniture on other floors
+  // is edited when that floor is selected.
+  const floorFurniture = furnitureInstances.filter((inst) => inst.floor_id === floor.id)
+
   const [tool, setTool] = useState<Tool>('select')
   const [viewTransform, setViewTransform] = useState<{ sx: number; sy: number; tx: number; ty: number }>({
     sx: 1, sy: 1, tx: 0, ty: 0,
@@ -429,7 +433,7 @@ function PlanEditorInner({ projectId }: { projectId: number }) {
           ))}
 
                      {/* Furniture footprints */}
-           {furnitureInstances.map((inst) => {
+          {floorFurniture.map((inst) => {
              const asset = furnitureAssets.get(inst.asset_id)
              if (!asset) return null
              const w = asset.width * inst.scale_x

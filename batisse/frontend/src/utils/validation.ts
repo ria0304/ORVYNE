@@ -41,6 +41,29 @@ export function validateGeometry(g: FloorPlanGeometry): Issue[] {
     issues.push(...validateFloor(floor, g.units, g.scale))
   }
 
+  // Stair validation: stairs must connect to a different, existing floor level.
+  const levelSet = new Set(g.floors.map((f) => f.level))
+  for (const floor of g.floors) {
+    for (const stair of floor.stairs) {
+      if (stair.toLevel === floor.level) {
+        issues.push({ severity: 'error', code: 'stair_same_level', message: `Stair '${stair.id}' on floor '${floor.name}' connects to the same level.`, ref: stair.id })
+      }
+      if (!levelSet.has(stair.toLevel)) {
+        issues.push({ severity: 'error', code: 'stair_invalid_level', message: `Stair '${stair.id}' on floor '${floor.name}' references unknown level ${stair.toLevel}.`, ref: stair.id })
+      }
+      if (stair.width <= 0) {
+        issues.push({ severity: 'error', code: 'stair_invalid_width', message: `Stair '${stair.id}' has non-positive width.`, ref: stair.id })
+      }
+      if (stair.depth <= 0) {
+        issues.push({ severity: 'error', code: 'stair_invalid_depth', message: `Stair '${stair.id}' has non-positive depth.`, ref: stair.id })
+      }
+      const inFootprint = floor.footprint.some((ring) => ring.length >= 3 && pointInPolygon(stair.position, ring))
+      if (!inFootprint && floor.footprint.length > 0) {
+        issues.push({ severity: 'warning', code: 'stair_outside_footprint', message: `Stair '${stair.id}' is outside the floor footprint.`, ref: stair.id })
+      }
+    }
+  }
+
   // Sort: errors first, then warnings, then info
   const sevRank = { error: 0, warning: 1, info: 2 }
   issues.sort((a, b) => sevRank[a.severity] - sevRank[b.severity])

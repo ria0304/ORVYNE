@@ -17,6 +17,7 @@ import type {
   Room,
   Wall,
   Opening,
+  Pt,
   Issue,
 } from '../api/types'
 
@@ -42,6 +43,8 @@ export interface EditorState {
   // Floor management
   addFloor: (name: string, level: number, elevation: number) => void
   removeFloor: (floorId: string) => void
+  addStair: (floorId: string, position: Pt, toLevel: number, width?: number, depth?: number) => void
+  removeStair: (floorId: string, stairId: string) => void
   getActiveFloor: () => Floor | undefined
   getActiveFloorIndex: () => number
 
@@ -192,6 +195,7 @@ export const useGeometryEditor = create<EditorState>()(
           rooms: [],
           walls: [],
           openings: [],
+          stairs: [],
           footprint: [],
         }
         next.floors.push(floor)
@@ -206,6 +210,37 @@ export const useGeometryEditor = create<EditorState>()(
         next.floors = next.floors.filter((f) => f.id !== floorId)
         const active = state.activeFloorId === floorId ? next.floors[0]?.id ?? null : state.activeFloorId
         return { geometry: next, activeFloorId: active, dirty: true }
+      }),
+
+    addStair: (floorId: string, position: Pt, toLevel: number, width = 1.2, depth = 1.2) =>
+      set((state) => {
+        const g = state.geometry
+        if (!g) return state
+        const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
+        const floor = next.floors.find((f) => f.id === floorId)
+        if (!floor) return state
+        const id = `stair-${Date.now()}`
+        floor.stairs.push({
+          id,
+          position,
+          toLevel,
+          width,
+          depth,
+          source: 'manual',
+          confidence: 1.0,
+        })
+        return { geometry: next, dirty: true }
+      }),
+
+    removeStair: (floorId: string, stairId: string) =>
+      set((state) => {
+        const g = state.geometry
+        if (!g) return state
+        const next = JSON.parse(JSON.stringify(g)) as FloorPlanGeometry
+        const floor = next.floors.find((f) => f.id === floorId)
+        if (!floor) return state
+        floor.stairs = floor.stairs.filter((s) => s.id !== stairId)
+        return { geometry: next, dirty: true }
       }),
 
     getActiveFloor: () => {

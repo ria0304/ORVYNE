@@ -58,6 +58,21 @@ export interface Opening {
   wall_id?: string | null
   offset?: number | null
 }
+
+/** A stairwell connecting this floor to another floor level. */
+export interface Stair {
+  id: string
+  /** Position of the stairwell on this floor's plan (x, y in plan coords). */
+  position: Pt
+  /** The floor level this stair connects to (references Floor.level). */
+  toLevel: number
+  /** Width of the stairwell in plan units. */
+  width: number
+  /** Depth of the stairwell in plan units. */
+  depth: number
+  source: Provenance
+  confidence: number
+}
 export interface Floor {
   id: string
   name: string

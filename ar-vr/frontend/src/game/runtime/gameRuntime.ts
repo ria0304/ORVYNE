@@ -163,6 +163,10 @@ export class GameRuntime {
   tickDestinationActivities(now = Date.now()): ActivityState[] {
     // Advance arcade minigame timing zone.
     this.tickArcadeMinigame(16)
+    // Advance café order progression.
+    this.tickCafeOrder(now)
+    // Advance garden plant growth.
+    this.tickGarden(now)
     const results: ActivityState[] = []
     for (const [activityId, state] of this.activeActivities) {
       const activity = this.getActivity(activityId)
@@ -224,8 +228,21 @@ export class GameRuntime {
     return elapsed < stepDuration / 2
   }
 
-  /** Tick the garden plant progression. */
+  /** Garden plant state: one entry per plant, tracking growth stage. */
+  private gardenPlants: Map<string, { stage: 'seed'|'growing'|'ready'|'harvested'; progress: number }> = new Map()
+
+  /** Initialise garden plants when a botanical garden activity begins. */
+  private initGardenPlants(): void {
+    this.gardenPlants = new Map()
+    // Start with 3 seed plants for the player to tend.
+    for (let i = 0; i < 3; i++) {
+      this.gardenPlants.set(`garden-plant-${i}`, { stage: 'seed', progress: Date.now() })
+    }
+  }
+
+  /** Advance plant growth stages (seed → growing → ready). */
   tickGarden(now = Date.now()): void {
+    if (this.gardenPlants.size === 0) return
     const waterInterval = 6000 // 6 seconds between waterings
     for (const [plantId, plant] of this.gardenPlants) {
       if (plant.stage === 'seed') {
@@ -240,13 +257,19 @@ export class GameRuntime {
     }
   }
 
-  /** Determine if the current garden action is a hit. */
+  /** Determine if the current garden action is a hit (a plant ready for harvest). */
   gardenActionIsHit(): boolean {
-    // Find a ready plant for harvesting
     for (const plant of this.gardenPlants.values()) {
       if (plant.stage === 'ready') return true
     }
     return false
+  }
+
+  /** Harvest a ready plant, advancing progress and resetting it to seed. */
+  private harvestPlant(plantId: string): void {
+    const plant = this.gardenPlants.get(plantId)
+    if (!plant || plant.stage !== 'ready') return
+    this.gardenPlants.set(plantId, { stage: 'seed', progress: Date.now() })
   }
 
   /** Get an activity definition by its id. */
@@ -266,22 +289,53 @@ export class GameRuntime {
   /** Persist one completed activity to the world server (idempotent, deduped
    *  by activity id so repeats never award twice) and keep the local
    *  completion record in sync. A server failure never blocks the activity:
-   *  the local state stays completed and the server record is best-effort. */
+   *  the local state stays completed and the server record is best-effort.
+   *  The local completion record is written only after successful server
+   *  synchronisation, so the player's progress honestly reflects what the
+   *  server knows. */
   private async syncCompletedActivity(activity: DestinationActivity): Promise<void> {
     try {
-      await this.gateway.world.completeActivity(activity.destinationId, activity.id)
-      recordCompletion(activity.destinationId, activity.id)
+      const result = await this.gateway.world.completeActivity(activity.destinationId, activity.id)
+      if (result.newly_completed) {
+        recordCompletion(activity.destinationId, activity.id)
+      }
       void this.refreshProgression().catch(() => undefined)
       this.luna(`Logged: ${activity.label}. +${activity.xp} XP.`)
-    } catch (error) {
-      this.luna(`${activity.label} complete — saved locally, syncing with the world.`)
+  } catch (error) {
+    this.luna(`${activity.label} complete — saved locally pending world sync.`)
+  }
+}
+
+/** Restore completed activity IDs from the server, so the player's
+ *  progress is consistent across devices and sessions. Uses the server's
+ *  completion-list API to avoid trusting client-submitted values. */
+  private async restoreCompletedActivities(): Promise<void> {
+    try {
+      const response = await fetch('/api/world/activities', {
+        method: 'GET',
+        credentials: 'include',
+      })
+      if (!response.ok) return
+      const data = await response.json()
+      const completions: Array<{ destination_id: string; activity_id: string }> =
+        (data && data.activities) ? data.activities : []
+      for (const { destination_id, activity_id } of completions) {
+        // Validate against the canonical activity catalogue.
+        const activity = allDestinationActivities().find(
+          (a) => a.id === activity_id && a.destinationId === destination_id
+        )
+        if (activity) {
+          recordCompletion(destination_id, activity.id)
+        }
+      }
+    } catch {
+      // If the server is unreachable, the player keeps locally recorded
+      // completions; the gap will be filled on the next login.
     }
   }
 
   /** Get the current state of an activity, if active. */
   getActiveActivityState(activityId: string): ActivityState | undefined {
-    return this.activeActivities.get(activityId)
-  }
 
   /** Check if any activity is currently active. */
   hasActiveActivity(): boolean {
@@ -487,6 +541,9 @@ export class GameRuntime {
       this.dispatch({ type: 'luna.spoke', text: WELCOME_LINE })
       void this.loadOwnedInventoryOnce(false)
       void this.syncNpcDepth()
+      // Restore completed activities from the server so the player's
+      // progress is consistent across devices and sessions.
+      void this.restoreCompletedActivities().catch(() => undefined)
     } catch (err) {
       this.dispatch({ type: 'ui.errorRaised', message: errText(err, 'Could not load your ORVYNE state.') })
     } finally {
@@ -1239,6 +1296,8 @@ export class GameRuntime {
       if (skillCafeActivities.length > 0) {
         const activity = skillCafeActivities[0]
         this.beginDestinationActivity(activity)
+        this.cafeStep = 5 // 5-step drink order
+        this.cafeStepStart = Date.now()
         this.luna(`Starting café activity: ${activity.label}. ${activity.description}`)
         return
       }
@@ -1302,18 +1361,77 @@ export class GameRuntime {
       if (activity) {
         this.beginDestinationActivity(activity)
         this.luna(`Starting arcade mini-game: ${activity.label}. ${activity.description}`)
+        this.initGardenPlants() // Initialize garden plants when beginning any activity
       } else {
         const ecActivities = activitiesForDestination('entertainment-complex')
         const arcadeActivity = ecActivities.find(a => a.mechanic === 'skill')
         if (arcadeActivity) {
           this.beginDestinationActivity(arcadeActivity)
           this.luna(`Starting arcade mini-game: ${arcadeActivity.label}. ${arcadeActivity.description}`)
+          this.initGardenPlants()
         } else {
           this.luna('Arcade machine available — try your skill at the mini-game!')
         }
       }
       return
     }
+    if (target === 'botanical-gardens') {
+      const activity = allDestinationActivities().find(a => a.mechanic === 'skill' && a.label.includes('garden'))
+      if (activity) {
+        this.beginDestinationActivity(activity)
+        this.luna(`Starting garden activity: ${activity.label}. ${activity.description}`)
+        this.initGardenPlants()
+      } else {
+        // No skill-labeled garden activity found; begin the first available
+        // activity and initialise the garden state so tickGarden / harvest
+        // logic works even if the activity mechanic is not 'skill'.
+        const gardenActivities = activitiesForDestination('botanical-gardens')
+        if (gardenActivities.length > 0) {
+          this.beginDestinationActivity(gardenActivities[0])
+          this.luna(`Starting garden activity: ${gardenActivities[0].label}. ${gardenActivities[0].description}`)
+          this.initGardenPlants()
+        } else {
+          this.luna('Botanical gardens are open — tend the plants and discover rare blooms.')
+        }
+      }
+      return
+    }
+    // For other active activities, a single interact advances progress.
+    const newState = this.performDestinationAction(activeActivityId, 'hit')
+    if (newState === null) {
+      this.luna('That action had no effect right now.')
+    } else if (newState.status === 'completed') {
+      this.luna(`Completed: ${activity.label}. ${newState.message}`)
+      void this.refreshProgression().catch(() => undefined)
+    } else {
+      this.luna(newState.message)
+    }
+    this.tickDestinationActivities(Date.now())
+    // Check for contextual activities when no active activity is running.
+    // This allows beginning activities from NPC, seat, or interactive context
+    // rather than only at dedicated stations.
+    if (!this.hasActiveActivity()) {
+      const destinationId = state.destination.place?.destinationId
+      const destinationActivities = destinationId ? activitiesForDestination(destinationId) : []
+      const context: ActivityContext = {
+        nearNpc: !!state.interaction.npcNear,
+        nearSeat: false,
+        nearInteractive: false,
+        nearbyVisitors: 0,
+      }
+      const opportunities = contextualActivityOpportunities(
+        destinationActivities,
+        context,
+        { completed: this.getCompletedActivityIds() }
+      )
+      if (opportunities.length > 0) {
+        const opp = opportunities[0]
+        this.luna(`You can ${opp.activity.label} — press E to begin.`)
+        this.beginDestinationActivity(opp.activity)
+        return
+      }
+    }
+    return
   }
 
   private dispatchWorldObjectInteract(target: NearTarget, kind: string, action: string): void {

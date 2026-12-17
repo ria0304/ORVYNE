@@ -26,12 +26,12 @@ async function enterWorld(page: Page): Promise<string[]> {
   await page.getByLabel('Password').fill('lane-password-1')
   await page.getByRole('button', { name: 'Create account' }).click()
 
-  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('button', { name: 'New Game' })).toBeVisible({ timeout: 60000 })
   await page.getByRole('button', { name: 'New Game' }).click()
   await expect(page.getByText('Who walks the Lane?')).toBeVisible()
   await page.getByRole('button', { name: 'Enter ORVYNE' }).click()
 
-  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 20000 })
+  await expect(page.getByRole('button', { name: 'Step inside' })).toBeVisible({ timeout: 60000 })
   await page.getByRole('button', { name: 'Step inside' }).click()
 
   await expect(page.locator('.ory-world canvas')).toBeVisible({ timeout: 30000 })

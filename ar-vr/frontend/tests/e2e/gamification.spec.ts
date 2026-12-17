@@ -27,29 +27,29 @@ test('progression, Style Passport, room function/harmony, and housewarming XP pe
   test.setTimeout(180000)
   await page.goto('/')
   await enterWorld(page)
+  const skipTour = page.getByRole('button', { name: 'Skip tour' })
+  if (await skipTour.isVisible().catch(() => false)) await skipTour.click()
+  const dismissForecast = page.getByRole('button', { name: 'Dismiss forecast card' })
+  if (await dismissForecast.isVisible().catch(() => false)) await dismissForecast.click()
 
   // Sidebar progression surface (current shell equivalent of the retired
   // KeyO World overview mastery panel).
   await expect(page.locator('.ory-side-profile')).toContainText(/Lv \d+ · /)
   await expect(page.locator('.ory-side-xp')).toContainText(/XP/)
 
-  // Style Passport drawer (Style hub → Passport tab) shows rank, level, title.
+  // Style Daybook opens on its Passport tab; it shows rank, level and title.
   await page.getByRole('button', { name: 'Style Passport' }).click()
-  const passport = page.locator('.ory-drawer[aria-label="Style Passport"]')
+  const passport = page.locator('.ory-drawer[aria-label="Style Daybook"]')
   await expect(passport).toBeVisible()
   await expect(passport.locator('.ory-passport-card')).toContainText(/Newcomer · Level \d+ ·/, { timeout: 15000 })
   await passport.getByRole('button', { name: 'Close' }).click()
 
   // Home Build: assign a room function, save, and verify Interior harmony.
   await page.getByRole('button', { name: 'Home Build' }).click()
-  const home = page.locator('.ory-drawer[aria-label="Home Build"]')
+  const home = page.locator('.ory-drawer[aria-label="Home build"]')
   await expect(home).toBeVisible()
   const roomFn = home.getByLabel(/Function for /).first()
-  const firstRoomId = await home.getByLabel(/Function for /).first().evaluate(el => {
-    const label = el.closest('label')
-    return label?.querySelector('span')?.textContent ?? ''
-  })
-  expect(firstRoomId).not.toBe('')
+  await expect(roomFn).toHaveValue(/.+/)
   await roomFn.selectOption('studio')
   await expect(roomFn).toHaveValue('studio')
   await home.getByRole('button', { name: 'Save home' }).click()
@@ -71,13 +71,17 @@ test('progression, Style Passport, room function/harmony, and housewarming XP pe
   // Persistence across reload: Style Passport and the saved room function remain.
   await page.reload()
   await enterWorld(page)
+  const skipRestoredTour = page.getByRole('button', { name: 'Skip tour' })
+  if (await skipRestoredTour.isVisible().catch(() => false)) await skipRestoredTour.click()
+  const dismissRestoredForecast = page.getByRole('button', { name: 'Dismiss forecast card' })
+  if (await dismissRestoredForecast.isVisible().catch(() => false)) await dismissRestoredForecast.click()
   await page.getByRole('button', { name: 'Style Passport' }).click()
-  const restoredPassport = page.locator('.ory-drawer[aria-label="Style Passport"]')
+  const restoredPassport = page.locator('.ory-drawer[aria-label="Style Daybook"]')
   await expect(restoredPassport.locator('.ory-passport-card')).toContainText(/Newcomer · Level \d+ ·/, { timeout: 15000 })
   await restoredPassport.getByRole('button', { name: 'Close' }).click()
 
   await page.getByRole('button', { name: 'Home Build' }).click()
-  const restoredHome = page.locator('.ory-drawer[aria-label="Home Build"]')
+  const restoredHome = page.locator('.ory-drawer[aria-label="Home build"]')
   await expect(restoredHome).toBeVisible()
   await expect(restoredHome.getByLabel(/Function for /).first()).toHaveValue('studio')
   await expect(restoredHome.getByText(/Interior harmony/)).toBeVisible()

@@ -409,6 +409,12 @@ export class LaneNpcLayer {
       const carryingBags = bagsCarried > 0
       // Restocking shopkeepers move toward the shop when stock is low.
       const needsRestock = archetype === 'shopkeeper' && shopOpen && typeof stock === 'number' && stock <= 2
+      // Personality & affinity: affects how the NPC reacts to the player.
+      const affinity = depth ? Math.max(-1, Math.min(1, depth.affinity)) : 0
+      const npcRelations = depth ? depth.npc_relations ?? {} : {}
+      const myRelations = npcRelations[walker.npc.id] ?? {}
+      // Goal progress gives a subtle aim-directed wander when no schedule place is active.
+      const goalProgress = depth ? Math.max(0, Math.min(1, depth.goal_progress)) : 0
 
       const dx = steer.x - walker.position.x
       const dz = steer.z - walker.position.z
@@ -516,6 +522,24 @@ export class LaneNpcLayer {
     if (!walker) return ''
     if (walker.moving) return `on the way to ${segmentAt(walker.npc, hour, dayIndex).activity.split(' at ')[0]}`
     return segmentAt(walker.npc, hour, dayIndex).activity
+  }
+
+  /** Neighbour-bond mention: when two neighbours are near the player, surface
+   *  one of their recorded bond notes so the player overheads natural Lane
+   *  chatter about each other (rather than just silence). */
+  bondChatter(npcId: string, hour: number, dayIndex?: number): string | null {
+    const walker = this.walkers.find(item => item.npc.id === npcId)
+    if (!walker) return null
+    const segment = segmentAt(walker.npc, hour, dayIndex)
+    for (const other of this.walkers) {
+      if (other.npc.id === npcId) continue
+      const note = walker.npc.bondNotes?.[other.npc.id]
+      if (note) {
+        const timeOfDay = lineAt(walker.npc, hour)
+        return `${note} (${timeOfDay})`
+      }
+    }
+    return null
   }
 
   /**

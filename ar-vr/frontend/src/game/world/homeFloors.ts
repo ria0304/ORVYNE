@@ -19,8 +19,10 @@ export const DEFAULT_HOME_FLOORS: readonly HomeFloor[] = [
 export const MAX_HOME_FLOORS = 4
 /** Rise per stair tread: inside platforms.ts STEP_UP (0.45) so walking up works. */
 export const STAIR_STEP_RISE = 0.4
-const STAIR_TREAD = 0.3
-const STAIR_WIDTH = 1.0
+export const STAIR_TREAD = 0.3
+export const STAIR_WIDTH = 1.0
+/** Minimum horizontal distance a player must travel vertically between floor level changes. */
+export const STAIR_MIN_RUN = 2.0
 
 export function normalizeFloors(floors: readonly HomeFloor[] | undefined | null): HomeFloor[] {
   if (!floors?.length) return DEFAULT_HOME_FLOORS.map(floor => ({ ...floor }))
@@ -66,6 +68,41 @@ export function furnitureFloorY(
 ): number {
   const floorId = item.floor_id ?? roomFloorId(rooms, item.room_id, floors)
   return floorElevation(floors, floorId)
+}
+
+/** Check if a furniture placement at (x,z) with given radius would intersect stairs or elevator wells. */
+export function furnitureIntersectsWell(
+  x: number,
+  z: number,
+  radius: number,
+  floors: readonly HomeFloor[] | undefined | null,
+  links: readonly HomeVerticalLink[] | undefined | null,
+): boolean {
+  const list = normalizeFloors(floors)
+  if (!list.length) return false
+  // Check elevator wells
+  if (links) {
+    for (const link of links) {
+      if (link.kind !== 'elevator') continue
+      const well = linkWellRect(link, list)
+      if (!well) continue
+      const dx = Math.max(well.minX - x, 0, x - well.maxX)
+      const dz = Math.max(well.minZ - z, 0, z - well.maxZ)
+      if (dx * dx + dz * dz < radius * radius) return true
+    }
+  }
+  // Check stair wells
+  if (links) {
+    for (const link of links) {
+      if (link.kind !== 'stairs') continue
+      const well = linkWellRect(link, list)
+      if (!well) continue
+      const dx = Math.max(well.minX - x, 0, x - well.maxX)
+      const dz = Math.max(well.minZ - z, 0, z - well.maxZ)
+      if (dx * dx + dz * dz < radius * radius) return true
+    }
+  }
+  return false
 }
 
 interface Rect { minX: number; maxX: number; minZ: number; maxZ: number }
@@ -129,6 +166,44 @@ export function linkWellRect(link: HomeVerticalLink, floors: readonly HomeFloor[
   if (link.kind === 'elevator') return planRect(link.x - 0.6, link.z - 0.6, link.x + 0.6, link.z + 0.6)
   const run = stairRunLength(to.elevation - from.elevation)
   return planRect(link.x, link.z - STAIR_WIDTH / 2 - 0.1, link.x + run, link.z + STAIR_WIDTH / 2 + 0.1)
+}
+
+/** Floor selection for elevator travel. Returns the target floor id given a player position. */
+export function elevatorTargetFloor(
+  floors: readonly HomeFloor[] | undefined | null,
+  links: readonly HomeVerticalLink[] | undefined | null,
+  playerX: number,
+  playerZ: number,
+): string | null {
+  const list = normalizeFloors(floors)
+  if (!list.length) return null
+  // Find the closest floor below the player
+  let nearestFloor: HomeFloor | null = null
+  let nearestDist = Infinity
+  for (const floor of list) {
+    const worldCenter = planRect(5, 0, 6, 8) // approximate
+    const dist = Math.hypot(playerX - worldCenter.minX, playerZ - worldCenter.minZ)
+    if (dist < nearestDist) {
+      nearestDist = dist
+      nearestFloor = floor
+    }
+  }
+  // Check if player is near an elevator link
+  if (links) {
+    for (const link of links) {
+      const from = list.find(f => f.id === link.from_floor)
+      const to = list.find(f => f.id === link.to_floor)
+      if (!from || !to) continue
+      // Simple distance check to elevator position
+      const elevatorDist = Math.hypot(playerX - link.x, playerZ - link.z)
+      if (elevatorDist < 3.0) {
+        // Player is near elevator: return the other floor
+        return link.from_floor === nearestFloor?.id ? link.to_floor : link.from_floor
+      }
+    }
+  }
+  // Return the nearest floor
+  return nearestFloor?.id || list[0].id
 }
 
 /** Standable slab rects per upper floor, with stair/elevator wells cut out. */

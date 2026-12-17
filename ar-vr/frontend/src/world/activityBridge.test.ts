@@ -54,9 +54,9 @@ describe('activity bridge', () => {
     expect(bridge.handle(bus.emit({ kind: 'destination.entered', payload: { destinationKind: 'exterior' } }))).toHaveLength(0)
   })
 
-  it('covers the eight activity categories through default definitions', () => {
+  it('covers the nine activity categories through default definitions', () => {
     const categories = new Set(ActivityBridge.defaultDefinitions().map(definition => definition.category))
-    expect(categories).toEqual(new Set(['construction', 'wardrobe', 'fitting', 'exploration', 'creation', 'social', 'narrative', 'world-building']))
+    expect(categories).toEqual(new Set(['construction', 'wardrobe', 'fitting', 'exploration', 'creation', 'social', 'narrative', 'world-building', 'leisure']))
   })
 
   it('summarises history by category', () => {

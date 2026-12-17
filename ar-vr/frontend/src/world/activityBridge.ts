@@ -70,6 +70,22 @@ const DEFAULT_DEFINITIONS: readonly ActivityDefinition[] = [
   { id: 'activity-completed', label: 'Complete a shared activity', category: 'social', trigger: 'presence.activity_completed', progressionEvent: 'shared_activity_completed', xp: 10 },
   { id: 'story-advanced', label: 'Advance a story', category: 'narrative', trigger: 'story.advanced', progressionEvent: 'story_advanced', xp: 10 },
   { id: 'luna-talked', label: 'Talk with Luna', category: 'narrative', trigger: 'luna.chatted', progressionEvent: 'luna_chat', xp: 6 },
+  { id: 'door-interacted', label: 'Use a door', category: 'exploration', trigger: 'object.interacted', progressionEvent: 'door_used', xp: 3 },
+  { id: 'furniture-used', label: 'Use furniture', category: 'exploration', trigger: 'object.interacted', progressionEvent: 'furniture_used', xp: 3 },
+  { id: 'bench-sat', label: 'Sit on a bench', category: 'exploration', trigger: 'object.interacted', progressionEvent: 'bench_sat', xp: 3 },
+  { id: 'sign-read', label: 'Read a sign', category: 'exploration', trigger: 'object.interacted', progressionEvent: 'sign_read', xp: 2 },
+  { id: 'vending-used', label: 'Use a vending machine', category: 'exploration', trigger: 'object.interacted', progressionEvent: 'vending_used', xp: 3 },
+  { id: 'elevator-used', label: 'Use an elevator', category: 'exploration', trigger: 'object.interacted', progressionEvent: 'elevator_used', xp: 3 },
+  { id: 'collection-completed', label: 'Complete a collection', category: 'exploration', trigger: 'collection.completed', progressionEvent: 'collection_completed', xp: 15 },
+  { id: 'puzzle-solved', label: 'Solve an environmental puzzle', category: 'exploration', trigger: 'puzzle.solved', progressionEvent: 'puzzle_solved', xp: 10 },
+  { id: 'fashion-competed', label: 'Complete a fashion competition', category: 'social', trigger: 'fashion.competition', progressionEvent: 'fashion_competed', xp: 25 },
+  { id: 'home-visited', label: 'Visit another home', category: 'social', trigger: 'home.visited', progressionEvent: 'home_visited', xp: 12 },
+  { id: 'garden-planted', label: 'Plant a garden', category: 'construction', trigger: 'garden.planted', progressionEvent: 'garden_planted', xp: 10 },
+  { id: 'fish-caught', label: 'Catch a fish', category: 'leisure', trigger: 'fish.caught', progressionEvent: 'fish_caught', xp: 8 },
+  { id: 'race-completed', label: 'Complete a race', category: 'leisure', trigger: 'race.completed', progressionEvent: 'race_completed', xp: 15 },
+  { id: 'dance-performed', label: 'Perform a dance', category: 'leisure', trigger: 'dance.performed', progressionEvent: 'dance_performed', xp: 10 },
+  { id: 'song-recorded', label: 'Record a music track', category: 'creation', trigger: 'song.recorded', progressionEvent: 'song_recorded', xp: 12 },
+  { id: 'photo-awarded', label: 'Photo awarded in album', category: 'exploration', trigger: 'photo.awarded', progressionEvent: 'photo_awarded', xp: 12 },
 ]
 
 export class ActivityBridge {

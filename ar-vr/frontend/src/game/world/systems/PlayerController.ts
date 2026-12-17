@@ -243,9 +243,13 @@ export class PlayerController {
     while (yawDelta > Math.PI) yawDelta -= Math.PI * 2
     while (yawDelta < -Math.PI) yawDelta += Math.PI * 2
     this.prevPlayerYaw = player.yaw
-    const turnRate = ctx.mode === 'avatar' || ctx.mode === 'fitting' ? 0.55
-      : ctx.mode === 'title' ? 0.3
-        : ctx.dt > 0 ? yawDelta / ctx.dt : 0
+    // Smooth turn accumulation for natural animation blending.
+    this.turnAccum = this.turnAccum * 0.85 + yawDelta * 0.15
+    const turnRate = ctx.mode === 'avatar' || ctx.mode === 'fitting'
+      ? this.turnAccum
+      : ctx.mode === 'title'
+        ? 0.3
+        : ctx.dt > 0 ? this.turnAccum / ctx.dt : 0
     this.avatar.animate(ctx.dt, {
       moving: ctx.moving, speed: ctx.sprint ? 7 : 4, onGround: player.onGround,
       crouching: player.crouching && !ctx.driving, sitting: Boolean(ctx.sitting),

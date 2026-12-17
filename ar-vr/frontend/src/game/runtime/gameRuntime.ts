@@ -324,6 +324,27 @@ export class GameRuntime {
     }
   }
 
+  /** Gently update relationship & memory after a positive interaction. */
+  private async updateNpcRelationship(
+    npcId: string,
+    kind: 'chat' | 'gift' | 'buy' | 'help',
+    positive: boolean,
+  ): Promise<void> {
+    try {
+      const depth = this.gateway.npcDepth
+      if (!depth) return
+      const clock = this.getState().clock
+      await depth.interact(npcId, {
+        kind,
+        gift: positive,
+        hour: clock?.hour ?? 12,
+        weather: clock?.weather ?? 'clear',
+      })
+    } catch {
+      // Best-effort: keep local state in sync if gateway is unavailable.
+    }
+  }
+
   /** Purchases at a shopkeeper update that shopkeeper's stock/goal via the
    *  depth system, and decrement the local NPC-depth stock so the live
    *  NPC simulation reflects the sale. */
@@ -577,6 +598,8 @@ export class GameRuntime {
     // Server NPC depth records the conversation (relationship, memories,
     // dialogue) before the legacy talk path answers.
     const depthLine = await this.recordTalkDepth(npc.id, state)
+    // Update relationship & memory after the talk (best-effort).
+    await this.updateNpcRelationship(npc.id, 'chat', true)
     // Unified conversation path: venue inhabitants are gateway-catalogue NPCs
     // (/api/npcs/{id}/interact owns familiarity/history); scheduled Lane
     // neighbours use the game talk endpoint below. Same prompt, same E key.
@@ -708,18 +731,21 @@ export class GameRuntime {
       this.currentShopkeeperId = 'petra'
       if (mission?.status === 'accepted' && mission.location_id === 'lane-boutique') this.openDrawer('challenge')
       else this.openDrawer('shop')
+      this.dispatchWorldObjectInteract('boutique', 'door', 'open')
       return
     }
     if (target === 'trial') {
       playChime('interact', !soundOn, 0.6)
       this.luna('The fitting room — step onto the rug and I will walk the camera around you. Pick a garment, choose a size, watch it drape. Nothing saves until you wear or buy it.')
       this.openDrawer('fitting')
+      this.dispatchWorldObjectInteract('trial', 'fitting', 'try-on')
       return
     }
     if (target === 'cafe') {
       playChime('interact', !soundOn, 0.6)
       if (mission?.status === 'accepted' && mission.location_id === 'lane-cafe') this.openDrawer('challenge')
       else this.openDrawer('friends')
+      this.dispatchWorldObjectInteract('cafe', 'door', 'open')
       return
     }
     if (target === 'destination') {
@@ -751,9 +777,34 @@ export class GameRuntime {
         .catch(err => this.fail(err, 'The chest would not open just now.'))
       return
     }
-    if (target === 'wardrobe') this.openDrawer('wardrobe')
-    else if (target === 'mirror') this.openDrawer('mirror')
-    else if (target === 'studio') this.openDrawer('challenge')
+    if (target === 'wardrobe') {
+      this.openDrawer('wardrobe')
+      this.dispatchWorldObjectInteract('wardrobe', 'station', 'opened')
+    }
+    else if (target === 'mirror') {
+      this.openDrawer('mirror')
+      this.dispatchWorldObjectInteract('mirror', 'station', 'opened')
+    }
+    else if (target === 'studio') {
+      this.openDrawer('challenge')
+      this.dispatchWorldObjectInteract('studio', 'station', 'challenge')
+    }
+  }
+
+  private dispatchWorldObjectInteract(target: NearTarget, kind: string, action: string): void {
+    const state = this.getState()
+    const destinationId = state.destination.place?.destinationId ?? null
+    this.world.dispatch({
+      kind: 'object.interacted',
+      source: 'player',
+      destinationId,
+      payload: {
+        objectKey: target,
+        kind,
+        action,
+        changed: true,
+      },
+    })
   }
 
   handleVenueInteract(info: VenueNearInfo): void {

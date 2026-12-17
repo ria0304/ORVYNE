@@ -226,6 +226,23 @@ def quality_gate(rgb: np.ndarray) -> Dict[str, Any]:
     if blur < MIN_BLUR_VARIANCE:
         raise CPUProviderError(422, "The photo is too blurry. Hold the camera steady, focus and retake.")
 
+    # Cropping check independent of GrabCut: foreground touching an edge means
+    # the body is cut off even when the refined mask retreats from the border.
+    corners = np.concatenate([
+        rgb[:6, :6].reshape(-1, 3), rgb[:6, -6:].reshape(-1, 3),
+        rgb[-6:, :6].reshape(-1, 3), rgb[-6:, -6:].reshape(-1, 3),
+    ], axis=0)
+    border_bg = np.median(corners, axis=0).astype(np.float32)
+    fg = np.linalg.norm(rgb.astype(np.float32) - border_bg, axis=2) > 38.0
+    band_y = max(2, int(height * 0.008))
+    band_x = max(1, int(width * 0.012))
+    if float(fg[:band_y, :].mean()) > 0.02:
+        raise CPUProviderError(422, "The top of the head is cropped. Step back so the whole body is in frame.")
+    if float(fg[-band_y:, :].mean()) > 0.02:
+        raise CPUProviderError(422, "The feet are cropped or missing. Step back so your whole body is in frame, head to feet.")
+    if float(fg[:, :band_x].mean()) > 0.02 or float(fg[:, -band_x:].mean()) > 0.02:
+        raise CPUProviderError(422, "Your arms or body are cropped at the edge. Step back and keep arms slightly away from your body.")
+
     seg = _segment_person(rgb)
     if seg.multiple_people:
         raise CPUProviderError(422, "More than one person was detected. Upload a photo of only you.")

@@ -603,7 +603,7 @@ class AvatarConsentBody(BaseModel):
 class AvatarAdjustBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    model_spec: Dict[str, Any]
+    model_spec: dict[str, Any]
 
 
 class AvatarModelBody(BaseModel):

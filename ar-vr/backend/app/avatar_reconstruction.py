@@ -104,6 +104,8 @@ def get_provider(provider_key: Optional[str] = None) -> ReconstructionProvider:
 def provider_status(provider: Optional[ReconstructionProvider] = None) -> Dict[str, Any]:
     capability = model_readiness.avatar_reconstruction()
     active = provider or get_provider()
+    if active.key == "unavailable" and "cpu" in _PROVIDERS:
+        active = _PROVIDERS["cpu"]
     return {
         "status": capability.status,
         "inference_verified": capability.inference_verified,
@@ -368,7 +370,7 @@ def reconstruct(
                 meta={"provider": output.provider, "provider_version": output.provider_version, "raw_photo_retained": bool(keep_raw_photo)},
             )
             saved = {
-                "avatar_saved": True, "model_format": "reconstruction-glb-v1",
+                "avatar_saved": True, "avatar_created": True, "model_format": "reconstruction-glb-v1",
                 "bytes": len(glb), "asset_id": asset_id,
                 "glb_url": stored_spec["glb_url"],
                 "model_spec": stored_spec,
@@ -378,7 +380,7 @@ def reconstruct(
         finally:
             db.close()
     else:
-        saved = {"avatar_saved": False}
+        saved = {"avatar_saved": False, "avatar_created": False}
 
     logger.info(
         "avatar_reconstruction provider=%s version=%s vertices=%s faces=%s saved=%s",

@@ -6809,7 +6809,7 @@ def _avatar_recon_error(exc: Exception) -> HTTPException:
 @app.post("/api/avatar/reconstruct", tags=["identity"], summary="Reconstruct a rigged photo-replica avatar on CPU")
 @limiter.limit("5/minute")
 def avatar_reconstruct(
-    request: Request, body: AvatarReconstructBody, auth_user_id: str = Depends(get_current_user)
+    request: Request, response: Response, body: AvatarReconstructBody, auth_user_id: str = Depends(get_current_user)
 ) -> Dict[str, Any]:
     if _require_visit_context(request, auth_user_id):
         raise HTTPException(status_code=403, detail="Cannot reconstruct avatar while visiting another home")

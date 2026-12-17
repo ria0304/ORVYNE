@@ -28,6 +28,8 @@ export async function loadVisitedHomeBuild(hostUserId: string): Promise<HomeBuil
 
 export async function saveHomeBuild(patch: {
   rooms?: HomeBuildStateData['rooms']
+  floors?: HomeBuildStateData['floors']
+  verticalLinks?: HomeBuildStateData['verticalLinks']
   furniture?: HomeFurnitureItem[]
   wallColors?: Record<string, string>
   floorStyle?: string
@@ -46,6 +48,8 @@ export async function saveHomeBuild(patch: {
     method: 'PUT',
     body: JSON.stringify({
       rooms: patch.rooms,
+      floors: patch.floors,
+      vertical_links: patch.verticalLinks,
       furniture: patch.furniture,
       wall_colors: patch.wallColors,
       floor_style: patch.floorStyle,

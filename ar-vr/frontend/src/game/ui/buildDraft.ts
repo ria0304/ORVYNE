@@ -15,6 +15,10 @@ import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 
 export interface Draft {
   rooms: HomeBuildStateData['rooms']
+  /** Multi-floor storeys being edited (undefined = legacy single floor). */
+  floors?: HomeBuildStateData['floors']
+  /** Stair/elevator links between floors. */
+  verticalLinks?: HomeBuildStateData['verticalLinks']
   furniture: HomeFurnitureItem[]
   wallColors: Record<string, string>
   floorStyle: string
@@ -26,6 +30,8 @@ export interface Draft {
 
 export const toDraft = (build: HomeBuildStateData): Draft => ({
   rooms: build.rooms,
+  floors: build.floors ? build.floors.map(floor => ({ ...floor })) : undefined,
+  verticalLinks: build.verticalLinks ? build.verticalLinks.map(link => ({ ...link })) : undefined,
   furniture: build.furniture,
   wallColors: { ...build.wallColors },
   floorStyle: build.floorStyle,

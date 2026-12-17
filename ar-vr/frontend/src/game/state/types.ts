@@ -137,12 +137,32 @@ export interface HomeFurnitureItem {
   id: string
   kind: string
   room_id: string
+  /** Floor the piece sits on (multi-floor homes; legacy pieces inherit their room's floor). */
+  floor_id?: string
   x: number
   z: number
   rotation: number
   color: string
   /** Uniform furniture scale (default 1, clamped 0.5–2 by the gateway). */
   scale?: number
+}
+
+/** One storey of the player's home (single source of truth: gateway plan). */
+export interface HomeFloor {
+  id: string
+  label: string
+  elevation: number
+  height: number
+}
+
+/** Stairs/elevator connecting two adjacent floors inside the plan. */
+export interface HomeVerticalLink {
+  id: string
+  kind: 'stairs' | 'elevator'
+  from_floor: string
+  to_floor: string
+  x: number
+  z: number
 }
 
 export interface HomeBuildStateData {
@@ -153,7 +173,11 @@ export interface HomeBuildStateData {
   /** Collaborator sessions may edit the visited host's build. */
   can_edit?: boolean
   plan: Record<string, unknown>
-  rooms: { id: string; label: string; x: number; z: number; w: number; d: number; function: string; wallColor: string }[]
+  /** Multi-floor storeys (absent on legacy saves = single ground floor). */
+  floors?: HomeFloor[]
+  /** Stair/elevator links between adjacent floors. */
+  verticalLinks?: HomeVerticalLink[]
+  rooms: { id: string; label: string; x: number; z: number; w: number; d: number; function: string; wallColor: string; floor_id?: string }[]
   furniture: HomeFurnitureItem[]
   wallColors: Record<string, string>
   floorStyle: string

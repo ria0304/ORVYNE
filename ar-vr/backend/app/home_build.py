@@ -676,6 +676,11 @@ def put_build(body: BuildPutBody, request: Request, host_user_id: Optional[str] 
             row.palette = [str(c)[:16] for c in body.palette[:8]]
         row.revision = int(row.revision or 1) + 1
         payload = _payload(row)
+        # Furniture-vs-wall/room validation is surfaced, not silently
+        # dropped: pieces outside their room return as warnings while hard
+        # cross-floor corruption above is refused with 422.
+        payload["placementIssues"] = placement_issues(
+            row.furniture or [], row.rooms or [], floors)
         db.commit()
         return payload
     except HTTPException:
@@ -690,12 +695,19 @@ def apply_plan(body: PlanBody, auth_user_id: str = Depends(get_current_user)) ->
     db = database.get_db_session()
     try:
         try:
-            rooms = validate_plan(body.rooms)
+            floors = validate_floors(body.floors) if body.floors is not None else None
+            room_floors = floors or [dict(f) for f in DEFAULT_FLOORS]
+            rooms = validate_plan(body.rooms, room_floors)
+            links = validate_vertical_links(body.vertical_links, room_floors) if body.vertical_links is not None else []
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         row = _state_row(db, auth_user_id)
         row.rooms = rooms
-        row.plan = {"source": "applied", "room_count": len(rooms)}
+        row.plan = {
+            "source": "applied", "room_count": len(rooms),
+            "floors": floors or _plan_floors(row),
+            "verticalLinks": links,
+        }
         row.room_functions = {r["id"]: r["function"] for r in rooms}
         _sync_room_assignments(db, auth_user_id, row.room_functions)
         for room in rooms:

@@ -70,6 +70,7 @@ export interface FabricPreset {
   bendingStiffness: number
   anisotropy: number
   damping: number
+  friction?: number
 }
 
 const FABRIC_PRESETS: Record<string, Omit<FabricPreset, 'fabric'>> = {
@@ -77,12 +78,12 @@ const FABRIC_PRESETS: Record<string, Omit<FabricPreset, 'fabric'>> = {
   satin: { label: 'fluid with body', bendingStiffness: 0.14, anisotropy: 0.3, damping: 0.1 },
   chiffon: { label: 'sheer, floats', bendingStiffness: 0.05, anisotropy: 0.2, damping: 0.16 },
   linen: { label: 'dry, crisp folds', bendingStiffness: 0.35, anisotropy: 0.25, damping: 0.08 },
-  knit: { label: 'stretchy, follows the body', bendingStiffness: 0.12, anisotropy: 0.1, damping: 0.18 },
-  velvet: { label: 'heavy, slow fall', bendingStiffness: 0.3, anisotropy: 0.15, damping: 0.14 },
-  denim: { label: 'stiff, holds its shape', bendingStiffness: 0.5, anisotropy: 0.15, damping: 0.05 },
-  leather: { label: 'rigid, barely drapes', bendingStiffness: 0.7, anisotropy: 0.1, damping: 0.04 },
-  wool: { label: 'structured, warm fall', bendingStiffness: 0.32, anisotropy: 0.2, damping: 0.12 },
-  cotton: { label: 'soft, casual drape', bendingStiffness: 0.2, anisotropy: 0.2, damping: 0.12 },
+  knit: { label: 'stretchy, follows the body', bendingStiffness: 0.12, anisotropy: 0.1, damping: 0.18, friction: 0.5 },
+  velvet: { label: 'heavy, slow fall', bendingStiffness: 0.3, anisotropy: 0.15, damping: 0.14, friction: 0.5 },
+  denim: { label: 'stiff, holds its shape', bendingStiffness: 0.5, anisotropy: 0.15, damping: 0.05, friction: 0.4 },
+  leather: { label: 'rigid, barely drapes', bendingStiffness: 0.7, anisotropy: 0.1, damping: 0.04, friction: 0.3 },
+  wool: { label: 'structured, warm fall', bendingStiffness: 0.32, anisotropy: 0.2, damping: 0.12, friction: 0.5 },
+  cotton: { label: 'soft, casual drape', bendingStiffness: 0.2, anisotropy: 0.2, damping: 0.12, friction: 0.5 },
 }
 
 export function fabricPresetFor(fabric: string | undefined | null): FabricPreset {

@@ -869,12 +869,19 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         continue
       }
       const cloth = (mesh.userData.cloth ?? {}) as {
-        kind?: string; torsoRadius?: number; topRadius?: number; hemRadius?: number; halfHeight?: number
-        bendingStiffness?: number; anisotropy?: number; damping?: number
+        kind?: string
+        torsoRadius?: number
+        topRadius?: number
+        hemRadius?: number
+        halfHeight?: number
+        bendingStiffness?: number
+        anisotropy?: number
+        damping?: number
+        friction?: number
       }
       const isSkirt = cloth.kind === 'skirt' && typeof cloth.topRadius === 'number'
-      // Fabric presets already set bendingStiffness/anisotropy/damping; vary
-      // solver steps/iterations by fabric weight so denim/leather hold shape
+      // Fabric presets already set bendingStiffness/anisotropy/damping/friction;
+      // vary solver steps/iterations by fabric weight so denim/leather hold shape
       // while silk/chiffon drape fluidly. Steps scale with stiffness so stiff
       // fabrics resist stretch without exploding, fluid fabrics take more
       // substeps for smooth motion.
@@ -889,6 +896,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
           : ellipseCollision(cloth.torsoRadius ?? 0.21, (cloth.torsoRadius ?? 0.21) * 0.62),
         limbColliders,
       )
+      const friction = (cloth.friction ?? 0.4)
       const draped = relaxCloth(start, mesh.geometry.getIndex()?.array ?? [], {
         restVertices: rest,
         isPinned: (_index, point) => isSkirt
@@ -905,7 +913,7 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         selfCollisionDistance: 0.012,
         selfCollisionStiffness: 0.5,
         inertia: clothInertia,
-        friction: 0.4,
+        friction,
         spin: { rate: turnRate * safeDt, centerX: 0, centerZ: 0 },
       })
       solved.push({ mesh, position: draped as Float32Array })

@@ -60,16 +60,43 @@ def _number(value: Any, fallback: float) -> float:
     return number if number == number and abs(number) != float("inf") else fallback
 
 
-def body_measurements_cm(avatar: dict[str, Any] | None) -> dict[str, float]:
-    """Estimated bust/waist/hip (cm) from the avatar spec's build signals.
+def _explicit_measurements(source: Any) -> dict[str, float] | None:
+    """Pull bust/waist/hip (cm) out of a measurements-shaped dict, if complete."""
+    if not isinstance(source, dict):
+        return None
+    values: dict[str, float] = {}
+    for zone in ("bust", "waist", "hip"):
+        for key in (f"{zone}_cm", zone):
+            if key in source:
+                values[zone] = round(_clamp(_number(source.get(key), -1.0), 40.0, 220.0), 1)
+                break
+    return values if len(values) == 3 and all(v > 0 for v in values.values()) else None
 
-    ``build`` comes from the stored model spec (0.82–1.22); the creator's
-    preview ``build_scale`` is accepted too. Both are clamped generously and
-    default to a mid build — this estimates fit, it never judges a body.
+
+def body_measurements_cm(avatar: dict[str, Any] | None) -> dict[str, float]:
+    """Bust/waist/hip (cm) from the avatar's own measurements when present.
+
+    Explicit measurements (``measurements_cm`` on the avatar or its body
+    spec) win; otherwise the values are ESTIMATED from the build signals
+    (``build`` 0.82–1.22 in the stored model spec, creator ``build_scale``
+    accepted too), clamped generously — this estimates fit, it never
+    judges a body. Callers learn which source was used via
+    ``body_measurements_with_source``.
     """
     spec = avatar if isinstance(avatar, dict) else {}
-    body = spec.get("body") if isinstance(spec.get("body"), dict) else {}
-    build = _number(spec.get("build", body.get("build")), 1.0)
+    body, _source = body_measurements_with_source(spec)
+    return body
+
+
+def body_measurements_with_source(avatar: dict[str, Any] | None) -> tuple[dict[str, float], str]:
+    spec = avatar if isinstance(avatar, dict) else {}
+    body_spec = spec.get("body") if isinstance(spec.get("body"), dict) else {}
+    for candidate in (spec.get("measurements_cm"), body_spec.get("measurements_cm"),
+                      spec.get("measurements"), body_spec.get("measurements")):
+        explicit = _explicit_measurements(candidate)
+        if explicit is not None:
+            return explicit, "avatar-measurements"
+    build = _number(spec.get("build", body_spec.get("build")), 1.0)
     if "build_scale" in spec:
         build = _number(spec.get("build_scale"), build)
     build = _clamp(build, 0.75, 1.35)
@@ -77,7 +104,7 @@ def body_measurements_cm(avatar: dict[str, Any] | None) -> dict[str, float]:
         "bust": round(88.0 * build, 1),
         "waist": round(74.0 * build, 1),
         "hip": round(96.0 * build, 1),
-    }
+    }, "build-estimate"
 
 
 def fabric_preset(fabric: str | None) -> dict[str, Any]:
@@ -114,28 +141,60 @@ def fit_report(
     pref_key = str(ease_pref or "regular").strip().lower()
     if pref_key not in EASE_PREFERENCES:
         pref_key = "regular"
-    body = body_measurements_cm(avatar)
-    chart = SIZE_CHART_CM[chosen]
+    body, body_source = body_measurements_with_source(avatar)
+    # The garment's own measurements (when the catalogue carries them) beat
+    # the generic size chart; the report says which source was used.
+    garment_explicit = None
+    for candidate in (garment.get("measurements_cm"), garment.get("measurements")):
+        garment_explicit = _explicit_measurements(candidate)
+        if garment_explicit is not None:
+            break
+    if garment_explicit is None:
+        flat = {zone: garment.get(f"{zone}_cm") for zone in ("bust", "waist", "hip")}
+        if all(isinstance(v, (int, float)) for v in flat.values()):
+            garment_explicit = _explicit_measurements(flat)
+    chart = garment_explicit if garment_explicit is not None else SIZE_CHART_CM[chosen]
+    garment_source = "garment-measurements" if garment_explicit is not None else "size-chart"
     ease = {zone: round(chart[zone] - body[zone], 1) for zone in ("bust", "waist", "hip")}
-    verdict = _verdict(ease["bust"])
+    zone_verdicts = {zone: _verdict(ease[zone]) for zone in ("bust", "waist", "hip")}
+    # Fit is judged on the zones the category actually loads: bust for tops,
+    # waist+hip for bottoms/skirts. The overall verdict is the worst of those.
+    if category in ("bottom", "skirt", "trousers", "jeans"):
+        primary_zones = ["waist", "hip"]
+    elif category in ("shoes", "footwear"):
+        primary_zones = []
+    else:
+        primary_zones = ["bust", "waist"]
+    severity = {"tight": 0, "close": 1, "regular": 2, "relaxed": 3, "oversized": 4}
+    verdict = min((zone_verdicts[z] for z in primary_zones), key=lambda v: severity[v], default="regular")
     warnings: list[str] = []
-    if ease["bust"] < 2.0:
+    if ease["bust"] < 2.0 and "bust" in primary_zones:
         warnings.append("Less than 2 cm of ease at the bust — it will feel tight and may pull.")
     if ease["waist"] < 1.0 and category in ("top", "dress", "outer"):
         warnings.append("Very little waist ease — sitting and reaching will strain the seams.")
-    if ease["bust"] > 20.0:
+    if ease["waist"] < 1.0 and category in ("bottom", "skirt", "trousers", "jeans"):
+        warnings.append("Less than 1 cm of waist ease — it will dig in when you sit.")
+    if ease["hip"] < 2.0 and category in ("bottom", "skirt", "trousers", "jeans"):
+        warnings.append("Less than 2 cm of hip ease — expect pulling across the hips.")
+    if ease["bust"] > 20.0 and "bust" in primary_zones:
         warnings.append("A lot of extra cloth at the bust — expect a deliberately oversized silhouette.")
-    # Size that best hits the preferred ease band.
+    # Size that best hits the preferred ease band on the primary zone.
     target_ease = EASE_PREFERENCES[pref_key]
-    suggested = min(SIZE_CHART_CM, key=lambda s: abs((SIZE_CHART_CM[s]["bust"] - body["bust"]) - target_ease))
+    primary_zone = primary_zones[0] if primary_zones else "bust"
+    suggested = min(SIZE_CHART_CM, key=lambda s: abs((SIZE_CHART_CM[s][primary_zone] - body[primary_zone]) - target_ease))
     preset = fabric_preset(str(garment.get("fabric") or ""))
-    # Cloth ease offset the frontend applies to the garment radius (metres).
-    ease_metres = round(_clamp(ease["bust"] / 100.0 * 0.16, -0.02, 0.06), 4)
+    # Cloth ease offset the frontend applies to the garment radius (metres),
+    # from the primary fit zone rather than always the bust.
+    ease_metres = round(_clamp(ease[primary_zone] / 100.0 * 0.16, -0.02, 0.06), 4)
     return {
         "success": True,
         "source": "local-deterministic",
         "pipeline": "parametric-fitting",
         "physically_accurate_fit": False,
+        "estimate": True,
+        "measurements": {"body_source": body_source, "garment_source": garment_source},
+        "primary_zones": primary_zones,
+        "zone_verdicts": zone_verdicts,
         "category": category,
         "size": chosen,
         "ease_preference": pref_key,
@@ -154,5 +213,5 @@ def fit_report(
             "quality": "balanced",
         },
         "sizes": list(SIZE_CHART_CM.keys()),
-        "note": "Parametric fit over your shared avatar (size/ease/fabric behaviour). The live drape is simulated on the avatar in 3D; this is not a photoreal cloth simulation.",
+        "note": "Estimate: parametric fit over your shared avatar (size/ease/fabric behaviour) from the garment's own measurements when available, otherwise the size chart. The live drape is simulated on the avatar in 3D; this is not a photoreal cloth simulation or a measured fitting.",
     }

@@ -195,3 +195,21 @@ If all unblocked categories reach their next 10-point increment (Avatar 55→65,
 **90 is unreachable without external upgrades** (photoreal avatar reconstruction, trained VELARIS classifiers, live Luna LLM provider, WebXR hardware, Redis broker). The maximum honest score with all locally verified improvements is **~81.5 / 100**. To reach 90, the following optional upgrades must be provisioned: avatar photoreal reconstruction, trained VELARIS classifiers, live Luna provider, WebXR hardware for wardrobe/WebXR verification, Redis broker for multiplayer scaling.
 
 > Note: The 90+ target depends on closing the gap with locally verifiable improvements plus optional external upgrades. If only locally verified improvements are counted, the maximum is ~81.5. The 90 target requires: (a) avatar reconstruction model, (b) trained VELARIS classifiers, (c) live Luna provider, (d) WebXR headset, (e) Redis broker — each labelled BLOCKED if unavailable, never inflated.
+
+## Avatar reconstruction update — 2026-12-17
+
+**Avatar identity and reconstruction (10% weight): updated from 55% to 70% (VERIFIED local CPU replica path; GPU provider still BLOCKED).**
+
+What changed:
+- A real CPU photo-replica pipeline now replaces the placeholder photo upload: quality gate (size/aspect/exposure/sharpness/single person/cropping), segmentation, proportion/landmark/palette/hair analysis, face + photo-outfit atlas, skinned 3D mesh, rigged GLB export with 7-joint skeleton, mesh/GLB validation, and measured fidelity (silhouette IoU, landmark reprojection, colour ΔE, proportion error). Measured on the synthetic fixture: IOU 0.6528, landmark error 0.0638, proportion error 0.0745, skin ΔE 0.75, hair/outfit ΔE 0.00, passed, no warnings.
+- Explicit consent (versioned, timestamped), raw-photo deletion by default, opt-in owner-only retained photo with download/delete, private atlas, public render-only GLB under an opaque asset id, hard deletion, 5-version history with rollback, and fine-tune/reset preserving the replica base are implemented and verified in pytest.
+- Identity hash consistency across surfaces remains VERIFIED from the earlier session; reconstructed `glb_url`/`reconstruction`/`fidelity`/`estimated_regions`/`measurements` are preserved by canonical edits and drawn through the same avatar across surfaces. Worn garments hide matching photo-outfit layers only.
+- UI: photo flow inside the avatar creator (upload/webcam with outline guide, client quality gate, consent, processing, side-by-side photo vs rotating 3D preview, fidelity summary, estimated-regions notice, fine-tune, reset/retake, source-photo delete) plus Settings → "Update avatar from photo". Starter/manual avatar remains clearly labelled "not a replica".
+
+Honest limits / labels:
+- GPU single-image-to-3D reconstruction: **BLOCKED** (no CUDA GPU, no trained permissively licensed checkpoint).
+- Face-embedding likeness metric: **NOT TESTED** (no permissively licensed face-embedding model installed; no network assumed).
+- Back, sides, unseen body and back of hair are explicitly **estimated** (`estimated_regions`), never presented as observed.
+- Browser Playwright photo flow was updated but **NOT TESTED** this session; backend + pure frontend tests passed (12 + 17 + 12). `tsc --noEmit` has one pre-existing unrelated error in `avatarIdentity.test.ts` (`AvatarSurface`); changed files are clean.
+
+Remaining to reach the next increment in this category: browser-verified photo journey on real hardware, real-photo quality tuning, optional GPU/provider checkpoint if ever licensed, face-embedding metric if a permissively licensed model is supplied, and an explicit user-facing account deletion entry point wired to `DELETE /api/avatar` plus account removal (avatar hard-delete endpoint exists).

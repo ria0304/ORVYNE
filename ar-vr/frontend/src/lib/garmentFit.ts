@@ -118,6 +118,97 @@ export interface DrapeOptions {
   spin?: { rate: number; centerX?: number; centerZ?: number }
   /** Extra colliders (limb capsules, etc.) applied after the built-in body shape. */
   colliders?: ClothCollider[]
+  /** Body-acceleration feed from avatar motion (m/s²), via inertiaFromMotion. */
+  inertia?: { x: number; y: number; z: number }
+  /** Constant wind acceleration (m/s²) for flutter. */
+  wind?: { x: number; y: number; z: number }
+  /** Gravity override (m/s²); jumps briefly lower it so hems float. */
+  gravity?: number
+  /** Damping override (0..1); defaults to the fabric preset. */
+  damping?: number
+  /** Self-collision correction strength override (0..1). */
+  selfCollisionStiffness?: number
+}
+
+export type GarmentGait = 'still' | 'walk' | 'run' | 'jump' | 'turn' | 'crouch' | 'sit' | 'drive'
+
+export interface MotionDrape {
+  gait: GarmentGait
+  friction: number
+  gravity?: number
+  dampingScale: number
+  selfCollisionStiffness: number
+}
+
+const GAIT_DAMPING_SCALE: Record<GarmentGait, number> = {
+  still: 1, walk: 1, run: 0.85, jump: 0.9, turn: 0.8, crouch: 1.1, sit: 1.25, drive: 1.3,
+}
+
+/**
+ * Deformation behaviour per avatar motion: sitting gathers cloth at the
+ * waist (high friction, heavy damping), jumping lets hems float (lowered
+ * gravity), running/turning loosen damping so inertia can swing the hem,
+ * driving damps everything down. Pure mapping so the fitting room, the
+ * live avatar and tests resolve identical behaviour.
+ */
+export function motionDrapeFor(motion: {
+  speed?: number; moving?: boolean; onGround?: boolean; sitting?: boolean;
+  crouching?: boolean; drivePose?: unknown; turnRate?: number
+}): MotionDrape {
+  const speed = Math.max(0, Number(motion.speed ?? 0) || 0)
+  const moving = Boolean(motion.moving)
+  const turnRate = Math.abs(Number(motion.turnRate ?? 0) || 0)
+  let gait: GarmentGait = 'still'
+  if (motion.drivePose) gait = 'drive'
+  else if (motion.sitting) gait = 'sit'
+  else if (motion.onGround === false && moving) gait = 'jump'
+  else if (motion.crouching) gait = 'crouch'
+  else if (speed > 2.2) gait = 'run'
+  else if (moving) gait = 'walk'
+  else if (turnRate > 0.8) gait = 'turn'
+  return {
+    gait,
+    friction: gait === 'sit' ? 0.75 : gait === 'drive' ? 0.65 : gait === 'crouch' ? 0.6 : 0.4,
+    gravity: gait === 'jump' ? 6.5 : undefined,
+    dampingScale: GAIT_DAMPING_SCALE[gait],
+    selfCollisionStiffness: gait === 'run' || gait === 'jump' ? 0.7 : 0.5,
+  }
+}
+
+/**
+ * Per-kind fit details beyond the base radius: sleeve room, waist ease and
+ * hem flare, scaled by fabric stiffness (stiff cloth flares and holds its
+ * sleeve line; fluid cloth falls close). Proportions-relative (metres at
+ * avatar scale), applied on top of fit-report ease.
+ */
+export function fitDetailFor(kind: GarmentKind, fabric?: string | null): {
+  sleeveEase: number; waistEase: number; hemFlare: number; collarGap: number
+} {
+  const stiff = fabricPresetFor(fabric).bendingStiffness
+  const sleeveEase = kind === 'outer' || kind === 'dress' ? 0.012 + stiff * 0.01 : kind === 'top' ? 0.006 : 0
+  const waistEase = kind === 'bottom' || kind === 'skirt' ? 0.01 : kind === 'dress' ? 0.006 : 0
+  const hemFlare = (kind === 'skirt' || kind === 'dress') ? 0.02 + stiff * 0.05 : 0
+  const collarGap = kind === 'outer' ? 0.015 : kind === 'dress' || kind === 'top' ? 0.006 : 0
+  return { sleeveEase, waistEase, hemFlare, collarGap }
+}
+
+/**
+ * Sanity gate for solver output: every value finite and no vertex drifted
+ * more than `maxDrift` from the reference pose. Extreme motion that blows
+ * the solver up fails this and the caller restores the reference pose —
+ * garment recovery instead of an exploded mesh.
+ */
+export function clothPositionsHealthy(
+  candidate: ArrayLike<number>,
+  reference: ArrayLike<number>,
+  maxDrift = 0.6,
+): boolean {
+  if (candidate.length !== reference.length || candidate.length === 0) return false
+  for (let i = 0; i < candidate.length; i++) {
+    const value = candidate[i]
+    if (!Number.isFinite(value) || Math.abs(value - reference[i]) > maxDrift) return false
+  }
+  return true
 }
 
 /** Combine the built-in body collider with any extra colliders, in order. */
@@ -166,22 +257,26 @@ export function drapeTorsoGeometry(geometry: THREE.BufferGeometry, torsoRadius: 
     ellipseCollision(torsoRadius, torsoRadius * 0.62),
     opts?.colliders,
   )
+  const rest = Float32Array.from(position.array as ArrayLike<number>)
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > 0.18,
     collide,
     quality: 'balanced',
     steps: 18,
     iterations: 3,
-    damping: preset.damping,
+    damping: opts?.damping ?? preset.damping,
     bendingStiffness: preset.bendingStiffness,
     anisotropy: preset.anisotropy,
     selfCollision: true,
     selfCollisionDistance: 0.012,
-    selfCollisionStiffness: 0.6,
-    friction: opts?.friction,
+    selfCollisionStiffness: opts?.selfCollisionStiffness ?? 0.6,
+    friction: opts?.friction ?? preset.friction,
     spin: opts?.spin,
+    inertia: opts?.inertia,
+    wind: opts?.wind,
+    gravity: opts?.gravity,
   })
-  ;(position.array as Float32Array).set(draped)
+  ;(position.array as Float32Array).set(clothPositionsHealthy(draped, rest) ? draped : rest)
   position.needsUpdate = true
   geometry.computeVertexNormals()
   geometry.computeBoundingSphere()
@@ -209,22 +304,26 @@ export function drapeSkirtGeometry(geometry: THREE.BufferGeometry, topRadius: nu
   if (!position || !index) return
   const preset = fabricPresetFor(fabric)
   const collide = compositeBodyCollision(skirtCollision(topRadius, hemRadius, halfHeight), opts?.colliders)
+  const rest = Float32Array.from(position.array as ArrayLike<number>)
   const draped = relaxCloth(position.array as ArrayLike<number>, index.array as ArrayLike<number>, {
     isPinned: (_index, point) => point.y > halfHeight - 0.03,
     collide,
     quality: 'balanced',
     steps: 20,
     iterations: 3,
-    damping: preset.damping,
+    damping: opts?.damping ?? preset.damping,
     bendingStiffness: preset.bendingStiffness,
     anisotropy: preset.anisotropy,
     selfCollision: true,
     selfCollisionDistance: 0.014,
-    selfCollisionStiffness: 0.55,
-    friction: opts?.friction,
+    selfCollisionStiffness: opts?.selfCollisionStiffness ?? 0.55,
+    friction: opts?.friction ?? preset.friction,
     spin: opts?.spin,
+    inertia: opts?.inertia,
+    wind: opts?.wind,
+    gravity: opts?.gravity,
   })
-  ;(position.array as Float32Array).set(draped)
+  ;(position.array as Float32Array).set(clothPositionsHealthy(draped, rest) ? draped : rest)
   position.needsUpdate = true
   geometry.computeVertexNormals()
   geometry.computeBoundingSphere()
@@ -265,6 +364,7 @@ export interface GarmentFitOptions {
 
 export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStandardMaterial, layer = layerIndexFor(kind), slot?: string, fit?: GarmentFitOptions): THREE.Mesh[] {
   const shape = shapeFor(kind, layer, fit?.easeMetres)
+  const detail = fitDetailFor(kind, fit?.fabric)
   const order = 10 + layer
   const mat = () => layerMaterial(material.clone(), layer)
   const name = `garment-${kind}`
@@ -274,17 +374,18 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   if (kind === 'bottom' || kind === 'skirt') {
     const pad = shape.layerOffset + (fit?.easeMetres ?? 0)
     if (kind === 'skirt') {
-      const skirtGeometry = new THREE.CylinderGeometry(0.19 + pad, 0.32 + pad, 0.38, 24, 6)
-      drapeSkirtGeometry(skirtGeometry, 0.19 + pad, 0.32 + pad, fit?.fabric)
+      const hemRadius = 0.32 + pad + detail.hemFlare
+      const skirtGeometry = new THREE.CylinderGeometry(0.19 + pad + detail.waistEase, hemRadius, 0.38, 24, 6)
+      drapeSkirtGeometry(skirtGeometry, 0.19 + pad + detail.waistEase, hemRadius, fit?.fabric)
       const skirt = place(skirtGeometry, mat(), 0, 0.55, 0, name, order)
       skirt.userData.clothSkirt = true
-      skirt.userData.cloth = { kind: 'skirt', topRadius: 0.19 + pad, hemRadius: 0.32 + pad, halfHeight: 0.19, ...fabricPresetFor(fit?.fabric) }
+      skirt.userData.cloth = { kind: 'skirt', topRadius: 0.19 + pad + detail.waistEase, hemRadius, halfHeight: 0.19, ...fabricPresetFor(fit?.fabric) }
       return [skirt]
     }
     // Trousers: a hip block on the body plus one thigh capsule per leg,
     // attached to the leg pivots so the cloth follows the walk swing
     // instead of the legs swinging through a static box.
-    const hip = place(new THREE.BoxGeometry(0.38 + pad * 2, 0.3, 0.24 + pad * 2), mat(), 0, 0.62, 0, name, order)
+    const hip = place(new THREE.BoxGeometry(0.38 + (pad + detail.waistEase) * 2, 0.3, 0.24 + (pad + detail.waistEase) * 2), mat(), 0, 0.62, 0, name, order)
     const thighs = [-1, 1].map(side => place(
       new THREE.CapsuleGeometry(0.098 + pad, 0.3, 4, 10), mat(), 0, -0.24, 0, name, order,
       side < 0 ? 'leg-left' : 'leg-right',
@@ -330,7 +431,7 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
   if (kind === 'dress') {
     // A dress continues below the waist as a draped hem cone.
     const hemTop = shape.torsoRadius * 0.92
-    const hemBottom = 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0)
+    const hemBottom = 0.34 + shape.layerOffset + (fit?.easeMetres ?? 0) + detail.hemFlare
     const hemGeometry = new THREE.CylinderGeometry(hemTop, hemBottom, 0.42, 24, 6)
     drapeSkirtGeometry(hemGeometry, hemTop, hemBottom, fit?.fabric, 0.21)
     const hem = place(hemGeometry, mat(), 0, 0.52, 0, name, order)
@@ -339,10 +440,10 @@ export function buildGarmentMeshes(kind: GarmentKind, material: THREE.MeshStanda
     meshes.push(hem)
   }
   if (kind === 'outer' || kind === 'dress') {
-    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.38, 6, 16), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius + detail.sleeveEase, 0.38, 6, 16), mat(), 0, 1.02 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   } else if (kind === 'top') {
     // Short sleeves on a plain top, attached to the arms like the long ones.
-    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius, 0.16, 6, 16), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
+    for (const side of [-1, 1]) meshes.push(place(new THREE.CapsuleGeometry(shape.sleeveRadius + detail.sleeveEase, 0.16, 6, 16), mat(), 0, 1.18 - 1.25, 0, `${name}-sleeve`, order, side < 0 ? 'arm-left' : 'arm-right'))
   }
   return meshes
 }

@@ -133,22 +133,25 @@ const finite = (value: unknown, fallback: number): number => {
 
 const round2 = (value: number): number => Math.round(value * 100) / 100
 
-/** True when the two rooms share floor area (touching edges do not count). */
+/** True when the two rooms share floor area (touching edges do not count).
+ *  Rooms on different floors never overlap — they stack. */
 export function roomsOverlap(a: PlanRoom, b: PlanRoom): boolean {
+  if (a.floor_id && b.floor_id && a.floor_id !== b.floor_id) return false
   return a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6
     && a.z < b.z + b.d - 1e-6 && b.z < a.z + a.d - 1e-6
 }
 
-/** Clamp a room inside the plan with a minimum usable size. */
+/** Clamp a room inside the plan with a minimum usable size, snapped to the
+ *  quarter-metre wall grid (snapping first, then re-clamping into bounds). */
 export function clampRoom(room: PlanRoom): PlanRoom {
-  const w = Math.min(PLAN_WIDTH, Math.max(MIN_ROOM_SIZE, round2(finite(room.w, MIN_ROOM_SIZE))))
-  const d = Math.min(PLAN_DEPTH, Math.max(MIN_ROOM_SIZE, round2(finite(room.d, MIN_ROOM_SIZE))))
+  const w = Math.min(PLAN_WIDTH, Math.max(MIN_ROOM_SIZE, snapToGrid(finite(room.w, MIN_ROOM_SIZE))))
+  const d = Math.min(PLAN_DEPTH, Math.max(MIN_ROOM_SIZE, snapToGrid(finite(room.d, MIN_ROOM_SIZE))))
   return {
     ...room,
-    x: round2(Math.max(0, Math.min(PLAN_WIDTH - w, finite(room.x, 0)))),
-    z: round2(Math.max(0, Math.min(PLAN_DEPTH - d, finite(room.z, 0)))),
-    w,
-    d,
+    x: round2(Math.max(0, Math.min(PLAN_WIDTH - w, snapToGrid(finite(room.x, 0))))),
+    z: round2(Math.max(0, Math.min(PLAN_DEPTH - d, snapToGrid(finite(room.z, 0))))),
+    w: round2(w),
+    d: round2(d),
   }
 }
 
@@ -194,6 +197,7 @@ export function roomConnections(rooms: readonly PlanRoom[], tolerance = 0.06): R
     for (let j = i + 1; j < rooms.length; j++) {
       const a = rooms[i]
       const b = rooms[j]
+      if (a.floor_id && b.floor_id && a.floor_id !== b.floor_id) continue
       const zOverlap = overlap1D(a.z, a.z + a.d, b.z, b.z + b.d)
       if (zOverlap > tolerance
         && (Math.abs(a.x + a.w - b.x) <= tolerance || Math.abs(b.x + b.w - a.x) <= tolerance)) {

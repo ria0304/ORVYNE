@@ -160,3 +160,57 @@ def test_stale_revision_save_is_refused(client: TestClient):
     legacy = client.put("/api/game/home/build", json={"floor_style": "carpet"}, headers=headers(user))
     assert legacy.status_code == 200
     assert legacy.json()["floorStyle"] == "carpet"
+
+
+def test_multi_floor_home_roundtrips_and_validates(client: TestClient):
+    user = "pack6-multifloor"
+    floors = [
+        {"id": "floor-0", "label": "Ground floor", "elevation": 0, "height": 3},
+        {"id": "floor-1", "label": "Upper floor", "elevation": 3, "height": 3},
+    ]
+    rooms = [
+        {"id": "living", "label": "Living room", "x": 0, "z": 0, "w": 10, "d": 4, "function": "lounge", "floor_id": "floor-0"},
+        {"id": "loft", "label": "Loft studio", "x": 0, "z": 0, "w": 10, "d": 4, "function": "studio", "floor_id": "floor-1"},
+    ]
+    links = [{"id": "stairs-0-1", "kind": "stairs", "from_floor": "floor-0", "to_floor": "floor-1", "x": 7.2, "z": 1}]
+    res = client.put("/api/game/home/build", json={
+        "floors": floors, "vertical_links": links, "rooms": rooms,
+        "furniture": [
+            {"id": "up1", "kind": "desk", "room_id": "loft", "floor_id": "floor-1", "x": 2, "z": 2, "color": "#33524f"},
+            {"id": "down1", "kind": "sofa", "room_id": "living", "x": 2, "z": 2, "color": "#8d3f3a"},
+        ],
+    }, headers=headers(user))
+    assert res.status_code == 200, res.text
+    body = res.json()
+    assert [f["id"] for f in body["floors"]] == ["floor-0", "floor-1"]
+    assert body["verticalLinks"][0]["kind"] == "stairs"
+    by_id = {item["id"]: item for item in body["furniture"]}
+    assert by_id["up1"]["floor_id"] == "floor-1"
+    assert by_id["down1"]["floor_id"] == "floor-0"  # inherited from its room
+
+    # Stacked rooms may share plan area; same-floor overlap still refused.
+    overlap = client.put("/api/game/home/build", json={
+        "rooms": rooms + [{"id": "clash", "x": 1, "z": 1, "w": 3, "d": 2, "floor_id": "floor-1"}],
+    }, headers=headers(user))
+    assert overlap.status_code == 422
+
+    # Cross-floor furniture placement is corruption: refused, not saved.
+    wrong = client.put("/api/game/home/build", json={
+        "furniture": [{"id": "bad1", "kind": "desk", "room_id": "loft", "floor_id": "floor-0", "x": 2, "z": 2, "color": "#000000"}],
+    }, headers=headers(user))
+    assert wrong.status_code == 422
+
+    # Non-adjacent/wrong-direction links and bad elevations are refused.
+    bad_link = client.put("/api/game/home/build", json={
+        "vertical_links": [{"id": "x1", "kind": "stairs", "from_floor": "floor-1", "to_floor": "floor-0", "x": 1, "z": 1}],
+    }, headers=headers(user))
+    assert bad_link.status_code == 422
+    bad_floors = client.put("/api/game/home/build", json={
+        "floors": [{"id": "floor-0", "elevation": 1.5, "height": 3}],
+    }, headers=headers(user))
+    assert bad_floors.status_code == 422
+
+    # The saved multi-floor home survives a reload intact.
+    again = client.get("/api/game/home/build", headers=headers(user)).json()
+    assert [f["id"] for f in again["floors"]] == ["floor-0", "floor-1"]
+    assert again["verticalLinks"][0]["id"] == "stairs-0-1"

@@ -6,7 +6,7 @@ import type { AvatarModelSpec } from './avatarModel'
 import { resolveAvatarAssetUrl } from './avatarModel'
 import { clothBudgetFor, capsuleCollision, compositeCollision, ellipseCollision, type ClothCollider, inertiaFromMotion, relaxCloth, shouldRunClothFrame } from './clothSimulation'
 import { isJewellerySlot, JEWELLERY_ATTACHMENTS } from './jewelleryFit'
-import { compositeBodyCollision, buildGarmentMeshes, layerIndexFor, separateLayeredCloth, skirtCollision, visiblePieces, type AttachPoint, LAYER_THICKNESS } from './garmentFit'
+import { clothPositionsHealthy, compositeBodyCollision, buildGarmentMeshes, layerIndexFor, motionDrapeFor, separateLayeredCloth, skirtCollision, visiblePieces, type AttachPoint, LAYER_THICKNESS } from './garmentFit'
 
 export interface GarmentGlbPlacement {
   attach: AttachPoint
@@ -794,6 +794,11 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
       clothInertia.x += Math.sin(breathPhase * 3.1) * windStrength * 1.6
       clothInertia.z += Math.cos(breathPhase * 2.3) * windStrength * 0.8
     }
+    // Gait-aware deformation: sitting gathers, jumping floats, driving damps.
+    const motionDrape = motionDrapeFor({
+      speed, moving, onGround, sitting: motion.sitting,
+      crouching: motion.crouching, drivePose: motion.drivePose, turnRate: motion.turnRate,
+    })
     // Turning (live yaw rate, or the creator/fitting turntable) swings the
     // hem/lining tangentially — the same channel locomotion uses, so a spin
     // in the fitting room visibly moves the cloth instead of freezing it.

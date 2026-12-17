@@ -96,4 +96,19 @@ describe('structural plan editing (BATISSE)', () => {
     // The last room is protected.
     expect(removeRoom(next.rooms, next.furniture, 'living').rooms).toHaveLength(1)
   })
+
+  it('snaps room edges to the quarter-metre wall grid', () => {
+    const snapped = clampRoom(room({ x: 1.13, z: 2.37, w: 3.1, d: 2.62 }))
+    expect(snapped.x).toBe(1.25)
+    expect(snapped.z).toBe(2.25)
+    expect(snapped.w).toBe(3)
+    expect(snapped.d).toBe(2.5)
+  })
+
+  it('stacked rooms on different floors do not count as overlapping', () => {
+    const down = room({ id: 'a', x: 0, z: 0, w: 5, d: 4, floor_id: 'floor-0' })
+    const up = room({ id: 'b', x: 0, z: 0, w: 5, d: 4, floor_id: 'floor-1' })
+    expect(roomsOverlap(down, up)).toBe(false)
+    expect(roomsOverlap(down, room({ id: 'c', x: 0, z: 0, w: 5, d: 4, floor_id: 'floor-0' }))).toBe(true)
+  })
 })

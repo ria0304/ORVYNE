@@ -27,10 +27,15 @@ export function storyTargetMatchesVenue(target: string, venueId: string): boolea
 /** True when an interaction objective names this interactive object. */
 export function storyTargetMatchesInteraction(target: string, key: string, label: string): boolean {
   if (!target) return false
-  const wanted = new Set(tokens(target))
-  const actual = new Set([...tokens(key), ...tokens(label)])
+  const wanted = tokens(target)
+  const keyTokens = tokens(key)
+  const labelTokens = tokens(label)
+  // Require at least 2 tokens from the target to appear in the key or label,
+  // providing stricter matching than the previous single-token check.
+  const combined = new Set([...keyTokens, ...labelTokens])
+  let matches = 0
   for (const token of wanted) {
-    if (token.length > 2 && actual.has(token)) return true
+    if (token.length > 2 && combined.has(token)) matches++
   }
-  return false
+  return matches >= 2
 }

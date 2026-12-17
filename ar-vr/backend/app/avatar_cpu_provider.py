@@ -351,10 +351,11 @@ def analyse_photo(rgb: np.ndarray, gate: Dict[str, Any]) -> Dict[str, Any]:
     face_skin_px = face_pixels[skin_mask[fy0:fy1, fx0:fx1]]
     skin_rgb = _median_rgb(face_skin_px, _median_rgb(face_pixels, (224, 184, 153)))
 
-    # Hair: non-skin, non-background pixels on the head.
-    head_pixels = rgb[y0:head_bottom_y, hx0:hx1]
-    head_skin = skin_mask[y0:head_bottom_y, hx0:hx1]
-    head_mask = mask[y0:head_bottom_y, hx0:hx1]
+    # Hair: non-skin, non-background pixels on the upper head, excluding shoulders/clothing.
+    hair_bottom_y = max(y0 + 4, min(head_bottom_y, y0 + int(head_h * 0.88), shoulder_y - 2))
+    head_pixels = rgb[y0:hair_bottom_y, hx0:hx1]
+    head_skin = skin_mask[y0:hair_bottom_y, hx0:hx1]
+    head_mask = mask[y0:hair_bottom_y, hx0:hx1]
     hair_sel = head_pixels[head_mask & ~head_skin]
     hair_rgb = _median_rgb(hair_sel, (58, 46, 40))
 
@@ -374,7 +375,7 @@ def analyse_photo(rgb: np.ndarray, gate: Dict[str, Any]) -> Dict[str, Any]:
         for band in bands:
             if band.size == 0:
                 continue
-            dist = np.linalg.norm(band.astype(np.float32) - hair_f, axis=2)
+            dist = np.linalg.norm(band.astype(np.float32) - hair_f, axis=-1)
             if int((dist < 55.0).sum()) >= 2:
                 found = True
         if found:
@@ -497,7 +498,7 @@ def analyse_photo(rgb: np.ndarray, gate: Dict[str, Any]) -> Dict[str, Any]:
 # ── atlas / texture ───────────────────────────────────────────────────────
 
 def _fit_crop(rgb: np.ndarray, box: Tuple[int, int, int, int], tile: Tuple[int, int, int, int],
-              fill: Tuple[int, int, int]) -> np.ndarray:
+              fill: Tuple[int, int, int], mask: Optional[np.ndarray] = None) -> np.ndarray:
     import cv2
     x0, y0, x1, y1 = box
     x0, y0 = max(0, x0), max(0, y0)
@@ -505,7 +506,10 @@ def _fit_crop(rgb: np.ndarray, box: Tuple[int, int, int, int], tile: Tuple[int, 
     tw, th = tile[2] - tile[0], tile[3] - tile[1]
     canvas = np.zeros((th, tw, 3), dtype=np.uint8)
     canvas[:, :] = np.array(fill, dtype=np.uint8)
-    crop = rgb[y0:y1, x0:x1]
+    crop = rgb[y0:y1, x0:x1].copy()
+    if mask is not None and mask.shape[:2] == rgb.shape[:2]:
+        region = mask[y0:y1, x0:x1]
+        crop[~region] = np.array(fill, dtype=np.uint8)
     if crop.size:
         resized = cv2.resize(crop, (tw, th), interpolation=cv2.INTER_AREA)
         # feather a soft border so projected photo blends into sampled colour at seams
@@ -553,9 +557,11 @@ def build_atlas(rgb: np.ndarray, analysis: Dict[str, Any], seed: str) -> Tuple[b
     face_tile = _fit_crop(rgb, face_box, TILE_FACE, skin)
     put(TILE_FACE, face_tile)
 
-    # top and bottom photo-outfit crops
-    put(TILE_TOP, _fit_crop(rgb, analysis["torso_crop"], TILE_TOP, top))
-    put(TILE_BOTTOM, _fit_crop(rgb, analysis["legs_crop"], TILE_BOTTOM, bottom))
+    # top and bottom photo-outfit crops (background replaced by the sampled garment colour
+    # so the atlas median stays faithful to the visible clothing)
+    subject_mask = analysis.get("mask")
+    put(TILE_TOP, _fit_crop(rgb, analysis["torso_crop"], TILE_TOP, top, mask=subject_mask))
+    put(TILE_BOTTOM, _fit_crop(rgb, analysis["legs_crop"], TILE_BOTTOM, bottom, mask=subject_mask))
 
     # back tile: mirrored/estimated skin (no real back data exists in one photo)
     bw, bh = TILE_BACK[2] - TILE_BACK[0], TILE_BACK[3] - TILE_BACK[1]

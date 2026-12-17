@@ -37,6 +37,7 @@ from sqlalchemy import func, text
 from . import config
 from . import database  # noqa: F401
 from . import avatar_generation
+from . import avatar_store
 from . import agents
 from . import home_generation
 from . import home_glb_export
@@ -80,8 +81,11 @@ from . import vehicle_sessions
 from .rate_limiter import client_key, init_rate_limiter, limiter
 from .schemas import (
     COMPLETE_LOOK_VERSION,
+    AvatarAdjustBody,
+    AvatarConsentBody,
     AvatarGenerateBody,
     AvatarModelBody,
+    AvatarReconstructBody,
     AvatarOutfitBody,
     AvatarOutfitResponse,
     AvatarProfileBody,
@@ -6523,6 +6527,9 @@ def avatar_profile_get(auth_user_id: str = Depends(get_current_user)) -> Dict[st
                 "full_body_image": None, "has_full_body_image": False,
                 "model_spec": None, "generation_status": "none",
                 "model_format": avatar_generation.MODEL_FORMAT, "generated_at": None,
+                "reconstruction": avatar_reconstruction.provider_status(),
+                "consent": avatar_store.consent_payload(db, auth_user_id, avatar_reconstruction.CONSENT_VERSION),
+                "estimated_regions": [],
             }
         spec = avatar_generation.normalize_spec(row.model_spec)
         return {
@@ -6533,6 +6540,11 @@ def avatar_profile_get(auth_user_id: str = Depends(get_current_user)) -> Dict[st
             "generation_status": row.generation_status or ("ready" if spec else "none"),
             "model_format": row.model_format or avatar_generation.MODEL_FORMAT,
             "generated_at": row.generated_at.isoformat() if getattr(row, "generated_at", None) else None,
+            "reconstruction": avatar_reconstruction.provider_status(),
+            "consent": avatar_store.consent_payload(db, auth_user_id, avatar_reconstruction.CONSENT_VERSION),
+            "estimated_regions": (spec or {}).get("estimated_regions") if isinstance(spec, dict) else [],
+            "fidelity": (spec or {}).get("fidelity") if isinstance(spec, dict) else None,
+            "raw_photo_retained": bool(avatar_store.read_raw_photo(auth_user_id) is not None),
         }
     finally:
         db.close()
@@ -6779,6 +6791,216 @@ def avatar_glb_put(body: AvatarGlbBody, request: Request, auth_user_id: str = De
         raise HTTPException(status_code=500, detail=f"Failed to save GLB avatar: {str(e)[:100]}")
     finally:
         db.close()
+
+
+def _avatar_recon_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
+    status_code = getattr(exc, "status_code", None)
+    detail = getattr(exc, "detail", None)
+    if status_code is not None and detail is not None:
+        return HTTPException(status_code=int(status_code), detail=str(detail))
+    if isinstance(exc, HTTPException):
+        return exc
+    logger.exception("avatar reconstruction failed")
+    return HTTPException(status_code=500, detail="Avatar reconstruction failed; your previous avatar was kept")
+
+
+@app.post("/api/avatar/reconstruct", tags=["identity"], summary="Reconstruct a rigged photo-replica avatar on CPU")
+@limiter.limit("5/minute")
+def avatar_reconstruct(
+    request: Request, body: AvatarReconstructBody, auth_user_id: str = Depends(get_current_user)
+) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot reconstruct avatar while visiting another home")
+    if body.consent is not True:
+        raise HTTPException(status_code=422, detail="Explicit consent is required before processing a photo of yourself")
+    image = body.full_body_image
+    if not image:
+        raise HTTPException(status_code=422, detail="Upload or capture a full-body photograph before reconstruction")
+    validated = _validate_full_body_image_data_url(image)
+    if validated is None:
+        raise HTTPException(status_code=422, detail="Upload a valid photograph before reconstruction")
+    try:
+        result = avatar_reconstruction.reconstruct(
+            auth_user_id,
+            validated,
+            True,
+            body.subject_hint,
+            provider_key="cpu",
+            keep_raw_photo=bool(body.keep_raw_photo),
+        )
+    except Exception as exc:
+        raise _avatar_recon_error(exc) from exc
+    if result.get("avatar_saved"):
+        _record_activity(auth_user_id, "avatar_reconstructed", {
+            "provider": result.get("provider"), "version": result.get("version"),
+            "raw_photo_retained": bool(body.keep_raw_photo),
+        })
+    return result
+
+
+@app.get("/api/avatar/consent", tags=["identity"], summary="Current photo-processing consent status")
+def avatar_consent_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        payload = avatar_store.consent_payload(db, auth_user_id, avatar_reconstruction.CONSENT_VERSION)
+        payload["consent_version_available"] = avatar_reconstruction.CONSENT_VERSION
+        payload["raw_photo_retained"] = bool(avatar_store.read_raw_photo(auth_user_id) is not None)
+        return payload
+    finally:
+        db.close()
+
+
+@app.put("/api/avatar/consent", tags=["identity"], summary="Record explicit consent for photo reconstruction")
+def avatar_consent_put(body: AvatarConsentBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot change avatar consent while visiting another home")
+    if body.accepted is not True:
+        raise HTTPException(status_code=422, detail="Consent must be accepted explicitly")
+    db = database.get_db_session()
+    try:
+        avatar_store.record_consent(db, auth_user_id, avatar_reconstruction.CONSENT_VERSION, bool(body.keep_raw_photo))
+        return avatar_store.consent_payload(db, auth_user_id, avatar_reconstruction.CONSENT_VERSION)
+    finally:
+        db.close()
+
+
+@app.put("/api/avatar/adjust", tags=["identity"], summary="Fine-tune the reconstructed avatar while keeping the photo replica base")
+def avatar_adjust(body: AvatarAdjustBody, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot adjust avatar while visiting another home")
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            raise HTTPException(status_code=404, detail="No avatar to adjust")
+        existing = avatar_generation.normalize_spec(row.model_spec)
+        if not existing:
+            raise HTTPException(status_code=404, detail="No avatar to adjust")
+        spec = avatar_generation.canonical_manual_spec(body.model_spec, existing, auth_user_id)
+        if spec is None:
+            raise HTTPException(status_code=422, detail="model_spec must be an orvyne.avatar/1 spec with palette, body, hair and outfit sections")
+        row.model_spec = json.dumps(spec, sort_keys=True)
+        db.commit()
+        versions = db.query(database.AvatarVersions).filter_by(user_id=auth_user_id, active=True).first()
+        if versions is not None:
+            versions.spec = json.dumps(spec, sort_keys=True)
+            db.commit()
+        _record_activity(auth_user_id, "avatar_adjusted", {"has_glb": bool(spec.get("glb_url"))}, db=db)
+        return {"success": True, "model_spec": spec, "generation_status": row.generation_status or "ready"}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.post("/api/avatar/reset", tags=["identity"], summary="Reset fine-tuning back to the original reconstructed photo replica")
+def avatar_reset(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot reset avatar while visiting another home")
+    db = database.get_db_session()
+    try:
+        vrow = db.query(database.AvatarVersions).filter_by(user_id=auth_user_id).order_by(database.AvatarVersions.version.asc()).first()
+        if vrow is None:
+            raise HTTPException(status_code=404, detail="No reconstructed avatar to reset")
+        spec = json.loads(vrow.base_spec or vrow.spec)
+        row = db.query(database.AvatarProfiles).filter_by(user_id=auth_user_id).first()
+        if row is None:
+            row = database.AvatarProfiles(user_id=auth_user_id)
+            db.add(row)
+        row.model_spec = json.dumps(spec, sort_keys=True)
+        row.model_format = "reconstruction-glb-v1"
+        row.generation_status = "ready"
+        active = db.query(database.AvatarVersions).filter_by(user_id=auth_user_id, active=True).first()
+        if active is not None:
+            active.spec = json.dumps(spec, sort_keys=True)
+        db.commit()
+        return {"success": True, "model_spec": spec, "generation_status": "ready"}
+    except HTTPException:
+        db.rollback()
+        raise
+    finally:
+        db.close()
+
+
+@app.get("/api/avatar/versions", tags=["identity"], summary="List stored avatar reconstruction versions")
+def avatar_versions_get(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    db = database.get_db_session()
+    try:
+        return {"versions": avatar_store.list_versions(db, auth_user_id), "max_kept": avatar_store.MAX_VERSIONS_KEPT}
+    finally:
+        db.close()
+
+
+@app.post("/api/avatar/versions/{version}/rollback", tags=["identity"], summary="Roll back to a stored avatar version")
+def avatar_version_rollback(version: int, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot roll back avatar while visiting another home")
+    db = database.get_db_session()
+    try:
+        result = avatar_store.rollback(db, auth_user_id, version)
+        if result is None:
+            raise HTTPException(status_code=404, detail="Avatar version not found")
+        return {"success": True, **result}
+    finally:
+        db.close()
+
+
+@app.get("/api/avatar/photo", tags=["identity"], summary="Download your own retained source photograph")
+def avatar_photo_get(auth_user_id: str = Depends(get_current_user)) -> Response:
+    raw = avatar_store.read_raw_photo(auth_user_id)
+    if raw is None:
+        raise HTTPException(status_code=404, detail="No retained source photograph")
+    return Response(content=raw, media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.delete("/api/avatar/photo", tags=["identity"], summary="Delete your retained source photograph")
+def avatar_photo_delete(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot delete avatar photo while visiting another home")
+    removed = avatar_store.delete_raw_photo(auth_user_id)
+    db = database.get_db_session()
+    try:
+        row = db.query(database.AvatarConsents).filter_by(user_id=auth_user_id).first()
+        if row is not None:
+            row.keep_raw_photo = False
+            db.commit()
+    finally:
+        db.close()
+    return {"deleted": removed, "raw_photo_retained": False}
+
+
+@app.delete("/api/avatar", tags=["identity"], summary="Permanently delete your avatar, source photo and derived assets")
+def avatar_delete(request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
+    if _require_visit_context(request, auth_user_id):
+        raise HTTPException(status_code=403, detail="Cannot delete avatar while visiting another home")
+    db = database.get_db_session()
+    try:
+        result = avatar_store.delete_all_for_user(db, auth_user_id)
+        _record_activity(auth_user_id, "avatar_deleted", {}, db=db)
+        return result
+    finally:
+        db.close()
+
+
+@app.get("/api/avatar/assets/{asset_id}.glb", tags=["avatar-public"], summary="Public render-only GLB for a reconstructed avatar")
+def avatar_public_asset(asset_id: str) -> Response:
+    """Opaque-id render asset: no owner data, no listing, no raw photo access."""
+    path = avatar_store.public_glb_path(asset_id)
+    if path is None:
+        raise HTTPException(status_code=404, detail="Avatar asset not found")
+    return Response(
+        content=path.read_bytes(),
+        media_type="model/gltf-binary",
+        headers={"Cache-Control": "public, max-age=3600", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/api/avatar/readiness", tags=["identity"], summary="Avatar reconstruction capability and limitations")
+def avatar_readiness_get() -> Dict[str, Any]:
+    return avatar_reconstruction.provider_status()
 
 
 def _house_assignment_payload(row) -> Dict[str, Any]:

@@ -227,4 +227,4 @@ def rollback(db: Any, user_id: str, version: int) -> Optional[Dict[str, Any]]:
     profile.generation_status = "ready"
     profile.generated_at = row.created_at or datetime.now(timezone.utc)
     db.commit()
-    return {"rolled_back_video": False, "version": version, "spec": spec, "fidelity": row.fidelity or {}}
+    return {"version": version, "spec": spec, "fidelity": row.fidelity or {}, "asset_id": row.asset_id}

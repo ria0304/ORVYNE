@@ -568,6 +568,44 @@ class AvatarGenerateBody(BaseModel):
         return v
 
 
+class AvatarReconstructBody(BaseModel):
+    """Photo-replica reconstruction request from the login/onboarding flow."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    full_body_image: Optional[str] = Field(default=None, max_length=12_000_000)
+    consent: bool = False
+    keep_raw_photo: bool = False
+    subject_hint: str = Field(default="", max_length=200)
+
+    @field_validator("full_body_image")
+    @classmethod
+    def _validate_recon_image(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return value
+        v = value.strip()
+        if not v:
+            return None
+        if not v.startswith("data:image/"):
+            raise ValueError("full_body_image must be a data image URL")
+        if ";base64," not in v[:64].lower():
+            raise ValueError("full_body_image must be base64 encoded")
+        return v
+
+
+class AvatarConsentBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    accepted: bool = False
+    keep_raw_photo: bool = False
+
+
+class AvatarAdjustBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    model_spec: Dict[str, Any]
+
+
 class AvatarModelBody(BaseModel):
     """A client-edited avatar spec. The server canonicalises ranges/colours,
     provenance and fingerprint before storage; clients never own those."""

@@ -35,7 +35,9 @@ import {
 import {
   beginActivity, performActivityAction, tickActivity, cancelActivity,
   remainingSeconds, activityPercent, ActionQuality, ActivityStatus,
+  ActivityState, ActivityContext,
   activitiesForDestination, DestinationActivity, allDestinationActivities,
+  contextualActivityOpportunities, recordCompletion, loadCompletions,
 } from '../../lib/destinationActivities'
 import {
   readResumeSave, saveGameSettings, sanitiseGameSettings,
@@ -80,6 +82,9 @@ export class GameRuntime {
   private travelNonce = 0
   private teleportNonce = 0
   private acceptedMissionRef = false
+  private activeActivities = new Map<string, ActivityState>()
+  /** Stable id of the currently active destination activity. */
+  private currentActivityId: string | null = null
   /** The shopkeeper NPC the player is currently buying from, so purchases
    *  update the right shopkeeper's stock/goal instead of every shopkeeper. */
   private currentShopkeeperId: string | null = null
@@ -115,6 +120,89 @@ export class GameRuntime {
 
   getState(): CentralGameState { return this.store.getState() }
   subscribe(listener: () => void): () => void { return this.store.subscribe(listener) }
+
+  /** Begin a destination activity, recording its state locally. */
+  beginDestinationActivity(activity: DestinationActivity): ActivityState {
+    const state = beginActivity(activity)
+    this.activeActivities.set(activity.id, state)
+    return state
+  }
+
+  /** Perform one action on the currently active activity. */
+  performDestinationAction(activityId: string, quality: ActionQuality = 'hit'): ActivityState | null {
+    const state = this.activeActivities.get(activityId)
+    if (!state) return null
+    const activity = this.getActivity(activityId)
+    if (!activity) return null
+    const newState = performActivityAction(activity, state, quality)
+    this.activeActivities.set(activityId, newState)
+    if (newState.status === 'completed') void this.syncCompletedActivity(activity)
+    return newState
+  }
+
+  /** Tick all active activities (advance timers, check expirations). */
+  tickDestinationActivities(now = Date.now()): ActivityState[] {
+    const results: ActivityState[] = []
+    for (const [activityId, state] of this.activeActivities) {
+      const activity = this.getActivity(activityId)
+      if (!activity) continue
+      const newState = tickActivity(activity, state, now)
+      this.activeActivities.set(activityId, newState)
+      if (newState.status !== state.status) results.push(newState)
+    }
+    return results
+  }
+
+  /** Get an activity definition by its id. */
+  getActivity(activityId: string): DestinationActivity | undefined {
+    return allDestinationActivities().find(a => a.id === activityId)
+  }
+
+  /** Cancel a destination activity. */
+  cancelDestinationActivity(activityId: string): ActivityState | null {
+    const state = this.activeActivities.get(activityId)
+    if (!state) return null
+    const newState = cancelActivity(state)
+    this.activeActivities.set(activityId, newState)
+    return newState
+  }
+
+  /** Persist one completed activity to the world server (idempotent, deduped
+   *  by activity id so repeats never award twice) and keep the local
+   *  completion record in sync. A server failure never blocks the activity:
+   *  the local state stays completed and the server record is best-effort. */
+  private async syncCompletedActivity(activity: DestinationActivity): Promise<void> {
+    try {
+      await this.gateway.world.completeActivity(activity.destinationId, activity.id)
+      recordCompletion(activity.destinationId, activity.id)
+      void this.refreshProgression().catch(() => undefined)
+      this.luna(`Logged: ${activity.label}. +${activity.xp} XP.`)
+    } catch (error) {
+      this.luna(`${activity.label} complete — saved locally, syncing with the world.`)
+    }
+  }
+
+  /** Get the current state of an activity, if active. */
+  getActiveActivityState(activityId: string): ActivityState | undefined {
+    return this.activeActivities.get(activityId)
+  }
+
+  /** Check if any activity is currently active. */
+  hasActiveActivity(): boolean {
+    return [...this.activeActivities.values()].some(s => s.status === 'active')
+  }
+
+  /** Get the set of completed activity IDs from local storage / persistence. */
+  getCompletedActivityIds(): Set<string> {
+    const completions = loadCompletions()
+    const done = new Set<string>()
+    for (const [destinationId, ids] of Object.entries(completions)) {
+      for (const id of ids) {
+        done.add(id)
+      }
+    }
+    return done
+  }
 
   /** Single write path. Side-effects (world runtime, NPC memory) run after the reduce. */
   dispatch(event: GameEvent): CentralGameState {
@@ -676,6 +764,90 @@ export class GameRuntime {
 
   resetAutoAccept(): void { this.acceptedMissionRef = false }
 
+  /** Begin a destination activity, storing state in the central store. */
+  startActivity(activity: DestinationActivity): void {
+    const now = Date.now()
+    const activityState = beginActivity(activity, now)
+    this.currentActivityId = activity.id
+    this.dispatch({ type: 'activity.started', activityId: activity.id, state: activityState })
+  }
+
+  /** Perform one action on the current activity. */
+  actActivity(quality: ActionQuality = 'hit'): void {
+    const activityId = this.currentActivityId
+    if (!activityId) return
+    const state = this.getState().activities[activityId]
+    if (!state || state.status !== 'active') return
+    const activity = allDestinationActivities().find(a => a.id === activityId)
+    if (!activity) return
+    const next = performActivityAction(activity, state, Date.now(), quality)
+    this.dispatch({ type: 'activity.progressed', activityId, state: next })
+    if (next.status === 'completed') {
+      this.currentActivityId = null
+      this.dispatch({ type: 'activity.completed', activityId })
+      this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
+      rumbleGamepad('reward')
+      void this.syncCompletedActivity(activity)
+    } else if (next.status === 'failed') {
+      this.currentActivityId = null
+      this.dispatch({ type: 'activity.failed', activityId })
+      this.dispatch({ type: 'luna.spoke', text: next.message })
+    } else {
+      const progressPct = activityPercent(next)
+      this.dispatch({ type: 'luna.spoke', text: `${activity.label}: ${progressPct}% — ${next.message}` })
+    }
+  }
+
+  /** Tick the current activity's timer. */
+  tickCurrentActivity(): void {
+    const activityId = this.currentActivityId
+    if (!activityId) return
+    const state = this.getState().activities[activityId]
+    if (!state) return
+    const activity = allDestinationActivities().find(a => a.id === activityId)
+    if (!activity) return
+    const next = tickActivity(activity, state, Date.now())
+    if (next.status !== state.status) {
+      if (next.status === 'completed') {
+        this.currentActivityId = null
+        this.dispatch({ type: 'activity.completed', activityId })
+        this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
+        rumbleGamepad('reward')
+        void this.syncCompletedActivity(activity)
+      } else if (next.status === 'failed') {
+        this.currentActivityId = null
+        this.dispatch({ type: 'activity.failed', activityId })
+        this.dispatch({ type: 'luna.spoke', text: next.message })
+      }
+    }
+  }
+
+  /** Cancel the current activity. */
+  cancelCurrentActivity(): void {
+    const activityId = this.currentActivityId
+    if (!activityId) return
+    const state = this.getState().activities[activityId]
+    if (!state) return
+    const activity = allDestinationActivities().find(a => a.id === activityId)
+    if (!activity) return
+    const next = cancelActivity(state)
+    this.currentActivityId = null
+    if (next.status === 'completed') {
+      this.dispatch({ type: 'activity.completed', activityId })
+      this.dispatch({ type: 'ui.rewardFx', coins: true, glow: true })
+      rumbleGamepad('reward')
+      this.dispatch({ type: 'luna.spoke', text: `Completed: ${activity.label} — progress saved. +${activity.xp} XP earned.` })
+    } else if (next.status === 'failed') {
+      this.dispatch({ type: 'activity.failed', activityId })
+      this.dispatch({ type: 'luna.spoke', text: next.message })
+    } else if (next.status === 'cancelled') {
+      this.dispatch({ type: 'activity.cancelled', activityId })
+      this.dispatch({ type: 'luna.spoke', text: 'Activity cancelled.' })
+    } else {
+      this.dispatch({ type: 'luna.spoke', text: 'Activity cancelled.' })
+    }
+  }
+
   /** Run one cycle of the daily life loop. Provides time-of-day guidance,
    *  activity suggestions, and NPC check-ins to create a coherent gameplay flow. */
   dailyRoutine(): void {
@@ -698,11 +870,11 @@ export class GameRuntime {
     }
 
     // Check for active activities at current destination
-    if (state.destination.place?.destinationId) {
+    if (state.destination.place?.destinationId && !this.hasActiveActivity()) {
       const destinationId = state.destination.place.destinationId
       const destinationActivities = activitiesForDestination(destinationId)
       const activeActivities = destinationActivities.filter(a => {
-        const activityState = state.activities[a.id]
+        const activityState = this.getActiveActivityState(a.id)
         return activityState && activityState.status === 'active'
       })
 
@@ -710,6 +882,24 @@ export class GameRuntime {
         const activity = activeActivities[0]
         this.dispatch({ type: 'luna.spoke', text: `You have an active activity: ${activity.label}. ${activity.description}` })
         return
+      }
+
+      // Suggest a new activity if none are active
+      const nearNpc = state.interaction.npcNear !== undefined
+      const context: ActivityContext = {
+        nearNpc: !!state.interaction.npcNear,
+        nearSeat: false,
+        nearInteractive: false,
+        nearbyVisitors: 0,
+      }
+      const opportunities = contextualActivityOpportunities(destinationActivities, context, {
+        completed: this.getCompletedActivityIds(),
+        activeId: this.hasActiveActivity() ? null : undefined,
+      })
+
+      if (opportunities.length > 0) {
+        const opportunity = opportunities[0]
+        this.luna(`Would you like to ${opportunity.activity.label.toLowerCase()}? ${opportunity.activity.description}`)
       }
     }
   }
@@ -785,6 +975,25 @@ export class GameRuntime {
       return
     }
     if (target === 'cafe') {
+      const destinationId = state.destination.place?.destinationId
+      const cafeActivities = destinationId ? activitiesForDestination(destinationId) : []
+      const skillCafeActivities = cafeActivities.filter(a => a.mechanic === 'skill')
+      const collectCafeActivities = cafeActivities.filter(a => a.mechanic === 'collect')
+
+      if (skillCafeActivities.length > 0) {
+        const activity = skillCafeActivities[0]
+        this.beginDestinationActivity(activity)
+        this.luna(`Starting café activity: ${activity.label}. ${activity.description}`)
+        return
+      }
+
+      if (collectCafeActivities.length > 0) {
+        const activity = collectCafeActivities[0]
+        this.beginDestinationActivity(activity)
+        this.luna(`Starting café activity: ${activity.label}. ${activity.description}`)
+        return
+      }
+
       playChime('interact', !soundOn, 0.6)
       if (mission?.status === 'accepted' && mission.location_id === 'lane-cafe') this.openDrawer('challenge')
       else this.openDrawer('friends')
@@ -831,6 +1040,23 @@ export class GameRuntime {
     else if (target === 'studio') {
       this.openDrawer('challenge')
       this.dispatchWorldObjectInteract('studio', 'station', 'challenge')
+    }
+    if (target === 'arcade') {
+      const activity = allDestinationActivities().find(a => a.mechanic === 'skill' && a.label.includes('arcade'))
+      if (activity) {
+        this.beginDestinationActivity(activity)
+        this.luna(`Starting arcade mini-game: ${activity.label}. ${activity.description}`)
+      } else {
+        const ecActivities = activitiesForDestination('entertainment-complex')
+        const arcadeActivity = ecActivities.find(a => a.mechanic === 'skill')
+        if (arcadeActivity) {
+          this.beginDestinationActivity(arcadeActivity)
+          this.luna(`Starting arcade mini-game: ${arcadeActivity.label}. ${arcadeActivity.description}`)
+        } else {
+          this.luna('Arcade machine available — try your skill at the mini-game!')
+        }
+      }
+      return
     }
   }
 

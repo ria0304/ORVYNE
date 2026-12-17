@@ -178,6 +178,21 @@ export class GameRuntime {
     return this.arcadeZonePhase > 0.5
   }
 
+  /** Tick the café order progression. */
+  tickCafeOrder(now = Date.now()): void {
+    const orderDuration = 8000 // 8 seconds per step
+    const elapsed = now - (this.cafeOrderIndex > 0 ? this.cafeOrderIndex : now)
+    if (elapsed > orderDuration) {
+      this.cafeOrderIndex = now
+    }
+  }
+
+  /** Determine if the current café order position is a hit. */
+  cafeOrderIsHit(): boolean {
+    // Simple: a hit when the order index is even (player gets it right)
+    return this.cafeOrderIndex % 2 === 0
+  }
+
   /** Get an activity definition by its id. */
   getActivity(activityId: string): DestinationActivity | undefined {
     return allDestinationActivities().find(a => a.id === activityId)
@@ -992,6 +1007,39 @@ export class GameRuntime {
               this.luna(newState.message)
             }
             // Re-tick activities after action
+            this.tickDestinationActivities(Date.now())
+          }
+          return
+        }
+        // Arcade minigame: pressing interact during an active arcade skill
+        // activity triggers a hit/miss based on the current zone state.
+        if (activity.mechanic === 'skill' && target === 'arcade') {
+          const hit = this.arcadeZoneIsHit()
+          const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
+          if (newState) {
+            if (newState.status === 'completed') {
+              this.luna(`Completed: ${activity.label}. ${newState.message}`)
+              void this.refreshProgression().catch(() => undefined)
+            } else {
+              this.luna(newState.message)
+            }
+            this.tickDestinationActivities(Date.now())
+          }
+          return
+        }
+        // Café minigame: pressing interact during an active café skill
+        // activity triggers order progression based on current state.
+        if (activity.mechanic === 'skill' && target === 'cafe') {
+          this.tickCafeOrder(Date.now())
+          const hit = this.cafeOrderIsHit()
+          const newState = this.performDestinationAction(activeActivityId, hit ? 'hit' : 'miss')
+          if (newState) {
+            if (newState.status === 'completed') {
+              this.luna(`Completed: ${activity.label}. ${newState.message}`)
+              void this.refreshProgression().catch(() => undefined)
+            } else {
+              this.luna(newState.message)
+            }
             this.tickDestinationActivities(Date.now())
           }
           return

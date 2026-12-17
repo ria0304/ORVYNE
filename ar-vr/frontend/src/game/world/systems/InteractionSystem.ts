@@ -94,6 +94,24 @@ export function computeNearTarget(ctx: NearTargetContext): NearTarget {
   return null
 }
 
+/**
+ * Talking to a nearby NPC is an explicit intent, so it outranks passive
+ * prop/vehicle prompts (a parked cruiser or an empty chair) that would
+ * otherwise make conversation depend on where the car happens to be parked.
+ * Driving (park) and sitting (stand up) keep their own prompts; every other
+ * special target (mirror, venue, station, door, …) still wins over NPCs.
+ */
+export function prioritizeNpcOverProps(
+  near: NearTarget,
+  hasNpc: boolean,
+  ctx: { sitting: boolean; driving: boolean },
+): NearTarget {
+  if (!hasNpc) return near
+  if (near === 'car' && !ctx.driving) return null
+  if (near === 'seat' && !ctx.sitting) return null
+  return near
+}
+
 export function seatPromptFor(ctx: {
   driving: boolean
   sitting: boolean
@@ -287,7 +305,13 @@ export class InteractionSystem {
       this.callbacks.onStationNear?.(craftingNear)
     }
 
-    const next = computeNearTarget({
+    // No ground-level talks from ledges/roof (nearest is XZ-only).
+    const laneNpcId = ctx.player.y < 1.5 ? (ctx.npcNear?.npc.id ?? null) : null
+    const venueNpc = ctx.player.y < 1.5 ? (ctx.venueNpcNear ?? null) : null
+    const npcId = venueNpc?.id ?? laneNpcId
+    const npcSource: 'lane' | 'venue' | null = venueNpc ? 'venue' : npcId ? 'lane' : null
+
+    const rawNear = computeNearTarget({
       sitting: Boolean(ctx.sitting),
       driving: ctx.driving,
       craftingNear,
@@ -304,6 +328,10 @@ export class InteractionSystem {
       carDistance: ctx.carDistance,
       seatNear: ctx.seatNear,
     })
+    const next = prioritizeNpcOverProps(rawNear, npcId !== null, {
+      sitting: Boolean(ctx.sitting),
+      driving: ctx.driving,
+    })
     if (next !== this.near) {
       this.near = next
       this.callbacks.onNear(next)
@@ -314,11 +342,6 @@ export class InteractionSystem {
       this.callbacks.onSeatPrompt(prompt)
     }
 
-    // No ground-level talks from ledges/roof (nearest is XZ-only).
-    const laneNpcId = ctx.player.y < 1.5 ? (ctx.npcNear?.npc.id ?? null) : null
-    const venueNpc = ctx.player.y < 1.5 ? (ctx.venueNpcNear ?? null) : null
-    const npcId = venueNpc?.id ?? laneNpcId
-    const npcSource: 'lane' | 'venue' | null = venueNpc ? 'venue' : npcId ? 'lane' : null
     if (npcId !== this.npcNearId || npcSource !== this.npcNearSource) {
       this.npcNearId = npcId
       this.npcNearSource = npcSource

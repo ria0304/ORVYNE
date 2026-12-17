@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import {
-  computeNearTarget, craftingNearFor, InteractionSystem, nearestVenueInteractiveInfo, npcNearInfo, resolveInteract, seatPromptFor,
+  computeNearTarget, craftingNearFor, InteractionSystem, nearestVenueInteractiveInfo, npcNearInfo,
+  prioritizeNpcOverProps, resolveInteract, seatPromptFor,
 } from './InteractionSystem'
 import { DESTINATION_SITES, localToWorld } from '../destinations'
 import { vehicleCrashed, VehicleController } from './VehicleController'
@@ -71,6 +72,19 @@ describe('interaction system (pure proximity)', () => {
     expect(seatPromptFor({ driving: false, sitting: true, next: 'seat', seatNear: null })).toBe('Stand up')
     expect(seatPromptFor({ driving: false, sitting: false, next: 'seat', seatNear: seat })).toBe('Sit · Sofa')
     expect(seatPromptFor({ driving: false, sitting: false, next: null, seatNear: null })).toBeNull()
+  })
+
+  it('an NPC outranks a parked car or an empty chair, but not driving/sitting or explicit targets', () => {
+    // Near a parked cruiser or an unoccupied seat, talking to the NPC wins.
+    expect(prioritizeNpcOverProps('car', true, { sitting: false, driving: false })).toBeNull()
+    expect(prioritizeNpcOverProps('seat', true, { sitting: false, driving: false })).toBeNull()
+    // Driving keeps the park prompt; sitting keeps the stand-up prompt.
+    expect(prioritizeNpcOverProps('car', true, { sitting: false, driving: true })).toBe('car')
+    expect(prioritizeNpcOverProps('seat', true, { sitting: true, driving: false })).toBe('seat')
+    // Explicit world targets still win; without an NPC nothing changes.
+    expect(prioritizeNpcOverProps('mirror', true, { sitting: false, driving: false })).toBe('mirror')
+    expect(prioritizeNpcOverProps('car', false, { sitting: false, driving: false })).toBe('car')
+    expect(prioritizeNpcOverProps('seat', false, { sitting: false, driving: false })).toBe('seat')
   })
 
   it('resolveInteract follows venue → door → target → npc priority', () => {
@@ -227,5 +241,48 @@ describe('unified npc proximity (lane + venue sources)', () => {
 
     expect(system.npcNearSource).toBe('venue')
     expect(seen.at(-1)).toMatchObject({ id: 'juno', source: 'venue' })
+  })
+
+  it('Talk to NPC wins over a parked car or nearby empty chair in the live update', () => {
+    const near: unknown[] = []
+    const prompts: unknown[] = []
+    const system = new InteractionSystem({
+      onNear: target => near.push(target),
+      onVenueNear: () => undefined,
+      onSeatPrompt: prompt => prompts.push(prompt),
+      onNpcNear: () => undefined,
+    })
+    const venueNpc = { id: 'juno', name: 'Juno', line: 'Welcome in.', activity: 'shopkeeping', x: 1, z: 1, source: 'venue' as const }
+    const seat = { id: 's', label: 'Chair', x: 0, z: 0, yaw: 0, surfaceY: 0.5 }
+    const baseCtx = {
+      paused: false, isPlayMode: true, transitioning: false, isPhoto: false, driving: false,
+      playerInsideVenue: false, player: { x: 0, y: 0, z: 0 }, destinationSites: [],
+      carDistance: 2, sitting: null, seatNear: seat,
+      distances: { mirror: 99, studio: 99, trial: 99, boutique: 99, cafe: 99, wardrobe: 99, secret: 99, rooftopSecret: 99 },
+      insideVenue: null, npcNear: null, venueNpcNear: venueNpc,
+      clock: { hour: 12, label: '12:00', weather: 'clear', isNight: false, dayIndex: 0, elapsed: 0, season: 'spring', timeOfDay: 0.5, wind: 0 },
+      lunaAccessory: null, heardBond: null,
+    }
+
+    // Baseline (no NPC): the car prompt is selected as before.
+    system.update({ ...baseCtx, venueNpcNear: null } as never)
+    expect(system.near).toBe('car')
+    expect(prompts.at(-1)).toBe('Drive the car')
+
+    // With the NPC in talk range, the parked car no longer shadows them.
+    system.update(baseCtx as never)
+    expect(system.near).toBeNull()
+    expect(system.npcNearId).toBe('juno')
+    expect(near.at(-1)).toBeNull()
+    expect(prompts.at(-1)).toBeNull()
+
+    // Without the NPC the car prompt returns.
+    system.update({ ...baseCtx, venueNpcNear: null } as never)
+    expect(system.near).toBe('car')
+
+    // While seated, E still stands up instead of silently talking past the chair.
+    system.update({ ...baseCtx, sitting: seat } as never)
+    expect(system.near).toBe('seat')
+    expect(prompts.at(-1)).toBe('Stand up')
   })
 })

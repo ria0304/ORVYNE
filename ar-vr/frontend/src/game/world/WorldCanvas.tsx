@@ -517,10 +517,6 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
 
     const triggerInteract = () => {
       if (!cam) return
-      if (echoNearRef.current && !vehicleController.driving && modeRef.current === 'play') {
-        onEchoInspectRef.current?.(echoNearRef.current)
-        return
-      }
       const action = resolveInteract({
         isPhoto: cam.isPhoto,
         venueNear: interaction.venueNearInfo,
@@ -530,6 +526,13 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
         near: interaction.near,
         npcNearId: interaction.npcNearId,
       })
+      // Echoes are ambient: they only claim E when no explicit interaction
+      // (mirror, station, venue, NPC, vehicle, …) is selected for this frame,
+      // so the HUD prompt and the key handler always agree.
+      if (action.type === 'none' && echoNearRef.current && !vehicleController.driving && modeRef.current === 'play') {
+        onEchoInspectRef.current?.(echoNearRef.current)
+        return
+      }
       if (action.type === 'target' && action.target === 'car') {
         vehicleController.toggle(() => playerController.clearSeat())
         return

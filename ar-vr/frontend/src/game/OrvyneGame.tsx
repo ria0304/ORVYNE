@@ -97,7 +97,7 @@ function GameShell() {
   const [craftingState, setCraftingState] = useState<CraftingState | null>(null)
   const [craftingMessage, setCraftingMessage] = useState<string | undefined>(undefined)
   const [stationNear, setStationNear] = useState<StationNearInfo | null>(null)
-  const [craftingStationOpen, setCraftingStationOpen] = useState<{ stationId: string; station: StationKind } | null>(null)
+  const [craftingStationOpen, setCraftingStationOpen] = useState<{ stationId: string; station: StationKind; x: number; z: number } | null>(null)
   const craftingSyncKeyRef = useRef('')
 
   const sayCrafting = useCallback((text: string) => {
@@ -192,9 +192,14 @@ function GameShell() {
     }
   }, [stationNear, craftingState, refreshCrafting, sayCrafting])
 
-  const startCraftJob = useCallback(async (recipeId: string, stationId: string) => {
+  const startCraftJob = useCallback(async (
+    recipeId: string,
+    stationId: string,
+    x = playerPosRef.current.x,
+    z = playerPosRef.current.z,
+  ) => {
     try {
-      await craftingApi.saveNavigationPosition(playerPosRef.current.x, playerPosRef.current.z)
+      await craftingApi.saveNavigationPosition(x, z)
       await craftingApi.startCraft(recipeId, stationId)
       setCraftingMessage(undefined)
       sayCrafting('Crafting started — inputs were reserved safely.')
@@ -243,6 +248,8 @@ function GameShell() {
         setCraftingStationOpen({
           stationId: stationNear.id,
           station: (stationNear.station as StationKind | undefined) ?? 'workbench',
+          x: stationNear.x,
+          z: stationNear.z,
         })
       }
       return
@@ -790,7 +797,7 @@ function GameShell() {
             stationId={craftingStationOpen.stationId}
             state={craftingState ?? emptyCraftingState()}
             message={craftingMessage}
-            onStart={(recipeId, stationId) => void startCraftJob(recipeId, stationId)}
+            onStart={(recipeId, stationId) => void startCraftJob(recipeId, stationId, craftingStationOpen.x, craftingStationOpen.z)}
             onCancel={jobId => void cancelCraftJob(jobId)}
             onComplete={jobId => void completeCraftJob(jobId)}
           />

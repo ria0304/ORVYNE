@@ -75,6 +75,9 @@ export class GameRuntime {
   private travelNonce = 0
   private teleportNonce = 0
   private acceptedMissionRef = false
+  /** The shopkeeper NPC the player is currently buying from, so purchases
+   *  update the right shopkeeper's stock/goal instead of every shopkeeper. */
+  private currentShopkeeperId: string | null = null
   private inventoryInflight: Promise<void> | null = null
   private ownedItemsInflight: Promise<void> | null = null
   private mallInflight: Promise<void> | null = null
@@ -316,18 +319,28 @@ export class GameRuntime {
     }
   }
 
-  /** Purchases at shopkeepers update their stock/goal via the depth system. */
+  /** Purchases at a shopkeeper update that shopkeeper's stock/goal via the
+   *  depth system, and decrement the local NPC-depth stock so the live
+   *  NPC simulation reflects the sale. */
   private async recordDepthPurchase(): Promise<void> {
     try {
       const depth = this.gateway.npcDepth
       if (!depth) return
-      const personas = await depth.personas()
-      for (const persona of personas.personas ?? []) {
-        if (persona.archetype !== 'shopkeeper') continue
-        await this.recordDepthInteract(persona.id, { kind: 'buy' })
+      const npcId = this.currentShopkeeperId
+      this.currentShopkeeperId = null
+      if (!npcId) return
+      await depth.interact(npcId, { kind: 'buy' })
+      // Decrement local stock so the live NPC sim reflects the sale
+      // without waiting for a server round-trip.
+      const state = this.getState().npcDepth[npcId]
+      if (state && typeof state.stock === 'number' && state.stock > 0) {
+        this.dispatch({
+          type: 'npcDepth.states',
+          states: { [npcId]: { ...state, stock: state.stock - 1 } },
+        })
       }
     } catch {
-      // Best-effort.
+      // Best-effort: the depth system is additive to the live sim.
     }
   }
 
@@ -685,6 +698,9 @@ export class GameRuntime {
     }
     if (target === 'boutique') {
       playChime('interact', !soundOn, 0.6)
+      // Petra is the Lane Boutique shopkeeper — track her so purchases
+      // decrement her stock and advance her goal, not every shopkeeper's.
+      this.currentShopkeeperId = 'petra'
       if (mission?.status === 'accepted' && mission.location_id === 'lane-boutique') this.openDrawer('challenge')
       else this.openDrawer('shop')
       return

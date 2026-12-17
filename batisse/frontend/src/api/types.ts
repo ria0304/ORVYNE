@@ -70,6 +70,8 @@ export interface Floor {
   walls: Wall[]
   openings: Opening[]
   footprint: Pt[][]
+  /** Stairwell connections between this floor and another floor level. */
+  stairs: Stair[]
   material?: string | null
 }
 export interface Issue {

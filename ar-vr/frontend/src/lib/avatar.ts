@@ -789,8 +789,12 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
     }
     // Build limb capsule colliders from the animated arm/leg world positions,
     // so sleeves and trouser legs collide with the limbs they wrap instead of
-    // clipping through them. Endpoints come from the limb pivot and the hand/foot
-    // mesh at the end of each limb, both already rotated by this frame's animation.
+    // clipping through them. Capsule radii scale with the avatar's saved
+    // proportions (height/build) so a larger avatar's limbs stay collidable.
+    const bodySx = Math.max(0.5, body.scale.x)
+    const bodySy = Math.max(0.5, body.scale.y)
+    const bodySz = Math.max(0.5, body.scale.z)
+    const limbRadius = 0.08 * Math.sqrt(bodySy * bodySz)
     const limbColliders: ClothCollider[] = []
     for (let side = 0; side < 2; side++) {
       const arm = arms[side]
@@ -800,7 +804,13 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         const armEnd = new THREE.Vector3()
         arm.getWorldPosition(armStart)
         hand.getWorldPosition(armEnd)
-        limbColliders.push(capsuleCollision(armStart, armEnd, 0.08))
+        // Arm capsule: shoulder pivot -> hand, radius grows with build/height.
+        limbColliders.push(capsuleCollision(armStart, armEnd, limbRadius))
+        // Elbow estimate: halfway down the arm capsule, slightly tighter radius
+        // so sleeves pinch at the elbow instead of passing through it.
+        const elbow = new THREE.Vector3().lerpVectors(armStart, armEnd, 0.5)
+        limbColliders.push(capsuleCollision(armStart, elbow, limbRadius * 0.85))
+        limbColliders.push(capsuleCollision(elbow, armEnd, limbRadius * 0.85))
       }
       const leg = legs[side]
       const foot = leg.children[1] as THREE.Mesh | undefined
@@ -809,8 +819,28 @@ export function createAvatar(initial: AvatarProps = DEFAULT_PROPS, initialOutfit
         const legEnd = new THREE.Vector3()
         leg.getWorldPosition(legStart)
         foot.getWorldPosition(legEnd)
-        limbColliders.push(capsuleCollision(legStart, legEnd, 0.1))
+        limbColliders.push(capsuleCollision(legStart, legEnd, limbRadius * 1.25))
+        // Knee estimate: halfway down the leg capsule.
+        const knee = new THREE.Vector3().lerpVectors(legStart, legEnd, 0.5)
+        limbColliders.push(capsuleCollision(legStart, knee, limbRadius * 1.1))
+        limbColliders.push(capsuleCollision(knee, legEnd, limbRadius * 1.1))
       }
+      // Shoulder collider: torso-to-arm junction so sleeve caps don't clip
+      // through the torso cross-section when the arm lifts.
+      const shoulderY = 1.25 * bodySy
+      const shoulderZ = -0.05 * bodySz
+      const shoulderX = (side === 0 ? -1 : 1) * 0.26 * bodySx
+      const shoulderPos = new THREE.Vector3(shoulderX, shoulderY, shoulderZ)
+      shoulderPos.applyMatrix4(body.matrixWorld)
+      limbColliders.push(capsuleCollision(shoulderPos, shoulderPos, limbRadius * 0.9))
+      // Hip collider: torso-to-leg junction so trouser hems don't clip the
+      // pelvis when the leg swings forward.
+      const hipY = 0.72 * bodySy
+      const hipZ = -0.02 * bodySz
+      const hipX = (side === 0 ? -1 : 1) * 0.10 * bodySz
+      const hipPos = new THREE.Vector3(hipX, hipY, hipZ)
+      hipPos.applyMatrix4(body.matrixWorld)
+      limbColliders.push(capsuleCollision(hipPos, hipPos, limbRadius * 1.05))
     }
 
     // Performance budget: large cloth sets downgrade quality and frame-skip

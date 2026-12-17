@@ -22,6 +22,12 @@ const EMOTE_DURATIONS: Record<string, number> = { wave: 1.4, twirl: 0.9, pose: 1
 /** Beyond this reported-vs-rendered gap a rig snaps instead of easing. */
 export const TELEPORT_SNAP_M = 12
 
+// Scratch vectors reused every frame: the update loop runs for every rig on
+// every frame and must not allocate.
+const PET_OFFSET = new THREE.Vector3(-0.85, 0, 0.55)
+const UP_AXIS = new THREE.Vector3(0, 1, 0)
+const PET_SCRATCH = new THREE.Vector3()
+
 /** Map a wire emote onto a rig emote the parametric avatar can perform. */
 export function presenceEmoteToAvatar(emote: PresenceEmote | string): Exclude<AvatarEmote, 'none'> {
   switch (emote) {
@@ -122,7 +128,9 @@ export class RemotePlayerLayer {
       rig.petKey = petKey
       if (rig.pet) {
         this.group.remove(rig.pet)
-        clearGroup(rig.pet)
+        // Pet meshes reuse shared unit geometry and cached materials, so only
+        // detach the children; disposing them would break every other pet.
+        rig.pet.clear()
         rig.pet = null
       }
       const pet = player.pets?.[0]
@@ -174,7 +182,8 @@ export class RemotePlayerLayer {
     }
     if (rig.pet) {
       this.group.remove(rig.pet)
-      clearGroup(rig.pet)
+      // Shared unit geometry + cached materials: detach, never dispose.
+      rig.pet.clear()
       rig.pet = null
     }
   }
@@ -323,7 +332,7 @@ export class RemotePlayerLayer {
       // so a peer's companion crosses doors with them in every scope.
       if (rig.luna) rig.luna.animate(step, rig.position, elapsed, rig.yaw)
       if (rig.pet) {
-        const offset = new THREE.Vector3(-0.85, 0, 0.55).applyAxisAngle(new THREE.Vector3(0, 1, 0), rig.yaw)
+        const offset = PET_SCRATCH.copy(PET_OFFSET).applyAxisAngle(UP_AXIS, rig.yaw)
         const bob = moved > 0.002 ? Math.abs(Math.sin(elapsed * 9)) * 0.05 : Math.sin(elapsed * 2) * 0.012
         rig.pet.position.set(rig.position.x + offset.x, bob, rig.position.z + offset.z)
         rig.pet.rotation.y = Math.atan2(rig.position.x - rig.pet.position.x, rig.position.z - rig.pet.position.z)

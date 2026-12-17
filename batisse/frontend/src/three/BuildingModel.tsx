@@ -14,7 +14,7 @@
 import * as THREE from 'three'
 import { useMemo } from 'react'
 import type { FloorPlanGeometry, Wall, Opening, Room } from '../api/types'
-import { wallMaterial, floorMaterial, openingMaterial, slabMaterial } from './materials'
+import { wallMaterial, floorMaterial, openingMaterial, slabMaterial, withSurfaceVariation } from './materials'
 import { dist, wallNormal, normalize } from '../utils/geometry'
 import { type EditorState } from '../store/useGeometryEditor'
 
@@ -108,7 +108,7 @@ function buildWallMesh(wall: Wall, wallHeight: number, openings: Opening[]): THR
     geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2))
     geo.translate(0, wallHeight, 0)
 
-    const mesh = new THREE.Mesh(geo, wall.color ? new THREE.MeshStandardMaterial({ color: new THREE.Color(wall.color), roughness: 0.85, metalness: 0.05 }) : wallMaterial())
+    const mesh = new THREE.Mesh(geo, withSurfaceVariation(wallMaterial(wall.color, wall.material)))
     mesh.castShadow = true
     mesh.receiveShadow = true
     // Store wall id for selection
@@ -132,9 +132,7 @@ function buildRoomFloor(room: Room): THREE.Mesh | null {
   geo.applyMatrix4(new THREE.Matrix4().makeRotationX(Math.PI / 2))
   geo.translate(0, 0.001, 0)
 
-  const mat = room.color
-    ? new THREE.MeshStandardMaterial({ color: new THREE.Color(room.color), roughness: 0.9, metalness: 0.0 })
-    : floorMaterial()
+  const mat = withSurfaceVariation(floorMaterial(room.color, room.material))
   const mesh = new THREE.Mesh(geo, mat)
   mesh.receiveShadow = true
   mesh.userData = { type: 'room', id: room.id }

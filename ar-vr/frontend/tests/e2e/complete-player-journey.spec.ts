@@ -172,8 +172,8 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
     const rig = win.__oryScene?.getObjectByName('lane-npcs')?.children[idx]
     if (!rig) return 'no-rig'
     // Stand 2.3 m from her (inside the 2.6 m talk radius) but try several
-    // sides: the cruiser prompt (3.2 m) and café-seat prompts both outrank
-    // NPC talk, so one side can be blocked by a chair or the parked car.
+    // sides: café-seat prompts can outrank NPC talk, so one side can be
+    // blocked by a chair.
     const car = win.__oryScene?.getObjectByName('player-car')
     const base = car
       ? Math.atan2(rig.position.z - car.position.z, rig.position.x - car.position.x)
@@ -192,10 +192,27 @@ test('complete player journey: home, style, shop, fitting, jewellery and destina
   await page.keyboard.press('KeyE')
   await expect(page.locator('.ory-luna-speech p')).toContainText('Mara:', { timeout: 20000 })
 
-  // Vehicle: enter, drive and park; the server session must agree.
-  await setPlayer(page, 3.4, -4.5)
+  // Vehicle: enter, drive and park; the server session must agree. Neighbours
+  // outrank the car prompt, so circle the parked cruiser until a spot is clear.
   const interact = page.locator('.ory-interact')
-  await expect(interact).toContainText('Drive the car', { timeout: 20000 })
+  await expect.poll(async () => page.evaluate(async () => {
+    const win = globalThis as unknown as {
+      __oryPlayer: { position: { set: (x: number, y: number, z: number) => void }; yaw: number }
+      __oryScene?: { getObjectByName: (name: string) => { position: { x: number; z: number } } | undefined }
+    }
+    const car = win.__oryScene?.getObjectByName('player-car')
+    if (!car) return 'no-car'
+    const attempt = ((globalThis as any).__carAttempt = ((globalThis as any).__carAttempt ?? 0) + 1)
+    const angle = (attempt % 8) * (Math.PI / 4)
+    win.__oryPlayer.position.set(car.position.x + Math.cos(angle) * 2.6, 0, car.position.z + Math.sin(angle) * 2.6)
+    win.__oryPlayer.yaw = 0
+    await new Promise<void>(resolve => {
+      let frames = 0
+      const tick = () => (++frames >= 2 ? resolve() : requestAnimationFrame(tick))
+      requestAnimationFrame(tick)
+    })
+    return document.querySelector('.ory-interact')?.textContent ?? null
+  }), { timeout: 30000 }).toContain('Drive the car')
   await interact.click()
   await expect(interact).toContainText('Park the car', { timeout: 15000 })
   const before = await page.evaluate(() => {

@@ -18,8 +18,18 @@ const UNIT_SPHERE = new THREE.SphereGeometry(0.5, 12, 9)
 const UNIT_CYLINDER = new THREE.CylinderGeometry(0.5, 0.5, 1, 14)
 const WINDOW_PLANE = new THREE.PlaneGeometry(0.9, 1.25)
 
-const mat = (color: number, roughness = 0.85, metalness = 0) =>
-  new THREE.MeshStandardMaterial({ color, roughness, metalness })
+// Shared material per appearance: props repeat colours heavily, and each
+// distinct material is a separate GPU program/state switch at draw time.
+const MATERIAL_CACHE = new Map<string, THREE.MeshStandardMaterial>()
+const mat = (color: number, roughness = 0.85, metalness = 0) => {
+  const key = `${color}:${roughness}:${metalness}`
+  let material = MATERIAL_CACHE.get(key)
+  if (!material) {
+    material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+    MATERIAL_CACHE.set(key, material)
+  }
+  return material
+}
 
 function box(w: number, h: number, d: number, material: THREE.Material, x: number, y: number, z: number, ry = 0) {
   const mesh = new THREE.Mesh(UNIT_BOX, material)

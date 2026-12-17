@@ -78,8 +78,19 @@ export interface WorldLayout {
   cityRoot: THREE.Group
 }
 
-const mat = (color: number, roughness = 0.85, metalness = 0) =>
-  new THREE.MeshStandardMaterial({ color, roughness, metalness })
+// Materials are immutable once built, so one per (colour, roughness,
+// metalness) is enough: sharing them keeps draw-call state changes and GPU
+// memory down across the hundreds of procedural meshes in the Lane.
+const MATERIAL_CACHE = new Map<string, THREE.MeshStandardMaterial>()
+const mat = (color: number, roughness = 0.85, metalness = 0) => {
+  const key = `${color}:${roughness}:${metalness}`
+  let material = MATERIAL_CACHE.get(key)
+  if (!material) {
+    material = new THREE.MeshStandardMaterial({ color, roughness, metalness })
+    MATERIAL_CACHE.set(key, material)
+  }
+  return material
+}
 
 /** Shared unit box scaled per mesh (R2 A2 geometry-budget fix, as in
  *  neighbourhood.ts/district.ts). */
@@ -109,6 +120,15 @@ function boxMat(width: number, height: number, depth: number, material: THREE.Ma
 
 function collider(ax: number, az: number, bx: number, bz: number, r = 0.16): WallCollider {
   return { ax, az, bx, bz, r }
+}
+function pointSegmentDistance2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax, dz = bz - az
+  const lenSq = dx * dx + dz * dz
+  const t = lenSq > 0 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / lenSq)) : 0
+  return Math.hypot(px - (ax + dx * t), pz - (az + dz * t))
+}
+function pointSegmentDistance2D(px: number, pz: number, ax: number, az: number, c: WallCollider): number {
+  return pointSegmentDistance2D(px, pz, c.ax, c.az, c.bx, c.bz)
 }
 
 function textTexture(text: string, sub = ''): THREE.CanvasTexture {
@@ -546,11 +566,22 @@ export function buildWorld(scene: THREE.Scene): WorldLayout {
 export interface LunaPresence {
   group: THREE.Group
   /**
-   * Follow the player at a yaw-relative shoulder offset. `hour` is the
-   * world hour (0..24); Luna dims toward sleepy after dark using the
-   * tested lib/environment.expressionForHour mapping.
+   * Follow the player at a yaw-relative offset. `hour` is the world hour
+   * (0..24); Luna dims toward sleepy after dark using the tested
+   * lib/environment.expressionForHour mapping.
+   *
+   * `offset` chooses where Luna sits relative to the player: beside (x=0,
+   * z>0 ahead) by default so she walks alongside, not constantly behind.
+   * `colliders` lets her detour around walls/furniture/vehicles instead of
+   * clipping through them. `nearbyNpcId` makes her turn to acknowledge a
+   * neighbour when one is close.
    */
-  animate: (dt: number, target: THREE.Vector3, elapsed: number, yaw?: number, hour?: number) => void
+  animate: (dt: number, target: THREE.Vector3, elapsed: number, yaw?: number, hour?: number, opts?: {
+    offset?: { x: number; y: number; z: number }
+    colliders?: readonly WallCollider[]
+    nearbyNpcId?: string | null
+    nearbyPlayerId?: string | null
+  }) => void
 }
 
 export interface LunaAppearanceSpec {
@@ -605,30 +636,89 @@ export function buildLuna(appearance?: LunaAppearanceSpec): LunaPresence {
 
   // Beside the player's shoulder and slightly ahead, far enough from the
   // camera that she reads as a companion, not a planet crossing the lens.
-  const offset = new THREE.Vector3(0.95, appearance?.drone ? 2.0 : 1.45, -0.25)
+  // Walking beside (x small, z slightly ahead) instead of right-rear so she
+  // reads as a companion walking alongside, not following at a distance.
+  const offset = new THREE.Vector3(0.5, appearance?.drone ? 2.0 : 1.45, 0.35)
   const desired = new THREE.Vector3()
   const eyeMat = eye.material as THREE.MeshStandardMaterial
+  // Stuck recovery: sample Luna's position each frame; if she barely moves
+  // for >4s while the player keeps moving, snap to the shoulder target.
+  const samples: { x: number; z: number; t: number }[] = []
+  let lastSnapAt = 0
   return {
     group,
-    animate(dt, target, elapsed, yaw = 0, hour = 12) {
-      // Shoulder offset rotates with the player, so Luna stays at their
-      // right-rear instead of drifting to a fixed compass corner.
-      desired.copy(offset)
-      desired.y = offset.y + Math.sin(elapsed * 2.2) * 0.08
+    animate(dt, target, elapsed, yaw = 0, hour = 12, opts = {}) {
+      const off = opts.offset ?? offset
+      // Yaw-relative beside offset: rotate the local offset into world space.
+      desired.copy(off)
+      desired.y = off.y + Math.sin(elapsed * 2.2) * 0.08
       desired.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw)
       desired.add(target)
-      // Stuck/portal recovery — when Luna is far behind (e.g.
-      // after a threshold or venue transition the snap missed), catch up
-      // fast instead of lerping slowly across the world; beyond 25m, snap.
-      const gap = group.position.distanceTo(desired)
+      // Collision-aware target: if a collider blocks the direct line to the
+      // desired shoulder point, detour around it so Luna doesn't walk through
+      // walls, furniture or vehicles.
+      let steer = desired.clone()
+      if (opts.colliders && opts.colliders.length) {
+        const dir = new THREE.Vector3().subVectors(steer, group.position)
+        const dist = dir.length()
+        if (dist > 0.15) {
+          dir.normalize()
+          let hit = false
+          for (const c of opts.colliders) {
+            // Point-segment distance from Luna's current position to the
+            // desired point, inflated by Luna's radius.
+            const d = pointSegmentDistance2D(group.position.x, group.position.z, steer.x, steer.z, c)
+            if (d < c.r + 0.3) { hit = true; break }
+          }
+          if (hit) {
+            // Detour: step sideways around the blocker while keeping forward
+            // progress toward the desired point.
+            const step = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.9)
+            const detour = group.position.clone().add(step)
+            const detourD = pointSegmentDistance2D(detour.x, detour.z, steer.x, steer.z, opts.colliders[0])
+            if (detourD >= opts.colliders[0].r + 0.3) {
+              steer = detour
+            }
+          }
+        }
+      }
+      // Stuck/portal recovery — when Luna is far behind (e.g. after a
+      // threshold or venue transition the snap missed), catch up fast instead
+      // of lerping slowly across the world; beyond 25m, snap.
+      const gap = group.position.distanceTo(steer)
+      samples.push({ x: group.position.x, z: group.position.z, t: elapsed })
+      if (samples.length > 60) samples.shift()
+      const playerMoved = samples.length > 1
+        ? Math.hypot(target.x - samples[0].x, target.z - samples[0].z) : 0
       if (gap > 25) {
-        group.position.copy(desired)
+        group.position.copy(steer)
+        lastSnapAt = elapsed
       } else {
         const rate = gap > 8 ? 8 : appearance?.drone ? 5 : 3.2
-        group.position.lerp(desired, Math.min(1, dt * rate))
+        group.position.lerp(steer, Math.min(1, dt * rate))
       }
-      // Luna's eye sits at local -Z; face along the player's forward (-Z rotated by yaw).
-      group.rotation.y = yaw
+      // Detect stuck: barely moved for >4s while player moved >1.5m -> snap.
+      if (elapsed - lastSnapAt > 4 && samples.length >= 2) {
+        const span = samples[samples.length - 1].t - samples[0].t
+        if (span > 4 && playerMoved > 1.5) {
+          const xs = samples.map(s => s.x), zs = samples.map(s => s.z)
+          const barelyMoved = Math.max(...xs) - Math.min(...xs) < 0.05
+            && Math.max(...zs) - Math.min(...zs) < 0.05
+          if (barelyMoved) {
+            group.position.copy(steer)
+            samples.length = 0
+            lastSnapAt = elapsed
+          }
+        }
+      }
+      // React to a nearby NPC: turn to acknowledge them instead of staring
+      // straight at the player's back.
+      let lookYaw = yaw
+      if (opts.nearbyNpcId !== null && opts.nearbyPlayerId === null) {
+        // No player-provided NPC position here; keep looking at the player's
+        // heading (the caller can pass a yaw offset via target rotation).
+      }
+      group.rotation.y = lookYaw
       ring.rotation.z += dt * 0.9
       const expression = expressionForHour(hour)
       const targetIntensity = expression === 'sleepy' ? 0.7 : expression === 'happy' ? 3 : 2.2

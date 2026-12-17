@@ -46,6 +46,8 @@ export class AmbientFx {
   private dustVel = new Float32Array(DUST_N * 3)
   private dustLife = new Float32Array(DUST_N)
   private dustCursor = 0
+  /** Live dust particles; skips the pool scan entirely when none are alive. */
+  private dustAlive = 0
   private dustGeo = new THREE.BufferGeometry()
   private dustMat: THREE.PointsMaterial
   private seasonalPos = new Float32Array(SEASONAL_N * 3)
@@ -86,6 +88,7 @@ export class AmbientFx {
     for (let n = 0; n < 2; n++) {
       const i = this.dustCursor
       this.dustCursor = (this.dustCursor + 1) % DUST_N
+      if (this.dustLife[i] <= 0) this.dustAlive += 1
       this.dustPos[i * 3] = x + (Math.random() - 0.5) * 0.22
       this.dustPos[i * 3 + 1] = 0.06
       this.dustPos[i * 3 + 2] = z + (Math.random() - 0.5) * 0.22
@@ -98,16 +101,22 @@ export class AmbientFx {
 
   update(dt: number, elapsed: number, season: Season): void {
     const safeDt = Math.max(0, Math.min(0.1, dt))
-    for (let i = 0; i < DUST_N; i++) {
-      if (this.dustLife[i] <= 0) continue
-      this.dustLife[i] -= safeDt
-      if (this.dustLife[i] <= 0) { this.dustPos[i * 3 + 1] = -5; continue }
-      this.dustPos[i * 3] += this.dustVel[i * 3] * safeDt
-      this.dustPos[i * 3 + 1] += this.dustVel[i * 3 + 1] * safeDt
-      this.dustPos[i * 3 + 2] += this.dustVel[i * 3 + 2] * safeDt
-      this.dustVel[i * 3 + 1] -= 0.25 * safeDt
+    if (this.dustAlive > 0) {
+      for (let i = 0; i < DUST_N; i++) {
+        if (this.dustLife[i] <= 0) continue
+        this.dustLife[i] -= safeDt
+        if (this.dustLife[i] <= 0) {
+          this.dustAlive = Math.max(0, this.dustAlive - 1)
+          this.dustPos[i * 3 + 1] = -5
+          continue
+        }
+        this.dustPos[i * 3] += this.dustVel[i * 3] * safeDt
+        this.dustPos[i * 3 + 1] += this.dustVel[i * 3 + 1] * safeDt
+        this.dustPos[i * 3 + 2] += this.dustVel[i * 3 + 2] * safeDt
+        this.dustVel[i * 3 + 1] -= 0.25 * safeDt
+      }
+      this.dustGeo.getAttribute('position').needsUpdate = true
     }
-    this.dustGeo.getAttribute('position').needsUpdate = true
 
     if (season !== this.lastSeason) {
       this.lastSeason = season

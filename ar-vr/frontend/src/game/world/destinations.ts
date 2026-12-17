@@ -283,15 +283,23 @@ export function makeDynamicSite(
   }
 }
 
+const CATALOGUE_IDS = new Set(DESTINATION_SITES.map(site => site.destinationId))
+let dynamicCache: DestinationSite[] | null = null
+
 export function registerDynamicSite(site: DestinationSite): DestinationSite {
   SITE_INDEX.set(site.destinationId, site)
+  dynamicCache = null
   return site
 }
 
-/** Creator-registered sites (not part of the static catalogue streets). */
+/** Creator-registered sites (not part of the static catalogue streets).
+ *  Cached: this runs every frame in the world loop, and the registry only
+ *  changes through registerDynamicSite. */
 export function dynamicSites(): DestinationSite[] {
-  const catalogue = new Set(DESTINATION_SITES.map(site => site.destinationId))
-  return [...SITE_INDEX.values()].filter(site => !catalogue.has(site.destinationId))
+  if (dynamicCache === null) {
+    dynamicCache = [...SITE_INDEX.values()].filter(site => !CATALOGUE_IDS.has(site.destinationId))
+  }
+  return dynamicCache
 }
 
 /** Every catalogue destination has a site (and vice versa). */

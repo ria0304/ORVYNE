@@ -36,6 +36,7 @@ import { VehicleController } from './systems/VehicleController'
 import { WorldStreaming, type WorldObjectPort } from './systems/WorldStreaming'
 import { lunaBehaviourFactsFromWorld, resolveLunaMode } from './lunaBehaviour'
 import type { LunaAutonomyContextInput, LunaAutonomyContextResponse } from '../net/npcDepthApi'
+import { proactiveAllowed } from '../luna/lunaAutonomy'
 import { InteractionSystem, craftingNearFor, resolveInteract } from './systems/InteractionSystem'
 import { EchoLayer, type EchoView } from './echoes'
 import { createResourceNodeMesh, type CraftingStation, type ResourceNode } from '../../lib/crafting'
@@ -225,6 +226,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
   const onLunaSpeechRef = useRef(onLunaSpeech)
   const lunaAutonomyModeRef = useRef<string | null>(null)
   const lunaAutonomyPollClock = useRef(0)
+  const lunaProactiveCooldown = useRef(0)
   const inputControllerRef = useRef<InputController | null>(null)
   const avatarPresenceRef = useRef<ReturnType<typeof import('../../lib/avatar').createAvatar> | null>(null)
   const layoutRef = useRef<ReturnType<typeof buildWorld> | null>(null)
@@ -633,7 +635,10 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
       elapsed += dt
       furnitureClock = elapsed
       for (const child of furnitureGroup.children) {
-        const born = furnitureBorn.get(String(child.userData.furnitureId)) ?? elapsed
+        // Cache the string id on the child: this loop runs every frame.
+        const furnitureId = (child.userData.furnitureKey as string | undefined)
+          ?? (child.userData.furnitureKey = String(child.userData.furnitureId))
+        const born = furnitureBorn.get(furnitureId) ?? elapsed
         const grow = Math.min(1, Math.max(0, (elapsed - born) / 0.45))
         const eased = 1 - (1 - grow) * (1 - grow)
         child.scale.setScalar(Math.max(0.01, eased) * (Number(child.userData.furnitureScale) || 1))
@@ -724,10 +729,12 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           isNight: clock.isNight, dayIndex: clock.dayIndex, elapsed,
         })
       }
-      // A4: Luna's behaviour (follow / approach / ride / hold at a venue
-      // threshold) comes from the live world facts plus the server autonomy
-      // context endpoint; the follower target only moves her without
-      // teleporting (scene lerp + snap recovery stay as before).
+      // A4: Luna's behaviour (follow / approach / ride / wait / stay) comes
+      // from the live world facts plus the server autonomy context endpoint.
+      // The mode drives real movement: ride = stay with the vehicle, approach
+      // = close the gap to the player, follow = walk beside, wait/stay = hold.
+      // Luna follows through doors and into interiors instead of freezing at
+      // a threshold — the scene lerp + stuck recovery carry her across.
       const homeNow = player.position.x >= -5 && player.position.x <= 5
         && player.position.z >= 2 && player.position.z <= 20
       const lunaFacts = lunaBehaviourFactsFromWorld({
@@ -753,17 +760,50 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
             same_place: lunaFacts.samePlace,
           }).then(response => {
             if (response?.behaviour?.mode) lunaAutonomyModeRef.current = response.behaviour.mode
-            if (typeof response?.speech === 'string' && response.speech) {
+            // Only speak proactively when allowed (not muted/quiet, cooldown
+            // respected) — the autonomy context describes behaviour, but the
+            // companion actually executes it in the world via movement below.
+            if (typeof response?.speech === 'string' && response.speech
+              && proactiveAllowed({
+                enabled: true,
+                quietMode: false,
+                lastSentEpoch: lunaProactiveCooldown.current,
+                nowEpoch: Date.now(),
+                cooldownSeconds: 600,
+              })) {
+              lunaProactiveCooldown.current = Date.now()
               onLunaSpeechRef.current?.(response.speech)
             }
           }).catch(() => undefined)
         }
       }
       const mode = lunaAutonomyModeRef.current ?? resolveLunaMode(lunaFacts)
-      const hold = (mode === 'wait_at_threshold' || mode === 'follow_interior') && !lunaFacts.samePlace
-      if (!hold) {
-        luna.animate(dt, modeRef.current === 'title' ? TITLE_SPOT : player.position, elapsed, player.yaw, clock.hour)
+      // Ride mode: when driving, Luna stays near the cruiser; when not
+      // driving but told to ride, she heads toward the parked car so the
+      // player can get in together.
+      let lunaTarget = player.position
+      if (mode === 'ride' && !vehicleController.driving) {
+        lunaTarget = new THREE.Vector3(layout.car.x, 0, layout.car.z)
       }
+      // Approach mode: close the gap faster by stepping ahead of the player.
+      if (mode === 'approach') {
+        const ahead = player.position.clone()
+        ahead.x -= Math.sin(player.yaw) * 1.5
+        ahead.z -= Math.cos(player.yaw) * 1.5
+        lunaTarget = ahead
+      }
+      // Wait/stay modes: hold position instead of following (target = where
+      // she already is, so the lerp keeps her put while she still faces the player).
+      const holding = mode === 'wait' || mode === 'stay'
+      if (holding) {
+        lunaTarget = new THREE.Vector3(luna.group.position.x, 0, luna.group.position.z)
+      }
+      // Nearby NPC for Luna to acknowledge (react to other inhabitants).
+      const nearbyNpc = npcSim.nearest(player.position.x, player.position.z, 3)
+      luna.animate(dt, lunaTarget, elapsed, player.yaw, clock.hour, {
+        colliders: streaming.colliders,
+        nearbyNpcId: nearbyNpc ? nearbyNpc.npc.id : null,
+      })
       if (cam) {
         if (modeRef.current === 'play') cam.update(dt)
         else cam.updateCinematic(dt, modeRef.current, elapsed)

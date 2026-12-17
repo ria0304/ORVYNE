@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { AVATAR_SURFACES, avatarBodyKey, bodyForSurface, lostSavedBody, sameBody } from './avatarIdentity'
+import { AVATAR_SURFACES, avatarBodyKey, identityHash, bodyForSurface, lostSavedBody, sameBody } from './avatarIdentity'
 import { createAvatar } from './avatar'
 import { normalizeAvatarModel } from './avatarModel'
 import type { AvatarProps } from '../game/avatar/types'
@@ -19,6 +19,11 @@ describe('avatar body identity', () => {
   it('gives every surface the identical body', () => {
     const keys = AVATAR_SURFACES.map(surface => avatarBodyKey(bodyForSurface(saved, surface)))
     expect(new Set(keys).size).toBe(1)
+  })
+
+  it('gives every surface the identical identity hash', () => {
+    const hashes = AVATAR_SURFACES.map(surface => identityHash(bodyForSurface(saved, surface)))
+    expect(new Set(hashes).size).toBe(1)
   })
 
   it('changes when the saved body changes, but not for outfit-only changes', () => {
@@ -44,5 +49,13 @@ describe('avatar body identity', () => {
       return [size.x.toFixed(4), size.y.toFixed(4), size.z.toFixed(4)].join(',')
     })
     expect(new Set(heights).size).toBe(1)
+  })
+
+  it('identity hash is consistent across world, TryOn, WYA wardrobe, mirror, and photo-mode', () => {
+    const surfaces: AvatarSurface[] = ['home', 'street', 'mall', 'fitting-room', 'wardrobe', 'jewellery', 'studio', 'mirror', 'photo-mode']
+    const hash = identityHash(bodyForSurface(saved, surfaces[0]))
+    for (const s of surfaces.slice(1)) {
+      expect(identityHash(bodyForSurface(saved, s))).toBe(hash)
+    }
   })
 })

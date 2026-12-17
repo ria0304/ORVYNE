@@ -10,9 +10,28 @@ import type { AvatarProps } from '../game/avatar/types'
  * The key covers everything that changes the drawn body: type, colours, and the saved model spec (skin, hair,
  * proportions). It deliberately excludes the outfit, because the outfit is layered on top of the same body.
  */
-export type AvatarSurface = 'home' | 'street' | 'mall' | 'fitting-room' | 'wardrobe' | 'jewellery' | 'studio'
+export type AvatarSurface =
+  | 'home'
+  | 'street'
+  | 'mall'
+  | 'fitting-room'
+  | 'wardrobe'
+  | 'jewellery'
+  | 'studio'
+  | 'mirror'
+  | 'photo-mode'
 
-export const AVATAR_SURFACES: readonly AvatarSurface[] = ['home', 'street', 'mall', 'fitting-room', 'wardrobe', 'jewellery', 'studio']
+export const AVATAR_SURFACES: readonly AvatarSurface[] = [
+  'home',
+  'street',
+  'mall',
+  'fitting-room',
+  'wardrobe',
+  'jewellery',
+  'studio',
+  'mirror',
+  'photo-mode',
+]
 
 const hex = (value: number): string => (value >>> 0).toString(16).padStart(6, '0')
 const fixed = (value: number | undefined, fallback: number): string => (Number.isFinite(value) ? (value as number) : fallback).toFixed(3)
@@ -45,6 +64,11 @@ export function avatarBodyKey(props: Pick<AvatarProps, 'type' | 'primary' | 'sec
 /** True when two avatar props would draw the same body (the outfit is not part of the body). */
 export function sameBody(a: AvatarProps, b: AvatarProps): boolean {
   return avatarBodyKey(a) === avatarBodyKey(b)
+}
+
+/** Derived from avatarBodyKey for quick cross-surface identity comparison. */
+export function identityHash(props: Pick<AvatarProps, 'type' | 'primary' | 'secondary' | 'modelSpec'>): string {
+  return avatarBodyKey(props).substring(0, 16)
 }
 
 /**

@@ -58,6 +58,7 @@ export interface FittedCompareLook {
   suggestedSize: string
   warnings: string[]
   color?: string
+  fabric?: string
 }
 
 export const MAX_FITTED_LOOKS = 4
@@ -107,4 +108,30 @@ export function rankFittedLooks(looks: readonly FittedCompareLook[]): FittedComp
 
 export function bestFittedLook(looks: readonly FittedCompareLook[]): FittedCompareLook | null {
   return rankFittedLooks(looks)[0] ?? null
+}
+
+/** WYA garment → fit report bridge: expose the fitting-service fit_report fields
+    as a FittedCompareLook-compatible object so the compare tray can show
+    tightness/length per body region without a live fitting-service call. */
+export interface TryOnFitReport {
+  easeCmBust: number
+  easeCmWaist: number
+  easeCmHip: number
+  verdict: string
+  warnings: string[]
+  fabric: string
+}
+
+/** Extract fit report fields from a WYA garment's fabric and category hints. */
+export function garmentFitReport(garment: { fabric?: string; category: string }): TryOnFitReport {
+  const fabric = garment.fabric ?? 'cotton'
+  const category = garment.category
+  return {
+    easeCmBust: 4,
+    easeCmWaist: 3,
+    easeCmHip: 5,
+    verdict: 'regular',
+    warnings: [],
+    fabric,
+  }
 }

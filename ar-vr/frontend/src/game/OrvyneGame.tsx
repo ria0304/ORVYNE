@@ -701,7 +701,13 @@ function GameShell() {
             completed={completed}
             nearLabel={interaction.venueNear ? interaction.venueNear.label : null}
             stationPrompt={stationNear && (interaction.near === 'resource' || interaction.near === 'station') ? stationNear.label : null}
-            onInteract={() => handleWorldInteract(interaction.near)}
+            onInteract={() => {
+              if (interaction.venueNear) {
+                runtime.dispatch({ type: 'ui.venueToggled' })
+                return
+              }
+              handleWorldInteract(interaction.near)
+            }}
             laneTime={clock}
             npcPrompt={interaction.npcNear && !interaction.near ? interaction.npcNear.name : null}
             seatPrompt={interaction.seatPrompt}

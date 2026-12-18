@@ -468,8 +468,11 @@ describe('NPC depth integration (A3)', () => {
     })
     runtime.talkToNpc()
     await vi.waitFor(() => expect((raw as unknown as { npcDepth: { interact: ReturnType<typeof vi.fn> } }).npcDepth.interact)
-      .toHaveBeenCalledWith('mara', expect.objectContaining({ kind: 'chat' })))
+      .toHaveBeenCalledWith('mara', expect.objectContaining({ kind: 'chat', gift: false })))
     await vi.waitFor(() => expect(runtime.getState().companion.lunaLine).toContain('Hey, friend'))
+    const depthInteract = (raw as unknown as { npcDepth: { interact: ReturnType<typeof vi.fn> } }).npcDepth.interact
+    expect(depthInteract.mock.calls.filter(([id]) => id === 'mara')).toHaveLength(1)
+    expect(depthInteract).not.toHaveBeenCalledWith('mara', expect.objectContaining({ gift: true }))
     runtime.dispose()
   })
 

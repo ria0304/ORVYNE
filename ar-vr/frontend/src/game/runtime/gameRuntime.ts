@@ -695,46 +695,6 @@ export class GameRuntime {
     }
   }
 
-  /** Record one NPC-depth interaction (chat/gift/buy/help) best-effort. */
-  private async recordDepthInteract(
-    npcId: string,
-    body: { kind: 'chat' | 'gift' | 'buy' | 'help'; outfit?: string; gift?: boolean },
-  ): Promise<void> {
-    try {
-      const depth = this.gateway.npcDepth
-      if (!depth) return
-      const clock = this.getState().clock
-      await depth.interact(npcId, {
-        ...body,
-        hour: clock?.hour ?? 12,
-        weather: clock?.weather ?? 'clear',
-      })
-    } catch {
-      // Best-effort: the depth system is additive to the live sim.
-    }
-  }
-
-  /** Gently update relationship & memory after a positive interaction. */
-  private async updateNpcRelationship(
-    npcId: string,
-    kind: 'chat' | 'gift' | 'buy' | 'help',
-    positive: boolean,
-  ): Promise<void> {
-    try {
-      const depth = this.gateway.npcDepth
-      if (!depth) return
-      const clock = this.getState().clock
-      await depth.interact(npcId, {
-        kind,
-        gift: positive,
-        hour: clock?.hour ?? 12,
-        weather: clock?.weather ?? 'clear',
-      })
-    } catch {
-      // Best-effort: keep local state in sync if gateway is unavailable.
-    }
-  }
-
   /** Purchases at a shopkeeper update that shopkeeper's stock/goal via the
    *  depth system, and decrement the local NPC-depth stock so the live
    *  NPC simulation reflects the sale. */
@@ -988,8 +948,6 @@ export class GameRuntime {
     // Server NPC depth records the conversation (relationship, memories,
     // dialogue) before the legacy talk path answers.
     const depthLine = await this.recordTalkDepth(npc.id, state)
-    // Update relationship & memory after the talk (best-effort).
-    await this.updateNpcRelationship(npc.id, 'chat', true)
     // Unified conversation path: venue inhabitants are gateway-catalogue NPCs
     // (/api/npcs/{id}/interact owns familiarity/history); scheduled Lane
     // neighbours use the game talk endpoint below. Same prompt, same E key.

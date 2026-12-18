@@ -981,7 +981,7 @@ export function WorldCanvas({ avatar, look, paused, onNear, onInteract, onPositi
           onTeleport={(x, z, yaw) => teleportActionRef.current?.(x, z, yaw)}
         />
       )}
-      <TouchControls onTouch={touch} onInteractTap={() => onInteract(interactionRef.current)} />
+      <TouchControls onTouch={touch} onInteractTap={() => venueActionRef.current?.()} />
     </div>
   )
 }

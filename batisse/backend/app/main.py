@@ -1,9 +1,12 @@
 """Bâtisse API entrypoint. Run: ``uvicorn app.main:app --reload``."""
 from __future__ import annotations
 
+import logging
+import time
+import uuid
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import config
@@ -20,12 +23,32 @@ async def lifespan(_: FastAPI):
     yield
 
 
+logger = logging.getLogger("batisse")
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="Bâtisse API", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"],
     )
     install_error_handlers(app)
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        start = time.perf_counter()
+        request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex
+        request.state.request_id = request_id
+        response = await call_next(request)
+        response.headers.setdefault("X-Request-Id", request_id)
+        logger.info(
+            "[%s] %s %s → %s (%.1fms)",
+            request_id,
+            request.method,
+            request.url.path,
+            response.status_code,
+            (time.perf_counter() - start) * 1000,
+        )
+        return response
 
     @app.get("/api/health", tags=["meta"])
     def health():

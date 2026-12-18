@@ -113,7 +113,7 @@ def start_dance(body: DanceSessionBody, auth_user_id: str = Depends(get_current_
     db = database.get_db_session()
     try:
         chart = _dance_chart(body.day_index)
-        session_id = f"dance-{hashlib.sha1(auth_user_id.encode()).hexdigest()[:6]}-d{int(body.day_index)}-{uuid.uuid4().hex[:8]}"
+        session_id = f"dance-{hashlib.sha1(auth_user_id.encode(), usedforsecurity=False).hexdigest()[:6]}-d{int(body.day_index)}-{uuid.uuid4().hex[:8]}"
         db.add(database.DanceSessions(user_id=auth_user_id, session_id=session_id,
                                       day_index=int(body.day_index), chart=chart, status="open"))
         db.commit()

@@ -79,7 +79,7 @@ def generate_magazine(body: MagazineBody, auth_user_id: str = Depends(get_curren
             from .game_missions import MISSIONS
             latest_season = MISSIONS.get(rows[-1].mission_id, {}).get("season")
         season_label = body.season_label.strip() or latest_season or "Spring"
-        user_tag = hashlib.sha1(auth_user_id.encode()).hexdigest()[:8]
+        user_tag = hashlib.sha1(auth_user_id.encode(), usedforsecurity=False).hexdigest()[:8]
         cover_id = f"magazine-{user_tag}-{_slug(season_label)}"
         existing = db.query(database.MagazineCovers).filter_by(user_id=auth_user_id, cover_id=cover_id).first()
         if existing is not None and not body.force:

@@ -28,6 +28,33 @@ def test_downstream_headers_carry_request_id_and_client_ip():
     assert headers == {"X-Request-Id": "req-42", "X-Forwarded-For": "203.0.113.9"}
 
 
+def test_downstream_hooks_forward_request_id_and_record_service_metrics():
+    import asyncio
+
+    import httpx
+
+    from app.services.http_client import downstream_event_hooks
+
+    seen = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        seen["request_id"] = request.headers.get("X-Request-Id")
+        return httpx.Response(200, request=request)
+
+    async def run() -> None:
+        token = request_context.set_request_id("req-downstream")
+        try:
+            transport = httpx.MockTransport(handler)
+            async with httpx.AsyncClient(transport=transport, event_hooks=downstream_event_hooks()) as client:
+                await client.get("http://127.0.0.1:9002/health")
+        finally:
+            request_context.reset_request_id(token)
+
+    asyncio.run(run())
+    assert seen["request_id"] == "req-downstream"
+    assert 'orvyne_downstream_requests_total{service="wya",status="200"}' in metrics.METRICS.render()
+
+
 def test_json_formatter_stamps_request_id_and_extra_fields():
     token = request_context.set_request_id("req-json")
     try:

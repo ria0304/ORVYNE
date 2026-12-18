@@ -107,7 +107,7 @@ def item_key(item: Dict[str, Any]) -> str:
 
 def look_signature(items: Iterable[Dict[str, Any]]) -> str:
     keys = sorted(item_key(item) for item in items if isinstance(item, dict))
-    return hashlib.sha1(",".join(keys).encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha1(",".join(keys).encode("utf-8"), usedforsecurity=False).hexdigest()[:16]
 
 
 def _jaccard(a: Set[str], b: Set[str]) -> float:

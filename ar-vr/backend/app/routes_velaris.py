@@ -223,7 +223,8 @@ async def velaris_generate_3d_mesh(req: dict, request: Request, auth_user_id: st
         except (TypeError, ValueError):
             carat = 1.0
         design_id = "velaris-" + hashlib.sha1(
-            f"{jewelry_type}|{metal}|{gemstone}|{shape}|{carat:.2f}".encode("utf-8")
+            f"{jewelry_type}|{metal}|{gemstone}|{shape}|{carat:.2f}".encode("utf-8"),
+            usedforsecurity=False,
         ).hexdigest()[:16]
         db = database.get_db_session()
         try:

@@ -9,6 +9,10 @@ included anywhere. Restored here; the strap-analysis endpoints from that
 merge are preserved as routers/strap_analysis.py and included alongside
 the original routers rather than being dropped.
 """
+import logging
+import time
+import uuid
+
 from config import (
     CORS_ORIGINS,
     CUTOUTS_DIR,
@@ -39,9 +43,24 @@ app.add_middleware(
 )
 
 
+logger = logging.getLogger("tryon")
+
+
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
+    start = time.perf_counter()
+    request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex
+    request.state.request_id = request_id
     response = await call_next(request)
+    response.headers.setdefault("X-Request-Id", request_id)
+    logger.info(
+        "[%s] %s %s → %s (%.1fms)",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        (time.perf_counter() - start) * 1000,
+    )
     for name, value in {
         "X-Content-Type-Options": "nosniff",
         "X-Frame-Options": "DENY",

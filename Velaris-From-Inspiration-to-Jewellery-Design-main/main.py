@@ -4,6 +4,8 @@
 
 import logging
 import os
+import time
+import uuid
 from contextlib import asynccontextmanager
 
 from backend import advisor, design, storage, trends
@@ -85,6 +87,24 @@ app = FastAPI(
     description="FastAPI backend powered by an OpenRouter multi-model fallback chain",
     version="2.0.0",
 )
+
+
+@app.middleware("http")
+async def request_context(request: Request, call_next):
+    start = time.perf_counter()
+    request_id = request.headers.get("X-Request-Id") or uuid.uuid4().hex
+    request.state.request_id = request_id
+    response = await call_next(request)
+    response.headers.setdefault("X-Request-Id", request_id)
+    logger.info(
+        "[%s] %s %s → %s (%.1fms)",
+        request_id,
+        request.method,
+        request.url.path,
+        response.status_code,
+        (time.perf_counter() - start) * 1000,
+    )
+    return response
 
 
 def _ml_status(router_available: bool, class_name: str) -> str:

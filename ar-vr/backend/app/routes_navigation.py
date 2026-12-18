@@ -1,19 +1,23 @@
 """Navigation state endpoints (player position, room, come_home) extracted from main.py."""
 from __future__ import annotations
 
-import math
+import logging
 from typing import Any, Dict
 
-from fastapi import Depends, Query, Request
+from pydantic import BaseModel, Field
 
-from . import database
+from fastapi import Depends, HTTPException, Request
+
+from . import database, home_generation
 from .auth import get_current_user
-from .gateway_helpers import _record_activity
-from .schemas import HomeNavigationBody, NavigationBody, Vec3
+from .routes_social import _require_visit_context
+from .schemas import NavigationBody, Vec3
 
 from fastapi import APIRouter
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 # ── Navigation (persisted per user in player_state) ───────────────────────────
 

@@ -8,11 +8,11 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from fabric_classification import (
+    WYA_CATEGORY_FALLBACK,
     FabricClassifier,
     analyze_texture,
-    detect_pattern,
     classify_garment_fabric,
-    WYA_CATEGORY_FALLBACK,
+    detect_pattern,
 )
 
 

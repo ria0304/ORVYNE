@@ -6,7 +6,6 @@ import {
   normalizePresenceObject,
   normalizePresencePlayer,
   normalizePresenceSocial,
-  presenceWebSocketProtocols,
   presenceWebSocketUrl,
   reducePresence,
   reducePresenceActivity,
@@ -242,9 +241,6 @@ describe('presenceWebSocketUrl', () => {
     expect(presenceWebSocketUrl('https://orvyne.example', 'token', 'mall')).toBe(
       'wss://orvyne.example/api/world/presence?scope=mall',
     )
-    // The JWT rides the subprotocol instead (echoed by the gateway).
-    expect(presenceWebSocketProtocols('token')).toEqual(['token'])
-    expect(presenceWebSocketProtocols(null)).toBeUndefined()
   })
 
   it('returns a cookie-authenticated URL without a token and null without a base or scope', () => {

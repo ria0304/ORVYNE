@@ -4,12 +4,10 @@ import io
 import os
 import re
 
-import pytest
-
-from fastapi.testclient import TestClient
-
 import main
+import pytest
 from backend import storage
+from fastapi.testclient import TestClient
 
 storage.init_db()
 
@@ -229,6 +227,7 @@ def test_ml_health_flags():
 
 def _sample_b64():
     import base64
+
     from backend.render import render_realistic
     img = render_realistic("Necklace", "18K Yellow Gold", "Ruby", "Oval", 1.5, "front", None)
     buf = io.BytesIO()
@@ -290,9 +289,10 @@ def test_detect_gemstones_live():
 
 
 def test_gemstone_hint_flows_to_design():
+    import glob
+
     from backend.design import resolve_gemstone_hint
     from backend.schemas import DesignRequest
-    import glob
 
     hint = None
     for photo in sorted(glob.glob("ml_training/data/test/ring/*.jpg"))[:8]:

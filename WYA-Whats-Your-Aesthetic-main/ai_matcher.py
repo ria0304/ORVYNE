@@ -2,12 +2,13 @@
 # Uses real cosine similarity for matching (FashionCLIP-style logic via numpy)
 # Supports: True Similarity Matching (F1), Smarter Curate & Daily Drop (F2), Gap Analysis (F3)
 
-import logging
-import random
 import json
+import logging
 import os
-from typing import Dict, Any, List, Tuple, Optional
+import random
 from collections import defaultdict
+from typing import Any, Dict, List, Optional, Tuple
+
 import numpy as np
 
 logger = logging.getLogger(__name__)

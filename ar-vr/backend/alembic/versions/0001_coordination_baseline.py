@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from alembic import context
-
 from app.database import Base
 
 revision = "0001_coordination_baseline"

@@ -28,6 +28,9 @@ import io
 import os
 from pathlib import Path
 from typing import Dict, List, Optional
+import logging
+
+logger = logging.getLogger(__name__)
 
 _MODULE_DIR = Path(__file__).parent
 
@@ -50,6 +53,9 @@ def effective_threshold() -> float:
     return OWL_DEFAULT_THRESHOLD  # OWL-ViT path — scores run ~0.15-0.25
 
 OWL_MODEL_NAME = os.getenv("GEMSTONE_OWL_MODEL", "google/owlvit-base-patch32")
+# Pinned commit for the default model; override alongside GEMSTONE_OWL_MODEL if
+# you point at a different repo.
+OWL_MODEL_REVISION = os.getenv("GEMSTONE_OWL_REVISION", "cbc355fb364588351c5d51c7f74465e8e7ec6f72")
 # Text prompts per species — descriptive prompts beat bare nouns for OWL-ViT.
 OWL_PROMPTS = {
     "Diamond": ["a diamond gemstone", "a clear brilliant-cut gem"],
@@ -59,27 +65,22 @@ OWL_PROMPTS = {
 }
 
 try:
-    from ultralytics import YOLO
     from PIL import Image
+    from ultralytics import YOLO
 
     _ULTRALYTICS_AVAILABLE = True
 except ImportError:
     _ULTRALYTICS_AVAILABLE = False
-    print(
-        "[gemstone_detector] ultralytics not installed — YOLO backend disabled. "
-        "pip install ultralytics to enable it."
-    )
+    logger.warning('[gemstone_detector] ultralytics not installed — YOLO backend disabled. pip install ultralytics to enable it.', exc_info=True)
 
 try:
     import torch
-    from transformers import OwlViTProcessor, OwlViTForObjectDetection
+    from transformers import OwlViTForObjectDetection, OwlViTProcessor
 
     _OWL_AVAILABLE = True
 except ImportError:
     _OWL_AVAILABLE = False
-    print(
-        "[gemstone_detector] transformers/torch not installed — OWL-ViT backend disabled."
-    )
+    logger.warning('[gemstone_detector] transformers/torch not installed — OWL-ViT backend disabled.', exc_info=True)
 
 # Class-specific confidence thresholds (lower for OWL-ViT, higher for YOLO)
 CLASS_THRESHOLDS = {
@@ -113,31 +114,27 @@ class GemstoneDetector:
                 self.model = YOLO(WEIGHTS_PATH)
                 self.available = True
                 self.backend = "yolo"
-                print(f"[gemstone_detector] YOLO backend loaded from {WEIGHTS_PATH}")
+                logger.info(f'[gemstone_detector] YOLO backend loaded from {WEIGHTS_PATH}')
                 return
             except Exception as exc:
-                print(f"[gemstone_detector] YOLO load failed ({exc}) — trying OWL-ViT.")
+                logger.warning(f'[gemstone_detector] YOLO load failed ({exc}) — trying OWL-ViT.', exc_info=True)
         elif _ULTRALYTICS_AVAILABLE:
-            print(
-                f"[gemstone_detector] YOLO weights not found at {WEIGHTS_PATH} — "
-                "using OWL-ViT zero-shot backend. Train YOLO with: "
-                "python ml_training/train_gemstone_detector.py"
-            )
+            logger.info(f'[gemstone_detector] YOLO weights not found at {WEIGHTS_PATH} — using OWL-ViT zero-shot backend. Train YOLO with: python ml_training/train_gemstone_detector.py')
 
         # Backend 2 — OWL-ViT open-vocabulary, zero training data / keys.
         if _OWL_AVAILABLE:
             try:
-                from PIL import Image  # noqa: F401 (ensures PIL present)
+                from PIL import Image
 
-                self.owl_processor = OwlViTProcessor.from_pretrained(OWL_MODEL_NAME)
-                self.model = OwlViTForObjectDetection.from_pretrained(OWL_MODEL_NAME)
+                self.owl_processor = OwlViTProcessor.from_pretrained(OWL_MODEL_NAME, revision=OWL_MODEL_REVISION)
+                self.model = OwlViTForObjectDetection.from_pretrained(OWL_MODEL_NAME, revision=OWL_MODEL_REVISION)
                 self.model.eval()
                 self.available = True
                 self.backend = "owlvit"
-                print(f"[gemstone_detector] OWL-ViT backend loaded ({OWL_MODEL_NAME})")
+                logger.info(f'[gemstone_detector] OWL-ViT backend loaded ({OWL_MODEL_NAME})')
                 return
             except Exception as exc:
-                print(f"[gemstone_detector] OWL-ViT load failed: {exc}")
+                logger.warning(f'[gemstone_detector] OWL-ViT load failed: {exc}', exc_info=True)
                 self.model = None
 
         # Backend 3 — classical CV colour blobs (no weights, no training data).
@@ -151,9 +148,9 @@ class GemstoneDetector:
 
             self.available = True
             self.backend = "cv-color"
-            print("[gemstone_detector] CV colour backend active (no YOLO weights / OWL-ViT).")
+            logger.info('[gemstone_detector] CV colour backend active (no YOLO weights / OWL-ViT).')
         except Exception as exc:
-            print(f"[gemstone_detector] CV colour backend unavailable: {exc}")
+            logger.warning(f'[gemstone_detector] CV colour backend unavailable: {exc}', exc_info=True)
 
     @classmethod
     def get(cls) -> "GemstoneDetector":
@@ -175,7 +172,7 @@ class GemstoneDetector:
 
             image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
         except Exception as exc:
-            print(f"[gemstone_detector] Failed to decode image: {exc}")
+            logger.warning(f'[gemstone_detector] Failed to decode image: {exc}', exc_info=True)
             return None
 
         if self.backend == "yolo":
@@ -194,8 +191,9 @@ class GemstoneDetector:
 
     def _predict_cv_color(self, image) -> List[Dict]:
         """Saturated-hue blob detection with compactness gating (see __init__)."""
-        import numpy as np
         from collections import deque
+
+        import numpy as np
 
         img = image.copy()
         img.thumbnail((512, 512))
@@ -283,7 +281,6 @@ class GemstoneDetector:
         return detections[:12]
 
     def _predict_yolo(self, image) -> List[Dict]:
-        import torch
         
         # Test-time augmentation: predict on original + flipped image, average results
         results_orig = self.model.predict(image, conf=CONFIDENCE_THRESHOLD, verbose=False)
@@ -379,7 +376,7 @@ class GemstoneDetector:
                          "box": [x1, y1, x2, y2], "backend": "owlvit"}
                     )
         except Exception as exc:
-            print(f"[gemstone_detector] OWL-ViT inference failed: {exc}")
+            logger.warning(f'[gemstone_detector] OWL-ViT inference failed: {exc}', exc_info=True)
             return None
 
         # Greedy IoU dedup: overlapping boxes keep the highest-confidence label.

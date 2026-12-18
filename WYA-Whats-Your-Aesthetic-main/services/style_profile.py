@@ -5,7 +5,7 @@
 import json
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
@@ -208,7 +208,7 @@ class StyleProfile:
                 "to": list(current_colors),
                 "added": list(added),
                 "removed": list(removed),
-                "description": f"Color palette evolved"
+                "description": "Color palette evolved"
             })
             if added:
                 evolution_summary.append(f"Added colors: {', '.join(added)}")

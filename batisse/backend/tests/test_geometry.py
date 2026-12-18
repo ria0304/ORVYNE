@@ -1,9 +1,8 @@
 import math
 
 import pytest
-
-from app.geometry import FloorPlanGeometry, Floor, Room, Opening, Scale
-from app.geometry.builder import rebuild, apply_scale
+from app.geometry import Floor, FloorPlanGeometry, Opening, Room, Scale
+from app.geometry.builder import apply_scale, rebuild
 
 
 def rect(rid, x, y, w, d, name=None):

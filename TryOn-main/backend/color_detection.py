@@ -25,17 +25,21 @@ reason, falls back to the median color of the filtered pixels — still a
 real, unclustered dominant-color estimate, just less noise-resistant.
 """
 
-from typing import Dict, List, Optional, Tuple
-from PIL import Image
 import io
+import logging
+from typing import Dict, List, Optional, Tuple
+
 import numpy as np
+from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 try:
     from sklearn.cluster import KMeans
     SKLEARN_AVAILABLE = True
 except ImportError:
     SKLEARN_AVAILABLE = False
-    print("[ColorDetection] scikit-learn not available — using median-color fallback only")
+    logger.warning("scikit-learn not available — using median-color fallback only")
 
 # Named color reference points (RGB), ported verbatim from WYA's
 # data/color_dictionary.json.
@@ -157,7 +161,7 @@ def detect_dominant_color(image_bytes: bytes) -> Tuple[Optional[str], Optional[s
                     rgb = km.cluster_centers_[np.argsort(counts)[-1]].astype(int)
                     r, g, b = int(rgb[0]), int(rgb[1]), int(rgb[2])
             except Exception as e:
-                print(f"[ColorDetection] KMeans failed: {e}, falling back to median color")
+                logger.warning("KMeans failed: %s, falling back to median color", e, exc_info=True)
 
         if r is None:
             r, g, b = (int(x) for x in np.median(filtered, axis=0))
@@ -170,5 +174,5 @@ def detect_dominant_color(image_bytes: bytes) -> Tuple[Optional[str], Optional[s
         return hex_color, name
 
     except Exception as e:
-        print(f"[ColorDetection] Failed: {e}")
+        logger.warning("Dominant color detection failed: %s", e, exc_info=True)
         return None, None

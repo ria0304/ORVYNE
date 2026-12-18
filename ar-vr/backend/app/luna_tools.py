@@ -23,9 +23,8 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from . import database, inventory_service
+from . import database
 from .luna_memory import list_memory as memory_list
-from .luna_context import build_luna_context
 
 
 class ToolPermission(str, Enum):
@@ -409,7 +408,7 @@ async def _tool_consult_agent(user_id: str, db, args: dict[str, Any], wya_token:
 # State-changing tools require confirmation.
 
 async def _tool_set_memory(user_id: str, db, args: dict[str, Any], wya_token: Optional[str]) -> ToolResult:
-    from .luna_memory import create_memory, MemoryCreateRequest
+    from .luna_memory import MemoryCreateRequest, create_memory
     try:
         req = MemoryCreateRequest(**args)
     except ValidationError as exc:
@@ -555,7 +554,7 @@ async def _tool_outfit_upload(
             )
 
     # Create a garment representation in the local database
-    from .luna_memory import create_memory, MemoryCreateRequest
+    from .luna_memory import MemoryCreateRequest, create_memory
     memo_category = final_category or "top"
     memo_content = json.dumps({
         "category": final_category,
@@ -577,7 +576,7 @@ async def _tool_outfit_upload(
         )
         memo = create_memory(db, user_id, memo_req)
         garment_id = memo.memory_id
-    except Exception as exc:
+    except Exception:
         garment_id = None
 
     if saved_garment:

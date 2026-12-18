@@ -44,12 +44,12 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # backend/
 
-from services.warping import WarpingEngine, TOP_CATEGORIES, BOTTOM_CATEGORIES  # noqa: E402
-from services.landmark_detector import (  # noqa: E402
+from services.fitting_service import _robust_span, compute_placement
+from services.landmark_detector import (
     garment_landmarks_from_mask,
     map_garment_to_body,
 )
-from services.fitting_service import compute_placement, _robust_span  # noqa: E402
+from services.warping import BOTTOM_CATEGORIES, TOP_CATEGORIES, WarpingEngine
 
 WARP = WarpingEngine()
 

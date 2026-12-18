@@ -20,6 +20,8 @@ from sqlalchemy.orm import Session
 
 from . import database, inventory_service, progression_service
 
+logger = logging.getLogger(__name__)
+
 MAX_PROGRESS_ENTRIES = 200
 
 STORIES: tuple[Dict[str, Any], ...] = (

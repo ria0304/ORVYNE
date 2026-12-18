@@ -1,11 +1,12 @@
 """Economy tests for gifts, trades, daily/weekly claims, and admin adjustments."""
 
-from fastapi.testclient import TestClient
-from app import auth, database
+import time as _time
+
+import jwt as _jwt
+from app import database
 from app.main import app
 from auth_support import ensure_account
-import jwt as _jwt
-import time as _time
+from fastapi.testclient import TestClient
 
 
 def _make_token(sub: str, ttl: int = 3600) -> str:
@@ -55,8 +56,8 @@ def test_gift_insufficient_balance():
     client_a = TestClient(app, headers={"Authorization": f"Bearer {token_a}"})
 
     # Set up friendship
-    from app.database import set_friends
     from app import database
+    from app.database import set_friends
     db = database.get_db_session()
     try:
         set_friends(db, a, b)
@@ -115,8 +116,8 @@ def test_trade_expired():
     client_b = TestClient(app, headers={"Authorization": f"Bearer {token_b}"})
 
     # Set up friendship
-    from app.database import set_friends
     from app import database
+    from app.database import set_friends
     db = database.get_db_session()
     try:
         set_friends(db, a, b)
@@ -160,8 +161,8 @@ def test_trade_double_claim_denied():
     client_b = TestClient(app, headers={"Authorization": f"Bearer {token_b}"})
 
     # Set up friendship
-    from app.database import set_friends
     from app import database
+    from app.database import set_friends
     db = database.get_db_session()
     try:
         set_friends(db, a, b)
@@ -340,8 +341,8 @@ def test_social_report_user_valid():
 
 def test_trade_accept_insufficient_credits_is_atomic():
     """A failed trade accept must not move any credits, items or change status."""
-    from app.database import set_friends
     from app import database, mall
+    from app.database import set_friends
 
     a, b = "user-atomic-seller", "user-atomic-buyer"
     ensure_account(a)

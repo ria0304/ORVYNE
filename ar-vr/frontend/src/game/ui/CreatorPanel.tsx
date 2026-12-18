@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, BASE_URL, api, getToken } from '../../lib/api'
-import { normalizePresenceStudio, presenceWebSocketProtocols, presenceWebSocketUrl } from '../../lib/presence'
+import { ApiError, BASE_URL, api } from '../../lib/api'
+import { normalizePresenceStudio, presenceWebSocketUrl } from '../../lib/presence'
 import {
   applyPeerTransforms, applyStudioMessage, emptyStudioCollab, pruneStudioPeers,
   studioPeerList, type StudioCollabState,
@@ -133,13 +133,12 @@ function LiveCoEdit({ creation, onSay }: { creation: CreationRow; onSay?: (line:
   }, [peers, selectedId])
 
   useEffect(() => {
-    const token = getToken()
-    const url = presenceWebSocketUrl(BASE_URL, token, `studio:${creation.creation_id}`)
+    const url = presenceWebSocketUrl(BASE_URL, null, `studio:${creation.creation_id}`)
     if (!url) {
       setNote('Live co-editing needs a signed-in session — sign in again to edit together.')
       return
     }
-    const socket = new WebSocket(url, presenceWebSocketProtocols(token))
+    const socket = new WebSocket(url)
     socketRef.current = socket
     socket.onopen = () => setConnected(true)
     socket.onclose = () => setConnected(false)

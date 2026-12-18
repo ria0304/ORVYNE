@@ -1,11 +1,17 @@
 """Luna companion + pets persistence models (split from database.py)."""
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    func,
+    text,
 )
 
 from .db_base import Base, BaseModelMixin

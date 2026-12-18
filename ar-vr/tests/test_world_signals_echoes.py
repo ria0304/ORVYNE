@@ -7,7 +7,6 @@ back to the neutral default.
 from __future__ import annotations
 
 import pytest
-
 from app import database, luna_briefing, npc_depth, world_signals
 
 

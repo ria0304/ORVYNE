@@ -20,170 +20,160 @@ import os
 import re
 import time
 import uuid
-import jwt  # PyJWT for token validation
-from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, Generator, Optional
-from urllib.parse import quote, urlparse
-import httpx
-from httpx import AsyncClient
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request, HTTPException, Form, Depends, File, Header, UploadFile, Query, Body, WebSocket, WebSocketDisconnect
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, Optional
+from urllib.parse import quote, urlparse
+
+import httpx
+from fastapi import (
+    Body,
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
-from slowapi.middleware import SlowAPIMiddleware
+from httpx import AsyncClient
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from slowapi.middleware import SlowAPIMiddleware
 from sqlalchemy import func, text
 
-from . import config
-from . import database  # noqa: F401
-from . import avatar_generation
-from . import avatar_store
-from . import agents
-from . import home_generation
-from . import home_glb_export
-from . import crafting_service
-from . import commission_service
-from . import communities
-from . import careers
-from . import harmony_service
-from . import luna_service
-from . import luna_companion
-from . import luna_context
-from . import luna_memory
-from . import luna_chat_actions, luna_intent
-from . import luna_tools
+from . import (
+    album_service,
+    appearance_service,
+    avatar_generation,
+    avatar_reconstruction,
+    avatar_store,
+    careers,
+    commission_service,
+    communities,
+    config,
+    crafting_service,
+    creation_studio,
+    database,
+    experience_ai,
+    fitting_service,
+    harmony_service,
+    home_generation,
+    home_glb_export,
+    inventory_service,
+    luna_briefing,
+    luna_chat_actions,
+    luna_companion,
+    luna_context,
+    luna_intent,
+    luna_memory,
+    luna_reminders,
+    luna_service,
+    luna_tools,
+    mall,
+    npc_dialogue,
+    presence,
+    presence_store,
+    progression_service,
+    story_service,
+    vehicle_sessions,
+    velaris_catalogue,
+    velaris_image_classifier,
+    world_objects,
+    world_sessions,
+)
+from . import capsule as capsule_router
+from . import game as game_router
 from . import luna_proactive as luna_proactive_mod
-from . import luna_reminders
-from . import luna_briefing
-from . import mall
-from . import inventory_service
+from . import style_features as style_router
+from .auth import clear_wya_token, get_current_user, get_tryon_user_id, get_wya_token, user_id_from_token
+from .auth import router as auth_router
+from .gateway_helpers import (
+    _activity_dedupe,
+    _advance_story_for_activity,
+    _is_admin_user,
+    _raise_mall_error,
+    _record_activity,
+    _require_admin,
+    downstream_error,
+)
 from .inventory_service import _clean
-from . import appearance_service
-from . import velaris_catalogue
-from . import velaris_image_classifier
-from . import fitting_service
-from . import memory_service
-from . import ml_adapters
-from . import model_readiness
-from . import avatar_reconstruction
-from . import npc_dialogue
-from . import pet_service
-from . import progression_service
-from . import presence
-from . import presence_store
-from . import album_service
-from . import creation_collab
-from . import creation_studio
-from . import experience_ai
-from . import story_service
-from . import world_objects
-from . import world_sessions
-from . import vehicle_sessions
 from .rate_limiter import client_key, init_rate_limiter, limiter
+from . import capabilities as capabilities_mod
+from . import feature_flags
+from . import metrics as metrics_mod
+from .request_context import (
+    REQUEST_ID_HEADER,
+    client_ip_var,
+    configure_logging,
+    get_request_id,
+    new_request_id,
+    reset_request_id,
+    sanitize_request_id,
+    set_request_id,
+)
 from .schemas import (
     COMPLETE_LOOK_VERSION,
     AvatarAdjustBody,
     AvatarConsentBody,
     AvatarGenerateBody,
     AvatarModelBody,
-    AvatarReconstructBody,
     AvatarOutfitBody,
     AvatarOutfitResponse,
     AvatarProfileBody,
+    AvatarReconstructBody,
+    CaptureSaveBody,
     CommissionClaimBody,
     CompleteLookEnvelope,
     CompleteLookItem,
     CompleteLookListResponse,
-    CaptureSaveBody,
     CompleteLookSaveBody,
+    CraftActionBody,
+    CraftingStationSyncBody,
+    CraftStartBody,
+    CreditAdjustmentBody,
+    DailyEarnBody,
     DesignCollectionPayload,
     DesignCollectionSaveBody,
+    ExperienceAIBody,
     FurnitureSaveBody,
+    GiftSendBody,
     HarmonyRecomputeBody,
     IntegrationHealth,
     InventoryStateBody,
-    MallPurchaseBody,
     LunaChatBody,
-    MuteUserBody,
-    ReportUserBody,
-    ReportResolveBody,
-    GiftSendBody,
-    TradeOfferBody,
-    TradeActionBody,
-    CreditAdjustmentBody,
-    DailyEarnBody,
-    LunaExpression,
     LunaCompanionUpdate,
+    LunaExpression,
     LunaStateUpdate,
+    MallPurchaseBody,
     MemoryCreateBody,
-    MemoryUpdateBody,
     MemoryOptOutBody,
-    PetAdoptBody,
-    PetUpdateBody,
-    PetCareBody,
-    ReminderCreateBody,
-    MemoryFavouriteBody,
-    CommunityCreateBody,
-    CommunityUpdateBody,
-    CommunityPostBody,
-    CommunityInviteBody,
-    CommunityMemberDecisionBody,
-    CommunityRoleBody,
-    CareerStartBody,
-    AdapterInferBody,
-    AvatarReconstructionBody,
+    MemoryUpdateBody,
     ProactiveConfigBody,
-    RoomFunctionAssignmentBody,
-    CraftActionBody,
-    CraftStartBody,
-    CraftingStationSyncBody,
+    ReminderCreateBody,
     ResourceCollectBody,
     ResourceSyncBody,
+    RoomFunctionAssignmentBody,
     TitleUpdateBody,
+    ToolExecuteBody,
+    TradeActionBody,
+    TradeOfferBody,
+    VehicleSessionBody,
     VenueVisitBody,
     WorldStateBody,
-    VehicleSessionBody,
-    ToolExecuteBody,
-    ProfileUpdateBody,
-    FriendRequestCreateBody,
-    FriendRequestActionBody,
-    BlockUserBody,
-    InviteCreateBody,
-    InviteActionBody,
-    HomeVisitRevokeAllBody, HomeVisitRevokeBody,
     reject_glb_data_uri,
-    WorldObjectInteractBody,
-    DestinationVisitBody,
-    CreationCreateBody,
-    CreationUpdateBody,
-    CreationCollaboratorBody,
-    CreationCollabPresenceBody,
-    CreationMergeBody,
-    ListingCreateBody,
-    ListingModerateBody,
-    ListingReviewBody,
-    CreatorProfileBody,
-    StoryStartBody,
-    StoryAdvanceBody,
-    AlbumCreateBody,
-    AlbumUpdateBody,
-    AlbumItemBody,
-    ExperienceAIBody,
-    ListingReportBody,
 )
-from .services import batisse_service, wya_service, tryon_service, velaris_service  # noqa: F401
-from .request_context import client_ip_var
-from .auth import get_current_user, get_wya_token, clear_wya_token, get_tryon_user_id, user_id_from_token, router as auth_router
-from .gateway_helpers import _activity_dedupe, _advance_story_for_activity, _is_admin_user, _record_activity, _require_admin
-from . import game as game_router
-from . import capsule as capsule_router
-from . import style_features as style_router
+from .services import batisse_service, garment_geometry, tryon_service, velaris_service, wya_service  # noqa: F401
 from .services.batisse_service import get_batisse_service
-from .services.wya_service import get_wya_service
 from .services.tryon_service import get_tryon_service
 from .services.velaris_service import get_velaris_service
-from .services import garment_geometry
+from .services.wya_service import get_wya_service
 
 logger = logging.getLogger(__name__)
 
@@ -200,15 +190,16 @@ async def lifespan(_: FastAPI):
             raise RuntimeError("INTEGRATION_JWT_SECRET must be set in production; refusing to use the public dev secret")
         logger.warning("Using an ephemeral development JWT secret; tokens will invalidate on restart. Set INTEGRATION_JWT_SECRET before deploying.")
     # Startup
+    configure_logging()
     config.ensure_dirs()
     database.init_db()
     logger.info("ar-vr integration service starting up (v%s)", config.APP_VERSION)
 
     # Initialize service singletons
-    from app.services.tryon_service import get_tryon_service, _tryon_service
-    from app.services.batisse_service import get_batisse_service, _batisse_service
-    from app.services.wya_service import get_wya_service, _wya_service
-    from app.services.velaris_service import get_velaris_service, _velaris_service
+    from app.services.batisse_service import get_batisse_service
+    from app.services.tryon_service import get_tryon_service
+    from app.services.velaris_service import get_velaris_service
+    from app.services.wya_service import get_wya_service
 
     # Initialize tryon singleton
     tryon_svc = get_tryon_service()
@@ -339,13 +330,13 @@ app.include_router(style_router.router)
 app.include_router(capsule_router.router)
 from . import routes_communities as communities_router
 from . import routes_creations as creations_router
+from . import routes_echoes as echoes_router
 from . import routes_marketplace as marketplace_router
 from . import routes_memories as memories_router
 from . import routes_pets as pets_router
 from . import routes_photo_albums as albums_router
 from . import routes_stories as stories_router
 from . import routes_world_objects as world_objects_router
-from . import routes_echoes as echoes_router
 
 app.include_router(communities_router.router)
 app.include_router(creations_router.router)
@@ -359,6 +350,47 @@ app.include_router(echoes_router.router)
 from . import routes_npc_luna as npc_luna_router  # NPC depth + Luna autonomy
 
 app.include_router(npc_luna_router.router)
+from . import routes_social
+
+app.include_router(routes_social.router)
+
+from . import routes_room
+
+app.include_router(routes_room.router)
+
+from . import routes_economy
+
+app.include_router(routes_economy.router)
+
+from . import routes_wardrobe
+
+app.include_router(routes_wardrobe.router)
+
+from . import routes_tryon, routes_velaris
+
+app.include_router(routes_tryon.router)
+app.include_router(routes_velaris.router)
+from .routes_wardrobe import _wya_call  # used by Luna outfit upload
+from .routes_social import (  # helpers owned by the social router, used by presence/collections
+    _account_public,
+    _active_home_visit_session,
+    _are_friends,
+    _create_notification,
+    _home_visit_allowed,
+    _is_blocked,
+    _is_muted,
+    _require_visit_context,
+    _resolve_home_owner,
+    get_visit_context,
+)
+from .routes_room import (  # world-state map helpers owned by the room router
+    _bool_map,
+    _mutate_world_map,
+    _npc_destinations,
+    _venue_npc_state,
+    _vehicle_state_payload,
+    _world_row,
+)
 
 
 def _json_safe(value: Any) -> Any:
@@ -438,46 +470,68 @@ def _apply_security_headers(request: Request, response: JSONResponse) -> None:
 @app.middleware("http")
 async def log_requests(request: Request, call_next):
     client_ip_var.set(client_key(request))
-    supplied_id = request.headers.get("X-Request-Id", "")
-    request_id = supplied_id if supplied_id and len(supplied_id) <= 64 and all(
-        ch.isalnum() or ch in "-_" for ch in supplied_id
-    ) else uuid.uuid4().hex
+    request_id = sanitize_request_id(request.headers.get(REQUEST_ID_HEADER)) or new_request_id()
     request.state.request_id = request_id
-    origin = (request.headers.get("origin") or "").strip().rstrip("/")
-    if (
-        request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
-        and origin
-        and origin not in config.CORS_ORIGINS
-    ):
-        response = JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
-        response.headers["X-Request-Id"] = request_id
-        _apply_security_headers(request, response)
-        return response
-    content_length = request.headers.get("content-length", "")
-    if (
-        content_length.isdigit()
-        and len(content_length) <= 20
-        and int(content_length) > config.MAX_REQUEST_BYTES
-    ):
-        response = JSONResponse(status_code=413, content={"detail": "Request body too large"})
-        response.headers["X-Request-Id"] = request_id
-        _apply_security_headers(request, response)
-        return response
-
+    token = set_request_id(request_id)
     start = time.perf_counter()
-    response = await call_next(request)
-    duration_ms = (time.perf_counter() - start) * 1000
-    response.headers.setdefault("X-Request-Id", request_id)
-    _apply_security_headers(request, response)
-    logger.info(
-        "[%s] %s %s → %s (%.1fms)",
-        request_id,
-        request.method,
-        request.url.path,
-        response.status_code,
-        duration_ms,
-    )
-    return response
+    response: Response | None = None
+    try:
+        origin = (request.headers.get("origin") or "").strip().rstrip("/")
+        if (
+            request.method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+            and origin
+            and origin not in config.CORS_ORIGINS
+        ):
+            response = JSONResponse(status_code=403, content={"detail": "Origin not allowed"})
+            return response
+        content_length = request.headers.get("content-length", "")
+        if (
+            content_length.isdigit()
+            and len(content_length) <= 20
+            and int(content_length) > config.MAX_REQUEST_BYTES
+        ):
+            response = JSONResponse(status_code=413, content={"detail": "Request body too large"})
+            return response
+        if feature_flags.enforcement_enabled():
+            allowed, frozen_feature = feature_flags.path_allowed(request.url.path)
+            if not allowed:
+                metrics_mod.record_frozen_feature(frozen_feature or "unknown")
+                response = JSONResponse(
+                    status_code=404,
+                    content={
+                        "detail": f"Feature '{frozen_feature}' is frozen by the current product scope",
+                        "feature": frozen_feature,
+                        "request_id": request_id,
+                    },
+                )
+                return response
+        response = await call_next(request)
+        return response
+    finally:
+        duration_seconds = time.perf_counter() - start
+        status_code = response.status_code if response is not None else 500
+        route = request.scope.get("route")
+        path_label = getattr(route, "path", None) or "unmatched"
+        metrics_mod.record_http_request(request.method, path_label, status_code, duration_seconds)
+        if response is not None:
+            response.headers.setdefault(REQUEST_ID_HEADER, request_id)
+            _apply_security_headers(request, response)
+        logger.info(
+            "[%s] %s %s → %s (%.1fms)",
+            request_id,
+            request.method,
+            request.url.path,
+            status_code,
+            duration_seconds * 1000,
+            extra={
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status": status_code,
+                "duration_ms": round(duration_seconds * 1000, 1),
+            },
+        )
+        reset_request_id(token)
 
 
 # ── Health Check ───────────────────────────────────────────────────────────────
@@ -542,6 +596,26 @@ async def health(strict: bool = False) -> IntegrationHealth:
     if strict and overall != "ok":
         return JSONResponse(status_code=503, content=body.model_dump())
     return body
+
+
+@app.get("/api/capabilities", tags=["meta"], summary="Capability matrix generated from code")
+def capability_matrix() -> Dict[str, Any]:
+    """What this build is made of: real, mock or unavailable per capability.
+
+    Generated from adapter modules, configured Luna mode, model-readiness probes,
+    presence transport status and the feature scope - never hand-maintained.
+    Live downstream reachability is a separate question answered by /api/health.
+    """
+    return capabilities_mod.build_matrix()
+
+
+@app.get("/metrics", include_in_schema=False)
+def metrics_endpoint() -> Response:
+    """Prometheus text exposition of in-process gateway metrics."""
+    return Response(
+        content=metrics_mod.METRICS.render(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 # ── Real-time world presence ──────────────────────────────────────────────────
@@ -925,40 +999,6 @@ async def world_presence(
             await hub.broadcast({"type": "leave", "user_id": user_id}, scope=left_scope)
             if shared_closed:
                 await hub.publish_event("leave", left_scope, {"type": "leave", "user_id": user_id})
-
-
-# ── Downstream error mapping ──────────────────────────────────────────────────
-
-def downstream_error(service: str, exc: Exception) -> HTTPException:
-    """Map a failed downstream call to an honest HTTP error (never a 200)."""
-    if isinstance(exc, HTTPException):
-        return exc
-    if isinstance(exc, httpx.HTTPStatusError):
-        code = exc.response.status_code
-        detail = f"{service} returned {code}"
-        try:
-            body = exc.response.json()
-            msg = body.get("detail") or body.get("message") or (body.get("error") or {}).get("message")
-            if isinstance(msg, str):
-                detail += f": {msg[:160]}"
-        except (json.JSONDecodeError, ValueError):
-            pass  # unable to parse error body; detail already contains status code
-        if code in (400, 404, 409, 413, 415, 422):
-            return HTTPException(status_code=code, detail=detail)
-        if code in (401, 403):
-            return HTTPException(status_code=424, detail=f"{detail} (the {service} session was rejected; sign in again)")
-        if code == 503:
-            return HTTPException(status_code=503, detail=detail)
-        if code == 429:
-            # Preserve 429 with Retry‑After when available; do not convert to 502.
-            retry_after = exc.response.headers.get("retry-after")
-            if retry_after:
-                return HTTPException(status_code=429, detail=detail, headers={"Retry-After": retry_after})
-            return HTTPException(status_code=429, detail=detail)
-        return HTTPException(status_code=502, detail=detail)
-    if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
-        return HTTPException(status_code=503, detail=f"{service} is unavailable")
-    return HTTPException(status_code=502, detail=f"{service} call failed: {str(exc)[:100]}")
 
 
 # ── BATISSE — Floor plan to virtual home ──────────────────────────────────────
@@ -1573,11 +1613,6 @@ class NavigationBody(BaseModel):
     room_id: str | None = Field(default=None, max_length=255)
 
 
-class HomeNavigationBody(BaseModel):
-    """Body for Luna 'come home' navigation."""
-    pass
-
-
 def _finite(*vals: float) -> bool:
     return all(isinstance(v, (int, float)) and v == v and abs(v) != float("inf") for v in vals)
 
@@ -1714,2670 +1749,6 @@ async def set_current_room(user_id: str, room_id: str, request: Request, auth_us
 @app.get("/api/navigation/get-position/{user_id}", tags=["navigation"], summary="Get position (legacy path)")
 async def get_navigation_position(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
     return {"success": True, "user_id": auth_user_id, **_load_player(auth_user_id)}
-
-
-# ── Social: profiles, friends, blocks, notifications, home visits ─────────────
-
-def _norm_username(value: str) -> str:
-    return (value or "").strip().lower()
-
-
-def _profile_row(db: Any, user_id: str) -> Any:
-    row = db.query(database.UserProfile).filter_by(user_id=user_id).first()
-    if row is None:
-        row = database.UserProfile(user_id=user_id)
-        db.add(row)
-        db.flush()
-    return row
-
-
-def _account_public(db: Any, user_id: str) -> Dict[str, Any] | None:
-    acc = db.query(database.Account).filter_by(id=user_id, is_active=True).first()
-    if not acc:
-        return None
-    prof = db.query(database.UserProfile).filter_by(user_id=user_id).first()
-    avatar = db.query(database.AvatarProfiles).filter_by(user_id=user_id).first()
-    friends_count = db.query(database.Friendship).filter(
-        (database.Friendship.user_a_id == user_id) | (database.Friendship.user_b_id == user_id)
-    ).count()
-    # The email is private: never let it surface as a public handle or display name,
-    # even for legacy rows that stored it in ``username``.
-    email = (acc.email or "").strip().lower()
-    raw_username = (acc.username or "").strip()
-    public_username = "" if (not raw_username or "@" in raw_username or raw_username.lower() == email) else raw_username
-    display_name = (
-        (prof.display_name if prof and prof.display_name else "")
-        or (acc.full_name or "")
-        or public_username
-        or f"Resident {str(acc.id)[:6]}"
-    )
-    online_visible = bool(prof.is_online_visible) if prof else True
-    try:
-        is_online = bool(presence.get_presence_hub().is_online(user_id)) if online_visible else False
-    except Exception as e:
-        logger.warning("Failed to check presence online status for user %s: %s", user_id, e)
-        is_online = False
-    return {
-        "user_id": acc.id,
-        "username": public_username,
-        "display_name": display_name,
-        "email": None,  # never expose email publicly
-        "bio": (prof.bio if prof else "") or "",
-        "status": (prof.status if prof else "") or "",
-        "profile_photo_url": (prof.profile_photo_url if prof else None),
-        "interests": list((prof.interests if prof and prof.interests else []) or []),
-        "friends_count": int(friends_count),
-        "home_visit_policy": (prof.home_visit_policy if prof else "friends") or "friends",
-        "show_in_discovery": bool(prof.show_in_discovery) if prof else True,
-        "allow_friend_requests": bool(prof.allow_friend_requests) if prof else True,
-        "is_online_visible": online_visible,
-        "is_online": is_online,
-        "is_admin": _is_admin_user(acc.id),
-        "avatar": {
-            "avatar_type": (avatar.avatar_type if avatar else "human"),
-            "primary_color": (avatar.primary_color if avatar else "#6c5ce7"),
-            "secondary_color": (avatar.secondary_color if avatar else "#a29bfe"),
-            "generation_status": (avatar.generation_status if avatar else "none"),
-        } if avatar else {"avatar_type": "human", "primary_color": "#6c5ce7", "secondary_color": "#a29bfe", "generation_status": "none"},
-    }
-
-
-def _is_blocked(db: Any, a: str, b: str) -> bool:
-    return db.query(database.UserBlock).filter(
-        ((database.UserBlock.blocker_id == a) & (database.UserBlock.blocked_id == b)) |
-        ((database.UserBlock.blocker_id == b) & (database.UserBlock.blocked_id == a))
-    ).first() is not None
-
-
-def _is_muted(db: Any, muter_id: str, muted_id: str, scope: str = "all") -> bool:
-    q = db.query(database.UserMute).filter_by(muter_id=muter_id, muted_id=muted_id)
-    if scope != "all":
-        q = q.filter(database.UserMute.scope.in_([scope, "all"]))
-    return q.first() is not None
-
-
-def _are_friends(db: Any, a: str, b: str) -> bool:
-    ua, ub = (a, b) if a < b else (b, a)
-    return db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first() is not None
-
-
-def _create_notification(db: Any, user_id: str, kind: str, title: str, body: str = "", payload: Dict[str, Any] | None = None) -> None:
-    db.add(database.Notification(user_id=user_id, kind=kind, title=title, body=body or "", payload=payload or {}))
-
-
-def _home_visit_allowed(db: Any, host_user_id: str, visitor_user_id: str, *, has_accepted_invite: bool = False) -> bool:
-    if host_user_id == visitor_user_id:
-        return True
-    prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
-    policy = (prof.home_visit_policy if prof else "friends") or "friends"
-    if policy == "private":
-        return False
-    if policy == "public":
-        return True
-    if policy == "invite":
-        return has_accepted_invite
-    # friends
-    return _are_friends(db, host_user_id, visitor_user_id)
-
-class VisitContext:
-    __slots__ = ("host_user_id", "visitor_user_id", "session_id", "role")
-    def __init__(self, host_user_id: str, visitor_user_id: str, session_id: str = "", role: str = "visitor"):
-        self.host_user_id = host_user_id
-        self.visitor_user_id = visitor_user_id
-        self.session_id = session_id
-        self.role = role or "visitor"
-
-    @property
-    def can_edit(self) -> bool:
-        """Collaborators may modify the host's home (furniture); plain visitors may not."""
-        return self.role == "collaborator"
-
-    @property
-    def can_moderate(self) -> bool:
-        """Moderators may end other visitors' sessions in the host's home."""
-        return self.role == "moderator"
-
-
-def _active_home_visit_session(db: Any, host_user_id: str, visitor_user_id: str):
-    row = db.query(database.HomeVisitSession).filter(
-        database.HomeVisitSession.host_user_id == host_user_id,
-        database.HomeVisitSession.visitor_user_id == visitor_user_id,
-        database.HomeVisitSession.status == "active",
-    ).order_by(database.HomeVisitSession.id.desc()).first()
-    if row is not None and getattr(row, "expires_at", None) is not None:
-        expires_at = row.expires_at
-        if expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if expires_at < datetime.now(timezone.utc):
-            row.status = "expired"
-            db.flush()
-            return None
-    return row
-
-
-def get_visit_context(request: Request, auth_user_id: str, db: Any = None) -> VisitContext | None:
-    """Validate X-Visit-Host-Id against an active session / permitted policy.
-
-    Returns a VisitContext only when the authenticated user is allowed to view the
-    host home. Mutations must still reject any non-None context. This is checked on
-    every request so revocation takes effect immediately.
-    """
-    host = (request.headers.get("X-Visit-Host-Id") or "").strip()
-    if not host or host == auth_user_id:
-        return None
-    owns = db is None
-    if owns:
-        db = database.get_db_session()
-    try:
-        if _is_blocked(db, auth_user_id, host) or _is_blocked(db, host, auth_user_id):
-            raise HTTPException(status_code=403, detail="Access denied")
-        sess = _active_home_visit_session(db, host, auth_user_id)
-        if sess is not None:
-            return VisitContext(
-                host_user_id=host, visitor_user_id=auth_user_id, session_id=sess.session_id,
-                role=str(getattr(sess, "role", "") or "visitor"),
-            )
-        prof = db.query(database.UserProfile).filter_by(user_id=host).first()
-        policy = (prof.home_visit_policy if prof else "friends") or "friends"
-        # Invite-accepted is not enough; invite policy requires an active session.
-        if policy == "invite":
-            raise HTTPException(status_code=403, detail="An active home visit session is required")
-        if _home_visit_allowed(db, host, auth_user_id, has_accepted_invite=False):
-            return VisitContext(host_user_id=host, visitor_user_id=auth_user_id, session_id="")
-        raise HTTPException(status_code=403, detail="You do not have permission to visit this home")
-    finally:
-        if owns:
-            db.close()
-
-
-def _require_visit_context(request: Request, auth_user_id: str) -> str | None:
-    ctx = get_visit_context(request, auth_user_id)
-    return ctx.host_user_id if ctx else None
-
-
-def _resolve_home_owner(request: Request, auth_user_id: str) -> tuple[str, VisitContext | None]:
-    ctx = get_visit_context(request, auth_user_id)
-    if ctx is None:
-        return auth_user_id, None
-    return ctx.host_user_id, ctx
-
-
-
-# ── Room interactions (persisted per user) ────────────────────────────────────
-
-def _world_row(db: Any, user_id: str) -> Any:
-    row = db.query(database.WorldStates).filter_by(user_id=user_id).first()
-    if row is None:
-        row = database.WorldStates(user_id=user_id, visited_rooms=[], weather="clear")
-        db.add(row)
-    return row
-
-
-def _bool_map(value: Any) -> Dict[str, bool]:
-    if not isinstance(value, dict):
-        return {}
-    return {
-        str(key): bool(item) for key, item in value.items()
-        if isinstance(key, str) and len(key) <= 120 and isinstance(item, bool)
-    }
-
-
-def _npc_destinations(value: Any) -> Dict[str, str]:
-    """Normalise the persisted npc_id -> venue posting map."""
-    if not isinstance(value, dict):
-        return {}
-    clean: Dict[str, str] = {}
-    for npc_id, destination_id in value.items():
-        key = str(npc_id).strip()
-        venue = str(destination_id).strip()
-        if not key or not venue or len(key) > 80 or len(venue) > 80:
-            continue
-        clean[key] = venue
-        if len(clean) >= 40:
-            break
-    return clean
-
-
-def _venue_npc_state(value: Any) -> Dict[str, Any]:
-    """Normalise per-user venue NPC snapshots: destination:npc -> agent state."""
-    if not isinstance(value, dict):
-        return {}
-    clean: Dict[str, Any] = {}
-
-    def _num(raw: Any) -> float | None:
-        if isinstance(raw, bool) or not isinstance(raw, (int, float)):
-            return None
-        out = float(raw)
-        return round(out, 3) if math.isfinite(out) and abs(out) <= 10_000 else None
-
-    for key, entry in value.items():
-        key_text = str(key).strip()
-        if not key_text or len(key_text) > 120 or not isinstance(entry, dict):
-            continue
-        x_val, z_val = _num(entry.get("x")), _num(entry.get("z"))
-        if x_val is None or z_val is None:
-            continue
-        target_raw = entry.get("target")
-        target = None
-        if isinstance(target_raw, (list, tuple)) and len(target_raw) == 2:
-            tx, tz = _num(target_raw[0]), _num(target_raw[1])
-            if tx is not None and tz is not None:
-                target = [tx, tz]
-        memories_raw = entry.get("memories") if isinstance(entry.get("memories"), list) else []
-        memories = [str(m)[:160] for m in memories_raw[:6]]
-        clean[key_text] = {
-            "x": x_val, "z": z_val, "target": target,
-            "greeted": bool(entry.get("greeted")), "memories": memories,
-        }
-        if len(clean) >= 200:
-            break
-    return clean
-
-
-def _vehicle_state_payload(value: Any) -> Dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    raw_pos = value.get("position")
-    if not isinstance(raw_pos, (list, tuple)) or len(raw_pos) != 3:
-        return None
-    try:
-        pos = [round(float(raw_pos[0]), 4), round(float(raw_pos[1]), 4), round(float(raw_pos[2]), 4)]
-        yaw = round(float(value.get("yaw", 0.0)), 6)
-        speed = round(float(value.get("speed", 0.0)), 4)
-    except (TypeError, ValueError):
-        return None
-    if any(not math.isfinite(n) or abs(n) > 5000 for n in [*pos, yaw, speed]):
-        return None
-    # The personal cruiser is user-owned; clamp to a safe world envelope and recover to dock when invalid.
-    if abs(pos[0]) > 500 or abs(pos[2]) > 500:
-        pos = [0.0, 0.0, 0.0]
-        yaw = 0.0
-        speed = 0.0
-    vehicle_id = "personal-cruiser"
-    parked = bool(value.get("parked", True))
-    return {
-        "vehicle_id": vehicle_id,
-        "position": pos,
-        "yaw": max(-math.pi * 4, min(math.pi * 4, yaw)),
-        "speed": 0.0 if parked else max(-30.0, min(30.0, speed)),
-        "parked": parked,
-        "owner_scope": "user",
-    }
-
-
-def _mutate_world_map(user_id: str, field: str, key: str, action: str) -> Dict[str, Any]:
-    if action not in ("open", "close", "toggle", "inspect"):
-        raise HTTPException(status_code=422, detail="action must be open, close, toggle or inspect")
-    db = database.get_db_session()
-    try:
-        row = _world_row(db, user_id)
-        states = _bool_map(getattr(row, field, None))
-        if action != "inspect":
-            current = states.get(key, True)
-            states[key] = not current if action == "toggle" else action == "open"
-            setattr(row, field, states)
-            db.commit()
-        return {
-            "success": True,
-            "room_id": key,
-            "field": field,
-            "open": states.get(key, True),
-            "states": states,
-        }
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update room state: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/room/interact/{room_id}/{action}", tags=["room"], summary="Open, close or inspect a room's door")
-def room_interact(room_id: str, action: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    return _mutate_world_map(auth_user_id, "door_states", room_id, action)
-
-
-@app.post("/api/room/door/open/{from_room}/{to_room}", tags=["room"], summary="Open the door between two rooms")
-def open_door(from_room: str, to_room: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    return _mutate_world_map(auth_user_id, "door_states", f"{from_room}:{to_room}", "open")
-
-
-@app.post("/api/room/window/toggle/{room_id}", tags=["room"], summary="Toggle a room's window")
-def toggle_window(room_id: str, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    visit_host = _require_visit_context(request, auth_user_id)
-    if visit_host:
-        raise HTTPException(status_code=403, detail="Cannot modify a visited home")
-    return _mutate_world_map(auth_user_id, "window_states", room_id, "toggle")
-
-
-# ── Social: profiles, friends, blocks, notifications, home visits ─────────────
-
-@app.get("/api/social/profile/me", tags=["social"], summary="Get my social profile")
-@app.get("/api/social/me/profile", tags=["social"], summary="Get my social profile (legacy)")
-def social_my_profile(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        prof = _profile_row(db, auth_user_id)
-        acc = db.query(database.Account).filter_by(id=auth_user_id).first()
-        payload = _account_public(db, auth_user_id) or {"user_id": auth_user_id}
-        payload["username"] = (acc.username if acc else "") or ""
-        payload["email"] = (acc.email if acc else None)
-        payload["profile"] = {
-            "display_name": prof.display_name,
-            "bio": prof.bio,
-            "status": prof.status,
-            "profile_photo_url": prof.profile_photo_url,
-            "is_online_visible": prof.is_online_visible,
-            "allow_friend_requests": prof.allow_friend_requests,
-            "allow_invites": prof.allow_invites,
-            "show_in_discovery": prof.show_in_discovery,
-            "home_visit_policy": prof.home_visit_policy,
-            "interests": prof.interests or [],
-        }
-        return payload
-    finally:
-        db.close()
-
-
-@app.put("/api/social/me/profile", tags=["social"], summary="Update my social profile")
-def social_update_profile(body: ProfileUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        prof = _profile_row(db, auth_user_id)
-        if body.display_name is not None:
-            prof.display_name = body.display_name.strip()[:80]
-        if body.bio is not None:
-            prof.bio = body.bio.strip()[:500]
-        if body.status is not None:
-            prof.status = body.status.strip()[:160]
-        if body.profile_photo_url is not None:
-            prof.profile_photo_url = body.profile_photo_url.strip()[:4000] or None
-        if body.is_online_visible is not None:
-            prof.is_online_visible = body.is_online_visible
-        if body.allow_friend_requests is not None:
-            prof.allow_friend_requests = body.allow_friend_requests
-        if body.allow_invites is not None:
-            prof.allow_invites = body.allow_invites
-        if body.show_in_discovery is not None:
-            prof.show_in_discovery = body.show_in_discovery
-        if body.home_visit_policy is not None:
-            prof.home_visit_policy = body.home_visit_policy
-        if body.interests is not None:
-            prof.interests = [str(i).strip()[:40] for i in body.interests if str(i).strip()][:30]
-        db.commit()
-        return {"success": True}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to update profile: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.get("/api/social/search", tags=["social"], summary="Search users by username or display name (compat)")
-@app.get("/api/social/users/search", tags=["social"], summary="Search users by username or display name")
-def social_search_users(q: str = Query(..., min_length=1, max_length=64), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        term = q.strip().lower()
-        if not term:
-            return {"users": []}
-        # Search by username
-        accs = db.query(database.Account).filter(database.Account.is_active == True).all()
-        results = []
-        for acc in accs:
-            if acc.id == auth_user_id:
-                continue
-            uname = (acc.username or "").lower()
-            prof = db.query(database.UserProfile).filter_by(user_id=acc.id).first()
-            dname = (prof.display_name if prof and prof.display_name else (acc.full_name or "")).lower()
-            if term in uname or term in dname:
-                if _is_blocked(db, auth_user_id, acc.id):
-                    continue
-                if prof and not prof.show_in_discovery:
-                    continue
-                pub = _account_public(db, acc.id)
-                if pub:
-                    results.append(pub)
-            if len(results) >= 20:
-                break
-        return {"users": results}
-    finally:
-        db.close()
-
-
-@app.get("/api/social/users/{user_id}", tags=["social"], summary="Public profile by user id")
-def social_get_user(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        if _is_blocked(db, auth_user_id, user_id):
-            raise HTTPException(status_code=404, detail="User not found")
-        pub = _account_public(db, user_id)
-        if not pub:
-            raise HTTPException(status_code=404, detail="User not found")
-        pub["is_friend"] = _are_friends(db, auth_user_id, user_id)
-        # friendship status
-        fr = db.query(database.FriendRequest).filter(
-            ((database.FriendRequest.sender_id == auth_user_id) & (database.FriendRequest.receiver_id == user_id)) |
-            ((database.FriendRequest.sender_id == user_id) & (database.FriendRequest.receiver_id == auth_user_id))
-        ).order_by(database.FriendRequest.id.desc()).first()
-        pub["friend_request_status"] = fr.status if fr else None
-        pub["friend_request_direction"] = ("outgoing" if fr and fr.sender_id == auth_user_id else "incoming") if fr else None
-        return pub
-    finally:
-        db.close()
-
-
-@app.get("/api/social/friends", tags=["social"], summary="List my friends")
-def social_list_friends(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.Friendship).filter(
-            (database.Friendship.user_a_id == auth_user_id) | (database.Friendship.user_b_id == auth_user_id)
-        ).all()
-        friends = []
-        for r in rows:
-            other = r.user_b_id if r.user_a_id == auth_user_id else r.user_a_id
-            pub = _account_public(db, other)
-            if pub:
-                pub["friendship_id"] = r.id
-                friends.append(pub)
-        return {"friends": friends}
-    finally:
-        db.close()
-
-
-@app.get("/api/social/suggestions", tags=["social"], summary="Get friend suggestions for the current user")
-def social_list_suggestions(limit: int = Query(default=10, ge=1, le=50), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        # Get users who have sent friend requests but aren't yet mutual friends
-        requested = db.query(database.FriendRequest).filter(
-            database.FriendRequest.receiver_id == auth_user_id,
-            database.FriendRequest.status == "pending"
-        ).all()
-        requested_senders = set(r.sender_id for r in requested)
-
-        # Get users who received requests from auth_user but not yet accepted
-        sent_requests = db.query(database.FriendRequest).filter(
-            database.FriendRequest.sender_id == auth_user_id,
-            database.FriendRequest.status == "pending"
-        ).all()
-        sent_receivers = set(r.receiver_id for r in sent_requests)
-
-        # Get users already friends
-        existing_friends = set()
-        rows = db.query(database.Friendship).filter(
-            (database.Friendship.user_a_id == auth_user_id) | (database.Friendship.user_b_id == auth_user_id)
-        ).all()
-        for r in rows:
-            other = r.user_b_id if r.user_a_id == auth_user_id else r.user_a_id
-            existing_friends.add(other)
-
-        # Build suggestions: users who have mutual connection or sent request
-        # Exclude already friends, self, and pending request participants
-        all_users = db.query(database.Account).filter(database.Account.is_active == True).all()
-        suggestions = []
-        for user in all_users:
-            user_id = user.id
-            if user_id == auth_user_id:
-                continue
-            if user_id in existing_friends:
-                continue
-            if user_id in requested_senders or user_id in sent_receivers:
-                continue
-            # Check if they have mutual friends with anyone already known
-            # Simple approach: just include active users not already connected
-            pub = _account_public(db, user_id)
-            if pub:
-                suggestions.append(pub)
-            if len(suggestions) >= limit:
-                break
-
-        return {"suggestions": suggestions}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/friends/request", tags=["social"], summary="Send a friend request (compat)")
-@app.post("/api/social/friend-requests", tags=["social"], summary="Send a friend request")
-def social_send_friend_request(body: FriendRequestCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        target_id = (body.user_id or "").strip()
-        if not target_id and body.username:
-            acc = db.query(database.Account).filter(database.Account.username == _norm_username(body.username)).first()
-            target_id = acc.id if acc else ""
-        if not target_id:
-            raise HTTPException(status_code=404, detail="User not found")
-        if target_id == auth_user_id:
-            raise HTTPException(status_code=422, detail="Cannot friend yourself")
-        if _is_blocked(db, auth_user_id, target_id):
-            raise HTTPException(status_code=403, detail="Cannot send request due to block")
-        target_acc = db.query(database.Account).filter_by(id=target_id, is_active=True).first()
-        if not target_acc:
-            raise HTTPException(status_code=404, detail="User not found")
-        tprof = db.query(database.UserProfile).filter_by(user_id=target_id).first()
-        if tprof and not tprof.allow_friend_requests:
-            raise HTTPException(status_code=403, detail="User does not accept friend requests")
-        if _are_friends(db, auth_user_id, target_id):
-            raise HTTPException(status_code=409, detail="Already friends")
-        # existing request?
-        existing = db.query(database.FriendRequest).filter(
-            ((database.FriendRequest.sender_id == auth_user_id) & (database.FriendRequest.receiver_id == target_id)) |
-            ((database.FriendRequest.sender_id == target_id) & (database.FriendRequest.receiver_id == auth_user_id))
-        ).order_by(database.FriendRequest.id.desc()).first()
-        if existing and existing.status == "pending":
-            raise HTTPException(status_code=409, detail="Friend request already pending")
-        fr = database.FriendRequest(sender_id=auth_user_id, receiver_id=target_id, status="pending", message=(body.message or "")[:240])
-        db.add(fr)
-        db.flush()
-        _create_notification(db, target_id, "friend_request", "New friend request", body.message or "", {"request_id": fr.id, "sender_id": auth_user_id})
-        db.commit()
-        return {"success": True, "request_id": fr.id, "status": "pending"}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to send request: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.get("/api/social/friend-requests", tags=["social"], summary="List friend requests (incoming/outgoing)")
-def social_list_friend_requests(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        incoming = db.query(database.FriendRequest).filter_by(receiver_id=auth_user_id, status="pending").order_by(database.FriendRequest.id.desc()).all()
-        outgoing = db.query(database.FriendRequest).filter_by(sender_id=auth_user_id, status="pending").order_by(database.FriendRequest.id.desc()).all()
-        def pack(fr):
-            other_id = fr.sender_id if fr.receiver_id == auth_user_id else fr.receiver_id
-            pub = _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id}
-            return {"id": fr.id, "sender_id": fr.sender_id, "receiver_id": fr.receiver_id, "message": fr.message, "created_at": fr.created_at.isoformat() if fr.created_at else None, "user": pub}
-        return {"incoming": [pack(fr) for fr in incoming], "outgoing": [pack(fr) for fr in outgoing]}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/friends/request/{request_id}/accept", tags=["social"], summary="Accept a friend request (compat)")
-def social_accept_friend_request_path(request_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    return social_accept_friend_request(FriendRequestActionBody(request_id=request_id), auth_user_id)
-
-@app.post("/api/social/friend-requests/accept", tags=["social"], summary="Accept a friend request")
-def social_accept_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        fr = db.query(database.FriendRequest).filter_by(id=body.request_id, receiver_id=auth_user_id, status="pending").first()
-        if not fr:
-            raise HTTPException(status_code=404, detail="Friend request not found")
-        if _is_blocked(db, auth_user_id, fr.sender_id):
-            raise HTTPException(status_code=403, detail="Blocked")
-        fr.status = "accepted"
-        ua, ub = (fr.sender_id, fr.receiver_id) if fr.sender_id < fr.receiver_id else (fr.receiver_id, fr.sender_id)
-        exists = db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first()
-        if not exists:
-            db.add(database.Friendship(user_a_id=ua, user_b_id=ub))
-        _create_notification(db, fr.sender_id, "friend_request_accepted", "Friend request accepted", "", {"user_id": auth_user_id})
-        db.commit()
-        return {"success": True}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to accept: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/social/friends/request/{request_id}/decline", tags=["social"], summary="Decline a friend request (compat)")
-def social_decline_friend_request_path(request_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    return social_decline_friend_request(FriendRequestActionBody(request_id=request_id), auth_user_id)
-
-@app.post("/api/social/friend-requests/decline", tags=["social"], summary="Decline a friend request")
-def social_decline_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        fr = db.query(database.FriendRequest).filter_by(id=body.request_id, receiver_id=auth_user_id, status="pending").first()
-        if not fr:
-            raise HTTPException(status_code=404, detail="Friend request not found")
-        fr.status = "declined"
-        db.commit()
-        return {"success": True}
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-
-@app.post("/api/social/friends/request/{request_id}/cancel", tags=["social"], summary="Cancel an outgoing friend request (compat)")
-def social_cancel_friend_request_path(request_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    return social_cancel_friend_request(FriendRequestActionBody(request_id=request_id), auth_user_id)
-
-@app.post("/api/social/friend-requests/cancel", tags=["social"], summary="Cancel an outgoing friend request")
-def social_cancel_friend_request(body: FriendRequestActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        fr = db.query(database.FriendRequest).filter_by(id=body.request_id, sender_id=auth_user_id, status="pending").first()
-        if not fr:
-            raise HTTPException(status_code=404, detail="Friend request not found")
-        fr.status = "cancelled"
-        db.commit()
-        return {"success": True}
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-
-@app.delete("/api/social/friends/{user_id}", tags=["social"], summary="Remove a friend")
-def social_remove_friend(user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        ua, ub = (auth_user_id, user_id) if auth_user_id < user_id else (user_id, auth_user_id)
-        frd = db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first()
-        if not frd:
-            raise HTTPException(status_code=404, detail="Friendship not found")
-        db.delete(frd)
-        db.commit()
-        return {"success": True}
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-
-@app.post("/api/social/block", tags=["social"], summary="Block a user")
-def social_block_user(body: BlockUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if body.user_id == auth_user_id:
-        raise HTTPException(status_code=422, detail="Cannot block yourself")
-    db = database.get_db_session()
-    try:
-        exists = db.query(database.UserBlock).filter_by(blocker_id=auth_user_id, blocked_id=body.user_id).first()
-        if not exists:
-            db.add(database.UserBlock(blocker_id=auth_user_id, blocked_id=body.user_id))
-        # remove friendship if any
-        ua, ub = (auth_user_id, body.user_id) if auth_user_id < body.user_id else (body.user_id, auth_user_id)
-        frd = db.query(database.Friendship).filter_by(user_a_id=ua, user_b_id=ub).first()
-        if frd:
-            db.delete(frd)
-        db.commit()
-        return {"success": True}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to block: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/social/unblock", tags=["social"], summary="Unblock a user")
-def social_unblock_user(body: BlockUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        row = db.query(database.UserBlock).filter_by(blocker_id=auth_user_id, blocked_id=body.user_id).first()
-        if row:
-            db.delete(row)
-            db.commit()
-        return {"success": True}
-    finally:
-        db.close()
-
-
-@app.get("/api/social/blocks", tags=["social"], summary="List blocked users")
-def social_list_blocks(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.UserBlock).filter_by(blocker_id=auth_user_id).all()
-        users = []
-        for r in rows:
-            pub = _account_public(db, r.blocked_id)
-            if pub:
-                users.append(pub)
-        return {"blocked": users}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/mute", tags=["social"], summary="Mute a user")
-def social_mute_user(body: MuteUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    if body.user_id == auth_user_id:
-        raise HTTPException(status_code=422, detail="Cannot mute yourself")
-    db = database.get_db_session()
-    try:
-        exists = db.query(database.UserMute).filter_by(muter_id=auth_user_id, muted_id=body.user_id, scope=body.scope).first()
-        if not exists:
-            db.add(database.UserMute(muter_id=auth_user_id, muted_id=body.user_id, scope=body.scope))
-            db.commit()
-        return {"success": True}
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to mute: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/social/unmute", tags=["social"], summary="Unmute a user")
-def social_unmute_user(body: MuteUserBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        row = db.query(database.UserMute).filter_by(muter_id=auth_user_id, muted_id=body.user_id, scope=body.scope).first()
-        if row:
-            db.delete(row)
-            db.commit()
-        return {"success": True}
-    finally:
-        db.close()
-
-
-@app.get("/api/social/mutes", tags=["social"], summary="List muted users")
-def social_list_mutes(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.UserMute).filter_by(muter_id=auth_user_id).all()
-        out = []
-        for r in rows:
-            pub = _account_public(db, r.muted_id) or {"user_id": r.muted_id}
-            pub["scope"] = r.scope
-            out.append(pub)
-        return {"muted": out}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/report", tags=["social"], summary="Report a user for moderation review")
-@limiter.limit("5/minute")
-def social_report_user(
-    request: Request, body: ReportUserBody, auth_user_id: str = Depends(get_current_user)
-) -> Dict[str, Any]:
-    if body.target_user_id == auth_user_id:
-        raise HTTPException(status_code=422, detail="Cannot report yourself")
-    db = database.get_db_session()
-    try:
-        target = db.query(database.Account).filter_by(id=body.target_user_id, is_active=True).first()
-        if not target:
-            raise HTTPException(status_code=404, detail="User not found")
-        report = database.UserReport(
-            report_id=uuid.uuid4().hex,
-            reporter_id=auth_user_id,
-            target_user_id=body.target_user_id,
-            category=body.category,
-            reason=(body.reason or "").strip()[:1000],
-            context=dict(body.context or {}),
-            status="open",
-        )
-        db.add(report)
-        db.commit()
-        return {"success": True, "report_id": report.report_id, "status": report.status}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to submit report: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.get("/api/moderation/reports", tags=["moderation"], summary="List moderation reports (admin)")
-def moderation_list_reports(status: str | None = Query(default=None), limit: int = Query(default=50, ge=1, le=200), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    _require_admin(auth_user_id)
-    db = database.get_db_session()
-    try:
-        q = db.query(database.UserReport)
-        if status:
-            q = q.filter_by(status=status)
-        rows = q.order_by(database.UserReport.id.desc()).limit(limit).all()
-        return {"reports": [{
-            "report_id": r.report_id,
-            "reporter": _account_public(db, r.reporter_id) or {"user_id": r.reporter_id},
-            "target": _account_public(db, r.target_user_id) or {"user_id": r.target_user_id},
-            "category": r.category,
-            "reason": r.reason,
-            "context": r.context or {},
-            "status": r.status,
-            "resolution_note": r.resolution_note,
-            "resolved_by": r.resolved_by,
-            "resolved_at": r.resolved_at.isoformat() if r.resolved_at else None,
-            "created_at": r.created_at.isoformat() if r.created_at else None,
-        } for r in rows]}
-    finally:
-        db.close()
-
-
-@app.post("/api/moderation/reports/{report_id}/resolve", tags=["moderation"], summary="Resolve a moderation report (admin)")
-def moderation_resolve_report(report_id: str, body: ReportResolveBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    _require_admin(auth_user_id)
-    db = database.get_db_session()
-    try:
-        row = db.query(database.UserReport).filter_by(report_id=report_id).first()
-        if not row:
-            raise HTTPException(status_code=404, detail="Report not found")
-        row.status = body.status
-        row.resolution_note = (body.resolution_note or "")[:1000]
-        row.resolved_by = auth_user_id
-        row.resolved_at = datetime.now(timezone.utc) if body.status in ("resolved", "dismissed") else None
-        db.commit()
-        return {"success": True, "report_id": row.report_id, "status": row.status}
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-
-@app.get("/api/social/notifications", tags=["social"], summary="List notifications")
-def social_list_notifications(unread_only: bool = False, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        q = db.query(database.Notification).filter_by(user_id=auth_user_id)
-        if unread_only:
-            q = q.filter(database.Notification.read_at == None)  # noqa: E711
-        rows = q.order_by(database.Notification.id.desc()).limit(100).all()
-        return {"notifications": [{
-            "id": r.id, "kind": r.kind, "title": r.title, "body": r.body, "payload": r.payload or {},
-            "read_at": r.read_at.isoformat() if r.read_at else None, "created_at": r.created_at.isoformat() if r.created_at else None
-        } for r in rows]}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/notifications/{nid}/read", tags=["social"], summary="Mark notification read")
-def social_mark_notification_read(nid: int, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        row = db.query(database.Notification).filter_by(id=nid, user_id=auth_user_id).first()
-        if not row:
-            raise HTTPException(status_code=404, detail="Notification not found")
-        if not row.read_at:
-            row.read_at = datetime.now(timezone.utc)
-            db.commit()
-        return {"success": True}
-    finally:
-        db.close()
-
-
-# ── Home visit invites/sessions ───────────────────────────────────────────
-
-@app.post("/api/social/home-invites", tags=["social"], summary="Invite a friend to my home")
-def social_create_home_invite(body: InviteCreateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        if body.invitee_user_id == auth_user_id:
-            raise HTTPException(status_code=422, detail="Cannot invite yourself")
-        if _is_blocked(db, auth_user_id, body.invitee_user_id):
-            raise HTTPException(status_code=403, detail="Blocked")
-        if not _are_friends(db, auth_user_id, body.invitee_user_id):
-            raise HTTPException(status_code=403, detail="Only friends can be invited (or adjust home policy)")
-        invitee_acc = db.query(database.Account).filter_by(id=body.invitee_user_id, is_active=True).first()
-        if not invitee_acc:
-            raise HTTPException(status_code=404, detail="User not found")
-        prof = _profile_row(db, auth_user_id)
-        if not prof.allow_invites:
-            raise HTTPException(status_code=403, detail="Invites are disabled for your account")
-        expires = datetime.now(timezone.utc) + timedelta(minutes=body.expires_in_minutes)
-        inv = database.HomeVisitInvite(
-            invite_id=uuid.uuid4().hex,
-            host_user_id=auth_user_id,
-            invitee_user_id=body.invitee_user_id,
-            status="pending",
-            role=body.role or "visitor",
-            expires_at=expires,
-        )
-        db.add(inv)
-        db.flush()
-        _create_notification(db, body.invitee_user_id, "home_invite", "Home visit invite", "A friend invited you to visit their home.", {"invite_id": inv.invite_id, "host_user_id": auth_user_id})
-        db.commit()
-        _advance_story_for_activity(auth_user_id, "social", text="friend-invite")
-        return {"success": True, "invite_id": inv.invite_id, "expires_at": expires.isoformat(), "role": inv.role}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to create invite: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.get("/api/social/home-invites", tags=["social"], summary="List home invites (incoming/outgoing)")
-def social_list_home_invites(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        incoming = db.query(database.HomeVisitInvite).filter_by(invitee_user_id=auth_user_id).order_by(database.HomeVisitInvite.id.desc()).limit(50).all()
-        outgoing = db.query(database.HomeVisitInvite).filter_by(host_user_id=auth_user_id).order_by(database.HomeVisitInvite.id.desc()).limit(50).all()
-        def pack(inv):
-            other_id = inv.host_user_id if inv.invitee_user_id == auth_user_id else inv.invitee_user_id
-            pub = _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id}
-            return {
-                "invite_id": inv.invite_id, "host_user_id": inv.host_user_id, "invitee_user_id": inv.invitee_user_id,
-                "status": inv.status, "role": getattr(inv, "role", None) or "visitor",
-                "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
-                "created_at": inv.created_at.isoformat() if inv.created_at else None, "user": pub,
-            }
-        return {"incoming": [pack(i) for i in incoming], "outgoing": [pack(i) for i in outgoing]}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/home-invites/accept", tags=["social"], summary="Accept a home visit invite and start a session")
-def social_accept_home_invite(body: InviteActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, invitee_user_id=auth_user_id, status="pending").first()
-        if not inv:
-            raise HTTPException(status_code=404, detail="Invite not found")
-        now = datetime.now(timezone.utc)
-        expires_at = inv.expires_at
-        if expires_at is not None and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
-        if expires_at is not None and expires_at < now:
-            inv.status = "expired"
-            db.commit()
-            raise HTTPException(status_code=410, detail="Invite expired")
-        if _is_blocked(db, auth_user_id, inv.host_user_id):
-            raise HTTPException(status_code=403, detail="Blocked")
-        inv.status = "accepted"
-        session_expires_at = now + timedelta(hours=4)
-        session = database.HomeVisitSession(
-            session_id=uuid.uuid4().hex,
-            invite_id=inv.invite_id,
-            host_user_id=inv.host_user_id,
-            visitor_user_id=auth_user_id,
-            status="active",
-            role=str(getattr(inv, "role", "") or "visitor"),
-            expires_at=session_expires_at,
-        )
-        db.add(session)
-        _create_notification(db, inv.host_user_id, "home_invite_accepted", "Home invite accepted", "", {"invite_id": inv.invite_id, "visitor_id": auth_user_id, "session_id": session.session_id})
-        db.commit()
-        return {
-            "success": True, "session_id": session.session_id, "host_user_id": inv.host_user_id,
-            "role": session.role, "expires_at": session_expires_at.isoformat(),
-        }
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to accept invite: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/social/home-invites/decline", tags=["social"], summary="Decline a home visit invite")
-def social_decline_home_invite(body: InviteActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, invitee_user_id=auth_user_id, status="pending").first()
-        if not inv:
-            raise HTTPException(status_code=404, detail="Invite not found")
-        inv.status = "declined"
-        _create_notification(db, inv.host_user_id, "home_invite_declined", "Home invite declined", "", {"invite_id": inv.invite_id})
-        db.commit()
-        return {"success": True}
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-
-@app.post("/api/social/home-invites/cancel", tags=["social"], summary="Cancel an outgoing home invite")
-def social_cancel_home_invite(body: InviteActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        inv = db.query(database.HomeVisitInvite).filter_by(invite_id=body.invite_id, host_user_id=auth_user_id, status="pending").first()
-        if not inv:
-            raise HTTPException(status_code=404, detail="Invite not found")
-        inv.status = "cancelled"
-        db.commit()
-        return {"success": True}
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-
-
-@app.get("/api/social/home-visits/active", tags=["social"], summary="List active home visit sessions involving me")
-def social_active_home_visits(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.HomeVisitSession).filter(
-            database.HomeVisitSession.status == "active",
-            (database.HomeVisitSession.host_user_id == auth_user_id) | (database.HomeVisitSession.visitor_user_id == auth_user_id),
-        ).order_by(database.HomeVisitSession.id.desc()).limit(50).all()
-        out = []
-        for r in rows:
-            other_id = r.visitor_user_id if r.host_user_id == auth_user_id else r.host_user_id
-            out.append({
-                "session_id": r.session_id, "invite_id": r.invite_id,
-                "host_user_id": r.host_user_id, "visitor_user_id": r.visitor_user_id,
-                "status": r.status, "role": getattr(r, "role", None) or "visitor",
-                "expires_at": r.expires_at.isoformat() if getattr(r, "expires_at", None) else None,
-                "created_at": r.created_at.isoformat() if r.created_at else None,
-                "other_user": _account_public(db, other_id) or {"user_id": other_id, "username": "", "display_name": other_id},
-            })
-        return {"sessions": out}
-    finally:
-        db.close()
-
-
-@app.post("/api/social/home-visits/revoke", tags=["social"], summary="Revoke/end a home visit session (host or visitor)")
-async def social_revoke_home_visit(body: HomeVisitRevokeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        sess = db.query(database.HomeVisitSession).filter_by(session_id=body.session_id).first()
-        if not sess or sess.status != "active":
-            raise HTTPException(status_code=404, detail="Active session not found")
-        if sess.host_user_id != auth_user_id and sess.visitor_user_id != auth_user_id:
-            # A moderator for this host may end another visitor's session.
-            mod = _active_home_visit_session(db, sess.host_user_id, auth_user_id)
-            if mod is None or str(getattr(mod, "role", "") or "") != "moderator":
-                raise HTTPException(status_code=403, detail="Not allowed")
-        sess.status = "revoked"
-        sess.ended_at = datetime.now(timezone.utc)
-        visitor_id = sess.visitor_user_id
-        host_id = sess.host_user_id
-        if sess.host_user_id == auth_user_id:
-            _create_notification(db, sess.visitor_user_id, "home_visit_revoked", "Home visit ended", "The host ended the visit.", {"session_id": sess.session_id})
-        else:
-            _create_notification(db, sess.host_user_id, "home_visit_ended", "Visitor left", "The visitor ended the visit.", {"session_id": sess.session_id})
-        db.commit()
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-    # Proactively close the visitor's home-presence socket so revocation is immediate.
-    try:
-        hub = presence.get_presence_hub()
-        await hub.close_user(visitor_id, code=1008, scope=f'home:{host_id}')
-        await hub.publish_event(
-            "force_close", f"home:{host_id}",
-            {"type": "force_close", "user_id": visitor_id},
-        )
-    except Exception as e:
-        logger.debug("Error during home visit session close: %s", e)
-    return {"success": True}
-
-
-@app.post("/api/social/home-visits/revoke-all", tags=["social"], summary="End every active visit to a home (host or moderator)")
-async def social_revoke_all_home_visits(body: HomeVisitRevokeAllBody | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    visitor_ids: list[str] = []
-    revoked = 0
-    try:
-        # Host defaults to the caller; body.host_user_id names the home for a
-        # moderator caller (validated against their moderator session below).
-        requested_host = (body.host_user_id or "").strip() if body else ""
-        if requested_host and requested_host != auth_user_id:
-            mod = _active_home_visit_session(db, requested_host, auth_user_id)
-            if mod is None or str(getattr(mod, "role", "") or "") != "moderator":
-                raise HTTPException(status_code=403, detail="Only the host or a home moderator can end visits")
-            target_host = requested_host
-        else:
-            target_host = auth_user_id
-        sessions = db.query(database.HomeVisitSession).filter_by(host_user_id=target_host, status="active").all()
-        now = datetime.now(timezone.utc)
-        for sess in sessions:
-            if sess.visitor_user_id == auth_user_id:
-                continue
-            sess.status = "revoked"
-            sess.ended_at = now
-            visitor_ids.append(sess.visitor_user_id)
-            _create_notification(db, sess.visitor_user_id, "home_visit_revoked", "Home visit ended", "The host ended the visit.", {"session_id": sess.session_id})
-            revoked += 1
-        db.commit()
-    except HTTPException:
-        db.rollback()
-        raise
-    finally:
-        db.close()
-    try:
-        hub = presence.get_presence_hub()
-        for visitor_id in visitor_ids:
-            await hub.close_user(visitor_id, code=1008, scope=f'home:{target_host}')
-            await hub.publish_event("force_close", f"home:{target_host}", {"type": "force_close", "user_id": visitor_id})
-    except Exception:
-        pass
-    return {"success": True, "revoked": revoked, "host_user_id": target_host}
-
-
-@app.get("/api/social/home-access/{host_user_id}", tags=["social"], summary="Check if I can access a host's home")
-def social_home_access(host_user_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        if _is_blocked(db, auth_user_id, host_user_id):
-            return {"allowed": False, "reason": "blocked"}
-        has_active = _active_home_visit_session(db, host_user_id, auth_user_id) is not None
-        prof = db.query(database.UserProfile).filter_by(user_id=host_user_id).first()
-        policy = (prof.home_visit_policy if prof else "friends") or "friends"
-        # Accepted invite is not enough when policy is invite-only.
-        allowed = host_user_id == auth_user_id or (has_active if policy == "invite" else _home_visit_allowed(db, host_user_id, auth_user_id, has_accepted_invite=has_active))
-        return {"allowed": allowed, "policy": policy, "has_active_session": has_active}
-    finally:
-        db.close()
-
-
-@app.get("/api/social/activities/recent", tags=["social"], summary="Recent completed shared activities")
-def social_recent_shared_activities(limit: int = Query(default=10, ge=1, le=50), auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.ActivityEvents).filter(
-            database.ActivityEvents.user_id == auth_user_id,
-            database.ActivityEvents.kind == "shared_activity_completed",
-        ).order_by(database.ActivityEvents.id.desc()).limit(limit).all()
-        activities = []
-        for row in rows:
-            detail = row.detail if isinstance(row.detail, dict) else {}
-            activities.append({
-                "event_id": row.event_id,
-                "activity_id": detail.get("activity_id"),
-                "kind": detail.get("kind"),
-                "participants": detail.get("participants") if isinstance(detail.get("participants"), list) else [],
-                "completed_at": row.created_at.isoformat() if row.created_at else None,
-            })
-        return {"activities": activities}
-    finally:
-        db.close()
-
-
-# ── Economy: gifting, trading, earn paths, admin adjustments ─────────────
-
-@app.post("/api/economy/gift", tags=["economy"], summary="Gift credits or an owned mall item to a friend")
-def economy_gift(body: GiftSendBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        receiver = db.query(database.Account).filter_by(id=body.receiver_user_id, is_active=True).first()
-        if not receiver:
-            raise HTTPException(status_code=404, detail="Recipient not found")
-        if _is_blocked(db, auth_user_id, body.receiver_user_id):
-            raise HTTPException(status_code=403, detail="Cannot gift due to block")
-        if not _are_friends(db, auth_user_id, body.receiver_user_id):
-            raise HTTPException(status_code=403, detail="Gifts are limited to friends")
-        # A client-supplied idempotency key makes the whole gift replay-safe:
-        # the gift id derives from it, so a retry returns the same receipt
-        # instead of a second transfer/notification.
-        if body.idempotency_key:
-            gift_id = hashlib.sha256(f"{auth_user_id}:{body.idempotency_key}".encode()).hexdigest()
-        else:
-            gift_id = uuid.uuid4().hex
-        idem = body.idempotency_key or f"gift:{gift_id}"
-        if body.kind == "credits":
-            if body.amount < 1:
-                raise HTTPException(status_code=422, detail="Credit gift amount must be >= 1")
-            transfer = mall.transfer_credits(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, amount=body.amount, kind="gift_sent", description=f"Gift to {body.receiver_user_id}", idempotency_key=idem, details={"gift_kind":"credits"})
-            db2 = database.get_db_session()
-            try:
-                if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
-                    db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="credits", amount=body.amount, note=(body.note or "")[:240], status="completed"))
-                    _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"{body.amount} ORV credits", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "credits", "amount": body.amount})
-                    db2.commit()
-            finally:
-                db2.close()
-            return {"success": True, "gift_id": gift_id, "kind": "credits", "amount": body.amount, **transfer}
-        # item
-        if not body.product_id:
-            raise HTTPException(status_code=422, detail="product_id is required for item gifts")
-        transfer = mall.transfer_owned_item(db, sender_id=auth_user_id, receiver_id=body.receiver_user_id, product_id=body.product_id, qty=1, inventory_transaction_id=idem)
-        db2 = database.get_db_session()
-        try:
-            if db2.query(database.GiftTransfer).filter_by(gift_id=gift_id).first() is None:
-                db2.add(database.GiftTransfer(gift_id=gift_id, sender_id=auth_user_id, receiver_id=body.receiver_user_id, kind="item", amount=1, product_id=body.product_id, note=(body.note or "")[:240], status="completed"))
-                _create_notification(db2, body.receiver_user_id, "gift_received", "You received a gift", f"Item: {body.product_id}", {"gift_id": gift_id, "sender_id": auth_user_id, "kind": "item", "product_id": body.product_id})
-                db2.commit()
-        finally:
-            db2.close()
-        return {"success": True, "gift_id": gift_id, "kind": "item", "product_id": body.product_id, **transfer}
-    except HTTPException:
-        raise
-    except mall.MallError as e:
-        _raise_mall_error(e)
-    finally:
-        db.close()
-
-
-@app.get("/api/economy/gifts", tags=["economy"], summary="List sent/received gifts")
-def economy_list_gifts(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.GiftTransfer).filter((database.GiftTransfer.sender_id == auth_user_id) | (database.GiftTransfer.receiver_id == auth_user_id)).order_by(database.GiftTransfer.id.desc()).limit(100).all()
-        return {"gifts": [{
-            "gift_id": r.gift_id, "sender_id": r.sender_id, "receiver_id": r.receiver_id, "kind": r.kind, "amount": r.amount,
-            "product_id": r.product_id, "note": r.note, "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
-            "sender": _account_public(db, r.sender_id), "receiver": _account_public(db, r.receiver_id),
-        } for r in rows]}
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/trades", tags=["economy"], summary="Create a trade offer for a friend")
-def economy_create_trade(body: TradeOfferBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        if body.receiver_user_id == auth_user_id:
-            raise HTTPException(status_code=422, detail="Cannot trade with yourself")
-        if not _are_friends(db, auth_user_id, body.receiver_user_id):
-            raise HTTPException(status_code=403, detail="Trades are limited to friends")
-        if _is_blocked(db, auth_user_id, body.receiver_user_id):
-            raise HTTPException(status_code=403, detail="Cannot trade due to block")
-        if body.offer_credits == 0 and body.request_credits == 0 and not body.offer_items and not body.request_items:
-            raise HTTPException(status_code=422, detail="Trade must include credits or items")
-        trade = database.TradeOffer(
-            trade_id=uuid.uuid4().hex,
-            sender_id=auth_user_id,
-            receiver_id=body.receiver_user_id,
-            offer_credits=body.offer_credits,
-            offer_items=[i.model_dump() for i in body.offer_items],
-            request_credits=body.request_credits,
-            request_items=[i.model_dump() for i in body.request_items],
-            note=(body.note or "")[:240],
-            status="pending",
-            expires_at=datetime.now(timezone.utc) + timedelta(days=7),
-        )
-        db.add(trade)
-        db.flush()
-        _create_notification(db, body.receiver_user_id, "trade_offer", "New trade offer", body.note or "", {"trade_id": trade.trade_id, "sender_id": auth_user_id})
-        db.commit()
-        return {"success": True, "trade_id": trade.trade_id}
-    except HTTPException:
-        db.rollback(); raise
-    except Exception as e:
-        db.rollback(); raise HTTPException(status_code=500, detail=f"Failed to create trade: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.get("/api/economy/trades", tags=["economy"], summary="List trade offers")
-def economy_list_trades(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = db.query(database.TradeOffer).filter((database.TradeOffer.sender_id == auth_user_id) | (database.TradeOffer.receiver_id == auth_user_id)).order_by(database.TradeOffer.id.desc()).limit(100).all()
-        def pack(r):
-            return {
-                "trade_id": r.trade_id, "sender_id": r.sender_id, "receiver_id": r.receiver_id,
-                "offer_credits": r.offer_credits, "offer_items": r.offer_items or [], "request_credits": r.request_credits, "request_items": r.request_items or [],
-                "note": r.note, "status": r.status, "created_at": r.created_at.isoformat() if r.created_at else None,
-                "expires_at": r.expires_at.isoformat() if getattr(r, "expires_at", None) else None,
-                "sender": _account_public(db, r.sender_id), "receiver": _account_public(db, r.receiver_id),
-            }
-        return {"trades": [pack(r) for r in rows]}
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/trades/accept", tags=["economy"], summary="Accept a trade offer")
-def economy_accept_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        result = mall.execute_trade(db, trade_id=body.trade_id, receiver_id=auth_user_id)
-        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id).first()
-        if trade is not None:
-            _create_notification(db, trade.sender_id, "trade_accepted", "Trade accepted", "", {"trade_id": body.trade_id})
-            db.commit()
-        return {"success": True, "trade_id": body.trade_id, "status": "accepted",
-                "sender_wallet": result["sender_wallet"], "receiver_wallet": result["receiver_wallet"]}
-    except mall.MallError as e:
-        _raise_mall_error(e)
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/trades/decline", tags=["economy"], summary="Decline a trade offer")
-def economy_decline_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id, receiver_id=auth_user_id, status="pending").first()
-        if not trade:
-            raise HTTPException(status_code=404, detail="Trade not found")
-        trade.status = "declined"
-        db.commit()
-        return {"success": True}
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/trades/cancel", tags=["economy"], summary="Cancel a trade offer")
-def economy_cancel_trade(body: TradeActionBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        trade = db.query(database.TradeOffer).filter_by(trade_id=body.trade_id, sender_id=auth_user_id, status="pending").first()
-        if not trade:
-            raise HTTPException(status_code=404, detail="Trade not found")
-        trade.status = "cancelled"
-        db.commit()
-        return {"success": True}
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/daily-claim", tags=["economy"], summary="Claim a daily social/visit credit reward")
-def economy_daily_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        # The idempotency key is derived server-side: a client-supplied key would
-        # let the same reward be claimed repeatedly under fresh keys.
-        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        key = f"daily:{auth_user_id}:{today}"
-        amount = 25
-        result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_daily", description="Daily visit reward", idempotency_key=key, details={"date": today})
-        return {"success": True, "amount": amount, "date": today, **result}
-    except mall.MallError as e:
-        _raise_mall_error(e)
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/weekly-claim", tags=["economy"], summary="Claim a weekly social credit reward")
-def economy_weekly_claim(body: DailyEarnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        this_week = datetime.now(timezone.utc).strftime("%Y-%W")
-        key = f"weekly:{auth_user_id}:{this_week}"
-        amount = 100
-        result = mall.apply_credit_delta(db, auth_user_id, amount=amount, kind="earn_weekly", description="Weekly visit reward", idempotency_key=key, details={"week": this_week})
-        return {"success": True, "amount": amount, "week": this_week, **result}
-    except mall.MallError as e:
-        _raise_mall_error(e)
-    finally:
-        db.close()
-
-
-@app.post("/api/economy/admin/adjust-credits", tags=["economy"], summary="Admin credit adjustment/refund (append-only ledger)")
-def economy_admin_adjust_credits(body: CreditAdjustmentBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    _require_admin(auth_user_id)
-    db = database.get_db_session()
-    try:
-        target = db.query(database.Account).filter_by(id=body.user_id, is_active=True).first()
-        if not target:
-            raise HTTPException(status_code=404, detail="User not found")
-        kind = body.kind
-        desc = f"{kind}: {body.reason}".strip()
-        result = mall.apply_credit_delta(db, body.user_id, amount=body.amount, kind=kind, description=desc, idempotency_key=body.idempotency_key, details={"reason": body.reason, "admin_user_id": auth_user_id})
-        return {"success": True, "user_id": body.user_id, "amount": body.amount, "kind": kind, **result}
-    except mall.MallError as e:
-        _raise_mall_error(e)
-    finally:
-        db.close()
-
-
-# ── WYA — Wardrobe integration ────────────────────────────────────────────────
-
-async def _wya_call(user_id: str, fn):
-    """Run `fn(token)` with the user's stored WYA session, mapping failures honestly."""
-    token = get_wya_token(user_id)
-    try:
-        return await fn(token)
-    except Exception as e:
-        err = downstream_error("WYA", e)
-        if err.status_code == 424:
-            clear_wya_token(user_id)
-        raise err
-
-
-def _mall_owned_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
-    # The unified inventory is authoritative; the legacy wallet projection is
-    # unioned in for any purchase made by an older process after startup (so a
-    # mirror that has not caught up yet never hides real ownership).
-    merged = inventory_service.mall_wardrobe_projection(db, user_id)
-    seen = {str(row.get("item_id")) for row in merged}
-    wallet = mall.get_wallet(db, user_id)
-    owned = wallet.get("owned", {}) if isinstance(wallet, dict) else {}
-    for product_id, qty in owned.items():
-        product = mall.PRODUCTS.get(product_id)
-        if not product or not isinstance(qty, int) or qty < 1:
-            continue
-        dest = str(product.get("destination") or "")
-        cat = str(product.get("category") or "")
-        if dest not in ("tryon", "avatar", "velaris") and cat not in ("clothing", "footwear", "accessories", "jewellery"):
-            continue
-        item_id = f"mall:{product_id}"
-        if item_id in seen:
-            continue
-        seen.add(item_id)
-        merged.append({
-            "item_id": item_id,
-            "name": product.get("name"),
-            "category": product.get("subcategory") or product.get("category") or "clothing",
-            "color": (product.get("colors") or [None])[0],
-            "fabric": "Mall purchase",
-            "brand": str(product.get("storeId", "")).replace("mall-", "").replace("-", " ").title(),
-            "image_url": product.get("image"),
-            "source": "mall_purchase",
-            "mall_product_id": product_id,
-            "owned_qty": qty,
-            "destination": dest,
-            "preview_type": product.get("previewType"),
-            "price": product.get("price"),
-            "description": product.get("description"),
-            # Authored VELARIS metadata (Priority 3) so purchased jewellery is
-            # wearable from the one wardrobe with its design fields intact.
-            "slot": product.get("slot"),
-            "metal": product.get("metal"),
-            "gemstone": product.get("gemstone"),
-            "carat": product.get("carat"),
-            "shape": product.get("shape"),
-            "collection": product.get("collection"),
-        })
-    return merged
-
-
-def _thrift_wardrobe_items(db: Any, user_id: str) -> list[Dict[str, Any]]:
-    """Purchased Thrift Market pieces, projected into the one wardrobe so they
-    can be worn and styled like any other garment (Green Score already paid)."""
-    rows = (
-        db.query(database.ThriftPurchases)
-        .filter_by(user_id=user_id)
-        .order_by(database.ThriftPurchases.id.asc())
-        .all()
-    )
-    items: list[Dict[str, Any]] = []
-    for row in rows:
-        item = row.item or {}
-        seller = str(item.get("seller") or "").strip()
-        condition = str(item.get("condition") or "").strip()
-        items.append({
-            "item_id": item.get("item_id") or f"thrift:{row.listing_id}",
-            "name": item.get("name") or "Thrifted piece",
-            "category": item.get("slot") or item.get("category") or "clothing",
-            "color": item.get("color"),
-            "fabric": f"Thrifted · {condition}" if condition else "Thrifted",
-            "brand": f"Thrift · {seller}" if seller else "Thrift Market",
-            "source": "thrift_purchase",
-            "listing_id": row.listing_id,
-            "condition": condition or None,
-            "sustainability_score": item.get("sustainability_score"),
-        })
-    return items
-
-
-@app.get("/api/inventory", tags=["inventory"], summary="The signed-in user's unified owned items")
-def inventory_list(
-    kind: str | None = None,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Authoritative ownership list (one record per owned item).
-
-    This is the unified inventory introduced ahead of the wardrobe/mall
-    migration. Legacy paths still serve their existing routes until each is
-    validated and removed.
-    """
-    db = database.get_db_session()
-    try:
-        items = inventory_service.list_owned(db, auth_user_id, kind=kind)
-        return {"items": items, "count": len(items)}
-    finally:
-        db.close()
-
-
-@app.get("/api/inventory/reconciliation", tags=["inventory"], summary="Audit unified inventory against legacy ownership records (read-only)")
-def inventory_reconciliation(
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        return inventory_service.reconciliation_report(db, auth_user_id)
-    finally:
-        db.close()
-
-
-@app.post("/api/inventory/degrade", tags=["inventory"], summary="Decrease an item's durability by an amount")
-def inventory_degrade(
-    item_id: str = Body(..., embed=True),
-    amount: int = Body(1, embed=True),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        new_durability = inventory_service.degrade_item(db, auth_user_id, item_id, amount=amount)
-        return {"ok": True, "item_id": item_id, "new_durability": new_durability}
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(exc)[:120])
-    finally:
-        db.close()
-
-
-@app.post("/api/inventory/repair", tags=["inventory"], summary="Restore durability on an item, charging coins from the user's wallet")
-def inventory_repair(
-    item_id: str = Body(..., embed=True),
-    amount: int = Body(1, embed=True),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        result = inventory_service.repair_item(db, auth_user_id, item_id, amount=amount)
-        if not result["success"]:
-            return {"ok": False, "item_id": item_id, "error": "Item already at maximum durability or insufficient coins"}
-        return {"ok": True, "item_id": item_id, "new_durability": result["new_durability"], "coins_charged": result["coins_charged"]}
-    except Exception as exc:
-        db.rollback()
-        raise HTTPException(status_code=400, detail=str(exc)[:120])
-    finally:
-        db.close()
-
-
-@app.get("/api/wardrobe", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
-@app.post("/api/wardrobe/browse", tags=["wardrobe"], summary="The signed-in user's WYA wardrobe")
-async def wardrobe_browse(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        owned_items = _mall_owned_wardrobe_items(db, auth_user_id)
-        thrift_items = _thrift_wardrobe_items(db, auth_user_id)
-    finally:
-        db.close()
-    wya_available = True
-    try:
-        items = await _wya_call(auth_user_id, lambda t: get_wya_service().get_wardrobe(t))
-    except HTTPException as exc:
-        # A not-linked account still gets the honest 424 so the client can
-        # prompt linking. A downstream outage must not hide ownership the
-        # gateway already holds durably.
-        if exc.status_code == 424 or not (owned_items or thrift_items):
-            raise
-        items = []
-        wya_available = False
-    if wya_available:
-        # Converge the unified mirror with the live WYA wardrobe.
-        # Track sync attempts so failed mirrors can be automatically reconciled.
-        sync_db = database.get_db_session()
-        try:
-            inventory_service.sync_wya_wardrobe(sync_db, auth_user_id, items)
-            sync_db.commit()
-            # Record success so reconciliation doesn't retry indefinitely
-            from . import inventory_service as _is
-            _is._record_sync_job(sync_db, auth_user_id, service="wya", job_type="wardrobe_sync", details={"status": "succeeded"})
-        except Exception as exc:
-            sync_db.rollback()
-            # Record the failure for automatic later reconciliation
-            from . import inventory_service as _is
-            _is._record_sync_job(sync_db, auth_user_id, service="wya", job_type="wardrobe_sync", details={"status": "failed", "error": str(exc)[:200]})
-            logger.warning("Failed to sync the WYA wardrobe mirror", exc_info=True)
-        finally:
-            sync_db.close()
-        # Automatic reconciliation: if the mirror failed, try to repair it
-        # without requiring the user to browse again.
-        recon_db = database.get_db_session()
-        try:
-            recon_result = inventory_service.reconcile_sync_jobs(recon_db, auth_user_id)
-            if recon_result["still_failed"] > 0:
-                logger.info(
-                    "Auto-reconciliation: %d of %d WYA sync jobs still need attention",
-                    recon_result["still_failed"], recon_result["total"],
-                )
-        except Exception as exc:
-            logger.warning("Auto-reconciliation failed: %s", exc)
-        finally:
-            recon_db.close()
-    # A clothing purchase is written into WYA first, then also appears in the
-    # mall-owned projection. Keep one wardrobe card per real garment.
-    seen_ids = {str(existing.get('item_id')) for existing in items}
-    seen_pairs = {
-        (str(existing.get('name') or '').strip().lower(), str(existing.get('category') or '').strip().lower())
-        for existing in items
-    }
-    merged = list(items)
-    for candidate in owned_items + thrift_items:
-        cid = str(candidate.get('item_id'))
-        pair = (str(candidate.get('name') or '').strip().lower(), str(candidate.get('category') or '').strip().lower())
-        if cid in seen_ids or (pair[0] and pair in seen_pairs):
-            continue
-        seen_ids.add(cid)
-        seen_pairs.add(pair)
-        merged.append(candidate)
-    return {"source": "wya+mall+thrift" if wya_available else "mall+thrift",
-            "wya_available": wya_available,
-            "count": len(merged), "items": merged,
-            "owned_mall_count": len(owned_items), "owned_thrift_count": len(thrift_items)}
-
-
-class OutfitRecommendBody(BaseModel):
-    items: list[dict] | None = None  # defaults to the user's whole WYA wardrobe
-
-
-@app.post("/api/wardrobe/outfit-recommendations", tags=["wardrobe"], summary="Outfit recommendations from WYA")
-async def wardrobe_outfit_recommendations(
-    body: OutfitRecommendBody | None = None,
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    async def run(token: str):
-        items = (body.items if body and body.items else None) or await get_wya_service().get_wardrobe(token)
-        if not items:
-            raise HTTPException(status_code=422, detail="Your WYA wardrobe is empty; add items first")
-        return await get_wya_service().curate_outfits(token, items)
-    return {"source": "wya", "recommendations": await _wya_call(auth_user_id, run)}
-
-
-class OutfitScoreBody(BaseModel):
-    outfit: dict
-    style_dna: dict | None = None
-    wear_history: list[dict] | None = None
-    color_preferences: list[str] | None = None
-
-
-@app.post("/api/wardrobe/outfit-score", tags=["wardrobe"], summary="Score an outfit with WYA")
-async def wardrobe_outfit_score(body: OutfitScoreBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    payload = body.model_dump(exclude_none=True)
-    result = await _wya_call(auth_user_id, lambda t: get_wya_service().score_outfit(t, payload))
-    _record_activity(auth_user_id, "outfit_scored", {"source": "wya"},
-                     dedupe_key=_activity_dedupe("outfit_scored", payload))
-    return {"source": "wya", "score": result}
-
-
-class FabricScanBody(BaseModel):
-    image: str = Field(min_length=20, max_length=12_000_000)   # data URL or base64 of the garment photo
-
-
-@app.post("/api/wardrobe/fabric-scan", tags=["wardrobe"], summary="Classify a garment photo with WYA (fabric, colour, category)")
-async def wardrobe_fabric_scan(body: FabricScanBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    result = await _wya_call(auth_user_id, lambda t: get_wya_service().scan_fabric(t, body.image))
-    _record_activity(auth_user_id, "fabric_scanned", {"source": "wya"},
-                     dedupe_key=_activity_dedupe("fabric_scanned", body.image))
-    return {"source": "wya", "classification": result}
-
-
-_WARDROBE_ITEM_FIELDS = ("name", "category", "color", "fabric", "brand")
-
-
-class WardrobeItemUpdateBody(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    name: str | None = Field(default=None, max_length=160)
-    category: str | None = Field(default=None, max_length=60)
-    color: str | None = Field(default=None, max_length=80)
-    fabric: str | None = Field(default=None, max_length=80)
-    brand: str | None = Field(default=None, max_length=80)
-
-
-def _wya_owned_item_id(item_id: str) -> str:
-    """Only genuine WYA wardrobe ids can be edited/deleted/worn via WYA.
-
-    Mall/thrift pieces are ownership projections in the gateway (their ids
-    are ``mall:…`` / ``thrift:…``); they have no WYA row to mutate, and
-    pretending otherwise would corrupt ownership. Refuse honestly.
-    """
-    cleaned = str(item_id or "").strip()
-    if not cleaned or cleaned.startswith(("mall:", "thrift:")):
-        raise HTTPException(
-            status_code=422,
-            detail="Purchased pieces are owned in your inventory and cannot be edited or deleted from the wardrobe list.",
-        )
-    return cleaned
-
-
-@app.put("/api/wardrobe/items/{item_id}", tags=["wardrobe"], summary="Correct a WYA wardrobe item (classification fix)")
-async def wardrobe_item_update(item_id: str, body: WardrobeItemUpdateBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    fields = {k: v for k, v in body.model_dump(exclude_none=True).items() if k in _WARDROBE_ITEM_FIELDS and str(v).strip()}
-    if not fields:
-        raise HTTPException(status_code=422, detail="Nothing to update — name, category, color, fabric or brand is needed.")
-    target = _wya_owned_item_id(item_id)
-    result = await _wya_call(auth_user_id, lambda t: get_wya_service().update_wardrobe_item(t, target, fields))
-    _record_activity(auth_user_id, "wardrobe_item_updated", {"item_id": target, "fields": sorted(fields)})
-    return {"success": True, "item_id": target, "updated": fields, "wya": result}
-
-
-@app.delete("/api/wardrobe/items/{item_id}", tags=["wardrobe"], summary="Remove a garment from the WYA wardrobe")
-async def wardrobe_item_delete(item_id: str, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    target = _wya_owned_item_id(item_id)
-    result = await _wya_call(auth_user_id, lambda t: get_wya_service().delete_wardrobe_item(t, target))
-    db = database.get_db_session()
-    try:
-        inventory_service.revoke_wya_item(db, auth_user_id, target)
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.warning("Failed to revoke a deleted WYA garment from the unified inventory", exc_info=True)
-    finally:
-        db.close()
-    _record_activity(auth_user_id, "wardrobe_item_deleted", {"item_id": target})
-    return {"success": True, "item_id": target, "wya": result}
-
-
-class WardrobeWearBody(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    occasion: str | None = Field(default=None, max_length=80)
-    weather: str | None = Field(default=None, max_length=40)
-
-
-@app.post("/api/wardrobe/items/{item_id}/wear", tags=["wardrobe"], summary="Record a wear of a WYA garment")
-async def wardrobe_item_wear(item_id: str, body: WardrobeWearBody | None = None, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    target = _wya_owned_item_id(item_id)
-    payload = body.model_dump(exclude_none=True) if body else {}
-    result = await _wya_call(auth_user_id, lambda t: get_wya_service().record_wear(t, target, payload))
-    # Mirror into the gateway's durable wear log so ORVYNE-side history
-    # (most-worn insights, progress) sees shell wears too, not just direct
-    # /api/identity/wear posts. Best-effort: WYA already recorded the wear.
-    db = database.get_db_session()
-    try:
-        row = db.query(database.GarmentWears).filter_by(user_id=auth_user_id, item_id=target).first()
-        if row is None:
-            row = database.GarmentWears(user_id=auth_user_id, item_id=target, count=0)
-            db.add(row)
-        row.count = int(row.count or 0) + 1
-        row.last_worn_at = datetime.now(timezone.utc).isoformat()
-        db.commit()
-    except Exception:
-        db.rollback()
-        logger.warning("Failed to mirror a WYA wear into the gateway wear log", exc_info=True)
-    finally:
-        db.close()
-    return {"success": True, "item_id": target, "wya": result}
-
-
-# ── Wardrobe Permission Endpoints ───────────────────────────────────────────
-
-class ShareWardrobeBody(BaseModel):
-    target_user_id: str = Field(..., description="User ID to share wardrobe with")
-    can_modify: bool = Field(False, description="Allow target to modify the wardrobe")
-
-
-class UnshareWardrobeBody(BaseModel):
-    target_user_id: str = Field(..., description="User ID to unshare wardrobe with")
-
-
-@app.post("/api/wardrobe/share", tags=["wardrobe"], summary="Share your wardrobe with another user")
-async def wardrobe_share(body: ShareWardrobeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        # Check target user exists
-        target = db.query(database.Account).filter_by(id=body.target_user_id).first()
-        if not target:
-            raise HTTPException(status_code=404, detail="Target user not found")
-        
-        # Create or update permission
-        perm = db.query(database.WardrobePermission).filter_by(
-            owner_user_id=auth_user_id, guest_user_id=body.target_user_id
-        ).first()
-        
-        if perm is None:
-            perm = database.WardrobePermission(
-                owner_user_id=auth_user_id,
-                guest_user_id=body.target_user_id,
-                can_read=True,
-                can_modify=body.can_modify,
-            )
-            db.add(perm)
-        else:
-            perm.can_read = True
-            perm.can_modify = body.can_modify
-            perm.granted_at = datetime.now(timezone.utc)
-        
-        db.commit()
-        return {"success": True, "can_modify": body.can_modify, "granted_at": perm.granted_at.isoformat()}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to share wardrobe: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.post("/api/wardrobe/unshare", tags=["wardrobe"], summary="Remove wardrobe sharing with user")
-async def wardrobe_unshare(body: UnshareWardrobeBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        perm = db.query(database.WardrobePermission).filter_by(
-            owner_user_id=auth_user_id, guest_user_id=body.target_user_id
-        ).first()
-        
-        if perm is None:
-            raise HTTPException(status_code=404, detail="No active wardrobe sharing with this user")
-        
-        perm.revoked_at = datetime.now(timezone.utc)
-        db.commit()
-        return {"success": True, "revoked_at": perm.revoked_at.isoformat()}
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Failed to unshare wardrobe: {str(e)[:120]}")
-    finally:
-        db.close()
-
-
-@app.get("/api/wardrobe/permissions", tags=["wardrobe"], summary="Get wardrobe sharing permissions")
-async def wardrobe_permissions(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        perms = db.query(database.WardrobePermission).filter_by(owner_user_id=auth_user_id).all()
-        result = []
-        for perm in perms:
-            result.append({
-                "target_user_id": perm.guest_user_id,
-                "can_read": perm.can_read,
-                "can_modify": perm.can_modify,
-                "granted_at": perm.granted_at.isoformat() if perm.granted_at else None,
-                "revoked_at": perm.revoked_at.isoformat() if perm.revoked_at else None,
-            })
-        return {"permissions": result}
-    finally:
-        db.close()
-
-
-# ── Updated wardrobe browse to respect permissions ──────────────────────────
-
-async def _wardrobe_with_permissions(auth_user_id: str, target_user_id: str | None = None) -> list:
-    """Get wardrobe items respecting permission rules.
-    
-    If target_user_id is specified, only show items the auth user is permitted to view.
-    If None, show the signed-in user's wardrobe (default behavior).
-    """
-    from .services.wya_service import get_wya_service
-    
-    svc = get_wya_service()
-    wya_token = await get_wya_token(auth_user_id)
-    
-    # Get the base wardrobe
-    wya_items = await svc.get_wardrobe(wya_token)
-    
-    db = database.get_db_session()
-    try:
-        # If viewing another user's wardrobe, check permissions
-        if target_user_id and target_user_id != auth_user_id:
-            # Check if auth user has permission to view this user's wardrobe
-            perm = db.query(database.WardrobePermission).filter_by(
-                owner_user_id=target_user_id,
-                guest_user_id=auth_user_id
-            ).first()
-            
-            if perm is None or not perm.can_read:
-                # No permission - return empty wardrobe
-                return []
-            
-            # User has permission - fetch their wardrobe
-            wya_token_target = await get_wya_token(target_user_id)
-            if wya_token_target:
-                wya_items = await svc.get_wardrobe(wya_token_target)
-        
-        # Process items
-        items = wya_items if isinstance(wya_items, list) else []
-        
-        # Filter out items from users without permission
-        # (items already filtered above if target_user_id was specified)
-        
-        # Add permission metadata
-        for item in items:
-            item['_permission_status'] = 'allowed'
-        
-        return items
-    finally:
-        db.close()
-
-
-def _garment_user_dir(user_id: str) -> str:
-    safe = "".join(ch for ch in user_id if ch.isalnum() or ch in "-_")[:64] or "unknown"
-    path = os.path.join(config.GARMENTS_DIR, safe)
-    os.makedirs(path, exist_ok=True)
-    return path
-
-
-def _garment_representation(item: Dict[str, Any], row: Any) -> Dict[str, Any]:
-    fidelity = row.fidelity or garment_geometry.UNAVAILABLE
-    model_url = None
-    if not row.stale and row.filename:
-        # Only expose a model URL when a cached GLB actually exists on disk.
-        # Source‑URL‑only garments fall back to procedural geometry; do not advertise
-        # a gateway‑owned URL that the gateway cannot serve.
-        cache_path = os.path.join(config.MODELS_DIR, row.filename) if row.filename else None
-        if cache_path and os.path.exists(cache_path):
-            model_url = f"/api/wardrobe/3d/{quote(str(row.item_id), safe='')}/model"
-    return {
-        "item_id": row.item_id,
-        "fidelity": fidelity,
-        "fidelity_label": garment_geometry.FIDELITY_LABELS.get(fidelity, fidelity),
-        "garment_kind": row.garment_kind,
-        "category": row.category or "",
-        "color": row.color,
-        "model_url": model_url,
-        "source_model_url": row.source_url,
-        "detail": row.detail or {},
-        "stale": bool(row.stale),
-        "physically_accurate_fit": False,
-    }
-
-
-@app.get(
-    "/api/wardrobe/3d",
-    tags=["wardrobe"],
-    summary="Genuine WYA garments with their in-world 3D representation report",
-)
-@app.post(
-    "/api/wardrobe/3d/sync",
-    tags=["wardrobe"],
-    summary="Synchronise genuine WYA garments into the in-world 3D wardrobe",
-)
-async def wardrobe_3d_sync(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    items = await _wya_call(auth_user_id, lambda t: get_wya_service().get_wardrobe(t))
-    if not isinstance(items, list):
-        raise HTTPException(status_code=502, detail="WYA returned an invalid wardrobe payload")
-    db = database.get_db_session()
-    results = []
-    try:
-        seen = set()
-        for raw in items:
-            if not isinstance(raw, dict):
-                continue
-            item_id = str(raw.get("item_id") or raw.get("id") or "").strip()
-            if not item_id:
-                continue
-            seen.add(item_id)
-            fingerprint = garment_geometry.source_fingerprint(raw)
-            row = db.query(database.GarmentRepresentations).filter_by(
-                user_id=auth_user_id, item_id=item_id
-            ).first()
-            source_url = garment_geometry.source_model_url(raw)
-            color_value = raw.get("color") or raw.get("colour")
-            color = color_value if isinstance(color_value, str) else None
-            category = str(raw.get("category") or "")
-            if row is None:
-                row = database.GarmentRepresentations(user_id=auth_user_id, item_id=item_id)
-                db.add(row)
-            row.stale = False
-            row.source_hash = fingerprint
-            row.category = category
-            row.color = color
-            row.source_url = source_url
-            if source_url:
-                row.fidelity = garment_geometry.GENUINE
-                row.garment_kind = garment_geometry.garment_kind(category)
-                row.filename = None
-                row.detail = {"source_image": raw.get("image_url"), "physically_accurate_fit": False}
-            elif row.filename and row.source_hash == fingerprint and os.path.isfile(
-                os.path.join(_garment_user_dir(auth_user_id), row.filename)
-            ):
-                pass
-            else:
-                glb, fidelity, detail = garment_geometry.build_garment_glb(raw)
-                filename = f"{uuid.uuid4().hex}.glb"
-                with open(os.path.join(_garment_user_dir(auth_user_id), filename), "wb") as handle:
-                    handle.write(glb)
-                row.filename = filename
-                row.fidelity = fidelity
-                row.garment_kind = detail["kind"]
-                row.detail = detail
-            results.append({"item": raw, "row": row})
-        stale_rows = db.query(database.GarmentRepresentations).filter_by(
-            user_id=auth_user_id, stale=False
-        ).all()
-        for row in stale_rows:
-            if row.item_id not in seen:
-                row.stale = True
-        db.commit()
-        _record_activity(
-            auth_user_id, "wardrobe_synced", {"item_count": len(results)}, db=db,
-            dedupe_key=_activity_dedupe("wardrobe_synced", sorted(
-                str(entry["item"].get("item_id") or entry["item"].get("id") or entry["row"].item_id)
-                for entry in results
-            )),
-        )
-        return {
-            "source": "wya",
-            "count": len(results),
-            "items": [
-                {
-                    "item": entry["item"],
-                    "item_id": str(entry["item"].get("item_id") or entry["item"].get("id") or entry["row"].item_id),
-                    "representation": _garment_representation(entry["item"], entry["row"]),
-                }
-                for entry in results
-            ],
-            "note": "WYA remains authoritative; representations are procedural approximations unless marked genuine source models.",
-        }
-    except HTTPException:
-        db.rollback()
-        raise
-    except Exception as e:
-        db.rollback()
-        raise HTTPException(status_code=500, detail=f"Wardrobe synchronisation failed: {str(e)[:100]}")
-    finally:
-        db.close()
-
-
-@app.get(
-    "/api/wardrobe/3d/{item_id}/model",
-    tags=["wardrobe"],
-    summary="Stream one user's cached in-world garment GLB",
-)
-def wardrobe_garment_model(item_id: str, auth_user_id: str = Depends(get_current_user)):
-    db = database.get_db_session()
-    try:
-        row = db.query(database.GarmentRepresentations).filter_by(
-            user_id=auth_user_id, item_id=item_id
-        ).first()
-        if row is None or row.stale or not row.filename:
-            raise HTTPException(status_code=404, detail="Garment representation not found")
-        path = os.path.join(_garment_user_dir(auth_user_id), row.filename)
-        if not os.path.isfile(path):
-            raise HTTPException(status_code=404, detail="Garment representation is missing")
-        return FileResponse(
-            path,
-            media_type="model/gltf-binary",
-            filename=f"{row.item_id}.glb",
-            headers={"Cache-Control": "no-store, private", "Vary": "Authorization"},
-        )
-    finally:
-        db.close()
-
-
-# ── TryOn — Virtual fitting room ──────────────────────────────────────────────
-
-_TRYON_STATIC_PREFIXES = ("/static/cutouts/", "/static/uploads/", "/static/warped/", "/static/")
-_TRYON_ASSET_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,180}$")
-_TRYON_DATA_IMAGE = re.compile(r"^data:image/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$", re.IGNORECASE)
-_MAX_TRYON_DATA_URL = 16 * 1024 * 1024
-
-
-def validate_tryon_garment_url(value: str) -> str:
-    """Reject static URLs that could resolve outside TryOn's asset directories."""
-    url = value.strip()
-    if not url:
-        raise ValueError("garment_image_url must not be empty")
-    if url.lower().startswith("data:"):
-        if len(url) > _MAX_TRYON_DATA_URL or not _TRYON_DATA_IMAGE.fullmatch(url):
-            raise ValueError("garment_image_url must be a supported base64 image data URL")
-        return url
-    parsed = urlparse(url)
-    if parsed.scheme and parsed.scheme not in ("http", "https"):
-        raise ValueError("garment_image_url must be an http(s) URL or a local static path")
-    if parsed.query or parsed.fragment:
-        raise ValueError("garment_image_url must not contain a query or fragment")
-    if not parsed.scheme:
-        prefix = next((item for item in _TRYON_STATIC_PREFIXES if parsed.path.startswith(item)), None)
-        if prefix is None:
-            raise ValueError("garment_image_url must be a TryOn local static path")
-        name = parsed.path[len(prefix):]
-        if not _TRYON_ASSET_NAME.fullmatch(name):
-            raise ValueError("garment_image_url must name a single file inside TryOn's static directory")
-    return url
-
-
-class TryOnBody(BaseModel):
-    garment_image_url: str = Field(min_length=1, max_length=16 * 1024 * 1024)
-    avatar: str = "feminine"        # feminine | masculine | neutral
-    category: str = "top"           # top | dress | jacket | bottom
-
-    @field_validator("garment_image_url")
-    @classmethod
-    def _validate_garment_url(cls, value: str) -> str:
-        return validate_tryon_garment_url(value)
-
-
-def _tryon_garment_payload(body: TryOnBody) -> dict[str, Any]:
-    """Build a minimal garment payload from a try-on request for inventory recording."""
-    item_id = _clean(f"tryon:{body.garment_image_url or 'unknown'}")
-    return {
-        "item_id": item_id,
-        "category": body.category or "top",
-        "name": _clean(body.garment_image_url or "TryOn garment"),
-        "imageUrl": body.garment_image_url or "",
-        "colors": [],
-        "sizes": [],
-        "previewType": body.category or "top",
-        "fabric": "",
-        "style": "",
-    }
-
-
-@app.post("/api/tryon/generate", tags=["tryon"], summary="Generate an image-based try-on preview (deprecated: stand-in body)", deprecated=True)
-async def tryon_generate(body: TryOnBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Image-based try-on on TryOn's stand-in body (not a 3D cloth simulation)."""
-    if not body.garment_image_url.strip():
-        raise HTTPException(status_code=422, detail="garment_image_url must not be empty")
-    svc = get_tryon_service()
-    try:
-        tryon_id = await get_tryon_user_id(auth_user_id)
-        try:
-            result = await svc.generate_tryon(body.garment_image_url, body.avatar, body.category, tryon_id)
-        except httpx.HTTPStatusError as e:
-            if e.response.status_code != 401:
-                raise
-            # TryOn forgot this guest (e.g. its DB was reset): re-create once and retry.
-            tryon_id = await get_tryon_user_id(auth_user_id, force_new=True)
-            result = await svc.generate_tryon(body.garment_image_url, body.avatar, body.category, tryon_id)
-    except Exception as e:
-        raise downstream_error("TryOn", e)
-    _record_activity(auth_user_id, "tryon_generated", {"category": body.category},
-                     dedupe_key=_activity_dedupe("tryon_generated", {
-                          "garment": body.garment_image_url, "avatar": body.avatar, "category": body.category,
-                      }))
-    from . import inventory_service
-    from .inventory_service import _clean
-    garment = _tryon_garment_payload(body)
-    inventory_service.record_tryon_garment(
-        db=database.get_db_session(),
-        user_id=auth_user_id,
-        garment=garment,
-        category=body.category,
-        commit=True,
-    )
-    return {"source": "tryon", "pipeline": "image-based", **result}
-
-
-@app.get("/api/tryon/status", tags=["tryon"], summary="TryOn pipeline readiness")
-async def tryon_status(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    try:
-        return {"source": "tryon", "pipeline": "image-based", **await get_tryon_service().get_tryon_status()}
-    except Exception as e:
-        raise downstream_error("TryOn", e)
-
-
-class TryOnFitBody(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
-    garment: dict[str, Any] = Field(default_factory=dict, max_length=40)
-    avatar: dict[str, Any] = Field(default_factory=dict, max_length=40)
-    size: str | None = Field(default=None, max_length=8)
-    ease_preference: str | None = Field(default=None, max_length=24)
-
-
-@app.post("/api/tryon/fit", tags=["tryon"], summary="Parametric fit report for a garment on the shared avatar")
-def tryon_fit(body: TryOnFitBody, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Size/ease/fabric-behaviour report (Priority 3).
-
-    Deterministic and body-neutral: estimates from the avatar spec's build
-    signals and the garment size chart. The live drape itself is simulated
-    on the shared avatar in 3D; this endpoint never claims photoreal cloth.
-    """
-    report = fitting_service.fit_report(body.garment, body.avatar, body.size, body.ease_preference)
-    _record_activity(auth_user_id, "tryon_fit_reported", {"category": report["category"], "size": report["size"]})
-    return report
-
-
-# ── VELARIS — Jewellery boutique ──────────────────────────────────────────────
-
-def _persist_design_save(db: Any, user_id: str, design: Dict[str, Any], req: Dict[str, Any]) -> None:
-    """Mirror a generated VELARIS design into the gateway's per-user design saves."""
-    spec = design.get("spec") if isinstance(design.get("spec"), dict) else {}
-    design_id = str(design.get("id") or "").strip()[:255]
-    if not design_id:
-        return
-    row = db.query(database.DesignSaves).filter_by(user_id=user_id, design_id=design_id).first()
-    if row is None:
-        row = database.DesignSaves(user_id=user_id, design_id=design_id, times_generated=0)
-        db.add(row)
-    try:
-        carat = float(spec.get("carat") or req.get("carat") or 0) or None
-    except (TypeError, ValueError):
-        carat = None
-    row.jewelry_type = str(spec.get("type") or req.get("jewelry_type") or "")[:50] or None
-    row.gemstone = str(spec.get("stone") or req.get("gemstone") or "")[:50] or None
-    row.metal = str(spec.get("metal") or req.get("metal") or "")[:50] or None
-    row.shape = str(spec.get("shape") or req.get("shape") or "")[:50] or None
-    row.carat = carat
-    row.times_generated = int(row.times_generated or 0) + 1
-
-    # ─── also mirror the design into the unified owned_items table ──────────────
-    # so the user can wear the designed jewellery on their shared avatar
-    from .inventory_service import record_velaris_design_purchase  # type: ignore
-    try:
-        record_velaris_design_purchase(db, user_id, design, req)
-    except Exception as exc:
-        db.rollback()
-        logger.warning("Failed to mirror VELARIS design to owned_items: %s", exc)
-        raise
-
-    # Commit both the design save and the ownership mirror as one atomic transaction
-    db.commit()
-
-
-@app.post("/api/jewellery/generate-design", tags=["jewellery"], summary="Generate a jewellery design via VELARIS AI")
-async def jewellery_generate_design(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    try:
-        design = await get_velaris_service().generate_design(req)
-        if not isinstance(design, dict) or not design:
-            raise HTTPException(status_code=502, detail="VELARIS returned an invalid design response")
-        db = database.get_db_session()
-        try:
-            _persist_design_save(db, auth_user_id, design, req)
-        except Exception as exc:
-            db.rollback()
-            logger.warning("Failed to persist jewellery design save: %s", exc)
-        finally:
-            db.close()
-        _design_id = str(design.get("id") or "").strip()
-        _dedupe = (
-            f"velaris_design_generated:{_design_id}" if _design_id
-            else _activity_dedupe("velaris_design_generated", {
-                "type": req.get("jewelry_type"), "gemstone": req.get("gemstone"),
-                "metal": req.get("metal"), "shape": req.get("shape"), "carat": req.get("carat"),
-            })
-        )
-        _record_activity(auth_user_id, "velaris_design_generated", {"source": "velaris", "design_id": _design_id},
-                         dedupe_key=_dedupe)
-        return design
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise downstream_error("VELARIS", e)
-
-
-@app.get("/api/jewellery/saved-designs", tags=["jewellery"], summary="List the signed-in user's saved jewellery designs")
-def jewellery_saved_designs(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    db = database.get_db_session()
-    try:
-        rows = (
-            db.query(database.DesignSaves)
-            .filter_by(user_id=auth_user_id)
-            .order_by(database.DesignSaves.generated_at.desc())
-            .limit(100)
-            .all()
-        )
-        return {"designs": [{
-            "design_id": r.design_id,
-            "jewelry_type": r.jewelry_type,
-            "gemstone": r.gemstone,
-            "metal": r.metal,
-            "carat": r.carat,
-            "shape": r.shape,
-            "generated_at": r.generated_at.isoformat() if r.generated_at else None,
-            "times_generated": int(r.times_generated or 0),
-        } for r in rows]}
-    finally:
-        db.close()
-
-
-@app.get("/api/velaris/catalogue", tags=["velaris"], summary="Authored VELARIS jewellery catalogue (priced pieces)")
-def velaris_catalogue_list(
-    slot: str | None = Query(default=None, max_length=24),
-    q: str | None = Query(default=None, max_length=80),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """The real VELARIS catalogue: authored pieces with prices, stock and the
-    signed-in user's ownership. Distinct from trends, which are inspiration
-    only and carry no price/stock/ownership."""
-    db = database.get_db_session()
-    try:
-        return velaris_catalogue.catalogue_payload(db, auth_user_id, slot=slot, query=q)
-    finally:
-        db.close()
-
-
-@app.post("/api/velaris/catalogue/{product_id}/purchase", tags=["velaris"], summary="Buy one VELARIS catalogue piece (idempotent)")
-def velaris_catalogue_purchase(
-    product_id: str,
-    idempotency_header: str | None = Header(default=None, alias="Idempotency-Key"),
-    auth_user_id: str = Depends(get_current_user),
-) -> Dict[str, Any]:
-    """Purchase via the server-authoritative wallet; the piece lands in the
-    user's wardrobe/inventory projection and can then be worn on the shared
-    avatar. Replays with the same key charge nothing twice."""
-    db = database.get_db_session()
-    try:
-        result = velaris_catalogue.purchase_piece(db, auth_user_id, product_id, idempotency_header)
-        _record_activity(auth_user_id, "velaris_piece_purchased", {"product_id": product_id}, db=db)
-        return result
-    except mall.MallError as error:
-        db.rollback()
-        _raise_mall_error(error)
-    finally:
-        db.close()
-
-
-@app.get("/api/jewellery/designs", tags=["jewellery"], summary="VELARIS design trends (inspiration, not a catalogue)")
-async def jewellery_list_designs(auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    try:
-        designs = await get_velaris_service().list_designs()
-        if not isinstance(designs, dict):
-            raise HTTPException(status_code=502, detail="VELARIS returned an invalid design list")
-        return designs
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise downstream_error("VELARIS", e)
-
-
-# ── VELARIS — 3D jewellery mesh generation ──────────────────────────────────
-
-def _velaris_mesh_signature(design_id: str) -> str:
-    return hmac.new(
-        config.INTEGRATION_JWT_SECRET.encode("utf-8"),
-        f"velaris-mesh:{design_id}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-
-
-def _velaris_mesh_file_url(request: Request, design_id: str) -> str:
-    base = str(request.base_url).rstrip("/")
-    return (
-        f"{base}/api/velaris/mesh-files/{quote(design_id, safe='')}"
-        f"?key={_velaris_mesh_signature(design_id)}"
-    )
-
-
-@app.post(
-    "/api/velaris/mesh",
-    tags=["velaris"],
-    summary="Generate 3D jewellery mesh",
-)
-async def velaris_generate_3d_mesh(req: dict, request: Request, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Generate a 3D jewellery mesh via VELARIS rendering pipeline.
-
-    Uses trimesh + PBR-inspired material parameters to produce a watertight
-    triangle mesh exported as a GLTF data URI. This enables web-based 3D
-    viewing of VELARIS designs in three.js, React Three Fiber, or any GLTF
-    viewer.
-
-    Design parameters (gemstone, metal, carat, shape, jewelry type) may be
-    supplied in the request body; if omitted, the method will first call
-    /api/generate-design to infer them.
-    """
-    from app.services.velaris_service import get_velaris_service
-    svc = get_velaris_service()
-    result = await svc.generate_3d_mesh(req)
-    if "error" in result:
-        # Never report a failed generation as HTTP 200.
-        raise HTTPException(status_code=result.get("status_code", 502), detail=result["error"])
-    _record_activity(auth_user_id, "velaris_mesh_generated", {"jewelry_type": str(req.get("jewelry_type") or "")[:40]},
-                     dedupe_key=_activity_dedupe("velaris_mesh_generated", req))
-    # Workshop designs persist (deterministic id from the parameters), so the
-    # atelier can list "my designs" and regenerate/wear them later. Inferred
-    # designs without explicit parameters are not saved — they cannot be
-    # reproduced faithfully.
-    jewelry_type = str(req.get("jewelry_type") or "").strip().lower()
-    if jewelry_type:
-        import hashlib
-        gemstone = str(req.get("gemstone") or "diamond").strip().lower()
-        metal = str(req.get("metal") or "yellow gold").strip().lower()
-        shape = str(req.get("shape") or "round").strip().lower()
-        try:
-            carat = float(req.get("carat") or 1.0)
-        except (TypeError, ValueError):
-            carat = 1.0
-        design_id = "velaris-" + hashlib.sha1(
-            f"{jewelry_type}|{metal}|{gemstone}|{shape}|{carat:.2f}".encode("utf-8")
-        ).hexdigest()[:16]
-        db = database.get_db_session()
-        try:
-            _persist_design_save(db, auth_user_id, {
-                "id": design_id,
-                "spec": {
-                    "type": jewelry_type, "stone": gemstone, "metal": metal,
-                    "shape": shape, "carat": carat,
-                },
-            }, req)
-            result["design_id"] = design_id
-            result["saved"] = True
-            result["mesh_asset_url"] = _velaris_mesh_file_url(request, design_id)
-        except Exception as exc:  # best-effort mirror; the mesh itself succeeded
-            db.rollback()
-            logger.warning("Failed to persist velaris mesh design save: %s", exc)
-        finally:
-            db.close()
-    return result
-
-
-@app.get(
-    "/api/velaris/mesh-files/{design_id}",
-    tags=["velaris"],
-    summary="Reload a generated VELARIS mesh as GLB by signed reference",
-)
-async def velaris_mesh_file(design_id: str, key: str = Query(default="")) -> Response:
-    """Serve a deterministic generated mesh for a saved design.
-
-    The signed URL (returned as ``mesh_asset_url``) lets the avatar GLTF loader
-    wear the real piece across reloads and sessions without storing raw GLB
-    data URIs in outfit records. The design id encodes the parameters, and
-    the saved row supplies them for regeneration; no private account data is
-    exposed by the mesh itself.
-    """
-    if not re.fullmatch(r"velaris-[0-9a-f]{16}", design_id or ""):
-        raise HTTPException(status_code=404, detail="VELARIS mesh not found")
-    expected = _velaris_mesh_signature(design_id)
-    if not hmac.compare_digest(str(key or ""), expected):
-        raise HTTPException(status_code=403, detail="Invalid VELARIS mesh reference")
-    db = database.get_db_session()
-    try:
-        row = db.query(database.DesignSaves).filter_by(design_id=design_id).first()
-        if row is None:
-            raise HTTPException(status_code=404, detail="VELARIS design not found")
-        payload = {
-            "jewelry_type": row.jewelry_type or "ring",
-            "gemstone": row.gemstone or "diamond",
-            "metal": row.metal or "yellow gold",
-            "shape": row.shape or "round",
-            "carat": float(row.carat or 1.0),
-        }
-    finally:
-        db.close()
-    result = await get_velaris_service().generate_3d_mesh(payload)
-    mesh_url = str(result.get("mesh_url") or "")
-    prefix = "data:model/gltf-binary;base64,"
-    if "error" in result or not mesh_url.startswith(prefix):
-        raise HTTPException(status_code=502, detail="VELARIS mesh could not be rendered")
-    try:
-        glb = base64.b64decode(mesh_url[len(prefix):], validate=True)
-    except (ValueError, binascii.Error):
-        raise HTTPException(status_code=502, detail="VELARIS mesh encoding was invalid")
-    if not glb.startswith(b"glTF"):
-        raise HTTPException(status_code=502, detail="VELARIS mesh was not a valid GLB")
-    return Response(
-        content=glb,
-        media_type="model/gltf-binary",
-        headers={"Cache-Control": "public, max-age=31536000, immutable"},
-    )
-
-
-# ── VELARIS — Jewellery type classification (with local fallback) ───────────
-
-_JEWELRY_TYPE_KEYWORDS = {
-    "ring": ["ring", "band", "wedding", "engagement"],
-    "necklace": ["necklace", "chain", "pendant", "choker"],
-    "bracelet": ["bracelet", "bangle", "cuff"],
-    "earrings": ["earring", "stud", "hoop", "drop"],
-}
-
-
-def _classify_type_from_text(text: str) -> str:
-    """Keyword-based jewelry type classification fallback."""
-    lowered = (text or "").lower()
-    for jtype, keywords in _JEWELRY_TYPE_KEYWORDS.items():
-        if any(kw in lowered for kw in keywords):
-            return jtype
-    return "ring"
-
-
-@app.post("/api/velaris/classify-type", tags=["velaris"], summary="Classify jewellery type (with local fallback)")
-async def velaris_classify_type(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Classify a jewellery design type from sketch/photo.
-
-    Tries the VELARIS backend first (uses trained type classifier if available).
-    Falls back to keyword-based classification from the image description or
-    filename when the backend classifier is unavailable.
-    """
-    image_desc = req.get("image_description") or req.get("filename") or req.get("name") or ""
-    try:
-        result = await get_velaris_service().classify_type(req)
-        # VELARIS answers 200 with available=false when its checkpoint is missing;
-        # that is not a classification and must fall through to the local path.
-        if isinstance(result, dict) and "error" not in result and result.get("available") is not False and result.get("type"):
-            _record_activity(auth_user_id, "velaris_classify_type", {"source": "velaris", "type": str(result.get("type", ""))[:40]})
-            # The standalone CNN temperature-scales confidences down (~0.3 is
-            # typical even when right), so never discard its top-1 — but when
-            # it is unsure, attach the local CV reading for transparency.
-            confidence = result.get("confidence")
-            if isinstance(confidence, (int, float)) and confidence < 0.45:
-                local_cv = velaris_image_classifier.classify_type_from_image(_velaris_image_from(req))
-                if local_cv is not None:
-                    return {
-                        **result,
-                        "local_cv": {"type": local_cv["type"], "confidence": local_cv["confidence"]},
-                        "note": "Trained CNN top-1 kept; low CNN confidence, so the local CV reading is attached for comparison.",
-                    }
-            return result
-    except (KeyError, TypeError):
-        pass  # fall through to local fallback
-    # Real image-feature classification when an image was supplied — this
-    # reads pixels (shape/hole/components), it does not guess from keywords.
-    local_cv = velaris_image_classifier.classify_type_from_image(_velaris_image_from(req))
-    if local_cv is not None:
-        _record_activity(auth_user_id, "velaris_classify_type", {"source": "local-cv", "type": local_cv["type"]})
-        return {**local_cv, "available": True}
-    predicted = _classify_type_from_text(image_desc)
-    _record_activity(auth_user_id, "velaris_classify_type", {"source": "local", "type": predicted})
-    return {
-        "type": predicted,
-        "confidence": 0.5,
-        "method": "keyword_fallback",
-        "note": "No image supplied and trained classifier unavailable; classified from text keywords.",
-    }
-
-
-def _velaris_image_from(req: dict) -> Any:
-    for key in ("image", "image_data", "sketch", "photo", "image_url"):
-        value = req.get(key)
-        if isinstance(value, str) and value.strip():
-            return value
-    return None
-
-
-@app.post("/api/velaris/classify-style", tags=["velaris"], summary="Classify jewellery style (CNN, else local CV features)")
-async def velaris_classify_style(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Traditional vs Modern: standalone style CNN first, then local image
-    features (warm gold / ornateness vs cool minimal metal)."""
-    try:
-        result = await get_velaris_service().classify_style(req)
-        if isinstance(result, dict) and "error" not in result and result.get("available") is not False and result.get("style"):
-            _record_activity(auth_user_id, "velaris_classify_style", {"source": "velaris", "style": str(result.get("style", ""))[:40]})
-            return {**result, "source": "velaris-cnn", "method": "trained_cnn"}
-    except Exception:
-        pass
-    local = velaris_image_classifier.classify_style_from_image(_velaris_image_from(req))
-    if local is not None:
-        _record_activity(auth_user_id, "velaris_classify_style", {"source": "local-cv", "style": local["style"]})
-        return {**local, "available": True}
-    raise HTTPException(status_code=422, detail="A jewellery image is needed for style classification. Nothing was classified.")
-
-
-@app.post("/api/velaris/detect-gemstones", tags=["velaris"], summary="Detect gemstones in an image (detector, else local colour CV)")
-async def velaris_detect_gemstones(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Gemstone boxes: standalone detector (YOLO/OWL-ViT) first, then local
-    colour-blob CV (saturated hue clusters + bright sparkle)."""
-    standalone_empty: Dict[str, Any] | None = None
-    try:
-        result = await get_velaris_service().detect_gemstones(req)
-        if isinstance(result, dict) and "error" not in result and result.get("available") is not False:
-            if result.get("detections"):
-                _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "velaris", "count": len(result.get("detections") or [])})
-                return result
-            standalone_empty = result  # detector ran but found nothing: let CV try
-    except Exception:
-        pass
-    local = velaris_image_classifier.detect_gemstones_from_image(_velaris_image_from(req))
-    if local is not None and local["detections"]:
-        _record_activity(auth_user_id, "velaris_detect_gemstones", {"source": "local-cv", "count": len(local["detections"])})
-        return local
-    if standalone_empty is not None:
-        return standalone_empty
-    if local is not None:
-        return local
-    raise HTTPException(status_code=422, detail="A jewellery image is needed for gemstone detection. Nothing was detected.")
-
-
-# ── VELARIS — Similar design search (with local fallback) ───────────────────
-
-@app.post("/api/velaris/find-similar", tags=["velaris"], summary="Find similar jewellery designs (with local fallback)")
-async def velaris_find_similar(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Find similar jewellery designs.
-
-    Tries the VELARIS backend first (uses trained similarity index if available).
-    Falls back to returning the user's own saved designs when the backend
-    similarity search is unavailable.
-    """
-    try:
-        result = await get_velaris_service().find_similar(req)
-        # available=false (similarity index not built) is not a result — fall
-        # through to the user's own saved designs like the classify cascade.
-        if isinstance(result, dict) and "error" not in result and result.get("available") is not False and (result.get("matches") or result.get("similar")):
-            _record_activity(auth_user_id, "velaris_find_similar", {"source": "velaris"})
-            return result
-    except Exception:
-        pass  # fall through to local fallback
-
-    # Local fallback: return user's own saved designs as "similar"
-    db = database.get_db_session()
-    try:
-        designs = db.query(database.DesignSaves).filter_by(user_id=auth_user_id).order_by(
-            database.DesignSaves.generated_at.desc()
-        ).limit(5).all()
-        similar = [
-            {
-                "design_id": d.design_id,
-                "jewelry_type": d.jewelry_type,
-                "gemstone": d.gemstone,
-                "metal": d.metal,
-                "carat": d.carat,
-                "shape": d.shape,
-                "similarity": 1.0,
-                "source": "local_fallback",
-            }
-            for d in designs
-        ]
-        _record_activity(auth_user_id, "velaris_find_similar", {"source": "local", "count": len(similar)})
-        return {"similar": similar, "method": "local_fallback", "note": "Trained similarity index unavailable; returning your own saved designs."}
-    finally:
-        db.close()
-
-
-# ── VELARIS — Jewellery advisor (with local fallback) ───────────────────────
-
-@app.post("/api/jewellery-advisor", tags=["jewellery"], summary="Jewellery advice (with local fallback)")
-async def jewellery_advisor(req: dict, auth_user_id: str = Depends(get_current_user)) -> Dict[str, Any]:
-    """Get gemstone recommendations and gifting advice.
-
-    Tries the VELARIS backend first. Falls back to local advice based on
-    gemstone/metal preferences when the backend advisor is unavailable.
-    """
-    try:
-        result = await get_velaris_service().jewellery_advisor(req)
-        if isinstance(result, dict) and "error" not in result:
-            _record_activity(auth_user_id, "velaris_advisor", {"source": "velaris"})
-            return result
-    except Exception:
-        pass  # fall through to local fallback
-
-    gemstone = (req.get("gemstone") or "diamond").lower()
-    metal = (req.get("metal") or "yellow gold").lower()
-    occasion = (req.get("occasion") or "general").lower()
-
-    local_advice = {
-        "diamond": "Timeless and versatile — suitable for any occasion.",
-        "ruby": "Passionate and bold — ideal for anniversaries and romantic gifts.",
-        "sapphire": "Wise and loyal — perfect for September birthdays and engagements.",
-        "emerald": "Rich and vibrant — a classic choice for May birthdays.",
-        "pearl": "Elegant and understated — wonderful for weddings and formal events.",
-        "moissanite": "Brilliant and durable — an excellent diamond alternative.",
-    }.get(gemstone, "A beautiful choice for any jewellery collection.")
-
-    metal_advice = {
-        "yellow gold": "Warm and traditional — pairs well with most gemstones.",
-        "white gold": "Modern and sleek — enhances the brilliance of clear stones.",
-        "rose gold": "Romantic and trendy — complements all skin tones.",
-        "platinum": "Luxurious and durable — the premium choice for heirloom pieces.",
-        "sterling silver": "Accessible and versatile — great for everyday wear.",
-    }.get(metal, "A fine metal choice for jewellery.")
-
-    _record_activity(auth_user_id, "velaris_advisor", {"source": "local", "gemstone": gemstone, "metal": metal})
-    return {
-        "advice": f"{local_advice} {metal_advice} Consider this {gemstone} in {metal} for a {occasion} piece.",
-        "gemstone": gemstone,
-        "metal": metal,
-        "occasion": occasion,
-        "method": "local_fallback",
-        "note": "VELARIS advisor unavailable; providing local recommendations.",
-    }
 
 
 # ── Luna — AI fashion stylist chatbot ──────────────────────────────────────────
@@ -4643,6 +2014,9 @@ async def _post_wya_luna_chat(token: str, payload: Dict[str, Any], forwarded_for
     headers = {"Authorization": f"Bearer {token}"}
     if forwarded_for:
         headers["X-Forwarded-For"] = forwarded_for
+    request_id = get_request_id()
+    if request_id:
+        headers[REQUEST_ID_HEADER] = request_id
     async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
         response = await client.post(
             f"{config.WYA_BASE_URL}/api/luna/chat",
@@ -4657,6 +2031,9 @@ async def _get_wya_luna_history(token: str, forwarded_for: str | None) -> Dict[s
     headers = {"Authorization": f"Bearer {token}"}
     if forwarded_for:
         headers["X-Forwarded-For"] = forwarded_for
+    request_id = get_request_id()
+    if request_id:
+        headers[REQUEST_ID_HEADER] = request_id
     async with AsyncClient(timeout=config.LUNA_CHAT_TIMEOUT_SECONDS) as client:
         response = await client.get(
             f"{config.WYA_BASE_URL}/api/luna/history",
@@ -5674,12 +3051,6 @@ def inventory_state_put(
 
 
 # ── Server-authoritative mall wallet ──────────────────────────────────────────
-
-def _raise_mall_error(error: mall.MallError) -> None:
-    raise HTTPException(
-        status_code=error.status_code,
-        detail={"message": error.detail, "reason": error.reason},
-    )
 
 
 @app.get(

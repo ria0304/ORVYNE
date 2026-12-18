@@ -114,4 +114,4 @@ Tests use a temporary SQLite database — your real database is never touched. T
 
 This software is **source-available, not open source**. It is licensed under the **PolyForm Strict License 1.0.0** — noncommercial use only, with **no redistribution** and **no derivative works** permitted without the licensors' written consent. Commercial use of any kind requires a separate written license agreement with the copyright holders.
 
-**Full license text:** [`LICENSE`](./LICENSE) · [PolyForm Strict 1.0.0](https://polyformproject.org/licenses/strict/1.0.0)
+**License:** [PolyForm Strict 1.0.0](https://polyformproject.org/licenses/strict/1.0.0)

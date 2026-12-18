@@ -1,8 +1,8 @@
-from fastapi import APIRouter
 from typing import List
 
 from categories import CATEGORIES, LAYER_ORDER
 from database.schemas import CategoryMeta
+from fastapi import APIRouter
 
 router = APIRouter(prefix="/api/meta", tags=["meta"])
 

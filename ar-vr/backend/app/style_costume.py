@@ -2,25 +2,20 @@
 
 from __future__ import annotations
 
-import hashlib
-import html
-import io
-import math
-import random
-import re
-import uuid
-from collections import Counter
-from datetime import datetime, timezone
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.exc import IntegrityError
 
-from . import database, image_inputs, mall, progression_service
+from . import database
 from .auth import get_current_user
 from .game_scoring import classify_colour, colour_key, item_key, look_signature
-from .style_core import (_rank_for_xp, day_hash, weather_for_day, season_for_day, _slug, _profile, _grant_coins_once, _spend_coins, _award_xp, _completed_rows, _display_name, _avatar_colours, _favourite_colours, _top_looks, _esc, _stars_for, _slot_of, _palette_match_ratio, _season_suggested_looks, RANK_THRESHOLDS, SEASON_ORDER, SEASON_LABELS, STARTER_LOOKS, STARTER_PIECES, SLOT_FOR_CATEGORY, SEASON_PALETTES, QUIZ_QUESTIONS)
+from .style_core import (
+    _award_xp,
+    _grant_coins_once,
+    _slot_of,
+    _stars_for,
+)
 
 router = APIRouter(prefix="/api/style", tags=["style-costume-challenge"])
 

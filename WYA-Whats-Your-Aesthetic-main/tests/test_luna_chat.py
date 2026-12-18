@@ -4,7 +4,6 @@ import pytest
 
 
 def test_llm_adapter_includes_history_and_world_context(monkeypatch):
-    import routers.luna_router as luna_router
     import smart_reply
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
@@ -37,7 +36,6 @@ def test_llm_adapter_includes_history_and_world_context(monkeypatch):
 
 
 def test_llm_adapter_strict_mode_raises_without_api_key(monkeypatch):
-    import routers.luna_router as luna_router
     import smart_reply
 
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)

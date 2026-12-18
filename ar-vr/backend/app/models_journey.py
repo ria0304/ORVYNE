@@ -1,14 +1,17 @@
 """World journey/session persistence models (split from database.py)."""
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    Boolean,
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    func,
 )
 
-from .db_base import Base, BaseModelMixin
+from .db_base import Base
 
 # ── World runtime: destination sessions and journey progress ──────────────────
 

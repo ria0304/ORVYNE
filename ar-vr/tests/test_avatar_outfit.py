@@ -1,13 +1,12 @@
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
 from app import auth, config, database
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
@@ -204,8 +203,15 @@ def test_garment_model_url_safety_direct():
     # Minimal row/stub that the function can access without a running server.
     class _Row:
         __slots__ = (
-            "filename", "stale", "item_id", "source_url",
-            "fidelity", "garment_kind", "category", "color", "detail",
+            "category",
+            "color",
+            "detail",
+            "fidelity",
+            "filename",
+            "garment_kind",
+            "item_id",
+            "source_url",
+            "stale",
         )
         def __init__(self, filename=None, stale=False, item_id="test-id",
                      source_url=None):

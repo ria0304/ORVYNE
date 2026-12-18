@@ -1,0 +1,58 @@
+# Repo-wide Ruff configuration for the ORVYNE monorepo.
+# Sub-projects without their own Ruff config inherit this one.
+
+target-version = "py312"
+line-length = 120
+
+extend-exclude = [
+    "node_modules",
+    "dist",
+    "dist-agent1",
+    "test-results",
+    ".venv",
+    "venv",
+    ".ruff_cache",
+]
+
+[lint]
+select = [
+    "E4",   # imports
+    "E7",   # statements
+    "E9",   # runtime errors (incl. syntax)
+    "F",    # pyflakes
+    "I",    # import sorting
+    "B",    # bugbear
+    "S",    # bandit-style security checks
+    "BLE",  # blind except
+    "RUF",  # ruff-specific
+    "T20",  # stray print() calls
+]
+
+ignore = [
+    "B008",    # FastAPI Depends()/Query() in argument defaults is idiomatic
+    "S101",    # assert is used for tests and internal invariants
+    "S104",    # 0.0.0.0 binding is intentional in containers
+    "S311",    # non-cryptographic random is fine for game/style sampling
+    "S324",    # SHA1/MD5 used for stable IDs only, not security
+    "S608",    # parameterised SQL flagged as a false positive
+    "RUF001",  # ambiguous unicode (arrows, dashes) is intentional in copy
+    "RUF002",
+    "RUF003",
+    "RUF012",  # mutable class attributes are intentional (models/registries)
+]
+
+[lint.per-file-ignores]
+# Tests: asserts, hardcoded fixture credentials, subprocess use are expected.
+"**/tests/**" = ["S", "T20"]
+"**/test_*.py" = ["S", "T20"]
+"**/*_test.py" = ["S", "T20"]
+# Operational scripts and ML training/eval entry points print by design.
+"**/scripts/**" = ["T20"]
+"**/ml_training/**" = ["T20"]
+"**/evaluation/**" = ["T20"]
+"WYA-Whats-Your-Aesthetic-main/deploy_fashionclip.py" = ["T20"]
+"WYA-Whats-Your-Aesthetic-main/Test_sagemaker.py" = ["T20"]
+"ar-vr/frontend/tests/**" = ["T20"]
+
+[lint.isort]
+known-first-party = []

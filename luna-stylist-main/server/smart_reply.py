@@ -1,6 +1,7 @@
+import asyncio
 import os
 import re
-import asyncio
+
 import httpx
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"

@@ -7,10 +7,8 @@ shape recognition, and preparation for SVG generation.
 """
 
 import base64
-import io
-import re
-from typing import Dict, Any, List, Optional, Tuple
 from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 from fastapi import HTTPException
@@ -21,7 +19,7 @@ try:
     CV2_AVAILABLE = True
 except ImportError:
     CV2_AVAILABLE = False
-    print("Warning: OpenCV not installed. Sketch processing will be limited.")
+    logger.warning('Warning: OpenCV not installed. Sketch processing will be limited.', exc_info=True)
 
 # Try to import PIL for image handling
 try:
@@ -29,7 +27,7 @@ try:
     PIL_AVAILABLE = True
 except ImportError:
     PIL_AVAILABLE = False
-    print("Warning: PIL not installed. Sketch processing will be limited.")
+    logger.warning('Warning: PIL not installed. Sketch processing will be limited.', exc_info=True)
 
 
 @dataclass
@@ -304,8 +302,11 @@ class SketchProcessor:
 
 # ─── FastAPI Endpoint ──────────────────────────────────────────────────────────
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from pydantic import BaseModel
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -353,4 +354,4 @@ def process_sketch(request: SketchProcessRequest) -> SketchProcessResponse:
         )
         
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Sketch processing failed: {str(e)}")
+        raise HTTPException(status_code=500, detail=f"Sketch processing failed: {e!s}")

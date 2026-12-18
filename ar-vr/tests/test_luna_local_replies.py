@@ -99,13 +99,12 @@ def test_empty_context_still_replies_safely():
 
 
 def test_mock_chat_grounds_the_reply_in_world_context(tmp_path, monkeypatch):
-    from fastapi.testclient import TestClient
-    from sqlalchemy import create_engine
-    from sqlalchemy.orm import sessionmaker
-
     from app import auth, config, database
     from app.main import app
     from auth_support import ensure_account
+    from fastapi.testclient import TestClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
 
     engine = create_engine(
         f"sqlite:///{tmp_path / 'luna-local.db'}",

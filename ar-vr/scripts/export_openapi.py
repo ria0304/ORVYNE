@@ -27,7 +27,7 @@ def main() -> int:
     os.environ.setdefault("ORVYNE_ENV", "test")
     os.environ.setdefault("INTEGRATION_JWT_SECRET", "contract-export-secret-at-least-32-chars")
     sys.path.insert(0, str(ROOT / "backend"))
-    from app.main import app  # noqa: E402
+    from app.main import app
 
     schema = app.openapi()
     OUT.parent.mkdir(parents=True, exist_ok=True)

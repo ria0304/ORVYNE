@@ -18,8 +18,7 @@ from pathlib import Path
 import httpx
 import pytest
 from websockets.exceptions import ConnectionClosed
-
-from ws_support import _free_port, open_socket, SocketRefused
+from ws_support import SocketRefused, _free_port, open_socket
 
 BACKEND = Path(__file__).resolve().parents[1] / "backend"
 SHARED_SECRET = "phase5-multiprocess-test-secret-0123456789"

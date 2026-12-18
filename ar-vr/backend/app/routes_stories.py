@@ -1,12 +1,14 @@
 """Story progress endpoints (extracted from main.py)."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
+
 from fastapi import APIRouter, Depends
+
 from . import database, story_service
 from .auth import get_current_user
-from .schemas import StoryAdvanceBody, StoryStartBody
 from .gateway_helpers import _record_activity
+from .schemas import StoryAdvanceBody, StoryStartBody
 
 router = APIRouter()
 

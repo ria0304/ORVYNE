@@ -1,9 +1,7 @@
+import main
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
-
-import main
-
 
 client = TestClient(main.app)
 

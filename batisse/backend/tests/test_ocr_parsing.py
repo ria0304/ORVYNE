@@ -1,7 +1,12 @@
 import pytest
-
 from app.processing.loader import TextItem
-from app.processing.ocr import classify_label, clean_label, group_words_into_lines, parse_dimensions, parse_drawing_ratio
+from app.processing.ocr import (
+    classify_label,
+    clean_label,
+    group_words_into_lines,
+    parse_dimensions,
+    parse_drawing_ratio,
+)
 from app.processing.scale import proposals_from_labels
 
 FT, IN = 0.3048, 0.0254

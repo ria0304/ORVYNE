@@ -13,9 +13,10 @@ import os
 import uuid
 from typing import Any, Dict
 
+import httpx
 from fastapi import HTTPException
 
-from . import config, database, progression_service, story_service
+from . import config, database, mall, progression_service, story_service
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,44 @@ def _is_admin_user(user_id: str) -> bool:
 def _require_admin(user_id: str) -> None:
     if not _is_admin_user(user_id):
         raise HTTPException(status_code=403, detail="Admin access required")
+
+def downstream_error(service: str, exc: Exception) -> HTTPException:
+    """Map a failed downstream call to an honest HTTP error (never a 200)."""
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, httpx.HTTPStatusError):
+        code = exc.response.status_code
+        detail = f"{service} returned {code}"
+        try:
+            body = exc.response.json()
+            msg = body.get("detail") or body.get("message") or (body.get("error") or {}).get("message")
+            if isinstance(msg, str):
+                detail += f": {msg[:160]}"
+        except (json.JSONDecodeError, ValueError):
+            pass  # unable to parse error body; detail already contains status code
+        if code in (400, 404, 409, 413, 415, 422):
+            return HTTPException(status_code=code, detail=detail)
+        if code in (401, 403):
+            return HTTPException(status_code=424, detail=f"{detail} (the {service} session was rejected; sign in again)")
+        if code == 503:
+            return HTTPException(status_code=503, detail=detail)
+        if code == 429:
+            # Preserve 429 with Retry‑After when available; do not convert to 502.
+            retry_after = exc.response.headers.get("retry-after")
+            if retry_after:
+                return HTTPException(status_code=429, detail=detail, headers={"Retry-After": retry_after})
+            return HTTPException(status_code=429, detail=detail)
+        return HTTPException(status_code=502, detail=detail)
+    if isinstance(exc, (httpx.TransportError, httpx.TimeoutException)):
+        return HTTPException(status_code=503, detail=f"{service} is unavailable")
+    return HTTPException(status_code=502, detail=f"{service} call failed: {str(exc)[:100]}")
+
+
+def _raise_mall_error(error: mall.MallError) -> None:
+    raise HTTPException(
+        status_code=error.status_code,
+        detail={"message": error.detail, "reason": error.reason},
+    )
 
 def _activity_dedupe(kind: str, material: Any) -> str:
     """Stable XP dedupe key from the request/entity material of an action.

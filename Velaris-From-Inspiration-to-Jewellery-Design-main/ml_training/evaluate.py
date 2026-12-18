@@ -18,10 +18,10 @@ from pathlib import Path
 
 import matplotlib.pyplot as plt
 import torch
+from sklearn.metrics import classification_report, confusion_matrix
 from torch import nn
 from torch.utils.data import DataLoader
 from torchvision import datasets, models, transforms
-from sklearn.metrics import classification_report, confusion_matrix
 
 DATA_DIR = Path(__file__).parent / "data"
 CHECKPOINT_DIR = Path(__file__).parent.parent / "backend" / "ml" / "checkpoints"
@@ -53,7 +53,7 @@ def main():
 
     model = models.efficientnet_b0(weights=None)
     model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(class_to_idx))
-    model.load_state_dict(torch.load(CHECKPOINT_DIR / "type_classifier.pt", map_location=DEVICE))
+    model.load_state_dict(torch.load(CHECKPOINT_DIR / "type_classifier.pt", map_location=DEVICE, weights_only=True))
     model.to(DEVICE)
     model.eval()
 

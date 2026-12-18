@@ -2,24 +2,16 @@
 
 from __future__ import annotations
 
-import hashlib
 import html
-import io
-import math
-import random
 import re
-import uuid
 from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy.exc import IntegrityError
+from fastapi import HTTPException
 
-from . import database, image_inputs, mall, progression_service
-from .auth import get_current_user
-from .game_scoring import classify_colour, colour_key, item_key, look_signature
+from . import database, mall, progression_service
+from .game_scoring import classify_colour, colour_key
 
 # Reputation ranks mirror game.py (imported lazily inside helpers avoided:
 # keep one local copy in sync with RANK_THRESHOLDS there).

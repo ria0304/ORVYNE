@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends
-from typing import Dict, Any
-from datetime import datetime, timedelta
 import json
 import logging
+from datetime import datetime, timedelta
+from typing import Any, Dict
 
+from auth_utils import UserProfile, get_current_user, public_user
 from database import get_db
-from auth_utils import get_current_user, UserProfile, public_user
+from fastapi import APIRouter, Depends
 
 router = APIRouter(prefix="/api/user", tags=["user"])
 logger = logging.getLogger("uvicorn.error")
@@ -86,7 +86,7 @@ async def get_user_wear_timeline(days: int = 90, user: UserProfile = Depends(get
 
 @router.post("/notifications/test-email")
 async def test_email_notification(user: UserProfile = Depends(get_current_user)):
-    from services.email_service import email_service, EMAIL_ENABLED
+    from services.email_service import EMAIL_ENABLED, email_service
     if not EMAIL_ENABLED:
         return {
             "success": False,

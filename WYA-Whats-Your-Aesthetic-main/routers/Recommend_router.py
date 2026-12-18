@@ -4,12 +4,11 @@
 import logging
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Depends, HTTPException
-
-from auth_utils import get_current_user, UserProfile
-from database import get_db
 import embedding_store
 from ai_matcher import _text_to_pseudo_embedding, fashion_matcher
+from auth_utils import UserProfile, get_current_user
+from database import get_db
+from fastapi import APIRouter, Depends, HTTPException
 
 router = APIRouter(prefix="/api/recommend", tags=["recommend"])
 logger = logging.getLogger("uvicorn.error")

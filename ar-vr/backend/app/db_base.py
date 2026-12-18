@@ -12,31 +12,15 @@ in each project's own database. This module only stores coordination metadata.
 from __future__ import annotations
 
 import logging
-import threading
-import time
-from collections.abc import Generator
-from typing import Any
 
 from sqlalchemy import (
-    JSON,
-    Boolean,
-    CheckConstraint,
     Column,
     DateTime,
-    Float,
-    ForeignKey,
-    Index,
     Integer,
-    String,
-    Text,
-    UniqueConstraint,
     create_engine,
     func,
-    inspect,
-    text,
 )
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm import Session, declarative_base, sessionmaker
+from sqlalchemy.orm import declarative_base, sessionmaker
 
 from .config import DATABASE_URL, DEBUG
 
@@ -59,7 +43,7 @@ if DATABASE_URL.startswith("sqlite"):
     from sqlalchemy import event
 
     @event.listens_for(engine, "connect")
-    def _sqlite_pragmas(dbapi_connection, connection_record):  # noqa: ANN001
+    def _sqlite_pragmas(dbapi_connection, connection_record):
         """WAL lets readers proceed while one writer commits.
 
         The coordination database is shared by the gateway, the presence

@@ -14,11 +14,11 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
-from . import config, database, game_clock, game_events
+from . import database, game_clock, game_events
 from .game_missions import MISSIONS
 from .services.wya_service import get_wya_service
 

@@ -1,10 +1,9 @@
 from datetime import datetime
 
+from database.database import Base
 from sqlalchemy import Boolean, Column, DateTime, ForeignKey, String
 from sqlalchemy.orm import relationship
 from sqlalchemy.types import JSON
-
-from database.database import Base
 
 
 class User(Base):

@@ -1,14 +1,13 @@
 import secrets
 from typing import List
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
-
 from auth import get_current_user
 from categories import EXCLUSIVE_WITH
 from database import models
 from database.database import get_db
 from database.schemas import OutfitCreate, OutfitOut
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/outfits", tags=["outfits"])
 

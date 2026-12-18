@@ -10,8 +10,7 @@ from ..geometry import Floor, FloorPlanGeometry, Opening, Room, Scale
 from ..geometry.builder import rebuild
 from . import detect as det
 from .loader import LoadedPage, TextItem, encode_png
-from .ocr import (OcrOutcome, classify_label, clean_label, group_words_into_lines, map_bbox,
-                  parse_dimensions, run_ocr)
+from .ocr import OcrOutcome, classify_label, clean_label, group_words_into_lines, map_bbox, parse_dimensions, run_ocr
 from .preprocess import PreprocessResult, preprocess
 from .scale import ScaleProposal, proposal_from_drawing_ratio, proposals_from_labels
 

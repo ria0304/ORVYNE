@@ -4,22 +4,19 @@ from __future__ import annotations
 
 import json
 
-import sqlalchemy
-from sqlalchemy.orm import sessionmaker
-from unittest.mock import patch
-
 import pytest
-from fastapi.testclient import TestClient
-
-from app import auth, config, database
+import sqlalchemy
+from app import auth, database, luna_memory
+from app.luna_memory import MemoryCreateRequest, list_memory
+from app.luna_tools import (
+    ToolPermission,
+    execute_tool,
+    list_tools,
+)
 from app.main import app
 from auth_support import ensure_account
-from app.luna_tools import (
-    execute_tool, list_tools, get_tool, consume_confirmation,
-    ToolPermission,
-)
-from app.luna_memory import get_memory, list_memory, MemoryCreateRequest
-from app import luna_memory
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
@@ -356,6 +353,7 @@ def test_pets_and_reminders_tools_are_registered():
 def test_get_pets_and_reminders_are_user_scoped(monkeypatch, tmp_path):
     import asyncio
     from datetime import datetime, timedelta, timezone
+
     from app import luna_reminders, pet_service
 
     db = _db_session(monkeypatch, tmp_path)

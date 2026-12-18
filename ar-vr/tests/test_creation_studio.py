@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import pytest
 import sqlalchemy
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import sessionmaker
-
 from app import auth, database
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
 SCENE = {
     "theme": "coastal",

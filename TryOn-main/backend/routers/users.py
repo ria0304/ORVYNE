@@ -1,11 +1,10 @@
 import secrets
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
-
 from database import models
 from database.database import get_db
 from database.schemas import UserOut
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 

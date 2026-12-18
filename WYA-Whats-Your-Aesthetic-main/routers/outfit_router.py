@@ -1,13 +1,13 @@
-from fastapi import APIRouter, HTTPException, Depends
-from typing import Dict, Any
-from datetime import datetime, timedelta
 import json
 import logging
-
-from database import get_db
-from auth_utils import get_current_user, UserProfile
-from schemas import OutfitCreate
 import uuid
+from datetime import datetime
+from typing import Any, Dict
+
+from auth_utils import UserProfile, get_current_user
+from database import get_db
+from fastapi import APIRouter, Depends, HTTPException
+from schemas import OutfitCreate
 
 router = APIRouter(prefix="/api/outfits", tags=["outfits"])
 logger = logging.getLogger("uvicorn.error")

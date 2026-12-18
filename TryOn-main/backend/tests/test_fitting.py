@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from services.fitting_service import (
     FittingService,
-    compute_placement,
     _hom,
+    compute_placement,
 )
 from services.mannequin_manager import MannequinManager
 

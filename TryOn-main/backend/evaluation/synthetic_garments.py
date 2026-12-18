@@ -15,10 +15,11 @@ and for what it does and doesn't establish.
 """
 from __future__ import annotations
 
-import numpy as np
-import cv2
 from dataclasses import dataclass
 from typing import List, Tuple
+
+import cv2
+import numpy as np
 
 Point = Tuple[float, float]
 

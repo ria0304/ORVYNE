@@ -4,7 +4,6 @@ test_health.py
 Tests for GET /health, /health/ready, /health/info
 """
 
-import pytest
 
 import routers.health_router as health_router
 

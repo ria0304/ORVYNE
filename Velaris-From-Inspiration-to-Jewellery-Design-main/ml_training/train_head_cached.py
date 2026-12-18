@@ -34,7 +34,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
 from torch import nn
 from torchvision import datasets, models, transforms
 
@@ -176,7 +175,7 @@ def main() -> None:
         "classifier": args.name,
         "method": "head-only transfer learning (frozen EfficientNet-B0 features, class-weighted linear head)",
         "classes": class_to_idx,
-        "counts": {"train": int(len(train_ds)), "val": int(len(val_ds)), "test": int(len(test_ds))},
+        "counts": {"train": len(train_ds), "val": len(val_ds), "test": len(test_ds)},
         "val_accuracy": val_acc,
         "test_accuracy": test_acc,
         "test_confusion_rows_true": labels,

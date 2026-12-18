@@ -2,7 +2,6 @@
 # Push notification service using pywebpush (Web Push Protocol / VAPID).
 # Reads VAPID keys from environment variables; gracefully degrades if not set.
 
-import json
 import logging
 import os
 from datetime import datetime
@@ -14,7 +13,7 @@ logger = logging.getLogger(__name__)
 # Optional pywebpush dependency
 # ---------------------------------------------------------------------------
 try:
-    from pywebpush import webpush, WebPushException
+    from pywebpush import WebPushException, webpush
     WEBPUSH_AVAILABLE = True
 except ImportError:
     WEBPUSH_AVAILABLE = False

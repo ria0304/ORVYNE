@@ -1,14 +1,21 @@
 """Luna messages/memory/proactive persistence models (split from database.py)."""
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
 )
 
-from .db_base import Base, BaseModelMixin
+from .db_base import Base
+
 
 class LunaMessage(Base):
     """Persisted Luna conversation turns per ORVYNE user."""

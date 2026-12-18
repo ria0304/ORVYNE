@@ -28,11 +28,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # backend/
 
-from services.landmark_detector import (  # noqa: E402
-    garment_landmarks_from_mask, TOP_CATEGORIES, BOTTOM_CATEGORIES, _add_flared_hem,
+from services.fitting_service import _robust_span
+from services.landmark_detector import (
+    BOTTOM_CATEGORIES,
+    TOP_CATEGORIES,
+    _add_flared_hem,
+    garment_landmarks_from_mask,
 )
-from services.warping import WarpingEngine  # noqa: E402
-from services.fitting_service import _robust_span  # noqa: E402
+from services.warping import WarpingEngine
 
 WARP = WarpingEngine()
 

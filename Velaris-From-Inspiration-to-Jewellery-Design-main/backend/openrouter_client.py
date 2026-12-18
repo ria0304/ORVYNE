@@ -12,10 +12,12 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import requests
+from fastapi import HTTPException
 
 from .config import OPENROUTER_API_URL, get_app_url, get_model_chain, get_openrouter_key
+import logging
 
-from fastapi import HTTPException
+logger = logging.getLogger(__name__)
 
 
 def build_design_messages(
@@ -96,12 +98,12 @@ def call_openrouter_with_fallback(
         }
 
         try:
-            print(f"🔄 Trying OpenRouter model: {model_slug}")
+            logger.info(f'🔄 Trying OpenRouter model: {model_slug}')
             resp = requests.post(OPENROUTER_API_URL, headers=headers, json=payload, timeout=timeout)
             
             if resp.status_code != 200:
                 last_error = f"{model_slug} returned HTTP {resp.status_code}: {resp.text[:300]}"
-                print(f"⚠️ {last_error}")
+                logger.info(f'⚠️ {last_error}')
                 continue
 
             body = resp.json()
@@ -109,47 +111,47 @@ def call_openrouter_with_fallback(
             # Check if choices exist
             if "choices" not in body or len(body["choices"]) == 0:
                 last_error = f"{model_slug} returned no choices: {body}"
-                print(f"⚠️ {last_error}")
+                logger.info(f'⚠️ {last_error}')
                 continue
             
             # Check if message exists
             message = body["choices"][0].get("message")
             if not message:
                 last_error = f"{model_slug} returned no message: {body}"
-                print(f"⚠️ {last_error}")
+                logger.info(f'⚠️ {last_error}')
                 continue
             
             # Check if content exists and is not None
             content = message.get("content")
             if not content:
                 last_error = f"{model_slug} returned empty content: {body}"
-                print(f"⚠️ {last_error}")
+                logger.info(f'⚠️ {last_error}')
                 continue
             
             # Try to parse JSON, with cleaning if needed
             try:
                 parsed = json.loads(content)
-                print(f"✅ {model_slug} succeeded!")
+                logger.info(f'✅ {model_slug} succeeded!')
                 return parsed, model_slug
             except json.JSONDecodeError:
                 # Try cleaning the content
                 cleaned_content = clean_json_content(content)
                 try:
                     parsed = json.loads(cleaned_content)
-                    print(f"✅ {model_slug} succeeded (with cleaning)!")
+                    logger.warning(f'✅ {model_slug} succeeded (with cleaning)!', exc_info=True)
                     return parsed, model_slug
                 except json.JSONDecodeError as json_err:
                     last_error = f"{model_slug} invalid JSON: {json_err}. Content: {content[:200]}"
-                    print(f"⚠️ {last_error}")
+                    logger.warning(f'⚠️ {last_error}', exc_info=True)
                     continue
 
         except requests.RequestException as exc:
             last_error = f"{model_slug} request failed: {exc}"
-            print(f"⚠️ {last_error}")
+            logger.warning(f'⚠️ {last_error}', exc_info=True)
             continue
         except Exception as exc:
             last_error = f"{model_slug} unexpected error: {exc}"
-            print(f"⚠️ {last_error}")
+            logger.warning(f'⚠️ {last_error}', exc_info=True)
             continue
 
     # If we've exhausted all models, raise an exception

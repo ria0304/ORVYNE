@@ -1,9 +1,11 @@
 """Hugging Face Inference API client - Free tier fallback for OpenRouter."""
 
 import json
+from typing import Any, Dict
+
 import httpx
-from typing import Dict, Any, Optional, List
 from fastapi import HTTPException
+
 from .config import get_huggingface_key
 
 # Hugging Face free inference API endpoint
@@ -79,7 +81,7 @@ async def call_huggingface(
         except httpx.TimeoutException:
             raise HTTPException(status_code=504, detail="Hugging Face API timeout")
         except Exception as e:
-            raise HTTPException(status_code=502, detail=f"Hugging Face error: {str(e)}")
+            raise HTTPException(status_code=502, detail=f"Hugging Face error: {e!s}")
 
 
 async def call_huggingface_with_fallback(

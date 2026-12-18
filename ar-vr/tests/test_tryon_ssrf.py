@@ -2,8 +2,7 @@
 from urllib.parse import urlsplit
 
 import pytest
-
-from app.services.tryon_service import TryOnService, get_tryon_service
+from app.services.tryon_service import get_tryon_service
 
 
 # ---------------------------------------------------------------------------

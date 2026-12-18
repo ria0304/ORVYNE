@@ -15,7 +15,6 @@ import numpy as np
 import trimesh
 from trimesh.visual.material import PBRMaterial
 
-
 PROCEDURAL = "procedural-3d-geometry"
 TEMPLATE = "template-based-3d-approximation"
 GENUINE = "genuine-source-3d-model"

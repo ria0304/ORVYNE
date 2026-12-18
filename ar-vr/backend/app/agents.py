@@ -186,9 +186,9 @@ async def build_brief(
     ctx = await engine.aggregate(include=list(spec.domains))
     context = {
         domain: {
-            "status": getattr(getattr(ctx, domain), "status").value,
-            "source": getattr(getattr(ctx, domain), "source").value,
-            "error": getattr(getattr(ctx, domain), "error"),
+            "status": getattr(ctx, domain).status.value,
+            "source": getattr(ctx, domain).source.value,
+            "error": getattr(ctx, domain).error,
         }
         for domain in spec.domains
     }

@@ -1,7 +1,9 @@
-import cv2
-import numpy as np
-from .landmark_detector import LandmarkDetector
 from typing import Dict, Tuple
+
+import numpy as np
+
+from .landmark_detector import LandmarkDetector
+
 
 class MannequinManager:
     def __init__(self, landmark_detector: LandmarkDetector):

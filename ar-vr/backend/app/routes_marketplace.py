@@ -1,13 +1,15 @@
 """Experience marketplace endpoints (extracted from main.py)."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
 import uuid
+from typing import Any, Dict
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+
 from . import creation_studio, database
 from .auth import get_current_user
-from .schemas import ListingCreateBody, ListingModerateBody, ListingReportBody, ListingReviewBody
 from .gateway_helpers import _record_activity, _require_admin
+from .schemas import ListingCreateBody, ListingModerateBody, ListingReportBody, ListingReviewBody
 
 router = APIRouter()
 

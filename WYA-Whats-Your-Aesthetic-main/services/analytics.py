@@ -1,8 +1,8 @@
 # services/analytics.py
 # Wardrobe analytics calculations
 
-from typing import Any, Dict, List
 from collections import defaultdict
+from typing import Any, Dict, List
 
 
 class WardrobeAnalytics:

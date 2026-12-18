@@ -10,10 +10,9 @@
 #   5. Map gaps to Green Score approved brands with affiliate-ready search queries.
 #   6. FEATURE 4: Actionable shopping links and suggestions
 
-import json
 import logging
 from collections import defaultdict
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List
 
 import numpy as np
 

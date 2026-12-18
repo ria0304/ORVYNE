@@ -13,6 +13,7 @@ How it works:
 import os
 import sqlite3
 import tempfile
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -43,18 +44,18 @@ def patch_db(monkeypatch):
     Each router does `from database import get_db`, so the name `get_db`
     lives inside each router module. We must patch every one individually.
     """
-    import routers.auth_router      as auth_r
-    import routers.wardrobe_router  as wardrobe_r
-    import routers.outfit_router    as outfit_r
-    import routers.style_router     as style_r
-    import routers.user_router      as user_r
-    import routers.ai_router        as ai_r
-    import routers.Recommend_router as recommend_r
-    import routers.health_router    as health_r
-    import routers.feedback_router  as feedback_r
+    import auth_utils as au
+    import routers.ai_router as ai_r
+    import routers.auth_router as auth_r
     import routers.dashboard_router as dashboard_r
-    import routers.luna_router      as luna_r
-    import auth_utils               as au
+    import routers.feedback_router as feedback_r
+    import routers.health_router as health_r
+    import routers.luna_router as luna_r
+    import routers.outfit_router as outfit_r
+    import routers.Recommend_router as recommend_r
+    import routers.style_router as style_r
+    import routers.user_router as user_r
+    import routers.wardrobe_router as wardrobe_r
 
     for mod in (auth_r, wardrobe_r, outfit_r, style_r, user_r, ai_r, recommend_r, health_r, feedback_r, dashboard_r, luna_r, au):
         if hasattr(mod, "get_db"):

@@ -8,17 +8,17 @@ it is broadcast, so one client cannot corrupt or flood another client's world.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
+import json
 import logging
+import math
 import re
 import threading
-import asyncio
-import json
-import math
 import time
 import uuid
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple, Callable
+from typing import Any, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 

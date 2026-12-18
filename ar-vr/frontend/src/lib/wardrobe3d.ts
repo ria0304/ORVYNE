@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { BASE_URL, getToken } from './api'
+import { BASE_URL } from './api'
 import type { WallCollider } from './collision'
 import { garmentKind, isHanging, type GarmentKind } from './garment'
 
@@ -226,8 +226,6 @@ function attachGarmentModel(
   }
   const loader = new GLTFLoader()
   loader.setWithCredentials(true)
-  const token = getToken()
-  if (token) loader.setRequestHeader({ Authorization: `Bearer ${token}` })
   const fullUrl = /^https?:\/\//.test(url) ? url : `${BASE_URL}${url}`
   loader.load(
     fullUrl,

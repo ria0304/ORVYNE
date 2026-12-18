@@ -4,11 +4,19 @@ from __future__ import annotations
 from typing import Any
 
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+    text,
 )
 
-from .db_base import Base, BaseModelMixin
+from .db_base import Base
 
 # ── Single sign-on: ORVYNE accounts and downstream links ──────────────────────
 

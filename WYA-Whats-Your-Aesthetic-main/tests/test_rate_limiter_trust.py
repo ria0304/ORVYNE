@@ -1,6 +1,5 @@
-from starlette.requests import Request
-
 import rate_limiter
+from starlette.requests import Request
 
 
 def make_request(peer, forwarded=None):

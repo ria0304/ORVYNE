@@ -12,9 +12,8 @@ import asyncio
 import time
 
 import pytest
-
 from app import presence
-from app.presence_store import DatabasePresenceStore, PresenceStoreUnavailable, RedisPresenceStore, SESSION_TTL_SECONDS
+from app.presence_store import SESSION_TTL_SECONDS, DatabasePresenceStore, PresenceStoreUnavailable, RedisPresenceStore
 
 
 class FakeSocket:
@@ -260,10 +259,10 @@ def test_redis_store_reports_unavailable_without_broker():
 
 
 def test_presence_status_is_admin_only_and_aggregate(db_session, monkeypatch):
-    from fastapi.testclient import TestClient
     from app import auth, config
     from app.main import app
     from auth_support import ensure_account
+    from fastapi.testclient import TestClient
 
     ensure_account("presence-admin")
     headers = {"Authorization": f"Bearer {auth.create_access_token('presence-admin')}"}

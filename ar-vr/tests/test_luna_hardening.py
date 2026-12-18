@@ -10,24 +10,28 @@ from __future__ import annotations
 
 import asyncio
 import re
-import sqlite3
 import threading
 import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
 import sqlalchemy
-from sqlalchemy.orm import sessionmaker
-
-from app import database, luna_proactive as lp
+from app import database, luna_memory
+from app import luna_proactive as lp
 from app.luna_proactive import (
-    COOLDOWN_SECONDS, ProactiveEngine, Suggestion,
-    get_proactive_config, set_proactive_config,
+    COOLDOWN_SECONDS,
+    ProactiveEngine,
+    Suggestion,
+    get_proactive_config,
+    set_proactive_config,
 )
 from app.luna_tools import (
-    CONFIRMATION_TTL_SECONDS, _hash_token, consume_confirmation, execute_tool,
+    CONFIRMATION_TTL_SECONDS,
+    _hash_token,
+    consume_confirmation,
+    execute_tool,
 )
-from app import luna_memory
+from sqlalchemy.orm import sessionmaker
 
 
 def _make_engine(path):

@@ -1,12 +1,14 @@
 """Pet adoption/care endpoints (extracted from main.py)."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, HTTPException
+
 from . import database, pet_service
 from .auth import get_current_user
-from .schemas import PetAdoptBody, PetCareBody, PetUpdateBody
 from .gateway_helpers import _record_activity
+from .schemas import PetAdoptBody, PetCareBody, PetUpdateBody
 
 router = APIRouter()
 

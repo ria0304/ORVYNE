@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
-from datetime import datetime
 import json
 import logging
+from datetime import datetime
 
-from database import get_db
-from auth_utils import get_current_user, UserProfile
 from ai_model import FashionAIModel
+from auth_utils import UserProfile, get_current_user
+from database import get_db
+from fastapi import APIRouter, Depends, HTTPException
 from schemas import StyleDNACreate
 
 router = APIRouter(prefix="/api", tags=["style"])
@@ -145,7 +145,6 @@ async def get_aesthetic_aura(user: UserProfile = Depends(get_current_user)):
         colors[color] = colors.get(color, 0) + 1
 
     top_colors = sorted(colors.items(), key=lambda x: x[1], reverse=True)[:4]
-    from services.color_matcher import ColorMatcher
     from services.data_loader import COLOR_DICTIONARY
     color_hexes = []
     for color_name, _ in top_colors:

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import { BASE_URL, getToken } from '../../lib/api'
+import { BASE_URL } from '../../lib/api'
 import { isGuestSession } from '../../lib/auth'
 import type { AvatarOutfitPiece } from '../../lib/avatar'
 import { normalizeAvatarModel, type AvatarModelSpec } from '../../lib/avatarModel'
@@ -8,7 +8,6 @@ import {
   describeActivityError,
   normalizePresenceObject,
   normalizePresenceSocial,
-  presenceWebSocketProtocols,
   presenceWebSocketUrl,
   reducePresence,
   reducePresenceActivity,
@@ -262,8 +261,7 @@ export function usePresence(input: {
       setNote('Presence unavailable — sign in again to see neighbours here.')
       return
     }
-    const token = getToken()
-    const url = presenceWebSocketUrl(BASE_URL, token, scope)
+    const url = presenceWebSocketUrl(BASE_URL, null, scope)
     if (!url) {
       setNote('Presence unavailable — sign in again to see neighbours here.')
       return
@@ -286,7 +284,7 @@ export function usePresence(input: {
 
     const connect = () => {
       if (disposed || revoked) return
-      socket = new WebSocket(url, presenceWebSocketProtocols(token))
+      socket = new WebSocket(url)
       socketRef.current = socket
       socket.onopen = () => {
         if (disposed) return

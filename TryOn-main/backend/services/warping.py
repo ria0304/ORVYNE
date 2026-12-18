@@ -1,7 +1,8 @@
+from typing import Dict, List, Optional, Tuple
+
 import cv2
 import numpy as np
 from scipy.interpolate import Rbf
-from typing import Dict, List, Optional, Tuple
 
 TOP_CATEGORIES = {
     "top", "shirt", "jacket", "hoodie", "coat", "cardigan", "blazer",

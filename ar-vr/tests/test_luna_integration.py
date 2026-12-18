@@ -11,18 +11,13 @@ These tests verify:
 
 from __future__ import annotations
 
-import asyncio
-import json
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
-import pytest
-from fastapi.testclient import TestClient
-
 from app import config
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
 
 # ── Token helpers ────────────────────────────────────────────────────────────
 

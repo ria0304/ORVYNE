@@ -2,9 +2,7 @@
 design flow, now routed through the OpenRouter fallback chain instead of
 a single hardcoded provider."""
 
-import random
 import uuid
-import re
 from datetime import datetime
 from typing import Dict, Optional, Tuple
 
@@ -21,6 +19,9 @@ from .schemas import (
     ManufacturingSpecs,
     RawDesignResponse,
 )
+import logging
+
+logger = logging.getLogger(__name__)
 
 # ─── NEW: Module 1 — CNN type classifier ──────────────────────────────────────
 # When a sketch/photo comes in, we run it through the trained EfficientNet
@@ -29,7 +30,7 @@ from .schemas import (
 # (no checkpoint) or torch isn't installed, this fails soft and design.py
 # behaves exactly as before — text-keyword extraction only.
 try:
-    from .ml.type_classifier import classify_type_from_image, CONFIDENCE_THRESHOLD
+    from .ml.type_classifier import CONFIDENCE_THRESHOLD, classify_type_from_image
     TYPE_CLASSIFIER_AVAILABLE = True
 except ImportError:
     TYPE_CLASSIFIER_AVAILABLE = False
@@ -167,10 +168,7 @@ def resolve_design_type(req: DesignRequest) -> Tuple[str, Optional[Dict]]:
     ):
         classification = classify_type_from_image(req.image)
         if classification and classification["confidence"] >= CONFIDENCE_THRESHOLD:
-            print(
-                f"[type_classifier] predicted {classification['type']} "
-                f"({classification['confidence']:.0%} confidence) — using CNN over text extraction"
-            )
+            logger.info(f"[type_classifier] predicted {classification['type']} ({classification['confidence']:.0%} confidence) — using CNN over text extraction")
             return classification["type"], classification
         return text_type, classification
 
@@ -667,8 +665,8 @@ def generate_design(req: DesignRequest) -> FinalDesignPackage:
     
     if expected_type != actual_type:
         # Log the mismatch
-        print(f"⚠️ Design type mismatch: User requested '{expected_type}', AI returned '{actual_type}'")
-        print(f"⚠️ Overriding with expected type: '{expected_type}'")
+        logger.info(f"⚠️ Design type mismatch: User requested '{expected_type}', AI returned '{actual_type}'")
+        logger.info(f"⚠️ Overriding with expected type: '{expected_type}'")
         
         # Override with the expected type
         # Create a new RawDesignResponse with the corrected type

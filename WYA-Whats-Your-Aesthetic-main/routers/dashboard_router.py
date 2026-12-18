@@ -1,10 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
-from datetime import datetime, timedelta
 import json
 import logging
+from datetime import datetime, timedelta
 
+from auth_utils import UserProfile, get_current_user
 from database import get_db
-from auth_utils import get_current_user, UserProfile
+from fastapi import APIRouter, Depends, HTTPException
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 logger = logging.getLogger("uvicorn.error")

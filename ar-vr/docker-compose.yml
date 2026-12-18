@@ -42,6 +42,8 @@ services:
       TRYON_BASE_URL: ${TRYON_BASE_URL:-http://host.docker.internal:9003}
       VELARIS_BASE_URL: ${VELARIS_BASE_URL:-http://host.docker.internal:9004}
       LUNA_CHAT_MODE: ${LUNA_CHAT_MODE:-live}
+    # Production schema is Alembic-managed: migrate, then serve.
+    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8001"]
     volumes:
       - gateway_data:/app/data
     ports:

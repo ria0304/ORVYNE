@@ -6,7 +6,6 @@ Tests for /api/outfits (CRUD) and /api/ai (rate limiting).
 
 import pytest
 
-
 OUTFIT_PAYLOAD = {
     "name": "Summer Casual",
     "vibe": "relaxed",

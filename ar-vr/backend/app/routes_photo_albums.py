@@ -1,8 +1,10 @@
 """Photo albums endpoints (extracted from main.py)."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
+
 from fastapi import APIRouter, Depends
+
 from . import album_service, database
 from .auth import get_current_user
 from .schemas import AlbumCreateBody, AlbumItemBody, AlbumUpdateBody

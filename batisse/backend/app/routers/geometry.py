@@ -3,16 +3,16 @@ from __future__ import annotations
 import math
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..errors import ApiError
 from ..geometry import FloorPlanGeometry
 from ..geometry.builder import apply_scale, rebuild
+from ..models import ProcessingRun
 from ..schemas import UNIT_TO_M, GeometryRebuildRequest, GeometryResponse, ScaleAccept, ScaleReference
 from ..services.projects import get_project_or_404, load_geometry, ready_for_3d, save_geometry
-from ..models import ProcessingRun
-from sqlalchemy import select
 
 router = APIRouter(tags=["geometry"])
 

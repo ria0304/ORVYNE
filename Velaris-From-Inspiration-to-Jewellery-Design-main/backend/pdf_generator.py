@@ -1,19 +1,20 @@
 # backend/pdf_generator.py
 
-import io
 import base64
+import io
 import re
 from datetime import datetime
-from reportlab.lib.pagesizes import A4
-from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, PageBreak, Image
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-from reportlab.lib.units import inch, mm
-from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
-from reportlab.lib.colors import HexColor, white, black, grey
+
 from reportlab.graphics.shapes import Drawing, Rect, String
-from reportlab.graphics import renderPDF
-from reportlab.pdfgen import canvas
-import os
+from reportlab.lib.colors import HexColor, white
+from reportlab.lib.enums import TA_CENTER
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import Image, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Custom colors
 VELARIS_GOLD = HexColor('#C9A96E')
@@ -285,7 +286,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
     # Full product dimensions from the same parametric model as the views
     dims: dict = {}
     try:
-        from .cad import CadParams, parse_carat, parse_mm
+        from .cad import CadParams
         _g = CadParams(spec.get('type', 'Ring'), spec.get('metal', '18K Yellow Gold'),
                        spec.get('stone', 'Diamond'), spec.get('shape', 'Round'),
                        spec.get('stoneSize', '1.0 carat'), spec.get('bandWidth'),
@@ -423,6 +424,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
     dxf_name = ""
     try:
         import pypdf  # noqa: F401  (needed to attach the DXF)
+
         from .cad import render_cad_svg, to_dxf_entities
         _spec = design_data.get('spec', {})
         _, _cad_poly = render_cad_svg(
@@ -490,7 +492,7 @@ def generate_design_pdf(design_data: dict) -> tuple[str, str]:
         try:
             pdf_data = _attach_dxf(pdf_data, dxf_entities, dxf_name)
         except Exception as exc:  # pragma: no cover - pypdf presence checked above
-            print(f"[pdf_generator] DXF attachment failed: {exc}")
+            logger.warning(f'[pdf_generator] DXF attachment failed: {exc}', exc_info=True)
 
     return base64.b64encode(pdf_data).decode('utf-8'), filename
 

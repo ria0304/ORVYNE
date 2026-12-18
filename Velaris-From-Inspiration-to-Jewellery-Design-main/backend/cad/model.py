@@ -4,6 +4,7 @@ All renderers (SVG views, DXF, dims table, PDF) derive from this model so
 outputs stay consistent. Concept drawings only — not manufacturing-validated.
 """
 from __future__ import annotations
+
 import math
 from dataclasses import dataclass, field
 

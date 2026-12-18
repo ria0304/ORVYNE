@@ -6,8 +6,10 @@ front/side/perspective stay geometrically consistent (unlike 3 independent
 LLM calls). Also exposes DXF export for jeweller handoff.
 """
 from __future__ import annotations
+
 import math
 import re
+
 from .model import JewelryModel, normalize_cut, round_stone_radius_mm
 
 VIEWBOX = "0 0 200 200"

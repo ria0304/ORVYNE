@@ -77,7 +77,11 @@ Thumbs.db
 
 # ORVYNE generated files and temporary directories
 ar-vr/frontend/.tmp-e2e/
-ar-vr/frontend/dist-agent1/assets/
+# Agent build outputs and temporary Playwright configs are never source.
+ar-vr/frontend/dist-agent*/
+ar-vr/frontend/playwright.*.agent*.config.ts
+ar-vr/frontend/playwright.local.tmp.config.ts
+WYA-Whats-Your-Aesthetic-main/screenshots/*.gif
 /scripts/
 ar-vr/orvyne_snapshots/
 ar-vr/reports/

@@ -1,6 +1,7 @@
-import cv2
+from typing import List
+
 import numpy as np
-from typing import List, Tuple
+
 
 class LayeringService:
     def composite(self, background: np.ndarray, foreground_rgba: np.ndarray) -> np.ndarray:

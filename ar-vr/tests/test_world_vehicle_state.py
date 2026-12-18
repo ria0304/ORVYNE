@@ -1,9 +1,7 @@
-from fastapi.testclient import TestClient
-
-from app import auth, database
+from app import auth
 from app.main import app
 from auth_support import ensure_account
-
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 

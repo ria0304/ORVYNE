@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
-from app import auth, config, database, presence
+from app import auth, database, presence
 from app.main import app
 from auth_support import ensure_account
 from ws_support import SocketRefused, live_server, open_socket

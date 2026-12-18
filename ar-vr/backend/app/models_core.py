@@ -1,14 +1,21 @@
 """Core identity/persistence models (split from database.py; re-exported by app.database)."""
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
 )
 
 from .db_base import Base, BaseModelMixin
+
 
 class IntegrationMetadata(BaseModelMixin, Base):
     """Coordination metadata for the integration layer.

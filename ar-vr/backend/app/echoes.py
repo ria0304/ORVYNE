@@ -14,7 +14,7 @@ import time
 import uuid
 from typing import Any, Iterable
 
-from . import appearance_service, database, inventory_service, mall, velaris_catalogue
+from . import appearance_service, database, inventory_service, mall
 
 # ── Anchor catalogue ─────────────────────────────────────────────────────────
 # 30+ anchors: 12 on the Lane + one stage/entrance anchor in each of the 24

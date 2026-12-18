@@ -23,8 +23,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import database
-from . import vehicle_rules
+from . import database, vehicle_rules
 
 SHARED_VEHICLE_CAPACITY = 4
 DEFAULT_OWNER = "orvyne-fleet"

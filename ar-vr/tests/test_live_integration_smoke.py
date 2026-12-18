@@ -4,9 +4,7 @@ import os
 
 import httpx
 import pytest
-
 from app import config
-
 
 pytestmark = pytest.mark.skipif(
     os.getenv("ORVYNE_LIVE_SMOKE") != "1",

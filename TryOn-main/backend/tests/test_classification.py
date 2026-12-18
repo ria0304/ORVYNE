@@ -7,11 +7,11 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from classification import (
+    WYA_CATEGORY_TO_TRYON,
+    _wya_identify,
+    resolve_category_with_geometry,
     suggest_category_heuristic,
     suggest_category_heuristic_from_bytes,
-    _wya_identify,
-    WYA_CATEGORY_TO_TRYON,
-    resolve_category_with_geometry,
 )
 
 

@@ -1,10 +1,8 @@
 import io
 
 import cv2
-import numpy as np
 import pymupdf
 import pytest
-
 from synth import render_plan
 
 ROOMS = [(100, 100, 500, 500), (500, 100, 900, 500), (100, 500, 500, 700)]

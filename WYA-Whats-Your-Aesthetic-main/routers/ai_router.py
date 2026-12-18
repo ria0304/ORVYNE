@@ -1,17 +1,16 @@
-from fastapi import APIRouter, HTTPException, Depends, Query, Body, Request, Response
-from typing import Dict, Any, Optional
 import json
 import logging
 from datetime import datetime
+from typing import Any, Dict
 
-from database import get_db
-from auth_utils import get_current_user, UserProfile
 from ai_model import FashionAIModel
-from schemas import WeatherRequest, GreenAuditRequest
+from auth_utils import UserProfile, get_current_user
+from database import get_db
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from rate_limiter import limiter
-from services.outfit_generator import OutfitGenerator
+from schemas import GreenAuditRequest, WeatherRequest
 from services.gap_analyzer import gap_analyzer
-from services.style_profile import style_profile
+from services.outfit_generator import OutfitGenerator
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
 logger = logging.getLogger("uvicorn.error")
@@ -223,8 +222,8 @@ async def outfit_match(
     conn.close()
     wardrobe_items = [dict(item) for item in items]
 
-    from ai_matcher import fashion_matcher, _text_to_pseudo_embedding
     import embedding_store
+    from ai_matcher import _text_to_pseudo_embedding, fashion_matcher
 
     inspiration_item = {"category": "Top", "color": "Unknown", "fabric": "Unknown"}
 
@@ -274,7 +273,6 @@ async def gap_analysis(
 
 async def compute_gap_analysis(user: UserProfile, data: Dict[str, Any]) -> Dict[str, Any]:
     """Shared by the /gap-analysis route and the Luna chat router."""
-    from services.gap_analyzer import gap_analyzer
 
     conn = get_db()
     items = conn.execute(

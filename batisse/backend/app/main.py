@@ -29,9 +29,10 @@ def create_app() -> FastAPI:
 
     @app.get("/api/health", tags=["meta"])
     def health():
-        from .processing.detect import DetectorParams  # noqa: F401
         import importlib.util
         import shutil
+
+        from .processing.detect import DetectorParams  # noqa: F401
 
         binary_available = shutil.which("tesseract") is not None
         package_available = importlib.util.find_spec("pytesseract") is not None

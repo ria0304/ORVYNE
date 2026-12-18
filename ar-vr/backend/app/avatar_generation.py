@@ -247,8 +247,9 @@ def _determine_body_type(image_data_url: str) -> str:
     except (ValueError, binascii.Error):
         return "bust"
     try:
-        from PIL import Image
         import io
+
+        from PIL import Image
         image = Image.open(io.BytesIO(raw))
         image.load()
         image = image.convert("RGB")

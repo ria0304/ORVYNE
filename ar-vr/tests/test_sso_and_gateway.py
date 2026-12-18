@@ -12,10 +12,9 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import jwt
 import pytest
-from fastapi.testclient import TestClient
-
 from app import config, database
 from app.main import app
+from fastapi.testclient import TestClient
 
 client = TestClient(app)
 
@@ -609,9 +608,10 @@ def test_scale_from_longest_wall_uses_the_longest_wall():
 
 
 def test_production_refuses_the_public_dev_secret(monkeypatch):
+    import asyncio
+
     from app import config as cfg
     from app.main import lifespan
-    import asyncio
     monkeypatch.setattr(cfg, "USING_DEV_JWT_SECRET", True)
     monkeypatch.setattr(cfg, "ORVYNE_ENV", "production")
 
@@ -666,6 +666,7 @@ def test_fabric_scan_forwards_the_image_with_the_users_own_wya_token():
 
 def test_wya_calls_carry_the_real_client_ip_for_per_user_rate_limits():
     import asyncio
+
     from app.request_context import client_ip_var
     from app.services.wya_service import WYAService, _forward_client_ip
 

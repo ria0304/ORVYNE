@@ -30,6 +30,8 @@ from transformers import CLIPModel, CLIPProcessor
 DATA_DIR = Path(__file__).parent / "data"  # Module 1's train/val/test split
 CHECKPOINT_DIR = Path(__file__).parent.parent / "backend" / "ml" / "checkpoints"
 CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
+# Must match backend/ml/similarity_search.py so the index stays compatible.
+CLIP_MODEL_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 
 # Cap the reference pool so the index build and later searches stay fast.
 # Bump this if you want a denser index and don't mind a slower one-time build.
@@ -40,8 +42,8 @@ def main():
     CHECKPOINT_DIR.mkdir(parents=True, exist_ok=True)
 
     print(f"Loading {CLIP_MODEL_NAME}...")
-    model = CLIPModel.from_pretrained(CLIP_MODEL_NAME)
-    processor = CLIPProcessor.from_pretrained(CLIP_MODEL_NAME)
+    model = CLIPModel.from_pretrained(CLIP_MODEL_NAME, revision=CLIP_MODEL_REVISION)
+    processor = CLIPProcessor.from_pretrained(CLIP_MODEL_NAME, revision=CLIP_MODEL_REVISION)
     model.eval()
 
     image_paths = []

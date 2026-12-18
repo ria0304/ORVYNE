@@ -25,6 +25,9 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
+import logging
+
+logger = logging.getLogger(__name__)
 
 _MODULE_DIR = Path(__file__).parent
 
@@ -35,21 +38,20 @@ INDEX_METADATA_PATH = os.getenv(
     "SIMILARITY_INDEX_METADATA", str(_MODULE_DIR / "checkpoints" / "similarity_metadata.json")
 )
 CLIP_MODEL_NAME = "openai/clip-vit-base-patch32"
+# Pinned commit so upstream model updates cannot silently change embeddings.
+CLIP_MODEL_REVISION = "3d74acf9a28c67741b2f4f2ea7635f0aaf6f0268"
 # Upgrade option: "openai/clip-vit-large-patch14" for +10-15% retrieval quality
 # (requires ~4-8x more memory)
 
 try:
     import torch
-    from transformers import CLIPModel, CLIPProcessor
     from PIL import Image
+    from transformers import CLIPModel, CLIPProcessor
 
     _CLIP_AVAILABLE = True
 except ImportError:
     _CLIP_AVAILABLE = False
-    print(
-        "[similarity_search] transformers/torch not installed — Module 4 disabled. "
-        "pip install transformers to enable it."
-    )
+    logger.warning('[similarity_search] transformers/torch not installed — Module 4 disabled. pip install transformers to enable it.', exc_info=True)
 
 
 class SimilaritySearch:
@@ -68,15 +70,12 @@ class SimilaritySearch:
             return
 
         if not (os.path.exists(INDEX_EMBEDDINGS_PATH) and os.path.exists(INDEX_METADATA_PATH)):
-            print(
-                f"[similarity_search] Index not found at {INDEX_EMBEDDINGS_PATH}. "
-                "Module 4 disabled. Build it with: python ml_training/build_similarity_index.py"
-            )
+            logger.info(f'[similarity_search] Index not found at {INDEX_EMBEDDINGS_PATH}. Module 4 disabled. Build it with: python ml_training/build_similarity_index.py')
             return
 
         try:
-            self.model = CLIPModel.from_pretrained(CLIP_MODEL_NAME)
-            self.processor = CLIPProcessor.from_pretrained(CLIP_MODEL_NAME)
+            self.model = CLIPModel.from_pretrained(CLIP_MODEL_NAME, revision=CLIP_MODEL_REVISION)
+            self.processor = CLIPProcessor.from_pretrained(CLIP_MODEL_NAME, revision=CLIP_MODEL_REVISION)
             self.model.eval()
 
             self.embeddings = np.load(INDEX_EMBEDDINGS_PATH)
@@ -84,9 +83,9 @@ class SimilaritySearch:
                 self.metadata = json.load(f)
 
             self.available = True
-            print(f"[similarity_search] Loaded index with {len(self.metadata)} reference images")
+            logger.info(f'[similarity_search] Loaded index with {len(self.metadata)} reference images')
         except Exception as exc:
-            print(f"[similarity_search] Failed to load: {exc}")
+            logger.warning(f'[similarity_search] Failed to load: {exc}', exc_info=True)
 
     @classmethod
     def get(cls) -> "SimilaritySearch":
@@ -158,7 +157,7 @@ class SimilaritySearch:
             img_bytes = base64.b64decode(image_b64)
             image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
         except Exception as exc:
-            print(f"[similarity_search] Failed to decode image: {exc}")
+            logger.warning(f'[similarity_search] Failed to decode image: {exc}', exc_info=True)
             return None
 
         query_vec = self._embed(image, augment=augment)

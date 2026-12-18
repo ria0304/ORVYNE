@@ -7,7 +7,6 @@ checkfirst create. down_revision chain: follows 0002_luna_proactive_state.
 from __future__ import annotations
 
 from alembic import context
-
 from app import database
 
 revision = "a2_0003_npc_depth"

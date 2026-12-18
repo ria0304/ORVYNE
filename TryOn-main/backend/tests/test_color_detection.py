@@ -2,12 +2,11 @@ import io
 import sys
 from pathlib import Path
 
-import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from color_detection import detect_dominant_color, _map_rgb_to_color_name, COLOR_DICTIONARY
+from color_detection import COLOR_DICTIONARY, _map_rgb_to_color_name, detect_dominant_color
 
 
 def _solid_rgba_png(rgb, size=(120, 120)):

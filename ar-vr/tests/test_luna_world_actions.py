@@ -5,10 +5,9 @@ from __future__ import annotations
 import asyncio
 
 import sqlalchemy
-from sqlalchemy.orm import sessionmaker
-
 from app import database, mall, npc_friendship
 from app.luna_tools import execute_tool
+from sqlalchemy.orm import sessionmaker
 
 
 def _db(monkeypatch, tmp_path):

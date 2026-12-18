@@ -14,13 +14,12 @@ working everywhere), and schema migrations/backfills stay below.
 """
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from collections.abc import Generator
 from typing import Any
 
-from sqlalchemy import inspect, text, Column, Integer, String, DateTime, func, JSON, Table
+from sqlalchemy import JSON, Column, DateTime, Integer, String, Table, func, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -43,22 +42,21 @@ SYNC_JOBS_TABLE = Table(
     Column("completed_at", DateTime(timezone=True), nullable=True),
 )
 
-from .models_core import *  # noqa: F401,F403
-from .models_companion import *  # noqa: F401,F403
-from .models_social import *  # noqa: F401,F403
-from .models_presence import *  # noqa: F401,F403
-from .models_world import *  # noqa: F401,F403
-from .models_inventory import *  # noqa: F401,F403
-from .models_accounts import *  # noqa: F401,F403
-from .models_game import *  # noqa: F401,F403
-from .models_style import *  # noqa: F401,F403
-from .models_luna_state import *  # noqa: F401,F403
-from .models_world_objects import *  # noqa: F401,F403
-from .models_creation import *  # noqa: F401,F403
-from .models_journey import *  # noqa: F401,F403
-from .models_echoes import *  # noqa: F401,F403
-from .models_npc_depth import *  # noqa: F401,F403
-
+from .models_accounts import *  # noqa: F403
+from .models_companion import *  # noqa: F403
+from .models_core import *  # noqa: F403
+from .models_creation import *  # noqa: F403
+from .models_echoes import *  # noqa: F403
+from .models_game import *  # noqa: F403
+from .models_inventory import *  # noqa: F403
+from .models_journey import *  # noqa: F403
+from .models_luna_state import *  # noqa: F403
+from .models_npc_depth import *  # noqa: F403
+from .models_presence import *  # noqa: F403
+from .models_social import *  # noqa: F403
+from .models_style import *  # noqa: F403
+from .models_world import *  # noqa: F403
+from .models_world_objects import *  # noqa: F403
 
 # ── Engine helpers ────────────────────────────────────────────────────────────
 
@@ -281,26 +279,52 @@ def redact_email_usernames() -> None:
         logger.warning("email-username redaction skipped", exc_info=True)
 
 
+def _production_schema_present() -> bool:
+    """True when the Alembic-managed schema already exists in this database."""
+    from sqlalchemy import inspect
+
+    try:
+        tables = set(inspect(engine).get_table_names())
+    except Exception:
+        return False
+    return {"accounts", "alembic_version"} <= tables
+
+
 def init_db() -> None:
-    """Initialize the database — create tables and add missing columns safely."""
+    """Initialize the database.
+
+    Production uses Alembic migrations only (`alembic upgrade head` runs
+    before the app starts); the gateway never creates or alters schema there.
+    Development and tests keep create_all plus the additive in-place
+    migrations so a fresh SQLite file just works.
+    """
     global _schema_ready
     with _schema_lock:
         if _schema_ready:
             return
-        # Several gateway processes may start at once against the same database.
-        # create_all is check-then-create, so a concurrent creator can win mid-run;
-        # retrying lets the loser observe the finished schema instead of crashing.
-        for attempt in range(5):
-            try:
-                Base.metadata.create_all(bind=engine)
-                break
-            except OperationalError:
-                if attempt == 4:
-                    raise
-                time.sleep(0.2 * (attempt + 1))
-        _apply_additive_migrations()
-        _ensure_unique_indexes()
-        _ensure_luna_confirmation_indexes()
+        from . import config
+
+        production = config.ORVYNE_ENV == "production"
+        if production:
+            if not _production_schema_present():
+                raise RuntimeError(
+                    "Database schema is missing: run `alembic upgrade head` before starting the gateway in production."
+                )
+        else:
+            # Several gateway processes may start at once against the same database.
+            # create_all is check-then-create, so a concurrent creator can win mid-run;
+            # retrying lets the loser observe the finished schema instead of crashing.
+            for attempt in range(5):
+                try:
+                    Base.metadata.create_all(bind=engine)
+                    break
+                except OperationalError:
+                    if attempt == 4:
+                        raise
+                    time.sleep(0.2 * (attempt + 1))
+            _apply_additive_migrations()
+            _ensure_unique_indexes()
+            _ensure_luna_confirmation_indexes()
         backfill_mall_ledgers()
         backfill_luna_proactive_state()
         _backfill_unified_inventory()

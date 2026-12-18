@@ -3,11 +3,12 @@
 AWS Secrets Manager client with caching.
 Used to fetch JWT secrets and API keys securely.
 """
-import boto3
 import json
 import os
 from functools import lru_cache
 from typing import Any, Dict, Optional
+
+import boto3
 
 
 class SecretsManager:
@@ -37,7 +38,7 @@ class SecretsManager:
             secret_string = response['SecretString']
             return json.loads(secret_string)
         except Exception as e:
-            raise RuntimeError(f"Failed to retrieve secret {secret_id}: {str(e)}")
+            raise RuntimeError(f"Failed to retrieve secret {secret_id}: {e!s}")
     
     def get_secret_value(self, secret_id: str, key: str, default: Optional[Any] = None) -> Any:
         """

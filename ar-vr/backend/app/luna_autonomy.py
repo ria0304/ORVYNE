@@ -9,7 +9,7 @@ honest "I don't know" line. Proactive speech respects the existing
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, Optional, Sequence
 
 # Physical modes: follow | wait | ride | approach | stay
 # ride = travels with the vehicle; wait = holds the vehicle/home position.

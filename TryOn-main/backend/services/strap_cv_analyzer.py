@@ -1,7 +1,7 @@
-import math
 import base64
-import re
-from typing import Dict, Any, List, Tuple, Optional
+import math
+from typing import Any, Dict, Tuple
+
 
 def hex_to_rgb(hex_str: str) -> Tuple[int, int, int]:
     clean_hex = hex_str.lstrip('#')
@@ -286,6 +286,6 @@ class PythonStrapCVAnalyzer:
               <line x1="240" y1="48" x2="160" y2="120" stroke="{color}" stroke-width="6" stroke-linecap="round"/>
             """
         else:
-            return f"""
+            return """
               <text x="200" y="85" fill="#f43f5e" font-family="monospace" font-size="11" text-anchor="middle">NO SHOULDER STRAP SEGMENTS DETECTED</text>
             """

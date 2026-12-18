@@ -9,10 +9,6 @@ included anywhere. Restored here; the strap-analysis endpoints from that
 merge are preserved as routers/strap_analysis.py and included alongside
 the original routers rather than being dropped.
 """
-from fastapi import FastAPI, Request
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.staticfiles import StaticFiles
-
 from config import (
     CORS_ORIGINS,
     CUTOUTS_DIR,
@@ -20,6 +16,9 @@ from config import (
     WARPED_DIR,
 )
 from database.database import init_db
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from routers import garments, meta, outfits, strap_analysis, tryon, uploads, users
 
 app = FastAPI(

@@ -28,6 +28,9 @@ import json
 import os
 from pathlib import Path
 from typing import Dict, Optional
+import logging
+
+logger = logging.getLogger(__name__)
 
 _MODULE_DIR = Path(__file__).parent
 
@@ -43,17 +46,14 @@ _IMG_SIZE = 300  # increased for larger model
 
 try:
     import torch
+    from PIL import Image
     from torch import nn
     from torchvision import models, transforms
-    from PIL import Image
 
     _TORCH_AVAILABLE = True
 except ImportError:
     _TORCH_AVAILABLE = False
-    print(
-        "[style_classifier] torch/torchvision not installed — Module 2 disabled. "
-        "pip install torch torchvision to enable it."
-    )
+    logger.warning('[style_classifier] torch/torchvision not installed — Module 2 disabled. pip install torch torchvision to enable it.', exc_info=True)
 
 if _TORCH_AVAILABLE:
     # RandAugment augmentation policy (N=2, M=10)
@@ -81,10 +81,7 @@ class JewelryStyleClassifier:
             return
 
         if not (os.path.exists(CHECKPOINT_PATH) and os.path.exists(CLASS_MAP_PATH)):
-            print(
-                f"[style_classifier] Checkpoint not found at {CHECKPOINT_PATH}. "
-                "Module 2 disabled. Train it with: python ml_training/train_style_classifier.py"
-            )
+            logger.info(f'[style_classifier] Checkpoint not found at {CHECKPOINT_PATH}. Module 2 disabled. Train it with: python ml_training/train_style_classifier.py')
             return
 
         try:
@@ -94,15 +91,15 @@ class JewelryStyleClassifier:
 
             model = models.efficientnet_b0(weights=None)
             model.classifier[1] = nn.Linear(model.classifier[1].in_features, len(class_to_idx))
-            state_dict = torch.load(CHECKPOINT_PATH, map_location="cpu")
+            state_dict = torch.load(CHECKPOINT_PATH, map_location="cpu", weights_only=True)
             model.load_state_dict(state_dict)
             model.eval()
 
             self.model = model
             self.available = True
-            print(f"[style_classifier] Loaded checkpoint. Classes: {list(class_to_idx.keys())}")
+            logger.info(f'[style_classifier] Loaded checkpoint. Classes: {list(class_to_idx.keys())}')
         except Exception as exc:
-            print(f"[style_classifier] Failed to load checkpoint: {exc}")
+            logger.warning(f'[style_classifier] Failed to load checkpoint: {exc}', exc_info=True)
 
     @classmethod
     def get(cls) -> "JewelryStyleClassifier":
@@ -125,7 +122,7 @@ class JewelryStyleClassifier:
             img_bytes = base64.b64decode(image_b64)
             image = Image.open(io.BytesIO(img_bytes)).convert("RGB")
         except Exception as exc:
-            print(f"[style_classifier] Failed to decode image: {exc}")
+            logger.warning(f'[style_classifier] Failed to decode image: {exc}', exc_info=True)
             return None
 
         if tta:

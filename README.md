@@ -22,7 +22,7 @@ ORVYNE turns a real floor plan into a walkable 3D home and connects that home to
 
 **ORVYNE is a personal virtual world that starts from your real home.** You upload a floor plan, and ORVYNE converts it into a walkable 3D version of your space. Around that home it builds a fashion-and-lifestyle universe: your wardrobe, a fitting room, a jewellery studio, a living street and city to explore, and **Luna**, an AI assistant who accompanies you everywhere in the world.
 
-It is not one app. It is **six independent projects coordinated by one gateway** (`ar-vr/`), so a single account spans planning, dressing, designing, socialising and creating.
+It is **one continuous world**, served by six independently maintained projects coordinated by one gateway (`ar-vr/`), so a single account spans planning, dressing, designing, socialising and creating. You experience one product, not a menu of services.
 
 ### Why ORVYNE exists
 
@@ -110,7 +110,7 @@ flowchart TB
 - **Luna Stylist** (`luna-stylist-main/`) — standalone Luna project (optional; gateway Luna chat uses WYA's Luna router).
 - **ar-vr** (`ar-vr/`) — FastAPI gateway, coordination DB, React/Three.js frontend, tests, and local dev scripts.
 
-### The six projects, in detail
+### The services behind the world
 
 - **BATISSE** turns a floor-plan image into validated room geometry the game can build walls, openings and furniture placement from. It also powers room add/remove/resize and doorway editing on your linked plan: edits go back through BATISSE's own validation, so the plan you edit is always a plan BATISSE accepts. If BATISSE is down, home generation is the one flow that cannot proceed — everything else in ORVYNE keeps working and says so.
 - **WYA (What's Your Aesthetic)** is the wardrobe brain: it stores your garments (including photo-scanned pieces), knows what you own and what you wear, scores outfits, and provides the Luna chat backend the gateway uses. Your 3D wardrobe — hangers, shelves, assigned rooms — is a projection of WYA's records, mirrored into the gateway's ownership record on every save, scan and browse so the two never disagree about what you have.
@@ -215,7 +215,7 @@ ORVYNE/
 ├── TryOn-main/                                    # virtual try-on service
 ├── Velaris-From-Inspiration-to-Jewellery-Design-main/  # jewellery service
 ├── luna-stylist-main/                             # standalone Luna project
-├── report/                                        # project documentation & status (see report/DOCUMENTS_INDEX.md)
+├── report/                                        # project documentation & status
 └── .github/workflows/ci.yml                       # CI
 ```
 
@@ -428,4 +428,4 @@ There is no automated deployment for ORVYNE as a whole yet; image publishing and
 
 ## License
 
-This repository contains multiple components with their own licenses/terms. Check each project directory before reuse. In particular, WYA is source-available under PolyForm Strict 1.0.0 (see `report/WYA-Whats-Your-Aesthetic-main/LICENSE.md`). Project documentation (everything except the `README.md` files, which stay with their projects) lives under `report/` — see `report/DOCUMENTS_INDEX.md`.
+This repository contains multiple components with their own licenses/terms. Check each project directory before reuse. In particular, WYA is source-available under PolyForm Strict 1.0.0 (see its project README). Project documentation (everything except the `README.md` files, which stay with their projects) lives under `report/`.

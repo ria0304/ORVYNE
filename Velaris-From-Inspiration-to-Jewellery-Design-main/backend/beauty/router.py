@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from fastapi.responses import Response
 from pydantic import BaseModel
+
 from . import beauty_png, build_prompt
 
 router = APIRouter()

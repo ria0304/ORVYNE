@@ -8,18 +8,13 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
 import numpy as np
-
-from services.brand_auditor import audit_brand
 from services.color_matcher import ColorMatcher
 from services.computer_vision import LocalComputerVision
 from services.data_loader import COLOR_HARMONY, FASHION_DATA
 from services.fabric_classifier import FabricClassifier
-from services.style_profile import StyleProfile
-from services.trip_curator import curate_trip
-from services.weather_service import weather_styling
-from services.outfit_generator import OutfitGenerator
 from services.notification_service import NotificationService
-from services.gap_analyzer import gap_analyzer
+from services.outfit_generator import OutfitGenerator
+from services.style_profile import StyleProfile
 
 logger = logging.getLogger(__name__)
 

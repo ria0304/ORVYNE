@@ -8,12 +8,11 @@ import json
 
 import pytest
 import sqlalchemy
-from fastapi.testclient import TestClient
-from sqlalchemy.orm import sessionmaker
-
 from app import auth, avatar_reconstruction, database, ml_adapters, model_readiness
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
 CUBE_VERTICES = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
 CUBE_FACES = [

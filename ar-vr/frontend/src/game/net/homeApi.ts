@@ -1,4 +1,4 @@
-import { api, BASE_URL, getToken, ApiError } from '../../lib/api'
+import { api, BASE_URL, ApiError } from '../../lib/api'
 import type { HomeBuildStateData, HomeFurnitureItem } from '../state/types'
 
 export interface HomeBuildResponse extends HomeBuildStateData {
@@ -99,7 +99,6 @@ export async function hostHousewarming(dayIndex: number): Promise<HousewarmingRe
 export async function uploadFloorPlan(file: File): Promise<HomeBuildStateData['rooms']> {
   const form = new FormData()
   form.append('file', file)
-  const token = getToken()
   let res: Response
   try {
     res = await fetch(`${BASE_URL}/api/batisse/upload`, {
@@ -107,7 +106,6 @@ export async function uploadFloorPlan(file: File): Promise<HomeBuildStateData['r
       credentials: 'include',
       headers: {
         'X-ORVYNE-CSRF': '1',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: form,
     })

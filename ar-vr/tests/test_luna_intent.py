@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from app.luna_intent import (
-    detect_intent, IntentContext, LUNA_INTENTS, clarification_for,
-    LOW_CONFIDENCE, CLARIFICATION_CONFIDENCE,
+    CLARIFICATION_CONFIDENCE,
+    LUNA_INTENTS,
+    IntentContext,
+    clarification_for,
+    detect_intent,
 )
 
 

@@ -8,21 +8,14 @@ approach.
 from __future__ import annotations
 
 import json
-from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
-
-import pytest
-
-from fastapi.testclient import TestClient
-
-from app.main import _parse_complete_look_saved, app
-
 import time as _time
+from types import SimpleNamespace
 
 import jwt as _jwt
-
 from app import config as _config
+from app.main import _parse_complete_look_saved, app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
 
 
 def _make_token(sub: str, ttl: int = 3600) -> str:

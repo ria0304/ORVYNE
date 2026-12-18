@@ -1,8 +1,10 @@
 """Memories, coordinated agents and AI readiness endpoints (extracted from main.py)."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query
+from typing import Any, Dict
+
+from fastapi import APIRouter, Depends, HTTPException
+
 from . import agents, avatar_reconstruction, database, memory_service, ml_adapters, model_readiness
 from .auth import get_current_user, get_wya_token
 from .schemas import AdapterInferBody, AvatarReconstructionBody, MemoryFavouriteBody

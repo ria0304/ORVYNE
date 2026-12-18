@@ -12,15 +12,17 @@ Free model chain (tried in order, first success wins):
 Returns: { "svg": "<svg>...</svg>", "model_used": "..." }
 """
 
-import json
 import re
-from typing import Optional, Dict, Any, List
+from typing import Any, Dict, Optional
 
 import requests
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from .config import OPENROUTER_API_URL, get_app_url, get_openrouter_key
+import logging
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -648,14 +650,14 @@ def generate_svg_endpoint(req: SVGRequest) -> SVGResponse:
             req.stone_size, req.setting, None, req.view, req.design_id)
         return SVGResponse(svg=svg, model_used="parametric-cad")
     except Exception as e:
-        print(f"Parametric CAD failed ({e}), trying LLM artistic + fallback")
+        logger.warning(f'Parametric CAD failed ({e}), trying LLM artistic + fallback', exc_info=True)
     try:
         prompt = _build_prompt(req)
         raw, model_used = _call_free_model(prompt)
         svg = _extract_svg(raw)
 
         if not svg:
-            print(f"Model {model_used} returned invalid SVG, using fallback")
+            logger.info(f'Model {model_used} returned invalid SVG, using fallback')
             svg = _generate_fallback_svg(req.jewelry_type, req.metal)
             svg = scope_ids(svg or "", f"{req.design_id}-{req.view}")
             model_used = "fallback"
@@ -664,7 +666,7 @@ def generate_svg_endpoint(req: SVGRequest) -> SVGResponse:
         return SVGResponse(svg=svg, model_used=model_used)
 
     except Exception as e:
-        print(f"SVG generation error: {e}")
+        logger.warning(f'SVG generation error: {e}', exc_info=True)
         svg = _generate_fallback_svg(req.jewelry_type, req.metal)
         svg = scope_ids(svg, f"{req.design_id}-{req.view}")
         return SVGResponse(svg=svg, model_used="fallback")

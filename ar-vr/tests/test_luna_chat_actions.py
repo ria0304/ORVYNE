@@ -3,16 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+
 import sqlalchemy
-from sqlalchemy.orm import sessionmaker
-
-from fastapi.testclient import TestClient
-
 from app import auth, config, database, mall
-from app.main import app
-from auth_support import ensure_account
 from app.luna_chat_actions import detect_chat_tool, resolve_chat_tool_plan
-from app.main import _run_luna_chat_tool
+from app.main import _run_luna_chat_tool, app
+from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
 
 def _db(monkeypatch, tmp_path):

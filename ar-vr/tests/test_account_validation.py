@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import time
 import uuid
+from unittest.mock import AsyncMock
 
 import jwt
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from unittest.mock import AsyncMock
-
 from app import auth, config, database
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture

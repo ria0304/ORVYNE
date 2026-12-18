@@ -1,14 +1,17 @@
 """Presence session/event persistence models (split from database.py)."""
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    JSON,
+    Column,
+    Float,
+    Index,
+    Integer,
+    String,
 )
 
-from .db_base import Base, BaseModelMixin
+from .db_base import Base
+
 
 class PresenceSessions(Base):
     """Cross-process presence state for one connected user.

@@ -1,7 +1,8 @@
-from fastapi.testclient import TestClient
 from app import auth
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+
 
 def h(uid):
     ensure_account(uid)

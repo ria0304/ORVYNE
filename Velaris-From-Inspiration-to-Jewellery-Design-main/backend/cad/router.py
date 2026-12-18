@@ -1,6 +1,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel
-from . import render_cad_svg, to_dxf_entities, CadParams
+
+from . import render_cad_svg, to_dxf_entities
 
 router = APIRouter()
 

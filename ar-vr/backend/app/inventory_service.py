@@ -26,13 +26,12 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Dict
 
-from sqlalchemy import func
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from . import database
-from sqlalchemy import select, update
 
 VALID_KINDS = ("garment", "jewellery", "accessory", "decoration", "item")
 
@@ -1054,8 +1053,6 @@ def repair_item(db: Any, user_id: str, item_id: str, amount: int = 1, cost_per_p
     If the user cannot afford the repair cost, no changes are made and
     ``success`` is False.
     """
-    from . import mall  # local import avoids an import cycle
-    from . import progression_service
 
     current = _get_durability(db, user_id, item_id)
     if current >= DEFAULT_DURABILITY:

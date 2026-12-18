@@ -8,13 +8,11 @@ These schemas define common types used across all integration adapters:
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any, Literal, Optional
 
-import math
-
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-
 
 # ---------------------------------------------------------------------------
 # User References — Cross-project user identification

@@ -7,7 +7,7 @@ events) so it survives venue unload, logout and server restart.
 """
 from __future__ import annotations
 
-from sqlalchemy import JSON, Column, DateTime, Float, Index, Integer, String, UniqueConstraint, func
+from sqlalchemy import JSON, Column, DateTime, Float, Index, Integer, String, func
 
 from .db_base import Base
 

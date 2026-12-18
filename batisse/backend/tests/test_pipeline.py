@@ -3,7 +3,6 @@ import shutil
 import cv2
 import numpy as np
 import pytest
-
 from app.processing.detect import detect
 from app.processing.loader import InputError, LoadedPage, inspect_file, load_page, sniff_kind
 from app.processing.pipeline import process_page

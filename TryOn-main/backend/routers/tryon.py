@@ -18,11 +18,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import httpx
+from config import CUTOUTS_DIR, MAX_UPLOAD_BYTES, UPLOADS_DIR, WARPED_DIR
 from fastapi import APIRouter, Header, HTTPException
 from PIL import Image
 from pydantic import BaseModel, Field
-
-from config import CUTOUTS_DIR, MAX_UPLOAD_BYTES, UPLOADS_DIR, WARPED_DIR
 from services.fitting_service import FittingService
 
 router = APIRouter(prefix="/api/tryon", tags=["tryon"])
@@ -88,7 +87,7 @@ def generate(payload: TryOnRequest, x_user_id: str | None = Header(default=None)
     raw = _read_image(payload.garmentImageUrl)
     try:
         fitted = _fitting.fit_garment(raw, payload.category)
-    except Exception as exc:  # noqa: BLE001 - report the engine's own reason
+    except Exception as exc:
         raise HTTPException(422, f"fitting failed: {exc}") from exc
     image = Image.fromarray(fitted)
     if image.mode != "RGBA":

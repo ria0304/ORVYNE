@@ -5,8 +5,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from services.landmark_detector import garment_landmarks_from_mask, map_garment_to_body
 from services.garment_segmentation import compute_flare, compute_top_ratio
+from services.landmark_detector import garment_landmarks_from_mask, map_garment_to_body
 from services.mannequin_manager import MannequinManager
 
 

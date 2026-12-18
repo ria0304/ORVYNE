@@ -1,7 +1,9 @@
+import io
+
 from fastapi import APIRouter
 from fastapi.responses import Response
 from pydantic import BaseModel
-import io
+
 from . import render_realistic
 
 router = APIRouter()

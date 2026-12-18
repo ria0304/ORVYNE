@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
-from fastapi.responses import FileResponse, Response
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,9 +15,15 @@ from ..database import get_db
 from ..errors import ApiError
 from ..models import FurnitureAsset, FurnitureInstance, Project, SceneConfiguration
 from ..schemas import (
-    FurnitureAssetCreate, FurnitureAssetOut, FurnitureAssetUpdate,
-    FurnitureInstanceCreate, FurnitureInstanceOut, FurnitureInstanceUpdate,
-    SceneConfigurationCreate, SceneConfigurationOut, SceneConfigurationUpdate,
+    FurnitureAssetCreate,
+    FurnitureAssetOut,
+    FurnitureAssetUpdate,
+    FurnitureInstanceCreate,
+    FurnitureInstanceOut,
+    FurnitureInstanceUpdate,
+    SceneConfigurationCreate,
+    SceneConfigurationOut,
+    SceneConfigurationUpdate,
 )
 from .projects import get_project_or_404
 
@@ -264,9 +270,10 @@ def create_instance(body: FurnitureInstanceCreate, db: Session = Depends(get_db)
     asset = db.get(FurnitureAsset, body.asset_id)
     if asset is None:
         raise ApiError(404, "asset_not_found", f"Furniture asset {body.asset_id} does not exist.")
-    # Set owner_id: asset owner if set, otherwise project owner
+    # Set owner_id: asset owner if set, otherwise project owner (projects carry
+    # no owner column today, so this stays None rather than raising).
     asset_owner = asset.owner_id
-    project_owner = project.owner_id
+    project_owner = getattr(project, "owner_id", None)
     owner_id = asset_owner if asset_owner is not None else project_owner
     inst = FurnitureInstance(
         asset_id=body.asset_id, project_id=body.project_id, floor_id=body.floor_id,

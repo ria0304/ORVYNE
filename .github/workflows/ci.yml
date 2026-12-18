@@ -59,6 +59,8 @@ jobs:
             workdir: Velaris-From-Inspiration-to-Jewellery-Design-main
           - name: tryon
             workdir: TryOn-main/backend
+          - name: batisse
+            workdir: batisse/backend
           - name: luna-stylist
             workdir: luna-stylist-main/server
     name: subproject-tests (${{ matrix.name }})

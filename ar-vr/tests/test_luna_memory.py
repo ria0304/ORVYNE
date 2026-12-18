@@ -6,20 +6,24 @@ user isolation, opt-out/retention and secret redaction.
 
 from __future__ import annotations
 
-import sqlalchemy
-from sqlalchemy.orm import sessionmaker
 import pytest
-from fastapi.testclient import TestClient
-
-from app import auth, config, database
+import sqlalchemy
+from app import auth, database
+from app.luna_memory import (
+    MemoryCreateRequest,
+    MemoryUpdateRequest,
+    create_memory,
+    delete_memory,
+    get_memory,
+    is_memory_enabled,
+    list_memory,
+    set_memory_opt_out,
+    update_memory,
+)
 from app.main import app
 from auth_support import ensure_account
-from app.luna_memory import (
-    create_memory, get_memory, list_memory, update_memory, delete_memory,
-    get_memory_opt_out, set_memory_opt_out, is_memory_enabled,
-    MemoryCreateRequest, MemoryUpdateRequest,
-)
-from app.luna_context import RetrievalStatus
+from fastapi.testclient import TestClient
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture

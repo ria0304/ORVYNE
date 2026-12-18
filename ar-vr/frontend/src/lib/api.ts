@@ -1,6 +1,6 @@
 export const BASE_URL: string = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:8001'
 
-const TOKEN_KEY = 'orvyne_token'
+const LEGACY_TOKEN_KEY = 'orvyne_token'
 const CSRF_HEADER = 'X-ORVYNE-CSRF'
 const SESSION_HEADER = 'X-ORVYNE-SESSION'
 
@@ -15,27 +15,16 @@ export class ApiError extends Error {
 
 export const SIGNED_OUT_EVENT = 'orvyne:signed-out'
 
-export function setToken(token: string): void {
-  try {
-    globalThis.localStorage?.setItem(TOKEN_KEY, token)
-  } catch {
-    /* storage unavailable: the session lasts until reload */
-  }
-}
-
+/**
+ * Drop the legacy localStorage JWT. Sessions now live only in the gateway's
+ * httpOnly cookie, so this exists purely to clean up tokens written by older
+ * builds (an XSS bug can no longer read the session).
+ */
 export function clearToken(): void {
   try {
-    globalThis.localStorage?.removeItem(TOKEN_KEY)
+    globalThis.localStorage?.removeItem(LEGACY_TOKEN_KEY)
   } catch {
     /* ignore */
-  }
-}
-
-export function getToken(): string | null {
-  try {
-    return globalThis.localStorage?.getItem(TOKEN_KEY) ?? null
-  } catch {
-    return null
   }
 }
 
@@ -68,7 +57,7 @@ function parseSuccess<T>(text: string, status: number, statusText: string): T {
 
 /**
  * Thin fetch wrapper for the ORVYNE gateway.
- * - sends auth + user headers
+ * - sends the cookie-session marker (the httpOnly JWT rides on the cookie)
  * - lets the browser set Content-Type for FormData bodies
  * - throws ApiError with the server's detail message on non-2xx
  * - tolerates empty (204) responses
@@ -77,8 +66,6 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
   const headers = new Headers(init.headers)
   if (!headers.has('Accept')) headers.set('Accept', 'application/json')
   if (!headers.has(SESSION_HEADER)) headers.set(SESSION_HEADER, 'cookie')
-  const token = getToken()
-  if (token && !headers.has('Authorization')) headers.set('Authorization', `Bearer ${token}`)
   const method = (init.method ?? 'GET').toUpperCase()
   if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && !headers.has(CSRF_HEADER)) {
     headers.set(CSRF_HEADER, '1')
@@ -109,8 +96,6 @@ export async function api<T = any>(path: string, init: RequestInit = {}): Promis
 
 export async function apiBlob(path: string): Promise<Blob> {
   const headers = new Headers({ Accept: 'image/png' })
-  const token = getToken()
-  if (token) headers.set('Authorization', `Bearer ${token}`)
   let res: Response
   try {
     res = await fetch(`${BASE_URL}${path}`, { headers, credentials: 'include' })

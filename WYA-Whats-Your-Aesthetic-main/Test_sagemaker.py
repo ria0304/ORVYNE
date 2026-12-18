@@ -7,7 +7,12 @@ Usage:
     python3 test_sagemaker.py                        # uses a solid-color test image
     python3 test_sagemaker.py path/to/garment.jpg    # test with a real image
 """
-import sys, os, base64, io, json, traceback
+import base64
+import io
+import json
+import os
+import sys
+import traceback
 
 ENDPOINT = os.getenv("SAGEMAKER_ENDPOINT", "wya-fashionclip-serverless")
 REGION   = os.getenv("AWS_REGION", "ap-south-1")
@@ -17,7 +22,7 @@ LABELS   = [
 ]
 
 print(f"\n{'='*55}")
-print(f" WYA SageMaker Diagnostic")
+print(" WYA SageMaker Diagnostic")
 print(f"{'='*55}")
 print(f" Endpoint : {ENDPOINT}")
 print(f" Region   : {REGION}")
@@ -44,7 +49,7 @@ try:
     itype  = ep.get("ProductionVariants", [{}])[0].get("CurrentInstanceType", "unknown")
     print(f"    Endpoint status: {status}  | Instance: {itype}")
     if status != "InService":
-        print(f"     Endpoint is NOT InService — cannot invoke until it is ready.")
+        print("     Endpoint is NOT InService — cannot invoke until it is ready.")
         sys.exit(1)
 except Exception as e:
     print(f"   Could not describe endpoint:\n      {e}")
@@ -53,8 +58,8 @@ except Exception as e:
 # ── 3. Build test image ───────────────────────────────────────────────────────
 print("\nStep 3 — Building test image...")
 try:
-    from PIL import Image as PILImage
     import numpy as np
+    from PIL import Image as PILImage
 
     if len(sys.argv) > 1:
         img_path = sys.argv[1]
@@ -93,11 +98,11 @@ try:
         top_score = results[0].get("score", 0)
         print(f"\n    Top prediction: '{top_label}'  (score={top_score:.3f})")
     else:
-        print(f"\n     Unexpected response shape — may need payload format adjustment")
+        print("\n     Unexpected response shape — may need payload format adjustment")
 
 except Exception as e:
     print(f"    Endpoint invocation FAILED:\n      {e}")
-    print(f"\n  Full traceback:")
+    print("\n  Full traceback:")
     traceback.print_exc()
     print("""
   Common causes:

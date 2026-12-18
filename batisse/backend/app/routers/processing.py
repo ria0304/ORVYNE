@@ -71,4 +71,4 @@ def plan_image(project_id: int, db: Session = Depends(get_db)):
     path = config.PLAN_DIR / str(project_id) / run.plan_image_name
     if not path.exists():
         raise ApiError(404, "no_plan_image", "The processed plan image is missing.")
-    return Response(content=path.read_bytes(), media_type="image/png", headers={"Cache-Control": f"private, max-age=3600, immutable", "ETag": run.plan_image_name})
+    return Response(content=path.read_bytes(), media_type="image/png", headers={"Cache-Control": "private, max-age=3600, immutable", "ETag": run.plan_image_name})

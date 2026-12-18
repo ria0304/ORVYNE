@@ -10,13 +10,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import sqlalchemy
-from fastapi.testclient import TestClient
-from PIL import Image, ImageFilter
-from sqlalchemy.orm import sessionmaker
-
 from app import auth, avatar_cpu_provider, avatar_reconstruction, avatar_store, config, database
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from PIL import Image, ImageFilter
+from sqlalchemy.orm import sessionmaker
 
 FIXTURE = Path(__file__).resolve().parents[1] / "frontend" / "tests" / "e2e" / "fixtures" / "fullbody.png"
 

@@ -3,10 +3,11 @@
 # Includes FashionCLIP embeddings, background removal, and improved color extraction.
 
 import base64
-import logging
-from typing import Dict, Optional, Tuple, List, Any
-import numpy as np
 import io
+import logging
+from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
 
 from .data_loader import CATEGORY_MAP, COLOR_DICTIONARY
 
@@ -63,6 +64,7 @@ def load_sam() -> None:
         return
     try:
         import os
+
         import torch
         from segment_anything import SamPredictor, sam_model_registry
 
@@ -80,6 +82,11 @@ def load_sam() -> None:
         logger.warning("SAM loading failed: %s", exc)
 
 
+FASHIONCLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
+# Pinned commit so a model update upstream cannot silently change embeddings.
+FASHIONCLIP_MODEL_REVISION = "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
+
+
 def load_fashionclip() -> None:
     """Load FashionCLIP model for embeddings and similarity matching."""
     global FASHIONCLIP_AVAILABLE, clip_model, clip_processor
@@ -88,8 +95,8 @@ def load_fashionclip() -> None:
     try:
         from transformers import CLIPModel, CLIPProcessor
 
-        clip_model = CLIPModel.from_pretrained("patrickjohncyh/fashion-clip")
-        clip_processor = CLIPProcessor.from_pretrained("patrickjohncyh/fashion-clip")
+        clip_model = CLIPModel.from_pretrained(FASHIONCLIP_MODEL_ID, revision=FASHIONCLIP_MODEL_REVISION)
+        clip_processor = CLIPProcessor.from_pretrained(FASHIONCLIP_MODEL_ID, revision=FASHIONCLIP_MODEL_REVISION)
         FASHIONCLIP_AVAILABLE = True
         logger.info("FashionCLIP loaded successfully.")
     except (ImportError, OSError, Exception) as exc:
@@ -488,7 +495,11 @@ class LocalComputerVision:
 
     def _identify_garment_hf_api(self, image: np.ndarray) -> str:
         """Fallback: use SageMaker Serverless FashionCLIP for garment classification."""
-        import os, base64, io, json
+        import base64
+        import io
+        import json
+        import os
+
         import boto3
         from PIL import Image as PILImage
 
@@ -547,8 +558,8 @@ class LocalComputerVision:
         if not FASHIONCLIP_AVAILABLE:
             return self._identify_garment_hf_api(image)
         try:
-            from PIL import Image
             import torch
+            from PIL import Image
 
             cropped = self._get_garment_crop(image, mask)
             if cropped.shape[0] < 50 or cropped.shape[1] < 50:

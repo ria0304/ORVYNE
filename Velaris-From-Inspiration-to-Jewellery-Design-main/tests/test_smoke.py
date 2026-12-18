@@ -4,10 +4,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fastapi.testclient import TestClient
-
 import main
 from backend import storage
+from fastapi.testclient import TestClient
 
 # Offline suite: python -m pytest tests/test_smoke.py tests/test_pipeline.py -k "not live and not ml_health and not gemstone_hint"
 _ROOT = Path(__file__).resolve().parents[1]

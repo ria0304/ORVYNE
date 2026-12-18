@@ -1,18 +1,19 @@
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from datetime import datetime
-import uuid
 import logging
-from database import get_db
+import uuid
+from datetime import datetime
+
 from auth_utils import (
-    hash_password,
-    verify_password,
-    create_access_token,
-    public_user,
-    get_current_user,
     _DUMMY_HASH,
+    create_access_token,
+    get_current_user,
+    hash_password,
+    public_user,
+    verify_password,
 )
-from schemas import UserRegister, UserLogin
+from database import get_db
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from rate_limiter import limiter
+from schemas import UserLogin, UserRegister
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = logging.getLogger("uvicorn.error")

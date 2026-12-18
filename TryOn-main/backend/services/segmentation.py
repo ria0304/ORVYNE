@@ -1,8 +1,10 @@
 import io
+from typing import Tuple
+
 import numpy as np
 from PIL import Image
 from rembg import remove
-from typing import Tuple
+
 
 class SegmentationService:
     def remove_background(self, image_bytes: bytes) -> Tuple[np.ndarray, np.ndarray]:

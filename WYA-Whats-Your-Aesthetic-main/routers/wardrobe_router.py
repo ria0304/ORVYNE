@@ -1,13 +1,12 @@
 import time
 import uuid
 from datetime import datetime
-from typing import Optional, Dict, Any
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, HTTPException, Depends, Form
-
-from database import get_db
-from auth_utils import get_current_user, UserProfile
 from ai_model import FashionAIModel
+from auth_utils import UserProfile, get_current_user
+from database import get_db
+from fastapi import APIRouter, Depends, Form, HTTPException
 from logger import get_logger
 
 router = APIRouter(prefix="/api/wardrobe", tags=["wardrobe"])

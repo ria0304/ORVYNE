@@ -1,14 +1,19 @@
 """Communities + careers persistence models (split from database.py)."""
 from __future__ import annotations
 
-from typing import Any
-
 from sqlalchemy import (
-    JSON, Boolean, CheckConstraint, Column, DateTime, Float, ForeignKey,
-    Index, Integer, String, Text, UniqueConstraint, func, text,
+    JSON,
+    Column,
+    DateTime,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
 )
 
 from .db_base import Base, BaseModelMixin
+
 
 class Communities(BaseModelMixin, Base):
     """A persistent user-created community in ORVYNE.

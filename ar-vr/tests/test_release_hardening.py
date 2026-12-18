@@ -5,14 +5,13 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from app import auth, config, database, main, rate_limiter
+from app.main import app
+from auth_support import ensure_account
 from fastapi import Request
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-
-from app import auth, config, database, main, rate_limiter
-from app.main import app
-from auth_support import ensure_account
 
 
 @pytest.fixture

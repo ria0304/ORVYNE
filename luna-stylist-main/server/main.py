@@ -1,14 +1,15 @@
+import os
+from typing import Any, Optional
+
+import httpx
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-from typing import Any, Optional
-import httpx
-import os
 from intent import classify_intent
-from smart_reply import get_instant_reply, get_llm_reply
 from luna_context import build_luna_context
+from pydantic import BaseModel, Field
+from smart_reply import get_instant_reply, get_llm_reply
 
 try:  # optional: only importable when deployed alongside the ORVYNE gateway
     import database
@@ -243,8 +244,10 @@ async def chat(request: Request, body: ChatRequest):
             if db is not None:
                 try:
                     from luna_proactive import (
-                        get_proactive_config, COOLDOWN_SECONDS,
-                        _recently_delivered, _category_enabled,
+                        COOLDOWN_SECONDS,
+                        _category_enabled,
+                        _recently_delivered,
+                        get_proactive_config,
                     )
                 except ImportError:
                     proactive_api = None

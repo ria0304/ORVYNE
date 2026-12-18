@@ -16,19 +16,26 @@ Hugging Face Inference API / SageMaker fallback path (TryOn has no AWS
 setup — falls back to the local aspect-ratio heuristic instead).
 """
 
-from typing import Dict, Optional, Tuple
-from PIL import Image
 import io
+import logging
+from typing import Dict, Tuple
+
+from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 try:
-    from transformers import CLIPModel, CLIPProcessor
     import torch
+    from transformers import CLIPModel, CLIPProcessor
     TRANSFORMERS_AVAILABLE = True
 except ImportError as e:
     TRANSFORMERS_AVAILABLE = False
-    print(f"[Classification] transformers/torch not available ({e}) — using aspect-ratio heuristic only")
+    logger.warning("transformers/torch not available (%s) — using aspect-ratio heuristic only", e)
 
 # Lazy-loaded FashionCLIP model (mirrors WYA's own load_fashionclip()).
+FASHIONCLIP_MODEL_ID = "patrickjohncyh/fashion-clip"
+# Pinned commit so upstream model updates cannot silently change results.
+FASHIONCLIP_MODEL_REVISION = "7e3ba62ce16b379a1ab479346b66f192e76f51b7"
 FASHIONCLIP_AVAILABLE = False
 _clip_model = None
 _clip_processor = None
@@ -40,11 +47,11 @@ def load_fashionclip() -> None:
     if FASHIONCLIP_AVAILABLE or _clip_model is not None or not TRANSFORMERS_AVAILABLE:
         return
     try:
-        _clip_model = CLIPModel.from_pretrained("patrickjohncyh/fashion-clip")
-        _clip_processor = CLIPProcessor.from_pretrained("patrickjohncyh/fashion-clip")
+        _clip_model = CLIPModel.from_pretrained(FASHIONCLIP_MODEL_ID, revision=FASHIONCLIP_MODEL_REVISION)
+        _clip_processor = CLIPProcessor.from_pretrained(FASHIONCLIP_MODEL_ID, revision=FASHIONCLIP_MODEL_REVISION)
         FASHIONCLIP_AVAILABLE = True
     except Exception as e:
-        print(f"[Classification] FashionCLIP failed to load ({e}) — using aspect-ratio heuristic only")
+        logger.warning("FashionCLIP failed to load (%s) — using aspect-ratio heuristic only", e, exc_info=True)
 
 
 # Stage-1 broad CLIP labels and the buckets they roll up into — ported
@@ -260,9 +267,9 @@ def _vision_predict(image_bytes: bytes) -> dict:
         confidence = max(0.0, min(1.0, confidence))
         category = WYA_CATEGORY_TO_TRYON.get(wya_category, "accessories")
 
-        print(
-            f"[Classification] Predicted: {category} (WYA: {wya_category}, {confidence:.2%}) "
-            f"— top label '{best_label}', aspect_ratio={aspect_ratio:.2f}"
+        logger.info(
+            "Predicted: %s (WYA: %s, %.2f%%) — top label '%s', aspect_ratio=%.2f",
+            category, wya_category, confidence * 100, best_label, aspect_ratio,
         )
         return {
             "category": category,
@@ -273,7 +280,7 @@ def _vision_predict(image_bytes: bytes) -> dict:
         }
 
     except Exception as e:
-        print(f"[Classification] Vision model failed: {e}, falling back to heuristic")
+        logger.warning("Vision model failed: %s, falling back to heuristic", e, exc_info=True)
         category, confidence = suggest_category_heuristic_from_bytes(image_bytes)
         fallback.update(category=category, confidence=confidence)
         return fallback
@@ -382,7 +389,7 @@ def suggest_category_heuristic_from_bytes(image_bytes: bytes) -> Tuple[str, floa
         width, height = image.size
         return suggest_category_heuristic(width, height)
     except Exception as e:
-        print(f"[Classification] Heuristic failed: {e}")
+        logger.warning("Heuristic failed: %s", e, exc_info=True)
         return "accessories", 0.2
 
 

@@ -1,6 +1,6 @@
-import boto3
-import time
 import json
+
+import boto3
 
 REGION = "ap-south-1"
 ROLE_ARN = "arn:aws:iam::554615221440:role/wya-sagemaker-role"
@@ -135,10 +135,10 @@ def get_endpoint_info():
     """Display endpoint information."""
     try:
         response = client.describe_endpoint(EndpointName=ENDPOINT_NAME)
-        print(f"\n Endpoint Information:")
+        print("\n Endpoint Information:")
         print(f"   Name: {response['EndpointName']}")
         print(f"   Status: {response['EndpointStatus']}")
-        print(f"   Instance Type: ml.m5.xlarge (16GB RAM)")
+        print("   Instance Type: ml.m5.xlarge (16GB RAM)")
         print(f"   Creation Time: {response['CreationTime']}")
         print(f"   ARN: {response['EndpointArn']}")
     except Exception as e:

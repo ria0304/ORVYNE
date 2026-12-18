@@ -12,14 +12,14 @@ import base64
 import io
 
 import pytest
+from app import auth, database
+from app import velaris_image_classifier as vic
+from app.main import app
+from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from PIL import Image, ImageDraw
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-
-from app import auth, database, velaris_image_classifier as vic
-from app.main import app
-from auth_support import ensure_account
 
 GOLD = (212, 160, 32)
 SILVER = (200, 205, 215)

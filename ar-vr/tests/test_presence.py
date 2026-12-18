@@ -6,7 +6,6 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
-
 from app import presence
 from app.main import app
 from ws_support import SocketRefused, live_server, open_socket
@@ -566,8 +565,8 @@ def test_presence_auth_via_subprotocol_without_query_token(client):
 def test_presence_auth_via_http_only_cookie(client):
     import json as _json
 
-    from websockets.sync.client import connect as ws_connect
     from app import config
+    from websockets.sync.client import connect as ws_connect
 
     token = _register(client, "Cookie Presence")
     base = str(client.base_url).replace("http://", "ws://").replace("https://", "wss://")

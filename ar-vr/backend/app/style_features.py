@@ -19,4 +19,4 @@ router = APIRouter(tags=["style-features"])
 for _sub in (style_colour, style_thrift, style_showcase, style_dance, style_costume, style_photo):
     router.include_router(_sub.router)
 
-__all__ = ["router", "_award_xp", "_profile", "_slot_of", "_rgb_of", "grade_dance_hits", "weather_for_day"]
+__all__ = ["_award_xp", "_profile", "_rgb_of", "_slot_of", "grade_dance_hits", "router", "weather_for_day"]

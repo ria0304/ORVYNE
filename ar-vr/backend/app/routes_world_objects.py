@@ -1,12 +1,14 @@
 """Interactive world objects + destination discovery endpoints (extracted from main.py)."""
 from __future__ import annotations
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict
+
 from fastapi import APIRouter, Depends, HTTPException, Query
+
 from . import database, mall, story_service, world_objects
 from .auth import get_current_user
-from .schemas import DestinationVisitBody, WorldObjectInteractBody
 from .gateway_helpers import _record_activity
+from .schemas import DestinationVisitBody, WorldObjectInteractBody
 
 router = APIRouter()
 

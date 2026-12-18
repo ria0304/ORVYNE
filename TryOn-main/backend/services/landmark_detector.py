@@ -1,7 +1,8 @@
+from typing import Dict, List, Tuple
+
 import cv2
-import numpy as np
 import mediapipe as mp
-from typing import Dict, List, Tuple, Optional
+import numpy as np
 
 # Categories that map to a torso garment with shoulders + waist + hem.
 TOP_CATEGORIES = {

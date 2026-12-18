@@ -64,6 +64,7 @@ def _geocode(city: str):
         resp = requests.get(
             "https://api.geoapify.com/v1/geocode/search",
             params={"text": city, "apiKey": GEOAPIFY_API_KEY, "limit": 1},
+            timeout=10,
         )
         features = resp.json().get("features", [])
         if not features:
@@ -89,6 +90,7 @@ def _fetch_weather(lat: float, lon: float, forecast_days: int = 7) -> Dict[str, 
                 "timezone": "auto",
                 "forecast_days": forecast_days,
             },
+            timeout=10,
         )
         return resp.json()
     except Exception as exc:

@@ -9,16 +9,15 @@ for a second outfit on the same day, and idempotent achievement unlocks.
 from __future__ import annotations
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
 from app import auth, config, database, progression_service
 from app.game_achievements import ACHIEVEMENTS
 from app.game_missions import MISSIONS
 from app.game_scoring import score_outfit
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture

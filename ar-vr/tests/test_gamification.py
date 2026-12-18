@@ -6,13 +6,12 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from app import auth, config, crafting_service, database, main
+from app.main import app
+from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-
-from app import auth, commission_service, config, crafting_service, database, main, progression_service
-from app.main import app
-from auth_support import ensure_account
 
 
 def _make_png_data_url() -> str:

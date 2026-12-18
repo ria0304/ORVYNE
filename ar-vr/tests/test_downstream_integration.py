@@ -1,18 +1,17 @@
 import asyncio
 import json
 import time
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import jwt
 import pytest
-from fastapi.testclient import TestClient
-from unittest.mock import AsyncMock, patch
-
 from app import config
 from app.main import app, downstream_error
 from app.services.tryon_service import TryOnService
 from app.services.wya_service import WYAService
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
 
 
 def _client(user="n12-user"):

@@ -4,15 +4,14 @@
 
 import json
 import logging
-import random
 from collections import defaultdict
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 logger = logging.getLogger(__name__)
 
 try:
-    from ai_matcher import fashion_matcher, _text_to_pseudo_embedding, cosine_similarity
+    from ai_matcher import _text_to_pseudo_embedding, cosine_similarity, fashion_matcher
     MATCHER_AVAILABLE = True
 except ImportError:
     MATCHER_AVAILABLE = False
@@ -20,7 +19,6 @@ except ImportError:
     logger.warning("ai_matcher not available — outfit_generator running in fallback mode")
 
 from .data_loader import COLOR_HARMONY
-from .style_profile import StyleProfile
 
 
 class OutfitGenerator:

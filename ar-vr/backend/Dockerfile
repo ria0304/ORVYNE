@@ -12,6 +12,10 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
 COPY app /app/app
+# Migrations: production schema is Alembic-managed (no create_all), so the
+# alembic config and versions must ship with the runtime image.
+COPY alembic /app/alembic
+COPY alembic.ini /app/alembic.ini
 
 RUN mkdir -p /app/data && chown -R appuser:appuser /app
 

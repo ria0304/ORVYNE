@@ -250,6 +250,7 @@ def _geocode(city: str):
         resp = requests.get(
             "https://api.geoapify.com/v1/geocode/search",
             params={"text": city, "apiKey": GEOAPIFY_API_KEY, "limit": 1},
+            timeout=10,
         )
         features = resp.json().get("features", [])
         if not features:
@@ -274,6 +275,7 @@ def _fetch_places(lat, lon, categories, limit, radius) -> List[Dict]:
                 "apiKey": GEOAPIFY_API_KEY,
             },
             headers={"Accept": "application/json"},
+            timeout=10,
         )
         return resp.json().get("features", [])
     except Exception as exc:

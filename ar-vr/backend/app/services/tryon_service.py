@@ -15,30 +15,24 @@ from __future__ import annotations
 import base64
 import binascii
 import ipaddress
-import json
 import re
 import socket
+from typing import Any, Dict, Optional
 from urllib.parse import urlsplit
 
 import httpx
-from typing import Any, Dict, Optional, List
-
-from ..schemas import (
-    UserReference,
-    AssetReference,
-    AssetType,
-)
-from ..progression_service import emit_world_event
-from .health import health_response_ok
-from .http_client import LoopBoundClient, forward_service_token
 
 # TryOn backend base URL
 from ..config import (  # configured via config in production
     BATISSE_BASE_URL,
-    TRYON_BASE_URL as TRYON_BASE,
     VELARIS_BASE_URL,
     WYA_BASE_URL,
 )
+from ..config import (
+    TRYON_BASE_URL as TRYON_BASE,
+)
+from .health import health_response_ok
+from .http_client import LoopBoundClient, downstream_event_hooks
 
 _MAX_GARMENT_BYTES = 12 * 1024 * 1024
 _GARMENT_CONTENT_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}
@@ -51,7 +45,7 @@ class TryOnService:
 
     def __init__(self, base_url: str | None = None):
         self.base_url = base_url or TRYON_BASE
-        self.client = LoopBoundClient(timeout=120.0, event_hooks={"request": [forward_service_token]})
+        self.client = LoopBoundClient(timeout=120.0, event_hooks=downstream_event_hooks())
 
     async def __aenter__(self):
         return self

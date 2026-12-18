@@ -23,7 +23,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import database
-from .luna_context import LunaContextEngine
 
 SUGGESTION_CATEGORIES = (
     "unfinished_design",

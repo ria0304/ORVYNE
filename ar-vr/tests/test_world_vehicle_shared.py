@@ -10,13 +10,12 @@ per-user behaviour (covered by ``test_world_vehicle_state.py``).
 from __future__ import annotations
 
 import pytest
+from app import auth, database
+from app.main import app
+from auth_support import ensure_account
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-
-from app import auth, config, database
-from app.main import app
-from auth_support import ensure_account
 
 
 @pytest.fixture

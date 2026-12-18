@@ -206,6 +206,5 @@ Then run `docker compose up --build`.
 
 - Root overview: [`../README.md`](../README.md)
 - Implementation status: [`../report/ORVYNE_IMPLEMENTATION_STATUS.md`](../report/ORVYNE_IMPLEMENTATION_STATUS.md)
-- Game handoff notes: [`../report/ar-vr/HANDOFF.md`](../report/ar-vr/HANDOFF.md)
 - Backend env template: [`backend/env.example`](backend/env.example)
 - CI workflow: [`../.github/workflows/ci.yml`](../.github/workflows/ci.yml)

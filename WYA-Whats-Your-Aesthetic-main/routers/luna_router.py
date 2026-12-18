@@ -5,12 +5,12 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from ai_model import FashionAIModel
+from auth_utils import UserProfile, get_current_user
+from database import get_db, get_recent_conversations, save_conversation
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
-from auth_utils import UserProfile, get_current_user
-from ai_model import FashionAIModel
-from database import get_db, get_recent_conversations, save_conversation
 from routers.ai_router import compute_gap_analysis
 
 logger = logging.getLogger("uvicorn.error")

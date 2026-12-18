@@ -6,21 +6,20 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+from backend import advisor, design, storage, trends
+from backend.beauty.router import router as beauty_router
+from backend.cad.router import router as cad_router
+from backend.pdf_generator import generate_design_pdf
+from backend.presentation import router as presentation_router
+from backend.render.router import router as realistic_router
+from backend.schemas import PDFExportRequest, PDFExportResponse
+from backend.service_auth import require_service_token
+from backend.storage import get_design_by_id
+from backend.svg_generator import router as svg_router
 from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-
-from backend import advisor, design, storage, trends
-from backend.svg_generator import router as svg_router
-from backend.cad.router import router as cad_router
-from backend.render.router import router as realistic_router
-from backend.presentation import router as presentation_router
-from backend.beauty.router import router as beauty_router
-from backend.pdf_generator import generate_design_pdf
-from backend.schemas import PDFExportRequest, PDFExportResponse
-from backend.storage import get_design_by_id
-from backend.service_auth import require_service_token
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("velaris")
@@ -56,8 +55,8 @@ except ImportError:
 
 # ─── NEW: Import Module 2 style classifier ────────────────────────────────────
 try:
-    from backend.style import router as style_router
     from backend.ml.style_classifier import JewelryStyleClassifier
+    from backend.style import router as style_router
     STYLE_AVAILABLE = True
 except ImportError:
     STYLE_AVAILABLE = False
@@ -74,8 +73,8 @@ except ImportError:
 
 # ─── NEW: Import Module 4 similarity search ───────────────────────────────────
 try:
-    from backend.similar import router as similar_router
     from backend.ml.similarity_search import SimilaritySearch
+    from backend.similar import router as similar_router
     SIMILAR_AVAILABLE = True
 except ImportError:
     SIMILAR_AVAILABLE = False

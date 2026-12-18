@@ -65,7 +65,7 @@ def inspect_file(path: Path, kind: FileKind) -> FileInfo:
     if kind == "pdf":
         try:
             doc = pymupdf.open(path)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             raise InputError("The PDF could not be opened. It may be corrupted.") from exc
         with doc:
             if doc.needs_pass or doc.is_encrypted:
@@ -78,7 +78,7 @@ def inspect_file(path: Path, kind: FileKind) -> FileInfo:
         with Image.open(path) as im:
             w, h = im.size
             im.verify()
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise InputError("The image could not be decoded. It may be corrupted.") from exc
     if w * h > MAX_IMAGE_PIXELS:
         raise InputError(f"The image is too large ({w}x{h}). Maximum is {MAX_IMAGE_PIXELS // 1_000_000} megapixels.")
@@ -102,7 +102,7 @@ def load_page(path: Path, kind: FileKind, page_index: int = 0, dpi: int = DEFAUL
 def _load_pdf_page(path: Path, page_index: int, dpi: int) -> LoadedPage:
     try:
         doc = pymupdf.open(path)
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         raise InputError("The PDF could not be opened.") from exc
     with doc:
         if doc.needs_pass or doc.is_encrypted:

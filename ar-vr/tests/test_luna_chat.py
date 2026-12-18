@@ -3,13 +3,12 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-
 from app import auth, config, database
 from app.main import app
 from auth_support import ensure_account
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
 
 
 @pytest.fixture
@@ -306,7 +305,7 @@ def test_live_chat_forwards_client_reported_zone_and_rejects_unknown_zone(isolat
 
 def test_live_chat_with_existing_memory_does_not_crash_and_sends_real_history(isolated_client, monkeypatch):
     """Memories must not be forwarded as chat history (regression: KeyError 'role')."""
-    from app import luna_memory, database
+    from app import database, luna_memory
 
     db = database.get_db_session()
     try:

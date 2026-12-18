@@ -5,6 +5,7 @@ Disk cache keyed by spec-hash so beauty images are never paid for twice.
 Without an HF key, everything falls back to the PIL renderer transparently.
 """
 from __future__ import annotations
+
 import hashlib
 import io
 import json

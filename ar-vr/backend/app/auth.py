@@ -28,9 +28,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import BackgroundTasks
 import jwt
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response
 from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, Field
 
@@ -480,10 +479,17 @@ async def register(
             "tryon": "linking",
         }
         access_token = create_access_token(acct.id, acct.token_version)
+        payload: Dict[str, Any] = {
+            "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec,
+        }
         if _wants_cookie_session(request):
+            # Browser session: the JWT lives only in the httpOnly cookie, never
+            # in the JSON body where an XSS bug could read it.
             _set_auth_cookie(response, access_token)
-        return {"access_token": access_token, "token_type": "bearer",
-                "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}
+        else:
+            payload["access_token"] = access_token
+            payload["token_type"] = "bearer"
+        return payload
     finally:
         db.close()
 
@@ -532,10 +538,17 @@ async def login(request: Request, response: Response, body: LoginBody) -> Dict[s
         if linked["wya"] == "rate_limited":
             raise HTTPException(status_code=429, detail="WYA sign-in is rate limited; try again shortly")
         access_token = create_access_token(acct.id, acct.token_version)
+        payload: Dict[str, Any] = {
+            "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec,
+        }
         if _wants_cookie_session(request):
+            # Browser session: the JWT lives only in the httpOnly cookie, never
+            # in the JSON body where an XSS bug could read it.
             _set_auth_cookie(response, access_token)
-        return {"access_token": access_token, "token_type": "bearer",
-                "user": _public_user(acct), "services": linked, "avatar_spec": avatar_spec}
+        else:
+            payload["access_token"] = access_token
+            payload["token_type"] = "bearer"
+        return payload
     finally:
         db.close()
 

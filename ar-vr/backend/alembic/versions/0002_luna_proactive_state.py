@@ -8,7 +8,6 @@ so cooldowns and dismissals survive the upgrade.
 from __future__ import annotations
 
 from alembic import context, op
-
 from app import database
 
 revision = "0002_luna_proactive_state"

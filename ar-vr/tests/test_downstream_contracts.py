@@ -6,13 +6,13 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi.testclient import TestClient
-
-from app import config, database, main as main_module
+from app import config, database
+from app import main as main_module
 from app.services.batisse_service import BatisseService
 from app.services.tryon_service import TryOnService
 from app.services.velaris_service import VelarisService
 from app.services.wya_service import WYAService
+from fastapi.testclient import TestClient
 
 
 def _with_transport(service, handler):

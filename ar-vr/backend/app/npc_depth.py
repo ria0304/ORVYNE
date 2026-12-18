@@ -341,7 +341,7 @@ def _outfit_hint(p: Dict[str, Any], signals: Dict[str, Any], weather: str, hour:
 def _relationship_for(affinity: float, interactions: int) -> str:
     if affinity >= 0.5 or interactions >= 8:
         return "friend"
-    if affinity <= -0.4 or interactions >= 20 and affinity < 0:
+    if affinity <= -0.4 or (interactions >= 20 and affinity < 0):
         return "rival"
     return "neutral"
 

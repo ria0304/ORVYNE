@@ -4,11 +4,8 @@ test_auth.py
 Tests for POST /api/auth/register and POST /api/auth/login
 """
 
-import jwt
-import pytest
-
 import auth_utils
-
+import jwt
 
 # ══════════════════════════════════════════════════════════════════════════════
 # REGISTER

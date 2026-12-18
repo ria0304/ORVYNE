@@ -2,11 +2,21 @@
 from __future__ import annotations
 
 from typing import Any, Dict, Optional
+
 from fastapi import APIRouter, Depends
+
 from . import careers, communities, database
 from .auth import get_current_user
-from .schemas import CareerStartBody, CommunityCreateBody, CommunityInviteBody, CommunityMemberDecisionBody, CommunityPostBody, CommunityRoleBody, CommunityUpdateBody
 from .gateway_helpers import _advance_story_for_activity
+from .schemas import (
+    CareerStartBody,
+    CommunityCreateBody,
+    CommunityInviteBody,
+    CommunityMemberDecisionBody,
+    CommunityPostBody,
+    CommunityRoleBody,
+    CommunityUpdateBody,
+)
 
 router = APIRouter()
 

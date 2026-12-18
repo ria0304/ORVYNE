@@ -33,18 +33,21 @@ fabric guess (its own per-category default), just without texture/pattern
 refinement.
 """
 
-from typing import Dict, Optional
 import io
+import logging
+from typing import Dict, Optional
 
 import numpy as np
 from PIL import Image
+
+logger = logging.getLogger(__name__)
 
 try:
     import cv2
     CV2_AVAILABLE = True
 except ImportError:
     CV2_AVAILABLE = False
-    print("[FabricClassification] OpenCV not available — texture/pattern analysis will use defaults")
+    logger.warning("OpenCV not available — texture/pattern analysis will use defaults")
 
 
 # TryOn's coarse category -> a reasonable WYA fine-grained category, used
@@ -259,7 +262,7 @@ def analyze_texture(image_bytes: bytes) -> Dict[str, float]:
             center = gray.ravel()
         return {"variance": float(np.var(center)), "brightness": float(np.mean(center))}
     except Exception as e:
-        print(f"[FabricClassification] Texture analysis failed: {e}")
+        logger.warning("Texture analysis failed: %s", e, exc_info=True)
         return {"variance": 0.0, "brightness": 128.0}
 
 
@@ -311,7 +314,7 @@ def detect_pattern(image_bytes: bytes) -> Dict[str, object]:
             "confidence": min(0.95, edge_density * 5 + 0.3),
         }
     except Exception as e:
-        print(f"[FabricClassification] Pattern detection failed: {e}")
+        logger.warning("Pattern detection failed: %s", e, exc_info=True)
         return {"has_pattern": False, "pattern_type": "solid", "confidence": 0.5}
 
 

@@ -10,8 +10,13 @@ reward — it is never serialised to another player.
 from __future__ import annotations
 
 from sqlalchemy import (
-    JSON, Boolean, Column, DateTime, Float, Index, Integer, String, UniqueConstraint,
-    func,
+    JSON,
+    Boolean,
+    Column,
+    Float,
+    Index,
+    String,
+    UniqueConstraint,
 )
 
 from .db_base import Base, BaseModelMixin

@@ -1,11 +1,13 @@
 import io
-import numpy as np
-import cv2
-from PIL import Image
-from .landmark_detector import LandmarkDetector
-from .warping import WarpingEngine, TOP_CATEGORIES, BOTTOM_CATEGORIES
-from .mannequin_manager import MannequinManager
 from typing import Dict, Optional, Tuple
+
+import cv2
+import numpy as np
+from PIL import Image
+
+from .landmark_detector import LandmarkDetector
+from .mannequin_manager import MannequinManager
+from .warping import BOTTOM_CATEGORIES, TOP_CATEGORIES, WarpingEngine
 
 
 def _hom(M: np.ndarray, p: Tuple[int, int]) -> Tuple[int, int]:

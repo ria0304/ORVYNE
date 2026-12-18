@@ -3,12 +3,13 @@ with derived walls, footprint, areas and issues. Pure functions, no I/O."""
 from __future__ import annotations
 
 import math
-from typing import Iterable
+from typing import Iterable, Optional
 
-from shapely.geometry import LineString, MultiLineString, Point as ShPoint, Polygon
+from shapely.geometry import LineString, MultiLineString, Polygon
+from shapely.geometry import Point as ShPoint
 from shapely.ops import unary_union
 
-from .schema import FloorPlanGeometry, Floor, Issue, Opening, Room, Wall
+from .schema import Floor, FloorPlanGeometry, Issue, Opening, Room, Wall
 
 Pt = tuple[float, float]
 

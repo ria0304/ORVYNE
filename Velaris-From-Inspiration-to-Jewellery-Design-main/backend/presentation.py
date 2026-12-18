@@ -7,13 +7,14 @@ Frontend-only (no PDF). Composes existing engines:
 Returns everything the PresentationBoard needs in one call.
 """
 from __future__ import annotations
+
 import base64
 import io
 import re
+from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter
 from pydantic import BaseModel
-from typing import Optional, Dict, Any, List
 
 router = APIRouter()
 

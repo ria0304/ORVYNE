@@ -5,10 +5,11 @@ studio-lit PNG previews: PBR-ish metal gradients, faceted gems with
 sparkle, soft shadows, for every jewellery type x view, incl. phoenix.
 """
 from __future__ import annotations
+
 import math
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import random
-import math
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 SIZE = 768
 BG = (8, 14, 11)
@@ -110,7 +111,6 @@ def gemstone(img: Image.Image, cx: float, cy: float, r: float, pal,
         else:
             d.ellipse([cx-rx*i, cy-ry*i, cx+rx*i, cy+ry*i], fill=c)
     # micro-sparkle scatter (tiny white dots for "fire")
-    import random
     for _ in range(3):
         sx = cx + rx * (0.7 + 0.3 * random.random())
         sy = ry * (0.7 + 0.3 * random.random())

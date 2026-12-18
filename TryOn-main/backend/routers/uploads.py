@@ -1,11 +1,9 @@
 import io
+import logging
 import secrets
 from pathlib import Path
+
 import numpy as np
-
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
-from PIL import Image, ImageOps
-
 from auth import get_current_user
 from classification import classify_garment_detail, resolve_category_with_geometry
 from color_detection import detect_dominant_color
@@ -19,12 +17,16 @@ from config import (
     UPLOADS_DIR,
     WARPED_DIR,
 )
-from fabric_classification import classify_garment_fabric
 from database import models
 from database.schemas import UploadResult
+from fabric_classification import classify_garment_fabric
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from PIL import Image, ImageOps
 from services.fitting_service import FittingService
 from services.garment_segmentation import compute_flare, compute_top_ratio, extract_canonical_garment, extract_garment
 from services.naming import build_garment_name
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/uploads", tags=["uploads"])
 fitting_service = FittingService()
@@ -81,7 +83,7 @@ def _remove_background(image: Image.Image) -> Image.Image:
         
         return cutout
     except Exception as e:
-        print(f"Background removal failed: {e}")
+        logger.warning("Background removal failed: %s", e, exc_info=True)
         return image.convert("RGBA")
 
 @router.post("/garment", response_model=UploadResult, status_code=201)
@@ -251,7 +253,7 @@ async def upload_garment(
             )
             suggested_fabric = fabric_detail["fabric"]
         except Exception as e:
-            print(f"Fabric classification failed: {e}")
+            logger.warning("Fabric classification failed: %s", e, exc_info=True)
 
         # 3b. Auto-name: colour + style/length + category
         suggested_name = build_garment_name(
@@ -272,11 +274,11 @@ async def upload_garment(
                 Image.fromarray(warped_rgba).save(warped_path, format="PNG")
                 warped_url = f"/static/warped/{warped_filename}"
             except Exception as e:
-                print(f"Fitting failed: {e}")
+                logger.warning("Fitting failed: %s", e, exc_info=True)
                 pass
                 
     except Exception as e:
-        print(f"Processing failed: {e}")
+        logger.warning("Upload processing failed: %s", e, exc_info=True)
         pass
 
     return UploadResult(

@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from categories import CATEGORIES, LAYER_ORDER, EXCLUSIVE_WITH, is_valid_category
+from categories import CATEGORIES, EXCLUSIVE_WITH, LAYER_ORDER, is_valid_category
 
 
 def test_eight_categories_defined():

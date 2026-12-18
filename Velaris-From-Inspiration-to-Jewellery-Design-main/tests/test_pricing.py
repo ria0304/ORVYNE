@@ -7,7 +7,6 @@ estimate-not-a-quote labelling.
 """
 
 import pytest
-
 from backend.design import manufacturabilityCheck, priceEstimateFromMaterial
 
 METALS = ["platinum", "18k gold", "14k gold", "sterling silver", "gold-tone"]

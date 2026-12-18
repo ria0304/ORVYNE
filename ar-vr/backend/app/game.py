@@ -7,20 +7,19 @@ coins, XP and unlocks are granted exactly once and survive reloads.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import logging
-from typing import Any, Dict, Iterable, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func
 
 from . import database, game_clock, inventory_service, mall, npc_friendship, progression_service, story_service
-from .game_achievements import evaluate_achievements
 from . import home_build as _home_build_module
-from .game_missions import MISSIONS
-from .game_scoring import item_key, look_signature, score_outfit
 from .auth import get_current_user, get_wya_token
+from .game_achievements import evaluate_achievements
+from .game_missions import MISSIONS
+from .game_scoring import item_key, score_outfit
 
 router = APIRouter(prefix="/api/game", tags=["game"])
 
@@ -663,6 +662,8 @@ def reputation_ranks() -> Dict[str, Any]:
 # Home build (Pack 6) routes live in home_build.py under /api/game/home.
 router.include_router(_home_build_module.router)
 from . import game_events as _game_events_module
+
 router.include_router(_game_events_module.router)
 from . import game_social as _game_social_module
+
 router.include_router(_game_social_module.router)

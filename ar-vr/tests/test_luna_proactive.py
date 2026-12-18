@@ -4,11 +4,16 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from app.luna_context import ContextSlice, ContextSource, RetrievalStatus
 from app.luna_proactive import (
-    ProactiveEngine, ProactiveConfig, build_proactive_config,
-    Suggestion, SUGGESTION_CATEGORIES, COOLDOWN_SECONDS, RELEVANCE_THRESHOLD,
+    COOLDOWN_SECONDS,
+    RELEVANCE_THRESHOLD,
+    SUGGESTION_CATEGORIES,
+    ProactiveConfig,
+    ProactiveEngine,
+    Suggestion,
+    build_proactive_config,
 )
-from app.luna_context import ContextSlice, RetrievalStatus, ContextSource
 
 
 def _ctx(jewellery_designs=None, crafting=None, wardrobe_outfits=None):

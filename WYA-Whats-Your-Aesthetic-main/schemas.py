@@ -1,9 +1,9 @@
 # schemas.py
 # Pydantic models for request body validation.
 
-from pydantic import BaseModel, Field, field_validator
-from typing import List, Optional, Dict, Any
+from typing import Any, Dict, List, Optional
 
+from pydantic import BaseModel, Field, field_validator
 
 # ====================== AUTH ======================
 

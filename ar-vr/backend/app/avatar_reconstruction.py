@@ -16,18 +16,17 @@ succeed before the result is reported as READY.
 
 from __future__ import annotations
 
-import io
 import json
 import logging
 import math
+import os
 import struct
 import uuid
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Protocol, Tuple
 
-from . import avatar_store, config, database, model_readiness
+from . import avatar_store, database, model_readiness
 from .image_inputs import decode_image_data_url, preprocess_image
 
 logger = logging.getLogger(__name__)

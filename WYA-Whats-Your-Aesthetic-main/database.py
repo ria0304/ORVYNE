@@ -1,6 +1,6 @@
-import sqlite3
 import logging
 import os
+import sqlite3
 from datetime import datetime
 
 logger = logging.getLogger(__name__)
@@ -269,6 +269,7 @@ def save_embedding(conn, item_id: str, embedding_list) -> None:
     Pass embedding_list as _text_to_pseudo_embedding(item).tolist()
     """
     import json
+
     import numpy as np
 
     if isinstance(embedding_list, np.ndarray):
@@ -286,6 +287,7 @@ def load_embedding(conn, item_id: str):
     Returns a numpy float32 array, or None if no embedding is stored.
     """
     import json
+
     import numpy as np
 
     row = conn.execute(

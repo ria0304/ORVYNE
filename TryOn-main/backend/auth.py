@@ -8,11 +8,10 @@ router needs to change.
 """
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, status
-from sqlalchemy.orm import Session
-
 from database import models
 from database.database import get_db
+from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.orm import Session
 
 
 def get_current_user(

@@ -10,21 +10,20 @@ Outputs, under backend/evaluation/results/:
 """
 from __future__ import annotations
 
+import csv
 import sys
 from pathlib import Path
-import csv
 
-import numpy as np
 import cv2
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # backend/
 sys.path.insert(0, str(Path(__file__).resolve().parent))          # evaluation/
 
-from services.mannequin_manager import MannequinManager  # noqa: E402
-
-from synthetic_garments import build_garment_set  # noqa: E402
-from baselines import METHODS, detect_landmarks  # noqa: E402
-import metrics as M  # noqa: E402
+import metrics as M
+from baselines import METHODS, detect_landmarks
+from services.mannequin_manager import MannequinManager
+from synthetic_garments import build_garment_set
 
 # Docs/results live under repo-root report/ (parents: [0]=evaluation [1]=backend [2]=TryOn-main [3]=root).
 RESULTS_DIR = Path(__file__).resolve().parents[3] / "report" / "TryOn-main" / "backend" / "evaluation" / "results"

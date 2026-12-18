@@ -30,7 +30,7 @@ import io
 import json
 import math
 import struct
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -1219,6 +1219,7 @@ class CPUReconstructionProvider:
 
     def reconstruct(self, image: Any, *, subject_hint: str = "") -> Any:
         from PIL import Image
+
         from .avatar_reconstruction import ReconstructionOutput
 
         with Image.open(io.BytesIO(image.png_bytes)) as img:

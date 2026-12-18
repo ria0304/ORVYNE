@@ -6,7 +6,6 @@ os.environ["DATABASE_URL"] = f"sqlite:///{os.path.join(_test_db_dir, 'integratio
 os.environ["AVATAR_ASSETS_DIR"] = os.path.join(_test_db_dir, "avatar_assets")
 
 import pytest
-
 from app import database
 from app.rate_limiter import limiter
 

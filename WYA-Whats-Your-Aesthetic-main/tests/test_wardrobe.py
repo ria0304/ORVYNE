@@ -5,7 +5,6 @@ Tests for /api/wardrobe endpoints.
 Covers auth enforcement, CRUD, and cross-user isolation.
 """
 
-import pytest
 
 
 ITEM_PAYLOAD = {

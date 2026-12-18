@@ -7,23 +7,15 @@ REST APIs.
 
 from __future__ import annotations
 
-import json
-import httpx
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
 
-from ..schemas import (
-    UserReference,
-    RoomMetadata,
-    AssetReference,
-    RoomFunction,
-)
-from ..progression_service import emit_world_event
-from .health import health_response_ok
-from .http_client import LoopBoundClient, forward_service_token
+import httpx
 
 # WYA backend base URL
 from ..config import WYA_BASE_URL as WYA_BASE
 from ..request_context import client_ip_var  # configured via config.WYA_BASE_URL in production
+from .health import health_response_ok
+from .http_client import LoopBoundClient, downstream_event_hooks
 
 
 async def _forward_client_ip(request: httpx.Request) -> None:
@@ -38,7 +30,7 @@ class WYAService:
 
     def __init__(self, base_url: str | None = None):
         self.base_url = base_url or WYA_BASE
-        self.client = LoopBoundClient(timeout=60.0, event_hooks={"request": [_forward_client_ip, forward_service_token]})
+        self.client = LoopBoundClient(timeout=60.0, event_hooks=downstream_event_hooks(_forward_client_ip))
 
     async def __aenter__(self):
         return self

@@ -1,18 +1,17 @@
 # auth_utils.py
-import os
-import bcrypt
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
-
-import jwt
-from jwt.exceptions import InvalidTokenError
-from fastapi import Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordBearer
-from pydantic import BaseModel
 from typing import Optional
 
+import bcrypt
+import jwt
 from database import get_db
+from fastapi import Depends, HTTPException, status
+from fastapi.security import OAuth2PasswordBearer
+from jwt.exceptions import InvalidTokenError
+from pydantic import BaseModel
 
 logger = logging.getLogger(__name__)
 

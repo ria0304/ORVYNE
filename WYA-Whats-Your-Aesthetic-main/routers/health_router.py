@@ -1,9 +1,9 @@
-from fastapi import APIRouter
-from fastapi.responses import JSONResponse
-from datetime import datetime
 import time
+from datetime import datetime
 
 from database import get_db
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 router = APIRouter(prefix="/health", tags=["health"])
 

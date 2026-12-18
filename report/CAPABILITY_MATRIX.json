@@ -1,0 +1,322 @@
+{
+  "generated_at": "2026-12-18T16:44:37Z",
+  "statuses": [
+    "real",
+    "mock",
+    "unavailable"
+  ],
+  "summary": {
+    "real": 6,
+    "mock": 0,
+    "unavailable": 5
+  },
+  "capabilities": [
+    {
+      "key": "downstream:batisse",
+      "title": "BATISSE floor-plan geometry",
+      "status": "real",
+      "detail": "adapter implemented; live reachability is reported by /api/health",
+      "source": "services.batisse_service"
+    },
+    {
+      "key": "downstream:wya",
+      "title": "WYA wardrobe intelligence",
+      "status": "real",
+      "detail": "adapter implemented; live reachability is reported by /api/health",
+      "source": "services.wya_service"
+    },
+    {
+      "key": "downstream:tryon",
+      "title": "TryOn fitting previews",
+      "status": "real",
+      "detail": "adapter implemented; live reachability is reported by /api/health",
+      "source": "services.tryon_service"
+    },
+    {
+      "key": "downstream:velaris",
+      "title": "VELARIS jewellery atelier",
+      "status": "real",
+      "detail": "adapter implemented; live reachability is reported by /api/health",
+      "source": "services.velaris_service"
+    },
+    {
+      "key": "luna:chat",
+      "title": "Luna chat",
+      "status": "real",
+      "detail": "LUNA_CHAT_MODE=live via the WYA Luna router",
+      "source": "config.LUNA_CHAT_MODE"
+    },
+    {
+      "key": "ml:velaris_classifiers",
+      "title": "VELARIS jewellery classifiers",
+      "status": "unavailable",
+      "detail": "CHECKPOINT_MISSING",
+      "source": "model_readiness"
+    },
+    {
+      "key": "ml:avatar_reconstruction",
+      "title": "Photo-replica avatar reconstruction (CPU provider + optional GPU provider)",
+      "status": "unavailable",
+      "detail": "INFERENCE_UNVERIFIED (installed/configured, but no successful inference was verified here)",
+      "source": "model_readiness"
+    },
+    {
+      "key": "ml:luna_ai",
+      "title": "Luna conversational AI",
+      "status": "unavailable",
+      "detail": "NOT_CONFIGURED",
+      "source": "model_readiness"
+    },
+    {
+      "key": "ml:velaris_beauty",
+      "title": "VELARIS presentation renders (Hugging Face)",
+      "status": "unavailable",
+      "detail": "NOT_CONFIGURED",
+      "source": "model_readiness"
+    },
+    {
+      "key": "presence:database",
+      "title": "Presence (database outbox)",
+      "status": "real",
+      "detail": "verified default transport",
+      "source": "presence_store"
+    },
+    {
+      "key": "presence:redis",
+      "title": "Presence (Redis transport)",
+      "status": "unavailable",
+      "detail": "not configured",
+      "source": "presence_store"
+    }
+  ],
+  "features": [
+    {
+      "key": "walk_lane",
+      "title": "Walk the Lane",
+      "core_loop": true,
+      "enabled": true,
+      "prefixes": [
+        "/api/world",
+        "/api/presence",
+        "/api/navigation"
+      ]
+    },
+    {
+      "key": "enter_venue",
+      "title": "Enter a venue",
+      "core_loop": true,
+      "enabled": true,
+      "prefixes": [
+        "/api/room",
+        "/api/npcs",
+        "/api/npc-depth",
+        "/api/game"
+      ]
+    },
+    {
+      "key": "try_outfits",
+      "title": "Try outfits",
+      "core_loop": true,
+      "enabled": true,
+      "prefixes": [
+        "/api/wardrobe",
+        "/api/tryon",
+        "/api/inventory",
+        "/api/style"
+      ]
+    },
+    {
+      "key": "talk_luna",
+      "title": "Talk to Luna",
+      "core_loop": true,
+      "enabled": true,
+      "prefixes": [
+        "/api/luna"
+      ]
+    },
+    {
+      "key": "avatar",
+      "title": "Avatar creation",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/avatar"
+      ]
+    },
+    {
+      "key": "home_build",
+      "title": "Home build & floor plan",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/home",
+        "/api/batisse"
+      ]
+    },
+    {
+      "key": "jewellery",
+      "title": "Jewellery atelier",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/jewellery",
+        "/api/velaris"
+      ]
+    },
+    {
+      "key": "crafting",
+      "title": "Crafting",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/crafting"
+      ]
+    },
+    {
+      "key": "pets",
+      "title": "Pets",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/pets"
+      ]
+    },
+    {
+      "key": "careers",
+      "title": "Careers",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/careers"
+      ]
+    },
+    {
+      "key": "communities",
+      "title": "Communities",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/communities"
+      ]
+    },
+    {
+      "key": "marketplace",
+      "title": "Marketplace",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/marketplace"
+      ]
+    },
+    {
+      "key": "stories",
+      "title": "Stories & Book of Fate",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/stories"
+      ]
+    },
+    {
+      "key": "echoes",
+      "title": "Echoes",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/echoes"
+      ]
+    },
+    {
+      "key": "social",
+      "title": "Friends & social",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/social"
+      ]
+    },
+    {
+      "key": "creation_studio",
+      "title": "Creator studio",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/creations",
+        "/api/creators"
+      ]
+    },
+    {
+      "key": "vehicles",
+      "title": "Vehicles",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/vehicles"
+      ]
+    },
+    {
+      "key": "economy",
+      "title": "Economy & mall",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/economy",
+        "/api/mall"
+      ]
+    },
+    {
+      "key": "albums",
+      "title": "Photo albums",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/albums"
+      ]
+    },
+    {
+      "key": "memories",
+      "title": "Memories timeline",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/memories"
+      ]
+    },
+    {
+      "key": "commissions",
+      "title": "Commissions",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/commissions"
+      ]
+    },
+    {
+      "key": "ai_agents",
+      "title": "AI agents & experiences",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/agents",
+        "/api/ai",
+        "/api/experiences"
+      ]
+    },
+    {
+      "key": "moderation",
+      "title": "Moderation",
+      "core_loop": false,
+      "enabled": true,
+      "prefixes": [
+        "/api/moderation"
+      ]
+    }
+  ],
+  "core_loops": [
+    "walk_lane",
+    "enter_venue",
+    "try_outfits",
+    "talk_luna"
+  ],
+  "feature_profile": "full"
+}

@@ -3,7 +3,7 @@
 # Python: >=3.12 (see pyproject.toml); CI runs 3.12.
 fastapi==0.141.1
 uvicorn[standard]==0.53.0
-pydantic==2.13.5
+pydantic==2.14.4
 httpx[http2]==0.28.1
 sqlalchemy==2.1.1
 alembic==1.20.1

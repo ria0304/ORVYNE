@@ -654,7 +654,7 @@ function GameShell() {
         lunaAutonomyPort={runtime.gateway.lunaAutonomy
           ? { context: (input: Parameters<typeof runtime.gateway.lunaAutonomy.context>[0]) => runtime.gateway.lunaAutonomy.context(input) }
           : undefined}
-        onLunaSpeech={text => runtime.dispatch({ type: 'luna.spoke', text })}
+        onLunaSpeech={text => runtime.speakProactiveLuna(text)}
         onPlace={info => runtime.dispatch(info ? { type: 'destination.entered', place: info } : { type: 'destination.exited' })}
         onNotice={message => runtime.dispatch({ type: 'luna.spoke', text: message })}
         onVenueNear={info => runtime.dispatch({ type: 'interaction.venueNearChanged', info })}

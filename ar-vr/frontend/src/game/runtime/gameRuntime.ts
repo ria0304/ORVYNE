@@ -86,6 +86,7 @@ export class GameRuntime {
   private travelNonce = 0
   private teleportNonce = 0
   private acceptedMissionRef = false
+  private lastLunaSpokeAt = 0
   private activeActivities = new Map<string, ActivityState>()
   private arcadeZonePhase = 0
   private cafeOrderIndex = 0
@@ -607,6 +608,7 @@ export class GameRuntime {
 
   private afterEvent(event: GameEvent): void {
     const state = this.store.getState()
+    if (event.type === 'luna.spoke') this.lastLunaSpokeAt = Date.now()
     switch (event.type) {
       case 'destination.entered': {
         this.cancelActiveDestinationActivities()
@@ -650,6 +652,15 @@ export class GameRuntime {
       this.dispatch({ type: 'activity.cancelled', activityId })
     }
     this.currentActivityId = null
+  }
+
+  /** Ambient autonomy speech must not overwrite a fresh explicit Luna line. */
+  speakProactiveLuna(text: string): boolean {
+    const clean = text.trim()
+    if (!clean) return false
+    if (this.lastLunaSpokeAt > 0 && Date.now() - this.lastLunaSpokeAt < 8000) return false
+    this.dispatch({ type: 'luna.spoke', text: clean })
+    return true
   }
 
   dispose(): void {
@@ -1057,6 +1068,20 @@ export class GameRuntime {
     }
   }
 
+  private advanceSocialActivity(): void {
+    const place = this.getState().destination.place
+    if (!place) return
+    for (const [activityId, activityState] of this.activeActivities) {
+      if (activityState.status !== 'active') continue
+      const activity = this.getActivity(activityId)
+      if (!activity || activity.destinationId !== place.destinationId || activity.mechanic !== 'social') continue
+      const next = this.performDestinationAction(activityId, 'hit')
+      if (next?.status === 'completed') this.luna(`Completed: ${activity.label}. ${next.message}`)
+      else if (next) this.luna(next.message)
+      return
+    }
+  }
+
   async talkToNpc(): Promise<void> {
     const state = this.getState()
     const npc = state.interaction.npcNear
@@ -1079,10 +1104,12 @@ export class GameRuntime {
           { x: npc.x, y: 1.4, z: npc.z },
         )
         this.luna(`${response.name ?? npc.name}: \u201c${depthLine ?? response.reply}\u201d`)
+        this.advanceSocialActivity()
         void this.refreshProgression().catch(() => undefined)
       }).catch(() => {
         this.luna(`${npc.name}: \u201c${npc.line}\u201d`)
         this.dispatch({ type: 'ui.errorRaised', message: 'The Lane servers could not be reached — showing their scheduled line instead.' })
+        this.advanceSocialActivity()
       })
       return
     }
@@ -1105,10 +1132,12 @@ export class GameRuntime {
         { x: npc.x, y: 1.4, z: npc.z },
       )
       this.luna(`${npc.name}: “${depthLine ?? response.reply}”`)
+      this.advanceSocialActivity()
       void this.refreshProgression().catch(() => undefined)
     }).catch(() => {
       this.luna(`${npc.name}: “${npc.line}”`)
       this.dispatch({ type: 'ui.errorRaised', message: 'The Lane servers could not be reached — showing the scheduled line instead.' })
+      this.advanceSocialActivity()
     })
   }
 
@@ -1897,6 +1926,20 @@ export class GameRuntime {
       this.dispatch({ type: 'ui.rewardFx', glow: true })
       playChime('interact', !selectSoundOn(this.getState()), 0.6)
       void this.refreshProgression().catch(() => undefined)
+      const photoActivity = [...this.activeActivities.entries()].find(([id, activityState]) => {
+        if (activityState.status !== 'active') return false
+        const definition = this.getActivity(id)
+        if (!definition) return false
+        return definition.destinationId === place?.destinationId
+          && /photo|picture|snap|capture/i.test(definition.label)
+      })
+      if (photoActivity) {
+        const next = this.performDestinationAction(photoActivity[0], 'hit')
+        if (next?.status === 'completed') {
+          const activity = this.getActivity(photoActivity[0])
+          this.luna(`Completed: ${activity?.label ?? 'photo activity'}. ${next.message}`)
+        }
+      }
     } catch (err) {
       this.dispatch({ type: 'ui.errorRaised', message: errText(err, 'That capture could not be saved.') })
     }

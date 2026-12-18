@@ -503,6 +503,85 @@ describe('NPC depth integration (A3)', () => {
   })
 })
 
+describe('Luna proactive speech guard', () => {
+  it('does not overwrite a fresh explicit Luna line, but speaks after the grace window', () => {
+    const { runtime } = makeRuntime()
+    let now = 5_000_000
+    const spy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      runtime.dispatch({ type: 'luna.spoke', text: 'You found the garden chest!' })
+      expect(runtime.speakProactiveLuna("We're at lane on day 0.")).toBe(false)
+      expect(runtime.getState().companion.lunaLine).toBe('You found the garden chest!')
+      now += 8001
+      expect(runtime.speakProactiveLuna("We're at lane on day 0.")).toBe(true)
+      expect(runtime.getState().companion.lunaLine).toBe("We're at lane on day 0.")
+    } finally {
+      spy.mockRestore()
+      runtime.dispose()
+    }
+  })
+})
+
+describe('photo capture integration', () => {
+  it('capturing a photo completes an active photography activity at that destination', async () => {
+    const { runtime, raw } = makeRuntime()
+    const canvas = { width: 320, height: 180 }
+    const ctx = {
+      filter: '', strokeStyle: '', lineWidth: 0, font: '',
+      drawImage: vi.fn(), strokeRect: vi.fn(), fillText: vi.fn(),
+    }
+    const output = {
+      width: 0, height: 0,
+      getContext: () => ctx,
+      toDataURL: () => 'data:image/png;base64,photo',
+    }
+    vi.stubGlobal('document', {
+      querySelector: () => canvas,
+      createElement: () => output,
+    })
+    try {
+      const site = DESTINATION_SITES.find(entry => entry.destinationId === 'orvyne-beach')!
+      runtime.dispatch({
+        type: 'destination.entered',
+        place: { destinationId: site.destinationId, name: site.name, category: site.category, returnSpot: site.returnSpot },
+      })
+      const activity = allDestinationActivities().find(entry => entry.id === 'orvyne-beach:photograph-the-sunset')!
+      runtime.beginDestinationActivity(activity)
+      await runtime.capturePhoto()
+      expect(runtime.getState().activities[activity.id]?.status).toBe('completed')
+      expect(raw.captures.save).toHaveBeenCalled()
+      await vi.waitFor(() => expect(raw.world.completeActivity)
+        .toHaveBeenCalledWith('orvyne-beach', activity.id))
+    } finally {
+      vi.unstubAllGlobals()
+      runtime.dispose()
+    }
+  })
+})
+
+describe('social activity integration', () => {
+  it('talking to a person advances and completes an active social activity', async () => {
+    const { runtime, raw } = makeRuntime()
+    const site = DESTINATION_SITES.find(entry => entry.destinationId === 'art-galleries')!
+    runtime.dispatch({
+      type: 'destination.entered',
+      place: { destinationId: site.destinationId, name: site.name, category: site.category, returnSpot: site.returnSpot },
+    })
+    const activity = allDestinationActivities().find(entry => entry.destinationId === 'art-galleries' && entry.mechanic === 'social')!
+    runtime.dispatch({
+      type: 'interaction.npcNearChanged',
+      npc: { id: 'mara', name: 'Mara', line: 'hello', activity: '', x: 1, z: 2, source: 'lane' },
+    })
+    runtime.beginDestinationActivity(activity)
+    runtime.talkToNpc()
+    await vi.waitFor(() => expect(runtime.getState().activities[activity.id]?.progress).toBe(1))
+    runtime.talkToNpc()
+    await vi.waitFor(() => expect(runtime.getState().activities[activity.id]?.status).toBe('completed'))
+    await vi.waitFor(() => expect(raw.world.completeActivity).toHaveBeenCalledWith('art-galleries', activity.id))
+    runtime.dispose()
+  })
+})
+
 describe('bespoke destination activity mechanics', () => {
   const byId = (id: string) => allDestinationActivities().find(a => a.id === id)!
 
